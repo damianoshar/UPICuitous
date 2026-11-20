@@ -55,7 +55,49 @@ file(GLOB_RECURSE UPIC_SOURCES CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/Source/*.h"
 )
 
+# Optional Guerrero composition engine. The source tree may be supplied from a
+# sibling checkout; without it, the host builds with the integration disabled.
+set(GUERRERO_SOURCE_DIR "" CACHE PATH
+    "Path to Guerrero's Source directory (containing guerrero/upic/GuerreroUpicPlan.h)")
+if (NOT GUERRERO_SOURCE_DIR)
+    foreach(_guerrero_candidate
+        "${CMAKE_CURRENT_SOURCE_DIR}/../Source"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../guerrero/Source"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../../guerrero/Source"
+        "${CMAKE_CURRENT_SOURCE_DIR}/Guerrero/Source"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../Guerrero/Source")
+        if (EXISTS "${_guerrero_candidate}/guerrero/upic/GuerreroUpicPlan.h")
+            set(GUERRERO_SOURCE_DIR "${_guerrero_candidate}")
+            break()
+        endif()
+    endforeach()
+endif()
+
+if (GUERRERO_SOURCE_DIR AND EXISTS "${GUERRERO_SOURCE_DIR}/guerrero/upic/GuerreroUpicPlan.h")
+    get_filename_component(GUERRERO_SOURCE_DIR "${GUERRERO_SOURCE_DIR}" ABSOLUTE)
+    message(STATUS "Guerrero: integrating engine from ${GUERRERO_SOURCE_DIR}")
+    target_include_directories(UPICuitous PRIVATE "${GUERRERO_SOURCE_DIR}")
+    target_compile_definitions(UPICuitous PRIVATE GUERRERO_INTEGRATION=1)
+    set(GUERRERO_AVAILABLE TRUE)
+else()
+    message(WARNING "Guerrero engine not found; UPICuitous will build without Guerrero integration.")
+    list(REMOVE_ITEM UPIC_SOURCES
+        "${CMAKE_CURRENT_SOURCE_DIR}/Source/GuerreroUpicAdapter.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/Source/GuerreroUpicAdapter.h"
+        "${CMAKE_CURRENT_SOURCE_DIR}/Source/SelfTestGuerrero.cpp")
+    target_compile_definitions(UPICuitous PRIVATE GUERRERO_INTEGRATION=0)
+    set(GUERRERO_AVAILABLE FALSE)
+endif()
+
 target_sources(UPICuitous PRIVATE ${UPIC_SOURCES})
+
+if (GUERRERO_AVAILABLE)
+    target_sources(UPICuitous PRIVATE
+        "${GUERRERO_SOURCE_DIR}/guerrero/core/Types.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/core/Curves.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/core/ThreadTransforms.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/upic/GuerreroUpicPlan.cpp")
+endif()
 
 target_compile_definitions(UPICuitous PRIVATE
     JUCE_WEB_BROWSER=0
