@@ -8,12 +8,15 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
+#include <cstring>
 #include <limits>
 #include <vector>
 
 #include "PieceLimits.h"
 #include "UpicConstants.h"
 #include "UpicMath.h"
+#include "GuerreroImport.h"
 
 namespace upic
 {
@@ -116,6 +119,68 @@ namespace upic
         // assign the waveform or envelope to it"; the space itself is the
         // page's, the name is the arc's.
         int space = 0;
+
+        //---------------- Guerrero provenance (optional) ----------------
+        // Present only on arcs created by the Guerrero engine. The model type
+        // remains JUCE-free; serialization lives in ArcCodec.h.
+        bool hasGuerrero = false;
+        GuerreroProvenance guerrero;
+
+        // Fingerprints use a quantised representation because JSON's 15-digit
+        // round-trip can change low floating-point bits without editing geometry.
+        static uint64_t geometryFingerprint (const std::vector<ArcPoint>& pts)
+        {
+            uint64_t h = 1469598103934665603ULL;
+            auto mix = [&h] (uint64_t v)
+            {
+                for (int i = 0; i < 8; ++i)
+                {
+                    h ^= (v & 0xffu);
+                    h *= 1099511628211ULL;
+                    v >>= 8;
+                }
+            };
+            auto quantise = [] (double v) -> uint64_t
+            {
+                return (uint64_t) (long long) std::llround (v * 1000000.0);
+            };
+            for (const auto& p : pts)
+            {
+                mix (quantise (p.t));
+                mix (quantise (p.freq));
+                mix (quantise ((double) p.i));
+            }
+            return h;
+        }
+
+        static constexpr int kFingerprintExactBits = 1;
+        static constexpr int kFingerprintQuantised = 2;
+
+        static uint64_t geometryFingerprintLegacy (const std::vector<ArcPoint>& pts)
+        {
+            uint64_t h = 1469598103934665603ULL;
+            auto mix = [&h] (uint64_t v)
+            {
+                for (int i = 0; i < 8; ++i)
+                {
+                    h ^= (v & 0xffu);
+                    h *= 1099511628211ULL;
+                    v >>= 8;
+                }
+            };
+            for (const auto& p : pts)
+            {
+                uint64_t tBits = 0, fBits = 0;
+                uint32_t iBits = 0;
+                std::memcpy (&tBits, &p.t, sizeof (tBits));
+                std::memcpy (&fBits, &p.freq, sizeof (fBits));
+                std::memcpy (&iBits, &p.i, sizeof (iBits));
+                mix (tBits);
+                mix (fBits);
+                mix ((uint64_t) iBits);
+            }
+            return h;
+        }
 
         double startTime() const { return points.empty() ? 0 : points.front().t; }
         double endTime()   const { return points.empty() ? 0 : points.back().t; }

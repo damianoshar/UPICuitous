@@ -281,6 +281,10 @@ int upic::runSelfTest()
     upic::runTransportChecks (t);
     upic::runTransportStateChecks (t);
     upic::runChooserChecks (t);
+    // Guerrero engine -> UPIC arc checks (only when the engine is present).
+#if GUERRERO_INTEGRATION
+    upic::runGuerreroChecks (t);
+#endif
     // R1.3 last: the overlay suite opens the audio device selector and
     // refreshes the MIDI device list, and nothing after it should see that.
     upic::runOverlayLayoutCharacterizationChecks (t);

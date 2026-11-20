@@ -47,6 +47,12 @@ void MainComponent::endEdit()
     // the gesture is over: the flag cannot outlive the transaction
     channelGainEditing = false;
 
+#if GUERRERO_INTEGRATION
+    // A user geometry edit bakes the generated arc. Do this before the
+    // DocumentSession captures the command's undo snapshot.
+    markEditedGuerreroGeometry();
+#endif
+
     document.endCommand();
 }
 

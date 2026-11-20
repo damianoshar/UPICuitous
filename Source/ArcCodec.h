@@ -25,6 +25,7 @@
 #include <JuceHeader.h>
 
 #include "Arc.h"
+#include "GuerreroProvenanceIO.h"
 
 namespace upic
 {
@@ -64,6 +65,8 @@ namespace upic
         // travel with the piece (and with the host state)
         if (a.pitchMode >= 0) o->setProperty("pitchMode", a.pitchMode);
         if (a.reversed) o->setProperty("reversed", true);
+        // Guerrero provenance is absent on ordinary hand-drawn arcs.
+        if (a.hasGuerrero) o->setProperty ("guerrero", guerreroio::toVar (a.guerrero));
         juce::Array<juce::var> arr;
         for (auto& p : a.points)
         {
@@ -121,6 +124,11 @@ namespace upic
         // follow the tab's setting, play forward)
         a.pitchMode = juce::jlimit (-1, 2, (int) v.getProperty ("pitchMode", -1));
         a.reversed = (bool) v.getProperty ("reversed", false);
+        if (v.hasProperty ("guerrero"))
+        {
+            a.hasGuerrero = true;
+            a.guerrero = guerreroio::fromVar (v.getProperty ("guerrero", juce::var()));
+        }
         if (auto* arr = v.getProperty("points", juce::var()).getArray())
             for (auto& pv : *arr)
             {
@@ -134,6 +142,28 @@ namespace upic
         // stable: a staircase's corners share a time, and their order is
         // the direction of the jump
         std::stable_sort(a.points.begin(), a.points.end(), [](auto& x, auto& y){ return x.t < y.t; });
+
+        // Verify stored Guerrero geometry after loading and sorting the points.
+        // Older records used exact-bit hashes; upgrade them only after a match.
+        if (a.hasGuerrero && a.guerrero.hasFingerprint)
+        {
+            const bool exactBits = (a.guerrero.fingerprintAlgorithm == Arc::kFingerprintExactBits);
+            const auto current = exactBits ? Arc::geometryFingerprintLegacy (a.points)
+                                           : Arc::geometryFingerprint (a.points);
+            if (current == a.guerrero.geometryHash
+                && (int) a.points.size() == a.guerrero.pointCount)
+            {
+                if (exactBits)
+                {
+                    a.guerrero.geometryHash = Arc::geometryFingerprint (a.points);
+                    a.guerrero.fingerprintAlgorithm = Arc::kFingerprintQuantised;
+                }
+            }
+            else
+            {
+                a.guerrero.geometryEdited = true;
+            }
+        }
         return a;
     }
 }

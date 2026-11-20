@@ -456,6 +456,10 @@ void MainComponent::buildScoreArea()
         publishModelSnapshot();
     };
     score.onUndo = [this]{ undo(); };
+#if GUERRERO_INTEGRATION
+    score.onRegenerateGuerrero = [this] (int arcId) { regenerateGuerreroArc (arcId); };
+    score.onEditGuerreroRecipe = [this] (int arcId) { openGuerreroDialog (arcId); };
+#endif
     score.onRedo = [this]{ redo(); };
     // WP8: the geometric transforms of the drawn curve. The app fills the
     // menu, so the File menu and the canvas show the same items, and it
@@ -2194,6 +2198,12 @@ void MainComponent::layoutOverlays (float s)
         clearCancelBtn.setBounds (toJuceRect (card.cancel));
         clearConfirmBtn.setBounds (toJuceRect (card.confirm));
     }
+
+#if GUERRERO_INTEGRATION
+    // Keep the Guerrero dialog fitted to the app when the window is resized.
+    if (guerreroOverlay != nullptr)
+        guerreroOverlay->setBounds (getLocalBounds());
+#endif
 }
 
 //==============================================================================
