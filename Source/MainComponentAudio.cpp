@@ -283,6 +283,9 @@ void MainComponent::startPlayback()
         if (what != upic::TransportOutcome::started)
             return;
 
+        // A new run: any deferred stop raised for the previous run is now stale.
+        transportSession.fetch_add (1, std::memory_order_acq_rel);
+
         // Stopped: a fresh start.
         juce::ScopedLock l(dataLock);
         // the audio thread owns the playhead: only seek when the piece ended
@@ -1239,7 +1242,7 @@ void MainComponent::applyTransportGain (float* SL, float* SR, int n, double sr,
             // message goes through the preallocated mailbox - the old path
             // queued a std::function through callAsync, which allocates a
             // message on the audio thread.
-            postAudioMessage (AudioMessageKind::stopPlayback);
+            requestStopFromAudio();
         }
     }
 }
@@ -1284,10 +1287,14 @@ void MainComponent::renderScoreBlock(const ModelSnapshot& snap, float* SL, float
     // std::function through callAsync, which allocates a message on the
     // audio thread). The epoch guard drops a late notification if the user
     // picked another page meanwhile.
-    const auto notifyPage = [this](int next)
+    const auto notifyPage = [this, &snap](int next)
     {
-        const int epoch = pageEpoch.load(std::memory_order_relaxed);
-        postAudioMessage (AudioMessageKind::pageChanged, epoch, next);
+        // The epoch of the snapshot this decision came from, not the live one:
+        // a piece replaced meanwhile must not lend its epoch to an older page
+        // choice.
+        const auto epoch = (uint64_t) (uint32_t) snap.pageEpoch;
+        const auto page  = (uint64_t) (uint32_t) (next + 1);   // +1: 0 means "none"
+        pendingPageRequest.store ((epoch << 32) | page, std::memory_order_release);
     };
 
     // Render in sub-chunks split at the page boundary so looping never
@@ -1417,7 +1424,7 @@ void MainComponent::renderScoreBlock(const ModelSnapshot& snap, float* SL, float
                         playheadAtEnd.store(false, std::memory_order_relaxed);
                         engine.reset(); publishPlayhead();
                         // M6: the preallocated mailbox (no allocation here)
-                        postAudioMessage (AudioMessageKind::stopPlayback);
+                        requestStopFromAudio();
                         return;
                     }
                 }
@@ -1447,7 +1454,7 @@ void MainComponent::renderScoreBlock(const ModelSnapshot& snap, float* SL, float
                     playheadAtEnd.store(false, std::memory_order_relaxed);
                     engine.reset(); publishPlayhead();
                     // M6: the preallocated mailbox (no allocation here)
-                    postAudioMessage (AudioMessageKind::stopPlayback);
+                    requestStopFromAudio();
                     return;
                 }
             }
@@ -1467,7 +1474,7 @@ void MainComponent::renderScoreBlock(const ModelSnapshot& snap, float* SL, float
                         playheadAtEnd.store(true, std::memory_order_relaxed);
                         engine.reset(); publishPlayhead();
                         // M6: the preallocated mailbox (no allocation here)
-                        postAudioMessage (AudioMessageKind::stopPlayback);
+                        requestStopFromAudio();
                         return;
                     }
                 }
@@ -1486,7 +1493,7 @@ void MainComponent::renderScoreBlock(const ModelSnapshot& snap, float* SL, float
                     playheadAtEnd.store(true, std::memory_order_relaxed);
                     engine.reset(); publishPlayhead();
                     // M6: the preallocated mailbox (no allocation here)
-                    postAudioMessage (AudioMessageKind::stopPlayback);
+                    requestStopFromAudio();
                     return;
                 }
             }
