@@ -2875,7 +2875,14 @@ void MainComponent::buildSampleControls()
     levelSlider.setName("levelSlider");
     levelSlider.setNormalisableRange (juce::NormalisableRange<double> (sm::kLevelMin, sm::kLevelMax,
                                                                      sm::kLevelInterval, sm::kLevelSkew));
-    levelSlider.setValue (sm::kDefaultLevel);
+    // The slot's level is already 1.0 in the model, so this is a view-only
+    // initialisation. It must not notify: a notifying setValue defers the
+    // handler to a later message-thread turn, and that stale callback would
+    // then invalidate a sample-extraction preview armed after the widget was
+    // built (WP7: the extraction follows the material's identity).
+    levelSlider.setValue (sm::kDefaultLevel, juce::dontSendNotification);
+    levelSlider.setTooltip ("The slot's level - how loud the material is "
+                            "(1 = as it was loaded)");
     levelSlider.onValueChange = [this]{
         if (document.selection().sampleSlot < 0 || document.selection().sampleSlot >= (int) sampleSlots.size()) return;
         const float v = (float) levelSlider.getValue();
