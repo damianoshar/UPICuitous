@@ -1,4 +1,4 @@
-﻿#include "ScoreEditor.h"
+#include "ScoreEditor.h"
 
 // R5.4: the editing tools - the canvas's controllers. Their bodies are in
 // the header, and the header needs the canvas's own definition.
