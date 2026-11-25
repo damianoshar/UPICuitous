@@ -1664,9 +1664,6 @@ public:
     std::uint64_t scoreTimerRepaintRequestCountForTest() const
     { return scoreTimerRepaintRequestCount; }
 
-    // Applies a page transition requested by the audio thread. Called from the
-    // 30 Hz timer, so the audio callback only ever does an atomic store.
-    void applyPendingAudioRequests();
     // The handoff relies on 64-bit atomics being lock-free; every JUCE 8 target
     // (Windows, macOS, arm64 Android) provides that. If a target ever does not,
     // fail the build rather than silently taking a lock on the audio thread.
@@ -1938,7 +1935,8 @@ private:
     struct AudioMessage
     {
         AudioMessageKind kind = AudioMessageKind::none;
-        int generation = 0;  // the page epoch (the guard against a late page)
+        int generation = 0;  // pageChanged: the page epoch; stopPlayback: the
+                             // transport run that raised the stop
         int page = 0;
     };
     static constexpr int kAudioMessageSlots = 32;
@@ -1985,7 +1983,13 @@ private:
             switch (slot.kind)
             {
                 case AudioMessageKind::stopPlayback:
-                    stopPlayback (true);
+                    // The request belongs to the transport run that raised it. If the user
+                    // has started a new run since, the message is stale: applying it
+                    // would stop playback that only just began. `generation` carries
+                    // the run id for this kind.
+                    if (slot.generation
+                        == transportRun.load (std::memory_order_relaxed))
+                        stopPlayback (true);
                     break;
 
                 case AudioMessageKind::pageChanged:
@@ -2122,31 +2126,12 @@ private:
     upic::JobRunner jobs;
     std::atomic<int> pageEpoch { 0 };               // message -> audio
 
-    // audio -> message: packed (epoch << 32) | (page + 1); 0 = nothing pending.
-    // The audio thread must not allocate or lock, so the page change travels here
-    // instead of through MessageManager::callAsync().
-    std::atomic<uint64_t> pendingPageRequest { 0 };
+    // audio <-> message: the transport run, so a queued stop from an earlier
+    // run cannot stop a run that began after it was posted.
+    std::atomic<std::uint32_t> transportRun { 0 };
 
-    // audio -> message: the piece ended and the transport must stop. Packed as
-    // (session + 1) << 32 | 1, where session identifies the transport run that
-    // asked. A deferred stop is applied only when the session still matches, so
-    // a request raised just before the user pressed Play cannot stop the new run.
-    std::atomic<uint64_t> pendingStopRequest { 0 };
-
-    // Incremented by every startPlayback(), so a deferred stop belongs to a run
-    // and never to "whatever is playing now".
-    std::atomic<uint32_t> transportSession { 0 };
-
-    // Raised by the audio thread at the end of a page chain or when a stop fade
-    // finishes. No allocation, no lock: the audio path only stores.
-    void requestStopFromAudio() noexcept;
     int seenPageEpoch = -1;                         // audio
     int audioPage = 0;                              // audio thread's page
-
-    // audio thread only: the transport run this callback is rendering. A stop
-    // request is tagged with it, so a restart cannot have its stop attributed to
-    // the new run even if the message thread advanced transportSession meanwhile.
-    uint32_t audioSession = 0;
     double audioPlayhead = 0.0;                     // audio thread's playhead
     std::atomic<double> seekTo { 0.0 };             // message -> audio
     std::atomic<int> seekSerial { 0 };
@@ -2971,12 +2956,6 @@ public:
     // returns the stored provenance hash. Needed to prove whether an apply really
     // rewrote the geometry.
     uint64_t guerreroArcLiveHashForTest (int arcId) const;
-    // Transport-run identity, and a way to inject a stop request for a chosen
-    // run. The second simulates the ordering a real race cannot be made to
-    // produce deterministically: a request from an OLDER run arriving after the
-    // session has already advanced.
-    uint32_t transportSessionForTest() const { return transportSession.load (std::memory_order_relaxed); }
-    void postStopForRunForTest (uint32_t run);
     bool guerreroArcHasProvenanceForTest (int arcId) const;
 
     // Test hook: replace an arc's stored recipe WITHOUT touching its geometry or
