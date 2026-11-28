@@ -4,6 +4,7 @@
 #include "UpicModel.h"
 #include "OverlayCard.h"
 #include "CardTheme.h"
+#include "CurvePlot.h"
 
 //==============================================================================
 // WP1: the drawn frequency-table editor (the New UPIC's editable conversion
@@ -174,7 +175,7 @@ public:
         g.setColour (juce::Colour (0xff2a2a36));
         for (int q = 0; q <= 4; ++q)
         {
-            const float xx = plot.getX() + plot.getWidth() * (float) q / 4.0f;
+            const float xx = xForNorm ((float) q / 4.0f);
             g.drawVerticalLine ((int) xx, plot.getY(), plot.getBottom());
         }
 
@@ -277,8 +278,8 @@ public:
         {
             const auto pt = pointAt (p);
             // one point per ~3 px, so a freehand stroke stays a compact table
-            const float minStep = 3.0f / juce::jmax (1.0f, plotRect().getWidth());
-            if (dragPts.empty() || std::abs (pt.x - dragPts.back().x) >= minStep)
+            if (dragPts.empty()
+                || upic::curve_plot::shouldAppend (curvePlot(), dragPts.back().x, pt.x))
                 dragPts.push_back (pt);
         }
         repaint();
@@ -327,11 +328,17 @@ private:
     static constexpr int libraryH = 28;
     static constexpr int buttonH = 36;
 
+    upic::curve_plot::Plot curvePlot() const
+    {
+        const auto r = plotRect();
+        return { r.getX(), r.getY(), r.getWidth(), r.getHeight() };
+    }
+
     upic::TablePoint pointAt (juce::Point<float> p) const
     {
-        const auto plot = plotRect();
-        const float nx = juce::jlimit (0.0f, 1.0f, (p.x - plot.getX()) / juce::jmax (1.0f, plot.getWidth()));
-        const float ny = juce::jlimit (0.0f, 1.0f, (p.y - plot.getY()) / juce::jmax (1.0f, plot.getHeight()));
+        const auto plot = curvePlot();
+        const float nx = upic::curve_plot::normX (plot, p.x);
+        const float ny = upic::curve_plot::normYTop (plot, p.y);
         const double loLog = std::log2 (ambLoHz), hiLog = std::log2 (ambHiHz);
         upic::TablePoint tp;
         tp.x = nx;
@@ -341,8 +348,7 @@ private:
 
     float xForNorm (float n) const
     {
-        const auto plot = plotRect();
-        return plot.getX() + juce::jlimit (0.0f, 1.0f, n) * plot.getWidth();
+        return upic::curve_plot::xFor (curvePlot(), n);
     }
 
     float yForLog2 (double l) const

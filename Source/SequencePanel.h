@@ -5,6 +5,7 @@
 #include "SequenceTransport.h"
 #include "OverlayCard.h"
 #include "CardTheme.h"
+#include "CurvePlot.h"
 
 //==============================================================================
 // WP4: the performance-sequence panel.
@@ -183,8 +184,7 @@ public:
             bool started = false;
             for (auto& p : line)
             {
-                const float x = plot.getX()
-                    + (float) juce::jlimit (0.0, 1.0, p.t / len) * plot.getWidth();
+                const float x = xFor (p, len);
                 const float y = yFor (p, pages);
                 if (! started) { path.startNewSubPath (x, y); started = true; }
                 else path.lineTo (x, y);
@@ -260,8 +260,7 @@ public:
 
         auto& p = dragPoints[(size_t) selectedPoint];
         p.t = juce::jlimit (0.0, (double) upic::limits::kMaxSequenceSeconds,
-                            (double) juce::jlimit (0.0f, 1.0f,
-                                (e.position.x - plot.getX()) / juce::jmax (1.0f, plot.getWidth())) * len);
+                            (double) upic::curve_plot::normX (curvePlot (plot), e.position.x) * len);
         p.page = juce::jlimit (0, pages - 1,
                                (int) ((plot.getBottom() - e.position.y) / juce::jmax (1.0f, laneH)));
         const double dur = pageDuration (p.page);
@@ -333,10 +332,14 @@ private:
         return upic::sequence_transport::kDefaultPageSeconds;
     }
 
+    static upic::curve_plot::Plot curvePlot (const juce::Rectangle<float>& r)
+    {
+        return { r.getX(), r.getY(), r.getWidth(), r.getHeight() };
+    }
+
     float xFor (const upic::PerformancePoint& p, double len) const
     {
-        const auto plot = plotRect();
-        return plot.getX() + (float) juce::jlimit (0.0, 1.0, p.t / len) * plot.getWidth();
+        return upic::curve_plot::xFor (curvePlot (plotRect()), (float) (p.t / len));
     }
 
     float yFor (const upic::PerformancePoint& p, int pages) const

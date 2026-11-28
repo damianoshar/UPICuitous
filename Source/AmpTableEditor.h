@@ -4,6 +4,7 @@
 #include "UpicModel.h"
 #include "OverlayCard.h"
 #include "CardTheme.h"
+#include "CurvePlot.h"
 
 //==============================================================================
 // WP2: the amplitude conversion-table bank editor.
@@ -214,7 +215,7 @@ public:
         g.setColour (juce::Colour (0xff2a2a36));
         for (int q = 1; q < 4; ++q)
         {
-            const float x = plot.getX() + plot.getWidth() * (float) q / 4.0f;
+            const float x = upic::curve_plot::xFor (curvePlot(), (float) q / 4.0f);
             const float y = plot.getY() + plot.getHeight() * (float) q / 4.0f;
             g.drawVerticalLine ((int) x, plot.getY(), plot.getBottom());
             g.drawHorizontalLine ((int) y, plot.getX(), plot.getRight());
@@ -321,8 +322,8 @@ public:
     {
         if (! dragging) return;
         const auto pt = pointAt (e.position);
-        const float minStep = 3.0f / juce::jmax (1.0f, plotRect().getWidth());
-        if (dragPts.empty() || std::abs (pt.x - dragPts.back().x) >= minStep)
+        if (dragPts.empty()
+            || upic::curve_plot::shouldAppend (curvePlot(), dragPts.back().x, pt.x))
             dragPts.push_back (pt);
         repaint();
     }
@@ -371,25 +372,29 @@ private:
     static constexpr int listW = 210;
     static constexpr int rowH = 22;
 
+    upic::curve_plot::Plot curvePlot() const
+    {
+        const auto r = plotRect();
+        return { r.getX(), r.getY(), r.getWidth(), r.getHeight() };
+    }
+
     upic::EnvPoint pointAt (juce::Point<float> p) const
     {
-        const auto plot = plotRect();
+        const auto plot = curvePlot();
         upic::EnvPoint pt;
-        pt.x = juce::jlimit (0.0f, 1.0f, (p.x - plot.getX()) / juce::jmax (1.0f, plot.getWidth()));
-        pt.y = juce::jlimit (0.0f, 1.0f, (plot.getBottom() - p.y) / juce::jmax (1.0f, plot.getHeight()));
+        pt.x = upic::curve_plot::normX (plot, p.x);
+        pt.y = upic::curve_plot::normY (plot, p.y);
         return pt;
     }
 
     float xFor (float x) const
     {
-        const auto plot = plotRect();
-        return plot.getX() + juce::jlimit (0.0f, 1.0f, x) * plot.getWidth();
+        return upic::curve_plot::xFor (curvePlot(), x);
     }
 
     float yFor (float y) const
     {
-        const auto plot = plotRect();
-        return plot.getBottom() - juce::jlimit (0.0f, 1.0f, y) * plot.getHeight();
+        return upic::curve_plot::yFor (curvePlot(), y);
     }
 
     void commitCurve (const std::vector<upic::EnvPoint>& pts)

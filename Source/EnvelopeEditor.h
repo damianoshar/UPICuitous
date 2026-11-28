@@ -1,6 +1,7 @@
 #pragma once
 #include <JuceHeader.h>
 #include "UpicModel.h"
+#include "CurvePlot.h"
 #include <algorithm>
 #include <functional>
 
@@ -224,7 +225,7 @@ public:
         {
             float t = i / 200.0f;
             float v = e->valueAt(t);
-            p.lineTo(plot.getX() + t * plot.getWidth(), plot.getBottom() - v * plot.getHeight());
+            p.lineTo(toPixel({ t, v }, plot));
         }
         p.lineTo(plot.getRight(), plot.getBottom());
         p.closeSubPath();
@@ -236,7 +237,7 @@ public:
         {
             float t = i / 200.0f;
             float v = e->valueAt(t);
-            juce::Point<float> q(plot.getX() + t * plot.getWidth(), plot.getBottom() - v * plot.getHeight());
+            juce::Point<float> q = toPixel({ t, v }, plot);
             if (f) { l.startNewSubPath(q); f = false; } else l.lineTo(q);
         }
         g.setColour(e->colour); g.strokePath(l, juce::PathStrokeType(1.8f));
@@ -344,7 +345,7 @@ public:
             // a tap on the curve: place the insertion spot, drop the selection
             dragBase.clear();
             if (! additive) clearSelection();
-            candX = juce::jlimit(0.0f, 1.0f, (e.position.x - plot.getX()) / plot.getWidth());
+            candX = upic::curve_plot::normX (curvePlot (plot), e.position.x);
         }
         updateButtons();
         repaint();
@@ -356,8 +357,8 @@ public:
         auto plot = plotRect();
         const juce::ScopedLock modelSl (modelLock != nullptr ? *modelLock : dummyLock);
 
-        const float dx = (e.position.x - dragStartPos.x) / plot.getWidth();
-        const float dy = -(e.position.y - dragStartPos.y) / plot.getHeight();
+        const float dx = upic::curve_plot::deltaX (curvePlot (plot), e.position.x, dragStartPos.x);
+        const float dy = upic::curve_plot::deltaY (curvePlot (plot), e.position.y, dragStartPos.y);
         auto items = dragBase;
         for (auto& item : items)
         {
@@ -401,8 +402,8 @@ public:
         env = current(); if (!env) return; // the fork may have replaced it
         const juce::ScopedLock modelSl (modelLock != nullptr ? *modelLock : dummyLock);
         upic::EnvPoint p{
-            juce::jlimit(0.0f, 1.0f, (e.position.x - plot.getX()) / plot.getWidth()),
-            juce::jlimit(0.0f, 1.0f, 1.0f - (e.position.y - plot.getY()) / plot.getHeight())
+            upic::curve_plot::normX (curvePlot (plot), e.position.x),
+            upic::curve_plot::normY (curvePlot (plot), e.position.y)
         };
         auto ins = std::upper_bound(env->points.begin(), env->points.end(), p,
                                     [](const upic::EnvPoint& a, const upic::EnvPoint& b){ return a.x < b.x; });
@@ -486,8 +487,13 @@ private:
     }
     juce::Rectangle<float> plotRect() const
     { auto r = getLocalBounds().toFloat().reduced(6); r.removeFromTop(kHeaderH); return r; }
+    static upic::curve_plot::Plot curvePlot (const juce::Rectangle<float>& r)
+    { return { r.getX(), r.getY(), r.getWidth(), r.getHeight() }; }
     juce::Point<float> toPixel(upic::EnvPoint p, juce::Rectangle<float> plot) const
-    { return { plot.getX() + p.x * plot.getWidth(), plot.getBottom() - p.y * plot.getHeight() }; }
+    {
+        const auto r = curvePlot (plot);
+        return { upic::curve_plot::xFor (r, p.x), upic::curve_plot::yFor (r, p.y) };
+    }
     int nearest(juce::Point<float> pos, juce::Rectangle<float> plot, float maxD = 12.0f) const
     {
         auto* env = current(); if (!env) return -1;

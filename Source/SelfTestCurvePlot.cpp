@@ -6,6 +6,7 @@
 #include "FreqTableEditor.h"
 #include "PerformanceView.h"
 #include "SequencePanel.h"
+#include "CurvePlot.h"
 
 //==============================================================================
 // R5.13 (the review's R053): the curve plot's mapping.
@@ -71,6 +72,16 @@ namespace
     float refNY (const PlotRef& p, float py)
     {
         return juce::jlimit (0.0f, 1.0f, (p.y + p.h - py) / juce::jmax (1.0f, p.h));
+    }
+
+    float refNYTop (const PlotRef& p, float py)
+    {
+        return juce::jlimit (0.0f, 1.0f, (py - p.y) / juce::jmax (1.0f, p.h));
+    }
+
+    upic::curve_plot::Plot edgePlot (const PlotRef& p)
+    {
+        return { p.x, p.y, p.w, p.h };
     }
 
     float refStep (const PlotRef& p)
@@ -169,6 +180,58 @@ void upic::runCurvePlotChecks (upic::SelfTest& t)
     };
 
     const juce::Colour plotBorder (0xff3a4a6a);   // the overlay canvases' plot frame
+
+    // --- the edge: the mapping written down once --------------------------
+    {
+        const PlotRef plots[] = {
+            { 267.0f, 186.0f, 518.0f, 428.0f },   // an amplitude plot
+            { 6.0f, 32.0f, 588.0f, 262.0f },      // the envelope's plot
+            { 0.0f, 0.0f, 1.0f, 1.0f },           // the smallest plot
+            { 10.0f, 20.0f, 0.0f, 0.0f },         // the degenerate plot
+            { 0.5f, 1.5f, 3.25f, 4.75f },         // fractional pixels
+        };
+        const float ns[] = { -1.0f, 0.0f, 0.25f, 0.5f, 0.999f, 1.0f, 2.0f };
+
+        bool xOk = true, yOk = true, xnOk = true, yNormOk = true, stepOk = true;
+        for (const auto& p : plots)
+        {
+            const auto e = edgePlot (p);
+            for (float n : ns)
+            {
+                xOk = xOk && close (upic::curve_plot::xFor (e, n), refX (p, n));
+                yOk = yOk && close (upic::curve_plot::yFor (e, n), refY (p, n));
+            }
+            const float xs[] = { p.x - 10.0f, p.x, p.x + p.w * 0.25f,
+                                 p.x + p.w, p.x + p.w + 10.0f };
+            for (float px : xs)
+                xnOk = xnOk && close (upic::curve_plot::normX (e, px), refNX (p, px));
+            const float ys[] = { p.y - 10.0f, p.y, p.y + p.h * 0.25f,
+                                 p.y + p.h, p.y + p.h + 10.0f };
+            for (float py : ys)
+                yNormOk = yNormOk && close (upic::curve_plot::normY (e, py), refNY (p, py))
+                          && close (upic::curve_plot::normYTop (e, py), refNYTop (p, py));
+            stepOk = stepOk && close (upic::curve_plot::freehandStep (e), refStep (p));
+            const float deltas[] = { 0.0f, refStep (p) * 0.5f, refStep (p), refStep (p) * 3.0f };
+            for (float d : deltas)
+                stepOk = stepOk
+                    && upic::curve_plot::shouldAppend (e, 0.0f, d)
+                       == (std::abs (d) >= refStep (p));
+        }
+        check (xOk, "R5.13 the edge maps x across the plot like the editors did");
+        check (yOk, "R5.13 the edge maps y up the plot like the editors did");
+        check (xnOk, "R5.13 the edge reads x back like the editors did");
+        check (yNormOk, "R5.13 the edge reads y back from the bottom and from the top");
+        check (stepOk, "R5.13 the edge keeps the freehand rule: one sample per three pixels");
+
+        const PlotRef p = plots[0];
+        const auto e = edgePlot (p);
+        const bool deltaOk = close (upic::curve_plot::deltaX (e, p.x + 30.0f, p.x + 10.0f),
+                                    20.0f / p.w)
+                             && close (upic::curve_plot::deltaY (e, p.y + p.h - 30.0f,
+                                                                 p.y + p.h - 10.0f),
+                                       20.0f / p.h);
+        check (deltaOk, "R5.13 the edge measures a drag in the plot's own units");
+    }
 
     // --- the amplitude tables: the unit square and the freehand rule -------
     {
@@ -381,7 +444,7 @@ void upic::runCurvePlotChecks (upic::SelfTest& t)
             upic::TablePoint tp;
             tp.x = refNX (plot, p.x);
             // the editor's y is the log frequency, measured from the top
-            const float ny = juce::jlimit (0.0f, 1.0f, (p.y - plot.y) / juce::jmax (1.0f, plot.h));
+            const float ny = refNYTop (plot, p.y);
             tp.log2Hz = (float) (hiLog - (double) ny * (hiLog - loLog));
             return tp;
         };

@@ -3,6 +3,7 @@
 #include "UpicModel.h"
 #include "OverlayCard.h"
 #include "CardTheme.h"
+#include "CurvePlot.h"
 
 //==============================================================================
 // WP6.4: the mixer panel. The channel list (with the name, the level, the
@@ -527,12 +528,18 @@ private:
         if (onMuteSolo) onMuteSolo (sel, muteBtn.getToggleState(), soloBtn.getToggleState());
     }
 
+    upic::curve_plot::Plot curvePlot() const
+    {
+        const auto r = plotRect();
+        return { r.getX(), r.getY(), r.getWidth(), r.getHeight() };
+    }
+
     upic::EnvPoint pointAt (juce::Point<float> p) const
     {
-        const auto plot = plotRect();
+        const auto plot = curvePlot();
         upic::EnvPoint pt;
-        pt.x = juce::jlimit (0.0f, 1.0f, (p.x - plot.getX()) / juce::jmax (1.0f, plot.getWidth()));
-        pt.y = juce::jlimit (0.0f, 1.0f, (plot.getBottom() - p.y) / juce::jmax (1.0f, plot.getHeight()));
+        pt.x = upic::curve_plot::normX (plot, p.x);
+        pt.y = upic::curve_plot::normY (plot, p.y);
         return pt;
     }
     // The curve's point count is capped (the piece format's limit - the
@@ -556,13 +563,11 @@ private:
     }
     float xFor (float x) const
     {
-        const auto plot = plotRect();
-        return plot.getX() + juce::jlimit (0.0f, 1.0f, x) * plot.getWidth();
+        return upic::curve_plot::xFor (curvePlot(), x);
     }
     float yFor (float y) const
     {
-        const auto plot = plotRect();
-        return plot.getBottom() - juce::jlimit (0.0f, 1.0f, y) * plot.getHeight();
+        return upic::curve_plot::yFor (curvePlot(), y);
     }
     void commitPreset (int p)
     {

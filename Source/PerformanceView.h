@@ -6,6 +6,7 @@
 #include "SequenceTransport.h"
 #include "OverlayCard.h"
 #include "CardTheme.h"
+#include "CurvePlot.h"
 
 //==============================================================================
 // WP8: the performance view.
@@ -543,6 +544,11 @@ private:
         return right.reduced (8, 4).toFloat();
     }
 
+    static upic::curve_plot::Plot curvePlot (const juce::Rectangle<float>& r)
+    {
+        return { r.getX(), r.getY(), r.getWidth(), r.getHeight() };
+    }
+
     void layoutGroups()
     {
         const int w = juce::jmax (120, groupViewport.getWidth());
@@ -594,8 +600,8 @@ private:
             bool started = false;
             for (const auto& p : trail)
             {
-                const float x = plot.getX()
-                    + (float) juce::jlimit (0.0, 1.0, (p.t - t0) / (t1 - t0)) * plot.getWidth();
+                const float x = upic::curve_plot::xFor (curvePlot (plot),
+                    (float) juce::jlimit (0.0, 1.0, (p.t - t0) / (t1 - t0)));
                 const float y = yFor (p, pages, laneH, plot);
                 if (! started) { path.startNewSubPath (x, y); started = true; }
                 else path.lineTo (x, y);
