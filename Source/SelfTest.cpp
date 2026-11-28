@@ -221,6 +221,8 @@ int upic::runSelfTest()
     upic::runOverlayCardChecks (t);
     // R5.12: the card's look - the backdrop, the card, the border and the radius.
     upic::runCardThemeChecks (t);
+    // R5.13: the curve plot's mapping - the unit square, the drag delta and the freehand rule.
+    upic::runCurvePlotChecks (t);
     upic::runLibraryModelChecks (t);
     upic::runWP7Checks (t);
     upic::runExportChecks (t);
