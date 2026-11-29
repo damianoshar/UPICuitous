@@ -233,6 +233,8 @@ int upic::runSelfTest()
     upic::runLookAndFeelChecks (t);
     // R5.23: the controls' look - the sliders, the buttons and the knobs.
     upic::runControlThemeChecks (t);
+    // R5.24: the app's text - the labels' levels and the lists' row text.
+    upic::runTextThemeChecks (t);
     upic::runLibraryModelChecks (t);
     upic::runWP7Checks (t);
     upic::runExportChecks (t);

@@ -122,6 +122,7 @@ namespace upic
     void runThemeRegistryChecks (SelfTest& t);         // R5.21: the theme registry - every named role, one owner
     void runLookAndFeelChecks (SelfTest& t);           // R5.22: the look and feel - the fonts, the icons and the knob's fallback
     void runControlThemeChecks (SelfTest& t);          // R5.23: the controls' look - the sliders, the buttons and the knobs
+    void runTextThemeChecks (SelfTest& t);             // R5.24: the app's text - the labels' levels and the lists' row text
     void runLibraryModelChecks (SelfTest& t); // F2/F3: the banks and their commands
     void runWP7Checks (SelfTest& t);          // WP7: the user library and extraction
     void runExportChecks (SelfTest& t);
