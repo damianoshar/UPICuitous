@@ -1,6 +1,7 @@
 #include <JuceHeader.h>
 #include "SelfTest.h"
 #include "ScoreEditor.h"
+#include "ScoreGridTheme.h"
 #include "UpicTheme.h"
 
 #include <cmath>
@@ -176,6 +177,23 @@ void upic::runScoreRenderChecks (SelfTest& t)
                "R5.16 the grid's labels are drawn",
                juce::String (countColour (img, juce::Colour (0xff8a8a99))));
 
+        // R5.16: the theme holds the grid's five roles.
+        check (countColour (img, juce::Colour (upic::score_grid_theme::kGrid)) > 100,
+               "R5.16 the theme's grid is the score's time grid",
+               juce::String (countColour (img, juce::Colour (upic::score_grid_theme::kGrid))));
+        check (countColour (img, juce::Colour (upic::score_grid_theme::kFaintLine)) > 0,
+               "R5.16 the theme's faint line is the score's faint line",
+               juce::String (countColour (img, juce::Colour (upic::score_grid_theme::kFaintLine))));
+        check (at (img, x, yC) == juce::Colour (upic::score_grid_theme::kStrongLine),
+               "R5.16 the theme's strong line is the score's C line",
+               at (img, x, yC).toDisplayString (true));
+        check (at (img, x, yA) == juce::Colour (upic::score_grid_theme::kReferenceLine),
+               "R5.16 the theme's reference line is the score's A440 line",
+               at (img, x, yA).toDisplayString (true));
+        check (countColour (img, juce::Colour (upic::score_grid_theme::kLabel)) > 0,
+               "R5.16 the theme's label is the score's label",
+               juce::String (countColour (img, juce::Colour (upic::score_grid_theme::kLabel))));
+
         rig.ed.setShowGrid (false);
         img = render (rig.ed);
         check (countColour (img, juce::Colour (0xff2a2a35)) == 0,
@@ -323,4 +341,23 @@ void upic::runScoreRenderChecks (SelfTest& t)
                && rig.ed.getTimeZoom() == zoom && rig.ed.getTimeOffset() == offset,
                "R5.1 painting does not mutate the model or the view");
     }
+
+    // --- the theme holds the grid's look ------------------------------------
+    check (upic::score_grid_theme::kGrid == 0xff2a2a35u
+           && upic::score_grid_theme::kFaintLine == 0xff26262fu
+           && upic::score_grid_theme::kStrongLine == 0xff3a3a4du
+           && upic::score_grid_theme::kReferenceLine == 0xffff9f0au
+           && upic::score_grid_theme::kLabel == 0xff8a8a99u,
+           "R5.16 the theme holds the score grid's look");
+
+    const std::uint32_t roles[] = { upic::score_grid_theme::kGrid,
+                                    upic::score_grid_theme::kFaintLine,
+                                    upic::score_grid_theme::kStrongLine,
+                                    upic::score_grid_theme::kReferenceLine,
+                                    upic::score_grid_theme::kLabel };
+    bool distinct = true;
+    for (int i = 0; i < 5; ++i)
+        for (int j = i + 1; j < 5; ++j)
+            distinct = distinct && roles[i] != roles[j];
+    check (distinct, "R5.16 the theme keeps the grid's five roles apart");
 }

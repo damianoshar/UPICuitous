@@ -1,5 +1,6 @@
 #include "ScoreRenderer.h"
 #include "CanvasTheme.h"
+#include "ScoreGridTheme.h"
 
 #include <algorithm>
 #include <cmath>
@@ -69,7 +70,7 @@ namespace upic
                 double dur = s.page->durationSec;
                 // vertical time lines every nice step
                 double step = niceStep(dur / 8.0);
-                g.setColour(juce::Colour(0xff2a2a35));
+                g.setColour(juce::Colour(upic::score_grid_theme::kGrid));
                 for (double t = 0; t <= dur + 1e-9; t += step)
                 {
                     float x = s.mapper.timeToX (t);
@@ -77,7 +78,7 @@ namespace upic
                     g.drawVerticalLine((int)x, r.getY(), r.getBottom());
                     if (x + 3 + 26 <= r.getRight()) // keep the label inside the plot
                         overlay.push_back({ juce::String((int)std::round(t)) + "s", 10.0f,
-                                            juce::Colour(0xff8a8a99), (int)x + 3, (int)r.getBottom() - 4 });
+                                            juce::Colour(upic::score_grid_theme::kLabel), (int)x + 3, (int)r.getBottom() - 4 });
                 }
                 // horizontal pitch lines. Osc tab: C octaves + the A440 line with
                 // note names. Sample and Live tabs: the same multiply-ratio grid -
@@ -104,7 +105,7 @@ namespace upic
                             float yh = s.mapper.freqToY (fh);
                             if (yh >= r.getY() && yh <= r.getBottom())
                             {
-                                g.setColour(juce::Colour(0xff26262f));
+                                g.setColour(juce::Colour(upic::score_grid_theme::kFaintLine));
                                 g.drawHorizontalLine((int) yh, r.getX(), r.getRight());
                             }
                         }
@@ -112,11 +113,11 @@ namespace upic
                         float y = s.mapper.freqToY (f);
                         if (y < r.getY() || y > r.getBottom()) continue;
                         const bool isRef = (k == 0);
-                        g.setColour(isRef ? juce::Colour(0xffff9f0a) : juce::Colour(0xff3a3a4d));
+                        g.setColour(isRef ? juce::Colour(upic::score_grid_theme::kReferenceLine) : juce::Colour(upic::score_grid_theme::kStrongLine));
                         g.drawHorizontalLine((int) y, r.getX(), r.getRight());
                         juce::String lab = ratioText(f / ref);
                         if (isRef) lab += (s.layer == 2 ? " (input)" : " (Ref)");
-                        overlay.push_back({ lab, 10.0f, juce::Colour(0xff8a8a99),
+                        overlay.push_back({ lab, 10.0f, juce::Colour(upic::score_grid_theme::kLabel),
                                             (int) r.getX() + 3, (int) y - 3 });
                     }
                 }
@@ -139,16 +140,16 @@ namespace upic
                             // the canvas is not a hatch: a scale with many
                             // degrees keeps only the first of them
                             if (++faint > 120) continue;
-                            g.setColour(juce::Colour(0xff26262f));
+                            g.setColour(juce::Colour(upic::score_grid_theme::kFaintLine));
                             g.drawHorizontalLine((int)y, r.getX(), r.getRight());
                             continue;
                         }
-                        g.setColour(juce::Colour(0xff3a3a4d));
+                        g.setColour(juce::Colour(upic::score_grid_theme::kStrongLine));
                         g.drawHorizontalLine((int)y, r.getX(), r.getRight());
                         const int octave = (int) std::floor(st.step / (double) n);
                         overlay.push_back({ juce::MidiMessage::getMidiNoteName(s.tuning->baseNote + 12 * octave,
                                                                                true, true, 3),
-                                            10.0f, juce::Colour(0xff8a8a99), (int)r.getX() + 3, (int)y - 3 });
+                                            10.0f, juce::Colour(upic::score_grid_theme::kLabel), (int)r.getX() + 3, (int)y - 3 });
                     }
                 }
                 else
@@ -160,15 +161,15 @@ namespace upic
                     const bool isA440 = (midi == 69);
                     float y = s.mapper.freqToY (f);
                     if (y < r.getY() || y > r.getBottom()) continue;
-                    if (isA440) g.setColour(juce::Colour(0xffff9f0a));
-                    else if (isC) g.setColour(juce::Colour(0xff3a3a4d));
-                    else if (midi % 12 == 7 || midi % 12 == 5) g.setColour(juce::Colour(0xff26262f));
+                    if (isA440) g.setColour(juce::Colour(upic::score_grid_theme::kReferenceLine));
+                    else if (isC) g.setColour(juce::Colour(upic::score_grid_theme::kStrongLine));
+                    else if (midi % 12 == 7 || midi % 12 == 5) g.setColour(juce::Colour(upic::score_grid_theme::kFaintLine));
                     else continue; // only draw some lines to avoid clutter
                     g.drawHorizontalLine((int)y, r.getX(), r.getRight());
                     if (isC || isA440)
                     {
                         overlay.push_back({ juce::MidiMessage::getMidiNoteName(midi, true, true, 3),
-                                            10.0f, juce::Colour(0xff8a8a99), (int)r.getX() + 3, (int)y - 3 });
+                                            10.0f, juce::Colour(upic::score_grid_theme::kLabel), (int)r.getX() + 3, (int)y - 3 });
                     }
                 }
             }

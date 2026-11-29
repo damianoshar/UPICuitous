@@ -144,6 +144,7 @@
       <FILE id="cuPl75" name="CurvePlot.h" compile="0" resource="0" file="Source/CurvePlot.h"/>
       <FILE id="cvTh76" name="CanvasTheme.h" compile="0" resource="0" file="Source/CanvasTheme.h"/>
       <FILE id="lsTh77" name="ListTheme.h" compile="0" resource="0" file="Source/ListTheme.h"/>
+      <FILE id="sgTh78" name="ScoreGridTheme.h" compile="0" resource="0" file="Source/ScoreGridTheme.h"/>
       <FILE id="sVbr01" name="ScoreViewBar.h" compile="0" resource="0"
             file="Source/ScoreViewBar.h"/>
       <FILE id="kNOb01" name="Knob.h" compile="0" resource="0"
