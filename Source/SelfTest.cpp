@@ -231,6 +231,8 @@ int upic::runSelfTest()
     upic::runThemeRegistryChecks (t);
     // R5.22: the look and feel - the fonts, the icons and the knob's fallback.
     upic::runLookAndFeelChecks (t);
+    // R5.23: the controls' look - the sliders, the buttons and the knobs.
+    upic::runControlThemeChecks (t);
     upic::runLibraryModelChecks (t);
     upic::runWP7Checks (t);
     upic::runExportChecks (t);
