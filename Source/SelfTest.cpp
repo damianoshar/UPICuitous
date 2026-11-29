@@ -225,6 +225,8 @@ int upic::runSelfTest()
     upic::runCurvePlotChecks (t);
     // R5.14: the canvas's look - the overlay and the inspector surfaces.
     upic::runCanvasThemeChecks (t);
+    // R5.15: the lists' look - the surface, the border and the selected row.
+    upic::runListThemeChecks (t);
     upic::runLibraryModelChecks (t);
     upic::runWP7Checks (t);
     upic::runExportChecks (t);
