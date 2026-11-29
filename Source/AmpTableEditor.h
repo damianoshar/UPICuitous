@@ -6,6 +6,7 @@
 #include "CardTheme.h"
 #include "CanvasTheme.h"
 #include "CurvePlot.h"
+#include "ListTheme.h"
 
 //==============================================================================
 // WP2: the amplitude conversion-table bank editor.
@@ -184,10 +185,10 @@ public:
 
         // --- the bank list ---
         auto list = listRect();
-        g.setColour (juce::Colour (0xff14141a));
+        g.setColour (juce::Colour (upic::list_theme::kFill));
         g.fillRect (list);
-        g.setColour (juce::Colour (0xff34343f));
-        g.drawRect (list, 1);
+        g.setColour (juce::Colour (upic::list_theme::kBorder));
+        g.drawRect (list, upic::list_theme::kBorderWidth);
         for (int i = 0; i < (int) bank.size(); ++i)
         {
             auto row = juce::Rectangle<int> (list.getX() + 2, list.getY() + 2 + i * rowH,
@@ -195,7 +196,7 @@ public:
             if (! list.contains (row)) break;
             if (i == sel)
             {
-                g.setColour (juce::Colour (0xff2c3e58));
+                g.setColour (juce::Colour (upic::list_theme::kSelectedRow));
                 g.fillRect (row);
             }
             g.setColour (bank[(size_t) i].colour);

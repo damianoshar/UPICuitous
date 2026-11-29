@@ -5,6 +5,7 @@
 #include "CardTheme.h"
 #include "CanvasTheme.h"
 #include "CurvePlot.h"
+#include "ListTheme.h"
 
 //==============================================================================
 // WP6.4: the mixer panel. The channel list (with the name, the level, the
@@ -249,10 +250,10 @@ public:
                     juce::Justification::centredLeft);
 
         auto list = listRect();
-        g.setColour (juce::Colour (0xff14141a));
+        g.setColour (juce::Colour (upic::list_theme::kFill));
         g.fillRect (list);
-        g.setColour (juce::Colour (0xff34343f));
-        g.drawRect (list, 1);
+        g.setColour (juce::Colour (upic::list_theme::kBorder));
+        g.drawRect (list, upic::list_theme::kBorderWidth);
         for (int i = listScroll; i < (int) shown.size(); ++i)
         {
             // L3: the first visible row is the one the list is scrolled to.
@@ -261,7 +262,7 @@ public:
                                              list.getWidth() - 4, rowH);
             if (! list.contains (row)) break;
             const auto& c = shown[(size_t) i];
-            if (i == sel) { g.setColour (juce::Colour (0xff2c3e58)); g.fillRect (row); }
+            if (i == sel) { g.setColour (juce::Colour (upic::list_theme::kSelectedRow)); g.fillRect (row); }
             g.setColour (c.colour);
             g.fillRect (row.removeFromLeft (10).reduced (2, 5));
             g.setColour (juce::Colour (0xffd0d0d8));

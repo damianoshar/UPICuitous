@@ -3,6 +3,7 @@
 #include "UpicModel.h"
 #include "OverlayCard.h"
 #include "CardTheme.h"
+#include "ListTheme.h"
 
 //==============================================================================
 // WP3: the arc-group panel.
@@ -241,10 +242,10 @@ public:
                     juce::Justification::centredLeft);
 
         auto list = listRect();
-        g.setColour (juce::Colour (0xff14141a));
+        g.setColour (juce::Colour (upic::list_theme::kFill));
         g.fillRect (list);
-        g.setColour (juce::Colour (0xff34343f));
-        g.drawRect (list, 1);
+        g.setColour (juce::Colour (upic::list_theme::kBorder));
+        g.drawRect (list, upic::list_theme::kBorderWidth);
         for (int i = 0; i < (int) shownGroups.size(); ++i)
         {
             auto row = juce::Rectangle<int> (list.getX() + 2, list.getY() + 2 + i * rowH,
@@ -253,7 +254,7 @@ public:
             const auto& grp = shownGroups[(size_t) i];
             if (i == sel)
             {
-                g.setColour (juce::Colour (0xff2c3e58));
+                g.setColour (juce::Colour (upic::list_theme::kSelectedRow));
                 g.fillRect (row);
             }
             g.setColour (grp.colour);

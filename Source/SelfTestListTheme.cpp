@@ -1,5 +1,6 @@
 #include <JuceHeader.h>
 #include "SelfTest.h"
+#include "ListTheme.h"
 #include "AmpTableEditor.h"
 #include "ChannelPanel.h"
 #include "GroupPanel.h"
@@ -84,6 +85,23 @@ void upic::runListThemeChecks (upic::SelfTest& t)
     const juce::Colour listBorder (0xff34343f);
     const juce::Colour listSelected (0xff2c3e58);
 
+    auto checkThemed = [&] (const juce::String& name, const juce::Image& img,
+                            const juce::Rectangle<int>& list)
+    {
+        const auto surface = surfaceOf (img, list);
+        const auto border = borderOf (img, list);
+        const auto selected = selectedRowOf (img, list);
+        check (surface == juce::Colour (upic::list_theme::kFill),
+               "R5.15 the theme's surface is " + name + "'s surface",
+               surface.toDisplayString (true));
+        check (border == juce::Colour (upic::list_theme::kBorder),
+               "R5.15 the theme's border is " + name + "'s border",
+               border.toDisplayString (true));
+        check (selected == juce::Colour (upic::list_theme::kSelectedRow),
+               "R5.15 the theme's selected row is " + name + "'s selected row",
+               selected.toDisplayString (true));
+    };
+
     juce::Colour ampFill, ampBorder, ampSelected;
     juce::Colour chFill, chBorder, chSelected;
     juce::Colour gpFill, gpBorder, gpSelected;
@@ -113,6 +131,7 @@ void upic::runListThemeChecks (upic::SelfTest& t)
         check (ampSelected == listSelected,
                "R5.15 the amplitude tables' list paints the selected row",
                ampSelected.toDisplayString (true));
+        checkThemed ("the amplitude tables", img, list);
     }
 
     // --- the mixer's channel list -------------------------------------------
@@ -140,6 +159,7 @@ void upic::runListThemeChecks (upic::SelfTest& t)
         check (chSelected == listSelected,
                "R5.15 the mixer's list paints the selected row",
                chSelected.toDisplayString (true));
+        checkThemed ("the mixer", img, list);
     }
 
     // --- the arc-group panel's list -----------------------------------------
@@ -168,6 +188,7 @@ void upic::runListThemeChecks (upic::SelfTest& t)
         check (gpSelected == listSelected,
                "R5.15 the group panel's list paints the selected row",
                gpSelected.toDisplayString (true));
+        checkThemed ("the group panel", img, list);
     }
 
     // --- one look ------------------------------------------------------------
@@ -188,4 +209,16 @@ void upic::runListThemeChecks (upic::SelfTest& t)
     check (ampSelected != ampFill && ampSelected != ampBorder,
            "R5.15 the selected row is not the list's surface or border",
            ampSelected.toDisplayString (true));
+
+    // --- the theme holds the look the lists have always painted ------------
+    check (upic::list_theme::kFill == 0xff14141au
+           && upic::list_theme::kBorder == 0xff34343fu
+           && upic::list_theme::kSelectedRow == 0xff2c3e58u
+           && upic::list_theme::kBorderWidth == 1,
+           "R5.15 the theme holds the lists' look",
+           juce::String (upic::list_theme::kBorderWidth) + " px border");
+
+    check (upic::list_theme::kSelectedRow != upic::list_theme::kFill
+           && upic::list_theme::kSelectedRow != upic::list_theme::kBorder,
+           "R5.15 the theme keeps the selected row apart");
 }
