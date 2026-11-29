@@ -161,6 +161,21 @@ void upic::runScoreRenderChecks (SelfTest& t)
                "R5.1 a C line is drawn",
                at (img, x, yC).toDisplayString (true));
 
+        // R5.16: the grid's other two roles - the faint pitch lines and the
+        // labels - are part of the same look.
+        check (countColour (img, juce::Colour (0xff26262f)) > 0,
+               "R5.16 the faint pitch lines are drawn",
+               juce::String (countColour (img, juce::Colour (0xff26262f))));
+
+        const int yF = (int) rig.ed.freqToY (upic::midiToFreq (65.0));
+        check (at (img, x, yF) == juce::Colour (0xff26262f),
+               "R5.16 a faint pitch line is faint",
+               at (img, x, yF).toDisplayString (true));
+
+        check (countColour (img, juce::Colour (0xff8a8a99)) > 0,
+               "R5.16 the grid's labels are drawn",
+               juce::String (countColour (img, juce::Colour (0xff8a8a99))));
+
         rig.ed.setShowGrid (false);
         img = render (rig.ed);
         check (countColour (img, juce::Colour (0xff2a2a35)) == 0,
