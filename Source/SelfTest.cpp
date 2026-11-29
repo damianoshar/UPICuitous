@@ -229,6 +229,8 @@ int upic::runSelfTest()
     upic::runListThemeChecks (t);
     // R5.21: the theme registry - every named role, one owner.
     upic::runThemeRegistryChecks (t);
+    // R5.22: the look and feel - the fonts, the icons and the knob's fallback.
+    upic::runLookAndFeelChecks (t);
     upic::runLibraryModelChecks (t);
     upic::runWP7Checks (t);
     upic::runExportChecks (t);
