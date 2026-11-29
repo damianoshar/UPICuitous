@@ -148,6 +148,7 @@
       <FILE id="szTh79" name="ScoreZoneTheme.h" compile="0" resource="0" file="Source/ScoreZoneTheme.h"/>
       <FILE id="scTh80" name="ScoreChromeTheme.h" compile="0" resource="0" file="Source/ScoreChromeTheme.h"/>
       <FILE id="sgdTh81" name="ScoreGuideTheme.h" compile="0" resource="0" file="Source/ScoreGuideTheme.h"/>
+      <FILE id="sgtTh82" name="ScoreGestureTheme.h" compile="0" resource="0" file="Source/ScoreGestureTheme.h"/>
       <FILE id="sVbr01" name="ScoreViewBar.h" compile="0" resource="0"
             file="Source/ScoreViewBar.h"/>
       <FILE id="kNOb01" name="Knob.h" compile="0" resource="0"

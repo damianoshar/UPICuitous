@@ -4,6 +4,7 @@
 #include "ScoreZoneTheme.h"
 #include "ScoreChromeTheme.h"
 #include "ScoreGuideTheme.h"
+#include "ScoreGestureTheme.h"
 
 #include <algorithm>
 #include <cmath>
@@ -298,19 +299,19 @@ namespace upic
             // in-progress stroke
             if (s.strokePts != nullptr && !s.strokePts->empty())
             {
-                g.setColour(juce::Colours::white.withAlpha(0.9f));
+                g.setColour(juce::Colour(upic::score_gesture_theme::kInk).withAlpha(0.9f));
                 juce::Path p; bool f = true;
                 for (const auto& q : *s.strokePts) { if (f) { p.startNewSubPath(q.pos); f = false; } else p.lineTo(q.pos); }
                 g.strokePath(p, juce::PathStrokeType(1.5f, juce::PathStrokeType::beveled, juce::PathStrokeType::rounded));
             }
             if (s.hasLineAnchor) // rubber band
             {
-                g.setColour(juce::Colours::white.withAlpha(0.7f));
+                g.setColour(juce::Colour(upic::score_gesture_theme::kInk).withAlpha(0.7f));
                 g.drawLine(s.lineAnchor.x, s.lineAnchor.y, s.lastMouse.x, s.lastMouse.y, 1.5f);
             }
             if (s.drawingZone) // zone rubber rectangle
             {
-                g.setColour(juce::Colours::white.withAlpha(0.5f));
+                g.setColour(juce::Colour(upic::score_gesture_theme::kInk).withAlpha(0.5f));
                 g.drawRect(s.zoneRubberRect, 1.0f);
             }
 
@@ -318,9 +319,9 @@ namespace upic
             if (s.selectingMarquee)
             {
                 auto mr = s.marqueeRect;
-                g.setColour(juce::Colour(0x30ffffff));
+                g.setColour(juce::Colour(upic::score_gesture_theme::kMarqueeFill));
                 g.fillRect(mr);
-                g.setColour(juce::Colour(0xff8ab0ff));
+                g.setColour(juce::Colour(upic::score_gesture_theme::kMarqueeBorder));
                 g.drawRect(mr, 1.0f);
             }
 

@@ -5,6 +5,7 @@
 #include "ScoreZoneTheme.h"
 #include "ScoreChromeTheme.h"
 #include "ScoreGuideTheme.h"
+#include "ScoreGestureTheme.h"
 #include "UpicTheme.h"
 
 #include <cmath>
@@ -585,6 +586,14 @@ void upic::runScoreRenderChecks (SelfTest& t)
                "R5.20 the in-progress stroke is drawn",
                at (img, 150, 100).toDisplayString (true) + " vs "
                    + expected.toDisplayString (true));
+
+        // R5.20: the theme holds the ink's colour.
+        const auto themed = juce::Colour (0xff1e1e26)
+                                .overlaidWith (juce::Colour (upic::score_gesture_theme::kInk).withAlpha (0.9f));
+        check (near (at (img, 150, 100), themed),
+               "R5.20 the theme's ink is the stroke's ink",
+               at (img, 150, 100).toDisplayString (true) + " vs "
+                   + themed.toDisplayString (true));
     }
 
     {
@@ -603,6 +612,14 @@ void upic::runScoreRenderChecks (SelfTest& t)
                "R5.20 the rubber band is drawn",
                at (img, 150, 100).toDisplayString (true) + " vs "
                    + expected.toDisplayString (true));
+
+        // R5.20: the theme holds the ink's colour.
+        const auto themed = juce::Colour (0xff1e1e26)
+                                .overlaidWith (juce::Colour (upic::score_gesture_theme::kInk).withAlpha (0.7f));
+        check (near (at (img, 150, 100), themed),
+               "R5.20 the theme's ink is the rubber band's ink",
+               at (img, 150, 100).toDisplayString (true) + " vs "
+                   + themed.toDisplayString (true));
     }
 
     {
@@ -621,6 +638,14 @@ void upic::runScoreRenderChecks (SelfTest& t)
                "R5.20 the zone's rubber rectangle is drawn",
                at (img, 150, 100).toDisplayString (true) + " vs "
                    + expected.toDisplayString (true));
+
+        // R5.20: the theme holds the ink's colour.
+        const auto themed = juce::Colour (0xff1e1e26)
+                                .overlaidWith (juce::Colour (upic::score_gesture_theme::kInk).withAlpha (0.5f));
+        check (near (at (img, 150, 100), themed),
+               "R5.20 the theme's ink is the rubber rectangle's ink",
+               at (img, 150, 100).toDisplayString (true) + " vs "
+                   + themed.toDisplayString (true));
     }
 
     {
@@ -642,6 +667,18 @@ void upic::runScoreRenderChecks (SelfTest& t)
 
         check (at (img, 150, 100) == juce::Colour (0xff8ab0ff),
                "R5.20 the marquee's frame is drawn",
+               at (img, 150, 100).toDisplayString (true));
+
+        // R5.20: the theme holds the marquee's colours.
+        const auto themedFill = juce::Colour (0xff1e1e26)
+                                    .overlaidWith (juce::Colour (upic::score_gesture_theme::kMarqueeFill));
+        check (near (at (img, 200, 150), themedFill),
+               "R5.20 the theme's fill is the marquee's fill",
+               at (img, 200, 150).toDisplayString (true) + " vs "
+                   + themedFill.toDisplayString (true));
+
+        check (at (img, 150, 100) == juce::Colour (upic::score_gesture_theme::kMarqueeBorder),
+               "R5.20 the theme's frame is the marquee's frame",
                at (img, 150, 100).toDisplayString (true));
     }
 
@@ -759,4 +796,19 @@ void upic::runScoreRenderChecks (SelfTest& t)
         for (int j = i + 1; j < 3; ++j)
             guidesApart = guidesApart && guideRoles[i] != guideRoles[j];
     check (guidesApart, "R5.19 the theme keeps the guides' three roles apart");
+
+    // --- the theme holds the gesture's look -----------------------------------
+    check (upic::score_gesture_theme::kInk == 0xffffffffu
+           && upic::score_gesture_theme::kMarqueeFill == 0x30ffffffu
+           && upic::score_gesture_theme::kMarqueeBorder == 0xff8ab0ffu,
+           "R5.20 the theme holds the score gesture's look");
+
+    const std::uint32_t gestureRoles[] = { upic::score_gesture_theme::kInk,
+                                           upic::score_gesture_theme::kMarqueeFill,
+                                           upic::score_gesture_theme::kMarqueeBorder };
+    bool gestureApart = true;
+    for (int i = 0; i < 3; ++i)
+        for (int j = i + 1; j < 3; ++j)
+            gestureApart = gestureApart && gestureRoles[i] != gestureRoles[j];
+    check (gestureApart, "R5.20 the theme keeps the gesture's three roles apart");
 }
