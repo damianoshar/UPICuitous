@@ -1,5 +1,6 @@
 #include <JuceHeader.h>
 #include "SelfTest.h"
+#include "CanvasTheme.h"
 #include "AmpTableEditor.h"
 #include "ChannelPanel.h"
 #include "EnvelopeEditor.h"
@@ -81,10 +82,10 @@ namespace
         const int t = (int) std::lround (p.y);
         const int r = (int) std::lround (p.x + p.w) - 1;
         const int b = (int) std::lround (p.y + p.h) - 1;
-        return channelDistance (at (img, l, t), c) <= 8
-            || channelDistance (at (img, r, t), c) <= 8
-            || channelDistance (at (img, l, b), c) <= 8
-            || channelDistance (at (img, r, b), c) <= 8;
+        return channelDistance (at (img, l, t), c) == 0
+            || channelDistance (at (img, r, t), c) == 0
+            || channelDistance (at (img, l, b), c) == 0
+            || channelDistance (at (img, r, b), c) == 0;
     }
 
     // A page with a wave, so the score canvas paints its plot.
@@ -136,6 +137,17 @@ void upic::runCanvasThemeChecks (upic::SelfTest& t)
                juce::String (plot.w) + " x " + juce::String (plot.h));
     };
 
+    auto checkThemed = [&] (const juce::String& name, const juce::Image& img,
+                            const PlotRef& plot, const upic::canvas_theme::Look& look,
+                            juce::Point<float> probe)
+    {
+        check (filledWith (img, probe, juce::Colour (look.fill))
+               && framed (img, plot, juce::Colour (look.border)),
+               "R5.14 the theme's canvas is " + name + "'s canvas",
+               at (img, (int) std::lround (probe.x), (int) std::lround (probe.y))
+                   .toDisplayString (true));
+    };
+
     // --- the overlay cards' canvases ---------------------------------------
     {
         AmpTableEditor ed;
@@ -149,6 +161,9 @@ void upic::runCanvasThemeChecks (upic::SelfTest& t)
         checkSurface ("the amplitude tables", "overlay", img, plot,
                       overlayFill, overlayBorder,
                       { plot.x + 6.0f, plot.y + 6.0f });
+        checkThemed ("the amplitude tables", img, plot,
+                     upic::canvas_theme::kOverlay,
+                     { plot.x + 6.0f, plot.y + 6.0f });
     }
 
     {
@@ -163,6 +178,8 @@ void upic::runCanvasThemeChecks (upic::SelfTest& t)
         checkSurface ("the mixer", "overlay", img, plot,
                       overlayFill, overlayBorder,
                       { plot.x + 6.0f, plot.y + 6.0f });
+        checkThemed ("the mixer", img, plot, upic::canvas_theme::kOverlay,
+                     { plot.x + 6.0f, plot.y + 6.0f });
     }
 
     {
@@ -182,6 +199,8 @@ void upic::runCanvasThemeChecks (upic::SelfTest& t)
         checkSurface ("the frequency table", "overlay", img, plot,
                       overlayFill, overlayBorder,
                       { plot.x + plot.w * 0.125f, plot.y + plot.h * 0.06f });
+        checkThemed ("the frequency table", img, plot, upic::canvas_theme::kOverlay,
+                     { plot.x + plot.w * 0.125f, plot.y + plot.h * 0.06f });
     }
 
     {
@@ -196,6 +215,8 @@ void upic::runCanvasThemeChecks (upic::SelfTest& t)
         checkSurface ("the sequence panel", "overlay", img, plot,
                       overlayFill, overlayBorder,
                       { plot.x + 6.0f, plot.y + 6.0f });
+        checkThemed ("the sequence panel", img, plot, upic::canvas_theme::kOverlay,
+                     { plot.x + 6.0f, plot.y + 6.0f });
     }
 
     {
@@ -219,6 +240,8 @@ void upic::runCanvasThemeChecks (upic::SelfTest& t)
         checkSurface ("the performance view", "overlay", img, plot,
                       overlayFill, overlayBorder,
                       { plot.x + 6.0f, plot.y + 6.0f });
+        checkThemed ("the performance view", img, plot, upic::canvas_theme::kOverlay,
+                     { plot.x + 6.0f, plot.y + 6.0f });
     }
 
     // --- the main window's inspector canvases ------------------------------
@@ -234,6 +257,9 @@ void upic::runCanvasThemeChecks (upic::SelfTest& t)
         checkSurface ("the envelope inspector", "inspector", img, plot,
                       inspectorFill, inspectorBorder,
                       { plot.x + 6.0f, plot.y + 6.0f });
+        checkThemed ("the envelope inspector", img, plot,
+                     upic::canvas_theme::kInspector,
+                     { plot.x + 6.0f, plot.y + 6.0f });
     }
 
     {
@@ -244,6 +270,9 @@ void upic::runCanvasThemeChecks (upic::SelfTest& t)
         checkSurface ("the waveform editor", "inspector", img, plot,
                       inspectorFill, inspectorBorder,
                       { plot.x + 6.0f, plot.y + 6.0f });
+        checkThemed ("the waveform editor", img, plot,
+                     upic::canvas_theme::kInspector,
+                     { plot.x + 6.0f, plot.y + 6.0f });
     }
 
     {
@@ -253,6 +282,8 @@ void upic::runCanvasThemeChecks (upic::SelfTest& t)
         checkSurface ("the score canvas", "inspector", img, plot,
                       inspectorFill, inspectorBorder,
                       { 400.0f, 200.0f });
+        checkThemed ("the score canvas", img, plot,
+                     upic::canvas_theme::kInspector, { 400.0f, 200.0f });
     }
 
     // --- the two roles ------------------------------------------------------
@@ -262,4 +293,17 @@ void upic::runCanvasThemeChecks (upic::SelfTest& t)
     check (overlayBorder != inspectorBorder,
            "R5.14 the overlay and the inspector borders are different",
            overlayBorder.toDisplayString (true) + " vs " + inspectorBorder.toDisplayString (true));
+
+    // --- the theme holds the look the surfaces have always painted ---------
+    check (upic::canvas_theme::kOverlay.fill == 0xff14141au
+           && upic::canvas_theme::kOverlay.border == 0xff3a4a6au
+           && upic::canvas_theme::kInspector.fill == 0xff1e1e26u
+           && upic::canvas_theme::kInspector.border == 0xff34343fu
+           && upic::canvas_theme::kBorderWidth == 1.0f,
+           "R5.14 the theme holds the canvases' look",
+           juce::String (upic::canvas_theme::kBorderWidth) + " px border");
+
+    check (upic::canvas_theme::kOverlay.fill != upic::canvas_theme::kInspector.fill
+           && upic::canvas_theme::kOverlay.border != upic::canvas_theme::kInspector.border,
+           "R5.14 the theme keeps the two canvas roles apart");
 }

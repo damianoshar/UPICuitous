@@ -4,6 +4,7 @@
 #include "UpicModel.h"
 #include "OverlayCard.h"
 #include "CardTheme.h"
+#include "CanvasTheme.h"
 #include "CurvePlot.h"
 
 //==============================================================================
@@ -155,7 +156,7 @@ public:
                     juce::Justification::centredLeft);
 
         const auto plot = plotRect();
-        g.setColour (juce::Colour (0xff14141a));
+        g.setColour (juce::Colour (upic::canvas_theme::kOverlay.fill));
         g.fillRect (plot);
 
         // octave grid + labels (the lines are frequencies, so they are the
@@ -182,8 +183,8 @@ public:
         // the space's frequency range, so the user sees where the table lands
         double sLo = 0.0, sHi = 0.0;
         upic::freqSpaceRange (ambLoHz, ambHiHz, juce::jlimit (0, 6, shownDef.preset), sLo, sHi);
-        g.setColour (juce::Colour (0xff3a4a6a));
-        g.drawRect (plot, 1.0f);
+        g.setColour (juce::Colour (upic::canvas_theme::kOverlay.border));
+        g.drawRect (plot, upic::canvas_theme::kBorderWidth);
         g.setFont (juce::Font (juce::FontOptions (10.0f)));
         g.setColour (juce::Colour (0xff7a8aa8));
         g.drawText (juce::String (sLo, 1) + " - " + juce::String (sHi, 1) + " Hz",

@@ -1,6 +1,7 @@
 #pragma once
 #include <JuceHeader.h>
 #include "UpicModel.h"
+#include "CanvasTheme.h"
 
 // Drawable single-cycle wavetable editor (1024 samples).
 //
@@ -91,8 +92,8 @@ public:
                              (int)r.getX() + 6, (int)r.getY() + 14);
 
         auto plot = r.reduced(6); plot.removeFromTop(18);
-        g.setColour(juce::Colour(0xff1e1e26)); g.fillRect(plot);
-        g.setColour(juce::Colour(0xff34343f)); g.drawRect(plot, 1);
+        g.setColour(juce::Colour(upic::canvas_theme::kInspector.fill)); g.fillRect(plot);
+        g.setColour(juce::Colour(upic::canvas_theme::kInspector.border)); g.drawRect(plot, upic::canvas_theme::kBorderWidth);
 
         // --- sample preview: min/max envelope of the loaded material ---
         if (const upic::SampleSlot* s = currentSample(); s != nullptr && s->data != nullptr)

@@ -1,6 +1,7 @@
 #pragma once
 #include <JuceHeader.h>
 #include "UpicModel.h"
+#include "CanvasTheme.h"
 #include "CurvePlot.h"
 #include <algorithm>
 #include <functional>
@@ -213,8 +214,8 @@ public:
                              (int) r.getX() + 6, (int) r.getY() + 17);
 
         auto plot = plotRect();
-        g.setColour(juce::Colour(0xff1e1e26)); g.fillRect(plot);
-        g.setColour(juce::Colour(0xff34343f)); g.drawRect(plot, 1);
+        g.setColour(juce::Colour(upic::canvas_theme::kInspector.fill)); g.fillRect(plot);
+        g.setColour(juce::Colour(upic::canvas_theme::kInspector.border)); g.drawRect(plot, upic::canvas_theme::kBorderWidth);
 
         if (e == nullptr) return;
 

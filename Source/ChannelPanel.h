@@ -3,6 +3,7 @@
 #include "UpicModel.h"
 #include "OverlayCard.h"
 #include "CardTheme.h"
+#include "CanvasTheme.h"
 #include "CurvePlot.h"
 
 //==============================================================================
@@ -279,10 +280,10 @@ public:
         }
 
         const auto plot = plotRect();
-        g.setColour (juce::Colour (0xff14141a));
+        g.setColour (juce::Colour (upic::canvas_theme::kOverlay.fill));
         g.fillRect (plot);
-        g.setColour (juce::Colour (0xff3a4a6a));
-        g.drawRect (plot, 1.0f);
+        g.setColour (juce::Colour (upic::canvas_theme::kOverlay.border));
+        g.drawRect (plot, upic::canvas_theme::kBorderWidth);
         g.setColour (juce::Colour (0xff2a2a36));
         for (int q = 1; q < 4; ++q)
             g.drawHorizontalLine ((int) (plot.getY() + plot.getHeight() * (float) q / 4.0f),

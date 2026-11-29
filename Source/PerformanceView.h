@@ -6,6 +6,7 @@
 #include "SequenceTransport.h"
 #include "OverlayCard.h"
 #include "CardTheme.h"
+#include "CanvasTheme.h"
 #include "CurvePlot.h"
 
 //==============================================================================
@@ -571,10 +572,10 @@ private:
     void paintTrajectory (juce::Graphics& g, const juce::Rectangle<float>& plot)
     {
         if (plot.getWidth() < 20.0f || plot.getHeight() < 20.0f) return;
-        g.setColour (juce::Colour (0xff14141a));
+        g.setColour (juce::Colour (upic::canvas_theme::kOverlay.fill));
         g.fillRect (plot);
-        g.setColour (juce::Colour (0xff3a4a6a));
-        g.drawRect (plot, 1.0f);
+        g.setColour (juce::Colour (upic::canvas_theme::kOverlay.border));
+        g.drawRect (plot, upic::canvas_theme::kBorderWidth);
 
         const int pages = juce::jmax (1, (int) shownPages.size());
         const float laneH = plot.getHeight() / (float) pages;

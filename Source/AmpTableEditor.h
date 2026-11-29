@@ -4,6 +4,7 @@
 #include "UpicModel.h"
 #include "OverlayCard.h"
 #include "CardTheme.h"
+#include "CanvasTheme.h"
 #include "CurvePlot.h"
 
 //==============================================================================
@@ -210,7 +211,7 @@ public:
 
         // --- the transfer curve ---
         const auto plot = plotRect();
-        g.setColour (juce::Colour (0xff14141a));
+        g.setColour (juce::Colour (upic::canvas_theme::kOverlay.fill));
         g.fillRect (plot);
         g.setColour (juce::Colour (0xff2a2a36));
         for (int q = 1; q < 4; ++q)
@@ -220,8 +221,8 @@ public:
             g.drawVerticalLine ((int) x, plot.getY(), plot.getBottom());
             g.drawHorizontalLine ((int) y, plot.getX(), plot.getRight());
         }
-        g.setColour (juce::Colour (0xff3a4a6a));
-        g.drawRect (plot, 1.0f);
+        g.setColour (juce::Colour (upic::canvas_theme::kOverlay.border));
+        g.drawRect (plot, upic::canvas_theme::kBorderWidth);
 
         // the identity diagonal (what "no table" means)
         g.setColour (juce::Colour (0x506a7a96));

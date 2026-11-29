@@ -1,4 +1,5 @@
 #include "ScoreRenderer.h"
+#include "CanvasTheme.h"
 
 #include <algorithm>
 #include <cmath>
@@ -29,7 +30,7 @@ namespace upic
             auto r = s.mapper.plot;
 
             // frame
-            g.setColour(juce::Colour(0xff1e1e26));
+            g.setColour(juce::Colour(upic::canvas_theme::kInspector.fill));
             g.fillRect(r);
 
             // Canvas texts (grid labels, zone labels, arc tags) are collected here
@@ -361,8 +362,8 @@ namespace upic
             }
 
             // border + hint
-            g.setColour(juce::Colour(0xff34343f));
-            g.drawRect(r, 1);
+            g.setColour(juce::Colour(upic::canvas_theme::kInspector.border));
+            g.drawRect(r, upic::canvas_theme::kBorderWidth);
             // WP9: the workspace's mark - this canvas shows the page the
             // transport plays. The canvas paints it, because the workspace
             // only arranges the canvases (it is not above them).
