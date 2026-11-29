@@ -1,4 +1,5 @@
 #include "MainComponent.h"
+#include "TextTheme.h"   // R5.24: the app's text, at an edge of its own
 #include "CardLayoutEngine.h"
 #include "BottomLayoutEngine.h"
 #include "OverlayLayoutEngine.h"
@@ -617,7 +618,7 @@ void MainComponent::buildEditors()
 
     voiceLab.setText("VOICE (new + assign)", juce::dontSendNotification);
     voiceLab.setFont(juce::Font(juce::FontOptions(11.0f, juce::Font::bold)));
-    voiceLab.setColour(juce::Label::textColourId, juce::Colour(0xffc9c9d4));
+    voiceLab.setColour(juce::Label::textColourId, juce::Colour(upic::text_theme::look().secondary));
 
 }
 

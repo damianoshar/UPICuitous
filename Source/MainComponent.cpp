@@ -1,6 +1,7 @@
 #include "MainComponent.h"
 #include "ArcGeometry.h"
 #include "ControlTheme.h"   // R5.23: the controls' look, at an edge of its own
+#include "TextTheme.h"      // R5.24: the app's text, at an edge of its own
 #include <algorithm>
 #include <cmath>
 #include <fstream>
@@ -240,7 +241,7 @@ void MainComponent::buildTransportControls()
     {
         l->setJustificationType(juce::Justification::centredRight);
         l->setFont(juce::Font(juce::FontOptions(12.0f, juce::Font::bold)));
-        l->setColour(juce::Label::textColourId, juce::Colours::white);
+        l->setColour(juce::Label::textColourId, juce::Colour(upic::text_theme::look().strong));
         // the label is plain text on the toolbar card (the reference's
         // labels carry no plate of their own)
         l->setColour(juce::Label::backgroundColourId, juce::Colours::transparentBlack);
@@ -280,7 +281,7 @@ void MainComponent::buildTransportControls()
 
     grainLab.setJustificationType(juce::Justification::centredRight);
     grainLab.setFont(juce::Font(juce::FontOptions(12.0f, juce::Font::bold)));
-    grainLab.setColour(juce::Label::textColourId, juce::Colours::white);
+    grainLab.setColour(juce::Label::textColourId, juce::Colour(upic::text_theme::look().strong));
     grainLab.setColour(juce::Label::backgroundColourId, juce::Colours::transparentBlack);
     addAndMakeVisible(grainLab);
     grainSlider.setNumDecimalPlacesToDisplay(0);
@@ -304,7 +305,7 @@ void MainComponent::buildTransportControls()
     addAndMakeVisible(muteDragBtn);
     dragSmoothLab.setJustificationType(juce::Justification::centredRight);
     dragSmoothLab.setFont(juce::Font(juce::FontOptions(12.0f, juce::Font::bold)));
-    dragSmoothLab.setColour(juce::Label::textColourId, juce::Colours::white);
+    dragSmoothLab.setColour(juce::Label::textColourId, juce::Colour(upic::text_theme::look().strong));
     dragSmoothLab.setColour(juce::Label::backgroundColourId, juce::Colours::transparentBlack);
     addAndMakeVisible(dragSmoothLab);
     dragSmoothSlider.setNumDecimalPlacesToDisplay(0);
@@ -408,7 +409,7 @@ void MainComponent::buildSettingsOverlay()
     oscPortLab.setName("oscPortLab");
     oscPortLab.setJustificationType(juce::Justification::centredRight);
     oscPortLab.setFont(juce::Font(juce::FontOptions(12.0f, juce::Font::bold)));
-    oscPortLab.setColour(juce::Label::textColourId, juce::Colours::white);
+    oscPortLab.setColour(juce::Label::textColourId, juce::Colour(upic::text_theme::look().strong));
     oscPortSlider.setName("oscPortSlider");
     oscPortSlider.setSliderStyle(juce::Slider::LinearHorizontal);
     oscPortSlider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 64, 18);
@@ -429,7 +430,7 @@ void MainComponent::buildSettingsOverlay()
     oscGroupLab.setName("oscGroupLab");
     oscGroupLab.setJustificationType(juce::Justification::centredRight);
     oscGroupLab.setFont(juce::Font(juce::FontOptions(12.0f, juce::Font::bold)));
-    oscGroupLab.setColour(juce::Label::textColourId, juce::Colours::white);
+    oscGroupLab.setColour(juce::Label::textColourId, juce::Colour(upic::text_theme::look().strong));
     oscGroupEdit.setName("oscGroupEdit");
     oscGroupEdit.setText(osc.getMulticastGroup(), juce::dontSendNotification);
     oscGroupEdit.setInputRestrictions(32);
@@ -439,7 +440,7 @@ void MainComponent::buildSettingsOverlay()
     oscMcPortLab.setName("oscMcPortLab");
     oscMcPortLab.setJustificationType(juce::Justification::centredRight);
     oscMcPortLab.setFont(juce::Font(juce::FontOptions(12.0f, juce::Font::bold)));
-    oscMcPortLab.setColour(juce::Label::textColourId, juce::Colours::white);
+    oscMcPortLab.setColour(juce::Label::textColourId, juce::Colour(upic::text_theme::look().strong));
     oscMcPortSlider.setName("oscMcPortSlider");
     oscMcPortSlider.setSliderStyle(juce::Slider::LinearHorizontal);
     oscMcPortSlider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 64, 18);
@@ -564,7 +565,7 @@ void MainComponent::buildLiveControls()
     liveGrainLab.setName("liveGrainLab");
     liveGrainLab.setJustificationType(juce::Justification::centredRight);
     liveGrainLab.setFont(juce::Font(juce::FontOptions(12.0f, juce::Font::bold)));
-    liveGrainLab.setColour(juce::Label::textColourId, juce::Colours::white);
+    liveGrainLab.setColour(juce::Label::textColourId, juce::Colour(upic::text_theme::look().strong));
     liveGrainLab.setColour(juce::Label::backgroundColourId, juce::Colours::transparentBlack);
     liveGrainSlider.setName("liveGrainSlider");
     liveGrainSlider.setNumDecimalPlacesToDisplay(0);

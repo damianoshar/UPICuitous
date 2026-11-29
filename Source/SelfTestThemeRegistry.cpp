@@ -9,17 +9,18 @@
 #include "ScoreGuideTheme.h"
 #include "ScoreGestureTheme.h"
 #include "ControlTheme.h"
+#include "TextTheme.h"
 #include "ThemeRegistry.h"
 #include "UpicTheme.h"
 
 //==============================================================================
 // R5.21 (the review's R055 and R056): the theme registry.
 //
-// The app's look is written down in nine places: the card's frame, the
+// The app's look is written down in ten places: the card's frame, the
 // canvases, the lists, the score's grid, the sieve zones, the score canvas's
-// chrome, its guides, its gesture and the controls. Each of those is a named
-// role, and each role has one value - but there is no single place that holds
-// them.
+// chrome, its guides, its gesture, the controls and the app's text. Each of
+// those is a named role, and each role has one value - but there is no
+// single place that holds them.
 //
 // This suite is the palette's contract. It writes the whole named palette
 // down as one table, and it writes down the two kinds of relationship
@@ -124,6 +125,13 @@ void upic::runThemeRegistryChecks (upic::SelfTest& t)
            && upic::control_theme::look().editor.highlight == 0x335ac8fau,
            "R5.23 the controls' look is the one the app has always painted");
 
+    check (upic::text_theme::look().strong == 0xffffffffu
+           && upic::text_theme::look().secondary == 0xffc9c9d4u
+           && upic::text_theme::look().row == 0xffd0d0d8u
+           && upic::text_theme::look().hint == 0xff9a9aa5u
+           && upic::text_theme::look().dim == 0xff7a7a86u,
+           "R5.24 the app's text is the one the app has always painted");
+
     // --- the coincidences: roles that share a value today ---------------------
     // These are facts about the look, not accidents to be tidied away: a
     // theme may want the card's fill and the inspector canvas's fill to
@@ -193,7 +201,7 @@ void upic::runThemeRegistryChecks (upic::SelfTest& t)
                == &upic::theme_registry::kModern,
            "R5.21 the registry's lookup gives the modern theme");
 
-    // The nine doors read the registry: each edge's look is the registry's
+    // The ten doors read the registry: each edge's look is the registry's
     // slice of the active theme, not a copy of it. A copy would drift the
     // moment a second theme arrived.
     const bool doorsReadTheRegistry =
@@ -205,7 +213,8 @@ void upic::runThemeRegistryChecks (upic::SelfTest& t)
         && &upic::score_chrome_theme::look()  == &upic::theme_registry::active().chrome
         && &upic::score_guide_theme::look()   == &upic::theme_registry::active().guides
         && &upic::score_gesture_theme::look() == &upic::theme_registry::active().gesture
-        && &upic::control_theme::look()       == &upic::theme_registry::active().controls;
+        && &upic::control_theme::look()       == &upic::theme_registry::active().controls
+        && &upic::text_theme::look()          == &upic::theme_registry::active().text;
     check (doorsReadTheRegistry,
-           "R5.21 the nine doors read the registry's theme");
+           "R5.21 the ten doors read the registry's theme");
 }

@@ -6,6 +6,7 @@
 #include "AmpTableEditor.h"
 #include "SampleExtractPanel.h"
 #include "ScoreChromeTheme.h"
+#include "TextTheme.h"
 
 //==============================================================================
 // R5.24 (the review's R055): the app's text.
@@ -300,4 +301,31 @@ void upic::runTextThemeChecks (upic::SelfTest& t)
            "R5.24 the status line's hint is the score canvas's hint",
            hint.toDisplayString (true) + " and "
                + juce::Colour (upic::score_chrome_theme::look().hint).toDisplayString (true));
+
+    // --- the theme holds the text --------------------------------------------
+    // The move adds these: the theme holds the levels the text is painted
+    // in, and the levels stay apart.
+    const auto& theme = upic::text_theme::look();
+
+    check (theme.strong == strong.getARGB()
+           && theme.secondary == secondary.getARGB()
+           && theme.row == listText.getARGB()
+           && theme.hint == hint.getARGB()
+           && theme.dim == dim.getARGB(),
+           "R5.24 the theme holds the app's text",
+           juce::String::toHexString (theme.strong) + ", "
+               + juce::String::toHexString (theme.secondary) + ", "
+               + juce::String::toHexString (theme.row) + ", "
+               + juce::String::toHexString (theme.hint) + ", "
+               + juce::String::toHexString (theme.dim));
+
+    check (theme.strong != theme.secondary && theme.secondary != theme.row
+           && theme.hint != theme.dim && theme.dim != theme.secondary
+           && theme.strong != theme.hint,
+           "R5.24 the theme's text levels are apart");
+
+    check (theme.hint == upic::score_chrome_theme::look().hint,
+           "R5.24 the theme's hint is the score canvas's hint",
+           juce::String::toHexString (theme.hint) + " and "
+               + juce::String::toHexString (upic::score_chrome_theme::look().hint));
 }

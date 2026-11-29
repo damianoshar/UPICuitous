@@ -8,6 +8,7 @@
 #include "CurvePlot.h"
 #include "ListTheme.h"
 #include "ControlTheme.h"
+#include "TextTheme.h"
 
 //==============================================================================
 // WP2: the amplitude conversion-table bank editor.
@@ -204,7 +205,7 @@ public:
             }
             g.setColour (bank[(size_t) i].colour);
             g.fillRect (row.removeFromLeft (10).reduced (2, 5));
-            g.setColour (juce::Colour (0xffd0d0d8));
+            g.setColour (juce::Colour (upic::text_theme::look().row));
             g.setFont (juce::Font (juce::FontOptions (12.0f)));
             const juce::String u = (i < (int) uses.size() && uses[(size_t) i] > 0)
                                        ? "  (" + juce::String (uses[(size_t) i]) + ")"

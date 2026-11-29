@@ -1,4 +1,5 @@
 #include "MainComponent.h"
+#include "TextTheme.h"   // R5.24: the app's text, at an edge of its own
 #include <algorithm>
 #include <cmath>
 #include <fstream>
@@ -409,7 +410,7 @@ void MainComponent::buildToolsControls()
                        juce::dontSendNotification);
     kbdHintLab.setFont(juce::Font(juce::FontOptions(12.5f, juce::Font::bold)));
     kbdHintLab.setJustificationType(juce::Justification::topLeft);
-    kbdHintLab.setColour(juce::Label::textColourId, juce::Colour(0xff7a7a86));
+    kbdHintLab.setColour(juce::Label::textColourId, juce::Colour(upic::text_theme::look().dim));
 }
 
 // v1.32: the discrete frequency space - the UPIC's "discrete/non-discrete"
@@ -2965,28 +2966,28 @@ void MainComponent::buildLiveInputControls()
     waveFromSlotBtn.onClick = [this]{ waveFromSelectedSlot(); };
 
     slotLab.setFont(juce::Font(juce::FontOptions(11.0f, juce::Font::bold)));
-    slotLab.setColour(juce::Label::textColourId, juce::Colour(0xffc9c9d4));
+    slotLab.setColour(juce::Label::textColourId, juce::Colour(upic::text_theme::look().secondary));
     pmRatioLab.setText ("Ratio", juce::dontSendNotification); pmIndexLab.setText ("Index", juce::dontSendNotification);
     // F11: the tempo group's disclosure toggle is captioned "Tempo", so the
     // control's own label carries the unit instead of repeating it.
     tempoLab.setText ("BPM", juce::dontSendNotification); tempoLab.setFont(juce::Font(juce::FontOptions(11.0f, juce::Font::bold)));
-    refLab.setColour(juce::Label::textColourId, juce::Colour(0xffc9c9d4));
+    refLab.setColour(juce::Label::textColourId, juce::Colour(upic::text_theme::look().secondary));
     samplePitchLab.setFont(juce::Font(juce::FontOptions(11.0f, juce::Font::bold)));
-    samplePitchLab.setColour(juce::Label::textColourId, juce::Colour(0xffc9c9d4));
+    samplePitchLab.setColour(juce::Label::textColourId, juce::Colour(upic::text_theme::look().secondary));
     inGainLab.setFont(juce::Font(juce::FontOptions(11.0f, juce::Font::bold)));
-    inGainLab.setColour(juce::Label::textColourId, juce::Colour(0xffc9c9d4));
+    inGainLab.setColour(juce::Label::textColourId, juce::Colour(upic::text_theme::look().secondary));
     matHintLab.setText("Osc: draw arcs on the wavetable\n"
                        "Wave = carrier, Env = amplitude",
                        juce::dontSendNotification);
     matHintLab.setFont(juce::Font(juce::FontOptions(12.5f, juce::Font::bold)));
     matHintLab.setJustificationType(juce::Justification::topLeft);
-    matHintLab.setColour(juce::Label::textColourId, juce::Colour(0xff7a7a86));
+    matHintLab.setColour(juce::Label::textColourId, juce::Colour(upic::text_theme::look().dim));
 
-    timeLab.setColour(juce::Label::textColourId, juce::Colours::white);
+    timeLab.setColour(juce::Label::textColourId, juce::Colour(upic::text_theme::look().strong));
     timeLab.setFont(juce::Font(juce::FontOptions(13.0f, juce::Font::bold)));
     timeLab.setJustificationType(juce::Justification::centredRight);
     statusLab.setName ("statusLab");
-    statusLab.setColour(juce::Label::textColourId, juce::Colour(0xff9a9aa5));
+    statusLab.setColour(juce::Label::textColourId, juce::Colour(upic::text_theme::look().hint));
     statusLab.setFont(juce::Font(juce::FontOptions(12.5f, juce::Font::bold)));
     statusLab.setJustificationType(juce::Justification::centredRight);
 }

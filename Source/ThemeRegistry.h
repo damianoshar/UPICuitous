@@ -3,11 +3,11 @@
 //==============================================================================
 // R5.21 (the review's R055 and R056): the theme registry.
 //
-// The app's look is written down in nine places: the card's frame, the
+// The app's look is written down in ten places: the card's frame, the
 // canvases, the lists, the score's grid, the sieve zones, the score canvas's
-// chrome, its guides, its gesture and the controls. Each of those is a named
-// role, and each role has one value - but there was no single place that held
-// them, and no way to hold a second set of them.
+// chrome, its guides, its gesture, the controls and the app's text. Each of
+// those is a named role, and each role has one value - but there was no
+// single place that held them, and no way to hold a second set of them.
 //
 // This header is that place. It holds:
 //
@@ -25,14 +25,14 @@
 // ARGB values and the metrics are numbers, so the whole palette can be
 // checked without a window.
 //
-// The nine per-surface edges (Source/CardTheme.h, Source/CanvasTheme.h,
-// Source/ListTheme.h, Source/ControlTheme.h and the score's five) are the
-// doors into this header. They keep their role names; the values live here,
-// once, per theme.
+// The ten per-surface edges (Source/CardTheme.h, Source/CanvasTheme.h,
+// Source/ListTheme.h, Source/ControlTheme.h, Source/TextTheme.h and the
+// score's five) are the doors into this header. They keep their role names;
+// the values live here, once, per theme.
 //
 // The arcs' colours are the waves' data, not the theme's: `upic::paletteColour`
-// belongs to the piece, not to a theme. The panels' text is not named yet, and
-// it stays where it is until the typography does.
+// belongs to the piece, not to a theme. The app's fonts are not named yet -
+// they are sizes that scale, and the look and feel owns them for now.
 //==============================================================================
 
 #include <cstdint>
@@ -171,6 +171,18 @@ namespace upic
         EditorLook editor;
     };
 
+    /** The app's text: the levels the labels and the drawn text are painted
+        in - the window's own labels, the panels' labels, the lists' row
+        text, the status line and the hints. */
+    struct TextLook
+    {
+        std::uint32_t strong = 0;
+        std::uint32_t secondary = 0;
+        std::uint32_t row = 0;
+        std::uint32_t hint = 0;
+        std::uint32_t dim = 0;
+    };
+
     /** One theme's whole look: every named role, in one value set. */
     struct Theme
     {
@@ -183,6 +195,7 @@ namespace upic
         ScoreGuideLook guides;
         ScoreGestureLook gesture;
         ControlLook controls;
+        TextLook text;
     };
 
     namespace theme_registry
@@ -224,6 +237,10 @@ namespace upic
                 0xff34343f,
                 KnobLook   { 0xff313146, 0xff1a1a26, 0xff3e3e58, 0xff3a3a4c, 0xff15151f, 0xff33334a },
                 EditorLook { 0xff2a2a32, 0xfff2f2f7, 0xff5ac8fa, 0x335ac8fa }
+            },
+            TextLook
+            {
+                0xffffffff, 0xffc9c9d4, 0xffd0d0d8, 0xff9a9aa5, 0xff7a7a86
             }
         };
 

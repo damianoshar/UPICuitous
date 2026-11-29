@@ -7,6 +7,7 @@
 #include "CurvePlot.h"
 #include "ListTheme.h"
 #include "ControlTheme.h"
+#include "TextTheme.h"
 
 //==============================================================================
 // WP6.4: the mixer panel. The channel list (with the name, the level, the
@@ -269,7 +270,7 @@ public:
             if (i == sel) { g.setColour (juce::Colour (upic::list_theme::look().selectedRow)); g.fillRect (row); }
             g.setColour (c.colour);
             g.fillRect (row.removeFromLeft (10).reduced (2, 5));
-            g.setColour (juce::Colour (0xffd0d0d8));
+            g.setColour (juce::Colour (upic::text_theme::look().row));
             g.setFont (juce::Font (juce::FontOptions (12.0f)));
             juce::String t = c.name;
             if (c.muted) t += " M";

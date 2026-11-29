@@ -11,6 +11,7 @@
 #include "UpicTheme.h"
 #include "Waveform.h"
 #include "ControlTheme.h"
+#include "TextTheme.h"
 
 //==============================================================================
 // WP7 (Wave F, 2026-11-21): the sample extraction panel.
@@ -112,7 +113,7 @@ public:
 
         infoLab.setName ("extractInfoLab");
         infoLab.setFont (juce::Font (juce::FontOptions (12.0f)));
-        infoLab.setColour (juce::Label::textColourId, juce::Colour (0xffc9c9d4));
+        infoLab.setColour (juce::Label::textColourId, juce::Colour (upic::text_theme::look().secondary));
         infoLab.setJustificationType (juce::Justification::topLeft);
         addAndMakeVisible (infoLab);
 
@@ -389,7 +390,7 @@ public:
 
         if (! hasMaterial())
         {
-            g.setColour (juce::Colour (0xff7a7a86));
+            g.setColour (juce::Colour (upic::text_theme::look().dim));
             g.drawText ("No material in this slot", wave, juce::Justification::centred);
             return;
         }

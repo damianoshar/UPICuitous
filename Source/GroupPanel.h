@@ -5,6 +5,7 @@
 #include "CardTheme.h"
 #include "ListTheme.h"
 #include "ControlTheme.h"
+#include "TextTheme.h"
 
 //==============================================================================
 // WP3: the arc-group panel.
@@ -262,7 +263,7 @@ public:
             }
             g.setColour (grp.colour);
             g.fillRect (row.removeFromLeft (10).reduced (2, 5));
-            g.setColour (juce::Colour (0xffd0d0d8));
+            g.setColour (juce::Colour (upic::text_theme::look().row));
             g.setFont (juce::Font (juce::FontOptions (12.0f)));
             juce::String t = grp.name;
             const int n = (i < (int) counts.size()) ? counts[(size_t) i] : 0;

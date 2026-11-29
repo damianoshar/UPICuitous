@@ -1,5 +1,6 @@
 #pragma once
 #include <JuceHeader.h>
+#include "TextTheme.h"
 
 //==============================================================================
 // F6 (2026-11-17): the score's view bar.
@@ -42,7 +43,7 @@ public:
 
         addAndMakeVisible (readoutLab);
         readoutLab.setJustificationType (juce::Justification::centredLeft);
-        readoutLab.setColour (juce::Label::textColourId, juce::Colours::white);
+        readoutLab.setColour (juce::Label::textColourId, juce::Colour (upic::text_theme::look().strong));
         readoutLab.setText ("t 0.0 ms    f 0.0 Hz", juce::dontSendNotification);
 
         addAndMakeVisible (timeLab);
@@ -54,7 +55,7 @@ public:
         for (auto* l : { &timeLab, &freqLab })
         {
             l->setJustificationType (juce::Justification::centredRight);
-            l->setColour (juce::Label::textColourId, juce::Colour (0xffc9c9d4));
+            l->setColour (juce::Label::textColourId, juce::Colour (upic::text_theme::look().secondary));
         }
         for (auto* e : { &timeEdit, &freqEdit })
         {
