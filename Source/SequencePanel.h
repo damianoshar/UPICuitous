@@ -7,6 +7,7 @@
 #include "CardTheme.h"
 #include "CanvasTheme.h"
 #include "CurvePlot.h"
+#include "ControlTheme.h"
 
 //==============================================================================
 // WP4: the performance-sequence panel.
@@ -40,7 +41,8 @@ public:
         for (auto* b : { &recBtn, &playBtn, &clearBtn, &loopBtn,
                          &trimBtn, &replaceBtn, &closeBtn })
         {
-            b->setColour (juce::TextButton::buttonColourId, juce::Colour (0xff34343f));
+            b->setColour (juce::TextButton::buttonColourId,
+                          juce::Colour (upic::control_theme::look().buttonFace));
             b->setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xffa04a4a));
             addAndMakeVisible (b);
         }

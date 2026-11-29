@@ -6,6 +6,7 @@
 #include "CardTheme.h"
 #include "CanvasTheme.h"
 #include "CurvePlot.h"
+#include "ControlTheme.h"
 
 //==============================================================================
 // WP1: the drawn frequency-table editor (the New UPIC's editable conversion
@@ -44,7 +45,8 @@ public:
 
         for (auto* b : { &lineBtn, &drawBtn, &invertBtn, &stepBtn, &resetBtn, &closeBtn })
         {
-            b->setColour (juce::TextButton::buttonColourId, juce::Colour (0xff34343f));
+            b->setColour (juce::TextButton::buttonColourId,
+                          juce::Colour (upic::control_theme::look().buttonFace));
             b->setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff4a6a9a));
             addAndMakeVisible (b);
         }

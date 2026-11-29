@@ -7,6 +7,7 @@
 #include "CanvasTheme.h"
 #include "CurvePlot.h"
 #include "ListTheme.h"
+#include "ControlTheme.h"
 
 //==============================================================================
 // WP2: the amplitude conversion-table bank editor.
@@ -43,7 +44,8 @@ public:
 
         for (auto* b : { &newBtn, &dupBtn, &delBtn, &renameBtn, &assignBtn, &closeBtn })
         {
-            b->setColour (juce::TextButton::buttonColourId, juce::Colour (0xff34343f));
+            b->setColour (juce::TextButton::buttonColourId,
+                          juce::Colour (upic::control_theme::look().buttonFace));
             addAndMakeVisible (b);
         }
         newBtn.setName ("atNewBtn");       dupBtn.setName ("atDupBtn");
@@ -78,7 +80,8 @@ public:
         {
             presetBtn[i].setButtonText (upic::ampPresetName (presets[i]));
             presetBtn[i].setName ("atPreset" + juce::String (i));
-            presetBtn[i].setColour (juce::TextButton::buttonColourId, juce::Colour (0xff34343f));
+            presetBtn[i].setColour (juce::TextButton::buttonColourId,
+                                    juce::Colour (upic::control_theme::look().buttonFace));
             presetBtn[i].setTooltip ("Start from the " + juce::String (upic::ampPresetName (presets[i]))
                                      + " curve");
             presetBtn[i].onClick = [this, p = presets[i]]

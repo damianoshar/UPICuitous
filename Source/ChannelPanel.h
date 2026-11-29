@@ -6,6 +6,7 @@
 #include "CanvasTheme.h"
 #include "CurvePlot.h"
 #include "ListTheme.h"
+#include "ControlTheme.h"
 
 //==============================================================================
 // WP6.4: the mixer panel. The channel list (with the name, the level, the
@@ -38,7 +39,8 @@ public:
 
         for (auto* b : { &newBtn, &delBtn, &renameBtn, &closeBtn })
         {
-            b->setColour (juce::TextButton::buttonColourId, juce::Colour (0xff34343f));
+            b->setColour (juce::TextButton::buttonColourId,
+                          juce::Colour (upic::control_theme::look().buttonFace));
             addAndMakeVisible (b);
         }
         newBtn.setName ("chNewBtn");       delBtn.setName ("chDelBtn");
@@ -102,7 +104,8 @@ public:
 
         for (auto* b : { &flatBtn, &riseBtn, &fallBtn })
         {
-            b->setColour (juce::TextButton::buttonColourId, juce::Colour (0xff34343f));
+            b->setColour (juce::TextButton::buttonColourId,
+                          juce::Colour (upic::control_theme::look().buttonFace));
             addAndMakeVisible (b);
         }
         flatBtn.setName ("chFlatBtn"); riseBtn.setName ("chRiseBtn"); fallBtn.setName ("chFallBtn");
@@ -136,11 +139,12 @@ public:
     // so the interface checks count it).
     void themeSliders()
     {
-        gainSl.setColour (juce::Slider::backgroundColourId,     juce::Colour (0xff4a4a5c));
-        gainSl.setColour (juce::Slider::trackColourId,          juce::Colour (0xff5ac8fa));
-        gainSl.setColour (juce::Slider::thumbColourId,          juce::Colour (0xffe6f4ff));
-        gainSl.setColour (juce::Slider::textBoxTextColourId,    juce::Colour (0xfff2f2f7));
-        gainSl.setColour (juce::Slider::textBoxOutlineColourId, juce::Colour (0xff4a4a5c));
+        const auto& look = upic::control_theme::look().slider;
+        gainSl.setColour (juce::Slider::backgroundColourId,     juce::Colour (look.background));
+        gainSl.setColour (juce::Slider::trackColourId,          juce::Colour (look.track));
+        gainSl.setColour (juce::Slider::thumbColourId,          juce::Colour (look.thumb));
+        gainSl.setColour (juce::Slider::textBoxTextColourId,    juce::Colour (look.text));
+        gainSl.setColour (juce::Slider::textBoxOutlineColourId, juce::Colour (look.outline));
     }
 
     void setChannels (const std::vector<upic::Channel>& bank, int index)

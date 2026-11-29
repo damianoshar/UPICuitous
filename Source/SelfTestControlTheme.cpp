@@ -1,5 +1,6 @@
 #include <JuceHeader.h>
 #include "SelfTest.h"
+#include "ControlTheme.h"
 #include "MainComponent.h"
 #include "ChannelPanel.h"
 #include "GroupPanel.h"
@@ -120,6 +121,35 @@ void upic::runControlThemeChecks (upic::SelfTest& t)
     const juce::Colour editorText       (0xfff2f2f7);
     const juce::Colour editorOutline    (0xff5ac8fa);
     const juce::Colour editorHighlight  (0x335ac8fa);
+
+    // The look the controls wear is the theme's. The checks below read the
+    // controls; these read the theme's table, so a table that drifts from the
+    // look - or a control that stops reading the table - fails here.
+    const auto& theme = upic::control_theme::look();
+
+    check (theme.slider.background == sliderBackground.getARGB()
+           && theme.slider.track == sliderTrack.getARGB()
+           && theme.slider.thumb == sliderThumb.getARGB()
+           && theme.slider.text == sliderText.getARGB()
+           && theme.slider.outline == sliderOutline.getARGB(),
+           "R5.23 the slider's look is the theme's slider");
+
+    check (theme.buttonFace == buttonFace.getARGB(),
+           "R5.23 the buttons' face is the theme's face");
+
+    check (theme.knob.bodyTop == knobBodyTop.getARGB()
+           && theme.knob.bodyBottom == knobBodyBottom.getARGB()
+           && theme.knob.rim == knobRim.getARGB()
+           && theme.knob.track == knobTrack.getARGB()
+           && theme.knob.pill == knobPill.getARGB()
+           && theme.knob.pillBorder == knobPillBorder.getARGB(),
+           "R5.23 the knob's look is the theme's knob");
+
+    check (theme.editor.background == editorBackground.getARGB()
+           && theme.editor.text == editorText.getARGB()
+           && theme.editor.outline == editorOutline.getARGB()
+           && theme.editor.highlight == editorHighlight.getARGB(),
+           "R5.23 the knob's editor is the theme's editor");
 
     // The roles one slider does not wear, by name.
     auto sliderOff = [&] (juce::Slider& s)

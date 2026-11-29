@@ -1,6 +1,7 @@
 #pragma once
 #include <JuceHeader.h>
 #include "UpicTheme.h"
+#include "ControlTheme.h"
 
 namespace upic {
 
@@ -68,10 +69,11 @@ public:
         valueEditor.setVisible (false);
         valueEditor.setMultiLine (false, true);
         valueEditor.setFont (juce::Font (juce::FontOptions (11.0f, juce::Font::bold)));
-        valueEditor.setColour (juce::TextEditor::backgroundColourId, juce::Colour (0xff2a2a32));
-        valueEditor.setColour (juce::TextEditor::textColourId,       juce::Colour (0xfff2f2f7));
-        valueEditor.setColour (juce::TextEditor::outlineColourId,     juce::Colour (0xff5ac8fa));
-        valueEditor.setColour (juce::TextEditor::highlightColourId,   juce::Colour (0x335ac8fa));
+        const auto& look = upic::control_theme::look().editor;
+        valueEditor.setColour (juce::TextEditor::backgroundColourId, juce::Colour (look.background));
+        valueEditor.setColour (juce::TextEditor::textColourId,       juce::Colour (look.text));
+        valueEditor.setColour (juce::TextEditor::outlineColourId,     juce::Colour (look.outline));
+        valueEditor.setColour (juce::TextEditor::highlightColourId,   juce::Colour (look.highlight));
         valueEditor.onReturnKey = [this] { commitValueEntry(); };
         valueEditor.onEscapeKey = [this] { cancelValueEntry(); };
         valueEditor.onFocusLost = [this] { cancelValueEntry(); };
@@ -405,23 +407,24 @@ private:
                               * (float) valueToProportionOfLength (getValue());
 
         // the body: the reference's dark, slightly glossy disc
+        const auto& look = upic::control_theme::look().knob;
         const juce::Rectangle<float> disc (centre.x - discSide * 0.5f,
                                            centre.y - discSide * 0.5f,
                                            discSide, discSide);
-        juce::ColourGradient body (juce::Colour (0xff313146).withMultipliedAlpha (opacity),
+        juce::ColourGradient body (juce::Colour (look.bodyTop).withMultipliedAlpha (opacity),
                                    centre.x, disc.getY(),
-                                   juce::Colour (0xff1a1a26).withMultipliedAlpha (opacity),
+                                   juce::Colour (look.bodyBottom).withMultipliedAlpha (opacity),
                                    centre.x, disc.getBottom(), false);
         g.setGradientFill (body);
         g.fillEllipse (disc);
-        g.setColour (juce::Colour (0xff3e3e58).withMultipliedAlpha (opacity));
+        g.setColour (juce::Colour (look.rim).withMultipliedAlpha (opacity));
         g.drawEllipse (disc, juce::jmax (1.0f, sc));
 
         // the track: a thin arc just outside the disc
         juce::Path track;
         track.addCentredArc (centre.x, centre.y, radius, radius, 0.0f,
                              startAngle, endAngle, true);
-        g.setColour (juce::Colour (0xff3a3a4c).withMultipliedAlpha (opacity));
+        g.setColour (juce::Colour (look.track).withMultipliedAlpha (opacity));
         g.strokePath (track, juce::PathStrokeType (arcThickness, juce::PathStrokeType::curved,
                                                    juce::PathStrokeType::rounded));
 
@@ -496,9 +499,10 @@ private:
         const float sc = uiScale();
         const float radius = juce::jmax (2.0f, 3.5f * sc);
         const auto rf = area.toFloat();
-        g.setColour (juce::Colour (0xff15151f).withMultipliedAlpha (opacity));
+        const auto& look = upic::control_theme::look().knob;
+        g.setColour (juce::Colour (look.pill).withMultipliedAlpha (opacity));
         g.fillRoundedRectangle (rf, radius);
-        g.setColour (juce::Colour (0xff33334a).withMultipliedAlpha (opacity));
+        g.setColour (juce::Colour (look.pillBorder).withMultipliedAlpha (opacity));
         g.drawRoundedRectangle (rf.reduced (0.5f), radius, 1.0f);
 
         const float base = juce::jlimit (7.0f, 13.0f, (float) area.getHeight() * 0.46f);

@@ -1,5 +1,6 @@
 #include "MainComponent.h"
 #include "ArcGeometry.h"
+#include "ControlTheme.h"   // R5.23: the controls' look, at an edge of its own
 #include <algorithm>
 #include <cmath>
 #include <fstream>
@@ -21,11 +22,12 @@ namespace
 {
 void applyMasterVolumeSliderTheme (juce::Slider& s)
 {
-    s.setColour (juce::Slider::backgroundColourId,     juce::Colour (0xff4a4a5c));
-    s.setColour (juce::Slider::trackColourId,          juce::Colour (0xff5ac8fa));
-    s.setColour (juce::Slider::thumbColourId,          juce::Colour (0xffe6f4ff));
-    s.setColour (juce::Slider::textBoxTextColourId,    juce::Colour (0xfff2f2f7));
-    s.setColour (juce::Slider::textBoxOutlineColourId, juce::Colour (0xff4a4a5c));
+    const auto& look = upic::control_theme::look().slider;
+    s.setColour (juce::Slider::backgroundColourId,     juce::Colour (look.background));
+    s.setColour (juce::Slider::trackColourId,          juce::Colour (look.track));
+    s.setColour (juce::Slider::thumbColourId,          juce::Colour (look.thumb));
+    s.setColour (juce::Slider::textBoxTextColourId,    juce::Colour (look.text));
+    s.setColour (juce::Slider::textBoxOutlineColourId, juce::Colour (look.outline));
 }
 }
 

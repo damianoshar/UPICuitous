@@ -10,6 +10,7 @@
 #include "Sample.h"
 #include "UpicTheme.h"
 #include "Waveform.h"
+#include "ControlTheme.h"
 
 //==============================================================================
 // WP7 (Wave F, 2026-11-21): the sample extraction panel.
@@ -45,7 +46,8 @@ public:
 
         for (auto* b : { &detectBtn, &alignBtn, &previewBtn, &toWaveBtn, &toEnvBtn, &closeBtn })
         {
-            b->setColour (juce::TextButton::buttonColourId, juce::Colour (0xff34343f));
+            b->setColour (juce::TextButton::buttonColourId,
+                          juce::Colour (upic::control_theme::look().buttonFace));
             addAndMakeVisible (b);
         }
         detectBtn.setName ("extractDetectBtn");

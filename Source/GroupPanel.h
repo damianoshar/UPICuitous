@@ -4,6 +4,7 @@
 #include "OverlayCard.h"
 #include "CardTheme.h"
 #include "ListTheme.h"
+#include "ControlTheme.h"
 
 //==============================================================================
 // WP3: the arc-group panel.
@@ -42,7 +43,8 @@ public:
         for (auto* b : { &newBtn, &delBtn, &addBtn, &removeBtn, &selectBtn,
                          &renameBtn, &closeBtn })
         {
-            b->setColour (juce::TextButton::buttonColourId, juce::Colour (0xff34343f));
+            b->setColour (juce::TextButton::buttonColourId,
+                          juce::Colour (upic::control_theme::look().buttonFace));
             addAndMakeVisible (b);
         }
         newBtn.setName ("grpNewBtn");       delBtn.setName ("grpDelBtn");
@@ -189,13 +191,14 @@ public:
     // main component, so the interface checks count them too).
     void themeSliders()
     {
+        const auto& look = upic::control_theme::look().slider;
         for (auto* s : { &gainSl, &transposeSl })
         {
-            s->setColour (juce::Slider::backgroundColourId,     juce::Colour (0xff4a4a5c));
-            s->setColour (juce::Slider::trackColourId,          juce::Colour (0xff5ac8fa));
-            s->setColour (juce::Slider::thumbColourId,          juce::Colour (0xffe6f4ff));
-            s->setColour (juce::Slider::textBoxTextColourId,    juce::Colour (0xfff2f2f7));
-            s->setColour (juce::Slider::textBoxOutlineColourId, juce::Colour (0xff4a4a5c));
+            s->setColour (juce::Slider::backgroundColourId,     juce::Colour (look.background));
+            s->setColour (juce::Slider::trackColourId,          juce::Colour (look.track));
+            s->setColour (juce::Slider::thumbColourId,          juce::Colour (look.thumb));
+            s->setColour (juce::Slider::textBoxTextColourId,    juce::Colour (look.text));
+            s->setColour (juce::Slider::textBoxOutlineColourId, juce::Colour (look.outline));
         }
     }
 

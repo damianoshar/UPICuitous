@@ -3,11 +3,11 @@
 //==============================================================================
 // R5.21 (the review's R055 and R056): the theme registry.
 //
-// The app's look is written down in eight places: the card's frame, the
+// The app's look is written down in nine places: the card's frame, the
 // canvases, the lists, the score's grid, the sieve zones, the score canvas's
-// chrome, its guides and its gesture. Each of those is a named role, and
-// each role has one value - but there was no single place that held them,
-// and no way to hold a second set of them.
+// chrome, its guides, its gesture and the controls. Each of those is a named
+// role, and each role has one value - but there was no single place that held
+// them, and no way to hold a second set of them.
 //
 // This header is that place. It holds:
 //
@@ -25,14 +25,14 @@
 // ARGB values and the metrics are numbers, so the whole palette can be
 // checked without a window.
 //
-// The eight per-surface edges (Source/CardTheme.h, Source/CanvasTheme.h,
-// Source/ListTheme.h and the score's five) are the doors into this header.
-// They keep their role names; the values live here, once, per theme.
+// The nine per-surface edges (Source/CardTheme.h, Source/CanvasTheme.h,
+// Source/ListTheme.h, Source/ControlTheme.h and the score's five) are the
+// doors into this header. They keep their role names; the values live here,
+// once, per theme.
 //
 // The arcs' colours are the waves' data, not the theme's: `upic::paletteColour`
-// belongs to the piece, not to a theme. The app's other colours - the panels'
-// text, the knobs, the buttons - are not named yet, and they stay where they
-// are until they are.
+// belongs to the piece, not to a theme. The panels' text is not named yet, and
+// it stays where it is until the typography does.
 //==============================================================================
 
 #include <cstdint>
@@ -128,6 +128,49 @@ namespace upic
         std::uint32_t marqueeBorder = 0;
     };
 
+    /** One slider's look: the groove, the filled track, the thumb and the
+        value box's text and frame. */
+    struct SliderLook
+    {
+        std::uint32_t background = 0;
+        std::uint32_t track = 0;
+        std::uint32_t thumb = 0;
+        std::uint32_t text = 0;
+        std::uint32_t outline = 0;
+    };
+
+    /** The knob's look: the disc's gradient at its two ends, its rim, the
+        track's arc, and the value pill's fill and frame. */
+    struct KnobLook
+    {
+        std::uint32_t bodyTop = 0;
+        std::uint32_t bodyBottom = 0;
+        std::uint32_t rim = 0;
+        std::uint32_t track = 0;
+        std::uint32_t pill = 0;
+        std::uint32_t pillBorder = 0;
+    };
+
+    /** The knob's value editor: the field, its text, its frame and its
+        selection. */
+    struct EditorLook
+    {
+        std::uint32_t background = 0;
+        std::uint32_t text = 0;
+        std::uint32_t outline = 0;
+        std::uint32_t highlight = 0;
+    };
+
+    /** The widgets' look: the sliders, the button's face, the knobs and the
+        knob's value editor. */
+    struct ControlLook
+    {
+        SliderLook slider;
+        std::uint32_t buttonFace = 0;
+        KnobLook knob;
+        EditorLook editor;
+    };
+
     /** One theme's whole look: every named role, in one value set. */
     struct Theme
     {
@@ -139,6 +182,7 @@ namespace upic
         ScoreChromeLook chrome;
         ScoreGuideLook guides;
         ScoreGestureLook gesture;
+        ControlLook controls;
     };
 
     namespace theme_registry
@@ -155,8 +199,10 @@ namespace upic
             The values are the ones the app painted before the registry
             existed. Some roles share a value - the card's fill is the
             inspector canvas's fill, the list's fill is the overlay canvas's
-            fill, the list's border is the card's border. Those are facts
-            about the look, and a theme is free to let them differ.
+            fill, the list's border is the card's border, the slider's groove
+            is its frame, and the knob's editor repeats the slider's text and
+            accent. Those are facts about the look, and a theme is free to let
+            them differ.
 
             The table is an inline variable: one table for the whole
             program, not one copy per translation unit. */
@@ -171,7 +217,14 @@ namespace upic
             ScoreZoneLook    { 0x2a5ac8fa, 0x805ac8fa, 0xff8ad4ff, 0xffb8e0ff },
             ScoreChromeLook  { 0xffff375f, 0xff30d158, 0x5042506a, 0xcc0e0e14, 0xff9a9aa5, 0xff6f7080 },
             ScoreGuideLook   { 0x2438bdf8, 0x3048e0a0, 0x2848e0a0 },
-            ScoreGestureLook { 0xffffffff, 0x30ffffff, 0xff8ab0ff }
+            ScoreGestureLook { 0xffffffff, 0x30ffffff, 0xff8ab0ff },
+            ControlLook
+            {
+                SliderLook { 0xff4a4a5c, 0xff5ac8fa, 0xffe6f4ff, 0xfff2f2f7, 0xff4a4a5c },
+                0xff34343f,
+                KnobLook   { 0xff313146, 0xff1a1a26, 0xff3e3e58, 0xff3a3a4c, 0xff15151f, 0xff33334a },
+                EditorLook { 0xff2a2a32, 0xfff2f2f7, 0xff5ac8fa, 0x335ac8fa }
+            }
         };
 
         /** The theme with that id. There is one theme today, so every id
