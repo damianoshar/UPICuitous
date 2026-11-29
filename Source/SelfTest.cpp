@@ -223,6 +223,8 @@ int upic::runSelfTest()
     upic::runCardThemeChecks (t);
     // R5.13: the curve plot's mapping - the unit square, the drag delta and the freehand rule.
     upic::runCurvePlotChecks (t);
+    // R5.14: the canvas's look - the overlay and the inspector surfaces.
+    upic::runCanvasThemeChecks (t);
     upic::runLibraryModelChecks (t);
     upic::runWP7Checks (t);
     upic::runExportChecks (t);

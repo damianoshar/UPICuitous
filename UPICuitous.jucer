@@ -58,6 +58,7 @@
       <FILE id="sOc73" name="SelfTestOverlayCard.cpp" compile="1" resource="0" file="Source/SelfTestOverlayCard.cpp"/>
       <FILE id="sCt74" name="SelfTestCardTheme.cpp" compile="1" resource="0" file="Source/SelfTestCardTheme.cpp"/>
       <FILE id="sCp75" name="SelfTestCurvePlot.cpp" compile="1" resource="0" file="Source/SelfTestCurvePlot.cpp"/>
+      <FILE id="sCn76" name="SelfTestCanvasTheme.cpp" compile="1" resource="0" file="Source/SelfTestCanvasTheme.cpp"/>
       <FILE id="sTm13" name="SelfTestMidi.cpp" compile="1" resource="0" file="Source/SelfTestMidi.cpp"/>
       <FILE id="sTd14" name="SelfTestModel.cpp" compile="1" resource="0" file="Source/SelfTestModel.cpp"/>
       <FILE id="sTs15" name="SelfTestSnapshot.cpp" compile="1" resource="0" file="Source/SelfTestSnapshot.cpp"/>
