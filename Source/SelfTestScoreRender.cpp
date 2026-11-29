@@ -93,6 +93,17 @@ namespace
         return n;
     }
 
+    // The pointer's events, the way the app's own UI tests do it.
+    juce::MouseEvent event (ScoreEditor& ed, juce::Point<float> pos,
+                             juce::ModifierKeys mods, bool dragged,
+                             juce::Point<float> downPos)
+    {
+        const auto now = juce::Time::getCurrentTime();
+        const auto src = juce::Desktop::getInstance().getMainMouseSource();
+        return juce::MouseEvent (src, pos, mods, 1.0f,
+                                 0.0f, 0.0f, 0.0f, 0.0f, &ed, &ed, now, downPos, now, 1, dragged);
+    }
+
     std::uint64_t imageHash (const juce::Image& img)
     {
         std::uint64_t h = 1469598103934665603ull;
@@ -555,6 +566,83 @@ void upic::runScoreRenderChecks (SelfTest& t)
                "R5.19 the theme's grid is the zone's time grid",
                at (img, gx, 300).toDisplayString (true) + " vs "
                    + themedGrid.toDisplayString (true));
+    }
+
+    // --- R5.20: the gesture ---------------------------------------------------
+    {
+        Rig rig;
+        rig.ed.setShowGrid (false);
+        rig.ed.setTool (ScoreEditor::Draw);
+        const juce::Point<float> p0 (100.0f, 100.5f);
+        const juce::Point<float> p1 (300.0f, 100.5f);
+        rig.ed.mouseDown (event (rig.ed, p0, juce::ModifierKeys(), false, p0));
+        rig.ed.mouseDrag (event (rig.ed, p1, juce::ModifierKeys(), true, p0));
+
+        const auto img = render (rig.ed);
+        const auto expected = juce::Colour (0xff1e1e26)
+                                  .overlaidWith (juce::Colours::white.withAlpha (0.9f));
+        check (near (at (img, 150, 100), expected),
+               "R5.20 the in-progress stroke is drawn",
+               at (img, 150, 100).toDisplayString (true) + " vs "
+                   + expected.toDisplayString (true));
+    }
+
+    {
+        Rig rig;
+        rig.ed.setShowGrid (false);
+        rig.ed.setTool (ScoreEditor::Line);
+        const juce::Point<float> p0 (100.0f, 100.5f);
+        const juce::Point<float> p1 (300.0f, 100.5f);
+        rig.ed.mouseDown (event (rig.ed, p0, juce::ModifierKeys(), false, p0));
+        rig.ed.mouseDrag (event (rig.ed, p1, juce::ModifierKeys(), true, p0));
+
+        const auto img = render (rig.ed);
+        const auto expected = juce::Colour (0xff1e1e26)
+                                  .overlaidWith (juce::Colours::white.withAlpha (0.7f));
+        check (near (at (img, 150, 100), expected),
+               "R5.20 the rubber band is drawn",
+               at (img, 150, 100).toDisplayString (true) + " vs "
+                   + expected.toDisplayString (true));
+    }
+
+    {
+        Rig rig;
+        rig.ed.setShowGrid (false);
+        rig.ed.setTool (ScoreEditor::Zone);
+        const juce::Point<float> p0 (100.0f, 100.0f);
+        const juce::Point<float> p1 (300.0f, 200.0f);
+        rig.ed.mouseDown (event (rig.ed, p0, juce::ModifierKeys(), false, p0));
+        rig.ed.mouseDrag (event (rig.ed, p1, juce::ModifierKeys(), true, p0));
+
+        const auto img = render (rig.ed);
+        const auto expected = juce::Colour (0xff1e1e26)
+                                  .overlaidWith (juce::Colours::white.withAlpha (0.5f));
+        check (near (at (img, 150, 100), expected),
+               "R5.20 the zone's rubber rectangle is drawn",
+               at (img, 150, 100).toDisplayString (true) + " vs "
+                   + expected.toDisplayString (true));
+    }
+
+    {
+        Rig rig;
+        rig.ed.setShowGrid (false);
+        rig.ed.setTool (ScoreEditor::Select);
+        const juce::Point<float> p0 (100.0f, 100.0f);
+        const juce::Point<float> p1 (300.0f, 200.0f);
+        rig.ed.mouseDown (event (rig.ed, p0, juce::ModifierKeys(), false, p0));
+        rig.ed.mouseDrag (event (rig.ed, p1, juce::ModifierKeys(), true, p0));
+
+        const auto img = render (rig.ed);
+        const auto fill = juce::Colour (0xff1e1e26)
+                              .overlaidWith (juce::Colour (0x30ffffff));
+        check (near (at (img, 200, 150), fill),
+               "R5.20 the marquee's fill is drawn",
+               at (img, 200, 150).toDisplayString (true) + " vs "
+                   + fill.toDisplayString (true));
+
+        check (at (img, 150, 100) == juce::Colour (0xff8ab0ff),
+               "R5.20 the marquee's frame is drawn",
+               at (img, 150, 100).toDisplayString (true));
     }
 
     // --- the hints, the determinism and the untouched model -----------------
