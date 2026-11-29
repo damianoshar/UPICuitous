@@ -8,6 +8,11 @@ at the end of the refactoring.
 > labels and the rest of the score's palette are still the renderer's; what
 > moved is the knowledge of *what each grid role is painted with*.
 
+> **R5.21 moved the values.** They live in the theme registry now
+> (`Source/ThemeRegistry.h`), one value set per theme; the constants below
+> are the ones this phase wrote, and the edge is now a door into the active
+> theme's roles. See [`theme-registry.md`](theme-registry.md).
+
 ## The boundary
 
 ```

@@ -9,6 +9,11 @@ the end of the refactoring.
 > *what the card is painted with* - the backdrop, the card's surface, the
 > card's border and the corner radius.
 
+> **R5.21 moved the values.** They live in the theme registry now
+> (`Source/ThemeRegistry.h`), one value set per theme; the constants below
+> are the ones this phase wrote, and the edge is now a door into the active
+> theme's roles. See [`theme-registry.md`](theme-registry.md).
+
 ## The boundary
 
 ```
