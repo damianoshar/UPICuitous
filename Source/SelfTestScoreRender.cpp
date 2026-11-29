@@ -81,6 +81,16 @@ namespace
             && std::abs (a.getAlpha() - b.getAlpha()) <= tol;
     }
 
+    int countNear (const juce::Image& img, juce::Colour c, int tol = 1)
+    {
+        int n = 0;
+        for (int y = 0; y < img.getHeight(); ++y)
+            for (int x = 0; x < img.getWidth(); ++x)
+                if (near (img.getPixelAt (x, y), c, tol))
+                    ++n;
+        return n;
+    }
+
     std::uint64_t imageHash (const juce::Image& img)
     {
         std::uint64_t h = 1469598103934665603ull;
@@ -380,6 +390,16 @@ void upic::runScoreRenderChecks (SelfTest& t)
         check (at (img, x, 200) != juce::Colour (0xffff375f),
                "R5.1 no playhead is drawn at zero",
                at (img, x, 200).toDisplayString (true));
+
+        // R5.18: the playhead's triangle is the same colour as its line. The
+        // probe is a column to the left of the line: the triangle's own
+        // pixels, not the line's.
+        rig.playhead = 6.0;
+        rig.ed.setPlaying (true);
+        img = render (rig.ed);
+        check (at (img, x - 1, kPlotTop + 4) == juce::Colour (0xffff375f),
+               "R5.18 the playhead's triangle is drawn",
+               at (img, x - 1, kPlotTop + 4).toDisplayString (true));
     }
 
     // --- the workspace's mark ------------------------------------------------
@@ -395,6 +415,41 @@ void upic::runScoreRenderChecks (SelfTest& t)
                "R5.1 the workspace's mark is drawn on the border",
                at (img, kPlotLeft, 200).toDisplayString (true) + " / "
                    + at (img, kPlotLeft + 1, 200).toDisplayString (true));
+
+        // R5.18: the mark's frame is the same colour as its caption.
+        check (at (img, kPlotLeft, 200) == juce::Colour (0xff30d158),
+               "R5.18 the workspace's mark is drawn",
+               at (img, kPlotLeft, 200).toDisplayString (true));
+    }
+
+    // --- R5.18: the label plate ----------------------------------------------
+    {
+        Rig rig;
+        const auto img = render (rig.ed);
+        // the plate is translucent: it is the plate's colour over the canvas
+        const auto expected = juce::Colour (0xff1e1e26)
+                                  .overlaidWith (juce::Colour (0xcc0e0e14));
+        const int n = countNear (img, expected);
+        check (n > 0,
+               "R5.18 the label plate is painted with its colour",
+               juce::String (n) + " / " + expected.toDisplayString (true));
+    }
+
+    // --- R5.18: the scrub grip ------------------------------------------------
+    {
+        Rig rig;
+        const auto img = render (rig.ed);
+        const auto grip = rig.ed.scrubTargetRect();
+        // the grip runs across the plot's centre; the note labels' plates sit
+        // at its left end, so the probe reads further along
+        const int gx = (int) std::lround (grip.getX()) + 200;
+        const int gy = (int) std::lround (grip.getY());
+        const auto expected = juce::Colour (0xff1e1e26)
+                                  .overlaidWith (juce::Colour (0x5042506a));
+        check (near (at (img, gx, gy), expected),
+               "R5.18 the scrub grip is drawn",
+               at (img, gx, gy).toDisplayString (true) + " vs "
+                   + expected.toDisplayString (true));
     }
 
     // --- the hints, the determinism and the untouched model -----------------
@@ -407,6 +462,14 @@ void upic::runScoreRenderChecks (SelfTest& t)
 
         check (imageHash (on) != imageHash (off),
                "R5.1 the hints are part of the render");
+
+        // R5.18: the hints' two colours.
+        check (countColour (on, juce::Colour (0xff9a9aa5)) > 0,
+               "R5.18 the hint's colour is drawn",
+               juce::String (countColour (on, juce::Colour (0xff9a9aa5))));
+        check (countColour (on, juce::Colour (0xff6f7080)) > 0,
+               "R5.18 the sub-hint's colour is drawn",
+               juce::String (countColour (on, juce::Colour (0xff6f7080))));
 
         rig.ed.setShowHints (true);
         const auto first = render (rig.ed);
@@ -450,7 +513,6 @@ void upic::runScoreRenderChecks (SelfTest& t)
            && upic::score_zone_theme::kBorderSelected == 0xff8ad4ffu
            && upic::score_zone_theme::kLabel == 0xffb8e0ffu,
            "R5.17 the theme holds the zones' look");
-
     const std::uint32_t zoneRoles[] = { upic::score_zone_theme::kFill,
                                         upic::score_zone_theme::kBorder,
                                         upic::score_zone_theme::kBorderSelected,
