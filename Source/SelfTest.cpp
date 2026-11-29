@@ -235,6 +235,8 @@ int upic::runSelfTest()
     upic::runControlThemeChecks (t);
     // R5.24: the app's text - the labels' levels and the lists' row text.
     upic::runTextThemeChecks (t);
+    // R5.25: the arc list's palette - the frame, the header, the rows and the two boxes.
+    upic::runArcListThemeChecks (t);
     upic::runLibraryModelChecks (t);
     upic::runWP7Checks (t);
     upic::runExportChecks (t);
