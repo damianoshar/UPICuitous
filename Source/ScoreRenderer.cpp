@@ -2,6 +2,7 @@
 #include "CanvasTheme.h"
 #include "ScoreGridTheme.h"
 #include "ScoreZoneTheme.h"
+#include "ScoreChromeTheme.h"
 
 #include <algorithm>
 #include <cmath>
@@ -326,7 +327,7 @@ namespace upic
             // or time readout: the transport row already shows the playhead time.
             {
                 auto grip = s.scrubGrip;
-                g.setColour(juce::Colour(0x5042506a));
+                g.setColour(juce::Colour(upic::score_chrome_theme::kScrubGrip));
                 g.fillRect(grip.getX(), grip.getY(), grip.getWidth(), 1.0f);
             }
 
@@ -341,7 +342,7 @@ namespace upic
                 const int desc = (int) std::ceil(t.fontH * 0.26f) + 1;
                 auto plate = juce::Rectangle<int>(t.x - 3, t.y - asc - 2, tw + 6, asc + desc + 4)
                              .toFloat().getIntersection(r.toFloat());
-                g.setColour(juce::Colour(0xcc0e0e14));
+                g.setColour(juce::Colour(upic::score_chrome_theme::kLabelPlate));
                 if (! plate.isEmpty()) g.fillRoundedRectangle(plate, 3.0f);
                 g.setColour(t.c);
                 g.drawSingleLineText(t.s, t.x, t.y);
@@ -354,7 +355,7 @@ namespace upic
                 float x = s.mapper.timeToX (s.playhead);
                 if (x >= r.getX() && x <= r.getRight())
                 {
-                    g.setColour(juce::Colour(0xffff375f));
+                    g.setColour(juce::Colour(upic::score_chrome_theme::kPlayhead));
                     if (s.isPlaying || s.scrubbing || s.playhead > 0.0)
                         g.drawVerticalLine((int)x, r.getY(), r.getBottom());
                     juce::Path tri;
@@ -371,7 +372,7 @@ namespace upic
             // only arranges the canvases (it is not above them).
             if (s.workspaceMarked)
             {
-                g.setColour(juce::Colour(0xff30d158));
+                g.setColour(juce::Colour(upic::score_chrome_theme::kWorkspaceMark));
                 g.drawRect(r, 2);
                 if (s.workspaceCaption.isNotEmpty())
                 {
@@ -408,9 +409,9 @@ namespace upic
             };
             if (s.showHints)
             {
-                drawHintRight(hint, 11.0f, juce::Colour(0xff9a9aa5), (int)r.getY() + 14);
+                drawHintRight(hint, 11.0f, juce::Colour(upic::score_chrome_theme::kHint), (int)r.getY() + 14);
                 drawHintRight("Wheel: pan pitch  |  Alt+wheel: zoom pitch  |  Ctrl+wheel: zoom time  |  Shift+wheel: pan time  |  Arrows: nudge selection  |  drag the centre line: scrub",
-                              10.0f, juce::Colour(0xff6f7080), (int)r.getY() + 28);
+                              10.0f, juce::Colour(upic::score_chrome_theme::kHintSub), (int)r.getY() + 28);
             }
         }
     }

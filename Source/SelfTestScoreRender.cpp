@@ -3,6 +3,7 @@
 #include "ScoreEditor.h"
 #include "ScoreGridTheme.h"
 #include "ScoreZoneTheme.h"
+#include "ScoreChromeTheme.h"
 #include "UpicTheme.h"
 
 #include <cmath>
@@ -400,6 +401,14 @@ void upic::runScoreRenderChecks (SelfTest& t)
         check (at (img, x - 1, kPlotTop + 4) == juce::Colour (0xffff375f),
                "R5.18 the playhead's triangle is drawn",
                at (img, x - 1, kPlotTop + 4).toDisplayString (true));
+
+        // R5.18: the theme holds the playhead's colour.
+        check (at (img, x, 200) == juce::Colour (upic::score_chrome_theme::kPlayhead),
+               "R5.18 the theme's playhead is the score's playhead",
+               at (img, x, 200).toDisplayString (true));
+        check (at (img, x - 1, kPlotTop + 4) == juce::Colour (upic::score_chrome_theme::kPlayhead),
+               "R5.18 the theme's playhead is the score's triangle",
+               at (img, x - 1, kPlotTop + 4).toDisplayString (true));
     }
 
     // --- the workspace's mark ------------------------------------------------
@@ -420,6 +429,11 @@ void upic::runScoreRenderChecks (SelfTest& t)
         check (at (img, kPlotLeft, 200) == juce::Colour (0xff30d158),
                "R5.18 the workspace's mark is drawn",
                at (img, kPlotLeft, 200).toDisplayString (true));
+
+        // R5.18: the theme holds the mark's colour.
+        check (at (img, kPlotLeft, 200) == juce::Colour (upic::score_chrome_theme::kWorkspaceMark),
+               "R5.18 the theme's mark is the score's workspace's mark",
+               at (img, kPlotLeft, 200).toDisplayString (true));
     }
 
     // --- R5.18: the label plate ----------------------------------------------
@@ -433,6 +447,14 @@ void upic::runScoreRenderChecks (SelfTest& t)
         check (n > 0,
                "R5.18 the label plate is painted with its colour",
                juce::String (n) + " / " + expected.toDisplayString (true));
+
+        // R5.18: the theme holds the plate's colour.
+        const auto themed = juce::Colour (0xff1e1e26)
+                                .overlaidWith (juce::Colour (upic::score_chrome_theme::kLabelPlate));
+        const int tn = countNear (img, themed);
+        check (tn > 0,
+               "R5.18 the theme's plate is the label's plate",
+               juce::String (tn) + " / " + themed.toDisplayString (true));
     }
 
     // --- R5.18: the scrub grip ------------------------------------------------
@@ -450,6 +472,14 @@ void upic::runScoreRenderChecks (SelfTest& t)
                "R5.18 the scrub grip is drawn",
                at (img, gx, gy).toDisplayString (true) + " vs "
                    + expected.toDisplayString (true));
+
+        // R5.18: the theme holds the grip's colour.
+        const auto themed = juce::Colour (0xff1e1e26)
+                                .overlaidWith (juce::Colour (upic::score_chrome_theme::kScrubGrip));
+        check (near (at (img, gx, gy), themed),
+               "R5.18 the theme's grip is the score's scrub grip",
+               at (img, gx, gy).toDisplayString (true) + " vs "
+                   + themed.toDisplayString (true));
     }
 
     // --- the hints, the determinism and the untouched model -----------------
@@ -470,6 +500,14 @@ void upic::runScoreRenderChecks (SelfTest& t)
         check (countColour (on, juce::Colour (0xff6f7080)) > 0,
                "R5.18 the sub-hint's colour is drawn",
                juce::String (countColour (on, juce::Colour (0xff6f7080))));
+
+        // R5.18: the theme holds the hints' colours.
+        check (countColour (on, juce::Colour (upic::score_chrome_theme::kHint)) > 0,
+               "R5.18 the theme's hint is the score's hint",
+               juce::String (countColour (on, juce::Colour (upic::score_chrome_theme::kHint))));
+        check (countColour (on, juce::Colour (upic::score_chrome_theme::kHintSub)) > 0,
+               "R5.18 the theme's sub-hint is the score's sub-hint",
+               juce::String (countColour (on, juce::Colour (upic::score_chrome_theme::kHintSub))));
 
         rig.ed.setShowHints (true);
         const auto first = render (rig.ed);
@@ -522,4 +560,25 @@ void upic::runScoreRenderChecks (SelfTest& t)
         for (int j = i + 1; j < 4; ++j)
             zonesApart = zonesApart && zoneRoles[i] != zoneRoles[j];
     check (zonesApart, "R5.17 the theme keeps the zones' four roles apart");
+
+    // --- the theme holds the chrome's look ------------------------------------
+    check (upic::score_chrome_theme::kPlayhead == 0xffff375fu
+           && upic::score_chrome_theme::kWorkspaceMark == 0xff30d158u
+           && upic::score_chrome_theme::kScrubGrip == 0x5042506au
+           && upic::score_chrome_theme::kLabelPlate == 0xcc0e0e14u
+           && upic::score_chrome_theme::kHint == 0xff9a9aa5u
+           && upic::score_chrome_theme::kHintSub == 0xff6f7080u,
+           "R5.18 the theme holds the score chrome's look");
+
+    const std::uint32_t chromeRoles[] = { upic::score_chrome_theme::kPlayhead,
+                                          upic::score_chrome_theme::kWorkspaceMark,
+                                          upic::score_chrome_theme::kScrubGrip,
+                                          upic::score_chrome_theme::kLabelPlate,
+                                          upic::score_chrome_theme::kHint,
+                                          upic::score_chrome_theme::kHintSub };
+    bool chromeApart = true;
+    for (int i = 0; i < 6; ++i)
+        for (int j = i + 1; j < 6; ++j)
+            chromeApart = chromeApart && chromeRoles[i] != chromeRoles[j];
+    check (chromeApart, "R5.18 the theme keeps the chrome's six roles apart");
 }
