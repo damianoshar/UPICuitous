@@ -60,6 +60,7 @@
       <FILE id="sCp75" name="SelfTestCurvePlot.cpp" compile="1" resource="0" file="Source/SelfTestCurvePlot.cpp"/>
       <FILE id="sCn76" name="SelfTestCanvasTheme.cpp" compile="1" resource="0" file="Source/SelfTestCanvasTheme.cpp"/>
       <FILE id="sLt77" name="SelfTestListTheme.cpp" compile="1" resource="0" file="Source/SelfTestListTheme.cpp"/>
+      <FILE id="sTr83" name="SelfTestThemeRegistry.cpp" compile="1" resource="0" file="Source/SelfTestThemeRegistry.cpp"/>
       <FILE id="sTm13" name="SelfTestMidi.cpp" compile="1" resource="0" file="Source/SelfTestMidi.cpp"/>
       <FILE id="sTd14" name="SelfTestModel.cpp" compile="1" resource="0" file="Source/SelfTestModel.cpp"/>
       <FILE id="sTs15" name="SelfTestSnapshot.cpp" compile="1" resource="0" file="Source/SelfTestSnapshot.cpp"/>

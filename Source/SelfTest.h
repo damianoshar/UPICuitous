@@ -119,6 +119,7 @@ namespace upic
     void runCurvePlotChecks (SelfTest& t);             // R5.13: the curve plot's mapping - the unit square, the drag delta and the freehand rule
     void runCanvasThemeChecks (SelfTest& t);           // R5.14: the canvas's look - the overlay and the inspector surfaces
     void runListThemeChecks (SelfTest& t);             // R5.15: the lists' look - the surface, the border and the selected row
+    void runThemeRegistryChecks (SelfTest& t);         // R5.21: the theme registry - every named role, one owner
     void runLibraryModelChecks (SelfTest& t); // F2/F3: the banks and their commands
     void runWP7Checks (SelfTest& t);          // WP7: the user library and extraction
     void runExportChecks (SelfTest& t);

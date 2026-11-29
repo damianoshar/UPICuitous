@@ -227,6 +227,8 @@ int upic::runSelfTest()
     upic::runCanvasThemeChecks (t);
     // R5.15: the lists' look - the surface, the border and the selected row.
     upic::runListThemeChecks (t);
+    // R5.21: the theme registry - every named role, one owner.
+    upic::runThemeRegistryChecks (t);
     upic::runLibraryModelChecks (t);
     upic::runWP7Checks (t);
     upic::runExportChecks (t);
