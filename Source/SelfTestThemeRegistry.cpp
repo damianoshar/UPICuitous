@@ -10,15 +10,17 @@
 #include "ScoreGestureTheme.h"
 #include "ControlTheme.h"
 #include "TextTheme.h"
+#include "ArcListTheme.h"
 #include "ThemeRegistry.h"
 #include "UpicTheme.h"
 
 //==============================================================================
 // R5.21 (the review's R055 and R056): the theme registry.
 //
-// The app's look is written down in ten places: the card's frame, the
+// The app's look is written down in eleven places: the card's frame, the
 // canvases, the lists, the score's grid, the sieve zones, the score canvas's
-// chrome, its guides, its gesture, the controls and the app's text. Each of
+// chrome, its guides, its gesture, the controls, the app's text and the arc
+// list's palette. Each of
 // those is a named role, and each role has one value - but there is no
 // single place that holds them.
 //
@@ -132,6 +134,22 @@ void upic::runThemeRegistryChecks (upic::SelfTest& t)
            && upic::text_theme::look().dim == 0xff7a7a86u,
            "R5.24 the app's text is the one the app has always painted");
 
+    check (upic::arc_list_theme::look().frame == 0xff24242cu
+           && upic::arc_list_theme::look().header == 0xff6a6a76u
+           && upic::arc_list_theme::look().selectedRow == 0x30ffffffu
+           && upic::arc_list_theme::look().rowTitle == 0xffd6d6e0u
+           && upic::arc_list_theme::look().rowTitleSelected == 0xffffffffu
+           && upic::arc_list_theme::look().rowColumn == 0xff9a9aa8u
+           && upic::arc_list_theme::look().rowColumnSelected == 0xffe8e8f0u
+           && upic::arc_list_theme::look().rev.on == 0xff64d2ffu
+           && upic::arc_list_theme::look().rev.off == 0xff3a3a46u
+           && upic::arc_list_theme::look().rev.frame == 0xff8a8a99u
+           && upic::arc_list_theme::look().rev.text == 0xff10101au
+           && upic::arc_list_theme::look().mode.face == 0xff23232bu
+           && upic::arc_list_theme::look().mode.frame == 0xff4a4a56u
+           && upic::arc_list_theme::look().mode.text == 0xffc7d2e0u,
+           "R5.25 the arc list's palette is the one the app has always painted");
+
     // --- the coincidences: roles that share a value today ---------------------
     // These are facts about the look, not accidents to be tidied away: a
     // theme may want the card's fill and the inspector canvas's fill to
@@ -201,7 +219,7 @@ void upic::runThemeRegistryChecks (upic::SelfTest& t)
                == &upic::theme_registry::kModern,
            "R5.21 the registry's lookup gives the modern theme");
 
-    // The ten doors read the registry: each edge's look is the registry's
+    // The eleven doors read the registry: each edge's look is the registry's
     // slice of the active theme, not a copy of it. A copy would drift the
     // moment a second theme arrived.
     const bool doorsReadTheRegistry =
@@ -214,7 +232,8 @@ void upic::runThemeRegistryChecks (upic::SelfTest& t)
         && &upic::score_guide_theme::look()   == &upic::theme_registry::active().guides
         && &upic::score_gesture_theme::look() == &upic::theme_registry::active().gesture
         && &upic::control_theme::look()       == &upic::theme_registry::active().controls
-        && &upic::text_theme::look()          == &upic::theme_registry::active().text;
+        && &upic::text_theme::look()          == &upic::theme_registry::active().text
+        && &upic::arc_list_theme::look()      == &upic::theme_registry::active().arcList;
     check (doorsReadTheRegistry,
-           "R5.21 the ten doors read the registry's theme");
+           "R5.21 the eleven doors read the registry's theme");
 }

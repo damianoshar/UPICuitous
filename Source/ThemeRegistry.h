@@ -3,11 +3,12 @@
 //==============================================================================
 // R5.21 (the review's R055 and R056): the theme registry.
 //
-// The app's look is written down in ten places: the card's frame, the
+// The app's look is written down in eleven places: the card's frame, the
 // canvases, the lists, the score's grid, the sieve zones, the score canvas's
-// chrome, its guides, its gesture, the controls and the app's text. Each of
-// those is a named role, and each role has one value - but there was no
-// single place that held them, and no way to hold a second set of them.
+// chrome, its guides, its gesture, the controls, the app's text and the arc
+// list's palette. Each of those is a named role, and each role has one value
+// - but there was no single place that held them, and no way to hold a
+// second set of them.
 //
 // This header is that place. It holds:
 //
@@ -25,14 +26,16 @@
 // ARGB values and the metrics are numbers, so the whole palette can be
 // checked without a window.
 //
-// The ten per-surface edges (Source/CardTheme.h, Source/CanvasTheme.h,
-// Source/ListTheme.h, Source/ControlTheme.h, Source/TextTheme.h and the
-// score's five) are the doors into this header. They keep their role names;
-// the values live here, once, per theme.
+// The eleven per-surface edges (Source/CardTheme.h, Source/CanvasTheme.h,
+// Source/ListTheme.h, Source/ControlTheme.h, Source/TextTheme.h,
+// Source/ArcListTheme.h and the score's five) are the doors into this
+// header. They keep their role names; the values live here, once, per theme.
 //
 // The arcs' colours are the waves' data, not the theme's: `upic::paletteColour`
-// belongs to the piece, not to a theme. The app's fonts are not named yet -
-// they are sizes that scale, and the look and feel owns them for now.
+// belongs to the piece, not to a theme. The arc list's group headers wear the
+// groups' own accents, which are the kinds' data for the same reason. The
+// app's fonts are not named yet - they are sizes that scale, and the look and
+// feel owns them for now.
 //==============================================================================
 
 #include <cstdint>
@@ -183,6 +186,41 @@ namespace upic
         std::uint32_t dim = 0;
     };
 
+    /** The Rev box: the arc list's direction box - its face when the arc is
+        reversed and when it is not, its frame and the ink of its "R". */
+    struct RevLook
+    {
+        std::uint32_t on = 0;
+        std::uint32_t off = 0;
+        std::uint32_t frame = 0;
+        std::uint32_t text = 0;
+    };
+
+    /** The mode box: the arc list's pitch-mode box - its face, its frame and
+        the colour of its caption. */
+    struct ModeLook
+    {
+        std::uint32_t face = 0;
+        std::uint32_t frame = 0;
+        std::uint32_t text = 0;
+    };
+
+    /** The arc list's palette: the panel's frame, the column header, the
+        selected row's fill, the rows' titles and their columns, and the two
+        per-arc controls. */
+    struct ArcListLook
+    {
+        std::uint32_t frame = 0;
+        std::uint32_t header = 0;
+        std::uint32_t selectedRow = 0;
+        std::uint32_t rowTitle = 0;
+        std::uint32_t rowTitleSelected = 0;
+        std::uint32_t rowColumn = 0;
+        std::uint32_t rowColumnSelected = 0;
+        RevLook rev;
+        ModeLook mode;
+    };
+
     /** One theme's whole look: every named role, in one value set. */
     struct Theme
     {
@@ -196,6 +234,7 @@ namespace upic
         ScoreGestureLook gesture;
         ControlLook controls;
         TextLook text;
+        ArcListLook arcList;
     };
 
     namespace theme_registry
@@ -241,6 +280,12 @@ namespace upic
             TextLook
             {
                 0xffffffff, 0xffc9c9d4, 0xffd0d0d8, 0xff9a9aa5, 0xff7a7a86
+            },
+            ArcListLook
+            {
+                0xff24242c, 0xff6a6a76, 0x30ffffff, 0xffd6d6e0, 0xffffffff, 0xff9a9aa8, 0xffe8e8f0,
+                RevLook  { 0xff64d2ff, 0xff3a3a46, 0xff8a8a99, 0xff10101a },
+                ModeLook { 0xff23232b, 0xff4a4a56, 0xffc7d2e0 }
             }
         };
 

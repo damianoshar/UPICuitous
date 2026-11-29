@@ -1,5 +1,6 @@
 #include <JuceHeader.h>
 #include "SelfTest.h"
+#include "ArcListTheme.h"
 #include "UpicTheme.h"     // before ArcListPanel.h: the panel uses uiBackground()
 #include "ArcListPanel.h"
 
@@ -186,6 +187,30 @@ void upic::runArcListThemeChecks (upic::SelfTest& t)
     const juce::Colour modeFace    (0xff23232b);
     const juce::Colour modeFrame   (0xff4a4a56);
     const juce::Colour modeText    (0xffc7d2e0);
+
+    // The palette the panel paints is the theme's. The checks below read the
+    // panel; this one reads the theme's table, so a table that drifts from
+    // the palette - or a panel that stops reading the table - fails here.
+    const auto& theme = upic::arc_list_theme::look();
+
+    check (theme.frame == frame.getARGB()
+           && theme.header == header.getARGB()
+           && theme.selectedRow == selectedRow.getARGB()
+           && theme.rowTitle == rowTitle.getARGB()
+           && theme.rowTitleSelected == rowTitleSel.getARGB()
+           && theme.rowColumn == rowCell.getARGB()
+           && theme.rowColumnSelected == rowCellSel.getARGB()
+           && theme.rev.on == revOn.getARGB()
+           && theme.rev.off == revOff.getARGB()
+           && theme.rev.frame == revFrame.getARGB()
+           && theme.rev.text == revText.getARGB()
+           && theme.mode.face == modeFace.getARGB()
+           && theme.mode.frame == modeFrame.getARGB()
+           && theme.mode.text == modeText.getARGB(),
+           "R5.25 the arc list's palette is the theme's palette",
+           juce::String::toHexString (theme.frame) + ", "
+               + juce::String::toHexString (theme.header) + ", "
+               + juce::String::toHexString (theme.selectedRow));
 
     const auto img = renderArcList();
 

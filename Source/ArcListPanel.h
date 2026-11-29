@@ -1,6 +1,8 @@
 #pragma once
 #include <JuceHeader.h>
 #include <algorithm>
+#include "ArcListTheme.h"   // R5.25: the arc list's palette, at an edge of its own
+#include "UpicTheme.h"      // the window's background
 
 //==============================================================================
 // The arc list: the score's inventory, on the right of the display.
@@ -93,7 +95,7 @@ public:
     void paint (juce::Graphics& g) override
     {
         g.fillAll (upic::uiBackground());
-        g.setColour (juce::Colour (0xff24242c));
+        g.setColour (juce::Colour (upic::arc_list_theme::look().frame));
         g.drawRect (getLocalBounds(), 1);
 
         const float s = uiScale();
@@ -113,7 +115,7 @@ public:
         const int headerH = (int) std::lround (14.0f * s);
 
         g.setFont (tiny);
-        g.setColour (juce::Colour (0xff6a6a76));
+        g.setColour (juce::Colour (upic::arc_list_theme::look().header));
         {
             int cx = pad;
             const char* titles[] = { "id", "Hz", "time s", "page", "space" };
@@ -143,18 +145,20 @@ public:
             const bool selected = isSelected (r);
             if (selected)
             {
-                g.setColour (juce::Colour (0x30ffffff));
+                g.setColour (juce::Colour (upic::arc_list_theme::look().selectedRow));
                 g.fillRoundedRectangle (juce::Rectangle<float> ((float) (pad - 2), (float) y,
                                                                (float) (getWidth() - 2 * pad + 4), (float) rowH), 3.0f);
             }
 
             g.setFont (body);
-            g.setColour (selected ? juce::Colours::white : juce::Colour (0xffd6d6e0));
+            g.setColour (selected ? juce::Colour (upic::arc_list_theme::look().rowTitleSelected)
+                                  : juce::Colour (upic::arc_list_theme::look().rowTitle));
             g.drawText (r.title, pad, y, cols.id - 2, rowH, juce::Justification::centredLeft);
 
             // v1.33: the columns, lined up with the header
             g.setFont (small);
-            g.setColour (selected ? juce::Colour (0xffe8e8f0) : juce::Colour (0xff9a9aa8));
+            g.setColour (selected ? juce::Colour (upic::arc_list_theme::look().rowColumnSelected)
+                                  : juce::Colour (upic::arc_list_theme::look().rowColumn));
             {
                 int cx = pad + cols.id;
                 const juce::String texts[] = { r.hz, r.time, r.pageText, r.spaceText };
@@ -317,13 +321,14 @@ private:
 
     void revBox (juce::Graphics& g, const Row& r, juce::Rectangle<int> bounds)
     {
-        g.setColour (r.reversed ? juce::Colour (0xff64d2ff) : juce::Colour (0xff3a3a46));
+        const auto& look = upic::arc_list_theme::look();
+        g.setColour (juce::Colour (r.reversed ? look.rev.on : look.rev.off));
         g.fillRoundedRectangle (bounds.toFloat(), 2.0f);
-        g.setColour (juce::Colour (0xff8a8a99));
+        g.setColour (juce::Colour (look.rev.frame));
         g.drawRoundedRectangle (bounds.toFloat(), 2.0f, 1.0f);
         if (r.reversed)
         {
-            g.setColour (juce::Colour (0xff10101a));
+            g.setColour (juce::Colour (look.rev.text));
             g.drawText ("R", bounds.reduced (1), juce::Justification::centred);
         }
     }
@@ -331,12 +336,13 @@ private:
     void modeBox (juce::Graphics& g, const Row& r, juce::Rectangle<int> bounds,
                   const juce::Font& f)
     {
-        g.setColour (juce::Colour (0xff23232b));
+        const auto& look = upic::arc_list_theme::look();
+        g.setColour (juce::Colour (look.mode.face));
         g.fillRoundedRectangle (bounds.toFloat(), 2.0f);
-        g.setColour (juce::Colour (0xff4a4a56));
+        g.setColour (juce::Colour (look.mode.frame));
         g.drawRoundedRectangle (bounds.toFloat(), 2.0f, 1.0f);
         g.setFont (f);
-        g.setColour (juce::Colour (0xffc7d2e0));
+        g.setColour (juce::Colour (look.mode.text));
         g.drawText (modeName (r.mode, r.live), bounds.reduced (3, 0),
                     juce::Justification::centredLeft);
     }
