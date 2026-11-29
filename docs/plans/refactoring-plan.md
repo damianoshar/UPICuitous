@@ -2989,6 +2989,75 @@ The boundary, the roles and what stays with the widgets are described in
 **Gate.** The suite passes, the rest of the selftest is untouched, the golden
 render and the legacy fixture are unchanged, and the full gate is green.
 
+### 6.50 R5.24 - the app's text
+
+**What moves.** The app's text levels join the theme registry's tenth slice:
+
+- `Source/ThemeRegistry.h` - `TextLook` and `Theme::text`;
+- `Source/TextTheme.h` - the door into the active theme's text roles.
+
+The app wrote its text colours down as literals, over and over: the window's
+labels were white, the panels' labels `0xffc9c9d4`, the hints `0xff7a7a86`,
+the status line `0xff9a9aa5`, and the three lists drew their rows' text in
+`0xffd0d0d8`. R5.21 gave the app's *colours* an owner, R5.22 its *widgets'
+behaviour* and R5.23 the controls' own look; R5.24 gives the text one.
+
+**What stays.** The fonts stay where they are: they are sizes that scale, and
+the look and feel owns them for now. The outliers stay where they are too,
+and each for a reason: the OSC status label's `0xff9a9aa6` is one step from
+the hint level, the MIDI and OSC section labels wear their own accents, the
+wave shape buttons' captions are white on the wave's own colour, the score
+view bar's editors keep their own empty-text colour, the arc list has a
+palette of its own, the plot axis labels are one step from the dim level, and
+the sample panel's signal line is a line, not text. The wave and envelope
+editors' captions belong to those editors.
+
+**The behaviour is unchanged.** The text is painted in the same colours, and
+the golden render and the v0.29 fixture say so.
+
+**The contract.** The text's own suite (`Source/SelfTestTextTheme.cpp`) grew
+by 15 checks at the characterization and three with the move, from 0 to 18.
+
+It reads the text through the components that own it:
+
+- 23 labels, by their colour id: the window's toolbar, OSC and live labels,
+  the score view bar's readout and point labels, the material's labels, the
+  voice label, the two hints, the status line and the sample panel's info
+  label;
+- the three lists' row text and the sample panel's empty message, by their
+  pixels.
+
+It also writes down the look's relationships: the levels are apart, and the
+status line's hint is the score canvas's hint - the same colour today, and a
+theme is free to let them differ.
+
+The move added the three checks that the theme holds the text and that its
+levels stay apart. The registry's own suite grew by one - the text's table -
+and its doors check now covers ten doors.
+
+**The suite has teeth.** A one-step change to the secondary level makes six
+checks fail: the registry's table check, the theme's own table check and the
+four label checks that read that level. A gross change to the row level - the
+lists' text - makes the three list checks fail as well, because the lists
+draw their rows' text in the level's colour.
+
+**A fact the suite found.** A drawn glyph is read by its pixels, and a
+glyph's core is the text's own colour while its edges are blends: the pixel
+checks therefore carry a tolerance of three, and a one-step drift in a
+drawn colour is caught by the theme's table rather than by the pixels. The
+score view bar's editors keep their own empty-text colour, because a
+headless render does not draw an editor's placeholder.
+
+**The mechanical check.** The production code does not call a test-only door,
+the bodies are the old ones, and the behaviour is unchanged where it should
+be - the golden render and the v0.29 fixture say so.
+
+The boundary, the levels and what stays with the text's owners are described
+in [`text-theme.md`](text-theme.md).
+
+**Gate.** The suite passes, the rest of the selftest is untouched, the golden
+render and the legacy fixture are unchanged, and the full gate is green.
+
 ## 7. Deliberately not doing (yet)
 
 Taken from the review's own §62 "patterns to avoid", plus the adaptations in
@@ -3020,7 +3089,7 @@ Taken from the review's own §62 "patterns to avoid", plus the adaptations in
 | R2 Domain boundaries | **R2.1 + R2.2 + R2.3 + R2.4 + R2.5 + R2.6 + R2.7 + R2.8 + R2.9 + R2.10 + R2.11 + R2.12 + R2.13 shipped** | `ea83dac`, `d58120d`, `bb23e1c`, `bb0d88c`, `f3aa455`, `f44c399`, `9ff1c1c`, `829f977`, `856fa7a`, `54f07c5`, `806b0de`, `2fdf7d1`, `43fc917`, `b90c295`, `2300f93`, `b44e1c1`, `46aeb11`, `6f29d51`, `d927503`, `f581985`, `1cd17b5`, `395f121`, `fce238c` | app selftest 2,706/2,706, the domain's numeric core, the arc, the arc's geometry and the page are JUCE-free and checked by the gate, the domain's own suite 61/61, the arc's own suite 87/87, the geometry's own suite 58/58, the page's own suite 73/73, the group's own suite 43/43, the envelope's own suite 31/31, the wave's own suite 29/29, the channel's own suite 54/54, the sample slot's own suite 71/71, the tuning's own suite 46/46, the sieve zone's own suite 65/65, the performance sequence's own suite 48/48, the frequency space definition's own suite 47/47, every domain header's file format at the codec edge, golden render `0x6d7571bdd80e3cd9` unchanged, legacy fixture `8BF28ABA7975` unchanged, plugin 0.38.0, smoke 22/22, pluginval strictness 5 SUCCESS. |
 | R3 Document and commands | **R3.5 shipped** | `27f2a62`, `4f8be2a`, `15c77b8`, `63f3576`, `9b4e6f7`, `ab32a05`, `9142a17`, `0432be3` | app selftest 2,993/2,993, the document's revision, the epoch, the unsaved flag, the undo history, the selection and the command dispatcher have one owner - the document session, the session's own suite 30/30, the history's own suite 59/59, the selection's own suite 27/27, the command's own suite 29/29 and the edits' own suite 140/140 - every user edit that changes the piece is one labelled undo transaction and the revision advances once per edit, golden render `0x6d7571bdd80e3cd9` unchanged, legacy fixture `8BF28ABA7975` unchanged, plugin 0.38.0, smoke 22/22, pluginval strictness 5 SUCCESS. |
 | R4 Persistence | **R4.1 + R4.2 + R4.3 + R4.4 shipped** | `479d99b`, `6691a55`, `808dd88`, `f2e6fe2`, `d9762fb`, `04b9619`, `27b4305`, `ac0b707` | app selftest 3,166/3,166, the document's file format lives at the codec edge (`Source/PieceCodec.h`) - the decode, the migration, the validation and the repairs - and the shell keeps the commit, the codec's own suite 82/82, a refused document leaves the piece alone, the document's file adapter lives at an edge of its own (`Source/DocumentRepository.h`) - the read, the write and the size limits - and the shell keeps the picking and the wording, the adapter's own suite 22/22, the recovery snapshot's storage lives at an edge of its own (`Source/RecoveryRepository.h`) - the folder, the write, the read and the cleanup - and the shell keeps the service and the words, the repository's own suite 21/21, the user library's storage lives at an edge of its own (`Source/LibraryRepository.h`) - the folder, the atomic write, the validated read, the listing and the reveal - while the asset's format stays in `Source/UserLibrary.h` and the shell keeps the service, the library repository's own suite 47/47, golden render `0x6d7571bdd80e3cd9` unchanged, legacy fixture `8BF28ABA7975` unchanged, plugin 0.38.0, smoke 22/22, pluginval strictness 5 SUCCESS. |
-| R5 UI decomposition | **R5.1, R5.2, R5.3, R5.4, R5.5, R5.6, R5.7, R5.8, R5.9, R5.10, R5.11, R5.12, R5.13, R5.14, R5.15, R5.16, R5.17, R5.18, R5.19, R5.20, R5.21, R5.22 and R5.23 shipped** | `bf1ad70`, `e7dd14c`, `c2437c2`, `3b23d62`, `be94fc2`, `a563576`, `a3b3eb0`, `1d6ad4d`, `40f93dd`, `caaf6cd`, `4793e09`, `c960480`, `2cd45f1`, `39e7cbb`, `c84a287`, `9dbd160`, `3148d5d`, `60b7224`, `27c85a6`, `1112dc3`, `7ce31c9`, `cb6595c`, `14a2c83`, `4ba1c49`, `53f3ca0`, `167fa8e`, `d9e534d`, `4e73ff4`, `70ec20c`, `06413aa`, `8cd1a87`, `c375f08`, `fa16099`, `23fe4e7`, `b00f58b`, `b40f2f8`, `fdc20f0`, `c0938e5`, `5e126c4`, `72524c4`, `cfc5811`, `13e3998`, `c24fbc9`, `2396674`, `dedc62c`, `f4ed294`, `f1de4fd` | app selftest 3,926/3,926, the score canvas's render lives at an edge of its own (`Source/ScoreRenderer.h`) - the frame, the grid, the zones, the arcs, the gesture and the playhead - while the editor keeps the gesture, the selection and the commands; the canvas's coordinates live at an edge of their own (`Source/ScoreCoordinateMapper.h`) and the hit testing at another (`Source/ScoreHitTester.h`), so the drawing and the hit testing share one mapping; each drawing mode has its own controller (`Source/ScoreEditingTools.h`), so the mouse handlers no longer accumulate a condition per mode; each gesture has an explicit transaction (`Source/ScoreGestureTransaction.h`), so it ends in a command or in nothing - never in a dangling command; and the material inspector's contents live in one description (`Source/MaterialInspector.h`), so the material card and the visibility rules can no longer disagree. R5.7 gives the sieve and the frequency controls descriptions of their own (`Source/SievePanel.h`, `Source/FrequencyInspector.h`) and a shared cell vocabulary (`Source/InspectorCell.h`), so the time grid's divisions, the remainder list's text format and the ambitus's "Custom" item id are each written down once. R5.8 gives the sequence card and the performance transport one description of their own (`Source/SequenceTransport.h`), so the card's cells, the three surfaces' wording, the press rule, the tempo's domain and the page-duration fallback are each written down once. R5.9 gives the channel and the modulation controls descriptions of their own (`Source/ChannelControls.h`, `Source/ModulationControls.h`), so the two cards' cells, the channel list's item ids, the modulation list's items and ids, the target rule and the depth's domain are each written down once. R5.10 gives the MIDI settings, the sample material, the live input and the phase modulation descriptions of their own (`Source/MidiSettings.h`, `Source/SampleMaterial.h`, `Source/LiveInput.h`, `Source/PhaseModulation.h`), so the four learn rows' captions, the device list's item ids, the slot list's item ids, the pitch lists' items and ids, the level's and the input gain's domains, the operator counts, the six presets and the three knobs' domains are each written down once. R5.11 gives the overlay card shell one description (`Source/OverlayCard.h`), so the eight shells' card rectangle, their card's maximum size and the content's padding are each written down once. R5.12 gives the card shell one look (`Source/CardTheme.h`), so the eight shells' backdrop, card, border and corner radius are each written down once. R5.13 gives the curve editors one mapping (`Source/CurvePlot.h`), so the unit square, its inverse and the freehand rule are each written down once. R5.14 gives the canvases one look (`Source/CanvasTheme.h`), so the overlay and inspector surfaces' fill and border are each written down once. R5.15 gives the lists one look (`Source/ListTheme.h`), so the three lists' surface, border and selected row are each written down once. R5.16 gives the score's grid one look (`Source/ScoreGridTheme.h`), so the score canvas's five grid roles are each written down once. R5.17 gives the sieve zones one look (`Source/ScoreZoneTheme.h`), so the score canvas's four zone roles are each written down once. R5.18 gives the score's chrome one look (`Source/ScoreChromeTheme.h`), so the score canvas's six chrome roles are each written down once. R5.19 gives the score's guides one look (`Source/ScoreGuideTheme.h`), so the score canvas's three sieve-guide roles are each written down once. R5.20 gives the score's gesture one look (`Source/ScoreGestureTheme.h`), so the score canvas's three gesture roles are each written down once - the score's palette is now whole. R5.21 gives the app's whole look one owner (`Source/ThemeRegistry.h`), so every named role is written down once per theme, and a second theme is a table rather than a hunt through the renderer. R5.22 gives the app's look and feel an edge of its own (`Source/UpicLookAndFeel.h`), so the fonts, the icons and the knob's fallback track live in a file of their own instead of inside the window's shell. R5.23 gives the controls' look one owner (`Source/ControlTheme.h` over the registry's ninth slice), so the sliders, the button's face, the knob's disc and the knob's value editor are each written down once per theme. The render's own suite 73/73, the mapper's own suite 14/14, the registry's own suite 24/24, the look and feel's own suite 13/13, the controls' own suite 31/31, the hit tester's own suite 34/34, the tools' own suite 45/45, the transactions' own suite 45/45, the inspector's own suite 50/50, the sieve panel's own suite 42/42, the frequency inspector's own suite 29/29, the sequence transport's own suite 45/45, the channel controls' own suite 26/26, the modulation controls' own suite 38/38, the MIDI settings' own suite 28/28, the sample material's own suite 26/26, the live input's own suite 31/31, the phase modulation's own suite 26/26, the overlay card's own suite 38/38, the card theme's own suite 26/26, the curve plot's own suite 24/24, the canvas theme's own suite 28/28, the list theme's own suite 24/24, golden render `0x6d7571bdd80e3cd9` unchanged, legacy fixture `8BF28ABA7975` unchanged, plugin 0.38.0, smoke 22/22, pluginval strictness 5 SUCCESS. |
+| R5 UI decomposition | **R5.1, R5.2, R5.3, R5.4, R5.5, R5.6, R5.7, R5.8, R5.9, R5.10, R5.11, R5.12, R5.13, R5.14, R5.15, R5.16, R5.17, R5.18, R5.19, R5.20, R5.21, R5.22, R5.23 and R5.24 shipped** | `bf1ad70`, `e7dd14c`, `c2437c2`, `3b23d62`, `be94fc2`, `a563576`, `a3b3eb0`, `1d6ad4d`, `40f93dd`, `caaf6cd`, `4793e09`, `c960480`, `2cd45f1`, `39e7cbb`, `c84a287`, `9dbd160`, `3148d5d`, `60b7224`, `27c85a6`, `1112dc3`, `7ce31c9`, `cb6595c`, `14a2c83`, `4ba1c49`, `53f3ca0`, `167fa8e`, `d9e534d`, `4e73ff4`, `70ec20c`, `06413aa`, `8cd1a87`, `c375f08`, `fa16099`, `23fe4e7`, `b00f58b`, `b40f2f8`, `fdc20f0`, `c0938e5`, `5e126c4`, `72524c4`, `cfc5811`, `13e3998`, `c24fbc9`, `2396674`, `dedc62c`, `f4ed294`, `f1de4fd`, `545400d`, `c536d1d` | app selftest 3,945/3,945, the score canvas's render lives at an edge of its own (`Source/ScoreRenderer.h`) - the frame, the grid, the zones, the arcs, the gesture and the playhead - while the editor keeps the gesture, the selection and the commands; the canvas's coordinates live at an edge of their own (`Source/ScoreCoordinateMapper.h`) and the hit testing at another (`Source/ScoreHitTester.h`), so the drawing and the hit testing share one mapping; each drawing mode has its own controller (`Source/ScoreEditingTools.h`), so the mouse handlers no longer accumulate a condition per mode; each gesture has an explicit transaction (`Source/ScoreGestureTransaction.h`), so it ends in a command or in nothing - never in a dangling command; and the material inspector's contents live in one description (`Source/MaterialInspector.h`), so the material card and the visibility rules can no longer disagree. R5.7 gives the sieve and the frequency controls descriptions of their own (`Source/SievePanel.h`, `Source/FrequencyInspector.h`) and a shared cell vocabulary (`Source/InspectorCell.h`), so the time grid's divisions, the remainder list's text format and the ambitus's "Custom" item id are each written down once. R5.8 gives the sequence card and the performance transport one description of their own (`Source/SequenceTransport.h`), so the card's cells, the three surfaces' wording, the press rule, the tempo's domain and the page-duration fallback are each written down once. R5.9 gives the channel and the modulation controls descriptions of their own (`Source/ChannelControls.h`, `Source/ModulationControls.h`), so the two cards' cells, the channel list's item ids, the modulation list's items and ids, the target rule and the depth's domain are each written down once. R5.10 gives the MIDI settings, the sample material, the live input and the phase modulation descriptions of their own (`Source/MidiSettings.h`, `Source/SampleMaterial.h`, `Source/LiveInput.h`, `Source/PhaseModulation.h`), so the four learn rows' captions, the device list's item ids, the slot list's item ids, the pitch lists' items and ids, the level's and the input gain's domains, the operator counts, the six presets and the three knobs' domains are each written down once. R5.11 gives the overlay card shell one description (`Source/OverlayCard.h`), so the eight shells' card rectangle, their card's maximum size and the content's padding are each written down once. R5.12 gives the card shell one look (`Source/CardTheme.h`), so the eight shells' backdrop, card, border and corner radius are each written down once. R5.13 gives the curve editors one mapping (`Source/CurvePlot.h`), so the unit square, its inverse and the freehand rule are each written down once. R5.14 gives the canvases one look (`Source/CanvasTheme.h`), so the overlay and inspector surfaces' fill and border are each written down once. R5.15 gives the lists one look (`Source/ListTheme.h`), so the three lists' surface, border and selected row are each written down once. R5.16 gives the score's grid one look (`Source/ScoreGridTheme.h`), so the score canvas's five grid roles are each written down once. R5.17 gives the sieve zones one look (`Source/ScoreZoneTheme.h`), so the score canvas's four zone roles are each written down once. R5.18 gives the score's chrome one look (`Source/ScoreChromeTheme.h`), so the score canvas's six chrome roles are each written down once. R5.19 gives the score's guides one look (`Source/ScoreGuideTheme.h`), so the score canvas's three sieve-guide roles are each written down once. R5.20 gives the score's gesture one look (`Source/ScoreGestureTheme.h`), so the score canvas's three gesture roles are each written down once - the score's palette is now whole. R5.21 gives the app's whole look one owner (`Source/ThemeRegistry.h`), so every named role is written down once per theme, and a second theme is a table rather than a hunt through the renderer. R5.22 gives the app's look and feel an edge of its own (`Source/UpicLookAndFeel.h`), so the fonts, the icons and the knob's fallback track live in a file of their own instead of inside the window's shell. R5.23 gives the controls' look one owner (`Source/ControlTheme.h` over the registry's ninth slice), so the sliders, the button's face, the knob's disc and the knob's value editor are each written down once per theme. R5.24 gives the app's text one owner (`Source/TextTheme.h` over the registry's tenth slice), so the window's labels, the panels' labels, the lists' row text, the status line and the hints are each written down once per theme. The render's own suite 73/73, the mapper's own suite 14/14, the registry's own suite 25/25, the look and feel's own suite 13/13, the controls' own suite 31/31, the text's own suite 18/18, the hit tester's own suite 34/34, the tools' own suite 45/45, the transactions' own suite 45/45, the inspector's own suite 50/50, the sieve panel's own suite 42/42, the frequency inspector's own suite 29/29, the sequence transport's own suite 45/45, the channel controls' own suite 26/26, the modulation controls' own suite 38/38, the MIDI settings' own suite 28/28, the sample material's own suite 26/26, the live input's own suite 31/31, the phase modulation's own suite 26/26, the overlay card's own suite 38/38, the card theme's own suite 26/26, the curve plot's own suite 24/24, the canvas theme's own suite 28/28, the list theme's own suite 24/24, golden render `0x6d7571bdd80e3cd9` unchanged, legacy fixture `8BF28ABA7975` unchanged, plugin 0.38.0, smoke 22/22, pluginval strictness 5 SUCCESS. |
 | R6 Real-time audio | not started | - | - |
 | R7 Plugin and platform | not started | - | - |
 | R8 Build and tests | **R8.1 shipped** | `3c3293f` | dependency boundaries 5 rules / 20 self-tests over five JUCE-free groups, the gate fails on a forbidden include, on a source the `.jucer` does not know and on a source missing from the plugin's list, app selftest 2,706/2,706, legacy fixture `8BF28ABA7975` unchanged, plugin 0.38.0, smoke 22/22, pluginval strictness 5 SUCCESS. |
@@ -7496,3 +7565,100 @@ own suite 24/24, the look and feel's own suite 13/13, the score render's own
 suite 73/73, golden render `0x6d7571bdd80e3cd9` unchanged, legacy fixture
 `8BF28ABA7975` unchanged, plugin 0.38.0, smoke 22/22, pluginval strictness 5
 SUCCESS, boundaries 5 rules / 0 violations (81 source files).
+
+### R5.24 record (2026-11-29)
+
+The app's text has an owner in the theme.
+
+The characterization commit is `545400d`, the move `c536d1d`.
+
+| Measure | Before | After |
+|---|---|---|
+| the text's look | twenty-three label sites and four drawn-text sites | one `TextLook`, read by all of them |
+| the labels' levels | white, `0xffc9c9d4`, `0xff7a7a86`, `0xff9a9aa5` as literals | `strong`, `secondary`, `dim`, `hint` |
+| the lists' row text | `0xffd0d0d8` in three panels | one `row` level |
+| the text's own suite | 0 checks | 18 checks |
+| the registry's own suite | 24 checks | 25 checks |
+| the source files | 81 | 82 (the suite is a new translation unit) |
+
+**The suite came first.** Fifteen checks joined a new suite
+(`Source/SelfTestTextTheme.cpp`) before the move. It reads the text through
+the components that own it:
+
+- 23 labels, by their colour id: the window's toolbar labels (the scrub
+  row's four, the grain, the drag smoothing and the clock), the OSC and live
+  rows, the score view bar's readout, the material's labels (the slot, the
+  reference, the pitch and the gain), the voice label, the score view bar's
+  point labels, the keyboard's and the material's hints, the status line and
+  the sample panel's info label;
+- the three lists' row text and the sample panel's empty message, by their
+  pixels.
+
+It also writes down the look's relationships: the levels are apart, and the
+status line's hint is the score canvas's hint - the same colour today, and a
+theme is free to let them differ.
+
+**The move.** `Source/ThemeRegistry.h` grew `TextLook` and `Theme` grew a
+tenth slice, `text`. `Source/TextTheme.h` is the door: `using Look =
+TextLook;` and `look()` returning the active theme's slice, JUCE-free. The
+twenty-three label sites and the four drawn-text sites now read the door. The
+outliers stay where they are, each for a reason: the OSC status label's
+`0xff9a9aa6` is one step from the hint level, the MIDI and OSC section
+labels wear their own accents, the wave shape buttons' captions are white on
+the wave's own colour, the score view bar's editors keep their own empty-text
+colour, the arc list has a palette of its own, the plot axis labels are one
+step from the dim level, and the sample panel's signal line is a line, not
+text. The move added three checks that the theme holds the text and that its
+levels stay apart; the registry's suite grew by one (the text's table) and
+its doors check now covers ten doors.
+
+**The suite has teeth.** A one-step change to the secondary level makes six
+checks fail: the registry's table check, the theme's own table check and the
+four label checks that read that level. A gross change to the row level - the
+lists' text - makes the three list checks fail as well, because the lists
+draw their rows' text in the level's colour.
+
+**A fact the suite found.** A drawn glyph is read by its pixels, and a
+glyph's core is the text's own colour while its edges are blends: the pixel
+checks therefore carry a tolerance of three, and a one-step drift in a
+drawn colour is caught by the theme's table rather than by the pixels. The
+score view bar's editors keep their own empty-text colour, because an
+editor's placeholder is drawn over its children and a headless render does
+not draw it.
+
+**The edge.** The header is a description - the levels as a value set, one
+set per theme - with no widgets, no document and no JUCE:
+
+```cpp
+namespace upic
+{
+    struct TextLook
+    {
+        std::uint32_t strong = 0;
+        std::uint32_t secondary = 0;
+        std::uint32_t row = 0;
+        std::uint32_t hint = 0;
+        std::uint32_t dim = 0;
+    };
+}
+```
+
+The header is **not** one of the gate's JUCE-free groups. The gate's five
+groups are the same five as before this phase; adding the theme headers to
+the checker's list is R8's business, and the suite pins the header instead.
+
+**What is not covered yet.** The fonts are not named: they are sizes that
+scale, and the look and feel owns them for now. The arc list's palette, the
+plot's guide lines and the wave and envelope editors' captions are other
+surfaces' own. There is one theme: the historical theme (the review's R056)
+was skipped by instruction.
+
+The boundary, the levels and what stays with the text's owners are described
+in [`text-theme.md`](text-theme.md).
+
+Gate: app selftest 3,945/3,945, the text's own suite 18/18, the registry's
+own suite 25/25, the controls' own suite 31/31, the look and feel's own suite
+13/13, the score render's own suite 73/73, golden render `0x6d7571bdd80e3cd9`
+unchanged, legacy fixture `8BF28ABA7975` unchanged, plugin 0.38.0, smoke
+22/22, pluginval strictness 5 SUCCESS, boundaries 5 rules / 0 violations (82
+source files).
