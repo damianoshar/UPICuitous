@@ -482,6 +482,60 @@ void upic::runScoreRenderChecks (SelfTest& t)
                    + themed.toDisplayString (true));
     }
 
+    // --- R5.19: the sieve's guides -------------------------------------------
+    {
+        Rig rig;
+        rig.ed.setShowGrid (false);
+        rig.ed.setSieve (true, 12, { 0 });
+
+        const auto img = render (rig.ed);
+        const auto canvas = juce::Colour (0xff1e1e26);
+        const auto guide = canvas.overlaidWith (juce::Colour (0x2438bdf8));
+        const int yC = (int) rig.ed.freqToY (upic::midiToFreq (60.0));
+        check (near (at (img, 400, yC), guide),
+               "R5.19 the sieve's pitch guides are drawn",
+               at (img, 400, yC).toDisplayString (true) + " vs "
+                   + guide.toDisplayString (true));
+    }
+
+    {
+        Rig rig;
+        upic::SieveZone zone;
+        zone.id = 1;
+        zone.t0 = 2.0;
+        zone.t1 = 4.0;
+        zone.f0 = rig.ed.yToFreq (316.0f);
+        zone.f1 = rig.ed.yToFreq (238.0f);
+        zone.m = 12;
+        zone.remainders = { 0 };
+        zone.timeGrid = 2.0;
+        zone.stickiness = 1.0;
+        rig.page.zones.push_back (zone);
+
+        rig.ed.setShowGrid (false);
+
+        const auto img = render (rig.ed);
+        const auto canvas = juce::Colour (0xff1e1e26);
+        const auto fill = canvas.overlaidWith (juce::Colour (0x2a5ac8fa));
+        // the zone's guides are drawn over the zone's own fill
+        const auto zoneGuide = fill.overlaidWith (juce::Colour (0x3048e0a0));
+        const int yC = (int) rig.ed.freqToY (upic::midiToFreq (48.0));
+        // a column that is not one of the zone's time grid lines (they are
+        // every half second), so the probe reads the guide and not the two
+        const int x = (int) rig.ed.timeToX (3.25);
+        check (near (at (img, x, yC), zoneGuide),
+               "R5.19 the zone's pitch guides are drawn",
+               at (img, x, yC).toDisplayString (true) + " vs "
+                   + zoneGuide.toDisplayString (true));
+
+        const auto zoneGrid = fill.overlaidWith (juce::Colour (0x2848e0a0));
+        const int gx = (int) rig.ed.timeToX (3.0);
+        check (near (at (img, gx, 300), zoneGrid),
+               "R5.19 the zone's time grid is drawn",
+               at (img, gx, 300).toDisplayString (true) + " vs "
+                   + zoneGrid.toDisplayString (true));
+    }
+
     // --- the hints, the determinism and the untouched model -----------------
     {
         Rig rig;
