@@ -3,6 +3,7 @@
 #include "MainComponent.h"
 #include "Knob.h"
 #include "UpicButtonIcons.h"
+#include "UpicLookAndFeel.h"
 
 //==============================================================================
 // R5.22 (the review's R055): the look and feel.
@@ -102,6 +103,11 @@ void upic::runLookAndFeelChecks (upic::SelfTest& t)
     auto& mc = *mcHolder;
     mc.setSize (1280, 800);
     auto& laf = mc.getLookAndFeel();
+
+    // The window's look and feel is the app's own class and not a copy of
+    // it: the class the window installs is the one the app owns.
+    check (dynamic_cast<upic::UpicLookAndFeel*> (&laf) != nullptr,
+           "R5.22 the window's look and feel is the app's look and feel");
 
     // The app's button font does not follow the button's height: every
     // button in the toolbar is one size, and JUCE's default would shrink a
