@@ -1,6 +1,7 @@
 #include "ScoreRenderer.h"
 #include "CanvasTheme.h"
 #include "ScoreGridTheme.h"
+#include "ScoreZoneTheme.h"
 
 #include <algorithm>
 #include <cmath>
@@ -45,10 +46,10 @@ namespace upic
                 for (const auto& z : s.page->zones)
                 {
                     auto rect = s.mapper.zoneRect (z);
-                    g.setColour(juce::Colour(0x2a5ac8fa));
+                    g.setColour(juce::Colour(upic::score_zone_theme::kFill));
                     g.fillRect(rect);
-                    g.setColour(z.id == s.selectedZone ? juce::Colour(0xff8ad4ff)
-                                                        : juce::Colour(0x805ac8fa));
+                    g.setColour(z.id == s.selectedZone ? juce::Colour(upic::score_zone_theme::kBorderSelected)
+                                                        : juce::Colour(upic::score_zone_theme::kBorder));
                     g.drawRect(rect, z.id == s.selectedZone ? 2.0f : 1.0f);
                     juce::String lab = "m" + juce::String(z.m) + "{";
                     if ((int) z.remainders.size() >= z.m)
@@ -60,7 +61,7 @@ namespace upic
                     if (z.timeGrid > 0) lab += " " + juce::String(z.timeGrid, 0) + "/s";
                     if (z.stickiness >= 0.0)
                         lab += " s" + juce::String((int) std::round(z.stickiness * 100.0)) + "%";
-                    overlay.push_back({ lab, 10.0f, juce::Colour(0xffb8e0ff), (int) rect.getX() + 4, (int) rect.getY() + 13 });
+                    overlay.push_back({ lab, 10.0f, juce::Colour(upic::score_zone_theme::kLabel), (int) rect.getX() + 4, (int) rect.getY() + 13 });
                 }
             }
 

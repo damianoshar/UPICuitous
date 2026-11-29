@@ -2,6 +2,7 @@
 #include "SelfTest.h"
 #include "ScoreEditor.h"
 #include "ScoreGridTheme.h"
+#include "ScoreZoneTheme.h"
 #include "UpicTheme.h"
 
 #include <cmath>
@@ -340,6 +341,25 @@ void upic::runScoreRenderChecks (SelfTest& t)
         check (countColour (img, juce::Colour (0xffb8e0ff)) > 0,
                "R5.17 the zone's label is drawn",
                juce::String (countColour (img, juce::Colour (0xffb8e0ff))));
+
+        // R5.17: the theme holds the zones' four roles.
+        const auto themedFill = canvas.overlaidWith (juce::Colour (upic::score_zone_theme::kFill));
+        const auto themedBorder = themedFill.overlaidWith (juce::Colour (upic::score_zone_theme::kBorder));
+        check (at (img, insideX, insideY) == themedFill,
+               "R5.17 the theme's fill is the zone's fill",
+               at (img, insideX, insideY).toDisplayString (true) + " vs "
+                   + themedFill.toDisplayString (true));
+        check (near (at (img, borderX, borderY), themedBorder),
+               "R5.17 the theme's border is the zone's border",
+               at (img, borderX, borderY).toDisplayString (true) + " vs "
+                   + themedBorder.toDisplayString (true));
+        check (near (at (img, leftX, leftY), themedBorder),
+               "R5.17 the theme's border is the zone's border on the left too",
+               at (img, leftX, leftY).toDisplayString (true) + " vs "
+                   + themedBorder.toDisplayString (true));
+        check (countColour (img, juce::Colour (upic::score_zone_theme::kLabel)) > 0,
+               "R5.17 the theme's label is the zone's label",
+               juce::String (countColour (img, juce::Colour (upic::score_zone_theme::kLabel))));
     }
 
     // --- the playhead --------------------------------------------------------
@@ -423,4 +443,21 @@ void upic::runScoreRenderChecks (SelfTest& t)
         for (int j = i + 1; j < 5; ++j)
             distinct = distinct && roles[i] != roles[j];
     check (distinct, "R5.16 the theme keeps the grid's five roles apart");
+
+    // --- the theme holds the zones' look -------------------------------------
+    check (upic::score_zone_theme::kFill == 0x2a5ac8fau
+           && upic::score_zone_theme::kBorder == 0x805ac8fau
+           && upic::score_zone_theme::kBorderSelected == 0xff8ad4ffu
+           && upic::score_zone_theme::kLabel == 0xffb8e0ffu,
+           "R5.17 the theme holds the zones' look");
+
+    const std::uint32_t zoneRoles[] = { upic::score_zone_theme::kFill,
+                                        upic::score_zone_theme::kBorder,
+                                        upic::score_zone_theme::kBorderSelected,
+                                        upic::score_zone_theme::kLabel };
+    bool zonesApart = true;
+    for (int i = 0; i < 4; ++i)
+        for (int j = i + 1; j < 4; ++j)
+            zonesApart = zonesApart && zoneRoles[i] != zoneRoles[j];
+    check (zonesApart, "R5.17 the theme keeps the zones' four roles apart");
 }
