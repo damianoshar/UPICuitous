@@ -236,13 +236,13 @@ public:
     void paint (juce::Graphics& g) override
     {
         // R5.12: the card's frame is the theme's frame.
-        g.fillAll (juce::Colour (upic::card_theme::kBackdrop));
+        g.fillAll (juce::Colour (upic::card_theme::look().backdrop));
         auto card = cardRect();
-        g.setColour (juce::Colour (upic::card_theme::kFill));
-        g.fillRoundedRectangle (card.toFloat(), upic::card_theme::kRadius);
-        g.setColour (juce::Colour (upic::card_theme::kBorder));
-        g.drawRoundedRectangle (card.toFloat().reduced (upic::card_theme::kBorderInset),
-                                upic::card_theme::kRadius, upic::card_theme::kBorderWidth);
+        g.setColour (juce::Colour (upic::card_theme::look().fill));
+        g.fillRoundedRectangle (card.toFloat(), upic::card_theme::look().radius);
+        g.setColour (juce::Colour (upic::card_theme::look().border));
+        g.drawRoundedRectangle (card.toFloat().reduced (upic::card_theme::look().borderInset),
+                                upic::card_theme::look().radius, upic::card_theme::look().borderWidth);
 
         g.setFont (juce::Font (juce::FontOptions (14.0f, juce::Font::bold)));
         g.setColour (juce::Colour (0xffc8c8d0));
@@ -250,10 +250,10 @@ public:
                     juce::Justification::centredLeft);
 
         auto list = listRect();
-        g.setColour (juce::Colour (upic::list_theme::kFill));
+        g.setColour (juce::Colour (upic::list_theme::look().fill));
         g.fillRect (list);
-        g.setColour (juce::Colour (upic::list_theme::kBorder));
-        g.drawRect (list, upic::list_theme::kBorderWidth);
+        g.setColour (juce::Colour (upic::list_theme::look().border));
+        g.drawRect (list, upic::list_theme::look().borderWidth);
         for (int i = listScroll; i < (int) shown.size(); ++i)
         {
             // L3: the first visible row is the one the list is scrolled to.
@@ -262,7 +262,7 @@ public:
                                              list.getWidth() - 4, rowH);
             if (! list.contains (row)) break;
             const auto& c = shown[(size_t) i];
-            if (i == sel) { g.setColour (juce::Colour (upic::list_theme::kSelectedRow)); g.fillRect (row); }
+            if (i == sel) { g.setColour (juce::Colour (upic::list_theme::look().selectedRow)); g.fillRect (row); }
             g.setColour (c.colour);
             g.fillRect (row.removeFromLeft (10).reduced (2, 5));
             g.setColour (juce::Colour (0xffd0d0d8));
@@ -281,10 +281,10 @@ public:
         }
 
         const auto plot = plotRect();
-        g.setColour (juce::Colour (upic::canvas_theme::kOverlay.fill));
+        g.setColour (juce::Colour (upic::canvas_theme::look().overlay.fill));
         g.fillRect (plot);
-        g.setColour (juce::Colour (upic::canvas_theme::kOverlay.border));
-        g.drawRect (plot, upic::canvas_theme::kBorderWidth);
+        g.setColour (juce::Colour (upic::canvas_theme::look().overlay.border));
+        g.drawRect (plot, upic::canvas_theme::look().borderWidth);
         g.setColour (juce::Colour (0xff2a2a36));
         for (int q = 1; q < 4; ++q)
             g.drawHorizontalLine ((int) (plot.getY() + plot.getHeight() * (float) q / 4.0f),

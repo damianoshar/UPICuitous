@@ -228,13 +228,13 @@ public:
     void paint (juce::Graphics& g) override
     {
         // R5.12: the card's frame is the theme's frame.
-        g.fillAll (juce::Colour (upic::card_theme::kBackdrop));
+        g.fillAll (juce::Colour (upic::card_theme::look().backdrop));
         auto card = cardRect();
-        g.setColour (juce::Colour (upic::card_theme::kFill));
-        g.fillRoundedRectangle (card.toFloat(), upic::card_theme::kRadius);
-        g.setColour (juce::Colour (upic::card_theme::kBorder));
-        g.drawRoundedRectangle (card.toFloat().reduced (upic::card_theme::kBorderInset),
-                                upic::card_theme::kRadius, upic::card_theme::kBorderWidth);
+        g.setColour (juce::Colour (upic::card_theme::look().fill));
+        g.fillRoundedRectangle (card.toFloat(), upic::card_theme::look().radius);
+        g.setColour (juce::Colour (upic::card_theme::look().border));
+        g.drawRoundedRectangle (card.toFloat().reduced (upic::card_theme::look().borderInset),
+                                upic::card_theme::look().radius, upic::card_theme::look().borderWidth);
 
         g.setFont (juce::Font (juce::FontOptions (14.0f, juce::Font::bold)));
         g.setColour (juce::Colour (0xffc8c8d0));
@@ -242,10 +242,10 @@ public:
                     juce::Justification::centredLeft);
 
         auto list = listRect();
-        g.setColour (juce::Colour (upic::list_theme::kFill));
+        g.setColour (juce::Colour (upic::list_theme::look().fill));
         g.fillRect (list);
-        g.setColour (juce::Colour (upic::list_theme::kBorder));
-        g.drawRect (list, upic::list_theme::kBorderWidth);
+        g.setColour (juce::Colour (upic::list_theme::look().border));
+        g.drawRect (list, upic::list_theme::look().borderWidth);
         for (int i = 0; i < (int) shownGroups.size(); ++i)
         {
             auto row = juce::Rectangle<int> (list.getX() + 2, list.getY() + 2 + i * rowH,
@@ -254,7 +254,7 @@ public:
             const auto& grp = shownGroups[(size_t) i];
             if (i == sel)
             {
-                g.setColour (juce::Colour (upic::list_theme::kSelectedRow));
+                g.setColour (juce::Colour (upic::list_theme::look().selectedRow));
                 g.fillRect (row);
             }
             g.setColour (grp.colour);

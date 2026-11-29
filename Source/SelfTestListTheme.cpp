@@ -91,13 +91,13 @@ void upic::runListThemeChecks (upic::SelfTest& t)
         const auto surface = surfaceOf (img, list);
         const auto border = borderOf (img, list);
         const auto selected = selectedRowOf (img, list);
-        check (surface == juce::Colour (upic::list_theme::kFill),
+        check (surface == juce::Colour (upic::list_theme::look().fill),
                "R5.15 the theme's surface is " + name + "'s surface",
                surface.toDisplayString (true));
-        check (border == juce::Colour (upic::list_theme::kBorder),
+        check (border == juce::Colour (upic::list_theme::look().border),
                "R5.15 the theme's border is " + name + "'s border",
                border.toDisplayString (true));
-        check (selected == juce::Colour (upic::list_theme::kSelectedRow),
+        check (selected == juce::Colour (upic::list_theme::look().selectedRow),
                "R5.15 the theme's selected row is " + name + "'s selected row",
                selected.toDisplayString (true));
     };
@@ -211,14 +211,14 @@ void upic::runListThemeChecks (upic::SelfTest& t)
            ampSelected.toDisplayString (true));
 
     // --- the theme holds the look the lists have always painted ------------
-    check (upic::list_theme::kFill == 0xff14141au
-           && upic::list_theme::kBorder == 0xff34343fu
-           && upic::list_theme::kSelectedRow == 0xff2c3e58u
-           && upic::list_theme::kBorderWidth == 1,
+    check (upic::list_theme::look().fill == 0xff14141au
+           && upic::list_theme::look().border == 0xff34343fu
+           && upic::list_theme::look().selectedRow == 0xff2c3e58u
+           && upic::list_theme::look().borderWidth == 1,
            "R5.15 the theme holds the lists' look",
-           juce::String (upic::list_theme::kBorderWidth) + " px border");
+           juce::String (upic::list_theme::look().borderWidth) + " px border");
 
-    check (upic::list_theme::kSelectedRow != upic::list_theme::kFill
-           && upic::list_theme::kSelectedRow != upic::list_theme::kBorder,
+    check (upic::list_theme::look().selectedRow != upic::list_theme::look().fill
+           && upic::list_theme::look().selectedRow != upic::list_theme::look().border,
            "R5.15 the theme keeps the selected row apart");
 }

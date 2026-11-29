@@ -35,7 +35,7 @@ namespace upic
             auto r = s.mapper.plot;
 
             // frame
-            g.setColour(juce::Colour(upic::canvas_theme::kInspector.fill));
+            g.setColour(juce::Colour(upic::canvas_theme::look().inspector.fill));
             g.fillRect(r);
 
             // Canvas texts (grid labels, zone labels, arc tags) are collected here
@@ -49,10 +49,10 @@ namespace upic
                 for (const auto& z : s.page->zones)
                 {
                     auto rect = s.mapper.zoneRect (z);
-                    g.setColour(juce::Colour(upic::score_zone_theme::kFill));
+                    g.setColour(juce::Colour(upic::score_zone_theme::look().fill));
                     g.fillRect(rect);
-                    g.setColour(z.id == s.selectedZone ? juce::Colour(upic::score_zone_theme::kBorderSelected)
-                                                        : juce::Colour(upic::score_zone_theme::kBorder));
+                    g.setColour(z.id == s.selectedZone ? juce::Colour(upic::score_zone_theme::look().borderSelected)
+                                                        : juce::Colour(upic::score_zone_theme::look().border));
                     g.drawRect(rect, z.id == s.selectedZone ? 2.0f : 1.0f);
                     juce::String lab = "m" + juce::String(z.m) + "{";
                     if ((int) z.remainders.size() >= z.m)
@@ -64,7 +64,7 @@ namespace upic
                     if (z.timeGrid > 0) lab += " " + juce::String(z.timeGrid, 0) + "/s";
                     if (z.stickiness >= 0.0)
                         lab += " s" + juce::String((int) std::round(z.stickiness * 100.0)) + "%";
-                    overlay.push_back({ lab, 10.0f, juce::Colour(upic::score_zone_theme::kLabel), (int) rect.getX() + 4, (int) rect.getY() + 13 });
+                    overlay.push_back({ lab, 10.0f, juce::Colour(upic::score_zone_theme::look().label), (int) rect.getX() + 4, (int) rect.getY() + 13 });
                 }
             }
 
@@ -74,7 +74,7 @@ namespace upic
                 double dur = s.page->durationSec;
                 // vertical time lines every nice step
                 double step = niceStep(dur / 8.0);
-                g.setColour(juce::Colour(upic::score_grid_theme::kGrid));
+                g.setColour(juce::Colour(upic::score_grid_theme::look().grid));
                 for (double t = 0; t <= dur + 1e-9; t += step)
                 {
                     float x = s.mapper.timeToX (t);
@@ -82,7 +82,7 @@ namespace upic
                     g.drawVerticalLine((int)x, r.getY(), r.getBottom());
                     if (x + 3 + 26 <= r.getRight()) // keep the label inside the plot
                         overlay.push_back({ juce::String((int)std::round(t)) + "s", 10.0f,
-                                            juce::Colour(upic::score_grid_theme::kLabel), (int)x + 3, (int)r.getBottom() - 4 });
+                                            juce::Colour(upic::score_grid_theme::look().label), (int)x + 3, (int)r.getBottom() - 4 });
                 }
                 // horizontal pitch lines. Osc tab: C octaves + the A440 line with
                 // note names. Sample and Live tabs: the same multiply-ratio grid -
@@ -109,7 +109,7 @@ namespace upic
                             float yh = s.mapper.freqToY (fh);
                             if (yh >= r.getY() && yh <= r.getBottom())
                             {
-                                g.setColour(juce::Colour(upic::score_grid_theme::kFaintLine));
+                                g.setColour(juce::Colour(upic::score_grid_theme::look().faintLine));
                                 g.drawHorizontalLine((int) yh, r.getX(), r.getRight());
                             }
                         }
@@ -117,11 +117,11 @@ namespace upic
                         float y = s.mapper.freqToY (f);
                         if (y < r.getY() || y > r.getBottom()) continue;
                         const bool isRef = (k == 0);
-                        g.setColour(isRef ? juce::Colour(upic::score_grid_theme::kReferenceLine) : juce::Colour(upic::score_grid_theme::kStrongLine));
+                        g.setColour(isRef ? juce::Colour(upic::score_grid_theme::look().referenceLine) : juce::Colour(upic::score_grid_theme::look().strongLine));
                         g.drawHorizontalLine((int) y, r.getX(), r.getRight());
                         juce::String lab = ratioText(f / ref);
                         if (isRef) lab += (s.layer == 2 ? " (input)" : " (Ref)");
-                        overlay.push_back({ lab, 10.0f, juce::Colour(upic::score_grid_theme::kLabel),
+                        overlay.push_back({ lab, 10.0f, juce::Colour(upic::score_grid_theme::look().label),
                                             (int) r.getX() + 3, (int) y - 3 });
                     }
                 }
@@ -144,16 +144,16 @@ namespace upic
                             // the canvas is not a hatch: a scale with many
                             // degrees keeps only the first of them
                             if (++faint > 120) continue;
-                            g.setColour(juce::Colour(upic::score_grid_theme::kFaintLine));
+                            g.setColour(juce::Colour(upic::score_grid_theme::look().faintLine));
                             g.drawHorizontalLine((int)y, r.getX(), r.getRight());
                             continue;
                         }
-                        g.setColour(juce::Colour(upic::score_grid_theme::kStrongLine));
+                        g.setColour(juce::Colour(upic::score_grid_theme::look().strongLine));
                         g.drawHorizontalLine((int)y, r.getX(), r.getRight());
                         const int octave = (int) std::floor(st.step / (double) n);
                         overlay.push_back({ juce::MidiMessage::getMidiNoteName(s.tuning->baseNote + 12 * octave,
                                                                                true, true, 3),
-                                            10.0f, juce::Colour(upic::score_grid_theme::kLabel), (int)r.getX() + 3, (int)y - 3 });
+                                            10.0f, juce::Colour(upic::score_grid_theme::look().label), (int)r.getX() + 3, (int)y - 3 });
                     }
                 }
                 else
@@ -165,15 +165,15 @@ namespace upic
                     const bool isA440 = (midi == 69);
                     float y = s.mapper.freqToY (f);
                     if (y < r.getY() || y > r.getBottom()) continue;
-                    if (isA440) g.setColour(juce::Colour(upic::score_grid_theme::kReferenceLine));
-                    else if (isC) g.setColour(juce::Colour(upic::score_grid_theme::kStrongLine));
-                    else if (midi % 12 == 7 || midi % 12 == 5) g.setColour(juce::Colour(upic::score_grid_theme::kFaintLine));
+                    if (isA440) g.setColour(juce::Colour(upic::score_grid_theme::look().referenceLine));
+                    else if (isC) g.setColour(juce::Colour(upic::score_grid_theme::look().strongLine));
+                    else if (midi % 12 == 7 || midi % 12 == 5) g.setColour(juce::Colour(upic::score_grid_theme::look().faintLine));
                     else continue; // only draw some lines to avoid clutter
                     g.drawHorizontalLine((int)y, r.getX(), r.getRight());
                     if (isC || isA440)
                     {
                         overlay.push_back({ juce::MidiMessage::getMidiNoteName(midi, true, true, 3),
-                                            10.0f, juce::Colour(upic::score_grid_theme::kLabel), (int)r.getX() + 3, (int)y - 3 });
+                                            10.0f, juce::Colour(upic::score_grid_theme::look().label), (int)r.getX() + 3, (int)y - 3 });
                     }
                 }
             }
@@ -215,7 +215,7 @@ namespace upic
 
                 if (pitchGuides && s.sieveOn)
                     drawSievePitches (s.sieveM, *s.sieveR, s.mapper.pitchLo, s.mapper.pitchHi,
-                                      r.getX(), r.getRight(), juce::Colour (upic::score_guide_theme::kSieveGuide));
+                                      r.getX(), r.getRight(), juce::Colour (upic::score_guide_theme::look().sieveGuide));
 
                 for (const auto& z : s.page->zones)
                 {
@@ -224,10 +224,10 @@ namespace upic
                     if (pitchGuides)
                         drawSievePitches (z.m, z.remainders,
                                           juce::jmin (z.f0, z.f1), juce::jmax (z.f0, z.f1),
-                                          clip.getX(), clip.getRight(), juce::Colour (upic::score_guide_theme::kZoneSieveGuide));
+                                          clip.getX(), clip.getRight(), juce::Colour (upic::score_guide_theme::look().zoneSieveGuide));
                     if (z.timeGrid > 0)
                     {
-                        g.setColour (juce::Colour (upic::score_guide_theme::kZoneTimeGrid));
+                        g.setColour (juce::Colour (upic::score_guide_theme::look().zoneTimeGrid));
                         const double step = 1.0 / z.timeGrid;
                         int guard = 0;
                         for (double t = 0.0; t <= s.page->durationSec + 1e-9 && guard < 512;
@@ -299,19 +299,19 @@ namespace upic
             // in-progress stroke
             if (s.strokePts != nullptr && !s.strokePts->empty())
             {
-                g.setColour(juce::Colour(upic::score_gesture_theme::kInk).withAlpha(0.9f));
+                g.setColour(juce::Colour(upic::score_gesture_theme::look().ink).withAlpha(0.9f));
                 juce::Path p; bool f = true;
                 for (const auto& q : *s.strokePts) { if (f) { p.startNewSubPath(q.pos); f = false; } else p.lineTo(q.pos); }
                 g.strokePath(p, juce::PathStrokeType(1.5f, juce::PathStrokeType::beveled, juce::PathStrokeType::rounded));
             }
             if (s.hasLineAnchor) // rubber band
             {
-                g.setColour(juce::Colour(upic::score_gesture_theme::kInk).withAlpha(0.7f));
+                g.setColour(juce::Colour(upic::score_gesture_theme::look().ink).withAlpha(0.7f));
                 g.drawLine(s.lineAnchor.x, s.lineAnchor.y, s.lastMouse.x, s.lastMouse.y, 1.5f);
             }
             if (s.drawingZone) // zone rubber rectangle
             {
-                g.setColour(juce::Colour(upic::score_gesture_theme::kInk).withAlpha(0.5f));
+                g.setColour(juce::Colour(upic::score_gesture_theme::look().ink).withAlpha(0.5f));
                 g.drawRect(s.zoneRubberRect, 1.0f);
             }
 
@@ -319,9 +319,9 @@ namespace upic
             if (s.selectingMarquee)
             {
                 auto mr = s.marqueeRect;
-                g.setColour(juce::Colour(upic::score_gesture_theme::kMarqueeFill));
+                g.setColour(juce::Colour(upic::score_gesture_theme::look().marqueeFill));
                 g.fillRect(mr);
-                g.setColour(juce::Colour(upic::score_gesture_theme::kMarqueeBorder));
+                g.setColour(juce::Colour(upic::score_gesture_theme::look().marqueeBorder));
                 g.drawRect(mr, 1.0f);
             }
 
@@ -329,7 +329,7 @@ namespace upic
             // or time readout: the transport row already shows the playhead time.
             {
                 auto grip = s.scrubGrip;
-                g.setColour(juce::Colour(upic::score_chrome_theme::kScrubGrip));
+                g.setColour(juce::Colour(upic::score_chrome_theme::look().scrubGrip));
                 g.fillRect(grip.getX(), grip.getY(), grip.getWidth(), 1.0f);
             }
 
@@ -344,7 +344,7 @@ namespace upic
                 const int desc = (int) std::ceil(t.fontH * 0.26f) + 1;
                 auto plate = juce::Rectangle<int>(t.x - 3, t.y - asc - 2, tw + 6, asc + desc + 4)
                              .toFloat().getIntersection(r.toFloat());
-                g.setColour(juce::Colour(upic::score_chrome_theme::kLabelPlate));
+                g.setColour(juce::Colour(upic::score_chrome_theme::look().labelPlate));
                 if (! plate.isEmpty()) g.fillRoundedRectangle(plate, 3.0f);
                 g.setColour(t.c);
                 g.drawSingleLineText(t.s, t.x, t.y);
@@ -357,7 +357,7 @@ namespace upic
                 float x = s.mapper.timeToX (s.playhead);
                 if (x >= r.getX() && x <= r.getRight())
                 {
-                    g.setColour(juce::Colour(upic::score_chrome_theme::kPlayhead));
+                    g.setColour(juce::Colour(upic::score_chrome_theme::look().playhead));
                     if (s.isPlaying || s.scrubbing || s.playhead > 0.0)
                         g.drawVerticalLine((int)x, r.getY(), r.getBottom());
                     juce::Path tri;
@@ -367,14 +367,14 @@ namespace upic
             }
 
             // border + hint
-            g.setColour(juce::Colour(upic::canvas_theme::kInspector.border));
-            g.drawRect(r, upic::canvas_theme::kBorderWidth);
+            g.setColour(juce::Colour(upic::canvas_theme::look().inspector.border));
+            g.drawRect(r, upic::canvas_theme::look().borderWidth);
             // WP9: the workspace's mark - this canvas shows the page the
             // transport plays. The canvas paints it, because the workspace
             // only arranges the canvases (it is not above them).
             if (s.workspaceMarked)
             {
-                g.setColour(juce::Colour(upic::score_chrome_theme::kWorkspaceMark));
+                g.setColour(juce::Colour(upic::score_chrome_theme::look().workspaceMark));
                 g.drawRect(r, 2);
                 if (s.workspaceCaption.isNotEmpty())
                 {
@@ -411,9 +411,9 @@ namespace upic
             };
             if (s.showHints)
             {
-                drawHintRight(hint, 11.0f, juce::Colour(upic::score_chrome_theme::kHint), (int)r.getY() + 14);
+                drawHintRight(hint, 11.0f, juce::Colour(upic::score_chrome_theme::look().hint), (int)r.getY() + 14);
                 drawHintRight("Wheel: pan pitch  |  Alt+wheel: zoom pitch  |  Ctrl+wheel: zoom time  |  Shift+wheel: pan time  |  Arrows: nudge selection  |  drag the centre line: scrub",
-                              10.0f, juce::Colour(upic::score_chrome_theme::kHintSub), (int)r.getY() + 28);
+                              10.0f, juce::Colour(upic::score_chrome_theme::look().hintSub), (int)r.getY() + 28);
             }
         }
     }

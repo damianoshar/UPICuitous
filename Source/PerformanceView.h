@@ -383,13 +383,13 @@ public:
     void paint (juce::Graphics& g) override
     {
         // R5.12: the card's frame is the theme's frame.
-        g.fillAll (juce::Colour (upic::card_theme::kBackdrop));
+        g.fillAll (juce::Colour (upic::card_theme::look().backdrop));
         auto card = cardRect();
-        g.setColour (juce::Colour (upic::card_theme::kFill));
-        g.fillRoundedRectangle (card.toFloat(), upic::card_theme::kRadius);
-        g.setColour (juce::Colour (upic::card_theme::kBorder));
-        g.drawRoundedRectangle (card.toFloat().reduced (upic::card_theme::kBorderInset),
-                                upic::card_theme::kRadius, upic::card_theme::kBorderWidth);
+        g.setColour (juce::Colour (upic::card_theme::look().fill));
+        g.fillRoundedRectangle (card.toFloat(), upic::card_theme::look().radius);
+        g.setColour (juce::Colour (upic::card_theme::look().border));
+        g.drawRoundedRectangle (card.toFloat().reduced (upic::card_theme::look().borderInset),
+                                upic::card_theme::look().radius, upic::card_theme::look().borderWidth);
 
         g.setFont (juce::Font (juce::FontOptions (14.0f, juce::Font::bold)));
         g.setColour (juce::Colour (0xffc8c8d0));
@@ -572,10 +572,10 @@ private:
     void paintTrajectory (juce::Graphics& g, const juce::Rectangle<float>& plot)
     {
         if (plot.getWidth() < 20.0f || plot.getHeight() < 20.0f) return;
-        g.setColour (juce::Colour (upic::canvas_theme::kOverlay.fill));
+        g.setColour (juce::Colour (upic::canvas_theme::look().overlay.fill));
         g.fillRect (plot);
-        g.setColour (juce::Colour (upic::canvas_theme::kOverlay.border));
-        g.drawRect (plot, upic::canvas_theme::kBorderWidth);
+        g.setColour (juce::Colour (upic::canvas_theme::look().overlay.border));
+        g.drawRect (plot, upic::canvas_theme::look().borderWidth);
 
         const int pages = juce::jmax (1, (int) shownPages.size());
         const float laneH = plot.getHeight() / (float) pages;

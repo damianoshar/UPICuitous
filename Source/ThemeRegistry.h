@@ -1,0 +1,203 @@
+#pragma once
+
+//==============================================================================
+// R5.21 (the review's R055 and R056): the theme registry.
+//
+// The app's look is written down in eight places: the card's frame, the
+// canvases, the lists, the score's grid, the sieve zones, the score canvas's
+// chrome, its guides and its gesture. Each of those is a named role, and
+// each role has one value - but there was no single place that held them,
+// and no way to hold a second set of them.
+//
+// This header is that place. It holds:
+//
+//   - the roles: what each surface paints, as a value set per surface;
+//   - the themes: one value set per theme id, the modern one today;
+//   - the lookup: which theme the app is painting.
+//
+// The review's §27 asks for "ThemeTokens.h", "ThemeRegistry.h",
+// "ModernTheme.cpp" and "HistoricalTheme.cpp". This is the tokens and the
+// registry in one header, because there is one theme today; the historical
+// theme (the review's R056) arrives as a second value set here, and the
+// split into a file per theme comes with it.
+//
+// It holds no widget and no document, and it is free of JUCE: the colours are
+// ARGB values and the metrics are numbers, so the whole palette can be
+// checked without a window.
+//
+// The eight per-surface edges (Source/CardTheme.h, Source/CanvasTheme.h,
+// Source/ListTheme.h and the score's five) are the doors into this header.
+// They keep their role names; the values live here, once, per theme.
+//
+// The arcs' colours are the waves' data, not the theme's: `upic::paletteColour`
+// belongs to the piece, not to a theme. The app's other colours - the panels'
+// text, the knobs, the buttons - are not named yet, and they stay where they
+// are until they are.
+//==============================================================================
+
+#include <cstdint>
+
+namespace upic
+{
+    /** The card's look: the backdrop, the card's surface, its border and the
+        border's width, the corner radius and the border's inset. */
+    struct CardLook
+    {
+        std::uint32_t backdrop = 0;
+        std::uint32_t fill = 0;
+        std::uint32_t border = 0;
+        float borderWidth = 0.0f;
+        float radius = 0.0f;
+        float borderInset = 0.0f;
+    };
+
+    /** One canvas's look: its surface and its border. */
+    struct CanvasLook
+    {
+        std::uint32_t fill = 0;
+        std::uint32_t border = 0;
+    };
+
+    /** The canvases' look: the overlay cards' plotting surfaces, the main
+        window's inspector surfaces, and the border's width they share. */
+    struct CanvasLooks
+    {
+        CanvasLook overlay;
+        CanvasLook inspector;
+        float borderWidth = 0.0f;
+    };
+
+    /** The lists' look: the surface, the border, the selected row's fill and
+        the border's width. */
+    struct ListLook
+    {
+        std::uint32_t fill = 0;
+        std::uint32_t border = 0;
+        std::uint32_t selectedRow = 0;
+        int borderWidth = 0;
+    };
+
+    /** The score grid's look: the time lines, the faint pitch lines, the
+        strong pitch lines, the reference line and the labels. */
+    struct ScoreGridLook
+    {
+        std::uint32_t grid = 0;
+        std::uint32_t faintLine = 0;
+        std::uint32_t strongLine = 0;
+        std::uint32_t referenceLine = 0;
+        std::uint32_t label = 0;
+    };
+
+    /** The sieve zones' look: the fill, the border, the selected zone's
+        border and the zone's label. */
+    struct ScoreZoneLook
+    {
+        std::uint32_t fill = 0;
+        std::uint32_t border = 0;
+        std::uint32_t borderSelected = 0;
+        std::uint32_t label = 0;
+    };
+
+    /** The score canvas's chrome: the playhead, the workspace's mark, the
+        centre scrub line, the plate under the labels and the two hint lines. */
+    struct ScoreChromeLook
+    {
+        std::uint32_t playhead = 0;
+        std::uint32_t workspaceMark = 0;
+        std::uint32_t scrubGrip = 0;
+        std::uint32_t labelPlate = 0;
+        std::uint32_t hint = 0;
+        std::uint32_t hintSub = 0;
+    };
+
+    /** The score canvas's guides: the page's sieve's pitch guides, a zone's
+        sieve's pitch guides and a zone's time grid. */
+    struct ScoreGuideLook
+    {
+        std::uint32_t sieveGuide = 0;
+        std::uint32_t zoneSieveGuide = 0;
+        std::uint32_t zoneTimeGrid = 0;
+    };
+
+    /** The score canvas's gesture: the ink the pointer's work is drawn with,
+        the selection marquee's fill and its frame. */
+    struct ScoreGestureLook
+    {
+        std::uint32_t ink = 0;
+        std::uint32_t marqueeFill = 0;
+        std::uint32_t marqueeBorder = 0;
+    };
+
+    /** One theme's whole look: every named role, in one value set. */
+    struct Theme
+    {
+        CardLook card;
+        CanvasLooks canvas;
+        ListLook list;
+        ScoreGridLook grid;
+        ScoreZoneLook zones;
+        ScoreChromeLook chrome;
+        ScoreGuideLook guides;
+        ScoreGestureLook gesture;
+    };
+
+    namespace theme_registry
+    {
+        /** The themes the app knows. The historical theme (the review's R056)
+            is not built yet: there is one theme today. */
+        enum class ThemeId
+        {
+            modern = 0
+        };
+
+        /** The modern theme: the look the app has always painted.
+
+            The values are the ones the app painted before the registry
+            existed. Some roles share a value - the card's fill is the
+            inspector canvas's fill, the list's fill is the overlay canvas's
+            fill, the list's border is the card's border. Those are facts
+            about the look, and a theme is free to let them differ.
+
+            The table is an inline variable: one table for the whole
+            program, not one copy per translation unit. */
+        inline constexpr Theme kModern
+        {
+            CardLook         { 0xcc000000, 0xff1e1e26, 0xff34343f, 1.0f, 6.0f, 0.5f },
+            CanvasLooks      { CanvasLook { 0xff14141a, 0xff3a4a6a },
+                               CanvasLook { 0xff1e1e26, 0xff34343f },
+                               1.0f },
+            ListLook         { 0xff14141a, 0xff34343f, 0xff2c3e58, 1 },
+            ScoreGridLook    { 0xff2a2a35, 0xff26262f, 0xff3a3a4d, 0xffff9f0a, 0xff8a8a99 },
+            ScoreZoneLook    { 0x2a5ac8fa, 0x805ac8fa, 0xff8ad4ff, 0xffb8e0ff },
+            ScoreChromeLook  { 0xffff375f, 0xff30d158, 0x5042506a, 0xcc0e0e14, 0xff9a9aa5, 0xff6f7080 },
+            ScoreGuideLook   { 0x2438bdf8, 0x3048e0a0, 0x2848e0a0 },
+            ScoreGestureLook { 0xffffffff, 0x30ffffff, 0xff8ab0ff }
+        };
+
+        /** The theme with that id. There is one theme today, so every id
+            gives the modern one; the historical theme adds its own case. */
+        inline const Theme& forId (ThemeId)
+        {
+            return kModern;
+        }
+
+        /** The theme the app is painting. */
+        inline ThemeId& activeId()
+        {
+            static ThemeId id = ThemeId::modern;
+            return id;
+        }
+
+        /** The theme the app is painting, chosen by id. */
+        inline void setTheme (ThemeId id)
+        {
+            activeId() = id;
+        }
+
+        /** The theme the app is painting, as a value set. */
+        inline const Theme& active()
+        {
+            return forId (activeId());
+        }
+    }
+}

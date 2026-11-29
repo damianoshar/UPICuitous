@@ -8,12 +8,13 @@
 #include "ScoreChromeTheme.h"
 #include "ScoreGuideTheme.h"
 #include "ScoreGestureTheme.h"
+#include "ThemeRegistry.h"
 #include "UpicTheme.h"
 
 //==============================================================================
 // R5.21 (the review's R055 and R056): the theme registry.
 //
-// The app's look is written down in nine places: the card's frame, the two
+// The app's look is written down in eight places: the card's frame, the
 // canvases, the lists, the score's grid, the sieve zones, the score canvas's
 // chrome, its guides and its gesture. Each of those is a named role, and
 // each role has one value - but there is no single place that holds them.
@@ -48,59 +49,59 @@ void upic::runThemeRegistryChecks (upic::SelfTest& t)
 
     // --- the palette, as one table -------------------------------------------
 
-    check (upic::card_theme::kBackdrop == 0xcc000000u
-           && upic::card_theme::kFill == 0xff1e1e26u
-           && upic::card_theme::kBorder == 0xff34343fu
-           && upic::card_theme::kBorderWidth == 1.0f
-           && upic::card_theme::kRadius == 6.0f
-           && upic::card_theme::kBorderInset == 0.5f,
+    check (upic::card_theme::look().backdrop == 0xcc000000u
+           && upic::card_theme::look().fill == 0xff1e1e26u
+           && upic::card_theme::look().border == 0xff34343fu
+           && upic::card_theme::look().borderWidth == 1.0f
+           && upic::card_theme::look().radius == 6.0f
+           && upic::card_theme::look().borderInset == 0.5f,
            "R5.21 the card's look is the one the app has always painted",
-           juce::String (upic::card_theme::kRadius) + " px radius");
+           juce::String (upic::card_theme::look().radius) + " px radius");
 
-    check (upic::canvas_theme::kOverlay.fill == 0xff14141au
-           && upic::canvas_theme::kOverlay.border == 0xff3a4a6au
-           && upic::canvas_theme::kInspector.fill == 0xff1e1e26u
-           && upic::canvas_theme::kInspector.border == 0xff34343fu
-           && upic::canvas_theme::kBorderWidth == 1.0f,
+    check (upic::canvas_theme::look().overlay.fill == 0xff14141au
+           && upic::canvas_theme::look().overlay.border == 0xff3a4a6au
+           && upic::canvas_theme::look().inspector.fill == 0xff1e1e26u
+           && upic::canvas_theme::look().inspector.border == 0xff34343fu
+           && upic::canvas_theme::look().borderWidth == 1.0f,
            "R5.21 the canvases' look is the one the app has always painted",
-           juce::String (upic::canvas_theme::kBorderWidth) + " px border");
+           juce::String (upic::canvas_theme::look().borderWidth) + " px border");
 
-    check (upic::list_theme::kFill == 0xff14141au
-           && upic::list_theme::kBorder == 0xff34343fu
-           && upic::list_theme::kSelectedRow == 0xff2c3e58u
-           && upic::list_theme::kBorderWidth == 1,
+    check (upic::list_theme::look().fill == 0xff14141au
+           && upic::list_theme::look().border == 0xff34343fu
+           && upic::list_theme::look().selectedRow == 0xff2c3e58u
+           && upic::list_theme::look().borderWidth == 1,
            "R5.21 the lists' look is the one the app has always painted",
-           juce::String (upic::list_theme::kBorderWidth) + " px border");
+           juce::String (upic::list_theme::look().borderWidth) + " px border");
 
-    check (upic::score_grid_theme::kGrid == 0xff2a2a35u
-           && upic::score_grid_theme::kFaintLine == 0xff26262fu
-           && upic::score_grid_theme::kStrongLine == 0xff3a3a4du
-           && upic::score_grid_theme::kReferenceLine == 0xffff9f0au
-           && upic::score_grid_theme::kLabel == 0xff8a8a99u,
+    check (upic::score_grid_theme::look().grid == 0xff2a2a35u
+           && upic::score_grid_theme::look().faintLine == 0xff26262fu
+           && upic::score_grid_theme::look().strongLine == 0xff3a3a4du
+           && upic::score_grid_theme::look().referenceLine == 0xffff9f0au
+           && upic::score_grid_theme::look().label == 0xff8a8a99u,
            "R5.21 the score grid's look is the one the app has always painted");
 
-    check (upic::score_zone_theme::kFill == 0x2a5ac8fau
-           && upic::score_zone_theme::kBorder == 0x805ac8fau
-           && upic::score_zone_theme::kBorderSelected == 0xff8ad4ffu
-           && upic::score_zone_theme::kLabel == 0xffb8e0ffu,
+    check (upic::score_zone_theme::look().fill == 0x2a5ac8fau
+           && upic::score_zone_theme::look().border == 0x805ac8fau
+           && upic::score_zone_theme::look().borderSelected == 0xff8ad4ffu
+           && upic::score_zone_theme::look().label == 0xffb8e0ffu,
            "R5.21 the sieve zones' look is the one the app has always painted");
 
-    check (upic::score_chrome_theme::kPlayhead == 0xffff375fu
-           && upic::score_chrome_theme::kWorkspaceMark == 0xff30d158u
-           && upic::score_chrome_theme::kScrubGrip == 0x5042506au
-           && upic::score_chrome_theme::kLabelPlate == 0xcc0e0e14u
-           && upic::score_chrome_theme::kHint == 0xff9a9aa5u
-           && upic::score_chrome_theme::kHintSub == 0xff6f7080u,
+    check (upic::score_chrome_theme::look().playhead == 0xffff375fu
+           && upic::score_chrome_theme::look().workspaceMark == 0xff30d158u
+           && upic::score_chrome_theme::look().scrubGrip == 0x5042506au
+           && upic::score_chrome_theme::look().labelPlate == 0xcc0e0e14u
+           && upic::score_chrome_theme::look().hint == 0xff9a9aa5u
+           && upic::score_chrome_theme::look().hintSub == 0xff6f7080u,
            "R5.21 the score canvas's chrome is the one the app has always painted");
 
-    check (upic::score_guide_theme::kSieveGuide == 0x2438bdf8u
-           && upic::score_guide_theme::kZoneSieveGuide == 0x3048e0a0u
-           && upic::score_guide_theme::kZoneTimeGrid == 0x2848e0a0u,
+    check (upic::score_guide_theme::look().sieveGuide == 0x2438bdf8u
+           && upic::score_guide_theme::look().zoneSieveGuide == 0x3048e0a0u
+           && upic::score_guide_theme::look().zoneTimeGrid == 0x2848e0a0u,
            "R5.21 the score canvas's guides are the one the app has always painted");
 
-    check (upic::score_gesture_theme::kInk == 0xffffffffu
-           && upic::score_gesture_theme::kMarqueeFill == 0x30ffffffu
-           && upic::score_gesture_theme::kMarqueeBorder == 0xff8ab0ffu,
+    check (upic::score_gesture_theme::look().ink == 0xffffffffu
+           && upic::score_gesture_theme::look().marqueeFill == 0x30ffffffu
+           && upic::score_gesture_theme::look().marqueeBorder == 0xff8ab0ffu,
            "R5.21 the score canvas's gesture is the one the app has always painted");
 
     // --- the coincidences: roles that share a value today ---------------------
@@ -108,55 +109,82 @@ void upic::runThemeRegistryChecks (upic::SelfTest& t)
     // theme may want the card's fill and the inspector canvas's fill to
     // differ, and the registry has to be able to say so.
 
-    check (upic::card_theme::kFill == upic::canvas_theme::kInspector.fill,
+    check (upic::card_theme::look().fill == upic::canvas_theme::look().inspector.fill,
            "R5.21 the card's fill and the inspector canvas's fill are the same colour",
-           juce::String::toHexString (upic::card_theme::kFill));
+           juce::String::toHexString (upic::card_theme::look().fill));
 
-    check (upic::list_theme::kFill == upic::canvas_theme::kOverlay.fill,
+    check (upic::list_theme::look().fill == upic::canvas_theme::look().overlay.fill,
            "R5.21 the list's fill and the overlay canvas's fill are the same colour",
-           juce::String::toHexString (upic::list_theme::kFill));
+           juce::String::toHexString (upic::list_theme::look().fill));
 
-    check (upic::list_theme::kBorder == upic::card_theme::kBorder,
+    check (upic::list_theme::look().border == upic::card_theme::look().border,
            "R5.21 the list's border and the card's border are the same colour",
-           juce::String::toHexString (upic::list_theme::kBorder));
+           juce::String::toHexString (upic::list_theme::look().border));
 
     // --- the separations: roles that must stay apart -------------------------
 
-    check (upic::list_theme::kSelectedRow != upic::list_theme::kFill
-           && upic::list_theme::kSelectedRow != upic::list_theme::kBorder,
+    check (upic::list_theme::look().selectedRow != upic::list_theme::look().fill
+           && upic::list_theme::look().selectedRow != upic::list_theme::look().border,
            "R5.21 the selected row is neither the list's surface nor its border",
-           juce::String::toHexString (upic::list_theme::kSelectedRow));
+           juce::String::toHexString (upic::list_theme::look().selectedRow));
 
-    check (upic::canvas_theme::kOverlay.fill != upic::canvas_theme::kInspector.fill
-           && upic::canvas_theme::kOverlay.border != upic::canvas_theme::kInspector.border,
+    check (upic::canvas_theme::look().overlay.fill != upic::canvas_theme::look().inspector.fill
+           && upic::canvas_theme::look().overlay.border != upic::canvas_theme::look().inspector.border,
            "R5.21 the two canvases are different surfaces",
-           juce::String::toHexString (upic::canvas_theme::kOverlay.fill) + ", "
-               + juce::String::toHexString (upic::canvas_theme::kInspector.fill));
+           juce::String::toHexString (upic::canvas_theme::look().overlay.fill) + ", "
+               + juce::String::toHexString (upic::canvas_theme::look().inspector.fill));
 
-    check (upic::score_zone_theme::kFill != upic::score_zone_theme::kBorder
-           && upic::score_zone_theme::kBorder != upic::score_zone_theme::kBorderSelected,
+    check (upic::score_zone_theme::look().fill != upic::score_zone_theme::look().border
+           && upic::score_zone_theme::look().border != upic::score_zone_theme::look().borderSelected,
            "R5.21 a zone's fill, its border and its selected border are different colours");
 
-    check (upic::score_grid_theme::kFaintLine != upic::score_grid_theme::kStrongLine
-           && upic::score_grid_theme::kStrongLine != upic::score_grid_theme::kGrid,
+    check (upic::score_grid_theme::look().faintLine != upic::score_grid_theme::look().strongLine
+           && upic::score_grid_theme::look().strongLine != upic::score_grid_theme::look().grid,
            "R5.21 the score grid's lines are different colours");
 
-    check (upic::score_chrome_theme::kPlayhead != upic::score_chrome_theme::kWorkspaceMark
-           && upic::score_chrome_theme::kHint != upic::score_chrome_theme::kHintSub,
+    check (upic::score_chrome_theme::look().playhead != upic::score_chrome_theme::look().workspaceMark
+           && upic::score_chrome_theme::look().hint != upic::score_chrome_theme::look().hintSub,
            "R5.21 the score canvas's chrome roles are different colours");
 
-    check (upic::score_gesture_theme::kMarqueeFill != upic::score_gesture_theme::kMarqueeBorder
-           && upic::score_gesture_theme::kMarqueeFill != upic::score_gesture_theme::kInk,
+    check (upic::score_gesture_theme::look().marqueeFill != upic::score_gesture_theme::look().marqueeBorder
+           && upic::score_gesture_theme::look().marqueeFill != upic::score_gesture_theme::look().ink,
            "R5.21 the marquee's fill, its frame and the gesture's ink are different colours");
 
-    check (upic::score_guide_theme::kSieveGuide != upic::score_guide_theme::kZoneSieveGuide
-           && upic::score_guide_theme::kZoneSieveGuide != upic::score_guide_theme::kZoneTimeGrid,
+    check (upic::score_guide_theme::look().sieveGuide != upic::score_guide_theme::look().zoneSieveGuide
+           && upic::score_guide_theme::look().zoneSieveGuide != upic::score_guide_theme::look().zoneTimeGrid,
            "R5.21 the score canvas's three guides are different colours");
 
     // --- the arcs' colours are the waves' data -------------------------------
 
-    check (upic::paletteColour (0).getARGB() != upic::score_zone_theme::kFill
-           && upic::paletteColour (0).getARGB() != upic::card_theme::kFill,
+    check (upic::paletteColour (0).getARGB() != upic::score_zone_theme::look().fill
+           && upic::paletteColour (0).getARGB() != upic::card_theme::look().fill,
            "R5.21 the arcs' colours are the waves' data, not the theme's",
            upic::paletteColour (0).toDisplayString (true));
+
+    // --- the registry, against the app ---------------------------------------
+
+    check (upic::theme_registry::activeId() == upic::theme_registry::ThemeId::modern,
+           "R5.21 the registry's active theme is the modern theme");
+
+    check (&upic::theme_registry::active() == &upic::theme_registry::kModern,
+           "R5.21 the registry's active theme is the modern theme's table");
+
+    check (&upic::theme_registry::forId (upic::theme_registry::ThemeId::modern)
+               == &upic::theme_registry::kModern,
+           "R5.21 the registry's lookup gives the modern theme");
+
+    // The eight doors read the registry: each edge's look is the registry's
+    // slice of the active theme, not a copy of it. A copy would drift the
+    // moment a second theme arrived.
+    const bool doorsReadTheRegistry =
+           &upic::card_theme::look()          == &upic::theme_registry::active().card
+        && &upic::canvas_theme::look()        == &upic::theme_registry::active().canvas
+        && &upic::list_theme::look()          == &upic::theme_registry::active().list
+        && &upic::score_grid_theme::look()    == &upic::theme_registry::active().grid
+        && &upic::score_zone_theme::look()    == &upic::theme_registry::active().zones
+        && &upic::score_chrome_theme::look()  == &upic::theme_registry::active().chrome
+        && &upic::score_guide_theme::look()   == &upic::theme_registry::active().guides
+        && &upic::score_gesture_theme::look() == &upic::theme_registry::active().gesture;
+    check (doorsReadTheRegistry,
+           "R5.21 the eight doors read the registry's theme");
 }

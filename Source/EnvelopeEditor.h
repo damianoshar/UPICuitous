@@ -214,8 +214,8 @@ public:
                              (int) r.getX() + 6, (int) r.getY() + 17);
 
         auto plot = plotRect();
-        g.setColour(juce::Colour(upic::canvas_theme::kInspector.fill)); g.fillRect(plot);
-        g.setColour(juce::Colour(upic::canvas_theme::kInspector.border)); g.drawRect(plot, upic::canvas_theme::kBorderWidth);
+        g.setColour(juce::Colour(upic::canvas_theme::look().inspector.fill)); g.fillRect(plot);
+        g.setColour(juce::Colour(upic::canvas_theme::look().inspector.border)); g.drawRect(plot, upic::canvas_theme::look().borderWidth);
 
         if (e == nullptr) return;
 

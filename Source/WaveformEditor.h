@@ -92,8 +92,8 @@ public:
                              (int)r.getX() + 6, (int)r.getY() + 14);
 
         auto plot = r.reduced(6); plot.removeFromTop(18);
-        g.setColour(juce::Colour(upic::canvas_theme::kInspector.fill)); g.fillRect(plot);
-        g.setColour(juce::Colour(upic::canvas_theme::kInspector.border)); g.drawRect(plot, upic::canvas_theme::kBorderWidth);
+        g.setColour(juce::Colour(upic::canvas_theme::look().inspector.fill)); g.fillRect(plot);
+        g.setColour(juce::Colour(upic::canvas_theme::look().inspector.border)); g.drawRect(plot, upic::canvas_theme::look().borderWidth);
 
         // --- sample preview: min/max envelope of the loaded material ---
         if (const upic::SampleSlot* s = currentSample(); s != nullptr && s->data != nullptr)

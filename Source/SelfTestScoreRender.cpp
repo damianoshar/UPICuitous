@@ -214,21 +214,21 @@ void upic::runScoreRenderChecks (SelfTest& t)
                juce::String (countColour (img, juce::Colour (0xff8a8a99))));
 
         // R5.16: the theme holds the grid's five roles.
-        check (countColour (img, juce::Colour (upic::score_grid_theme::kGrid)) > 100,
+        check (countColour (img, juce::Colour (upic::score_grid_theme::look().grid)) > 100,
                "R5.16 the theme's grid is the score's time grid",
-               juce::String (countColour (img, juce::Colour (upic::score_grid_theme::kGrid))));
-        check (countColour (img, juce::Colour (upic::score_grid_theme::kFaintLine)) > 0,
+               juce::String (countColour (img, juce::Colour (upic::score_grid_theme::look().grid))));
+        check (countColour (img, juce::Colour (upic::score_grid_theme::look().faintLine)) > 0,
                "R5.16 the theme's faint line is the score's faint line",
-               juce::String (countColour (img, juce::Colour (upic::score_grid_theme::kFaintLine))));
-        check (at (img, x, yC) == juce::Colour (upic::score_grid_theme::kStrongLine),
+               juce::String (countColour (img, juce::Colour (upic::score_grid_theme::look().faintLine))));
+        check (at (img, x, yC) == juce::Colour (upic::score_grid_theme::look().strongLine),
                "R5.16 the theme's strong line is the score's C line",
                at (img, x, yC).toDisplayString (true));
-        check (at (img, x, yA) == juce::Colour (upic::score_grid_theme::kReferenceLine),
+        check (at (img, x, yA) == juce::Colour (upic::score_grid_theme::look().referenceLine),
                "R5.16 the theme's reference line is the score's A440 line",
                at (img, x, yA).toDisplayString (true));
-        check (countColour (img, juce::Colour (upic::score_grid_theme::kLabel)) > 0,
+        check (countColour (img, juce::Colour (upic::score_grid_theme::look().label)) > 0,
                "R5.16 the theme's label is the score's label",
-               juce::String (countColour (img, juce::Colour (upic::score_grid_theme::kLabel))));
+               juce::String (countColour (img, juce::Colour (upic::score_grid_theme::look().label))));
 
         rig.ed.setShowGrid (false);
         img = render (rig.ed);
@@ -367,8 +367,8 @@ void upic::runScoreRenderChecks (SelfTest& t)
                juce::String (countColour (img, juce::Colour (0xffb8e0ff))));
 
         // R5.17: the theme holds the zones' four roles.
-        const auto themedFill = canvas.overlaidWith (juce::Colour (upic::score_zone_theme::kFill));
-        const auto themedBorder = themedFill.overlaidWith (juce::Colour (upic::score_zone_theme::kBorder));
+        const auto themedFill = canvas.overlaidWith (juce::Colour (upic::score_zone_theme::look().fill));
+        const auto themedBorder = themedFill.overlaidWith (juce::Colour (upic::score_zone_theme::look().border));
         check (at (img, insideX, insideY) == themedFill,
                "R5.17 the theme's fill is the zone's fill",
                at (img, insideX, insideY).toDisplayString (true) + " vs "
@@ -381,9 +381,9 @@ void upic::runScoreRenderChecks (SelfTest& t)
                "R5.17 the theme's border is the zone's border on the left too",
                at (img, leftX, leftY).toDisplayString (true) + " vs "
                    + themedBorder.toDisplayString (true));
-        check (countColour (img, juce::Colour (upic::score_zone_theme::kLabel)) > 0,
+        check (countColour (img, juce::Colour (upic::score_zone_theme::look().label)) > 0,
                "R5.17 the theme's label is the zone's label",
-               juce::String (countColour (img, juce::Colour (upic::score_zone_theme::kLabel))));
+               juce::String (countColour (img, juce::Colour (upic::score_zone_theme::look().label))));
     }
 
     // --- the playhead --------------------------------------------------------
@@ -416,10 +416,10 @@ void upic::runScoreRenderChecks (SelfTest& t)
                at (img, x - 1, kPlotTop + 4).toDisplayString (true));
 
         // R5.18: the theme holds the playhead's colour.
-        check (at (img, x, 200) == juce::Colour (upic::score_chrome_theme::kPlayhead),
+        check (at (img, x, 200) == juce::Colour (upic::score_chrome_theme::look().playhead),
                "R5.18 the theme's playhead is the score's playhead",
                at (img, x, 200).toDisplayString (true));
-        check (at (img, x - 1, kPlotTop + 4) == juce::Colour (upic::score_chrome_theme::kPlayhead),
+        check (at (img, x - 1, kPlotTop + 4) == juce::Colour (upic::score_chrome_theme::look().playhead),
                "R5.18 the theme's playhead is the score's triangle",
                at (img, x - 1, kPlotTop + 4).toDisplayString (true));
     }
@@ -444,7 +444,7 @@ void upic::runScoreRenderChecks (SelfTest& t)
                at (img, kPlotLeft, 200).toDisplayString (true));
 
         // R5.18: the theme holds the mark's colour.
-        check (at (img, kPlotLeft, 200) == juce::Colour (upic::score_chrome_theme::kWorkspaceMark),
+        check (at (img, kPlotLeft, 200) == juce::Colour (upic::score_chrome_theme::look().workspaceMark),
                "R5.18 the theme's mark is the score's workspace's mark",
                at (img, kPlotLeft, 200).toDisplayString (true));
     }
@@ -463,7 +463,7 @@ void upic::runScoreRenderChecks (SelfTest& t)
 
         // R5.18: the theme holds the plate's colour.
         const auto themed = juce::Colour (0xff1e1e26)
-                                .overlaidWith (juce::Colour (upic::score_chrome_theme::kLabelPlate));
+                                .overlaidWith (juce::Colour (upic::score_chrome_theme::look().labelPlate));
         const int tn = countNear (img, themed);
         check (tn > 0,
                "R5.18 the theme's plate is the label's plate",
@@ -488,7 +488,7 @@ void upic::runScoreRenderChecks (SelfTest& t)
 
         // R5.18: the theme holds the grip's colour.
         const auto themed = juce::Colour (0xff1e1e26)
-                                .overlaidWith (juce::Colour (upic::score_chrome_theme::kScrubGrip));
+                                .overlaidWith (juce::Colour (upic::score_chrome_theme::look().scrubGrip));
         check (near (at (img, gx, gy), themed),
                "R5.18 the theme's grip is the score's scrub grip",
                at (img, gx, gy).toDisplayString (true) + " vs "
@@ -511,7 +511,7 @@ void upic::runScoreRenderChecks (SelfTest& t)
                    + guide.toDisplayString (true));
 
         // R5.19: the theme holds the page's guide's colour.
-        const auto themed = canvas.overlaidWith (juce::Colour (upic::score_guide_theme::kSieveGuide));
+        const auto themed = canvas.overlaidWith (juce::Colour (upic::score_guide_theme::look().sieveGuide));
         check (near (at (img, 400, yC), themed),
                "R5.19 the theme's guide is the sieve's guide",
                at (img, 400, yC).toDisplayString (true) + " vs "
@@ -556,13 +556,13 @@ void upic::runScoreRenderChecks (SelfTest& t)
                    + zoneGrid.toDisplayString (true));
 
         // R5.19: the theme holds the zone's guides' colours.
-        const auto themedZone = fill.overlaidWith (juce::Colour (upic::score_guide_theme::kZoneSieveGuide));
+        const auto themedZone = fill.overlaidWith (juce::Colour (upic::score_guide_theme::look().zoneSieveGuide));
         check (near (at (img, x, yC), themedZone),
                "R5.19 the theme's guide is the zone's guide",
                at (img, x, yC).toDisplayString (true) + " vs "
                    + themedZone.toDisplayString (true));
 
-        const auto themedGrid = fill.overlaidWith (juce::Colour (upic::score_guide_theme::kZoneTimeGrid));
+        const auto themedGrid = fill.overlaidWith (juce::Colour (upic::score_guide_theme::look().zoneTimeGrid));
         check (near (at (img, gx, 300), themedGrid),
                "R5.19 the theme's grid is the zone's time grid",
                at (img, gx, 300).toDisplayString (true) + " vs "
@@ -589,7 +589,7 @@ void upic::runScoreRenderChecks (SelfTest& t)
 
         // R5.20: the theme holds the ink's colour.
         const auto themed = juce::Colour (0xff1e1e26)
-                                .overlaidWith (juce::Colour (upic::score_gesture_theme::kInk).withAlpha (0.9f));
+                                .overlaidWith (juce::Colour (upic::score_gesture_theme::look().ink).withAlpha (0.9f));
         check (near (at (img, 150, 100), themed),
                "R5.20 the theme's ink is the stroke's ink",
                at (img, 150, 100).toDisplayString (true) + " vs "
@@ -615,7 +615,7 @@ void upic::runScoreRenderChecks (SelfTest& t)
 
         // R5.20: the theme holds the ink's colour.
         const auto themed = juce::Colour (0xff1e1e26)
-                                .overlaidWith (juce::Colour (upic::score_gesture_theme::kInk).withAlpha (0.7f));
+                                .overlaidWith (juce::Colour (upic::score_gesture_theme::look().ink).withAlpha (0.7f));
         check (near (at (img, 150, 100), themed),
                "R5.20 the theme's ink is the rubber band's ink",
                at (img, 150, 100).toDisplayString (true) + " vs "
@@ -641,7 +641,7 @@ void upic::runScoreRenderChecks (SelfTest& t)
 
         // R5.20: the theme holds the ink's colour.
         const auto themed = juce::Colour (0xff1e1e26)
-                                .overlaidWith (juce::Colour (upic::score_gesture_theme::kInk).withAlpha (0.5f));
+                                .overlaidWith (juce::Colour (upic::score_gesture_theme::look().ink).withAlpha (0.5f));
         check (near (at (img, 150, 100), themed),
                "R5.20 the theme's ink is the rubber rectangle's ink",
                at (img, 150, 100).toDisplayString (true) + " vs "
@@ -671,13 +671,13 @@ void upic::runScoreRenderChecks (SelfTest& t)
 
         // R5.20: the theme holds the marquee's colours.
         const auto themedFill = juce::Colour (0xff1e1e26)
-                                    .overlaidWith (juce::Colour (upic::score_gesture_theme::kMarqueeFill));
+                                    .overlaidWith (juce::Colour (upic::score_gesture_theme::look().marqueeFill));
         check (near (at (img, 200, 150), themedFill),
                "R5.20 the theme's fill is the marquee's fill",
                at (img, 200, 150).toDisplayString (true) + " vs "
                    + themedFill.toDisplayString (true));
 
-        check (at (img, 150, 100) == juce::Colour (upic::score_gesture_theme::kMarqueeBorder),
+        check (at (img, 150, 100) == juce::Colour (upic::score_gesture_theme::look().marqueeBorder),
                "R5.20 the theme's frame is the marquee's frame",
                at (img, 150, 100).toDisplayString (true));
     }
@@ -702,12 +702,12 @@ void upic::runScoreRenderChecks (SelfTest& t)
                juce::String (countColour (on, juce::Colour (0xff6f7080))));
 
         // R5.18: the theme holds the hints' colours.
-        check (countColour (on, juce::Colour (upic::score_chrome_theme::kHint)) > 0,
+        check (countColour (on, juce::Colour (upic::score_chrome_theme::look().hint)) > 0,
                "R5.18 the theme's hint is the score's hint",
-               juce::String (countColour (on, juce::Colour (upic::score_chrome_theme::kHint))));
-        check (countColour (on, juce::Colour (upic::score_chrome_theme::kHintSub)) > 0,
+               juce::String (countColour (on, juce::Colour (upic::score_chrome_theme::look().hint))));
+        check (countColour (on, juce::Colour (upic::score_chrome_theme::look().hintSub)) > 0,
                "R5.18 the theme's sub-hint is the score's sub-hint",
-               juce::String (countColour (on, juce::Colour (upic::score_chrome_theme::kHintSub))));
+               juce::String (countColour (on, juce::Colour (upic::score_chrome_theme::look().hintSub))));
 
         rig.ed.setShowHints (true);
         const auto first = render (rig.ed);
@@ -727,18 +727,18 @@ void upic::runScoreRenderChecks (SelfTest& t)
     }
 
     // --- the theme holds the grid's look ------------------------------------
-    check (upic::score_grid_theme::kGrid == 0xff2a2a35u
-           && upic::score_grid_theme::kFaintLine == 0xff26262fu
-           && upic::score_grid_theme::kStrongLine == 0xff3a3a4du
-           && upic::score_grid_theme::kReferenceLine == 0xffff9f0au
-           && upic::score_grid_theme::kLabel == 0xff8a8a99u,
+    check (upic::score_grid_theme::look().grid == 0xff2a2a35u
+           && upic::score_grid_theme::look().faintLine == 0xff26262fu
+           && upic::score_grid_theme::look().strongLine == 0xff3a3a4du
+           && upic::score_grid_theme::look().referenceLine == 0xffff9f0au
+           && upic::score_grid_theme::look().label == 0xff8a8a99u,
            "R5.16 the theme holds the score grid's look");
 
-    const std::uint32_t roles[] = { upic::score_grid_theme::kGrid,
-                                    upic::score_grid_theme::kFaintLine,
-                                    upic::score_grid_theme::kStrongLine,
-                                    upic::score_grid_theme::kReferenceLine,
-                                    upic::score_grid_theme::kLabel };
+    const std::uint32_t roles[] = { upic::score_grid_theme::look().grid,
+                                    upic::score_grid_theme::look().faintLine,
+                                    upic::score_grid_theme::look().strongLine,
+                                    upic::score_grid_theme::look().referenceLine,
+                                    upic::score_grid_theme::look().label };
     bool distinct = true;
     for (int i = 0; i < 5; ++i)
         for (int j = i + 1; j < 5; ++j)
@@ -746,15 +746,15 @@ void upic::runScoreRenderChecks (SelfTest& t)
     check (distinct, "R5.16 the theme keeps the grid's five roles apart");
 
     // --- the theme holds the zones' look -------------------------------------
-    check (upic::score_zone_theme::kFill == 0x2a5ac8fau
-           && upic::score_zone_theme::kBorder == 0x805ac8fau
-           && upic::score_zone_theme::kBorderSelected == 0xff8ad4ffu
-           && upic::score_zone_theme::kLabel == 0xffb8e0ffu,
+    check (upic::score_zone_theme::look().fill == 0x2a5ac8fau
+           && upic::score_zone_theme::look().border == 0x805ac8fau
+           && upic::score_zone_theme::look().borderSelected == 0xff8ad4ffu
+           && upic::score_zone_theme::look().label == 0xffb8e0ffu,
            "R5.17 the theme holds the zones' look");
-    const std::uint32_t zoneRoles[] = { upic::score_zone_theme::kFill,
-                                        upic::score_zone_theme::kBorder,
-                                        upic::score_zone_theme::kBorderSelected,
-                                        upic::score_zone_theme::kLabel };
+    const std::uint32_t zoneRoles[] = { upic::score_zone_theme::look().fill,
+                                        upic::score_zone_theme::look().border,
+                                        upic::score_zone_theme::look().borderSelected,
+                                        upic::score_zone_theme::look().label };
     bool zonesApart = true;
     for (int i = 0; i < 4; ++i)
         for (int j = i + 1; j < 4; ++j)
@@ -762,20 +762,20 @@ void upic::runScoreRenderChecks (SelfTest& t)
     check (zonesApart, "R5.17 the theme keeps the zones' four roles apart");
 
     // --- the theme holds the chrome's look ------------------------------------
-    check (upic::score_chrome_theme::kPlayhead == 0xffff375fu
-           && upic::score_chrome_theme::kWorkspaceMark == 0xff30d158u
-           && upic::score_chrome_theme::kScrubGrip == 0x5042506au
-           && upic::score_chrome_theme::kLabelPlate == 0xcc0e0e14u
-           && upic::score_chrome_theme::kHint == 0xff9a9aa5u
-           && upic::score_chrome_theme::kHintSub == 0xff6f7080u,
+    check (upic::score_chrome_theme::look().playhead == 0xffff375fu
+           && upic::score_chrome_theme::look().workspaceMark == 0xff30d158u
+           && upic::score_chrome_theme::look().scrubGrip == 0x5042506au
+           && upic::score_chrome_theme::look().labelPlate == 0xcc0e0e14u
+           && upic::score_chrome_theme::look().hint == 0xff9a9aa5u
+           && upic::score_chrome_theme::look().hintSub == 0xff6f7080u,
            "R5.18 the theme holds the score chrome's look");
 
-    const std::uint32_t chromeRoles[] = { upic::score_chrome_theme::kPlayhead,
-                                          upic::score_chrome_theme::kWorkspaceMark,
-                                          upic::score_chrome_theme::kScrubGrip,
-                                          upic::score_chrome_theme::kLabelPlate,
-                                          upic::score_chrome_theme::kHint,
-                                          upic::score_chrome_theme::kHintSub };
+    const std::uint32_t chromeRoles[] = { upic::score_chrome_theme::look().playhead,
+                                          upic::score_chrome_theme::look().workspaceMark,
+                                          upic::score_chrome_theme::look().scrubGrip,
+                                          upic::score_chrome_theme::look().labelPlate,
+                                          upic::score_chrome_theme::look().hint,
+                                          upic::score_chrome_theme::look().hintSub };
     bool chromeApart = true;
     for (int i = 0; i < 6; ++i)
         for (int j = i + 1; j < 6; ++j)
@@ -783,14 +783,14 @@ void upic::runScoreRenderChecks (SelfTest& t)
     check (chromeApart, "R5.18 the theme keeps the chrome's six roles apart");
 
     // --- the theme holds the guides' look -------------------------------------
-    check (upic::score_guide_theme::kSieveGuide == 0x2438bdf8u
-           && upic::score_guide_theme::kZoneSieveGuide == 0x3048e0a0u
-           && upic::score_guide_theme::kZoneTimeGrid == 0x2848e0a0u,
+    check (upic::score_guide_theme::look().sieveGuide == 0x2438bdf8u
+           && upic::score_guide_theme::look().zoneSieveGuide == 0x3048e0a0u
+           && upic::score_guide_theme::look().zoneTimeGrid == 0x2848e0a0u,
            "R5.19 the theme holds the score guides' look");
 
-    const std::uint32_t guideRoles[] = { upic::score_guide_theme::kSieveGuide,
-                                         upic::score_guide_theme::kZoneSieveGuide,
-                                         upic::score_guide_theme::kZoneTimeGrid };
+    const std::uint32_t guideRoles[] = { upic::score_guide_theme::look().sieveGuide,
+                                         upic::score_guide_theme::look().zoneSieveGuide,
+                                         upic::score_guide_theme::look().zoneTimeGrid };
     bool guidesApart = true;
     for (int i = 0; i < 3; ++i)
         for (int j = i + 1; j < 3; ++j)
@@ -798,14 +798,14 @@ void upic::runScoreRenderChecks (SelfTest& t)
     check (guidesApart, "R5.19 the theme keeps the guides' three roles apart");
 
     // --- the theme holds the gesture's look -----------------------------------
-    check (upic::score_gesture_theme::kInk == 0xffffffffu
-           && upic::score_gesture_theme::kMarqueeFill == 0x30ffffffu
-           && upic::score_gesture_theme::kMarqueeBorder == 0xff8ab0ffu,
+    check (upic::score_gesture_theme::look().ink == 0xffffffffu
+           && upic::score_gesture_theme::look().marqueeFill == 0x30ffffffu
+           && upic::score_gesture_theme::look().marqueeBorder == 0xff8ab0ffu,
            "R5.20 the theme holds the score gesture's look");
 
-    const std::uint32_t gestureRoles[] = { upic::score_gesture_theme::kInk,
-                                           upic::score_gesture_theme::kMarqueeFill,
-                                           upic::score_gesture_theme::kMarqueeBorder };
+    const std::uint32_t gestureRoles[] = { upic::score_gesture_theme::look().ink,
+                                           upic::score_gesture_theme::look().marqueeFill,
+                                           upic::score_gesture_theme::look().marqueeBorder };
     bool gestureApart = true;
     for (int i = 0; i < 3; ++i)
         for (int j = i + 1; j < 3; ++j)
