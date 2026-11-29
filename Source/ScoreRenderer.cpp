@@ -3,6 +3,7 @@
 #include "ScoreGridTheme.h"
 #include "ScoreZoneTheme.h"
 #include "ScoreChromeTheme.h"
+#include "ScoreGuideTheme.h"
 
 #include <algorithm>
 #include <cmath>
@@ -213,7 +214,7 @@ namespace upic
 
                 if (pitchGuides && s.sieveOn)
                     drawSievePitches (s.sieveM, *s.sieveR, s.mapper.pitchLo, s.mapper.pitchHi,
-                                      r.getX(), r.getRight(), juce::Colour (0x2438bdf8));
+                                      r.getX(), r.getRight(), juce::Colour (upic::score_guide_theme::kSieveGuide));
 
                 for (const auto& z : s.page->zones)
                 {
@@ -222,10 +223,10 @@ namespace upic
                     if (pitchGuides)
                         drawSievePitches (z.m, z.remainders,
                                           juce::jmin (z.f0, z.f1), juce::jmax (z.f0, z.f1),
-                                          clip.getX(), clip.getRight(), juce::Colour (0x3048e0a0));
+                                          clip.getX(), clip.getRight(), juce::Colour (upic::score_guide_theme::kZoneSieveGuide));
                     if (z.timeGrid > 0)
                     {
-                        g.setColour (juce::Colour (0x2848e0a0));
+                        g.setColour (juce::Colour (upic::score_guide_theme::kZoneTimeGrid));
                         const double step = 1.0 / z.timeGrid;
                         int guard = 0;
                         for (double t = 0.0; t <= s.page->durationSec + 1e-9 && guard < 512;

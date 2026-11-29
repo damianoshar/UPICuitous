@@ -4,6 +4,7 @@
 #include "ScoreGridTheme.h"
 #include "ScoreZoneTheme.h"
 #include "ScoreChromeTheme.h"
+#include "ScoreGuideTheme.h"
 #include "UpicTheme.h"
 
 #include <cmath>
@@ -496,6 +497,13 @@ void upic::runScoreRenderChecks (SelfTest& t)
                "R5.19 the sieve's pitch guides are drawn",
                at (img, 400, yC).toDisplayString (true) + " vs "
                    + guide.toDisplayString (true));
+
+        // R5.19: the theme holds the page's guide's colour.
+        const auto themed = canvas.overlaidWith (juce::Colour (upic::score_guide_theme::kSieveGuide));
+        check (near (at (img, 400, yC), themed),
+               "R5.19 the theme's guide is the sieve's guide",
+               at (img, 400, yC).toDisplayString (true) + " vs "
+                   + themed.toDisplayString (true));
     }
 
     {
@@ -534,6 +542,19 @@ void upic::runScoreRenderChecks (SelfTest& t)
                "R5.19 the zone's time grid is drawn",
                at (img, gx, 300).toDisplayString (true) + " vs "
                    + zoneGrid.toDisplayString (true));
+
+        // R5.19: the theme holds the zone's guides' colours.
+        const auto themedZone = fill.overlaidWith (juce::Colour (upic::score_guide_theme::kZoneSieveGuide));
+        check (near (at (img, x, yC), themedZone),
+               "R5.19 the theme's guide is the zone's guide",
+               at (img, x, yC).toDisplayString (true) + " vs "
+                   + themedZone.toDisplayString (true));
+
+        const auto themedGrid = fill.overlaidWith (juce::Colour (upic::score_guide_theme::kZoneTimeGrid));
+        check (near (at (img, gx, 300), themedGrid),
+               "R5.19 the theme's grid is the zone's time grid",
+               at (img, gx, 300).toDisplayString (true) + " vs "
+                   + themedGrid.toDisplayString (true));
     }
 
     // --- the hints, the determinism and the untouched model -----------------
@@ -635,4 +656,19 @@ void upic::runScoreRenderChecks (SelfTest& t)
         for (int j = i + 1; j < 6; ++j)
             chromeApart = chromeApart && chromeRoles[i] != chromeRoles[j];
     check (chromeApart, "R5.18 the theme keeps the chrome's six roles apart");
+
+    // --- the theme holds the guides' look -------------------------------------
+    check (upic::score_guide_theme::kSieveGuide == 0x2438bdf8u
+           && upic::score_guide_theme::kZoneSieveGuide == 0x3048e0a0u
+           && upic::score_guide_theme::kZoneTimeGrid == 0x2848e0a0u,
+           "R5.19 the theme holds the score guides' look");
+
+    const std::uint32_t guideRoles[] = { upic::score_guide_theme::kSieveGuide,
+                                         upic::score_guide_theme::kZoneSieveGuide,
+                                         upic::score_guide_theme::kZoneTimeGrid };
+    bool guidesApart = true;
+    for (int i = 0; i < 3; ++i)
+        for (int j = i + 1; j < 3; ++j)
+            guidesApart = guidesApart && guideRoles[i] != guideRoles[j];
+    check (guidesApart, "R5.19 the theme keeps the guides' three roles apart");
 }
