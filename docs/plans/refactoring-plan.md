@@ -2217,6 +2217,86 @@ The boundary, the API and what stays in the editors are described in
 **Gate.** The suite passes, the rest of the selftest is untouched, the golden
 render and the legacy fixture are unchanged, and the full gate is green.
 
+### 6.40 R5.14 - the canvas's look
+
+**What moves.** The fill and the frame every plotting surface draws leave the
+surfaces and move into a theme edge of their own:
+
+- `Source/CanvasTheme.h` - the two canvas roles' fill and border (`kOverlay`:
+  `0xff14141a` / `0xff3a4a6a`; `kInspector`: `0xff1e1e26` / `0xff34343f`) and
+  the border's width (1 px).
+
+The review's R055 asks for the LookAndFeel and the theme registry to be
+extracted, and R5.12 left the plots' colours behind with the note that they
+were the theme's business. R5.14 pays that note: the theme registry's second
+step is the canvas every plot draws. The review's R053 also lists the curve
+canvas among the facilities that repeat.
+
+Eight surfaces wrote the canvas again:
+
+```cpp
+g.setColour (juce::Colour (fill));
+g.fillRect (plot);
+g.setColour (juce::Colour (border));
+g.drawRect (plot, 1);
+```
+
+The overlay cards' canvases - the amplitude tables' transfer curve, the
+mixer's envelope, the frequency table's plot, the sequence's plot and the
+performance view's trajectory - share the dark fill and the blue frame. The
+main window's inspector canvases - the score, the envelope and the waveform -
+share the card's surface and the card's border.
+
+Nothing made the eight copies agree, and a new plotting surface would have had
+to copy the look a ninth time.
+
+**What stays.** The canvases' contents stay with the surfaces: the grid, the
+curves, the page lanes, the labels, the playhead, the selection and the
+commands. The lists are not canvases: their `0xff14141a` fill and `0xff34343f`
+border stay where they are. The rest of the app's colours - the text, the
+grid, the selected row - move with the rest of the theme registry.
+
+**The same value can be two roles.** `0xff1e1e26` is the inspector canvas's
+fill here and the card's surface there; `0xff14141a` is the overlay canvas's
+fill here and the lists' fill there. R5.14 moves the *canvas's* role, and the
+other roles keep their own literals until the theme registry says otherwise.
+
+**The arithmetic is copied, not improved.** The old frame was a one-pixel
+`drawRect` on the plot; the edge says the width once (`kBorderWidth` is
+`1.0f`), and the surfaces ask for it by name. The fill and the frame are the
+same pixels.
+
+**The behaviour is unchanged.** The canvases look the same, and the golden
+render and the v0.29 fixture say so.
+
+**The contract.** One suite, written before the move,
+`Source/SelfTestCanvasTheme.cpp` (18 checks at the characterization, 28 after
+the move).
+
+It paints each surface off-screen and reads the pixels - no window, no device
+and no message loop. It pins:
+
+- the fill of each surface at a point away from the grid, the curve, the
+  lanes and the labels;
+- the frame at the plot's corner, exactly;
+- the two roles being different.
+
+The move added the checks that pin the edge against the app: each surface
+paints the theme's role, the theme holds the values the surfaces have always
+painted, and the theme keeps the two roles apart. The suite has teeth - a
+one-step change to the overlay border makes all five overlay border checks
+fail, and the theme's own values check with them.
+
+**The mechanical check.** The production code does not call a test-only door,
+the bodies are the old ones, and the behaviour is unchanged where it should
+be - the golden render and the v0.29 fixture say so.
+
+The boundary, the roles and what stays in the surfaces are described in
+[`canvas-theme-edge.md`](canvas-theme-edge.md).
+
+**Gate.** The suite passes, the rest of the selftest is untouched, the golden
+render and the legacy fixture are unchanged, and the full gate is green.
+
 ## 7. Deliberately not doing (yet)
 
 Taken from the review's own §62 "patterns to avoid", plus the adaptations in
@@ -2248,7 +2328,7 @@ Taken from the review's own §62 "patterns to avoid", plus the adaptations in
 | R2 Domain boundaries | **R2.1 + R2.2 + R2.3 + R2.4 + R2.5 + R2.6 + R2.7 + R2.8 + R2.9 + R2.10 + R2.11 + R2.12 + R2.13 shipped** | `ea83dac`, `d58120d`, `bb23e1c`, `bb0d88c`, `f3aa455`, `f44c399`, `9ff1c1c`, `829f977`, `856fa7a`, `54f07c5`, `806b0de`, `2fdf7d1`, `43fc917`, `b90c295`, `2300f93`, `b44e1c1`, `46aeb11`, `6f29d51`, `d927503`, `f581985`, `1cd17b5`, `395f121`, `fce238c` | app selftest 2,706/2,706, the domain's numeric core, the arc, the arc's geometry and the page are JUCE-free and checked by the gate, the domain's own suite 61/61, the arc's own suite 87/87, the geometry's own suite 58/58, the page's own suite 73/73, the group's own suite 43/43, the envelope's own suite 31/31, the wave's own suite 29/29, the channel's own suite 54/54, the sample slot's own suite 71/71, the tuning's own suite 46/46, the sieve zone's own suite 65/65, the performance sequence's own suite 48/48, the frequency space definition's own suite 47/47, every domain header's file format at the codec edge, golden render `0x6d7571bdd80e3cd9` unchanged, legacy fixture `8BF28ABA7975` unchanged, plugin 0.38.0, smoke 22/22, pluginval strictness 5 SUCCESS. |
 | R3 Document and commands | **R3.5 shipped** | `27f2a62`, `4f8be2a`, `15c77b8`, `63f3576`, `9b4e6f7`, `ab32a05`, `9142a17`, `0432be3` | app selftest 2,993/2,993, the document's revision, the epoch, the unsaved flag, the undo history, the selection and the command dispatcher have one owner - the document session, the session's own suite 30/30, the history's own suite 59/59, the selection's own suite 27/27, the command's own suite 29/29 and the edits' own suite 140/140 - every user edit that changes the piece is one labelled undo transaction and the revision advances once per edit, golden render `0x6d7571bdd80e3cd9` unchanged, legacy fixture `8BF28ABA7975` unchanged, plugin 0.38.0, smoke 22/22, pluginval strictness 5 SUCCESS. |
 | R4 Persistence | **R4.1 + R4.2 + R4.3 + R4.4 shipped** | `479d99b`, `6691a55`, `808dd88`, `f2e6fe2`, `d9762fb`, `04b9619`, `27b4305`, `ac0b707` | app selftest 3,166/3,166, the document's file format lives at the codec edge (`Source/PieceCodec.h`) - the decode, the migration, the validation and the repairs - and the shell keeps the commit, the codec's own suite 82/82, a refused document leaves the piece alone, the document's file adapter lives at an edge of its own (`Source/DocumentRepository.h`) - the read, the write and the size limits - and the shell keeps the picking and the wording, the adapter's own suite 22/22, the recovery snapshot's storage lives at an edge of its own (`Source/RecoveryRepository.h`) - the folder, the write, the read and the cleanup - and the shell keeps the service and the words, the repository's own suite 21/21, the user library's storage lives at an edge of its own (`Source/LibraryRepository.h`) - the folder, the atomic write, the validated read, the listing and the reveal - while the asset's format stays in `Source/UserLibrary.h` and the shell keeps the service, the library repository's own suite 47/47, golden render `0x6d7571bdd80e3cd9` unchanged, legacy fixture `8BF28ABA7975` unchanged, plugin 0.38.0, smoke 22/22, pluginval strictness 5 SUCCESS. |
-| R5 UI decomposition | **R5.1, R5.2, R5.3, R5.4, R5.5, R5.6, R5.7, R5.8, R5.9, R5.10, R5.11, R5.12 and R5.13 shipped** | `bf1ad70`, `e7dd14c`, `c2437c2`, `3b23d62`, `be94fc2`, `a563576`, `a3b3eb0`, `1d6ad4d`, `40f93dd`, `caaf6cd`, `4793e09`, `c960480`, `2cd45f1`, `39e7cbb`, `c84a287`, `9dbd160`, `3148d5d`, `60b7224`, `27c85a6`, `1112dc3`, `7ce31c9`, `cb6595c`, `14a2c83`, `4ba1c49`, `53f3ca0`, `167fa8e`, `d9e534d` | app selftest 3,751/3,751, the score canvas's render lives at an edge of its own (`Source/ScoreRenderer.h`) - the frame, the grid, the zones, the arcs, the gesture and the playhead - while the editor keeps the gesture, the selection and the commands; the canvas's coordinates live at an edge of their own (`Source/ScoreCoordinateMapper.h`) and the hit testing at another (`Source/ScoreHitTester.h`), so the drawing and the hit testing share one mapping; each drawing mode has its own controller (`Source/ScoreEditingTools.h`), so the mouse handlers no longer accumulate a condition per mode; each gesture has an explicit transaction (`Source/ScoreGestureTransaction.h`), so it ends in a command or in nothing - never in a dangling command; and the material inspector's contents live in one description (`Source/MaterialInspector.h`), so the material card and the visibility rules can no longer disagree. R5.7 gives the sieve and the frequency controls descriptions of their own (`Source/SievePanel.h`, `Source/FrequencyInspector.h`) and a shared cell vocabulary (`Source/InspectorCell.h`), so the time grid's divisions, the remainder list's text format and the ambitus's "Custom" item id are each written down once. R5.8 gives the sequence card and the performance transport one description of their own (`Source/SequenceTransport.h`), so the card's cells, the three surfaces' wording, the press rule, the tempo's domain and the page-duration fallback are each written down once. R5.9 gives the channel and the modulation controls descriptions of their own (`Source/ChannelControls.h`, `Source/ModulationControls.h`), so the two cards' cells, the channel list's item ids, the modulation list's items and ids, the target rule and the depth's domain are each written down once. R5.10 gives the MIDI settings, the sample material, the live input and the phase modulation descriptions of their own (`Source/MidiSettings.h`, `Source/SampleMaterial.h`, `Source/LiveInput.h`, `Source/PhaseModulation.h`), so the four learn rows' captions, the device list's item ids, the slot list's item ids, the pitch lists' items and ids, the level's and the input gain's domains, the operator counts, the six presets and the three knobs' domains are each written down once. R5.11 gives the overlay card shell one description (`Source/OverlayCard.h`), so the eight shells' card rectangle, their card's maximum size and the content's padding are each written down once. R5.12 gives the card shell one look (`Source/CardTheme.h`), so the eight shells' backdrop, card, border and corner radius are each written down once. R5.13 gives the curve editors one mapping (`Source/CurvePlot.h`), so the unit square, its inverse and the freehand rule are each written down once. The render's own suite 18/18, the mapper's own suite 14/14, the hit tester's own suite 34/34, the tools' own suite 45/45, the transactions' own suite 45/45, the inspector's own suite 50/50, the sieve panel's own suite 42/42, the frequency inspector's own suite 29/29, the sequence transport's own suite 45/45, the channel controls' own suite 26/26, the modulation controls' own suite 38/38, the MIDI settings' own suite 28/28, the sample material's own suite 26/26, the live input's own suite 31/31, the phase modulation's own suite 26/26, the overlay card's own suite 38/38, the card theme's own suite 26/26, the curve plot's own suite 24/24, golden render `0x6d7571bdd80e3cd9` unchanged, legacy fixture `8BF28ABA7975` unchanged, plugin 0.38.0, smoke 22/22, pluginval strictness 5 SUCCESS. |
+| R5 UI decomposition | **R5.1, R5.2, R5.3, R5.4, R5.5, R5.6, R5.7, R5.8, R5.9, R5.10, R5.11, R5.12, R5.13 and R5.14 shipped** | `bf1ad70`, `e7dd14c`, `c2437c2`, `3b23d62`, `be94fc2`, `a563576`, `a3b3eb0`, `1d6ad4d`, `40f93dd`, `caaf6cd`, `4793e09`, `c960480`, `2cd45f1`, `39e7cbb`, `c84a287`, `9dbd160`, `3148d5d`, `60b7224`, `27c85a6`, `1112dc3`, `7ce31c9`, `cb6595c`, `14a2c83`, `4ba1c49`, `53f3ca0`, `167fa8e`, `d9e534d`, `4e73ff4`, `70ec20c` | app selftest 3,779/3,779, the score canvas's render lives at an edge of its own (`Source/ScoreRenderer.h`) - the frame, the grid, the zones, the arcs, the gesture and the playhead - while the editor keeps the gesture, the selection and the commands; the canvas's coordinates live at an edge of their own (`Source/ScoreCoordinateMapper.h`) and the hit testing at another (`Source/ScoreHitTester.h`), so the drawing and the hit testing share one mapping; each drawing mode has its own controller (`Source/ScoreEditingTools.h`), so the mouse handlers no longer accumulate a condition per mode; each gesture has an explicit transaction (`Source/ScoreGestureTransaction.h`), so it ends in a command or in nothing - never in a dangling command; and the material inspector's contents live in one description (`Source/MaterialInspector.h`), so the material card and the visibility rules can no longer disagree. R5.7 gives the sieve and the frequency controls descriptions of their own (`Source/SievePanel.h`, `Source/FrequencyInspector.h`) and a shared cell vocabulary (`Source/InspectorCell.h`), so the time grid's divisions, the remainder list's text format and the ambitus's "Custom" item id are each written down once. R5.8 gives the sequence card and the performance transport one description of their own (`Source/SequenceTransport.h`), so the card's cells, the three surfaces' wording, the press rule, the tempo's domain and the page-duration fallback are each written down once. R5.9 gives the channel and the modulation controls descriptions of their own (`Source/ChannelControls.h`, `Source/ModulationControls.h`), so the two cards' cells, the channel list's item ids, the modulation list's items and ids, the target rule and the depth's domain are each written down once. R5.10 gives the MIDI settings, the sample material, the live input and the phase modulation descriptions of their own (`Source/MidiSettings.h`, `Source/SampleMaterial.h`, `Source/LiveInput.h`, `Source/PhaseModulation.h`), so the four learn rows' captions, the device list's item ids, the slot list's item ids, the pitch lists' items and ids, the level's and the input gain's domains, the operator counts, the six presets and the three knobs' domains are each written down once. R5.11 gives the overlay card shell one description (`Source/OverlayCard.h`), so the eight shells' card rectangle, their card's maximum size and the content's padding are each written down once. R5.12 gives the card shell one look (`Source/CardTheme.h`), so the eight shells' backdrop, card, border and corner radius are each written down once. R5.13 gives the curve editors one mapping (`Source/CurvePlot.h`), so the unit square, its inverse and the freehand rule are each written down once. R5.14 gives the canvases one look (`Source/CanvasTheme.h`), so the overlay and inspector surfaces' fill and border are each written down once. The render's own suite 18/18, the mapper's own suite 14/14, the hit tester's own suite 34/34, the tools' own suite 45/45, the transactions' own suite 45/45, the inspector's own suite 50/50, the sieve panel's own suite 42/42, the frequency inspector's own suite 29/29, the sequence transport's own suite 45/45, the channel controls' own suite 26/26, the modulation controls' own suite 38/38, the MIDI settings' own suite 28/28, the sample material's own suite 26/26, the live input's own suite 31/31, the phase modulation's own suite 26/26, the overlay card's own suite 38/38, the card theme's own suite 26/26, the curve plot's own suite 24/24, the canvas theme's own suite 28/28, golden render `0x6d7571bdd80e3cd9` unchanged, legacy fixture `8BF28ABA7975` unchanged, plugin 0.38.0, smoke 22/22, pluginval strictness 5 SUCCESS. |
 | R6 Real-time audio | not started | - | - |
 | R7 Plugin and platform | not started | - | - |
 | R8 Build and tests | **R8.1 shipped** | `3c3293f` | dependency boundaries 5 rules / 20 self-tests over five JUCE-free groups, the gate fails on a forbidden include, on a source the `.jucer` does not know and on a source missing from the plugin's list, app selftest 2,706/2,706, legacy fixture `8BF28ABA7975` unchanged, plugin 0.38.0, smoke 22/22, pluginval strictness 5 SUCCESS. |
@@ -5900,3 +5980,86 @@ Gate: app selftest 3,751/3,751, the curve plot's own suite 24/24, golden
 render `0x6d7571bdd80e3cd9` unchanged, legacy fixture `8BF28ABA7975`
 unchanged, plugin 0.38.0, smoke 22/22, pluginval strictness 5 SUCCESS,
 boundaries 5 rules / 0 violations (76 source files).
+
+### R5.14 record (2026-11-29)
+
+The canvases share one look.
+
+The characterization commit is `4e73ff4`, the move `70ec20c`.
+
+| Measure | Before | After |
+|---|---|---|
+| the overlay canvas's fill | `0xff14141a` in five surfaces | one role (`Source/CanvasTheme.h`, `kOverlay.fill`) |
+| the overlay canvas's border | `0xff3a4a6a` in five surfaces | one role (`kOverlay.border`) |
+| the inspector canvas's fill | `0xff1e1e26` in three surfaces | one role (`kInspector.fill`) |
+| the inspector canvas's border | `0xff34343f` in three surfaces | one role (`kInspector.border`) |
+| the border's width | `1`/`1.0f` in eight surfaces | one width (`kBorderWidth`) |
+| the canvas theme's own suite | - | `Source/SelfTestCanvasTheme.cpp`, 28 checks |
+| the source files | 76 | 77 (the suite) |
+
+**The suite came first.** `Source/SelfTestCanvasTheme.cpp` (18 checks) was
+written against the old code: it paints each surface off-screen and reads the
+pixels. No window, no device and no message loop are needed.
+
+It takes each plot from the surface's own accessor where that is public - the
+amplitude tables, the mixer, the frequency table and the sequence panel - and
+reconstructs it from the layout rule where it is private: the envelope
+inspector's six-pixel inset less its 26-pixel header, the waveform editor's
+six-pixel inset less its 18-pixel header, and the performance view's card,
+title, footer, group list and eight-by-four inset. The score canvas's plot is
+the mapper's six-pixel margins and four-pixel top.
+
+It pins:
+
+- the fill of each surface at a point away from the grid, the curve, the
+  lanes and the labels;
+- the frame at the plot's corner, exactly;
+- the two roles being different.
+
+The move added the checks that pin the edge against the app: each surface
+paints the theme's role, the theme holds the values the surfaces have always
+painted, and the theme keeps the two roles apart.
+
+**The suite has teeth.** A one-step change to the overlay border
+(`0xff3a4a6a` to `0xff3a4a6b`) makes all five overlay border checks fail, and
+the theme's own values check with them. The first border probe allowed an
+eight-step difference and let the change through; it is exact now, because
+the one-pixel frame lands on the plot's corner exactly.
+
+**The edge.** The header is a description - two roles and a width, no
+widgets, no document, no JUCE:
+
+```cpp
+namespace upic::canvas_theme
+{
+    struct Look { std::uint32_t fill = 0; std::uint32_t border = 0; };
+
+    constexpr Look kOverlay { 0xff14141a, 0xff3a4a6a };
+    constexpr Look kInspector { 0xff1e1e26, 0xff34343f };
+
+    constexpr float kBorderWidth = 1.0f;
+}
+```
+
+The surfaces convert the role into a `juce::Colour` at the boundary. The
+overlay surfaces ask for `kOverlay`; the score, the envelope and the waveform
+ask for `kInspector`. The lists keep their own fill and border; they are not
+canvases.
+
+The header is **not** one of the gate's JUCE-free groups. The gate's five
+groups are the same five as before this phase; adding the canvas theme to the
+checker's list is R8's business, and the suite pins the header instead.
+
+**What is not covered yet.** The lists' fill and border, the grid's colour,
+the text colours, the selected row and the playhead are still the surfaces'
+own. The theme registry's remaining roles - the lists, the typography, the
+spacing and the score palette - are still ahead. The canvas's *geometry* is
+the surfaces' layout, not the theme's.
+
+The boundary, the roles and what stays in the surfaces are described in
+[`canvas-theme-edge.md`](canvas-theme-edge.md).
+
+Gate: app selftest 3,779/3,779, the canvas theme's own suite 28/28, golden
+render `0x6d7571bdd80e3cd9` unchanged, legacy fixture `8BF28ABA7975`
+unchanged, plugin 0.38.0, smoke 22/22, pluginval strictness 5 SUCCESS,
+boundaries 5 rules / 0 violations (77 source files).
