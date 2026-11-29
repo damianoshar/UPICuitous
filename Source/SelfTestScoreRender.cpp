@@ -69,6 +69,17 @@ namespace
         return n;
     }
 
+    // The renderer blends a translucent colour over the pixel and truncates;
+    // `overlaidWith` rounds. The two can differ by one step, so a translucent
+    // blend is compared within one.
+    bool near (juce::Colour a, juce::Colour b, int tol = 1)
+    {
+        return std::abs (a.getRed()   - b.getRed())   <= tol
+            && std::abs (a.getGreen() - b.getGreen()) <= tol
+            && std::abs (a.getBlue()  - b.getBlue())  <= tol
+            && std::abs (a.getAlpha() - b.getAlpha()) <= tol;
+    }
+
     std::uint64_t imageHash (const juce::Image& img)
     {
         std::uint64_t h = 1469598103934665603ull;
@@ -277,6 +288,58 @@ void upic::runScoreRenderChecks (SelfTest& t)
                "R5.1 a zone is a translucent fill",
                at (img, zx, zy).toDisplayString (true) + " vs "
                    + expected.toDisplayString (true));
+    }
+
+    // --- R5.17: the sieve zone's palette -------------------------------------
+    {
+        Rig rig;
+        upic::SieveZone zone;
+        zone.id = 1;
+        // the zone's edges are placed on whole pixels, so the border's pixels
+        // are the border's colour and not a blend of two rows
+        zone.t0 = 2.0;
+        zone.t1 = 4.0;
+        zone.f0 = rig.ed.yToFreq (316.0f);
+        zone.f1 = rig.ed.yToFreq (238.0f);
+        zone.m = 12;
+        zone.remainders = { 0 };
+        zone.timeGrid = 0.0;
+        zone.stickiness = 1.0;
+        rig.page.zones.push_back (zone);
+
+        rig.ed.setShowGrid (false);
+        rig.ed.setLayer (1); // no pitch guides in this layer
+
+        const auto img = render (rig.ed);
+        const auto zr = rig.ed.zoneRectForTest (1);
+        const auto canvas = juce::Colour (0xff1e1e26);
+        const auto fill = canvas.overlaidWith (juce::Colour (0x2a5ac8fa));
+        const auto border = fill.overlaidWith (juce::Colour (0x805ac8fa));
+
+        const int insideX = (int) std::lround (zr.getX()) + 60;
+        const int insideY = (int) std::lround (zr.getY()) + 40;
+        check (at (img, insideX, insideY) == fill,
+               "R5.17 the zone's fill is translucent",
+               at (img, insideX, insideY).toDisplayString (true) + " vs "
+                   + fill.toDisplayString (true));
+
+        const int borderX = (int) std::lround (zr.getX()) + 60;
+        const int borderY = (int) std::lround (zr.getY());
+        check (near (at (img, borderX, borderY), border),
+               "R5.17 the zone's border is drawn",
+               at (img, borderX, borderY).toDisplayString (true) + " vs "
+                   + border.toDisplayString (true));
+
+        const int leftX = (int) std::lround (zr.getX());
+        const int leftY = (int) std::lround (zr.getY()) + 40;
+        check (near (at (img, leftX, leftY), border),
+               "R5.17 the zone's border is drawn on the left too",
+               at (img, leftX, leftY).toDisplayString (true) + " vs "
+                   + border.toDisplayString (true));
+
+        check (countColour (img, juce::Colour (0xffb8e0ff)) > 0,
+               "R5.17 the zone's label is drawn",
+               juce::String (countColour (img, juce::Colour (0xffb8e0ff))));
     }
 
     // --- the playhead --------------------------------------------------------
