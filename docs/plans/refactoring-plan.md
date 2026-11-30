@@ -89,7 +89,7 @@ Other structural facts the review depends on, verified here:
 ## 3. Working rules for every phase
 
 1. **The gate is the same gate**: `.\scripts\build.ps1` must end green -
-   app selftest, legacy v0.29 fixture, VST3, smoke 22/22, pluginval.
+   app selftest, legacy v0.29 fixture, VST3, smoke, pluginval.
 2. **The identity of the product does not move**: the golden render hash stays
    `0x6d7571bdd80e3cd9` and the legacy fixture stays `8BF28ABA7975`. A phase
    that changes either needs an explanation and an explicit decision.
@@ -121,7 +121,7 @@ move.
 | **R4 Persistence** | Loading is transactional and validated | `PieceCodec` / validation split out of `loadFromVar()`; the file adapter split out of `loadFile()`/`savePieceToFile()`; the recovery snapshot's storage split out of the shell; a failed load leaves the active piece untouched | R059–R067, R090 | A malformed document fails with diagnostics and changes nothing; the v0.29 fixture still renders byte-identically. |
 | **R5 UI decomposition** | Rendering, hit-testing and interaction are separate | `ScoreRenderer` + `ScoreHitTester` + a coordinate mapper, out of `ScoreEditor` | R043–R053, R058, R059 | A hit test can be run without painting; the UI checks pass unchanged. |
 | **R6 Real-time audio** | The callback is an orchestrator | `TransportStateMachine`, then `SnapshotPublisher`, then `PreviewRouter`, then `AudioRuntime` | R021–R038 | The callback still allocates nothing, rejects stale events, and the golden render is unchanged. |
-| **R7 Plugin and platform** | The plugin outlives its editor | Plugin processor owns the session; the editor attaches | R075–R079 | The plugin processes with no editor open; smoke 22/22 and pluginval stay green. |
+| **R7 Plugin and platform** | The plugin outlives its editor | Plugin processor owns the session; the editor attaches | R075–R079 | The plugin processes with no editor open; smoke and pluginval stay green. |
 | **R8 Build and tests** | Boundaries enforced, suites split | A dependency-boundary check in the gate; split the 4,822-line model test | R079–R089, R097–R099 | The gate fails when a forbidden include appears; the test files are split by subsystem. |
 | **R9 Integration and cleanup** | Remove the scaffolding | Delete the forwarding methods the extractions left behind | R074, R099, R100 | No dead forwarding code; the architecture note describes the tree as it is. |
 
@@ -3573,6 +3573,100 @@ The generations, the gate and what stays with the shell are described in
 **Gate.** The suite passes, the rest of the selftest is untouched, the golden
 render and the legacy fixture are unchanged, and the full gate is green.
 
+### 6.57 R7.1 - the plugin's session
+
+R7's first step, and the review's R075 ("Separate plugin processor from desktop
+UI", §44). R075 is the plugin wave's highest-risk item: the app's selftest never
+constructs the plugin, so only the smoke test and pluginval see this code.
+
+**What moves.** `Plugin/PluginSession.h` and `Plugin/PluginSession.cpp` - a new
+plugin-local owner:
+
+- the host's preparation and release;
+- one host block: the MIDI injection, the host transport hand-off, the input
+  and output channel counts, the main-bus view and `getNextAudioBlock`;
+- the host state: the piece's JSON text, the untrusted-blob checks, the parse
+  and the message-thread load behind a lifetime-safe handle;
+- the latency callback from the component to the processor;
+- the component the editor attaches.
+
+The old code had all of it in `UpicuitousAudioProcessor`: the processor
+included `MainComponent.h`, owned the `MainComponent` and handed it to the
+editor, and `PluginEditor` included the same header. The processor now owns
+`upic::PluginSession`; the editor attaches `session.component()`.
+`PluginSession.cpp` is the one production translation unit that includes
+`MainComponent.h`.
+
+**What stays.** The processor keeps the JUCE host adapter: the bus layout
+check, the playhead read into `PluginHostTransport` (plain numbers), the bus
+views (`getBusBuffer`), `createEditor()` and the `alive` flag around the latency
+callback. The shell keeps the application - the piece, the engine, the
+transport and the panels. Extracting an application core out of
+`MainComponent` is not this step; R7.1 moves the plugin's boundary, not the
+application's.
+
+**The lifetime.** The session is constructed in the processor's constructor,
+before any editor can exist, and destroyed with the processor. The editor is a
+view: it attaches the component in its constructor and removes the child in
+its destructor, so closing the editor leaves the component and the audio
+running, and a second editor reattaches the same component. The session's
+latency callback is declared before the component member, so it outlives the
+component's teardown; the processor's `alive` flag keeps a teardown tick from
+calling into the processor after its destructor has run.
+
+**The state.** The host state is still the piece's JSON text - the same text as
+a saved `.upic.json` file - not a plugin-only blob. The blob is untrusted: a
+null pointer, a non-positive size and a size over `kMaxPieceBytes` are refused
+before parsing; a non-piece is refused and the live piece kept. The apply is
+marshalled to the message thread with a `SafePointer` handle, so a state blob
+that arrives after the component died is skipped. `applyState()` stays public
+because the smoke test pins that behaviour; production reaches it only through
+`setStateInformation()`.
+
+**The contract.** `Plugin/PluginSmokeTest.cpp` grew from 22 checks to 37 at the
+characterization and to 39 with the move; the review asks for the existing test
+to be extended, not replaced.
+
+The characterization wrote down the plugin's life without an editor: a fresh
+processor has no editor; a state load needs no editor; a processor renders with
+no editor, a released processor is silent and a re-prepared one renders again;
+the editor opens at 1280x800, hosts the component and renders while open,
+detaches cleanly and the audio keeps rendering after it is gone; a second
+editor reattaches the same session and the piece is unchanged by the round
+trip; a 48 kHz / 1024-sample preparation publishes its rate and renders, and a
+96 kHz / 256-sample one does the same; two processors keep separate pieces and
+render their own.
+
+The move added the two boundary checks: the session's `component()` is the
+application component, and the editor's child is the session's component.
+
+**The suite has teeth.** Two perturbations of the session - a no-op
+`releaseResources()` and a latency callback that is not forwarded - make 1 and
+1 of the 39 checks fail: "a released processor is silent with no editor" and
+"host latency reported for a live-only page" (0 samples instead of 9,702). Both
+were run, then reverted.
+
+**The edge.** The processor and the editor no longer name `MainComponent`; the
+session header forward-declares it, and the session implementation owns it.
+`PluginSession.cpp` joined both plugin source lists (the VST3 and the smoke
+test), so B4's two lists still agree at 20 files. The dependency checker has
+no plugin-include rule yet; adding one is R8's business, and the smoke test
+pins the behaviour meanwhile.
+
+**What is not covered yet.** The session still owns the whole application
+component and the plugin still compiles the whole `Source/` tree; the
+application target is R080's job. Host transport discontinuities and offline
+bounce are not in the smoke test yet. The editor-open and editor-closed renders
+are compared by peak and by the piece's text, not sample for sample. The
+stand-alone host adapter is the review's R076, the next R7 step.
+
+The boundary, the lifetime and the state are described in
+[`plugin-session.md`](plugin-session.md).
+
+**Gate.** The app selftest is unchanged at 4,229/4,229, the smoke test is
+39/39, the golden render and the legacy fixture are unchanged, and the full
+gate is green.
+
 ## 7. Deliberately not doing (yet)
 
 Taken from the review's own §62 "patterns to avoid", plus the adaptations in
@@ -3606,7 +3700,7 @@ Taken from the review's own §62 "patterns to avoid", plus the adaptations in
 | R4 Persistence | **R4.1 + R4.2 + R4.3 + R4.4 shipped** | `479d99b`, `6691a55`, `808dd88`, `f2e6fe2`, `d9762fb`, `04b9619`, `27b4305`, `ac0b707` | app selftest 3,166/3,166, the document's file format lives at the codec edge (`Source/PieceCodec.h`) - the decode, the migration, the validation and the repairs - and the shell keeps the commit, the codec's own suite 82/82, a refused document leaves the piece alone, the document's file adapter lives at an edge of its own (`Source/DocumentRepository.h`) - the read, the write and the size limits - and the shell keeps the picking and the wording, the adapter's own suite 22/22, the recovery snapshot's storage lives at an edge of its own (`Source/RecoveryRepository.h`) - the folder, the write, the read and the cleanup - and the shell keeps the service and the words, the repository's own suite 21/21, the user library's storage lives at an edge of its own (`Source/LibraryRepository.h`) - the folder, the atomic write, the validated read, the listing and the reveal - while the asset's format stays in `Source/UserLibrary.h` and the shell keeps the service, the library repository's own suite 47/47, golden render `0x6d7571bdd80e3cd9` unchanged, legacy fixture `8BF28ABA7975` unchanged, plugin 0.38.0, smoke 22/22, pluginval strictness 5 SUCCESS. |
 | R5 UI decomposition | **R5.1, R5.2, R5.3, R5.4, R5.5, R5.6, R5.7, R5.8, R5.9, R5.10, R5.11, R5.12, R5.13, R5.14, R5.15, R5.16, R5.17, R5.18, R5.19, R5.20, R5.21, R5.22, R5.23, R5.24, R5.25 and R5.26 shipped** | `bf1ad70`, `e7dd14c`, `c2437c2`, `3b23d62`, `be94fc2`, `a563576`, `a3b3eb0`, `1d6ad4d`, `40f93dd`, `caaf6cd`, `4793e09`, `c960480`, `2cd45f1`, `39e7cbb`, `c84a287`, `9dbd160`, `3148d5d`, `60b7224`, `27c85a6`, `1112dc3`, `7ce31c9`, `cb6595c`, `14a2c83`, `4ba1c49`, `53f3ca0`, `167fa8e`, `d9e534d`, `4e73ff4`, `70ec20c`, `06413aa`, `8cd1a87`, `c375f08`, `fa16099`, `23fe4e7`, `b00f58b`, `b40f2f8`, `fdc20f0`, `c0938e5`, `5e126c4`, `72524c4`, `cfc5811`, `13e3998`, `c24fbc9`, `2396674`, `dedc62c`, `f4ed294`, `f1de4fd`, `545400d`, `c536d1d`, `70ffc34`, `90b5dfb`, `617992d`, `54d565d` | app selftest 4,009/4,009, the score canvas's render lives at an edge of its own (`Source/ScoreRenderer.h`) - the frame, the grid, the zones, the arcs, the gesture and the playhead - while the editor keeps the gesture, the selection and the commands; the canvas's coordinates live at an edge of their own (`Source/ScoreCoordinateMapper.h`) and the hit testing at another (`Source/ScoreHitTester.h`), so the drawing and the hit testing share one mapping; each drawing mode has its own controller (`Source/ScoreEditingTools.h`), so the mouse handlers no longer accumulate a condition per mode; each gesture has an explicit transaction (`Source/ScoreGestureTransaction.h`), so it ends in a command or in nothing - never in a dangling command; and the material inspector's contents live in one description (`Source/MaterialInspector.h`), so the material card and the visibility rules can no longer disagree. R5.7 gives the sieve and the frequency controls descriptions of their own (`Source/SievePanel.h`, `Source/FrequencyInspector.h`) and a shared cell vocabulary (`Source/InspectorCell.h`), so the time grid's divisions, the remainder list's text format and the ambitus's "Custom" item id are each written down once. R5.8 gives the sequence card and the performance transport one description of their own (`Source/SequenceTransport.h`), so the card's cells, the three surfaces' wording, the press rule, the tempo's domain and the page-duration fallback are each written down once. R5.9 gives the channel and the modulation controls descriptions of their own (`Source/ChannelControls.h`, `Source/ModulationControls.h`), so the two cards' cells, the channel list's item ids, the modulation list's items and ids, the target rule and the depth's domain are each written down once. R5.10 gives the MIDI settings, the sample material, the live input and the phase modulation descriptions of their own (`Source/MidiSettings.h`, `Source/SampleMaterial.h`, `Source/LiveInput.h`, `Source/PhaseModulation.h`), so the four learn rows' captions, the device list's item ids, the slot list's item ids, the pitch lists' items and ids, the level's and the input gain's domains, the operator counts, the six presets and the three knobs' domains are each written down once. R5.11 gives the overlay card shell one description (`Source/OverlayCard.h`), so the eight shells' card rectangle, their card's maximum size and the content's padding are each written down once. R5.12 gives the card shell one look (`Source/CardTheme.h`), so the eight shells' backdrop, card, border and corner radius are each written down once. R5.13 gives the curve editors one mapping (`Source/CurvePlot.h`), so the unit square, its inverse and the freehand rule are each written down once. R5.14 gives the canvases one look (`Source/CanvasTheme.h`), so the overlay and inspector surfaces' fill and border are each written down once. R5.15 gives the lists one look (`Source/ListTheme.h`), so the three lists' surface, border and selected row are each written down once. R5.16 gives the score's grid one look (`Source/ScoreGridTheme.h`), so the score canvas's five grid roles are each written down once. R5.17 gives the sieve zones one look (`Source/ScoreZoneTheme.h`), so the score canvas's four zone roles are each written down once. R5.18 gives the score's chrome one look (`Source/ScoreChromeTheme.h`), so the score canvas's six chrome roles are each written down once. R5.19 gives the score's guides one look (`Source/ScoreGuideTheme.h`), so the score canvas's three sieve-guide roles are each written down once. R5.20 gives the score's gesture one look (`Source/ScoreGestureTheme.h`), so the score canvas's three gesture roles are each written down once - the score's palette is now whole. R5.21 gives the app's whole look one owner (`Source/ThemeRegistry.h`), so every named role is written down once per theme, and a second theme is a table rather than a hunt through the renderer. R5.22 gives the app's look and feel an edge of its own (`Source/UpicLookAndFeel.h`), so the fonts, the icons and the knob's fallback track live in a file of their own instead of inside the window's shell. R5.23 gives the controls' look one owner (`Source/ControlTheme.h` over the registry's ninth slice), so the sliders, the button's face, the knob's disc and the knob's value editor are each written down once per theme. R5.24 gives the app's text one owner (`Source/TextTheme.h` over the registry's tenth slice), so the window's labels, the panels' labels, the lists' row text, the status line and the hints are each written down once per theme. R5.25 gives the arc list's palette one owner (`Source/ArcListTheme.h` over the registry's eleventh slice), so the panel's frame, the column header, the selected row's wash, the rows' titles and their columns, the Rev box and the mode box are each written down once per theme. R5.26 gives the app's type one owner (`Source/TypeTheme.h` over the registry's twelfth slice), so the panels' titles, the sections' labels, the rows' text, the hints, the plots' captions, the score canvas' labels, the knob's caption and the toggles' and the buttons' design sizes are each written down once per theme. The render's own suite 73/73, the mapper's own suite 14/14, the registry's own suite 27/27, the look and feel's own suite 13/13, the controls' own suite 31/31, the text's own suite 18/18, the arc list's own suite 19/19, the type's own suite 43/43, the hit tester's own suite 34/34, the tools' own suite 45/45, the transactions' own suite 45/45, the inspector's own suite 50/50, the sieve panel's own suite 42/42, the frequency inspector's own suite 29/29, the sequence transport's own suite 45/45, the channel controls' own suite 26/26, the modulation controls' own suite 38/38, the MIDI settings' own suite 28/28, the sample material's own suite 26/26, the live input's own suite 31/31, the phase modulation's own suite 26/26, the overlay card's own suite 38/38, the card theme's own suite 26/26, the curve plot's own suite 24/24, the canvas theme's own suite 28/28, the list theme's own suite 24/24, golden render `0x6d7571bdd80e3cd9` unchanged, legacy fixture `8BF28ABA7975` unchanged, plugin 0.38.0, smoke 22/22, pluginval strictness 5 SUCCESS. |
 | R6 Real-time audio | **shipped** | `aca31d9`, `b6e1662`, `94c03eb`, `7d0960b`, `0e0ef34`, `81ba0d5`, `a9f3156`, `de8609b` | app selftest 4,229/4,229, the transport's state and the table that moves it live at an edge of their own (`Source/TransportStateMachine.h`) - the four states, the two requests and the five edges - and the shell keeps the gain envelope, the engine reset, the playhead, the button and the mailbox; the transport's own suite 68/68, the machine's table walked on its own and the app walked through the same table agree cell by cell; the snapshot publication has an owner too (`Source/SnapshotPublisher.h`) - the handover, the policy (the epoch signal and the 2 s safety net) and the count - and the shell keeps the snapshot's content, the load and the capture that publish at once; the publisher's own suite 45/45, the publisher's policy walked on its own and the app walked through the same policy agree; the preview routes have an owner too (`Source/PreviewRouter.h`) - the token, the ordinary record and the arbitration table - and the shell keeps when a source claims, the transport question and the extraction panel; the router's own suite 63/63, the router's table walked on its own and the app walked through the same table agree; the audio runtime has an owner too (`Source/AudioRuntime.h`) - the preparation request/publication generations and the deferred-work gate - and the shell keeps the engine preparation, the host-thread deferral through JUCE's message queue, the callback body and the preview lifecycle boundary; the runtime's own suite 44/44, the runtime's generations and gate walked on its own and the app walked through the same generation contract agree, golden render `0x6d7571bdd80e3cd9` unchanged, legacy fixture `8BF28ABA7975` unchanged, plugin 0.38.0, smoke 22/22, pluginval strictness 5 SUCCESS, boundaries 5 rules / 0 violations (88 source files). |
-| R7 Plugin and platform | not started | - | - |
+| R7 Plugin and platform | **R7.1 shipped** | `7f22f1a`, `427b50c` | app selftest 4,229/4,229, the plugin's session has an owner of its own (`Plugin/PluginSession.h`) - the host's preparation and release, one host block (the MIDI, the transport, the bus channels and the render), the host state and its untrusted-blob checks, the latency callback and the component the editor attaches - while the processor keeps the JUCE host adapter (the bus layout, the playhead, the bus views and `createEditor`) and the shell keeps the application; the processor and the editor no longer include `MainComponent.h`, and only `PluginSession.cpp` does; the smoke test grew from 22 checks to 39 (15 at the characterization, 2 with the move) and covers processing with no editor, editor open/close during playback, state restore, repeated preparation/release, sample-rate and block-size changes, two independent instances and the editor's attachment; golden render `0x6d7571bdd80e3cd9` unchanged, legacy fixture `8BF28ABA7975` unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS, boundaries 5 rules / 0 violations (88 source files). |
 | R8 Build and tests | **R8.1 shipped** | `3c3293f` | dependency boundaries 5 rules / 20 self-tests over five JUCE-free groups, the gate fails on a forbidden include, on a source the `.jucer` does not know and on a source missing from the plugin's list, app selftest 2,706/2,706, legacy fixture `8BF28ABA7975` unchanged, plugin 0.38.0, smoke 22/22, pluginval strictness 5 SUCCESS. |
 | R9 Integration and cleanup | not started | - | - |
 

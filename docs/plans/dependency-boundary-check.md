@@ -138,10 +138,11 @@ FAILED: the dependency-boundary check failed
 
 ## What is not covered yet
 
-- **The plugin still depends on the desktop shell.** `PluginProcessor.cpp`
-  includes `MainComponent.h`. That is R7's job (the review's R075), and it
-  is the highest-risk change in the list - the check does not pretend it is
-  done.
+- **The plugin still links the desktop shell.** R7.1 removed
+  `MainComponent.h` from the processor and the editor - they reach the
+  application through `PluginSession` - but the session's implementation still
+  owns a `MainComponent`, and the check has no plugin-include rule. Extracting
+  an application core is R080's job.
 - **The CMake targets do not exist yet.** R079–R082 still to come; the check
   is what they will have to agree with.
 - **The test suites are not split yet.** R086–R089 (the 4,822-line model
