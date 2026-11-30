@@ -6,6 +6,15 @@
 #include "AllocCounter.h"
 #include "PageCodec.h"
 
+// R8.3: the engine checks are split by behaviour. The headers are the seams;
+// SelfTestEngine.cpp stays the one translation unit the Android source list
+// names.
+#include "SelfTestEngineShared.h"
+#include "SelfTestEngineDsp.h"
+#include "SelfTestEngineCursor.h"
+#include "SelfTestEngineContinuity.h"
+#include "SelfTestEngineGolden.h"
+
 //==============================================================================
 // The engine and the maths: the pitch and the envelope curves, the offline
 // render, the cursor render path, the continuity of the output and the

@@ -7,6 +7,15 @@
 #include "PageCodec.h"
 #include "SampleCodec.h"
 
+// R8.3: the audio checks are split by behaviour. The headers are the seams;
+// SelfTestAudio.cpp stays the one translation unit the Android source list
+// names.
+#include "SelfTestAudioThread.h"
+#include "SelfTestAudioLive.h"
+#include "SelfTestAudioRealtime.h"
+#include "SelfTestAudioTransport.h"
+#include "SelfTestAudioMaterial.h"
+
 //==============================================================================
 // The audio path: the lock-free snapshot, the audio thread (no allocation),
 // the long jobs, the live input and the reverse, the realtime render and the
