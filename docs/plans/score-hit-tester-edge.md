@@ -11,6 +11,11 @@ that phase, not as it is meant to be at the end of the refactoring.
 > **R5.5 gave the gesture an explicit transaction.** The hit tester is
 > unchanged; the transaction holds the gesture's command. See
 > [`score-gesture-transaction-edge.md`](score-gesture-transaction-edge.md).
+>
+> **R9.1 removed the editor's forwards.** The private `arcsNear()`,
+> `pickArc()`, `pickZone()` and `zoneHandleAt()` are gone; `hitTester()` is
+> public and the tools, the gesture and the doors ask it directly. See
+> [`hit-tester-seam.md`](hit-tester-seam.md).
 
 ## The boundary
 
@@ -72,8 +77,9 @@ The hit tester is a value: the editor builds one for every use
 (`ScoreEditor::hitTester()`), handing it the mapper, the page, the layer and
 the touch's grab band. It reads them and writes nothing.
 
-The editor's private `arcsNear()`, `pickArc()`, `pickZone()` and
-`zoneHandleAt()` stay as its way in, and the gesture stays with it:
+R5.3 kept four private forwards on the editor as its way in. R9.1 removed
+them: `hitTester()` is public, and the editor's gesture code and the tools
+ask it directly. The gesture stays with the editor:
 
 - the selection: a click with the Select tool selects the arc under the
   cursor, a shift-click adds, a ctrl-click toggles, and a click on empty

@@ -4000,6 +4000,54 @@ The split is described in [`wp7-selftest-split.md`](wp7-selftest-split.md).
 **Gate.** The suite is 4,267/4,267, the smoke test is 39/39, the golden
 render and the legacy fixture are unchanged, and the full gate is green.
 
+### 6.63 R9.1 - the hit tester's public seam
+
+R9's first executable step, and the first of the forwarding layers to go.
+R5.3 extracted the hit testing into `Source/ScoreHitTester.h` but kept four
+private one-line forwards on `ScoreEditor` as its way in; R5.4 then had the
+tools call those forwards too. R9.1 removes the middle man.
+
+**What moves.** The characterization commit `149350b` made
+`ScoreEditor::hitTester()` public and left every caller and every check as it
+was; the suite stayed 4,267/4,267. The move `9b5f55b` deleted the four
+declarations and definitions and rewired their callers:
+
+- the editor's gesture: `beginArcMenu()`, `showTouchMenu()` and
+  `beginZoneDrag()` call `hitTester().pickArc()` / `pickZone()` /
+  `zoneHandleAt()`;
+- the tools: `Source/ScoreEditingTools.h` calls `editor.hitTester()`;
+- the four self-test doors (`arcsNearForTest()`, `pickArcForTest()`,
+  `pickZoneForTest()`, `zoneHandleAtForTest()`) stay and call `hitTester()`
+  directly.
+
+**What stays.** The hit tester's answers, body for body: the 12-pixel grab
+band (20 for a touch), the nearest-first ordering, the layer rule, the
+4-pixel slack on a zone's border, the topmost zone first and the eight
+handles. The gesture, the doors and the suite are unchanged.
+
+**Why.** R9's exit criterion is no dead forwarding code and an architecture
+note that describes the tree as it is. The four methods had become a middle
+man: the hit tester owns the answers, and the tools already spoke to the
+editor. The seam is `hitTester()`; it builds a value from the live mapper,
+page, layer and touch state, so asking twice gives the same answer.
+
+**The proof.** The suite is 4,267/4,267 before and after; the PASS log is
+compared line-for-line, all 4,267 check names and their order are identical.
+The only textual differences are the measured details in the brackets. The
+hit-test suite's own 34 checks are unchanged.
+
+**What is not covered yet.** Point-level hit testing is still absent (the
+review's R046 family brings the tool that needs it), and the gesture's state
+and the selection's rules still live in the canvas. R074 (shared interchange
+fixtures) and R099/R100 (the architecture decisions and migration guide) are
+R9's remaining steps.
+
+The removal is described in [`hit-tester-seam.md`](hit-tester-seam.md); the
+R5.3 note now points at it.
+
+**Gate.** The suite is 4,267/4,267, the smoke test is 39/39, the golden
+render and the legacy fixture are unchanged, and the full gate is green.
+
 ## 7. Deliberately not doing (yet)
 
 Taken from the review's own §62 "patterns to avoid", plus the adaptations in
@@ -4040,7 +4088,7 @@ Taken from the review's own §62 "patterns to avoid", plus the adaptations in
 | R6 Real-time audio | **shipped** | `aca31d9`, `b6e1662`, `94c03eb`, `7d0960b`, `0e0ef34`, `81ba0d5`, `a9f3156`, `de8609b` | app selftest 4,229/4,229, the transport's state and the table that moves it live at an edge of their own (`Source/TransportStateMachine.h`) - the four states, the two requests and the five edges - and the shell keeps the gain envelope, the engine reset, the playhead, the button and the mailbox; the transport's own suite 68/68, the machine's table walked on its own and the app walked through the same table agree cell by cell; the snapshot publication has an owner too (`Source/SnapshotPublisher.h`) - the handover, the policy (the epoch signal and the 2 s safety net) and the count - and the shell keeps the snapshot's content, the load and the capture that publish at once; the publisher's own suite 45/45, the publisher's policy walked on its own and the app walked through the same policy agree; the preview routes have an owner too (`Source/PreviewRouter.h`) - the token, the ordinary record and the arbitration table - and the shell keeps when a source claims, the transport question and the extraction panel; the router's own suite 63/63, the router's table walked on its own and the app walked through the same table agree; the audio runtime has an owner too (`Source/AudioRuntime.h`) - the preparation request/publication generations and the deferred-work gate - and the shell keeps the engine preparation, the host-thread deferral through JUCE's message queue, the callback body and the preview lifecycle boundary; the runtime's own suite 44/44, the runtime's generations and gate walked on its own and the app walked through the same generation contract agree, golden render `0x6d7571bdd80e3cd9` unchanged, legacy fixture `8BF28ABA7975` unchanged, plugin 0.38.0, smoke 22/22, pluginval strictness 5 SUCCESS, boundaries 5 rules / 0 violations (88 source files). |
 | R7 Plugin and platform | **R7.1 + R7.2 + R7.3 shipped** | `7f22f1a`, `427b50c`, `6bbb4d9`, `91c5bd5`, `3b7b5d6`, `3f0d7a5` | app selftest 4,267/4,267, the plugin's session has an owner of its own (`Plugin/PluginSession.h`) - the host's preparation and release, one host block (the MIDI, the transport, the bus channels and the render), the host state and its untrusted-blob checks, the latency callback and the component the editor attaches - while the processor keeps the JUCE host adapter (the bus layout, the playhead, the bus views and `createEditor`) and the shell keeps the application; the processor and the editor no longer include `MainComponent.h`, and only `PluginSession.cpp` does; the smoke test grew from 22 checks to 39 (15 at the characterization, 2 with the move) and covers processing with no editor, editor open/close during playback, state restore, repeated preparation/release, sample-rate and block-size changes, two independent instances and the editor's attachment; the stand-alone app's audio device has an adapter of its own (`Source/StandaloneAudioHost.h`) - the manager, the open and the close, the device callback and the prepare/release - while `MainComponent` is a `juce::AudioSource` and no longer inherits `juce::AudioAppComponent`; the settings overlay, the input count and the live-input reopen go through the host; the suite grew by 7 checks at the characterization and 9 with the move (4,229 -> 4,236 -> 4,245); the file and device platform APIs have edges of their own (`Source/ApplicationPaths.h`, `Source/FilePickerService.h`) - the app's folders, the chooser's request, lifetime and URL result, and the MIDI device list - while the shell keeps its words, the provider copy, the extension rule and the jobs; `PickedFile` and `MidiHub` stay as the platform file service and the MIDI device adapter; the suite grew by 9 checks at the characterization and 13 with the move (4,245 -> 4,254 -> 4,267); golden render `0x6d7571bdd80e3cd9` unchanged, legacy fixture `8BF28ABA7975` unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS, boundaries 5 rules / 0 violations (90 source files). |
 | R8 Build and tests | **R8.1 + R8.2 + R8.3 + R8.4 shipped** | `3c3293f`, `277b5c4`, `948e584`, `e953021`, `0744ba8`, `a8f08b8`, `6ab8870` | dependency boundaries 5 rules / 20 self-tests over five JUCE-free groups, the gate fails on a forbidden include, on a source the `.jucer` does not know and on a source missing from the plugin's list, app selftest 4,267/4,267, the model's 4,831-line self-test is split into eight subsystem headers over a 16-line aggregator (`Source/SelfTestModel*.h`), the audio's 2,982-line and engine's 1,585-line self-tests are split into five headers each over 13-line aggregators (`Source/SelfTestAudio*.h`, `Source/SelfTestEngine*.h`), the WP7's 2,717-line self-test is split into six behaviour headers plus a shared fixture over a 37-line aggregator (`Source/SelfTestWP7*.h`), the check bodies, names and order unchanged, all 4,267 PASS names identical before and after each split, the splits are header-only because the Android source list names the owning `.cpp` files, legacy fixture `8BF28ABA7975` unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS, boundaries 5 rules / 0 violations (90 source files). |
-| R9 Integration and cleanup | not started | - | - |
+| R9 Integration and cleanup | **R9.1 shipped** | `149350b`, `9b5f55b` | app selftest 4,267/4,267, the four `ScoreEditor` hit-test forwards (`arcsNear`, `pickArc`, `pickZone`, `zoneHandleAt`) are gone, `ScoreEditor::hitTester()` is public, the tools, the editor's gesture and the four self-test doors ask it directly, the hit tester's own suite 34/34, the answers body for body unchanged, the PASS names and order identical before and after, golden render `0x6d7571bdd80e3cd9` unchanged, legacy fixture `8BF28ABA7975` unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS, boundaries 5 rules / 0 violations (90 source files). R074 (shared interchange fixtures) and R099/R100 (the architecture decisions and migration guide) remain. |
 
 Baseline commit: `b5368b1` (0.38.0), app selftest 1,785/1,785, legacy fixture
 `8BF28ABA7975…`, plugin 0.38.0, smoke 22/22, pluginval strictness 5 SUCCESS.
