@@ -44,6 +44,7 @@
 #include "SampleMaterial.h"       // R5.10: the sample material panel's description
 #include "LiveInput.h"            // R5.10: the live input panel's description
 #include "PhaseModulation.h"      // R5.10: the phase modulation panel's description
+#include "TransportStateMachine.h" // R6.1: the transport's state machine
 
 //==============================================================================
 // WP7: the audio preview routes.
@@ -1329,12 +1330,20 @@ public:
     // Stopped. Play while Starting/Playing is a no-op; Stop while Stopped/
     // Stopping is a no-op; Play while Stopping cancels the fade with the
     // same gain envelope. The audio thread completes the two edges.
-    enum class TransportState : int { stopped = 0, starting = 1, playing = 2, stopping = 3 };
+    //
+    // R6.1: the states and the table now live in the machine
+    // (`Source/TransportStateMachine.h`). The shell keeps the gain envelope,
+    // the engine reset, the playhead and the button; the machine says what
+    // a request does and holds the one atomic.
+    using TransportState = upic::TransportState;
     bool isPlayingForTest() const { return transportActive(); }
     // v1.33.4 (H3): the stop the app asked for is still running (the
     // fade-out) - the audio thread is the one that ends it.
     bool stopPendingForTest() const { return transportStopping(); }
     TransportState transportStateForTest() const { return transport(); }
+    // R6.1: the machine's own state, read straight from the machine. The
+    // shell's transport() must be this and nothing else.
+    TransportState transportMachineStateForTest() const { return transportMachine.state(); }
     int engineResetCountForTest() const
     {
         return engineResetSerial.load (std::memory_order_relaxed);
@@ -1830,12 +1839,14 @@ private:
     int    dirFadeOutRemaining = 0;
     int    dirFadeInRemaining  = 0;
     // --- F1: the transport state (published to the audio thread) ---
-    // The message thread owns the user's transitions; the audio thread reads
-    // the state and completes the two edges: Starting -> Playing when the
-    // fade-in reaches 1.0, Stopping -> Stopped when the fade-out reaches 0.
-    // The compare-exchange in the audio thread means a Play that cancels a
-    // stop is never overwritten by the fade's completion.
-    std::atomic<int> transportState { (int) TransportState::stopped };
+    // R6.1: the state and the table that moves it live in the machine
+    // (`Source/TransportStateMachine.h`). The message thread owns the user's
+    // transitions; the audio thread reads the state and completes the two
+    // edges: Starting -> Playing when the fade-in reaches 1.0, Stopping ->
+    // Stopped when the fade-out reaches 0. The compare-exchange in the audio
+    // thread means a Play that cancels a stop is never overwritten by the
+    // fade's completion.
+    upic::TransportStateMachine transportMachine;
     // --- v1.33.4 (L15, part 2): the undo stack (the message thread only) ---
     // R3.2: the stack, the redo stack, the open transaction and the two
     // bounds are the document session's now (Source/DocumentSession.h). What
@@ -2713,12 +2724,11 @@ private:
     // F1: the state and the three questions the rest of the code asks of it.
     // `active` includes Stopping: the audio thread is still rendering the
     // fade, and the playhead is still the audio thread's.
-    TransportState transport() const
-    {
-        return (TransportState) transportState.load (std::memory_order_relaxed);
-    }
-    bool transportActive() const { return transport() != TransportState::stopped; }
-    bool transportStopping() const { return transport() == TransportState::stopping; }
+    //
+    // R6.1: the state is the machine's, read straight from it.
+    TransportState transport() const { return transportMachine.state(); }
+    bool transportActive() const { return transportMachine.active(); }
+    bool transportStopping() const { return transportMachine.stopping(); }
     void pushVoice();                 // UI -> ScoreEditor current voice
     bool prepareWaveEdit();           // v1.27: fork the wavetable for a selection
     // F3 (2026-11-17): fork the selected arcs' envelope when it is shared.

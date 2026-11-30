@@ -115,7 +115,8 @@ void MainComponent::commitPieceModel (const upic::PieceModel& m,
         stopPlayback();
         // stopPlayback only starts a fade while playing: make the stop immediate
         // here, since the piece (and possibly its pages) is about to be replaced
-        transportState.store ((int) TransportState::stopped, std::memory_order_relaxed);
+        // R6.1: the piece-replaced edge is the machine's.
+        transportMachine.reset();
         waveforms = m.waveforms;
         envelopes = m.envelopes;
         ampTables = m.amplitudeTables;

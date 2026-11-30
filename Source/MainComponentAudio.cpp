@@ -511,41 +511,30 @@ double MainComponent::displayPlayhead() const
 
 void MainComponent::startPlayback()
 {
-    const auto state = transport();
-
-    // F1: Play while the transport is starting or playing is a no-op. The
-    // accepted decision (2026-11-17) is explicit: a restart is its own
-    // command, not something a second Play click can do by accident. The
-    // old code reset the engine here, which cut every voice and re-anchored
-    // it mid-phrase - the reported "Start/Stop" bug.
-    if (state == TransportState::starting || state == TransportState::playing)
-        return;
-
-    // WP7: the score and the preview routes are separate. Play ends both
-    // the ordinary scrub/freeze request and the extraction preview; neither
-    // may resume with stale transport state after Stop.
-    cancelOrdinaryPreviewRoutes();
-    cancelSampleExtractPreview();
-
-    // Play while the stop fade is still running: cancel it with the SAME
-    // gain envelope. The fade had not finished, so the engine was not reset
-    // and the voices still hold their positions; the gain simply ramps back
-    // up from where the fade reached. (The old code cleared wantsStop and
-    // forced the next block to full gain - a step at the block boundary.)
-    if (state == TransportState::stopping)
-    {
-        lastStopClickMs = -1.0e9; // a Stop after this Play is a single click
-        transportState.store ((int) TransportState::playing, std::memory_order_relaxed);
-        score.setPlaying (true);
-        playBtn.setButtonText ("Playing...");
-        return;
-    }
-
-    // Stopped: a fresh start.
-    // a Stop click after Play is a fresh single click, not a double-click
-    lastStopClickMs = -1.0e9;
+    // R6.1: the machine owns the table. It says what a Play does from here,
+    // and it changes the state after the shell's side effects are in place.
     bool hasLive = false;
+
+    const auto outcome = transportMachine.play ([&] (upic::TransportOutcome what)
     {
+        // WP7: the score and the preview routes are separate. Play ends both
+        // the ordinary scrub/freeze request and the extraction preview; neither
+        // may resume with stale transport state after Stop.
+        cancelOrdinaryPreviewRoutes();
+        cancelSampleExtractPreview();
+
+        // a Stop click after Play is a fresh single click, not a double-click
+        lastStopClickMs = -1.0e9;
+
+        // Play while the stop fade is still running: cancel it with the SAME
+        // gain envelope. The fade had not finished, so the engine was not reset
+        // and the voices still hold their positions; the gain simply ramps back
+        // up from where the fade reached. (The old code cleared wantsStop and
+        // forced the next block to full gain - a step at the block boundary.)
+        if (what != upic::TransportOutcome::started)
+            return;
+
+        // Stopped: a fresh start.
         juce::ScopedLock l(dataLock);
         // the audio thread owns the playhead: only seek when the piece ended
         const double rate = audioPlayRate;
@@ -562,10 +551,18 @@ void MainComponent::startPlayback()
             seekPlayhead(0.0);
         }
         requestEngineReset(); // re-anchor every voice at the playhead
-        transportState.store ((int) TransportState::starting, std::memory_order_relaxed);
         for (auto& a : curPage().arcs)
             if (a.mode == 2 && ! a.muted) { hasLive = true; break; }
-    }
+    });
+
+    // F1: Play while the transport is starting or playing is a no-op. The
+    // accepted decision (2026-11-17) is explicit: a restart is its own
+    // command, not something a second Play click can do by accident. The
+    // old code reset the engine here, which cut every voice and re-anchored
+    // it mid-phrase - the reported "Start/Stop" bug.
+    if (outcome == upic::TransportOutcome::ignored)
+        return;
+
     // Live arcs are silent without input: enable it on first playback.
     if (hasLive && ! inputEnabled)
         ensureLiveInputFor([](bool){});
@@ -580,15 +577,12 @@ void MainComponent::stopPlayback(bool fromAudio)
     seqPlayActive.store (false, std::memory_order_relaxed);
     {
         juce::ScopedLock l(dataLock);
-        const auto state = transport();
-        if (state == TransportState::starting || state == TransportState::playing)
-        {
-            // F1: the stop is a state, not a flag. The audio thread keeps
-            // rendering and ramps the score to silence over kStopFadeSec,
-            // then halts on its own (Stopping -> Stopped).
-            transportState.store ((int) TransportState::stopping, std::memory_order_relaxed);
-        }
-        else if (state == TransportState::stopped)
+        // R6.1: the machine owns the table. F1: the stop is a state, not a
+        // flag. The audio thread keeps rendering and ramps the score to
+        // silence over kStopFadeSec, then halts on its own (Stopping ->
+        // Stopped).
+        const auto outcome = transportMachine.stop();
+        if (outcome == upic::TransportOutcome::idle)
         {
             // Idle: a plain Stop click is a no-op. Only the stop posted by
             // the audio thread knows where the fade / page end landed -
@@ -747,12 +741,11 @@ void MainComponent::applyAudioPreparation (std::uint64_t generation,
     // user asked for, but start the envelope at its target so the first
     // block does not ramp from a stale gain. A fade in progress is over -
     // its audio context is gone.
+    //
+    // R6.1: the machine settles the two transient states and leaves the
+    // steady ones alone.
     {
-        auto s = transport();
-        if (s == TransportState::starting || s == TransportState::stopping)
-            s = (s == TransportState::starting) ? TransportState::playing
-                                                : TransportState::stopped;
-        transportState.store ((int) s, std::memory_order_relaxed);
+        const auto s = transportMachine.prepare();
         transportGain = (s == TransportState::playing) ? 1.0f : 0.0f;
         transportRampTotal = 0;
         transportSeenState = (int) s;
@@ -1445,13 +1438,14 @@ void MainComponent::renderScrubFreeze (const ModelSnapshot& snap, AudioBlock& b,
 void MainComponent::applyTransportGain (float* SL, float* SR, int n, double sr,
                                         bool scoreAudible)
 {
-    const int state = transportState.load (std::memory_order_relaxed);
+    // R6.1: the state is the machine's.
+    const auto state = transportMachine.state();
 
     // The first block after a load (and any block the score fades out of) is
     // silent. Hold the envelope at 0 and let the first audible block start
     // the ramp: spending the fade on silence would make that block begin
     // part-way up and step. The score fade owns the silent block's tail.
-    if (state == (int) TransportState::starting && ! scoreAudible)
+    if (state == TransportState::starting && ! scoreAudible)
     {
         transportGain = 0.0f;
         transportRampTotal = 0;
@@ -1464,11 +1458,11 @@ void MainComponent::applyTransportGain (float* SL, float* SR, int n, double sr,
     // A state change starts ONE ramp from wherever the gain is. That is what
     // makes a rapid sequence continuous: Play during Stopping ramps up from
     // the faded value instead of stepping back to 1.0 at the block boundary.
-    if (state != transportSeenState)
+    if ((int) state != transportSeenState)
     {
-        transportSeenState = state;
-        const float target = (state == (int) TransportState::starting
-                           || state == (int) TransportState::playing) ? 1.0f : 0.0f;
+        transportSeenState = (int) state;
+        const float target = (state == TransportState::starting
+                           || state == TransportState::playing) ? 1.0f : 0.0f;
         if (target != transportGain)
         {
             transportRampFrom = transportGain;
@@ -1504,19 +1498,16 @@ void MainComponent::applyTransportGain (float* SL, float* SR, int n, double sr,
     // Complete the two edges. The compare-exchange is the race fix: a Play
     // that cancelled the stop has already stored Playing, and the fade's
     // completion must neither overwrite that nor reset the voices.
-    if (state == (int) TransportState::starting && transportGain >= 1.0f)
+    //
+    // R6.1: the edges are the machine's - it owns the compare-exchange and
+    // says whether this call made the edge.
+    if (state == TransportState::starting && transportGain >= 1.0f)
     {
-        int expected = (int) TransportState::starting;
-        transportState.compare_exchange_strong (expected,
-                                                (int) TransportState::playing,
-                                                std::memory_order_relaxed);
+        transportMachine.startCompleted();
     }
-    else if (state == (int) TransportState::stopping && transportGain <= 0.0f)
+    else if (state == TransportState::stopping && transportGain <= 0.0f)
     {
-        int expected = (int) TransportState::stopping;
-        if (transportState.compare_exchange_strong (expected,
-                                                    (int) TransportState::stopped,
-                                                    std::memory_order_relaxed))
+        if (transportMachine.stopCompleted())
         {
             engine.reset();
             // M6: the UI must not be touched from the audio thread. The
@@ -1581,8 +1572,7 @@ void MainComponent::renderScoreBlock(const ModelSnapshot& snap, float* SL, float
     {
         if (snap.pages.empty())
         {
-            transportState.store ((int) TransportState::stopped,
-                                  std::memory_order_relaxed);
+            transportMachine.runEnded();
             engine.reset(); publishPlayhead(); return;
         }
         // the message thread may have deleted a page since the last snapshot
@@ -1677,8 +1667,7 @@ void MainComponent::renderScoreBlock(const ModelSnapshot& snap, float* SL, float
 
         if (pg.durationSec < 0.001)
         {
-            transportState.store ((int) TransportState::stopped,
-                                  std::memory_order_relaxed);
+            transportMachine.runEnded();
             engine.reset(); publishPlayhead(); return;
         }
 
@@ -1699,8 +1688,7 @@ void MainComponent::renderScoreBlock(const ModelSnapshot& snap, float* SL, float
                     else
                     {
                         audioPlayhead = 0.0;
-                        transportState.store ((int) TransportState::stopped,
-                                              std::memory_order_relaxed);
+                        transportMachine.runEnded();
                         playheadAtEnd.store(false, std::memory_order_relaxed);
                         engine.reset(); publishPlayhead();
                         // M6: the preallocated mailbox (no allocation here)
@@ -1730,8 +1718,7 @@ void MainComponent::renderScoreBlock(const ModelSnapshot& snap, float* SL, float
                 else
                 {
                     audioPlayhead = 0.0;
-                    transportState.store ((int) TransportState::stopped,
-                                          std::memory_order_relaxed);
+                    transportMachine.runEnded();
                     playheadAtEnd.store(false, std::memory_order_relaxed);
                     engine.reset(); publishPlayhead();
                     // M6: the preallocated mailbox (no allocation here)
@@ -1751,8 +1738,7 @@ void MainComponent::renderScoreBlock(const ModelSnapshot& snap, float* SL, float
                     else
                     {
                         audioPlayhead = pg.durationSec;
-                        transportState.store ((int) TransportState::stopped,
-                                              std::memory_order_relaxed);
+                        transportMachine.runEnded();
                         playheadAtEnd.store(true, std::memory_order_relaxed);
                         engine.reset(); publishPlayhead();
                         // M6: the preallocated mailbox (no allocation here)
@@ -1771,8 +1757,7 @@ void MainComponent::renderScoreBlock(const ModelSnapshot& snap, float* SL, float
                 else
                 {
                     audioPlayhead = pg.durationSec;
-                    transportState.store ((int) TransportState::stopped,
-                                          std::memory_order_relaxed);
+                    transportMachine.runEnded();
                     playheadAtEnd.store(true, std::memory_order_relaxed);
                     engine.reset(); publishPlayhead();
                     // M6: the preallocated mailbox (no allocation here)
