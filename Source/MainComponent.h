@@ -1147,6 +1147,11 @@ public:
     // R6.4: the owner itself, so the shell's doors can be compared with the
     // runtime's state rather than with a second copy of it.
     const upic::AudioRuntime& audioRuntimeForTest() const { return audioRuntime; }
+    // R7.2: the device manager the app edits (the settings overlay) and the
+    // device it opened. The stand-alone audio host owns both after R7.2; the
+    // plugin has no manager at all.
+    juce::AudioDeviceManager* deviceManagerForTest() { return &deviceManager; }
+    juce::AudioIODevice* currentAudioDeviceForTest() { return deviceManager.getCurrentAudioDevice(); }
     void sampleExtractFreezeStopAtForTest (double stopAtMs)
     { previewRouter.updateFreezeStop (stopAtMs); }
     int arcWaveformIdForTest (int arcId) const

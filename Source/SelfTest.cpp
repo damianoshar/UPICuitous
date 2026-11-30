@@ -259,6 +259,9 @@ int upic::runSelfTest()
     // R6.4: the audio runtime - the preparation generations and the
     // deferred-work gate.
     upic::runAudioRuntimeChecks (t);
+    // R7.2: the stand-alone audio host - the device the app opens, the
+    // manager the settings overlay edits and the plugin that opens none.
+    upic::runStandaloneAudioChecks (t);
     upic::runContinuityChecks (t);
     upic::runRealtimeChecks (t);
     upic::runArcOverrideChecks (t);

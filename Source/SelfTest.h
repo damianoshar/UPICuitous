@@ -137,6 +137,7 @@ namespace upic
     void runSnapshotPublisherChecks (SelfTest& t); // R6.2: the snapshot publication
     void runPreviewRouterChecks (SelfTest& t);     // R6.3: the preview routes
     void runAudioRuntimeChecks (SelfTest& t);      // R6.4: the audio runtime's lifecycle
+    void runStandaloneAudioChecks (SelfTest& t);   // R7.2: the stand-alone audio host
     void runContinuityChecks (SelfTest& t);
     void runRealtimeChecks (SelfTest& t);
     void runArcOverrideChecks (SelfTest& t);
