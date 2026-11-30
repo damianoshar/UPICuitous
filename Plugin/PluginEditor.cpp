@@ -1,10 +1,10 @@
 ﻿#include "PluginEditor.h"
 #include "PluginProcessor.h"
-#include "MainComponent.h"
+#include "UpicTheme.h"
 
 //==============================================================================
 UpicuitousAudioProcessorEditor::UpicuitousAudioProcessorEditor(UpicuitousAudioProcessor& p)
-    : juce::AudioProcessorEditor(&p), processor(p), main(p.getMainComponent())
+    : juce::AudioProcessorEditor(&p), processor(p), main(p.getSession().component())
 {
     juce::ignoreUnused(processor);
     addAndMakeVisible(main);

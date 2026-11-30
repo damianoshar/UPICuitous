@@ -37,7 +37,9 @@ int main()
 
     {
         UpicuitousAudioProcessor proc;
-        auto& main = proc.getMainComponent();
+        auto& main = proc.getSession().mainComponentForTest();
+        check (&proc.getSession().component() == &main,
+              "the session's editor face is the app component");
         check(main.isPluginMode(), "MainComponent runs in plugin mode (no device)");
 
         const double sr = 44100.0;
@@ -187,6 +189,12 @@ int main()
             check(ed != nullptr && ed->getWidth() == 1280 && ed->getHeight() == 800,
                   "editor opens at 1280x800");
             check(main.getParentComponent() == ed.get(), "editor hosts the processor UI");
+            bool hostsSession = false;
+            for (int i = 0; i < ed->getNumChildComponents(); ++i)
+                if (ed->getChildComponent(i) == &main)
+                    hostsSession = true;
+            check(hostsSession,
+                  "the editor attaches the session's component");
             check(renderPeak (proc, 32, blockSize) > 0.05f,
                   "audio renders with the editor open");
 
@@ -217,11 +225,11 @@ int main()
             {
                 UpicuitousAudioProcessor tmp;
                 tmp.prepareToPlay (sr, blockSize);
-                safe = &tmp.getMainComponent();
+                safe = &tmp.getSession().mainComponentForTest();
                 check (safe != nullptr, "the state handle follows the component");
             }
             check (safe == nullptr, "the state handle is cleared when the component dies");
-            UpicuitousAudioProcessor::applyState (safe, juce::JSON::parse ("{\"pages\":[]}"));
+            upic::PluginSession::applyState (safe, juce::JSON::parse ("{\"pages\":[]}"));
             check (true, "a state load after the processor's death is skipped, not a crash");
         }
 
@@ -257,7 +265,7 @@ int main()
             layout.outputBuses.add (juce::AudioChannelSet::mono());
             proc2.setBusesLayout (layout);
             proc2.prepareToPlay (sr, blockSize);
-            auto& main2 = proc2.getMainComponent();
+            auto& main2 = proc2.getSession().mainComponentForTest();
 
             juce::AudioBuffer<float> buf2 (2, blockSize);
             buf2.clear();
@@ -276,7 +284,7 @@ int main()
         //     released processor is silent; a re-prepared one renders again.
         {
             UpicuitousAudioProcessor p;
-            auto& m = p.getMainComponent();
+            auto& m = p.getSession().mainComponentForTest();
             check (p.getActiveEditor() == nullptr,
                    "a second processor also starts with no editor");
             p.prepareToPlay (sr, blockSize);
@@ -296,7 +304,7 @@ int main()
         // 12) R7.1: the host's rate and block size change with no editor.
         {
             UpicuitousAudioProcessor p;
-            auto& m = p.getMainComponent();
+            auto& m = p.getSession().mainComponentForTest();
             m.loadFromVar (juce::JSON::parse (renderPiece));
             p.prepareToPlay (48000.0, 1024);
             check (m.exportSampleRate() == 48000.0,
@@ -325,8 +333,8 @@ int main()
                 "{\"id\":1,\"mode\":0,\"waveformId\":1,\"envelopeId\":0,\"intensity\":0.8,"
                 "\"points\":[{\"t\":0,\"f\":330},{\"t\":4,\"f\":550}]}]}]}";
             UpicuitousAudioProcessor p1, p2;
-            p1.getMainComponent().loadFromVar (juce::JSON::parse (pieceA));
-            p2.getMainComponent().loadFromVar (juce::JSON::parse (pieceB));
+            p1.getSession().mainComponentForTest().loadFromVar (juce::JSON::parse (pieceA));
+            p2.getSession().mainComponentForTest().loadFromVar (juce::JSON::parse (pieceB));
             juce::MemoryBlock s1, s2;
             p1.getStateInformation (s1);
             p2.getStateInformation (s2);
@@ -334,13 +342,13 @@ int main()
                    "two processors keep separate pieces");
             p1.prepareToPlay (sr, blockSize);
             p2.prepareToPlay (sr, blockSize);
-            p1.getMainComponent().startPlaybackForTest();
-            p2.getMainComponent().startPlaybackForTest();
+            p1.getSession().mainComponentForTest().startPlaybackForTest();
+            p2.getSession().mainComponentForTest().startPlaybackForTest();
             check (renderPeak (p1, 3, blockSize) > 0.01f
                    && renderPeak (p2, 3, blockSize) > 0.01f,
                    "both processors render their own piece");
-            p1.getMainComponent().stopPlaybackForTest();
-            p2.getMainComponent().stopPlaybackForTest();
+            p1.getSession().mainComponentForTest().stopPlaybackForTest();
+            p2.getSession().mainComponentForTest().stopPlaybackForTest();
         }
     }
 

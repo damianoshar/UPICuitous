@@ -1,14 +1,18 @@
 ﻿#pragma once
 #include <JuceHeader.h>
 
-class MainComponent;
+#include "PluginSession.h"
 
 //==============================================================================
-// VST3 wrapper (v1.11). The whole app UI + engine lives in MainComponent,
-// constructed in plugin mode: it never opens an audio device, the host's
-// processBlock drives prepareToPlay / getNextAudioBlock, and the Live-tab
-// input tap reads the host's input bus instead of the device callback buffer.
-// Piece state is the same JSON text as a saved .upic.json file.
+// VST3 wrapper (v1.11). The whole app UI + engine lives in the session's
+// component, constructed in plugin mode: it never opens an audio device, the
+// host's processBlock drives prepareToPlay / getNextAudioBlock, and the
+// Live-tab input tap reads the host's input bus instead of the device callback
+// buffer. Piece state is the same JSON text as a saved .upic.json file.
+//
+// R7.1 (the review's R075): the processor owns a PluginSession, not the
+// desktop shell. The host-facing wrapper and the editor no longer include
+// MainComponent; the session's implementation is the one place that does.
 //==============================================================================
 class UpicuitousAudioProcessor : public juce::AudioProcessor
 {
@@ -44,54 +48,17 @@ public:
     void getStateInformation(juce::MemoryBlock& destData) override;
     void setStateInformation(const void* data, int sizeInBytes) override;
 
-    // v1.33.4 (H10): the lifetime-safe state load.
-    //
-    // A host can call setStateInformation from any thread, and it can destroy
-    // the processor before the message that carries the load has been
-    // delivered. The load therefore travels with a handle that is nulled when
-    // the component dies - never with a raw pointer.
-    //
-    // `handle` is a juce::Component::SafePointer<MainComponent>. The template
-    // keeps this header independent of MainComponent's definition, and both
-    // the direct load and the marshalled one go through the same code.
-    template <typename SafeHandle>
-    static void applyState (const SafeHandle& handle, const juce::var& v)
-    {
-        if (handle == nullptr)
-        {
-            juce::Logger::writeToLog ("UPICuitous: the host state arrived after the plugin was closed - ignored");
-            return;
-        }
-
-        try
-        {
-            // v1.33.4 (M25): a state that is not a piece is refused, and the
-            // current state is kept (the host gets a log line, not a wiped
-            // plugin).
-            if (! handle->loadFromVar (v))
-                juce::Logger::writeToLog ("UPICuitous: the host state was not a piece - the current state was kept");
-        }
-        catch (const std::exception& e)
-        {
-            juce::Logger::writeToLog (juce::String ("UPICuitous: the host state was rejected - ") + e.what());
-        }
-        catch (...)
-        {
-            juce::Logger::writeToLog ("UPICuitous: the host state was rejected - ignored");
-        }
-    }
-
-    // The processor owns the one UI/engine instance; the editor displays it.
-    MainComponent& getMainComponent() noexcept { return *main; }
+    // R7.1: the processor's session. The editor attaches the component it
+    // exposes; the processor's host-facing code no longer names the shell.
+    upic::PluginSession& getSession() noexcept { return *session; }
+    const upic::PluginSession& getSession() const noexcept { return *session; }
 
 private:
-    std::unique_ptr<MainComponent> main;
-
-    // v1.33.4 (H10): the component publishes the host latency from its status
-    // timer. If the host destroys the processor on another thread, that timer
-    // can fire while the processor is being torn down - the flag stops the
-    // callback from touching a dying object.
+    // Declared before the session so it outlives the session's latency
+    // callback: the component may publish its latency while it is being torn
+    // down, and the callback reads this flag.
     std::atomic<bool> alive { true };
+    std::unique_ptr<upic::PluginSession> session;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(UpicuitousAudioProcessor)
 };

@@ -41,6 +41,7 @@ juce_add_plugin(UPICuitousPlugin
 target_sources(UPICuitousPlugin PRIVATE
     PluginProcessor.cpp
     PluginEditor.cpp
+    PluginSession.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../Source/MainComponent.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../Source/MainComponentControls.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../Source/MainComponentLayout.cpp
@@ -94,6 +95,7 @@ set_target_properties(UPICuitousPluginSmokeTest PROPERTIES EXCLUDE_FROM_ALL TRUE
 target_sources(UPICuitousPluginSmokeTest PRIVATE
     PluginProcessor.cpp
     PluginEditor.cpp
+    PluginSession.cpp
     PluginSmokeTest.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../Source/MainComponent.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../Source/MainComponentControls.cpp
