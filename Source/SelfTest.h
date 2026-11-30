@@ -124,6 +124,7 @@ namespace upic
     void runControlThemeChecks (SelfTest& t);          // R5.23: the controls' look - the sliders, the buttons and the knobs
     void runTextThemeChecks (SelfTest& t);             // R5.24: the app's text - the labels' levels and the lists' row text
     void runArcListThemeChecks (SelfTest& t);          // R5.25: the arc list's palette - the frame, the header, the rows and the two boxes
+    void runTypeThemeChecks (SelfTest& t);             // R5.26: the app's typography - the sizes, the weights and the scale
     void runLibraryModelChecks (SelfTest& t); // F2/F3: the banks and their commands
     void runWP7Checks (SelfTest& t);          // WP7: the user library and extraction
     void runExportChecks (SelfTest& t);

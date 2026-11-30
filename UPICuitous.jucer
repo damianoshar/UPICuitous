@@ -65,6 +65,7 @@
       <FILE id="sCtl86" name="SelfTestControlTheme.cpp" compile="1" resource="0" file="Source/SelfTestControlTheme.cpp"/>
       <FILE id="sTxt87" name="SelfTestTextTheme.cpp" compile="1" resource="0" file="Source/SelfTestTextTheme.cpp"/>
       <FILE id="sArc89" name="SelfTestArcListTheme.cpp" compile="1" resource="0" file="Source/SelfTestArcListTheme.cpp"/>
+      <FILE id="sTy91" name="SelfTestTypeTheme.cpp" compile="1" resource="0" file="Source/SelfTestTypeTheme.cpp"/>
       <FILE id="sTm13" name="SelfTestMidi.cpp" compile="1" resource="0" file="Source/SelfTestMidi.cpp"/>
       <FILE id="sTd14" name="SelfTestModel.cpp" compile="1" resource="0" file="Source/SelfTestModel.cpp"/>
       <FILE id="sTs15" name="SelfTestSnapshot.cpp" compile="1" resource="0" file="Source/SelfTestSnapshot.cpp"/>
