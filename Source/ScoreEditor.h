@@ -232,6 +232,9 @@ public:
 
     int zoneHandleAtForTest (int zoneId, juce::Point<float> pos) const;
 
+    // R9.1: the hit tester is the editor's public seam.
+    upic::score_hit_test::ScoreHitTester hitTester() const;
+
     void setSnap(bool s);
 
     void setShowGrid(bool s);
@@ -546,11 +549,6 @@ private:
     // mapping between the page's time/pitch and the screen. The editor and
     // the render share it, so the drawing and the hit testing agree.
     upic::score_coordinates::ScoreCoordinateMapper coordinateMapper() const;
-
-    // The hit tester: what is under the cursor. It answers the question
-    // from the mapper, the page, the layer and the touch's grab band; the
-    // editor acts on the answer.
-    upic::score_hit_test::ScoreHitTester hitTester() const;
 
     juce::Rectangle<float> timeStripRect() const;
 
