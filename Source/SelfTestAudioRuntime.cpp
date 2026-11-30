@@ -13,6 +13,7 @@
 #include <thread>
 
 #include "AllocCounter.h"
+#include "AudioRuntime.h"
 #include "MainComponent.h"
 #include "SelfTest.h"
 
@@ -135,6 +136,91 @@ void upic::runAudioRuntimeChecks (upic::SelfTest& t)
     };
 
     constexpr double sr = 44100.0;
+
+    // --- the runtime itself: the edge the shell delegates to ---------------
+    {
+        upic::AudioRuntime runtime;
+
+        check (! runtime.audioIsPrepared()
+               && runtime.requestedGeneration() == 0
+               && runtime.publishedGeneration() == 0,
+               "R6.4 runtime: a fresh runtime has no preparation");
+
+        const auto first = runtime.requestPreparation();
+        check (first == 1
+               && runtime.requestedGeneration() == 1
+               && runtime.publishedGeneration() == 0
+               && runtime.preparationIsCurrent (first)
+               && ! runtime.audioIsPrepared(),
+               "R6.4 runtime: a request is pending until it is published",
+               juce::String (first));
+
+        runtime.publishPreparation (first);
+        check (runtime.audioIsPrepared()
+               && runtime.publishedGeneration() == first,
+               "R6.4 runtime: publishing the current request prepares the callback");
+
+        runtime.publishPreparation (0);
+        check (runtime.publishedGeneration() == first,
+               "R6.4 runtime: zero is never a preparation");
+
+        const auto second = runtime.requestPreparation();
+        check (second == 2
+               && ! runtime.audioIsPrepared()
+               && ! runtime.preparationIsCurrent (first)
+               && runtime.preparationIsCurrent (second),
+               "R6.4 runtime: a newer request makes the old publication stale",
+               juce::String (second));
+
+        runtime.publishPreparation (first);
+        check (runtime.publishedGeneration() == first
+               && ! runtime.audioIsPrepared(),
+               "R6.4 runtime: a stale publication is refused");
+
+        runtime.publishPreparation (second);
+        check (runtime.audioIsPrepared()
+               && runtime.publishedGeneration() == second,
+               "R6.4 runtime: the newest request publishes");
+
+        runtime.publishPreparation (first);
+        check (runtime.publishedGeneration() == second
+               && runtime.audioIsPrepared(),
+               "R6.4 runtime: an older publication cannot replace a newer one");
+
+        runtime.invalidatePreparation();
+        check (runtime.requestedGeneration() == 3
+               && runtime.publishedGeneration() == second
+               && ! runtime.audioIsPrepared(),
+               "R6.4 runtime: invalidation moves the request, not the publication");
+
+        const auto third = runtime.requestPreparation();
+        check (third == 4
+               && ! runtime.audioIsPrepared()
+               && runtime.preparationIsCurrent (third),
+               "R6.4 runtime: a preparation after a release is pending");
+
+        runtime.publishPreparation (third);
+        check (runtime.audioIsPrepared()
+               && runtime.publishedGeneration() == third,
+               "R6.4 runtime: it prepares again after a release");
+
+        const auto gate = runtime.gate();
+        check (gate != nullptr
+               && runtime.gateIsAlive()
+               && ! gate->closed.load (std::memory_order_acquire),
+               "R6.4 runtime: the deferred-work gate starts open");
+
+        runtime.closeGate();
+        check (! runtime.gateIsAlive()
+               && ! gate->alive.load (std::memory_order_acquire)
+               && gate->closed.load (std::memory_order_acquire),
+               "R6.4 runtime: closing the gate closes it for good");
+
+        runtime.closeGate();
+        check (runtime.gate() == gate
+               && gate->closed.load (std::memory_order_acquire),
+               "R6.4 runtime: closing the gate twice is idempotent");
+    }
 
     // --- a fresh shell: no preparation, no sound ---------------------------
     {
@@ -335,5 +421,48 @@ void upic::runAudioRuntimeChecks (upic::SelfTest& t)
         mc.getNextAudioBlock (bigInfo);
         check (isSilent (big),
                "R6.4 a block beyond the scratch buffers is refused with silence");
+    }
+
+    // --- the move: the shell's doors read the runtime, not a copy ---------
+    {
+        auto mcHolder = std::make_unique<MainComponent> (true);
+        auto& mc = *mcHolder;
+
+        auto gate = mc.audioRuntimeForTest().gate();
+        auto observer = mc.audioPreviewCallbackGateClosedFlagForTest();
+        check (gate != nullptr && observer != nullptr
+               && gate->closed.load (std::memory_order_acquire)
+                    == observer->load (std::memory_order_acquire),
+               "R6.4 the shell's gate door reads the runtime's gate");
+
+        check (! mc.audioRuntimeForTest().audioIsPrepared()
+               && mc.audioRuntimeForTest().audioIsPrepared()
+                    == mc.audioPreparationIsCurrentForTest()
+               && mc.audioRuntimeForTest().requestedGeneration()
+                    == mc.audioRequestedPreparationGenerationForTest()
+               && mc.audioRuntimeForTest().publishedGeneration()
+                    == mc.audioPreparationGenerationForTest(),
+               "R6.4 the shell's preparation doors read the runtime");
+
+        mc.prepareToPlay (512, sr);
+        check (mc.audioRuntimeForTest().audioIsPrepared()
+               && mc.audioRuntimeForTest().requestedGeneration() == 1
+               && mc.audioRuntimeForTest().publishedGeneration() == 1
+               && mc.audioRuntimeForTest().requestedGeneration()
+                    == mc.audioRequestedPreparationGenerationForTest()
+               && mc.audioRuntimeForTest().publishedGeneration()
+                    == mc.audioPreparationGenerationForTest(),
+               "R6.4 a message-thread preparation moves the runtime");
+
+        mc.releaseResources();
+        check (! mc.audioRuntimeForTest().audioIsPrepared()
+               && mc.audioRuntimeForTest().requestedGeneration() == 2
+               && mc.audioRuntimeForTest().publishedGeneration() == 1,
+               "R6.4 a release moves the runtime");
+
+        mc.prepareToPlay (512, sr);
+        check (mc.audioRuntimeForTest().audioIsPrepared()
+               && mc.audioRuntimeForTest().publishedGeneration() == 3,
+               "R6.4 the next preparation moves the runtime again");
     }
 }

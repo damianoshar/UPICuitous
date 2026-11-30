@@ -371,13 +371,9 @@ void MainComponent::prepareToPlay(int samplesPerBlockExpected, double sampleRate
     // A host preparation is a request, not permission for the host thread to
     // touch the model or its engines. Publish the request first; the
     // requested and published generations then tell the audio callback
-    // whether the matching preparation is live.
-    std::uint64_t generation = 0;
-    {
-        juce::ScopedLock requestLock (audioPreparationRequestLock);
-        generation = requestedAudioPreparationGeneration.fetch_add (
-            1, std::memory_order_acq_rel) + 1;
-    }
+    // whether the matching preparation is live. R6.4: the generations are
+    // the runtime's (`Source/AudioRuntime.h`).
+    const auto generation = audioRuntime.requestPreparation();
 
     auto* const messages = juce::MessageManager::getInstanceWithoutCreating();
     const bool onMessageThread = messages != nullptr
@@ -415,23 +411,20 @@ void MainComponent::prepareToPlay(int samplesPerBlockExpected, double sampleRate
 
 void MainComponent::invalidateAudioPreparation()
 {
-    juce::ScopedLock requestLock (audioPreparationRequestLock);
-    requestedAudioPreparationGeneration.fetch_add (1, std::memory_order_acq_rel);
+    audioRuntime.invalidatePreparation();
 }
 
 void MainComponent::applyAudioPreparation (std::uint64_t generation,
                                             int samplesPerBlockExpected,
                                             double sampleRate)
 {
-    if (requestedAudioPreparationGeneration.load (std::memory_order_acquire)
-        != generation)
+    if (! audioRuntime.preparationIsCurrent (generation))
         return;
 
     // The lifecycle boundary covers the engine reset. A route publisher that
     // starts during this window captures the odd epoch and is refused.
     juce::ScopedLock lifecycleLock (audioPreviewLifecycleLock);
-    if (requestedAudioPreparationGeneration.load (std::memory_order_acquire)
-        != generation)
+    if (! audioRuntime.preparationIsCurrent (generation))
         return;
 
     const auto extractionGeneration = beginPreviewRoutesForHostLifecycle();
@@ -443,8 +436,7 @@ void MainComponent::applyAudioPreparation (std::uint64_t generation,
     cancelSampleExtractPreviewForHostLifecycle (extractionGeneration);
 
     juce::ScopedLock engineLock (audioEnginePreparationLock);
-    if (requestedAudioPreparationGeneration.load (std::memory_order_acquire)
-        != generation)
+    if (! audioRuntime.preparationIsCurrent (generation))
         return;
 
     // v1.33.4 (L14): the rate crosses the thread boundary, so it is an
@@ -516,10 +508,7 @@ void MainComponent::applyAudioPreparation (std::uint64_t generation,
     // preparation that arrived while this one was running leaves the
     // requested and published generations different, so the audio callback
     // stays silent until the newest request is applied.
-    if (requestedAudioPreparationGeneration.load (std::memory_order_acquire)
-        == generation)
-        publishedAudioPreparationGeneration.store (generation,
-                                                    std::memory_order_release);
+    audioRuntime.publishPreparation (generation);
 }
 
 void MainComponent::getNextAudioBlock(const juce::AudioSourceChannelInfo& info)
@@ -534,12 +523,7 @@ void MainComponent::getNextAudioBlock(const juce::AudioSourceChannelInfo& info)
     // engine gate, this block is silent and the next one continues from the
     // fully prepared state.
     juce::CriticalSection::ScopedTryLockType engineLock (audioEnginePreparationLock);
-    const auto requestedPreparation =
-        requestedAudioPreparationGeneration.load (std::memory_order_acquire);
-    const auto publishedPreparation =
-        publishedAudioPreparationGeneration.load (std::memory_order_acquire);
-    if (! engineLock.isLocked() || requestedPreparation == 0
-        || requestedPreparation != publishedPreparation)
+    if (! engineLock.isLocked() || ! audioRuntime.audioIsPrepared())
     {
         const int outCh = juce::jmin (outChannels.load (std::memory_order_relaxed),
                                       info.buffer->getNumChannels());
@@ -1612,13 +1596,7 @@ void MainComponent::cancelSampleExtractPreviewForHostLifecycle (
 
 void MainComponent::closeAudioPreviewCallbackGate()
 {
-    const auto gate = audioPreviewCallbackGate;
-    if (gate == nullptr)
-        return;
-
-    std::lock_guard<std::mutex> lock (gate->mutex);
-    gate->alive.store (false, std::memory_order_release);
-    gate->closed.store (true, std::memory_order_release);
+    audioRuntime.closeGate();
 }
 
 void MainComponent::releaseResources()

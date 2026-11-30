@@ -47,6 +47,7 @@
 #include "TransportStateMachine.h" // R6.1: the transport's state machine
 #include "SnapshotPublisher.h"     // R6.2: the snapshot publication
 #include "PreviewRouter.h"         // R6.3: the preview routes
+#include "AudioRuntime.h"          // R6.4: the audio runtime's lifecycle
 
 //==============================================================================
 // WP7: the audio preview routes moved to their own owner in R6.3
@@ -510,20 +511,17 @@ public:
     bool oscEnabledForTest() const { return osc.isEnabled(); }
     // WP7: the host-preparation generation is current only after the
     // message thread has applied the requested rate and block size.
+    // R6.4: the generations have one owner now (`Source/AudioRuntime.h`).
     bool audioPreparationIsCurrentForTest() const
     {
-        const auto requested = requestedAudioPreparationGeneration.load (
-            std::memory_order_acquire);
-        return requested != 0
-            && requested == publishedAudioPreparationGeneration.load (
-                std::memory_order_acquire);
+        return audioRuntime.audioIsPrepared();
     }
     std::uint64_t audioPreparationGenerationForTest() const
-    { return publishedAudioPreparationGeneration.load (std::memory_order_acquire); }
+    { return audioRuntime.publishedGeneration(); }
     // R6.4: the host's request, before the message thread applies it. It is
     // what tells a pending preparation from one that was never asked for.
     std::uint64_t audioRequestedPreparationGenerationForTest() const
-    { return requestedAudioPreparationGeneration.load (std::memory_order_acquire); }
+    { return audioRuntime.requestedGeneration(); }
     double pageDurationForTest() const { return curPage().durationSec; }
     // v1.33: the page's four spaces and an arc's space, so the selftest can
     // check that the controls really reach the model.
@@ -1140,12 +1138,15 @@ public:
         // An aliasing shared_ptr: it keeps the gate alive and observes the
         // gate's own "closed" flag, so the production code carries one
         // allocation for the gate and no separate observer.
-        if (audioPreviewCallbackGate == nullptr)
+        const auto gate = audioRuntime.gate();
+        if (gate == nullptr)
             return {};
 
-        return std::shared_ptr<std::atomic<bool>> (audioPreviewCallbackGate,
-                                                   &audioPreviewCallbackGate->closed);
+        return std::shared_ptr<std::atomic<bool>> (gate, &gate->closed);
     }
+    // R6.4: the owner itself, so the shell's doors can be compared with the
+    // runtime's state rather than with a second copy of it.
+    const upic::AudioRuntime& audioRuntimeForTest() const { return audioRuntime; }
     void sampleExtractFreezeStopAtForTest (double stopAtMs)
     { previewRouter.updateFreezeStop (stopAtMs); }
     int arcWaveformIdForTest (int arcId) const
@@ -1749,9 +1750,11 @@ private:
     // records the request; the message thread applies it to the engine and
     // publishes the matching generation. The audio callback renders only
     // while the requested and published generations are equal.
-    juce::CriticalSection audioPreparationRequestLock;
-    std::atomic<std::uint64_t> requestedAudioPreparationGeneration { 0 };
-    std::atomic<std::uint64_t> publishedAudioPreparationGeneration { 0 };
+    //
+    // R6.4: the generations and the deferred-work gate have one owner now
+    // (`Source/AudioRuntime.h`). The shell keeps the engine preparation and
+    // the host-thread deferral.
+    upic::AudioRuntime audioRuntime;
     // The message thread publishes how many vocoder voices the current model
     // needs. Host-thread preparation never inspects pages/currentPage.
     std::atomic<int> publishedSampleVocoderVoices { 0 };
@@ -1821,21 +1824,10 @@ private:
     // Serialises overlapping host preparation/release boundaries. The router's
     // epoch is odd while a boundary is active and even between boundaries.
     juce::CriticalSection audioPreviewLifecycleLock;
-    // A lifecycle cancellation may have to cross from a host thread to the
-    // message thread. This gate keeps a queued callback from touching the
-    // component after an off-thread destructor has begun.
-    struct AudioPreviewCallbackGate
-    {
-        std::mutex mutex;
-        std::atomic<bool> alive { true };
-        // Selftest-only observer: it lets the teardown regression wait until
-        // the destructor has closed the gate before it dispatches the queued
-        // callback. It lives inside the gate, so the production code carries
-        // one allocation, not two.
-        std::atomic<bool> closed { false };
-    };
-    std::shared_ptr<AudioPreviewCallbackGate> audioPreviewCallbackGate =
-        std::make_shared<AudioPreviewCallbackGate>();
+    // R6.4: the deferred-work gate lives in `Source/AudioRuntime.h` now. A
+    // lifecycle cancellation may have to cross from a host thread to the
+    // message thread; the shared gate keeps a queued callback from touching
+    // the component after an off-thread destructor has begun.
 
     // Queue work on the message thread without relying on Component's
     // SafePointer. SafePointer invalidation is not reliable when a plugin
@@ -1859,7 +1851,7 @@ private:
         if (messages == nullptr)
             return;
 
-        const auto gate = audioPreviewCallbackGate;
+        const auto gate = audioRuntime.gate();
         auto* const component = this;
         messages->callAsync ([gate, component,
                               callback = std::forward<Callback> (callback)]() mutable
