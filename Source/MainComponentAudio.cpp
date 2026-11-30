@@ -1,202 +1,25 @@
-#include "MainComponent.h"
+﻿#include "MainComponent.h"
 #include <atomic>
 #include <cmath>
 #include <memory>
 
 //==============================================================================
-// WP7: one route token arbitrates every preview material. The extraction
-// route carries its snapshot generation; the ordinary routes carry their
-// reset serial so every publication has a distinct, ordered token.
-void MainComponent::setAudioPreviewRoute (AudioPreviewRoute route)
-{
-    // The lock is re-entrant. Route owners take it before preparing their
-    // state, so this nested lock keeps direct callers safe too.
-    juce::ScopedLock lock (audioPreviewRouteLock);
-    std::uint64_t generation = 0;
-    switch (route)
-    {
-        case AudioPreviewRoute::sampleExtract:
-            generation = sampleExtractPreviewState.generation;
-            break;
-        case AudioPreviewRoute::scrub:
-        case AudioPreviewRoute::freeze:
-            generation = ordinaryPreviewGeneration.load (
-                std::memory_order_acquire);
-            break;
-        case AudioPreviewRoute::none:
-        default:
-            break;
-    }
-    audioPreviewRouteToken.store (makeAudioPreviewRouteToken (route, generation),
-                                  std::memory_order_release);
-}
-
-void MainComponent::releaseAudioPreviewRouteIf (AudioPreviewRoute route)
-{
-    juce::ScopedLock lock (audioPreviewRouteLock);
-    const auto none = makeAudioPreviewRouteToken (AudioPreviewRoute::none, 0);
-    auto token = audioPreviewRouteToken.load (std::memory_order_acquire);
-    while (audioPreviewRouteFromToken (token) == route)
-    {
-        if (audioPreviewRouteToken.compare_exchange_weak (
-                token, none, std::memory_order_acq_rel,
-                std::memory_order_acquire))
-            break;
-    }
-}
-
-void MainComponent::releaseAudioPreviewRouteTokenIf (std::uint64_t expectedToken)
-{
-    juce::ScopedLock lock (audioPreviewRouteLock);
-    const auto none = makeAudioPreviewRouteToken (AudioPreviewRoute::none, 0);
-    auto token = audioPreviewRouteToken.load (std::memory_order_acquire);
-    while (token == expectedToken)
-    {
-        if (audioPreviewRouteToken.compare_exchange_weak (
-                token, none, std::memory_order_acq_rel,
-                std::memory_order_acquire))
-            break;
-    }
-}
-
-std::uint64_t MainComponent::audioPreviewRouteEpochForClaim() const
-{
-    return audioPreviewLifecycleEpoch.load (std::memory_order_acquire);
-}
-
-bool MainComponent::audioPreviewRouteClaimIsCurrent (std::uint64_t epoch) const
-{
-    // The caller holds audioPreviewRouteLock. The cancelling flag closes the
-    // short interval in which a lifecycle boundary has begun but has not
-    // yet taken the lock. The epoch is odd while the boundary is active and
-    // even between boundaries, so a publisher that captured either side of
-    // the boundary is rejected rather than merely delayed.
-    return ! audioPreviewLifecycleCancelling.load (std::memory_order_acquire)
-        && (epoch & 1u) == 0
-        && epoch == audioPreviewLifecycleEpoch.load (std::memory_order_acquire);
-}
+// R6.3: the preview routes.
+//
+// The route token, the ordinary record, its handover and the arbitration
+// table have one owner now (`Source/PreviewRouter.h`). This file keeps the
+// shell's side of the four ordinary calls - the transport question, the
+// lifecycle epoch capture, the selftest pause hook and the extraction
+// cancellation the router asks for - and the audio thread's consumption.
 
 //==============================================================================
-// WP7: the ordinary scrub/freeze request publication.
+// R6.3: the shell's side of the ordinary preview claims.
 //
-// The request is an immutable record handed to the audio thread through the
-// same allocation-free snapshot handover as the model. A seqlock made from
-// independent atomics is not enough here: the reader could legally combine
-// fields from two generations. The handover guarantees that every field came
-// from one publication, and the audio thread then owns that generation's
-// private transport.
-std::uint64_t MainComponent::ordinaryPreviewCoherenceTag (
-    const OrdinaryPreviewState& state) noexcept
-{
-    const auto mix = [] (std::uint64_t hash, std::uint64_t value) noexcept
-    {
-        hash ^= value + 0x9e3779b97f4a7c15ull + (hash << 6) + (hash >> 2);
-        return hash;
-    };
-    const auto doubleBits = [] (double value) noexcept
-    {
-        std::uint64_t bits = 0;
-        std::memcpy (&bits, &value, sizeof (bits));
-        return bits;
-    };
-
-    std::uint64_t hash = 0xcbf29ce484222325ull;
-    hash = mix (hash, state.generation);
-    hash = mix (hash, state.scrubTransport);
-    hash = mix (hash, state.freezeTransport);
-    hash = mix (hash, state.freezePhase);
-    hash = mix (hash, state.scrubActive ? 1u : 0u);
-    hash = mix (hash, state.freezeActive ? 1u : 0u);
-    hash = mix (hash, doubleBits (state.scrubPlayhead));
-    hash = mix (hash, doubleBits (state.scrubRate));
-    hash = mix (hash, doubleBits (state.freezePlayhead));
-    hash = mix (hash, doubleBits (state.freezeStopAtMs));
-    hash = mix (hash, doubleBits (state.transitionStartMs));
-    hash = mix (hash, doubleBits (state.transitionEndMs));
-    hash = mix (hash, static_cast<std::uint64_t> (
-                          static_cast<std::uint32_t> (state.scrubRemaining)));
-    return hash;
-}
-
-MainComponent::OrdinaryPreviewState
-MainComponent::copyOrdinaryPreviewStateForMessageThread() const noexcept
-{
-    // Every caller holds audioPreviewRouteLock, so the source state cannot
-    // change while this copy is made.
-    return ordinaryPreviewState;
-}
-
-void MainComponent::publishOrdinaryPreviewState (
-    const OrdinaryPreviewState& state)
-{
-    // The caller holds audioPreviewRouteLock, so there is one writer. Build
-    // the complete record first, then hand that immutable object to the
-    // audio thread. The allocation happens on the writer's side only.
-    OrdinaryPreviewState published = state;
-    published.coherenceTag = ordinaryPreviewCoherenceTag (published);
-    ordinaryPreviewState = published;
-
-    ordinaryPreviewGeneration.store (published.generation,
-                                     std::memory_order_release);
-    ordinaryPreviewScrubTransport.store (published.scrubTransport,
-                                         std::memory_order_release);
-    ordinaryPreviewFreezeTransport.store (published.freezeTransport,
-                                          std::memory_order_release);
-    ordinaryPreviewFreezePhase.store (published.freezePhase,
-                                      std::memory_order_release);
-
-    ordinaryPreviewSnapshots.publish (
-        new OrdinaryPreviewSnapshot (published));
-}
-
-void MainComponent::clearOrdinaryPreviewRoutes()
-{
-    OrdinaryPreviewState state = copyOrdinaryPreviewStateForMessageThread();
-
-    ++state.generation;
-    ++state.scrubTransport;
-    ++state.freezeTransport;
-    state.scrubActive = false;
-    state.scrubPlayhead = 0.0;
-    state.scrubRemaining = 0;
-    state.scrubRate = 1.0;
-    state.freezeActive = false;
-    state.freezePlayhead = 0.0;
-    state.freezeStopAtMs = 0.0;
-    state.transitionStartMs = 0.0;
-    state.transitionEndMs = 0.0;
-    publishOrdinaryPreviewState (state);
-}
-
-void MainComponent::cancelOrdinaryPreviewRoutes()
-{
-    juce::ScopedLock routeLock (audioPreviewRouteLock);
-
-    // Capture the exact token before publishing the inactive record. Only
-    // that ordinary owner may be released; an extraction route is never
-    // stolen by this helper.
-    const auto token = audioPreviewRouteToken.load (std::memory_order_acquire);
-    const auto route = audioPreviewRouteFromToken (token);
-
-    OrdinaryPreviewState state = copyOrdinaryPreviewStateForMessageThread();
-    ++state.generation;
-    ++state.scrubTransport;
-    ++state.freezeTransport;
-    state.scrubActive = false;
-    state.scrubPlayhead = 0.0;
-    state.scrubRemaining = 0;
-    state.scrubRate = 1.0;
-    state.freezeActive = false;
-    state.freezePlayhead = 0.0;
-    state.freezeStopAtMs = 0.0;
-    state.transitionStartMs = 0.0;
-    state.transitionEndMs = 0.0;
-    publishOrdinaryPreviewState (state);
-
-    if (route == AudioPreviewRoute::scrub || route == AudioPreviewRoute::freeze)
-        releaseAudioPreviewRouteTokenIf (token);
-}
-
+// The router owns the table; the shell owns the questions only it can
+// answer. A claim refuses a running transport, captures the lifecycle epoch,
+// supplies the material's dimensions, and hands the router the extraction
+// cancellation that keeps the two families exclusive. The router applies the
+// table under its own lock.
 bool MainComponent::claimScrubPreviewRoute (double timeSec, double rate)
 {
     // A stopped score may be auditioned, but a running transport owns the
@@ -205,7 +28,7 @@ bool MainComponent::claimScrubPreviewRoute (double timeSec, double rate)
     if (transportActive())
         return false;
 
-    const auto routeEpoch = audioPreviewRouteEpochForClaim();
+    const auto routeEpoch = previewRouter.captureEpoch();
 
     // Selftest-only: hold the claim after its epoch capture so the host
     // lifecycle boundary can run first. Production never enables this.
@@ -223,35 +46,16 @@ bool MainComponent::claimScrubPreviewRoute (double timeSec, double rate)
             return false;
     }
 
-    juce::ScopedLock routeLock (audioPreviewRouteLock);
-    if (! audioPreviewRouteClaimIsCurrent (routeEpoch))
-        return false;
-
-    // The ordinary scrub and the extraction A/B are exclusive routes. A
-    // scrub cancels the extraction preview instead of mixing two materials.
-    if (sampleExtractPreviewState.route != SampleExtractRoute::none)
-        cancelSampleExtractPreview();
-
-    OrdinaryPreviewState state = copyOrdinaryPreviewStateForMessageThread();
-
-    ++state.generation;
-    ++state.scrubTransport;
-    ++state.freezeTransport;
-    state.scrubActive = true;
-    state.scrubPlayhead = timeSec;
-    state.scrubRemaining = scrubPreviewLen.load (std::memory_order_relaxed);
-    state.scrubRate = rate;
-    state.freezeActive = false;
-    state.freezePlayhead = 0.0;
-    state.freezeStopAtMs = 0.0;
-    state.transitionStartMs = 0.0;
-    state.transitionEndMs = 0.0;
-    publishOrdinaryPreviewState (state);
-
-    // The token is published last. Its generation identifies exactly the
-    // request above, and an acquire load makes every field visible.
-    setAudioPreviewRoute (AudioPreviewRoute::scrub);
-    return true;
+    return previewRouter.claimScrub (
+        routeEpoch, timeSec, rate,
+        scrubPreviewLen.load (std::memory_order_relaxed),
+        [this]
+        {
+            // Only an armed extraction preview needs cancelling; the router
+            // cannot see the shell's panel state.
+            if (sampleExtractPreviewState.route != SampleExtractRoute::none)
+                cancelSampleExtractPreview();
+        });
 }
 
 bool MainComponent::claimScrubFreezeRoute (double timeSec)
@@ -259,84 +63,29 @@ bool MainComponent::claimScrubFreezeRoute (double timeSec)
     if (transportActive())
         return false;
 
-    const auto routeEpoch = audioPreviewRouteEpochForClaim();
-    juce::ScopedLock routeLock (audioPreviewRouteLock);
-    if (! audioPreviewRouteClaimIsCurrent (routeEpoch))
-        return false;
-
-    // The freeze route replaces the extraction route; the two never sound
-    // together.
-    if (sampleExtractPreviewState.route != SampleExtractRoute::none)
-        cancelSampleExtractPreview();
-
-    OrdinaryPreviewState state = copyOrdinaryPreviewStateForMessageThread();
-
-    ++state.generation;
-    ++state.scrubTransport;
-    ++state.freezeTransport;
-    ++state.freezePhase;
-    state.scrubActive = true;
-    state.scrubPlayhead = timeSec;
-    state.scrubRemaining = scrubPreviewLen.load (std::memory_order_relaxed);
-    state.scrubRate = 1.0;
-    state.freezeActive = true;
-    state.freezePlayhead = timeSec;
-    state.freezeStopAtMs = 0.0;
-    const auto nowMs = juce::Time::getMillisecondCounterHiRes();
-    state.transitionStartMs = nowMs;
-    state.transitionEndMs = nowMs + scrubCrossMs;
-    publishOrdinaryPreviewState (state);
-
-    // The phase handoff and the playhead reset are consumed by the audio
-    // thread when it sees this generation. Publish the request before the
-    // route token, never after it.
-    setAudioPreviewRoute (AudioPreviewRoute::freeze);
-    return true;
+    return previewRouter.claimFreeze (
+        previewRouter.captureEpoch(), timeSec, (double) scrubCrossMs,
+        scrubPreviewLen.load (std::memory_order_relaxed),
+        [this]
+        {
+            if (sampleExtractPreviewState.route != SampleExtractRoute::none)
+                cancelSampleExtractPreview();
+        });
 }
 
 void MainComponent::updateScrubFreezeStop (double stopAtMs)
 {
-    juce::ScopedLock routeLock (audioPreviewRouteLock);
-    const auto token = audioPreviewRouteToken.load (std::memory_order_acquire);
-    if (audioPreviewRouteFromToken (token) != AudioPreviewRoute::freeze)
-        return;
-
-    OrdinaryPreviewState state = copyOrdinaryPreviewStateForMessageThread();
-    if (state.generation != audioPreviewGenerationFromToken (token)
-        || ! state.freezeActive)
-        return;
-
-    // A tail update is a new record generation, but it does not advance the
-    // freeze transport or phase. The audio thread therefore keeps its held
-    // voice and only adopts the new stop time.
-    ++state.generation;
-    state.freezeStopAtMs = stopAtMs;
-    publishOrdinaryPreviewState (state);
-    setAudioPreviewRoute (AudioPreviewRoute::freeze);
+    previewRouter.updateFreezeStop (stopAtMs);
 }
 
 void MainComponent::cancelScrubFreezeRoute()
 {
-    juce::ScopedLock routeLock (audioPreviewRouteLock);
-    const auto token = audioPreviewRouteToken.load (std::memory_order_acquire);
-    if (audioPreviewRouteFromToken (token) != AudioPreviewRoute::freeze)
-        return;
+    previewRouter.cancelFreeze();
+}
 
-    OrdinaryPreviewState state = copyOrdinaryPreviewStateForMessageThread();
-    ++state.generation;
-    ++state.scrubTransport;
-    ++state.freezeTransport;
-    state.scrubActive = false;
-    state.scrubRemaining = 0;
-    state.freezeActive = false;
-    state.freezeStopAtMs = 0.0;
-    state.transitionStartMs = 0.0;
-    state.transitionEndMs = 0.0;
-    publishOrdinaryPreviewState (state);
-
-    // Release this exact freeze token. A stale cancel cannot steal a scrub
-    // or extraction route that was claimed after this freeze began.
-    releaseAudioPreviewRouteTokenIf (token);
+void MainComponent::cancelOrdinaryPreviewRoutes()
+{
+    previewRouter.cancelOrdinary();
 }
 
 //==============================================================================
@@ -871,8 +620,7 @@ void MainComponent::getNextAudioBlock(const juce::AudioSourceChannelInfo& info)
         // The route is chosen once for the whole block. The extraction
         // generation must also match the snapshot, so an old extraction
         // request cannot survive a cancellation or an ordinary scrub.
-        std::uint64_t routeToken = audioPreviewRouteToken.load (
-            std::memory_order_acquire);
+        std::uint64_t routeToken = previewRouter.routeToken();
 
         // Selftest-only: reproduce a route change after the snapshot was
         // taken but before the route token is read. The effective token is
@@ -933,16 +681,13 @@ void MainComponent::getNextAudioBlock(const juce::AudioSourceChannelInfo& info)
         // through the handover cannot mix fields from two generations. The
         // token generation must match it; otherwise a block that loaded an
         // old token cannot consume a newer scrub/freeze record.
-        OrdinaryPreviewState ordinaryState;
+        upic::PreviewRouter::OrdinaryPreviewState ordinaryState;
         bool ordinaryStateValid = false;
-        if (const auto* const ordinarySnapshot =
-                ordinaryPreviewSnapshots.take (liveOrdinaryPreviewSnapshot);
+        if (const auto* const ordinarySnapshot = previewRouter.takeOrdinary();
             ordinarySnapshot != nullptr)
         {
             ordinaryState = ordinarySnapshot->state;
-            if (ordinaryState.coherenceTag != ordinaryPreviewCoherenceTag (ordinaryState))
-                ordinaryPreviewCoherenceFailureCount.fetch_add (
-                    1, std::memory_order_relaxed);
+            previewRouter.ordinarySnapshotIsCoherent (*ordinarySnapshot);
             ordinaryStateValid = ordinaryState.generation == routeGeneration;
         }
 
@@ -1249,8 +994,7 @@ void MainComponent::renderScrubPreview (const ModelSnapshot& snap, AudioBlock& b
     // A newer route publication owns the request now. The old block keeps
     // its private transport, but it must not mix that material with the new
     // route or write anything back into the published record.
-    if (ordinaryPreviewGeneration.load (std::memory_order_acquire)
-        != routeGeneration)
+    if (previewRouter.ordinaryGeneration() != routeGeneration)
         return;
 
     const int remaining = audioScrubPreviewRemaining;
@@ -1300,10 +1044,8 @@ void MainComponent::renderScrubPreview (const ModelSnapshot& snap, AudioBlock& b
     // drag or lifecycle boundary claimed the route while this block was
     // rendering, the next block will adopt that new record. This block only
     // advances its private copy and never overwrites published state.
-    if (ordinaryPreviewScrubTransport.load (std::memory_order_acquire)
-            == seenScrubPreviewTransport
-        && ordinaryPreviewGeneration.load (std::memory_order_acquire)
-            == routeGeneration)
+    if (previewRouter.scrubTransport() == seenScrubPreviewTransport
+        && previewRouter.ordinaryGeneration() == routeGeneration)
     {
         audioScrubPreviewPlayhead = ph + (double) chunk * rate / b.sr;
         audioScrubPreviewRemaining = left;
@@ -1389,8 +1131,7 @@ void MainComponent::renderScrubFreeze (const ModelSnapshot& snap, AudioBlock& b,
     // with the same generation, so an old block cannot expire a newer tail.
     if (audioFreezeGeneration != routeGeneration || audioFreezeExpired)
         return;
-    if (ordinaryPreviewGeneration.load (std::memory_order_acquire)
-        != routeGeneration)
+    if (previewRouter.ordinaryGeneration() != routeGeneration)
         return;
 
     const double nowMs = juce::Time::getMillisecondCounterHiRes();
@@ -1816,29 +1557,22 @@ std::uint64_t MainComponent::beginPreviewRoutesForHostLifecycle()
     // WP7: a device/host restart cancels every preview route, not only the
     // extraction one. The caller holds audioPreviewLifecycleLock, so
     // overlapping preparation/release calls cannot end one another's gate.
-    audioPreviewLifecycleCancelling.store (true, std::memory_order_release);
-    juce::ScopedLock lock (audioPreviewRouteLock);
-
-    // Stable epochs are even; an active lifecycle boundary is odd. A
-    // publisher that captures the old even epoch or the active odd epoch is
-    // rejected when it eventually tries to publish.
-    audioPreviewLifecycleEpoch.fetch_add (1, std::memory_order_acq_rel);
-
-    const auto extractionGeneration = sampleExtractPreviewGenerationPublished.load (
+    // The router opens an odd epoch, clears the ordinary record and releases
+    // the token in one step; a publisher that captured either side of the
+    // boundary is rejected rather than merely delayed. The extraction
+    // generation is read after that step: a claim that was already inside
+    // the router's lock has completed by now, so its generation is the one
+    // the deferred cancellation below must own.
+    previewRouter.beginLifecycle();
+    return sampleExtractPreviewGenerationPublished.load (
         std::memory_order_acquire);
-    clearOrdinaryPreviewRoutes();
-    audioPreviewRouteToken.store (makeAudioPreviewRouteToken (
-        AudioPreviewRoute::none, 0), std::memory_order_release);
-    return extractionGeneration;
 }
 
 void MainComponent::endPreviewRoutesForHostLifecycle()
 {
-    juce::ScopedLock lock (audioPreviewRouteLock);
     // Odd -> even: publishers that captured the active odd epoch now see a
     // different value and refuse their stale claim.
-    audioPreviewLifecycleEpoch.fetch_add (1, std::memory_order_acq_rel);
-    audioPreviewLifecycleCancelling.store (false, std::memory_order_release);
+    previewRouter.endLifecycle();
 }
 
 void MainComponent::cancelPreviewRoutesForHostLifecycle()

@@ -152,7 +152,7 @@ void MainComponent::resetSampleExtractRoute()
     sampleExtractPreviewState.durationFrames = 0;
     // Release only the exact extraction token this cancellation owns. An
     // ordinary route, or a newer extraction generation, must not be stolen.
-    releaseAudioPreviewRouteTokenIf (makeAudioPreviewRouteToken (
+    previewRouter.releaseRouteTokenIf (makeAudioPreviewRouteToken (
         AudioPreviewRoute::sampleExtract, cancelledGeneration));
 }
 
@@ -207,25 +207,26 @@ void MainComponent::restartSampleExtractPreview()
         return;
     }
 
-    const auto routeEpoch = audioPreviewRouteEpochForClaim();
-    juce::ScopedLock routeLock (audioPreviewRouteLock);
-    if (! audioPreviewRouteClaimIsCurrent (routeEpoch))
+    // R6.3: the router owns the table. It clears the ordinary record under
+    // its own lock and takes the token; this lambda prepares the extraction
+    // material and returns the generation the token must carry. A claim that
+    // captured an epoch from the other side of a host boundary is refused.
+    const bool claimed = previewRouter.claimExtraction (
+        previewRouter.captureEpoch(), [this]
+        {
+            advanceSampleExtractPreviewGeneration();
+            sampleExtractPreviewState.route = sampleExtractPanel->isPreviewExtracted()
+                ? SampleExtractRoute::extracted : SampleExtractRoute::original;
+            sampleExtractPreviewState.durationFrames = juce::jmax (256,
+                (int) (audioSampleRate() * 2.0));
+            return sampleExtractPreviewState.generation;
+        });
+    if (! claimed)
         return;
 
-    // The extraction route is exclusive with the ordinary scrub/freeze
-    // routes. A preview never mixes with another preview. Clear every piece
-    // of ordinary route state before publishing the new owner.
-    clearOrdinaryPreviewRoutes();
-
-    advanceSampleExtractPreviewGeneration();
-    sampleExtractPreviewState.route = sampleExtractPanel->isPreviewExtracted()
-        ? SampleExtractRoute::extracted : SampleExtractRoute::original;
-    sampleExtractPreviewState.durationFrames = juce::jmax (256,
-        (int) (audioSampleRate() * 2.0));
-    // The extraction route wins the arbitration before its snapshot is
-    // published. Its generation is part of the token, so an older snapshot
-    // cannot render this request (or beside an ordinary route).
-    setAudioPreviewRoute (AudioPreviewRoute::sampleExtract);
+    // The extraction route won the arbitration inside the router; its
+    // generation is part of the token, so an older snapshot cannot render
+    // this request (or render beside an ordinary route).
     publishModelSnapshot();
 }
 

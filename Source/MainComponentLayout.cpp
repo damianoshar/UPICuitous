@@ -685,8 +685,8 @@ MainComponent::~MainComponent()
     shutdownAudio();
     snapshotPublisher.retireReader();
     snapshotPublisher.clear();
-    ordinaryPreviewSnapshots.retireReader (liveOrdinaryPreviewSnapshot);
-    ordinaryPreviewSnapshots.clear();
+    previewRouter.retireReader();
+    previewRouter.clear();
 }
 
 //==============================================================================

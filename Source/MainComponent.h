@@ -46,42 +46,12 @@
 #include "PhaseModulation.h"      // R5.10: the phase modulation panel's description
 #include "TransportStateMachine.h" // R6.1: the transport's state machine
 #include "SnapshotPublisher.h"     // R6.2: the snapshot publication
+#include "PreviewRouter.h"         // R6.3: the preview routes
 
 //==============================================================================
-// WP7: the audio preview routes.
-//
-// The score's ordinary scrub/freeze routes and the sample-extraction A/B
-// route are mutually exclusive. One atomic token is the arbiter: its low two
-// bits name the route and its upper bits carry that route's generation (the
-// extraction generation, or the ordinary route's reset serial). The audio
-// thread reads the token once per block, so an old extraction snapshot can
-// never be combined with a newly enabled scrub or freeze.
-enum class AudioPreviewRoute : std::uint8_t
-{
-    none = 0,
-    scrub,
-    freeze,
-    sampleExtract
-};
-
-constexpr std::uint64_t makeAudioPreviewRouteToken (AudioPreviewRoute route,
-                                                    std::uint64_t generation) noexcept
-{
-    constexpr std::uint64_t generationMask = (std::uint64_t { 1 } << 62) - 1;
-    return ((generation & generationMask) << 2)
-         | static_cast<std::uint64_t> (route);
-}
-
-constexpr AudioPreviewRoute audioPreviewRouteFromToken (std::uint64_t token) noexcept
-{
-    return static_cast<AudioPreviewRoute> (token & std::uint64_t { 3 });
-}
-
-constexpr std::uint64_t audioPreviewGenerationFromToken (std::uint64_t token) noexcept
-{
-    return token >> 2;
-}
-
+// WP7: the audio preview routes moved to their own owner in R6.3
+// (`Source/PreviewRouter.h`): the token, the ordinary record and the table.
+// The shell keeps *when* a source claims and the material itself.
 //==============================================================================
 // Main UPIC window: transport + score page + wavetable/envelope editors.
 // X=time, Y=pitch(log). Each arc = wavetable osc * envelope * intensity.
@@ -942,7 +912,7 @@ public:
     // WP7: the ordinary routes are cancelled on their own (a model
     // replacement, a transport start). The helper must never take the
     // extraction route with it.
-    void cancelOrdinaryPreviewRoutesForTest() { cancelOrdinaryPreviewRoutes(); }
+    void cancelOrdinaryPreviewRoutesForTest() { previewRouter.cancelOrdinary(); }
     bool sampleExtractPreviewUsesCycleForTest() const
     { return sampleExtractPanel != nullptr && sampleExtractPanel->isPreviewExtracted(); }
     bool sampleExtractPreviewActiveForTest() const
@@ -1082,17 +1052,15 @@ public:
     }
     AudioPreviewRoute audioPreviewRouteForTest() const
     {
-        return audioPreviewRouteFromToken (audioPreviewRouteToken.load (
-            std::memory_order_acquire));
+        return previewRouter.route();
     }
     std::uint64_t audioPreviewRouteGenerationForTest() const
     {
-        return audioPreviewGenerationFromToken (audioPreviewRouteToken.load (
-            std::memory_order_acquire));
+        return previewRouter.routeGeneration();
     }
     std::uint64_t ordinaryPreviewGenerationForTest() const
     {
-        return ordinaryPreviewGeneration.load (std::memory_order_acquire);
+        return previewRouter.ordinaryGeneration();
     }
     // Selftest-only: pause the next ordinary route claim after it captures
     // its lifecycle epoch. The host boundary can then run before the claim
@@ -1131,32 +1099,35 @@ public:
     }
     bool scrubPreviewActiveForTest() const
     {
-        return ordinaryPreviewState.scrubActive;
+        return previewRouter.copyOrdinaryState().scrubActive;
     }
     bool scrubFreezeActiveForTest() const
     {
-        return ordinaryPreviewState.freezeActive;
+        return previewRouter.copyOrdinaryState().freezeActive;
     }
     int scrubPreviewRemainingForTest() const
     {
-        return ordinaryPreviewState.scrubRemaining;
+        return previewRouter.copyOrdinaryState().scrubRemaining;
     }
     double scrubFreezeStopAtForTest() const
     {
-        return ordinaryPreviewState.freezeStopAtMs;
+        return previewRouter.copyOrdinaryState().freezeStopAtMs;
     }
     double scrubFreezeTransitionStartForTest() const
     {
-        return ordinaryPreviewState.transitionStartMs;
+        return previewRouter.copyOrdinaryState().transitionStartMs;
     }
     double scrubFreezeTransitionEndForTest() const
     {
-        return ordinaryPreviewState.transitionEndMs;
+        return previewRouter.copyOrdinaryState().transitionEndMs;
     }
     std::uint64_t ordinaryPreviewCoherenceFailureCountForTest() const
     {
-        return ordinaryPreviewCoherenceFailureCount.load (std::memory_order_relaxed);
+        return previewRouter.coherenceFailureCount();
     }
+    // R6.3: the owner itself, so the shell's doors can be compared with the
+    // router's state rather than with a second copy of it.
+    const upic::PreviewRouter& previewRouterForTest() const { return previewRouter; }
     bool audioFreezeActiveForTest() const { return audioFreezeActive; }
     bool audioFreezeExpiredForTest() const { return audioFreezeExpired; }
     std::uint64_t audioFreezeGenerationForTest() const { return audioFreezeGeneration; }
@@ -1172,7 +1143,7 @@ public:
                                                    &audioPreviewCallbackGate->closed);
     }
     void sampleExtractFreezeStopAtForTest (double stopAtMs)
-    { updateScrubFreezeStop (stopAtMs); }
+    { previewRouter.updateFreezeStop (stopAtMs); }
     int arcWaveformIdForTest (int arcId) const
     {
         for (const auto& a : curPage().arcs) if (a.id == arcId) return a.waveformId;
@@ -1681,72 +1652,24 @@ private:
     // it. It is the shell's half of the undo: the session owns the steps.
     bool restorePieceModel (const upic::PieceModel& model);
 
-    // WP7: publish the one route token that arbitrates the ordinary
-    // scrub/freeze routes and the extraction A/B route. The message thread
-    // calls this; the audio thread only reads the atomic token.
-    void setAudioPreviewRoute (AudioPreviewRoute route);
-
-    // Release the shared token only when the named route still owns it.
-    // This keeps one route's cancellation from stealing a route that was
-    // claimed after it (for example, a deferred extraction cancellation
-    // arriving after a new scrub).
-    void releaseAudioPreviewRouteIf (AudioPreviewRoute route);
-
-    // Release one exact token. The deferred lifecycle cancellation uses the
-    // extraction generation it captured, so it cannot cancel a newer preview.
-    void releaseAudioPreviewRouteTokenIf (std::uint64_t expectedToken);
-
-    // Capture a lifecycle epoch before preparing route state. After taking
-    // audioPreviewRouteLock, audioPreviewRouteClaimIsCurrent() decides
-    // whether that claim may still be published.
-    std::uint64_t audioPreviewRouteEpochForClaim() const;
-    bool audioPreviewRouteClaimIsCurrent (std::uint64_t epoch) const;
-
-    // The ordinary scrub/freeze request is published as one immutable
-    // versioned record. The message thread owns the source state; the audio
-    // thread takes the newest record through the same lock-free handover as
-    // the model snapshot, then owns the private transport state for that
-    // generation. No sequence of independent atomics can form a mixed record.
-    struct OrdinaryPreviewState
-    {
-        std::uint64_t generation = 0;
-        std::uint64_t scrubTransport = 0;
-        std::uint64_t freezeTransport = 0;
-        std::uint64_t freezePhase = 0;
-        bool scrubActive = false;
-        double scrubPlayhead = 0.0;
-        int scrubRemaining = 0;
-        double scrubRate = 1.0;
-        bool freezeActive = false;
-        double freezePlayhead = 0.0;
-        double freezeStopAtMs = 0.0;
-        double transitionStartMs = 0.0;
-        double transitionEndMs = 0.0;
-        std::uint64_t coherenceTag = 0;
-    };
-
-    struct OrdinaryPreviewSnapshot : SnapshotBase
-    {
-        explicit OrdinaryPreviewSnapshot (const OrdinaryPreviewState& s) : state (s) {}
-        OrdinaryPreviewState state;
-    };
-
-    static std::uint64_t ordinaryPreviewCoherenceTag (
-        const OrdinaryPreviewState& state) noexcept;
-    OrdinaryPreviewState copyOrdinaryPreviewStateForMessageThread() const noexcept;
-    void publishOrdinaryPreviewState (const OrdinaryPreviewState& state);
-    void clearOrdinaryPreviewRoutes();
-    // Ends an ordinary preview and releases its exact route token. Model
-    // replacement and transport start use this so an old request cannot
-    // render the replacement piece or resume after Stop.
-    void cancelOrdinaryPreviewRoutes();
+    // R6.3: the routes live in `Source/PreviewRouter.h` - the token, the
+    // ordinary record and the arbitration table. The shell keeps the calls
+    // into it and the material, not the state itself.
+    //
+    // The shell decides *when* an ordinary source claims (the gestures and
+    // the transport question) and hands the epoch to the router. The router
+    // rejects a stale epoch and applies the table under its own lock.
     bool claimScrubPreviewRoute (double timeSec, double rate);
     bool claimScrubFreezeRoute (double timeSec);
     void updateScrubFreezeStop (double stopAtMs);
     void cancelScrubFreezeRoute();
+    // Ends an ordinary preview and releases its exact route token. Model
+    // replacement and transport start use this so an old request cannot
+    // render the replacement piece or resume after Stop.
+    void cancelOrdinaryPreviewRoutes();
 
     // A host preparation/release is a hard boundary for every preview
-    // route. The lifecycle epoch is odd while the boundary is active and
+    // route. The router's epoch is odd while the boundary is active and
     // even between boundaries, so a publisher that captured either side of
     // the boundary is rejected instead of arming a route during preparation.
     // The caller holds audioPreviewLifecycleLock across the whole boundary.
@@ -1887,19 +1810,13 @@ private:
     std::atomic<bool> arcEditing { false }; // an arc is being dragged/drawn
     std::atomic<bool> muteWhileDragging { true };        // skip model publishes while editing
     std::atomic<int> dragSmoothMs { 20 };              // fade time on release
-    // WP7: the one authoritative preview-route token. The ordinary scrub and
-    // freeze routes and the extraction A/B route can never render together.
-    std::atomic<std::uint64_t> audioPreviewRouteToken { makeAudioPreviewRouteToken (
-        AudioPreviewRoute::none, 0) };
-    // Route publication and host lifecycle cancellation share this lock.
-    // The epoch lets a publisher that was waiting when a lifecycle boundary
-    // began notice that its claim is stale and refuse to arm a route.
-    juce::CriticalSection audioPreviewRouteLock;
-    // Serialises overlapping host preparation/release boundaries. The epoch
-    // is odd while a boundary is active and even between boundaries.
+    // R6.3: the token, the ordinary record and the arbitration table have
+    // one owner. The shell holds the lifecycle lock across a host boundary;
+    // the router holds the epoch and the route lock.
+    upic::PreviewRouter previewRouter;
+    // Serialises overlapping host preparation/release boundaries. The router's
+    // epoch is odd while a boundary is active and even between boundaries.
     juce::CriticalSection audioPreviewLifecycleLock;
-    std::atomic<std::uint64_t> audioPreviewLifecycleEpoch { 0 };
-    std::atomic<bool> audioPreviewLifecycleCancelling { false };
     // A lifecycle cancellation may have to cross from a host thread to the
     // message thread. This gate keeps a queued callback from touching the
     // component after an off-thread destructor has begun.
@@ -2080,18 +1997,6 @@ private:
     // separate from the published token so a selftest can distinguish the
     // route transition from the route that was live before the block.
     std::atomic<std::uint64_t> audioPreviewRouteTokenSeenForTest { 0 };
-
-    // The ordinary scrub/freeze request is an immutable handover record.
-    // The plain source state and these scalar mirrors are written under the
-    // route lock; the audio thread reads the coherent record itself.
-    OrdinaryPreviewState ordinaryPreviewState;
-    std::atomic<std::uint64_t> ordinaryPreviewGeneration { 0 };
-    std::atomic<std::uint64_t> ordinaryPreviewScrubTransport { 0 };
-    std::atomic<std::uint64_t> ordinaryPreviewFreezeTransport { 0 };
-    std::atomic<std::uint64_t> ordinaryPreviewFreezePhase { 0 };
-    SnapshotHandover<OrdinaryPreviewSnapshot> ordinaryPreviewSnapshots;
-    OrdinaryPreviewSnapshot* liveOrdinaryPreviewSnapshot = nullptr; // audio thread
-    std::atomic<std::uint64_t> ordinaryPreviewCoherenceFailureCount { 0 };
 
     // WP7: the extraction A/B preview's private transport. The message
     // thread owns the route request and publishes it with the immutable

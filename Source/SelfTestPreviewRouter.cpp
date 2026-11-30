@@ -126,6 +126,124 @@ void upic::runPreviewRouterChecks (upic::SelfTest& t)
                juce::String (narrowed));
     }
 
+    // --- the router itself: the edge the shell delegates to ----------------
+    {
+        upic::PreviewRouter router;
+        int extractionCancels = 0;
+        const auto cancelExtraction = [&extractionCancels] { ++extractionCancels; };
+
+        check (router.route() == AudioPreviewRoute::none
+               && router.routeGeneration() == 0
+               && router.ordinaryGeneration() == 0
+               && router.captureEpoch() == 0,
+               "R6.3 router: a fresh router owns nothing",
+               juce::String ((int) router.route()));
+
+        check (router.claimScrub (0, 1.25, 0.5, 64, cancelExtraction),
+               "R6.3 router: a scrub claim at a stable epoch is accepted");
+        check (router.route() == AudioPreviewRoute::scrub
+               && router.routeGeneration() == router.ordinaryGeneration()
+               && router.copyOrdinaryState().scrubActive
+               && router.copyOrdinaryState().scrubPlayhead == 1.25
+               && router.copyOrdinaryState().scrubRate == 0.5
+               && router.copyOrdinaryState().scrubRemaining == 64,
+               "R6.3 router: the scrub record and the token agree",
+               juce::String (router.routeGeneration()));
+
+        const auto scrubToken = router.routeToken();
+        check (router.claimFreeze (0, 2.0, 20.0, 32, cancelExtraction),
+               "R6.3 router: a freeze claim at a stable epoch is accepted");
+        check (router.route() == AudioPreviewRoute::freeze
+               && router.routeGeneration() == router.ordinaryGeneration()
+               && router.copyOrdinaryState().freezeActive
+               && router.copyOrdinaryState().scrubActive
+               && router.copyOrdinaryState().freezeStopAtMs == 0.0
+               && router.copyOrdinaryState().transitionEndMs
+                    > router.copyOrdinaryState().transitionStartMs,
+               "R6.3 router: the freeze interrupts the scrub and keeps both sides");
+        check (extractionCancels == 2,
+               "R6.3 router: every ordinary claim cancels the extraction family",
+               juce::String (extractionCancels));
+
+        const auto freezeToken = router.routeToken();
+        router.updateFreezeStop (1234.0);
+        check (router.copyOrdinaryState().freezeStopAtMs == 1234.0
+               && router.ordinaryGeneration()
+                    > audioPreviewGenerationFromToken (freezeToken)
+               && router.routeGeneration() == router.ordinaryGeneration(),
+               "R6.3 router: a tail replaces the record and the token");
+
+        // The exact-token release is the ownership rule: the stale scrub
+        // token must not clear the freeze that replaced it.
+        router.releaseRouteTokenIf (scrubToken);
+        check (router.route() == AudioPreviewRoute::freeze,
+               "R6.3 router: a stale token release is ignored");
+
+        const auto tailToken = router.routeToken();
+        router.releaseRouteTokenIf (tailToken);
+        check (router.route() == AudioPreviewRoute::none
+               && router.copyOrdinaryState().freezeActive,
+               "R6.3 router: the exact token release clears only the token");
+
+        router.cancelOrdinary();
+        check (router.route() == AudioPreviewRoute::none
+               && ! router.copyOrdinaryState().scrubActive
+               && ! router.copyOrdinaryState().freezeActive
+               && router.copyOrdinaryState().scrubRemaining == 0
+               && router.copyOrdinaryState().freezeStopAtMs == 0.0,
+               "R6.3 router: the ordinary cancel clears the record");
+
+        // The extraction claim clears the ordinary record and takes the
+        // token with the generation the shell prepares.
+        check (router.claimScrub (0, 0.5, 1.0, 8, cancelExtraction)
+               && router.copyOrdinaryState().scrubActive,
+               "R6.3 router: an ordinary claim is armed before the extraction");
+        check (router.claimExtraction (0, [] { return std::uint64_t { 41 }; }),
+               "R6.3 router: an extraction claim at a stable epoch is accepted");
+        check (router.route() == AudioPreviewRoute::sampleExtract
+               && router.routeGeneration() == 41
+               && ! router.copyOrdinaryState().scrubActive
+               && ! router.copyOrdinaryState().freezeActive,
+               "R6.3 router: the extraction claim takes the token and clears the ordinary record");
+        router.cancelOrdinary();
+        check (router.route() == AudioPreviewRoute::sampleExtract,
+               "R6.3 router: the ordinary cancel never steals the extraction route");
+
+        // A host boundary: odd epoch, no route, and claims captured on either
+        // side of it are refused.
+        const auto stableEpoch = router.captureEpoch();
+        router.beginLifecycle();
+        check ((router.captureEpoch() & 1u) == 1u
+               && router.route() == AudioPreviewRoute::none
+               && ! router.copyOrdinaryState().scrubActive,
+               "R6.3 router: the lifecycle boundary opens odd and empty");
+        check (! router.claimScrub (stableEpoch, 0.0, 1.0, 8, cancelExtraction)
+               && ! router.claimFreeze (stableEpoch, 0.0, 20.0, 8, cancelExtraction)
+               && ! router.claimExtraction (stableEpoch,
+                                            [] { return std::uint64_t { 42 }; }),
+               "R6.3 router: a claim from before the boundary is refused");
+        check (! router.claimScrub (router.captureEpoch(), 0.0, 1.0, 8,
+                                    cancelExtraction),
+               "R6.3 router: a claim inside the boundary is refused");
+        router.endLifecycle();
+        check ((router.captureEpoch() & 1u) == 0u
+               && router.claimScrub (router.captureEpoch(), 0.25, 1.0, 16,
+                                     cancelExtraction),
+               "R6.3 router: a claim after the boundary is accepted again");
+        check (router.route() == AudioPreviewRoute::scrub,
+               "R6.3 router: the post-boundary claim owns the token");
+
+        // The record reaches the audio thread through the handover, and the
+        // coherence tag travels with it.
+        const auto* const snapshot = router.takeOrdinary();
+        check (snapshot != nullptr
+               && router.ordinarySnapshotIsCoherent (*snapshot)
+               && snapshot->state.generation == router.ordinaryGeneration(),
+               "R6.3 router: the ordinary handover carries one coherent record");
+        router.retireReader();
+        router.clear();
+    }
+
     constexpr double sr = 44100.0;
     auto mcHolder = std::make_unique<MainComponent> (true);
     auto& mc = *mcHolder;
@@ -159,6 +277,17 @@ void upic::runPreviewRouterChecks (upic::SelfTest& t)
            && mc.scrubPreviewRemainingForTest() > 0,
            "R6.3 a scrub owns the token and publishes its generation",
            juce::String (scrubGeneration));
+
+    // The move commit's edge-vs-app check: the shell's doors read the one
+    // owner, not a second copy of its state.
+    check (mc.previewRouterForTest().route() == mc.audioPreviewRouteForTest()
+           && mc.previewRouterForTest().routeGeneration()
+                == mc.audioPreviewRouteGenerationForTest()
+           && mc.previewRouterForTest().ordinaryGeneration()
+                == mc.ordinaryPreviewGenerationForTest()
+           && mc.previewRouterForTest().copyOrdinaryState().scrubActive
+                == mc.scrubPreviewActiveForTest(),
+           "R6.3 the shell's doors read the router, not a second copy");
 
     mc.sampleExtractFreezeForTest (0.5);
     const auto freezeGeneration = mc.ordinaryPreviewGenerationForTest();
