@@ -1,0 +1,339 @@
+#if defined (_WIN32)
+ #ifndef NOMINMAX
+  #define NOMINMAX
+ #endif
+ #include <windows.h>
+#endif
+
+#include <JuceHeader.h>
+
+#include <atomic>
+#include <cmath>
+#include <memory>
+#include <thread>
+
+#include "AllocCounter.h"
+#include "MainComponent.h"
+#include "SelfTest.h"
+
+#if JUCE_WINDOWS
+namespace juce
+{
+    extern HWND juce_messageWindowHandle;
+}
+#endif
+
+//==============================================================================
+// R6.4: the audio runtime's lifecycle.
+//
+// The review's R024 gives the real-time audio one owner. R6.1's record named
+// the two facts still in the shell: the preparation state (the host's request
+// and the message thread's publication) and the callback gate (the lifetime
+// of a deferred message-thread callback). Before they move, this suite writes
+// the facts down at the level the owner will own them:
+//
+//   - a fresh shell has no preparation, and its callback is silent;
+//   - a message-thread preparation publishes one generation, and the callback
+//     renders;
+//   - a release moves the request, not the publication, and the callback is
+//     silent at once - even while the deferred cancellation is still queued;
+//   - an off-thread preparation is a request: the callback stays silent until
+//     the message thread applies the newest request, and a stale apply is
+//     refused;
+//   - the gate is open while the component is alive and closed at shutdown,
+//     never by a device release;
+//   - the scratch buffers take the largest host block, and a block beyond
+//     them is refused with silence rather than an out-of-bounds write.
+//
+// WP7 pins the preview material and the extraction lifecycle; the transport
+// suites pin the machine. This suite pins the runtime's own admission rule,
+// which is the part R6.4 moves.
+
+namespace
+{
+#if JUCE_WINDOWS
+    // The app is built with JUCE's modal-loop API disabled. This pumps the
+    // hidden message-manager window directly so a preparation queued from a
+    // host thread reaches the message thread while the selftest remains on
+    // the message thread.
+    bool pumpMessageManagerQueueOnce()
+    {
+        if (juce::juce_messageWindowHandle == nullptr)
+            return false;
+
+        MSG message;
+        bool pumped = false;
+        while (::PeekMessage (&message, juce::juce_messageWindowHandle,
+                              0, 0, PM_REMOVE))
+        {
+            ::TranslateMessage (&message);
+            ::DispatchMessage (&message);
+            pumped = true;
+        }
+        return pumped;
+    }
+#endif
+
+    template <typename Predicate>
+    bool drainMessageManagerQueueUntil (Predicate&& predicate, double timeoutMs = 2000.0)
+    {
+        const auto deadline = juce::Time::getMillisecondCounterHiRes() + timeoutMs;
+        for (;;)
+        {
+        #if JUCE_WINDOWS
+            if (pumpMessageManagerQueueOnce())
+            {
+                if (predicate())
+                    return true;
+                continue;
+            }
+        #endif
+            if (predicate())
+                return true;
+            if (juce::Time::getMillisecondCounterHiRes() >= deadline)
+                return false;
+            juce::Thread::sleep (1);
+        }
+    }
+
+    const juce::String onePagePiece =
+        "{\"master\":1,\"pages\":[{\"duration\":4,\"nextArcId\":2,\"arcs\":["
+        "{\"id\":1,\"mode\":0,\"waveformId\":1,\"envelopeId\":0,\"intensity\":0.8,"
+        "\"points\":[{\"t\":0,\"f\":220},{\"t\":4,\"f\":440}]}]}]}";
+
+    void fillSentinel (juce::AudioBuffer<float>& buffer, float value = 1.0f)
+    {
+        for (int c = 0; c < buffer.getNumChannels(); ++c)
+            for (int i = 0; i < buffer.getNumSamples(); ++i)
+                buffer.setSample (c, i, value);
+    }
+
+    bool isSilent (const juce::AudioBuffer<float>& buffer)
+    {
+        for (int c = 0; c < buffer.getNumChannels(); ++c)
+            for (int i = 0; i < buffer.getNumSamples(); ++i)
+                if (buffer.getSample (c, i) != 0.0f)
+                    return false;
+        return true;
+    }
+
+    double energyOf (const juce::AudioBuffer<float>& buffer)
+    {
+        double energy = 0.0;
+        for (int c = 0; c < buffer.getNumChannels(); ++c)
+            for (int i = 0; i < buffer.getNumSamples(); ++i)
+                energy += std::abs ((double) buffer.getSample (c, i));
+        return energy;
+    }
+}
+
+void upic::runAudioRuntimeChecks (upic::SelfTest& t)
+{
+    auto check = [&t] (bool ok, const juce::String& name, const juce::String& detail = {})
+    {
+        t.check (ok, name, detail);
+    };
+
+    constexpr double sr = 44100.0;
+
+    // --- a fresh shell: no preparation, no sound ---------------------------
+    {
+        auto mcHolder = std::make_unique<MainComponent> (true);
+        auto& mc = *mcHolder;
+
+        check (! mc.audioPreparationIsCurrentForTest()
+               && mc.audioRequestedPreparationGenerationForTest() == 0
+               && mc.audioPreparationGenerationForTest() == 0,
+               "R6.4 a fresh shell has no preparation",
+               juce::String (mc.audioRequestedPreparationGenerationForTest()) + "/"
+               + juce::String (mc.audioPreparationGenerationForTest()));
+
+        auto gate = mc.audioPreviewCallbackGateClosedFlagForTest();
+        check (gate != nullptr && ! gate->load (std::memory_order_acquire),
+               "R6.4 a fresh shell's deferred-work gate is open");
+
+        juce::AudioBuffer<float> out (2, 512);
+        fillSentinel (out);
+        juce::AudioSourceChannelInfo info (&out, 0, out.getNumSamples());
+        upic::allocCount = 0;
+        upic::allocCounting = true;
+        mc.getNextAudioBlock (info);
+        upic::allocCounting = false;
+        check (isSilent (out),
+               "R6.4 an unprepared callback is silent");
+        check (upic::allocCount == 0,
+               "R6.4 an unprepared callback does not allocate",
+               juce::String (upic::allocCount) + " allocation(s)");
+    }
+
+    // --- the message thread's preparation: request, apply, publish --------
+    {
+        auto mcHolder = std::make_unique<MainComponent> (true);
+        auto& mc = *mcHolder;
+        check (mc.loadFromVar (juce::JSON::parse (onePagePiece)),
+               "R6.4 the lifecycle fixture loads");
+
+        mc.prepareToPlay (512, sr);
+        check (mc.audioPreparationIsCurrentForTest()
+               && mc.audioRequestedPreparationGenerationForTest() == 1
+               && mc.audioPreparationGenerationForTest() == 1,
+               "R6.4 a message-thread preparation publishes one generation",
+               juce::String (mc.audioPreparationGenerationForTest()));
+        check (mc.getAudioSampleRate() == sr,
+               "R6.4 the preparation publishes the device's rate",
+               juce::String (mc.getAudioSampleRate()));
+
+        mc.startPlaybackForTest();
+        juce::AudioBuffer<float> out (2, 512);
+        juce::AudioSourceChannelInfo info (&out, 0, out.getNumSamples());
+        double energy = 0.0;
+        upic::allocCount = 0;
+        upic::allocCounting = true;
+        for (int block = 0; block < 3; ++block)
+        {
+            out.clear();
+            mc.getNextAudioBlock (info);
+            energy += energyOf (out);
+        }
+        upic::allocCounting = false;
+        check (energy > 0.0,
+               "R6.4 a prepared callback renders the score",
+               juce::String (energy, 3));
+        check (upic::allocCount == 0,
+               "R6.4 a prepared callback does not allocate",
+               juce::String (upic::allocCount) + " allocation(s)");
+    }
+
+    // --- a release: the request moves, the publication does not -----------
+    {
+        auto mcHolder = std::make_unique<MainComponent> (true);
+        auto& mc = *mcHolder;
+        check (mc.loadFromVar (juce::JSON::parse (onePagePiece)),
+               "R6.4 the release fixture loads");
+        mc.prepareToPlay (512, sr);
+        mc.releaseResources();
+        check (! mc.audioPreparationIsCurrentForTest()
+               && mc.audioRequestedPreparationGenerationForTest() == 2
+               && mc.audioPreparationGenerationForTest() == 1,
+               "R6.4 a release invalidates the preparation without publishing",
+               juce::String (mc.audioRequestedPreparationGenerationForTest()) + "/"
+               + juce::String (mc.audioPreparationGenerationForTest()));
+
+        juce::AudioBuffer<float> out (2, 512);
+        fillSentinel (out);
+        juce::AudioSourceChannelInfo info (&out, 0, out.getNumSamples());
+        mc.getNextAudioBlock (info);
+        check (isSilent (out),
+               "R6.4 a released callback is silent");
+
+        mc.prepareToPlay (512, sr);
+        check (mc.audioPreparationIsCurrentForTest()
+               && mc.audioRequestedPreparationGenerationForTest() == 3
+               && mc.audioPreparationGenerationForTest() == 3,
+               "R6.4 the next preparation publishes a newer generation",
+               juce::String (mc.audioPreparationGenerationForTest()));
+    }
+
+    // --- an off-thread preparation is a request, not permission -----------
+    {
+        auto mcHolder = std::make_unique<MainComponent> (true);
+        auto& mc = *mcHolder;
+        std::thread host ([&mc]
+        {
+            mc.prepareToPlay (256, 48000.0);
+            mc.prepareToPlay (1024, 96000.0);
+        });
+        host.join();
+
+        check (! mc.audioPreparationIsCurrentForTest()
+               && mc.audioRequestedPreparationGenerationForTest() == 2
+               && mc.audioPreparationGenerationForTest() == 0,
+               "R6.4 an off-thread preparation is a pending request",
+               juce::String (mc.audioRequestedPreparationGenerationForTest()) + "/"
+               + juce::String (mc.audioPreparationGenerationForTest()));
+
+        juce::AudioBuffer<float> out (2, 512);
+        fillSentinel (out);
+        juce::AudioSourceChannelInfo info (&out, 0, out.getNumSamples());
+        mc.getNextAudioBlock (info);
+        check (isSilent (out),
+               "R6.4 the callback is silent until the request is applied");
+
+        const bool published = drainMessageManagerQueueUntil (
+            [&mc] { return mc.audioPreparationIsCurrentForTest(); });
+        check (published,
+               "R6.4 the message thread publishes the newest request");
+        check (mc.audioRequestedPreparationGenerationForTest() == 2
+               && mc.audioPreparationGenerationForTest() == 2,
+               "R6.4 two off-thread requests publish once, the newest",
+               juce::String (mc.audioPreparationGenerationForTest()));
+        check (mc.getAudioSampleRate() == 96000.0,
+               "R6.4 the stale preparation did not apply its rate",
+               juce::String (mc.getAudioSampleRate()));
+    }
+
+    // --- an off-thread release is immediate -------------------------------
+    {
+        auto mcHolder = std::make_unique<MainComponent> (true);
+        auto& mc = *mcHolder;
+        mc.prepareToPlay (512, sr);
+        std::thread host ([&mc] { mc.releaseResources(); });
+        host.join();
+
+        check (! mc.audioPreparationIsCurrentForTest()
+               && mc.audioRequestedPreparationGenerationForTest() == 2
+               && mc.audioPreparationGenerationForTest() == 1,
+               "R6.4 an off-thread release invalidates at once",
+               juce::String (mc.audioRequestedPreparationGenerationForTest()) + "/"
+               + juce::String (mc.audioPreparationGenerationForTest()));
+
+        juce::AudioBuffer<float> out (2, 512);
+        fillSentinel (out);
+        juce::AudioSourceChannelInfo info (&out, 0, out.getNumSamples());
+        mc.getNextAudioBlock (info);
+        check (isSilent (out),
+               "R6.4 the callback is silent after an off-thread release");
+    }
+
+    // --- the gate is a lifetime, not a device state -----------------------
+    {
+        auto mcHolder = std::make_unique<MainComponent> (true);
+        auto gate = mcHolder->audioPreviewCallbackGateClosedFlagForTest();
+        mcHolder->releaseResources();
+        check (gate != nullptr && ! gate->load (std::memory_order_acquire),
+               "R6.4 a device release leaves the deferred-work gate open");
+        mcHolder.reset();
+        check (gate != nullptr && gate->load (std::memory_order_acquire),
+               "R6.4 shutdown closes the deferred-work gate");
+    }
+
+    // --- the buffers take the largest host block, not the last one --------
+    {
+        auto mcHolder = std::make_unique<MainComponent> (true);
+        auto& mc = *mcHolder;
+        check (mc.loadFromVar (juce::JSON::parse (onePagePiece)),
+               "R6.4 the buffer fixture loads");
+        mc.prepareToPlay (512, sr);
+        mc.startPlaybackForTest();
+
+        juce::AudioBuffer<float> out (2, 4096);
+        juce::AudioSourceChannelInfo info (&out, 0, out.getNumSamples());
+        double energy = 0.0;
+        for (int block = 0; block < 3; ++block)
+        {
+            out.clear();
+            mc.getNextAudioBlock (info);
+            energy += energyOf (out);
+        }
+        check (energy > 0.0,
+               "R6.4 a block larger than the prepared size still renders",
+               juce::String (energy, 3));
+
+        juce::AudioBuffer<float> big (2, MainComponent::kMaxAudioBlock + 1);
+        fillSentinel (big);
+        juce::AudioSourceChannelInfo bigInfo (&big, 0, big.getNumSamples());
+        mc.getNextAudioBlock (bigInfo);
+        check (isSilent (big),
+               "R6.4 a block beyond the scratch buffers is refused with silence");
+    }
+}

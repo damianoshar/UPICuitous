@@ -520,6 +520,10 @@ public:
     }
     std::uint64_t audioPreparationGenerationForTest() const
     { return publishedAudioPreparationGeneration.load (std::memory_order_acquire); }
+    // R6.4: the host's request, before the message thread applies it. It is
+    // what tells a pending preparation from one that was never asked for.
+    std::uint64_t audioRequestedPreparationGenerationForTest() const
+    { return requestedAudioPreparationGeneration.load (std::memory_order_acquire); }
     double pageDurationForTest() const { return curPage().durationSec; }
     // v1.33: the page's four spaces and an arc's space, so the selftest can
     // check that the controls really reach the model.

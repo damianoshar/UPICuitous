@@ -256,6 +256,9 @@ int upic::runSelfTest()
     // R6.3: the preview routes - the token, the table and the lifecycle
     // boundary.
     upic::runPreviewRouterChecks (t);
+    // R6.4: the audio runtime - the preparation generations and the
+    // deferred-work gate.
+    upic::runAudioRuntimeChecks (t);
     upic::runContinuityChecks (t);
     upic::runRealtimeChecks (t);
     upic::runArcOverrideChecks (t);
