@@ -1,8 +1,7 @@
 # The dependency-boundary check
 
 The architecture note for the boundary R8.1 introduced. It describes the
-check as it is after that phase, not as it is meant to be at the end of the
-refactoring.
+check as it is after the refactoring wave.
 
 ## Why a source-level check
 
@@ -66,8 +65,7 @@ The command dispatcher (`Source/CommandDispatcher.h`, R3.4) needs JUCE too
 - the label is a string and the snapshot it holds is a piece - and it is
 out of the groups for the same reason the session is: it is the application
 layer's mutation entry point. It is a header, so the source files the
-check counts do not change (53 of them now: R3.5's suite is the last one
-added).
+check counts do not change (90 of them now).
 
 An empty permitted list is a list: it forbids every project header. No group
 uses one yet - the leaf rule is for the day the domain's value types move
@@ -122,9 +120,9 @@ build. The gate's step is:
     B1/B2 the arc (1 file): no JUCE header, no header outside the group
     B1/B2 the arc's geometry (1 file): no JUCE header, no header outside the group
     B1/B2 the page (1 file): no JUCE header, no header outside the group
-    B3 the Projucer project lists all 69 source files
+    B3 the Projucer project lists all 90 source files
     B4 the plugin's two targets carry the same 20 source files
-    B5 the generated Visual Studio project lists all 69 source files
+    B5 the generated Visual Studio project lists all 90 source files
     dependency boundaries: 5 rules, 0 violations
 ```
 
@@ -145,10 +143,10 @@ FAILED: the dependency-boundary check failed
   an application core is R080's job.
 - **The CMake targets do not exist yet.** R079–R082 still to come; the check
   is what they will have to agree with.
-- **The test suites are not split yet.** R086–R089 (the 4,822-line model
-  test, the audio tests, the WP7 tests) are still to come, and they will add
-  their own boundaries - the selftests may keep using the shell's header,
-  but the domain-only headless target may not.
+- **The suites are split; the headless target is not.** R8.2-R8.4 split the
+  model, the audio, the engine and the WP7 self-tests into headers. R089's
+  domain-only headless target is still to come, tied to the domain wave; the
+  suites still compile against the app's translation units.
 - **The Android generated list.** `Builds/Android/app/CMakeLists.txt` lists
   the sources explicitly and is only rewritten by a Projucer resave, which
   the H5 wave owns. It is not checked here; B3 checks the `.jucer` it is

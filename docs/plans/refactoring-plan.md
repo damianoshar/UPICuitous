@@ -4048,6 +4048,58 @@ R5.3 note now points at it.
 **Gate.** The suite is 4,267/4,267, the smoke test is 39/39, the golden
 render and the legacy fixture are unchanged, and the full gate is green.
 
+### 6.64 R9.2 - the architecture decisions and migration guide
+
+R9's second step, and the review's R099 ("Publish architecture decisions and
+migration guide"). R9.1 removed the last forwarding layer; R9.2 writes down
+the decisions the wave made, so a reader of the tree does not have to
+reconstruct them from the phase notes.
+
+**What is published.** A permanent architecture area in the developer docs
+repository (`UPICuitous-docs/docs/architecture/`), 13 files:
+
+- `README.md` - the index and how the ADRs, the phase notes and the plan fit
+  together;
+- `overview.md` - the shape, the owners, what is still the shell and the
+  identity that must not move;
+- `module-dependencies.md` - the five boundary rules (B1-B5), the five
+  JUCE-free groups, the 20-case self-test and what is not covered;
+- `ownership-model.md` - the owners, their lifetimes and their contracts;
+- `threading-model.md` - the message, audio and host threads, the snapshot
+  handover, the preparation gate, the preview routes and the frequency-table
+  binding;
+- `migration-guide.md` - the old-to-new map, how to add an owner or an edge,
+  how to add a boundary rule, the build and test commands and the contracts
+  every change must keep;
+- `adr/` - six accepted ADRs: the modular monolith, the document's single
+  writer, the immutable snapshots, the command-based editing, the JUCE-free
+  domain edges and the plugin session.
+
+**What stays.** No code changes. The phase notes, the plan and the wave notes
+keep their roles; the architecture area links to them rather than copying
+them. The boundary note's counts and its "suites not split" bullet are
+brought up to date: 90 source files, the suites split by R8.2-R8.4, the
+headless target (R089) still open.
+
+**Why the developer docs repository.** The release repository's `docs/` is
+public; the developer notes are private by design. The plan stays in the
+release repository because it is the working record of the phases; the
+architecture decisions are reference material and live with the other
+developer notes.
+
+**The proof.** The docs repository commit `0f4346f` adds the area; a link
+check finds no broken relative link and no non-ASCII character in the new
+files. The app's tree is unchanged, so the gate stays at 4,267/4,267, smoke
+39/39, pluginval SUCCESS and boundaries 5 rules / 0 violations.
+
+**What is not covered yet.** R074 (shared interchange fixtures) remains.
+R100 ("Copy filtered backlog") is the review's planning-checklist meta-item,
+not a code or documentation deliverable. The CMake target split (R079-R082),
+the headless target (R089) and the application core (R080) stay deferred.
+
+The area is at `UPICuitous-docs/docs/architecture/` (private repository); its
+entry point is `docs/architecture/README.md`.
+
 ## 7. Deliberately not doing (yet)
 
 Taken from the review's own §62 "patterns to avoid", plus the adaptations in
@@ -4088,7 +4140,7 @@ Taken from the review's own §62 "patterns to avoid", plus the adaptations in
 | R6 Real-time audio | **shipped** | `aca31d9`, `b6e1662`, `94c03eb`, `7d0960b`, `0e0ef34`, `81ba0d5`, `a9f3156`, `de8609b` | app selftest 4,229/4,229, the transport's state and the table that moves it live at an edge of their own (`Source/TransportStateMachine.h`) - the four states, the two requests and the five edges - and the shell keeps the gain envelope, the engine reset, the playhead, the button and the mailbox; the transport's own suite 68/68, the machine's table walked on its own and the app walked through the same table agree cell by cell; the snapshot publication has an owner too (`Source/SnapshotPublisher.h`) - the handover, the policy (the epoch signal and the 2 s safety net) and the count - and the shell keeps the snapshot's content, the load and the capture that publish at once; the publisher's own suite 45/45, the publisher's policy walked on its own and the app walked through the same policy agree; the preview routes have an owner too (`Source/PreviewRouter.h`) - the token, the ordinary record and the arbitration table - and the shell keeps when a source claims, the transport question and the extraction panel; the router's own suite 63/63, the router's table walked on its own and the app walked through the same table agree; the audio runtime has an owner too (`Source/AudioRuntime.h`) - the preparation request/publication generations and the deferred-work gate - and the shell keeps the engine preparation, the host-thread deferral through JUCE's message queue, the callback body and the preview lifecycle boundary; the runtime's own suite 44/44, the runtime's generations and gate walked on its own and the app walked through the same generation contract agree, golden render `0x6d7571bdd80e3cd9` unchanged, legacy fixture `8BF28ABA7975` unchanged, plugin 0.38.0, smoke 22/22, pluginval strictness 5 SUCCESS, boundaries 5 rules / 0 violations (88 source files). |
 | R7 Plugin and platform | **R7.1 + R7.2 + R7.3 shipped** | `7f22f1a`, `427b50c`, `6bbb4d9`, `91c5bd5`, `3b7b5d6`, `3f0d7a5` | app selftest 4,267/4,267, the plugin's session has an owner of its own (`Plugin/PluginSession.h`) - the host's preparation and release, one host block (the MIDI, the transport, the bus channels and the render), the host state and its untrusted-blob checks, the latency callback and the component the editor attaches - while the processor keeps the JUCE host adapter (the bus layout, the playhead, the bus views and `createEditor`) and the shell keeps the application; the processor and the editor no longer include `MainComponent.h`, and only `PluginSession.cpp` does; the smoke test grew from 22 checks to 39 (15 at the characterization, 2 with the move) and covers processing with no editor, editor open/close during playback, state restore, repeated preparation/release, sample-rate and block-size changes, two independent instances and the editor's attachment; the stand-alone app's audio device has an adapter of its own (`Source/StandaloneAudioHost.h`) - the manager, the open and the close, the device callback and the prepare/release - while `MainComponent` is a `juce::AudioSource` and no longer inherits `juce::AudioAppComponent`; the settings overlay, the input count and the live-input reopen go through the host; the suite grew by 7 checks at the characterization and 9 with the move (4,229 -> 4,236 -> 4,245); the file and device platform APIs have edges of their own (`Source/ApplicationPaths.h`, `Source/FilePickerService.h`) - the app's folders, the chooser's request, lifetime and URL result, and the MIDI device list - while the shell keeps its words, the provider copy, the extension rule and the jobs; `PickedFile` and `MidiHub` stay as the platform file service and the MIDI device adapter; the suite grew by 9 checks at the characterization and 13 with the move (4,245 -> 4,254 -> 4,267); golden render `0x6d7571bdd80e3cd9` unchanged, legacy fixture `8BF28ABA7975` unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS, boundaries 5 rules / 0 violations (90 source files). |
 | R8 Build and tests | **R8.1 + R8.2 + R8.3 + R8.4 shipped** | `3c3293f`, `277b5c4`, `948e584`, `e953021`, `0744ba8`, `a8f08b8`, `6ab8870` | dependency boundaries 5 rules / 20 self-tests over five JUCE-free groups, the gate fails on a forbidden include, on a source the `.jucer` does not know and on a source missing from the plugin's list, app selftest 4,267/4,267, the model's 4,831-line self-test is split into eight subsystem headers over a 16-line aggregator (`Source/SelfTestModel*.h`), the audio's 2,982-line and engine's 1,585-line self-tests are split into five headers each over 13-line aggregators (`Source/SelfTestAudio*.h`, `Source/SelfTestEngine*.h`), the WP7's 2,717-line self-test is split into six behaviour headers plus a shared fixture over a 37-line aggregator (`Source/SelfTestWP7*.h`), the check bodies, names and order unchanged, all 4,267 PASS names identical before and after each split, the splits are header-only because the Android source list names the owning `.cpp` files, legacy fixture `8BF28ABA7975` unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS, boundaries 5 rules / 0 violations (90 source files). |
-| R9 Integration and cleanup | **R9.1 shipped** | `149350b`, `9b5f55b` | app selftest 4,267/4,267, the four `ScoreEditor` hit-test forwards (`arcsNear`, `pickArc`, `pickZone`, `zoneHandleAt`) are gone, `ScoreEditor::hitTester()` is public, the tools, the editor's gesture and the four self-test doors ask it directly, the hit tester's own suite 34/34, the answers body for body unchanged, the PASS names and order identical before and after, golden render `0x6d7571bdd80e3cd9` unchanged, legacy fixture `8BF28ABA7975` unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS, boundaries 5 rules / 0 violations (90 source files). R074 (shared interchange fixtures) and R099/R100 (the architecture decisions and migration guide) remain. |
+| R9 Integration and cleanup | **R9.1 + R9.2 shipped** | `149350b`, `9b5f55b`; docs `0f4346f` | app selftest 4,267/4,267, the four `ScoreEditor` hit-test forwards (`arcsNear`, `pickArc`, `pickZone`, `zoneHandleAt`) are gone, `ScoreEditor::hitTester()` is public, the tools, the editor's gesture and the four self-test doors ask it directly, the hit tester's own suite 34/34, the answers body for body unchanged, the PASS names and order identical before and after, golden render `0x6d7571bdd80e3cd9` unchanged, legacy fixture `8BF28ABA7975` unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS, boundaries 5 rules / 0 violations (90 source files). The architecture decisions and migration guide are published in `UPICuitous-docs/docs/architecture/` (13 files, six ADRs, the boundary note brought up to date, a link check clean), R074 (shared interchange fixtures) remains, R100 ("Copy filtered backlog") is the review's planning-checklist meta-item, not a deliverable. |
 
 Baseline commit: `b5368b1` (0.38.0), app selftest 1,785/1,785, legacy fixture
 `8BF28ABA7975…`, plugin 0.38.0, smoke 22/22, pluginval strictness 5 SUCCESS.
