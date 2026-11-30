@@ -24,6 +24,7 @@
 // (Source/SelfTestRecoveryRepository.cpp) pins them.
 #include <JuceHeader.h>
 
+#include "ApplicationPaths.h"
 #include "PieceCodec.h"
 #include "PieceLimits.h"
 #include "SampleCodec.h"
@@ -36,9 +37,8 @@ namespace upic
     // belongs to the user, not to the machine.
     inline juce::File recoveryDirectory()
     {
-        return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
-                    .getChildFile ("UPICuitous")
-                    .getChildFile ("recovery");
+        // R7.3: the folder is the application paths' (Source/ApplicationPaths.h).
+        return upic::paths::recoveryDirectory();
     }
 
     namespace recovery_detail

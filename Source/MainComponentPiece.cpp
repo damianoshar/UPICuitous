@@ -1,5 +1,8 @@
 #include "MainComponent.h"
+#include "ApplicationPaths.h"
 #include "DocumentRepository.h"
+#include "FilePickerService.h"
+#include "PickedFile.h"
 #include "RecoveryRepository.h"
 #include "PageCodec.h"
 #include "EnvelopeCodec.h"
@@ -277,16 +280,17 @@ void MainComponent::saveFile (std::function<void (bool)> onDone)
     // The safe pointer is checked before the body runs, so the raw `this`
     // below is only ever used while the component is alive.
     juce::Component::SafePointer<MainComponent> sp (this);
-    auto fc = std::make_shared<juce::FileChooser>("Save UPIC piece", juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("piece.upic.json"), "*.json");
-    fc->launchAsync(juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles,
-        [this, sp, fc, onDone](const juce::FileChooser& c){
+    // R7.3: the picker owns the chooser's lifetime and reads its URL.
+    upic::file_picker::saveFile ("Save UPIC piece",
+                                 upic::paths::documentsDirectory()
+                                     .getChildFile ("piece.upic.json"),
+                                 "*.json",
+        [sp, onDone] (const juce::URL& url) {
             if (sp == nullptr) return;
             // v1.33.4 (M17): the destination can be a document-provider URL
-            // (Android) - getResult() would drop it and the save would do
-            // nothing. A local destination is written in place (through a
+            // (Android). A local destination is written in place (through a
             // temporary sibling); a provider document is written through its
             // output stream.
-            const auto url = c.getURLResult();
             if (! url.isWellFormed())
             {
                 // the chooser was cancelled: the piece is still unsaved
@@ -388,16 +392,16 @@ void MainComponent::loadFile()
     // v1.33.4 (H11): the safe pointer is checked before the body runs, so the
     // raw `this` below is only ever used while the component is alive.
     juce::Component::SafePointer<MainComponent> sp (this);
-    auto fc = std::make_shared<juce::FileChooser>("Load UPIC piece", juce::File::getSpecialLocation(juce::File::userDocumentsDirectory), "*.json");
-    fc->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
-        [this, sp, fc](const juce::FileChooser& c){
+    // R7.3: the picker owns the chooser's lifetime and reads its URL.
+    upic::file_picker::openFile ("Load UPIC piece",
+                                 upic::paths::documentsDirectory(),
+                                 "*.json",
+        [sp] (const juce::URL& url) {
             if (sp == nullptr) return;
             // v1.33.4 (M17): the chooser can return a document-provider URL
-            // (Android) - getResult() drops it (it keeps only local files),
-            // so the load did nothing at all. The URL is read instead, and a
-            // provider document is copied into a local file first (the copy
-            // is bounded by the piece cap).
-            sp->loadFromURL (c.getURLResult());
+            // (Android). A provider document is copied into a local file
+            // first (the copy is bounded by the piece cap).
+            sp->loadFromURL (url);
         });
 }
 
@@ -473,19 +477,17 @@ void MainComponent::importScalaTuning()
     // v1.33.4 (H11): the safe pointer is checked before the body runs, so
     // the raw `this` below is only ever used while the component is alive.
     juce::Component::SafePointer<MainComponent> sp (this);
-    auto fc = std::make_shared<juce::FileChooser>(
-        "Import a Scala tuning (.scl)",
-        juce::File::getSpecialLocation(juce::File::userDocumentsDirectory),
-        "*.scl;*.SCL;*.txt");
-    fc->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
-        [this, sp, fc](const juce::FileChooser& c){
+    // R7.3: the picker owns the chooser's lifetime and reads its URL.
+    upic::file_picker::openFile ("Import a Scala tuning (.scl)",
+                                 upic::paths::documentsDirectory(),
+                                 "*.scl;*.SCL;*.txt",
+        [sp] (const juce::URL& url) {
             if (sp == nullptr) return;
             // v1.33.4 (M17): the chooser can return a document-provider URL
-            // (Android) - getResult() drops it, so the file is read through
-            // the URL instead.
+            // (Android); the file is read through the URL.
             upic::PickedFile picked;
             juce::String error;
-            if (! upic::readPickedFile (c.getURLResult(), picked,
+            if (! upic::readPickedFile (url, picked,
                                         (juce::int64) upic::limits::kMaxTuningBytes, error))
             {
                 sp->flash (error);
@@ -661,21 +663,18 @@ void MainComponent::loadSampleIntoSlot(int slotIndex)
     // v1.33.4 (H11): the safe pointer is checked before the body runs, so the
     // raw `this` below is only ever used while the component is alive.
     juce::Component::SafePointer<MainComponent> sp (this);
-    auto fc = std::make_shared<juce::FileChooser>(
-        "Load audio material (played + pitch-shifted along arcs)",
-        juce::File::getSpecialLocation(juce::File::userHomeDirectory),
-        "*.wav;*.flac;*.ogg;*.aiff;*.aif");
-    fc->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
-        [this, sp, fc, slotIndex](const juce::FileChooser& c){
+    // R7.3: the picker owns the chooser's lifetime and reads its URL.
+    upic::file_picker::openFile ("Load audio material (played + pitch-shifted along arcs)",
+                                 upic::paths::homeDirectory(),
+                                 "*.wav;*.flac;*.ogg;*.aiff;*.aif",
+        [sp, slotIndex] (const juce::URL& url) {
             if (sp == nullptr) return;
             // v1.33.4 (M17): the chooser can return a document-provider URL
-            // (Android) - getResult() drops it (it keeps only local files),
-            // so the import did nothing at all. The URL is read instead, and
-            // a provider document is copied into a local file first (the
-            // decoders need a file they can seek in).
+            // (Android); a provider document is copied into a local file
+            // first (the decoders need a file they can seek in).
             upic::PickedFile picked;
             juce::String error;
-            if (! upic::readPickedFile (c.getURLResult(), picked,
+            if (! upic::readPickedFile (url, picked,
                                         (juce::int64) upic::limits::kMaxTotalSampleBytes, error))
             {
                 sp->flash (error);

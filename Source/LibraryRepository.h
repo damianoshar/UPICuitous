@@ -32,6 +32,7 @@
 #include <set>
 #include <vector>
 
+#include "ApplicationPaths.h"
 #include "PieceLimits.h"
 #include "UserLibrary.h"
 
@@ -53,9 +54,8 @@ namespace upic
             if (rootOverride() != juce::File())
                 return rootOverride();
 
-            return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
-                     .getChildFile ("UPICuitous")
-                     .getChildFile ("Library");
+            // R7.3: the folder is the application paths' (Source/ApplicationPaths.h).
+            return upic::paths::libraryDirectory();
         }
 
         inline void setRootForTest (const juce::File& root) { rootOverride() = root; }

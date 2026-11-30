@@ -1,4 +1,7 @@
 #include "MainComponent.h"
+#include "ApplicationPaths.h"
+#include "FilePickerService.h"
+#include "PickedFile.h"
 #include <algorithm>
 #include <cmath>
 #include <fstream>
@@ -56,18 +59,16 @@ void MainComponent::exportStems()
     // v1.33.4 (H11): the chooser can stay open while the window is closed,
     // so the callback carries a safe pointer instead of a raw `this`.
     juce::Component::SafePointer<MainComponent> sp (this);
-    auto fc = std::make_shared<juce::FileChooser>(
+    // R7.3: the picker owns the chooser's lifetime and reads its URL.
+    upic::file_picker::chooseDirectory (
         "Export stems (one WAV per voice and per mixer channel) -- choose a folder",
-        juce::File::getSpecialLocation(juce::File::userDocumentsDirectory), "");
-    fc->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories,
-        [sp, fc](const juce::FileChooser& c){
+        upic::paths::documentsDirectory(),
+        [sp] (const juce::URL& url) {
             if (sp == nullptr) return;
             // v1.33.4 (M17): the folder can be a document tree (Android).
-            // getResult() drops it (it keeps only local files), so the export
-            // did nothing at all. A provider folder cannot be written to
-            // directly: the stems are rendered into a local temporary folder
-            // and then copied into the chosen tree.
-            const auto url = c.getURLResult();
+            // A provider folder cannot be written to directly: the stems are
+            // rendered into a local temporary folder and then copied into
+            // the chosen tree.
             if (! url.isWellFormed()) return;
             const bool isLocal = upic::isPlainFileURL (url);
             juce::File dir;
@@ -77,7 +78,7 @@ void MainComponent::exportStems()
             }
             else
             {
-                dir = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                dir = upic::paths::tempDirectory()
                           .getChildFile ("upic_stems_export");
                 dir.deleteRecursively();
                 if (! dir.createDirectory())

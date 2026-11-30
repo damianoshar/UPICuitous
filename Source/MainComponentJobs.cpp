@@ -1,4 +1,7 @@
 #include "MainComponent.h"
+#include "ApplicationPaths.h"
+#include "FilePickerService.h"
+#include "PickedFile.h"
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -286,16 +289,18 @@ void MainComponent::renderWav()
     // v1.33.4 (H11): the chooser can stay open while the window is closed,
     // so the callback carries a safe pointer instead of a raw `this`.
     juce::Component::SafePointer<MainComponent> sp (this);
-    auto fc = std::make_shared<juce::FileChooser>("Render current page to WAV", juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("upic-page.wav"), "*.wav");
-    fc->launchAsync(juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles,
-        [sp, fc](const juce::FileChooser& c){
+    // R7.3: the picker owns the chooser's lifetime and reads its URL.
+    upic::file_picker::saveFile ("Render current page to WAV",
+                                 upic::paths::documentsDirectory()
+                                     .getChildFile ("upic-page.wav"),
+                                 "*.wav",
+        [sp] (const juce::URL& picked) {
             if (sp == nullptr) return;
             // v1.33.4 (M17): the destination can be a document-provider URL
-            // (Android) - getResult() would drop it and the render would do
-            // nothing. A local destination is rendered straight into the
+            // (Android). A local destination is rendered straight into the
             // file; a provider document is rendered into a local temporary
             // file and then copied into the chosen document.
-            const auto url = upic::pickedURLWithExtension (c.getURLResult(), "wav");
+            const auto url = upic::pickedURLWithExtension (picked, "wav");
             if (! url.isWellFormed()) return;
             // v1.33.4 (M28): the render runs on a worker thread, so the
             // window stays alive and the audio thread is not held up by it.

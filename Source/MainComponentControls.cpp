@@ -1,4 +1,6 @@
 #include "MainComponent.h"
+#include "FilePickerService.h"
+#include "PickedFile.h"
 #include "TextTheme.h"   // R5.24: the app's text, at an edge of its own
 #include "TypeTheme.h"   // R5.26: the app's typography, at an edge of its own
 #include <algorithm>
@@ -2669,26 +2671,18 @@ void MainComponent::buildPmControls()
         pushVoice();
     };
     pmImportBtn.onClick = [this]{
-        // v1.33.4 (H12): the chooser has to outlive the asynchronous
-        // selection. A stack-local FileChooser is destroyed when this
-        // handler returns, and JUCE drops the pending callback with it
-        // (FileChooser::~FileChooser clears asyncCallback), so the import
-        // never ran at all. The shared_ptr in the lambda keeps the chooser
-        // alive until the callback has been delivered; the safe pointer
-        // covers the case that the window is gone before that happens.
+        // R7.3: the picker keeps the chooser alive; the safe pointer covers
+        // the case that the window is gone before the selection arrives.
         juce::Component::SafePointer<MainComponent> sp (this);
-        auto fc = std::make_shared<juce::FileChooser> ("Import PM preset", juce::File(), "*.preset");
-        fc->launchAsync (juce::FileBrowserComponent::openMode
-                         | juce::FileBrowserComponent::canSelectFiles,
-                         [sp, fc] (const juce::FileChooser& c) {
+        upic::file_picker::openFile ("Import PM preset", juce::File(), "*.preset",
+                                     [sp] (const juce::URL& url) {
             if (sp == nullptr) return;
             // v1.33.4 (M17): the chooser can return a document-provider URL
-            // (Android) - getResult() drops it (it keeps only local files),
-            // so the import did nothing at all. The URL is read instead, and
-            // a provider document is copied into a local file first.
+            // (Android); a provider document is copied into a local file
+            // first.
             upic::PickedFile picked;
             juce::String error;
-            if (! upic::readPickedFile (c.getURLResult(), picked,
+            if (! upic::readPickedFile (url, picked,
                                         (juce::int64) upic::limits::kMaxPieceBytes, error))
             {
                 sp->flash (error);
@@ -2701,20 +2695,17 @@ void MainComponent::buildPmControls()
         if (score.getSelectedArcs().empty()) { flash ("Select a PM arc first"); return; }
         const juce::String text = buildPmPresetText();
         if (text.isEmpty()) { flash ("Selected arc is not PM"); return; }
-        // v1.33.4 (H12): the chooser has to outlive the asynchronous
-        // selection - see the import above.
+        // R7.3: the picker keeps the chooser alive; the safe pointer covers
+        // the case that the window is gone before the selection arrives.
         juce::Component::SafePointer<MainComponent> sp (this);
-        auto fc = std::make_shared<juce::FileChooser> ("Export PM preset", juce::File(), "*.preset");
-        fc->launchAsync (juce::FileBrowserComponent::saveMode
-                         | juce::FileBrowserComponent::canSelectFiles,
-                         [sp, fc, text] (const juce::FileChooser& c) {
+        upic::file_picker::saveFile ("Export PM preset", juce::File(), "*.preset",
+                                     [sp, text] (const juce::URL& picked) {
             if (sp == nullptr) return;
             // v1.33.4 (M17): the destination can be a document-provider URL
-            // (Android) - getResult() would drop it and the export would do
-            // nothing. A local destination keeps the old behaviour (the
+            // (Android). A local destination keeps the old behaviour (the
             // extension is forced, the write goes through a temporary
             // sibling); a provider document is written through its stream.
-            const auto url = upic::pickedURLWithExtension (c.getURLResult(), "preset");
+            const auto url = upic::pickedURLWithExtension (picked, "preset");
             if (! url.isWellFormed()) return;
             juce::String error;
             if (! upic::writePickedBytes (url, text.toRawUTF8(),
