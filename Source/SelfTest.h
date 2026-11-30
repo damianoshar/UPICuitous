@@ -134,6 +134,7 @@ namespace upic
     void runMaterialChecks (SelfTest& t); // M5: the per-slot Ref and the material's edits
     void runEditorChecks (SelfTest& t);
     void runSnapshotChecks (SelfTest& t);
+    void runSnapshotPublisherChecks (SelfTest& t); // R6.2: the snapshot publication
     void runContinuityChecks (SelfTest& t);
     void runRealtimeChecks (SelfTest& t);
     void runArcOverrideChecks (SelfTest& t);

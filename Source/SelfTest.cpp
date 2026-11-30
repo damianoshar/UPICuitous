@@ -250,6 +250,9 @@ int upic::runSelfTest()
     upic::runMaterialChecks (t);
     upic::runEditorChecks (t);
     upic::runSnapshotChecks (t);
+    // R6.2: the snapshot publication - the handover, the policy and the
+    // count.
+    upic::runSnapshotPublisherChecks (t);
     upic::runContinuityChecks (t);
     upic::runRealtimeChecks (t);
     upic::runArcOverrideChecks (t);
