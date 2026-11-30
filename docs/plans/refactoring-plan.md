@@ -3748,6 +3748,87 @@ The device, the callback and the lifetime are described in
 **Gate.** The suite is 4,245/4,245, the smoke test is 39/39, the golden render
 and the legacy fixture are unchanged, and the full gate is green.
 
+### 6.59 R7.3 - the file and device platform APIs
+
+R7's third executable step, and the review's R078 ("Consolidate file and
+device platform APIs"). The review's R077 ("Consolidate Android platform
+adapters") is deferred: it is Android-only, the Windows-only gate cannot
+compile the `JUCE_ANDROID` branch, and the Android project is frozen and
+stale. So this step takes R078.
+
+**What moves.** Two header-only edges:
+
+- `Source/ApplicationPaths.h` - the app's folders: the application-data root
+  (`<userApplicationData>/UPICuitous`), the recovery folder, the library
+  folder, documents, home and temp. `recoveryDirectory()` and
+  `library_repository::rootFolder()` keep their names and delegate; the
+  library override still wins in the tests.
+- `Source/FilePickerService.h` - the chooser: `Request` (title, initial
+  folder, pattern, flags), `Completion` (a `juce::URL`), and
+  `openFile`/`saveFile`/`chooseDirectory`. The default launcher builds the
+  `juce::FileChooser`, keeps it alive through the callback and reads
+  `getURLResult()` once. A launcher override is the test seam.
+
+The old code built the recovery and library folders from the same literal
+expression in two repositories, and built documents, home and temp at the
+eight chooser sites and the stems export. Each chooser site also built its
+own `FileChooser`, captured the `shared_ptr` and read the URL.
+
+**What stays.** The shell's words and its handling of the result: every
+title, initial folder and pattern; the safe pointer; the provider copy
+(`PickedFile`); the forced extension (`pickedURLWithExtension`); the
+temporary stems folder and the jobs. `PickedFile` and `MidiHub` stay as they
+are - they already are the platform file service and the MIDI device
+adapter. No new boundary rule.
+
+**The picker contract.** `openFile()` asks for `openMode | canSelectFiles`;
+`saveFile()` for `saveMode | canSelectFiles`; `chooseDirectory()` for
+`openMode | canSelectDirectories`. The completion receives a `juce::URL`,
+never a `juce::File`: a local file is a `file://` URL, Android's document
+provider is a `content://` URL, and a cancelled chooser is an invalid URL.
+The service reads `getURLResult()` once, so a call site cannot regress to
+`getResult()`, which drops the provider URL. The chooser outlives the
+selection: the default launcher captures the `shared_ptr` in JUCE's
+callback, the same rule the old call sites wrote out eight times.
+
+**The contract.** `Source/SelfTestPlatformAdapters.cpp` grew from 0 to 9
+checks at the characterization and to 22 with the move (4,245 -> 4,254 ->
+4,267).
+
+The characterization wrote the old edges down: the recovery folder, the
+library folder, that they are separate and share the app root; a plain file
+URL is local, a provider URL is not; the local extension is forced and the
+provider name is kept; the MIDI device list is JUCE's list.
+
+The move added the six path values, the picker's three requests, the URL the
+completion receives, the cancelled chooser, and the two shell dialogs the
+suite can reach without a window: the save dialog and the Scala import. Both
+go through the picker with the old title, initial folder and pattern.
+
+**The suite has teeth.** Two perturbations make 1 check fail each: changing
+`chooseDirectory()`'s flags to `saveMode` fails "the file picker asks for a
+folder"; dropping the save dialog's `piece.upic.json` name fails "the shell's
+save dialog goes through the file picker". Both were run, then reverted.
+
+**The edge.** Both files are header-only: the Android CMake list cannot be
+edited, so a new `Source/*.cpp` would be invisible to that build. The
+`.jucer` lists both headers, and B3/B5 see 90 source files (the new suite
+file is the 90th). The gate's five JUCE-free groups are unchanged.
+
+**What is not covered yet.** The real chooser needs a window; the fake
+launcher replaces the default one, so the default launcher's
+`getURLResult()` read is not exercised by the suite - the completion
+contract is. The provider path is Android's; the suite classifies a
+`content://` URL but does not read or write one on this machine. A live MIDI
+device is not opened; the suite pins the device list and the hub's fake
+device, not a keyboard. R077 remains deferred.
+
+The folders, the picker and the device edge are described in
+[`platform-file-device-apis.md`](platform-file-device-apis.md).
+
+**Gate.** The suite is 4,267/4,267, the smoke test is 39/39, the golden
+render and the legacy fixture are unchanged, and the full gate is green.
+
 ## 7. Deliberately not doing (yet)
 
 Taken from the review's own §62 "patterns to avoid", plus the adaptations in
@@ -3755,6 +3836,11 @@ Taken from the review's own §62 "patterns to avoid", plus the adaptations in
 
 - **No bulk file move.** No `Source/Domain/…` tree until a module is actually
   extracted into it.
+- **R077 (Android window adapters) deferred.** The review's Android
+  consolidation cannot be verified by the Windows-only gate: the
+  `JUCE_ANDROID` branch does not compile here, and the Android project is
+  frozen and stale. R7 takes R078 instead; R077 waits for a working Android
+  build.
 - **No JUCE type migration** in the domain. `juce::String` and `juce::var`
   stay at the edges; the piece format is JSON and the codec is `juce::var`.
   What the wave moves is the *file format* out of the domain's data, one
@@ -3781,7 +3867,7 @@ Taken from the review's own §62 "patterns to avoid", plus the adaptations in
 | R4 Persistence | **R4.1 + R4.2 + R4.3 + R4.4 shipped** | `479d99b`, `6691a55`, `808dd88`, `f2e6fe2`, `d9762fb`, `04b9619`, `27b4305`, `ac0b707` | app selftest 3,166/3,166, the document's file format lives at the codec edge (`Source/PieceCodec.h`) - the decode, the migration, the validation and the repairs - and the shell keeps the commit, the codec's own suite 82/82, a refused document leaves the piece alone, the document's file adapter lives at an edge of its own (`Source/DocumentRepository.h`) - the read, the write and the size limits - and the shell keeps the picking and the wording, the adapter's own suite 22/22, the recovery snapshot's storage lives at an edge of its own (`Source/RecoveryRepository.h`) - the folder, the write, the read and the cleanup - and the shell keeps the service and the words, the repository's own suite 21/21, the user library's storage lives at an edge of its own (`Source/LibraryRepository.h`) - the folder, the atomic write, the validated read, the listing and the reveal - while the asset's format stays in `Source/UserLibrary.h` and the shell keeps the service, the library repository's own suite 47/47, golden render `0x6d7571bdd80e3cd9` unchanged, legacy fixture `8BF28ABA7975` unchanged, plugin 0.38.0, smoke 22/22, pluginval strictness 5 SUCCESS. |
 | R5 UI decomposition | **R5.1, R5.2, R5.3, R5.4, R5.5, R5.6, R5.7, R5.8, R5.9, R5.10, R5.11, R5.12, R5.13, R5.14, R5.15, R5.16, R5.17, R5.18, R5.19, R5.20, R5.21, R5.22, R5.23, R5.24, R5.25 and R5.26 shipped** | `bf1ad70`, `e7dd14c`, `c2437c2`, `3b23d62`, `be94fc2`, `a563576`, `a3b3eb0`, `1d6ad4d`, `40f93dd`, `caaf6cd`, `4793e09`, `c960480`, `2cd45f1`, `39e7cbb`, `c84a287`, `9dbd160`, `3148d5d`, `60b7224`, `27c85a6`, `1112dc3`, `7ce31c9`, `cb6595c`, `14a2c83`, `4ba1c49`, `53f3ca0`, `167fa8e`, `d9e534d`, `4e73ff4`, `70ec20c`, `06413aa`, `8cd1a87`, `c375f08`, `fa16099`, `23fe4e7`, `b00f58b`, `b40f2f8`, `fdc20f0`, `c0938e5`, `5e126c4`, `72524c4`, `cfc5811`, `13e3998`, `c24fbc9`, `2396674`, `dedc62c`, `f4ed294`, `f1de4fd`, `545400d`, `c536d1d`, `70ffc34`, `90b5dfb`, `617992d`, `54d565d` | app selftest 4,009/4,009, the score canvas's render lives at an edge of its own (`Source/ScoreRenderer.h`) - the frame, the grid, the zones, the arcs, the gesture and the playhead - while the editor keeps the gesture, the selection and the commands; the canvas's coordinates live at an edge of their own (`Source/ScoreCoordinateMapper.h`) and the hit testing at another (`Source/ScoreHitTester.h`), so the drawing and the hit testing share one mapping; each drawing mode has its own controller (`Source/ScoreEditingTools.h`), so the mouse handlers no longer accumulate a condition per mode; each gesture has an explicit transaction (`Source/ScoreGestureTransaction.h`), so it ends in a command or in nothing - never in a dangling command; and the material inspector's contents live in one description (`Source/MaterialInspector.h`), so the material card and the visibility rules can no longer disagree. R5.7 gives the sieve and the frequency controls descriptions of their own (`Source/SievePanel.h`, `Source/FrequencyInspector.h`) and a shared cell vocabulary (`Source/InspectorCell.h`), so the time grid's divisions, the remainder list's text format and the ambitus's "Custom" item id are each written down once. R5.8 gives the sequence card and the performance transport one description of their own (`Source/SequenceTransport.h`), so the card's cells, the three surfaces' wording, the press rule, the tempo's domain and the page-duration fallback are each written down once. R5.9 gives the channel and the modulation controls descriptions of their own (`Source/ChannelControls.h`, `Source/ModulationControls.h`), so the two cards' cells, the channel list's item ids, the modulation list's items and ids, the target rule and the depth's domain are each written down once. R5.10 gives the MIDI settings, the sample material, the live input and the phase modulation descriptions of their own (`Source/MidiSettings.h`, `Source/SampleMaterial.h`, `Source/LiveInput.h`, `Source/PhaseModulation.h`), so the four learn rows' captions, the device list's item ids, the slot list's item ids, the pitch lists' items and ids, the level's and the input gain's domains, the operator counts, the six presets and the three knobs' domains are each written down once. R5.11 gives the overlay card shell one description (`Source/OverlayCard.h`), so the eight shells' card rectangle, their card's maximum size and the content's padding are each written down once. R5.12 gives the card shell one look (`Source/CardTheme.h`), so the eight shells' backdrop, card, border and corner radius are each written down once. R5.13 gives the curve editors one mapping (`Source/CurvePlot.h`), so the unit square, its inverse and the freehand rule are each written down once. R5.14 gives the canvases one look (`Source/CanvasTheme.h`), so the overlay and inspector surfaces' fill and border are each written down once. R5.15 gives the lists one look (`Source/ListTheme.h`), so the three lists' surface, border and selected row are each written down once. R5.16 gives the score's grid one look (`Source/ScoreGridTheme.h`), so the score canvas's five grid roles are each written down once. R5.17 gives the sieve zones one look (`Source/ScoreZoneTheme.h`), so the score canvas's four zone roles are each written down once. R5.18 gives the score's chrome one look (`Source/ScoreChromeTheme.h`), so the score canvas's six chrome roles are each written down once. R5.19 gives the score's guides one look (`Source/ScoreGuideTheme.h`), so the score canvas's three sieve-guide roles are each written down once. R5.20 gives the score's gesture one look (`Source/ScoreGestureTheme.h`), so the score canvas's three gesture roles are each written down once - the score's palette is now whole. R5.21 gives the app's whole look one owner (`Source/ThemeRegistry.h`), so every named role is written down once per theme, and a second theme is a table rather than a hunt through the renderer. R5.22 gives the app's look and feel an edge of its own (`Source/UpicLookAndFeel.h`), so the fonts, the icons and the knob's fallback track live in a file of their own instead of inside the window's shell. R5.23 gives the controls' look one owner (`Source/ControlTheme.h` over the registry's ninth slice), so the sliders, the button's face, the knob's disc and the knob's value editor are each written down once per theme. R5.24 gives the app's text one owner (`Source/TextTheme.h` over the registry's tenth slice), so the window's labels, the panels' labels, the lists' row text, the status line and the hints are each written down once per theme. R5.25 gives the arc list's palette one owner (`Source/ArcListTheme.h` over the registry's eleventh slice), so the panel's frame, the column header, the selected row's wash, the rows' titles and their columns, the Rev box and the mode box are each written down once per theme. R5.26 gives the app's type one owner (`Source/TypeTheme.h` over the registry's twelfth slice), so the panels' titles, the sections' labels, the rows' text, the hints, the plots' captions, the score canvas' labels, the knob's caption and the toggles' and the buttons' design sizes are each written down once per theme. The render's own suite 73/73, the mapper's own suite 14/14, the registry's own suite 27/27, the look and feel's own suite 13/13, the controls' own suite 31/31, the text's own suite 18/18, the arc list's own suite 19/19, the type's own suite 43/43, the hit tester's own suite 34/34, the tools' own suite 45/45, the transactions' own suite 45/45, the inspector's own suite 50/50, the sieve panel's own suite 42/42, the frequency inspector's own suite 29/29, the sequence transport's own suite 45/45, the channel controls' own suite 26/26, the modulation controls' own suite 38/38, the MIDI settings' own suite 28/28, the sample material's own suite 26/26, the live input's own suite 31/31, the phase modulation's own suite 26/26, the overlay card's own suite 38/38, the card theme's own suite 26/26, the curve plot's own suite 24/24, the canvas theme's own suite 28/28, the list theme's own suite 24/24, golden render `0x6d7571bdd80e3cd9` unchanged, legacy fixture `8BF28ABA7975` unchanged, plugin 0.38.0, smoke 22/22, pluginval strictness 5 SUCCESS. |
 | R6 Real-time audio | **shipped** | `aca31d9`, `b6e1662`, `94c03eb`, `7d0960b`, `0e0ef34`, `81ba0d5`, `a9f3156`, `de8609b` | app selftest 4,229/4,229, the transport's state and the table that moves it live at an edge of their own (`Source/TransportStateMachine.h`) - the four states, the two requests and the five edges - and the shell keeps the gain envelope, the engine reset, the playhead, the button and the mailbox; the transport's own suite 68/68, the machine's table walked on its own and the app walked through the same table agree cell by cell; the snapshot publication has an owner too (`Source/SnapshotPublisher.h`) - the handover, the policy (the epoch signal and the 2 s safety net) and the count - and the shell keeps the snapshot's content, the load and the capture that publish at once; the publisher's own suite 45/45, the publisher's policy walked on its own and the app walked through the same policy agree; the preview routes have an owner too (`Source/PreviewRouter.h`) - the token, the ordinary record and the arbitration table - and the shell keeps when a source claims, the transport question and the extraction panel; the router's own suite 63/63, the router's table walked on its own and the app walked through the same table agree; the audio runtime has an owner too (`Source/AudioRuntime.h`) - the preparation request/publication generations and the deferred-work gate - and the shell keeps the engine preparation, the host-thread deferral through JUCE's message queue, the callback body and the preview lifecycle boundary; the runtime's own suite 44/44, the runtime's generations and gate walked on its own and the app walked through the same generation contract agree, golden render `0x6d7571bdd80e3cd9` unchanged, legacy fixture `8BF28ABA7975` unchanged, plugin 0.38.0, smoke 22/22, pluginval strictness 5 SUCCESS, boundaries 5 rules / 0 violations (88 source files). |
-| R7 Plugin and platform | **R7.1 + R7.2 shipped** | `7f22f1a`, `427b50c`, `6bbb4d9`, `91c5bd5` | app selftest 4,245/4,245, the plugin's session has an owner of its own (`Plugin/PluginSession.h`) - the host's preparation and release, one host block (the MIDI, the transport, the bus channels and the render), the host state and its untrusted-blob checks, the latency callback and the component the editor attaches - while the processor keeps the JUCE host adapter (the bus layout, the playhead, the bus views and `createEditor`) and the shell keeps the application; the processor and the editor no longer include `MainComponent.h`, and only `PluginSession.cpp` does; the smoke test grew from 22 checks to 39 (15 at the characterization, 2 with the move) and covers processing with no editor, editor open/close during playback, state restore, repeated preparation/release, sample-rate and block-size changes, two independent instances and the editor's attachment; the stand-alone app's audio device has an adapter of its own (`Source/StandaloneAudioHost.h`) - the manager, the open and the close, the device callback and the prepare/release - while `MainComponent` is a `juce::AudioSource` and no longer inherits `juce::AudioAppComponent`; the settings overlay, the input count and the live-input reopen go through the host; the suite grew by 7 checks at the characterization and 9 with the move (4,229 -> 4,236 -> 4,245); golden render `0x6d7571bdd80e3cd9` unchanged, legacy fixture `8BF28ABA7975` unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS, boundaries 5 rules / 0 violations (89 source files). |
+| R7 Plugin and platform | **R7.1 + R7.2 + R7.3 shipped** | `7f22f1a`, `427b50c`, `6bbb4d9`, `91c5bd5`, `3b7b5d6`, `3f0d7a5` | app selftest 4,267/4,267, the plugin's session has an owner of its own (`Plugin/PluginSession.h`) - the host's preparation and release, one host block (the MIDI, the transport, the bus channels and the render), the host state and its untrusted-blob checks, the latency callback and the component the editor attaches - while the processor keeps the JUCE host adapter (the bus layout, the playhead, the bus views and `createEditor`) and the shell keeps the application; the processor and the editor no longer include `MainComponent.h`, and only `PluginSession.cpp` does; the smoke test grew from 22 checks to 39 (15 at the characterization, 2 with the move) and covers processing with no editor, editor open/close during playback, state restore, repeated preparation/release, sample-rate and block-size changes, two independent instances and the editor's attachment; the stand-alone app's audio device has an adapter of its own (`Source/StandaloneAudioHost.h`) - the manager, the open and the close, the device callback and the prepare/release - while `MainComponent` is a `juce::AudioSource` and no longer inherits `juce::AudioAppComponent`; the settings overlay, the input count and the live-input reopen go through the host; the suite grew by 7 checks at the characterization and 9 with the move (4,229 -> 4,236 -> 4,245); the file and device platform APIs have edges of their own (`Source/ApplicationPaths.h`, `Source/FilePickerService.h`) - the app's folders, the chooser's request, lifetime and URL result, and the MIDI device list - while the shell keeps its words, the provider copy, the extension rule and the jobs; `PickedFile` and `MidiHub` stay as the platform file service and the MIDI device adapter; the suite grew by 9 checks at the characterization and 13 with the move (4,245 -> 4,254 -> 4,267); golden render `0x6d7571bdd80e3cd9` unchanged, legacy fixture `8BF28ABA7975` unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS, boundaries 5 rules / 0 violations (90 source files). |
 | R8 Build and tests | **R8.1 shipped** | `3c3293f` | dependency boundaries 5 rules / 20 self-tests over five JUCE-free groups, the gate fails on a forbidden include, on a source the `.jucer` does not know and on a source missing from the plugin's list, app selftest 2,706/2,706, legacy fixture `8BF28ABA7975` unchanged, plugin 0.38.0, smoke 22/22, pluginval strictness 5 SUCCESS. |
 | R9 Integration and cleanup | not started | - | - |
 
