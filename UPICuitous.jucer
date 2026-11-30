@@ -21,6 +21,7 @@
       <FILE id="sTpr96" name="SelfTestPreviewRouter.cpp" compile="1" resource="0" file="Source/SelfTestPreviewRouter.cpp"/>
       <FILE id="sTar97" name="SelfTestAudioRuntime.cpp" compile="1" resource="0" file="Source/SelfTestAudioRuntime.cpp"/>
       <FILE id="sHst98" name="SelfTestStandaloneAudio.cpp" compile="1" resource="0" file="Source/SelfTestStandaloneAudio.cpp"/>
+      <FILE id="sPla00" name="SelfTestPlatformAdapters.cpp" compile="1" resource="0" file="Source/SelfTestPlatformAdapters.cpp"/>
       <FILE id="sTb21" name="SelfTestBottomLayout.cpp" compile="1" resource="0" file="Source/SelfTestBottomLayout.cpp"/>
       <FILE id="sTo22" name="SelfTestOverlayLayout.cpp" compile="1" resource="0" file="Source/SelfTestOverlayLayout.cpp"/>
       <FILE id="sTd23" name="SelfTestDomain.cpp" compile="1" resource="0" file="Source/SelfTestDomain.cpp"/>

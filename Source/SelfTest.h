@@ -138,6 +138,7 @@ namespace upic
     void runPreviewRouterChecks (SelfTest& t);     // R6.3: the preview routes
     void runAudioRuntimeChecks (SelfTest& t);      // R6.4: the audio runtime's lifecycle
     void runStandaloneAudioChecks (SelfTest& t);   // R7.2: the stand-alone audio host
+    void runPlatformAdapterChecks (SelfTest& t);   // R7.3: the file and device platform APIs
     void runContinuityChecks (SelfTest& t);
     void runRealtimeChecks (SelfTest& t);
     void runArcOverrideChecks (SelfTest& t);

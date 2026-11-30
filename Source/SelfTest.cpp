@@ -262,6 +262,9 @@ int upic::runSelfTest()
     // R7.2: the stand-alone audio host - the device the app opens, the
     // manager the settings overlay edits and the plugin that opens none.
     upic::runStandaloneAudioChecks (t);
+    // R7.3: the file and device platform APIs - the app's folders, the URL a
+    // chooser returns and the MIDI device list.
+    upic::runPlatformAdapterChecks (t);
     upic::runContinuityChecks (t);
     upic::runRealtimeChecks (t);
     upic::runArcOverrideChecks (t);
