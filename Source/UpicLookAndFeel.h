@@ -23,6 +23,7 @@
 
 #include <JuceHeader.h>
 #include "Knob.h"
+#include "TypeTheme.h"   // R5.26: the app's typography, at an edge of its own
 #include "UpicButtonIcons.h"
 
 namespace upic
@@ -37,10 +38,20 @@ namespace upic
     public:
         float uiScale = 1.0f;
 
+        // The buttons' and the toggles' type is the app's, scaled with the
+        // layout; the clamps around it are the look and feel's own.
         juce::Font buttonFont() const
-        { return withDefaultMetrics (juce::FontOptions (juce::jlimit (8.0f, 16.0f, 16.0f * uiScale))); }
+        {
+            const auto& step = upic::type_theme::look().button;
+            return withDefaultMetrics (upic::type_theme::options (
+                { juce::jlimit (8.0f, step.size, step.size * uiScale), step.bold }));
+        }
         juce::Font toggleFont() const
-        { return withDefaultMetrics (juce::FontOptions (juce::jlimit (8.0f, 15.0f, 15.0f * uiScale))); }
+        {
+            const auto& step = upic::type_theme::look().control;
+            return withDefaultMetrics (upic::type_theme::options (
+                { juce::jlimit (8.0f, step.size, step.size * uiScale), step.bold }));
+        }
 
         juce::Font getTextButtonFont (juce::TextButton&, int) override { return buttonFont(); }
         // Paint icons as an addition to the ORIGINAL visible label, never as

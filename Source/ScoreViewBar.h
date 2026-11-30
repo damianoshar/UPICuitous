@@ -1,6 +1,7 @@
 #pragma once
 #include <JuceHeader.h>
 #include "TextTheme.h"
+#include "TypeTheme.h"   // R5.26: the app's typography, at an edge of its own
 
 //==============================================================================
 // F6 (2026-11-17): the score's view bar.
@@ -88,12 +89,16 @@ public:
     void setLayoutScale (float sc)
     {
         layoutScale = juce::jlimit (0.55f, 1.6f, sc);
-        const float f = juce::jmax (9.0f, 11.0f * layoutScale);
-        readoutLab.setFont (juce::Font (juce::FontOptions (f, juce::Font::bold)));
+        // the bar's type is the app's, scaled with the bar; the floor under
+        // it is the bar's own.
+        const auto& bold = upic::type_theme::look().smallBold;
+        const auto& plain = upic::type_theme::look().small;
+        const float f = juce::jmax (9.0f, bold.size * layoutScale);
+        readoutLab.setFont (juce::Font (upic::type_theme::options ({ f, bold.bold })));
         for (auto* l : { &timeLab, &freqLab })
-            l->setFont (juce::Font (juce::FontOptions (f, juce::Font::bold)));
+            l->setFont (juce::Font (upic::type_theme::options ({ f, bold.bold })));
         for (auto* e : { &timeEdit, &freqEdit })
-            e->setFont (juce::Font (juce::FontOptions (f)));
+            e->setFont (juce::Font (upic::type_theme::options ({ f, plain.bold })));
         resized();
     }
 

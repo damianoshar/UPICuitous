@@ -11,16 +11,17 @@
 #include "ControlTheme.h"
 #include "TextTheme.h"
 #include "ArcListTheme.h"
+#include "TypeTheme.h"
 #include "ThemeRegistry.h"
 #include "UpicTheme.h"
 
 //==============================================================================
 // R5.21 (the review's R055 and R056): the theme registry.
 //
-// The app's look is written down in eleven places: the card's frame, the
+// The app's look is written down in twelve places: the card's frame, the
 // canvases, the lists, the score's grid, the sieve zones, the score canvas's
-// chrome, its guides, its gesture, the controls, the app's text and the arc
-// list's palette. Each of
+// chrome, its guides, its gesture, the controls, the app's text, the arc
+// list's palette and the app's type. Each of
 // those is a named role, and each role has one value - but there is no
 // single place that holds them.
 //
@@ -150,6 +151,42 @@ void upic::runThemeRegistryChecks (upic::SelfTest& t)
            && upic::arc_list_theme::look().mode.text == 0xffc7d2e0u,
            "R5.25 the arc list's palette is the one the app has always painted");
 
+    check (upic::type_theme::look().title.size == 14.0f
+           && upic::type_theme::look().title.bold
+           && upic::type_theme::look().warningTitle.size == 15.0f
+           && upic::type_theme::look().warningTitle.bold
+           && upic::type_theme::look().warningCaption.size == 13.0f
+           && ! upic::type_theme::look().warningCaption.bold
+           && upic::type_theme::look().heading.size == 13.0f
+           && upic::type_theme::look().heading.bold
+           && upic::type_theme::look().section.size == 12.0f
+           && upic::type_theme::look().section.bold
+           && upic::type_theme::look().body.size == 12.0f
+           && ! upic::type_theme::look().body.bold
+           && upic::type_theme::look().hint.size == 12.5f
+           && upic::type_theme::look().hint.bold
+           && upic::type_theme::look().small.size == 11.0f
+           && ! upic::type_theme::look().small.bold
+           && upic::type_theme::look().smallBold.size == 11.0f
+           && upic::type_theme::look().smallBold.bold
+           && upic::type_theme::look().caption.size == 10.0f
+           && ! upic::type_theme::look().caption.bold
+           && upic::type_theme::look().scoreLabel.size == 10.0f
+           && upic::type_theme::look().scoreLabel.bold
+           && upic::type_theme::look().knobCaption.size == 10.5f
+           && upic::type_theme::look().knobCaption.bold
+           && upic::type_theme::look().columnHeader.size == 9.5f
+           && upic::type_theme::look().columnHeader.bold
+           && upic::type_theme::look().arcTag.size == 9.0f
+           && upic::type_theme::look().arcTag.bold
+           && upic::type_theme::look().control.size == 15.0f
+           && ! upic::type_theme::look().control.bold
+           && upic::type_theme::look().button.size == 16.0f
+           && ! upic::type_theme::look().button.bold,
+           "R5.26 the app's type is the one the app has always painted",
+           juce::String (upic::type_theme::look().title.size, 1) + " px title, "
+               + juce::String (upic::type_theme::look().hint.size, 1) + " px hint");
+
     // --- the coincidences: roles that share a value today ---------------------
     // These are facts about the look, not accidents to be tidied away: a
     // theme may want the card's fill and the inspector canvas's fill to
@@ -219,7 +256,7 @@ void upic::runThemeRegistryChecks (upic::SelfTest& t)
                == &upic::theme_registry::kModern,
            "R5.21 the registry's lookup gives the modern theme");
 
-    // The eleven doors read the registry: each edge's look is the registry's
+    // The twelve doors read the registry: each edge's look is the registry's
     // slice of the active theme, not a copy of it. A copy would drift the
     // moment a second theme arrived.
     const bool doorsReadTheRegistry =
@@ -233,7 +270,8 @@ void upic::runThemeRegistryChecks (upic::SelfTest& t)
         && &upic::score_gesture_theme::look() == &upic::theme_registry::active().gesture
         && &upic::control_theme::look()       == &upic::theme_registry::active().controls
         && &upic::text_theme::look()          == &upic::theme_registry::active().text
-        && &upic::arc_list_theme::look()      == &upic::theme_registry::active().arcList;
+        && &upic::arc_list_theme::look()      == &upic::theme_registry::active().arcList
+        && &upic::type_theme::look()          == &upic::theme_registry::active().type;
     check (doorsReadTheRegistry,
-           "R5.21 the eleven doors read the registry's theme");
+           "R5.21 the twelve doors read the registry's theme");
 }

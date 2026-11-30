@@ -15,6 +15,7 @@
 #include "Sample.h"
 #include "ScoreViewBar.h"
 #include "SequencePanel.h"
+#include "TypeTheme.h"
 #include "Waveform.h"
 #include "WaveformEditor.h"
 
@@ -607,5 +608,135 @@ void upic::runTypeThemeChecks (upic::SelfTest& t)
 
         check (both > 0, "R5.26 the app's type scale tells its two weights apart",
                juce::String (both) + " pairs");
+    }
+
+    // --- the theme, against the app ------------------------------------------
+    // The edge holds the type scale; the app paints with it. These checks
+    // read the app's type and the theme's steps and say that they are one.
+    {
+        const auto& look = upic::type_theme::look();
+        auto stepOf = [] (const upic::TypeStep& s) { return Type { s.size, s.bold }; };
+
+        // A panel's type is the theme's, step for step.
+        auto checkThemeType = [&] (juce::Component& c, const std::vector<Type>& expected,
+                                   const juce::String& who)
+        {
+            const auto actual = typeOf (c);
+            check (actual == expected,
+                   "R5.26 " + who + " paints the theme's type",
+                   describe (actual) + (actual == expected ? juce::String()
+                                                           : juce::String (" (expected ")
+                                                             + describe (expected) + ")"));
+        };
+
+        {
+            AmpTableEditor ed;
+            std::vector<upic::Envelope> bank (1);
+            bank[0].name = "R5.26";
+            bank[0].points = { { 0.0f, 0.0f }, { 0.5f, 0.5f }, { 1.0f, 1.0f } };
+            ed.setBank (bank, std::vector<int> (1, 0), 0);
+            ed.setBounds (0, 0, 1280, 800);
+            checkThemeType (ed, { stepOf (look.title), stepOf (look.body), stepOf (look.caption) },
+                            "the amplitude table editor");
+        }
+
+        {
+            ArcListPanel panel;
+            std::vector<ArcListPanel::Row> rows;
+            ArcListPanel::Row head;
+            head.kind = ArcListPanel::Row::group;
+            head.title = "OSC  (1)";
+            head.colour = juce::Colour (0xff64d2ff);
+            rows.push_back (head);
+            panel.setRows (rows);
+            panel.setBounds (0, 0, 600, 620);
+            checkThemeType (panel, { stepOf (look.columnHeader), stepOf (look.section) },
+                            "the arc list");
+        }
+
+        {
+            ScoreEditor ed;
+            upic::Page page;
+            page.durationSec = 8.0;
+            std::vector<upic::Waveform> waves;
+            waves.emplace_back (7, "Red", juce::Colours::red);
+            upic::Arc arc;
+            arc.id = 1;
+            arc.mode = 0;
+            arc.waveformId = 7;
+            arc.points = { { 2.0, 300.0 } };
+            page.arcs.push_back (arc);
+            double playhead = 0.0;
+            juce::CriticalSection lock;
+            ed.setModelLock (&lock);
+            ed.bind (&page, &waves, &playhead, nullptr);
+            ed.setSize (800, 400);
+            ed.setShowGrid (true);
+            checkThemeType (ed, { stepOf (look.scoreLabel), stepOf (look.arcTag),
+                                  stepOf (look.smallBold), stepOf (look.scoreLabel) },
+                            "the score canvas");
+        }
+
+        // The labels wear the theme's steps too.
+        {
+            auto mc = std::make_unique<MainComponent> (true);
+            auto& root = *mc;
+            mc->setSize (1280, 800);
+
+            auto wears = [&] (juce::Label* l, const upic::TypeStep& s)
+            {
+                return l != nullptr && l->getFont().getHeight() == s.size
+                                    && l->getFont().isBold() == s.bold;
+            };
+
+            check (wears (dynamic_cast<juce::Label*> (findByName (root, "ampTableLab")), look.section)
+                   && wears (dynamic_cast<juce::Label*> (findByName (root, "seqLab")), look.section),
+                   "R5.26 the window's section labels wear the theme's section",
+                   describe (stepOf (look.section)));
+
+            check (wears (dynamic_cast<juce::Label*> (findByName (root, "matHintLab")), look.hint)
+                   && wears (dynamic_cast<juce::Label*> (findByName (root, "statusLab")), look.hint),
+                   "R5.26 the window's hints wear the theme's hint",
+                   describe (stepOf (look.hint)));
+
+            check (wears (dynamic_cast<juce::Label*> (findByName (root, "midiSectionLab")), look.heading)
+                   && wears (dynamic_cast<juce::Label*> (findByName (root, "timeLab")), look.heading),
+                   "R5.26 the window's headings wear the theme's heading",
+                   describe (stepOf (look.heading)));
+        }
+
+        // The look and feel's controls wear the theme's design sizes.
+        {
+            upic::UpicLookAndFeel laf;
+            laf.uiScale = 1.0f;
+
+            check (laf.buttonFont().getHeight() == look.button.size,
+                   "R5.26 the button's font is the theme's button",
+                   juce::String (laf.buttonFont().getHeight(), 1) + " px");
+
+            check (laf.toggleFont().getHeight() == look.control.size,
+                   "R5.26 the toggle's font is the theme's control",
+                   juce::String (laf.toggleFont().getHeight(), 1) + " px");
+        }
+
+        // The theme's steps are apart, and they are the app's steps.
+        {
+            const std::vector<Type> steps = {
+                stepOf (look.title), stepOf (look.warningTitle), stepOf (look.warningCaption),
+                stepOf (look.heading), stepOf (look.section), stepOf (look.body),
+                stepOf (look.hint), stepOf (look.small), stepOf (look.smallBold),
+                stepOf (look.caption), stepOf (look.scoreLabel), stepOf (look.knobCaption),
+                stepOf (look.columnHeader), stepOf (look.arcTag), stepOf (look.control),
+                stepOf (look.button) };
+
+            bool apart = true;
+            for (size_t i = 0; i < steps.size(); ++i)
+                for (size_t j = i + 1; j < steps.size(); ++j)
+                    if (steps[i] == steps[j])
+                        apart = false;
+
+            check (apart, "R5.26 the theme's type steps are all apart",
+                   juce::String (steps.size()) + " steps");
+        }
     }
 }

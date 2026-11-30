@@ -1,5 +1,6 @@
 #include "MainComponent.h"
 #include "TextTheme.h"   // R5.24: the app's text, at an edge of its own
+#include "TypeTheme.h"   // R5.26: the app's typography, at an edge of its own
 #include "CardLayoutEngine.h"
 #include "BottomLayoutEngine.h"
 #include "OverlayLayoutEngine.h"
@@ -617,7 +618,7 @@ void MainComponent::buildEditors()
     };
 
     voiceLab.setText("VOICE (new + assign)", juce::dontSendNotification);
-    voiceLab.setFont(juce::Font(juce::FontOptions(11.0f, juce::Font::bold)));
+    voiceLab.setFont (upic::type_theme::font (upic::type_theme::look().smallBold));
     voiceLab.setColour(juce::Label::textColourId, juce::Colour(upic::text_theme::look().secondary));
 
 }
@@ -1185,7 +1186,7 @@ void MainComponent::resized()
     {
         if (auto* lab = dynamic_cast<juce::Label*> (l))
         {
-            juce::Font f (juce::FontOptions (10.5f, juce::Font::bold));
+            juce::Font f (upic::type_theme::font (upic::type_theme::look().knobCaption));
             return juce::GlyphArrangement::getStringWidthInt (f, lab->getText()) + 8;
         }
         return 0;
@@ -1194,7 +1195,7 @@ void MainComponent::resized()
     {
         if (grp.header == nullptr)
             return 0;
-        juce::Font f (juce::FontOptions (15.0f));
+        juce::Font f (upic::type_theme::font (upic::type_theme::look().control));
         return juce::GlyphArrangement::getStringWidthInt (f, grp.header->getButtonText()) + 44;
     };
 
@@ -1473,14 +1474,16 @@ void MainComponent::resized()
             const float safeS = juce::jmax (0.2f, s);
             const int matH = juce::jmin (sb.getHeight(), juce::jmax (18, matLines * 16 + 2));
             auto matRect = sb.removeFromTop (matH);
-            // the text is scaled to the room the sidebar has
-            matHintLab.setFont (juce::Font (juce::FontOptions (
-                juce::jlimit (8.0f, 12.5f, (float) matRect.getHeight() / (float) juce::jmax (1, matLines) / safeS),
-                juce::Font::bold)));
+            // the text is scaled to the room the sidebar has; the size it
+            // never grows past is the app's hint size
+            const auto& hint = upic::type_theme::look().hint;
+            matHintLab.setFont (juce::Font (upic::type_theme::options ({
+                juce::jlimit (8.0f, hint.size, (float) matRect.getHeight() / (float) juce::jmax (1, matLines) / safeS),
+                hint.bold })));
             matHintLab.setBounds (matRect);
-            kbdHintLab.setFont (juce::Font (juce::FontOptions (
-                juce::jlimit (8.0f, 12.5f, (float) sb.getHeight() / (float) juce::jmax (1, kbdLines) / safeS),
-                juce::Font::bold)));
+            kbdHintLab.setFont (juce::Font (upic::type_theme::options ({
+                juce::jlimit (8.0f, hint.size, (float) sb.getHeight() / (float) juce::jmax (1, kbdLines) / safeS),
+                hint.bold })));
             kbdHintLab.setBounds (sb);
         }
     }

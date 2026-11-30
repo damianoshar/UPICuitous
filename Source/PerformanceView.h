@@ -9,6 +9,7 @@
 #include "CanvasTheme.h"
 #include "CurvePlot.h"
 #include "ControlTheme.h"
+#include "TypeTheme.h"   // R5.26: the app's typography, at an edge of its own
 
 //==============================================================================
 // WP8: the performance view.
@@ -63,7 +64,7 @@ public:
 
         // --- the page selector ---
         pageLab.setText ("Page", juce::dontSendNotification);
-        pageLab.setFont (juce::Font (juce::FontOptions (11.0f, juce::Font::bold)));
+        pageLab.setFont (upic::type_theme::font (upic::type_theme::look().smallBold));
         pageLab.setJustificationType (juce::Justification::centredRight);
         addAndMakeVisible (pageLab);
         pageBox.setName ("perfPageBox");
@@ -107,7 +108,7 @@ public:
         addAndMakeVisible (loopToggle);
 
         tempoLab.setText ("Tempo", juce::dontSendNotification);
-        tempoLab.setFont (juce::Font (juce::FontOptions (11.0f, juce::Font::bold)));
+        tempoLab.setFont (upic::type_theme::font (upic::type_theme::look().smallBold));
         tempoLab.setJustificationType (juce::Justification::centredRight);
         addAndMakeVisible (tempoLab);
         tempoSlider.setName ("perfTempoSlider");
@@ -212,7 +213,7 @@ public:
         {
             const int index = (int) groupRows.size();
             auto w = std::make_unique<GroupWidgets>();
-            w->name.setFont (juce::Font (juce::FontOptions (11.0f)));
+            w->name.setFont (upic::type_theme::font (upic::type_theme::look().small));
             w->name.setJustificationType (juce::Justification::centredLeft);
             groupList.addAndMakeVisible (w->name);
 
@@ -394,7 +395,7 @@ public:
         g.drawRoundedRectangle (card.toFloat().reduced (upic::card_theme::look().borderInset),
                                 upic::card_theme::look().radius, upic::card_theme::look().borderWidth);
 
-        g.setFont (juce::Font (juce::FontOptions (14.0f, juce::Font::bold)));
+        g.setFont (upic::type_theme::font (upic::type_theme::look().title));
         g.setColour (juce::Colour (0xffc8c8d0));
         g.drawText ("Performance", card.reduced (18, 0).removeFromTop (titleH),
                     juce::Justification::centredLeft);
@@ -403,7 +404,7 @@ public:
         paintTrajectory (g, plotRect());
 
         g.setColour (juce::Colour (0xff7a7a88));
-        g.setFont (juce::Font (juce::FontOptions (10.0f)));
+        g.setFont (upic::type_theme::font (upic::type_theme::look().caption));
         g.drawText (footerText(), card.reduced (18, 0).removeFromBottom (18),
                     juce::Justification::centredLeft);
     }
@@ -585,7 +586,7 @@ private:
         const float laneH = plot.getHeight() / (float) pages;
 
         // the page lanes: page 0 is the bottom lane
-        g.setFont (juce::Font (juce::FontOptions (10.0f)));
+        g.setFont (upic::type_theme::font (upic::type_theme::look().caption));
         for (int p = 0; p < pages; ++p)
         {
             const float y = plot.getBottom() - (float) p * laneH;
@@ -627,7 +628,7 @@ private:
         }
 
         g.setColour (juce::Colour (0xff7a7a88));
-        g.setFont (juce::Font (juce::FontOptions (10.0f)));
+        g.setFont (upic::type_theme::font (upic::type_theme::look().caption));
         g.drawText (trail.empty() ? "The playhead's path appears here while it plays"
                                   : juce::String ((int) trail.size()) + " samples",
                     juce::Rectangle<float> (plot.getX(), plot.getBottom() + 2.0f,

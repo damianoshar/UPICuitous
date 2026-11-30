@@ -12,6 +12,7 @@
 #include "Waveform.h"
 #include "ControlTheme.h"
 #include "TextTheme.h"
+#include "TypeTheme.h"   // R5.26: the app's typography, at an edge of its own
 
 //==============================================================================
 // WP7 (Wave F, 2026-11-21): the sample extraction panel.
@@ -112,7 +113,7 @@ public:
         addAndMakeVisible (channelBox);
 
         infoLab.setName ("extractInfoLab");
-        infoLab.setFont (juce::Font (juce::FontOptions (12.0f)));
+        infoLab.setFont (upic::type_theme::font (upic::type_theme::look().body));
         infoLab.setColour (juce::Label::textColourId, juce::Colour (upic::text_theme::look().secondary));
         infoLab.setJustificationType (juce::Justification::topLeft);
         addAndMakeVisible (infoLab);

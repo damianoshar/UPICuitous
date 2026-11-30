@@ -9,6 +9,7 @@
 #include "ListTheme.h"
 #include "ControlTheme.h"
 #include "TextTheme.h"
+#include "TypeTheme.h"   // R5.26: the app's typography, at an edge of its own
 
 //==============================================================================
 // WP2: the amplitude conversion-table bank editor.
@@ -182,7 +183,7 @@ public:
         g.drawRoundedRectangle (card.toFloat().reduced (upic::card_theme::look().borderInset),
                                 upic::card_theme::look().radius, upic::card_theme::look().borderWidth);
 
-        g.setFont (juce::Font (juce::FontOptions (14.0f, juce::Font::bold)));
+        g.setFont (upic::type_theme::font (upic::type_theme::look().title));
         g.setColour (juce::Colour (0xffc8c8d0));
         g.drawText ("Amplitude tables", card.reduced (18, 0).removeFromTop (titleH),
                     juce::Justification::centredLeft);
@@ -206,7 +207,7 @@ public:
             g.setColour (bank[(size_t) i].colour);
             g.fillRect (row.removeFromLeft (10).reduced (2, 5));
             g.setColour (juce::Colour (upic::text_theme::look().row));
-            g.setFont (juce::Font (juce::FontOptions (12.0f)));
+            g.setFont (upic::type_theme::font (upic::type_theme::look().body));
             const juce::String u = (i < (int) uses.size() && uses[(size_t) i] > 0)
                                        ? "  (" + juce::String (uses[(size_t) i]) + ")"
                                        : juce::String();
@@ -248,7 +249,7 @@ public:
         }
 
         g.setColour (juce::Colour (0xff7a7a88));
-        g.setFont (juce::Font (juce::FontOptions (10.0f)));
+        g.setFont (upic::type_theme::font (upic::type_theme::look().caption));
         g.drawText ("envelope output ->", juce::Rectangle<float> (plot.getX(),
                                                                   plot.getBottom() + 2.0f,
                                                                   plot.getWidth() * 0.5f, 12.0f),

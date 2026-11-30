@@ -1,5 +1,6 @@
 #include "MainComponent.h"
 #include "TextTheme.h"   // R5.24: the app's text, at an edge of its own
+#include "TypeTheme.h"   // R5.26: the app's typography, at an edge of its own
 #include <algorithm>
 #include <cmath>
 #include <fstream>
@@ -279,8 +280,8 @@ void MainComponent::buildSieveControls()
     sieveBtn.setName("sieveBtn");
     sieveMEdit.setTextToShowWhenEmpty("m=12", juce::Colour(0xff6a6a76));
     sieveREdit.setTextToShowWhenEmpty("0,7", juce::Colour(0xff6a6a76));
-    sieveMEdit.setFont(juce::Font(juce::FontOptions(12.0f)));
-    sieveREdit.setFont(juce::Font(juce::FontOptions(12.0f)));
+    sieveMEdit.setFont (upic::type_theme::font (upic::type_theme::look().body));
+    sieveREdit.setFont (upic::type_theme::font (upic::type_theme::look().body));
     sieveMEdit.setText("12");
     sieveREdit.setText("0");
     sieveMEdit.onTextChange = [this]{ pushSieve(); };
@@ -408,7 +409,7 @@ void MainComponent::buildToolsControls()
                               "long-press: menu"
                             : ""),
                        juce::dontSendNotification);
-    kbdHintLab.setFont(juce::Font(juce::FontOptions(12.5f, juce::Font::bold)));
+    kbdHintLab.setFont (upic::type_theme::font (upic::type_theme::look().hint));
     kbdHintLab.setJustificationType(juce::Justification::topLeft);
     kbdHintLab.setColour(juce::Label::textColourId, juce::Colour(upic::text_theme::look().dim));
 }
@@ -533,7 +534,7 @@ void MainComponent::buildFrequencyControls()
         spaceDefBox[i].setName ("spaceDefBox" + juce::String (i));
         spaceDefLab[i].setName ("spaceDefLab" + juce::String (i));
         spaceDefLab[i].setJustificationType (juce::Justification::centredRight);
-        spaceDefLab[i].setFont (juce::Font (juce::FontOptions (12.0f, juce::Font::bold)));
+        spaceDefLab[i].setFont (upic::type_theme::font (upic::type_theme::look().section));
         spaceDefLab[i].setText ("S" + juce::String (i + 1), juce::dontSendNotification);
         spaceDefLab[i].setTooltip (fi::labelTooltip (
             (fi::Control) ((int) fi::Control::SpaceDef1 + i)));
@@ -606,7 +607,7 @@ void MainComponent::buildFrequencyControls()
     ampTableBox.setName ("ampTableBox");
     ampTableBtn.setName ("ampTableBtn");
     ampTableLab.setJustificationType (juce::Justification::centredRight);
-    ampTableLab.setFont (juce::Font (juce::FontOptions (12.0f, juce::Font::bold)));
+    ampTableLab.setFont (upic::type_theme::font (upic::type_theme::look().section));
     ampTableBox.setTooltip ("The amplitude conversion table this arc plays through.\n"
                             "Envelopes set the shape; the table maps it to gain.");
     ampTableBtn.setTooltip ("The amplitude table bank: draw, duplicate, rename,\n"
@@ -672,7 +673,7 @@ void MainComponent::buildFrequencyControls()
         addAndMakeVisible (b);
     seqLab.setName ("seqLab");
     seqLab.setJustificationType (juce::Justification::centredRight);
-    seqLab.setFont (juce::Font (juce::FontOptions (12.0f, juce::Font::bold)));
+    seqLab.setFont (upic::type_theme::font (upic::type_theme::look().section));
     seqBox.setName ("seqBox");
     seqRecBtn.setName ("seqRecBtn");   seqPlayBtn.setName ("seqPlayBtn");
     seqLoopBtn.setName ("seqLoopBtn"); seqEditBtn.setName ("seqEditBtn");
@@ -753,7 +754,7 @@ void MainComponent::buildFrequencyControls()
     for (auto* l : { &arcModLab, &arcModTgtLab, &arcModDepthLab })
     {
         l->setJustificationType (juce::Justification::centredRight);
-        l->setFont (juce::Font (juce::FontOptions (11.0f, juce::Font::bold)));
+        l->setFont (upic::type_theme::font (upic::type_theme::look().smallBold));
     }
     // R5.9: the modulation card's own edge (Source/ModulationControls.h)
     // says which controls the card holds, what every control says about
@@ -821,7 +822,7 @@ void MainComponent::buildFrequencyControls()
     channelBox.setName ("channelBox");
     channelBtn.setName ("channelBtn");
     channelLab.setJustificationType (juce::Justification::centredRight);
-    channelLab.setFont (juce::Font (juce::FontOptions (11.0f, juce::Font::bold)));
+    channelLab.setFont (upic::type_theme::font (upic::type_theme::look().smallBold));
 
     // R5.9: the channel card's own edge (Source/ChannelControls.h) says
     // which controls the card holds, what every control says about itself
@@ -2965,29 +2966,29 @@ void MainComponent::buildLiveInputControls()
     waveFromSlotBtn.setName("waveFromSlotBtn");
     waveFromSlotBtn.onClick = [this]{ waveFromSelectedSlot(); };
 
-    slotLab.setFont(juce::Font(juce::FontOptions(11.0f, juce::Font::bold)));
+    slotLab.setFont (upic::type_theme::font (upic::type_theme::look().smallBold));
     slotLab.setColour(juce::Label::textColourId, juce::Colour(upic::text_theme::look().secondary));
     pmRatioLab.setText ("Ratio", juce::dontSendNotification); pmIndexLab.setText ("Index", juce::dontSendNotification);
     // F11: the tempo group's disclosure toggle is captioned "Tempo", so the
     // control's own label carries the unit instead of repeating it.
-    tempoLab.setText ("BPM", juce::dontSendNotification); tempoLab.setFont(juce::Font(juce::FontOptions(11.0f, juce::Font::bold)));
+    tempoLab.setText ("BPM", juce::dontSendNotification); tempoLab.setFont (upic::type_theme::font (upic::type_theme::look().smallBold));
     refLab.setColour(juce::Label::textColourId, juce::Colour(upic::text_theme::look().secondary));
-    samplePitchLab.setFont(juce::Font(juce::FontOptions(11.0f, juce::Font::bold)));
+    samplePitchLab.setFont (upic::type_theme::font (upic::type_theme::look().smallBold));
     samplePitchLab.setColour(juce::Label::textColourId, juce::Colour(upic::text_theme::look().secondary));
-    inGainLab.setFont(juce::Font(juce::FontOptions(11.0f, juce::Font::bold)));
+    inGainLab.setFont (upic::type_theme::font (upic::type_theme::look().smallBold));
     inGainLab.setColour(juce::Label::textColourId, juce::Colour(upic::text_theme::look().secondary));
     matHintLab.setText("Osc: draw arcs on the wavetable\n"
                        "Wave = carrier, Env = amplitude",
                        juce::dontSendNotification);
-    matHintLab.setFont(juce::Font(juce::FontOptions(12.5f, juce::Font::bold)));
+    matHintLab.setFont (upic::type_theme::font (upic::type_theme::look().hint));
     matHintLab.setJustificationType(juce::Justification::topLeft);
     matHintLab.setColour(juce::Label::textColourId, juce::Colour(upic::text_theme::look().dim));
 
     timeLab.setColour(juce::Label::textColourId, juce::Colour(upic::text_theme::look().strong));
-    timeLab.setFont(juce::Font(juce::FontOptions(13.0f, juce::Font::bold)));
+    timeLab.setFont (upic::type_theme::font (upic::type_theme::look().heading));
     timeLab.setJustificationType(juce::Justification::centredRight);
     statusLab.setName ("statusLab");
     statusLab.setColour(juce::Label::textColourId, juce::Colour(upic::text_theme::look().hint));
-    statusLab.setFont(juce::Font(juce::FontOptions(12.5f, juce::Font::bold)));
+    statusLab.setFont (upic::type_theme::font (upic::type_theme::look().hint));
     statusLab.setJustificationType(juce::Justification::centredRight);
 }

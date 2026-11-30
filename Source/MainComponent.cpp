@@ -2,6 +2,7 @@
 #include "ArcGeometry.h"
 #include "ControlTheme.h"   // R5.23: the controls' look, at an edge of its own
 #include "TextTheme.h"      // R5.24: the app's text, at an edge of its own
+#include "TypeTheme.h"      // R5.26: the app's typography, at an edge of its own
 #include <algorithm>
 #include <cmath>
 #include <fstream>
@@ -240,7 +241,7 @@ void MainComponent::buildTransportControls()
     for (auto* l : { &scrubLenLab, &scrubCrossLab, &scrubTailLab, &scrubGrainLab })
     {
         l->setJustificationType(juce::Justification::centredRight);
-        l->setFont(juce::Font(juce::FontOptions(12.0f, juce::Font::bold)));
+        l->setFont (upic::type_theme::font (upic::type_theme::look().section));
         l->setColour(juce::Label::textColourId, juce::Colour(upic::text_theme::look().strong));
         // the label is plain text on the toolbar card (the reference's
         // labels carry no plate of their own)
@@ -280,7 +281,7 @@ void MainComponent::buildTransportControls()
     scrubEngine.setScrubGrainMs(scrubGrainMs);
 
     grainLab.setJustificationType(juce::Justification::centredRight);
-    grainLab.setFont(juce::Font(juce::FontOptions(12.0f, juce::Font::bold)));
+    grainLab.setFont (upic::type_theme::font (upic::type_theme::look().section));
     grainLab.setColour(juce::Label::textColourId, juce::Colour(upic::text_theme::look().strong));
     grainLab.setColour(juce::Label::backgroundColourId, juce::Colours::transparentBlack);
     addAndMakeVisible(grainLab);
@@ -304,7 +305,7 @@ void MainComponent::buildTransportControls()
     muteDragBtn.setColour(juce::ToggleButton::tickColourId, juce::Colour(0xff9a5ac8));
     addAndMakeVisible(muteDragBtn);
     dragSmoothLab.setJustificationType(juce::Justification::centredRight);
-    dragSmoothLab.setFont(juce::Font(juce::FontOptions(12.0f, juce::Font::bold)));
+    dragSmoothLab.setFont (upic::type_theme::font (upic::type_theme::look().section));
     dragSmoothLab.setColour(juce::Label::textColourId, juce::Colour(upic::text_theme::look().strong));
     dragSmoothLab.setColour(juce::Label::backgroundColourId, juce::Colours::transparentBlack);
     addAndMakeVisible(dragSmoothLab);
@@ -392,23 +393,23 @@ void MainComponent::buildSettingsOverlay()
     settingsOverlay.addAndMakeVisible(oscApplyBtn);
 
     midiSectionLab.setName("midiSectionLab");
-    midiSectionLab.setFont(juce::Font(juce::FontOptions(13.0f, juce::Font::bold)));
+    midiSectionLab.setFont (upic::type_theme::font (upic::type_theme::look().heading));
     midiSectionLab.setColour(juce::Label::textColourId, juce::Colour(0xffe0a040));
     oscSectionLab.setName("oscSectionLab");
-    oscSectionLab.setFont(juce::Font(juce::FontOptions(13.0f, juce::Font::bold)));
+    oscSectionLab.setFont (upic::type_theme::font (upic::type_theme::look().heading));
     oscSectionLab.setColour(juce::Label::textColourId, juce::Colour(0xff64d2ff));
     settingsOverlay.addAndMakeVisible(midiSectionLab);
     settingsOverlay.addAndMakeVisible(oscSectionLab);
 
     oscStatusLab.setName("oscStatusLab");
-    oscStatusLab.setFont(juce::Font(juce::FontOptions(12.0f)));
+    oscStatusLab.setFont (upic::type_theme::font (upic::type_theme::look().body));
     oscStatusLab.setColour(juce::Label::textColourId, juce::Colour(0xff9a9aa6));
     oscStatusLab.setJustificationType(juce::Justification::centredLeft);
     settingsOverlay.addAndMakeVisible(oscStatusLab);
 
     oscPortLab.setName("oscPortLab");
     oscPortLab.setJustificationType(juce::Justification::centredRight);
-    oscPortLab.setFont(juce::Font(juce::FontOptions(12.0f, juce::Font::bold)));
+    oscPortLab.setFont (upic::type_theme::font (upic::type_theme::look().section));
     oscPortLab.setColour(juce::Label::textColourId, juce::Colour(upic::text_theme::look().strong));
     oscPortSlider.setName("oscPortSlider");
     oscPortSlider.setSliderStyle(juce::Slider::LinearHorizontal);
@@ -429,7 +430,7 @@ void MainComponent::buildSettingsOverlay()
     settingsOverlay.addAndMakeVisible(oscOnBtn);
     oscGroupLab.setName("oscGroupLab");
     oscGroupLab.setJustificationType(juce::Justification::centredRight);
-    oscGroupLab.setFont(juce::Font(juce::FontOptions(12.0f, juce::Font::bold)));
+    oscGroupLab.setFont (upic::type_theme::font (upic::type_theme::look().section));
     oscGroupLab.setColour(juce::Label::textColourId, juce::Colour(upic::text_theme::look().strong));
     oscGroupEdit.setName("oscGroupEdit");
     oscGroupEdit.setText(osc.getMulticastGroup(), juce::dontSendNotification);
@@ -439,7 +440,7 @@ void MainComponent::buildSettingsOverlay()
     settingsOverlay.addAndMakeVisible(oscGroupEdit);
     oscMcPortLab.setName("oscMcPortLab");
     oscMcPortLab.setJustificationType(juce::Justification::centredRight);
-    oscMcPortLab.setFont(juce::Font(juce::FontOptions(12.0f, juce::Font::bold)));
+    oscMcPortLab.setFont (upic::type_theme::font (upic::type_theme::look().section));
     oscMcPortLab.setColour(juce::Label::textColourId, juce::Colour(upic::text_theme::look().strong));
     oscMcPortSlider.setName("oscMcPortSlider");
     oscMcPortSlider.setSliderStyle(juce::Slider::LinearHorizontal);
@@ -564,7 +565,7 @@ void MainComponent::buildLiveControls()
     // 40 ms hop, so this control exposes the same 5-500 ms range.
     liveGrainLab.setName("liveGrainLab");
     liveGrainLab.setJustificationType(juce::Justification::centredRight);
-    liveGrainLab.setFont(juce::Font(juce::FontOptions(12.0f, juce::Font::bold)));
+    liveGrainLab.setFont (upic::type_theme::font (upic::type_theme::look().section));
     liveGrainLab.setColour(juce::Label::textColourId, juce::Colour(upic::text_theme::look().strong));
     liveGrainLab.setColour(juce::Label::backgroundColourId, juce::Colours::transparentBlack);
     liveGrainSlider.setName("liveGrainSlider");

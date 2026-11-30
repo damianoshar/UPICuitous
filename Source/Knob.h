@@ -2,6 +2,7 @@
 #include <JuceHeader.h>
 #include "UpicTheme.h"
 #include "ControlTheme.h"
+#include "TypeTheme.h"   // R5.26: the app's typography, at an edge of its own
 
 namespace upic {
 
@@ -68,7 +69,7 @@ public:
         addChildComponent (valueEditor);
         valueEditor.setVisible (false);
         valueEditor.setMultiLine (false, true);
-        valueEditor.setFont (juce::Font (juce::FontOptions (11.0f, juce::Font::bold)));
+        valueEditor.setFont (upic::type_theme::font (upic::type_theme::look().smallBold));
         const auto& look = upic::control_theme::look().editor;
         valueEditor.setColour (juce::TextEditor::backgroundColourId, juce::Colour (look.background));
         valueEditor.setColour (juce::TextEditor::textColourId,       juce::Colour (look.text));
@@ -380,8 +381,11 @@ private:
         if (capH < 6)
             return;
 
-        const float base = juce::jlimit (7.0f, 13.0f, 10.5f * sc);
-        juce::Font font (juce::FontOptions (base, juce::Font::bold));
+        // the caption's size is the app's, scaled with the knob; the clamp
+        // around it is the knob's own.
+        const auto& step = upic::type_theme::look().knobCaption;
+        const float base = juce::jlimit (7.0f, 13.0f, step.size * sc);
+        juce::Font font (upic::type_theme::options ({ base, step.bold }));
         g.setColour (findColour (juce::Slider::textBoxTextColourId)
                           .withMultipliedAlpha (opacity * 0.86f));
         g.setFont (font);

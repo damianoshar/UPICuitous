@@ -2,6 +2,7 @@
 #include <JuceHeader.h>
 #include "UpicModel.h"
 #include "CanvasTheme.h"
+#include "TypeTheme.h"   // R5.26: the app's typography, at an edge of its own
 
 // Drawable single-cycle wavetable editor (1024 samples).
 //
@@ -86,7 +87,7 @@ public:
         g.fillAll (upic::uiBackground());
         auto r = getLocalBounds().toFloat();
         g.setColour(juce::Colour(0xff8a8a99));
-        g.setFont(11.0f);
+        g.setFont (upic::type_theme::font (upic::type_theme::look().small));
         g.drawSingleLineText(sampleSlots != nullptr ? "MATERIAL (sample - drag the edges to trim)"
                                                     : "WAVETABLE (draw / drag)",
                              (int)r.getX() + 6, (int)r.getY() + 14);
@@ -144,7 +145,7 @@ public:
             }
 
             g.setColour(juce::Colour(0xffc9c9d4));
-            g.setFont(10.0f);
+            g.setFont (upic::type_theme::font (upic::type_theme::look().caption));
             juce::String info = s->name + "  " + juce::String(s->durationSec(), 1) + "s @ "
                               + juce::String((int) s->sampleRate) + "Hz  [slot " + juce::String(s->id) + "]";
             // M5: the region's own numbers, so a trim is visible.
@@ -206,7 +207,7 @@ public:
         g.setColour(w->colour); g.strokePath(p, juce::PathStrokeType(1.6f));
 
         g.setColour(juce::Colour(0xffc9c9d4));
-        g.setFont(10.0f);
+        g.setFont (upic::type_theme::font (upic::type_theme::look().caption));
         g.drawSingleLineText(w->name + "  [" + juce::String(w->id) + "]", (int)plot.getX() + 6, (int)plot.getBottom() - 6);
     }
 

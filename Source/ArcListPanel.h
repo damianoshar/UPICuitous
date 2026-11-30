@@ -2,6 +2,7 @@
 #include <JuceHeader.h>
 #include <algorithm>
 #include "ArcListTheme.h"   // R5.25: the arc list's palette, at an edge of its own
+#include "TypeTheme.h"      // R5.26: the app's typography, at an edge of its own
 #include "UpicTheme.h"      // the window's background
 
 //==============================================================================
@@ -103,10 +104,11 @@ public:
         const int headH = (int) std::lround (22.0f * s);
         const int pad   = (int) std::lround (6.0f * s);
 
-        juce::Font body (juce::FontOptions (12.0f));
-        juce::Font bold (juce::FontOptions (12.0f, juce::Font::bold));
-        juce::Font small (juce::FontOptions (11.0f));
-        juce::Font tiny (juce::FontOptions (9.5f, juce::Font::bold));
+        const auto& type = upic::type_theme::look();
+        juce::Font body  = upic::type_theme::font (type.body);
+        juce::Font bold  = upic::type_theme::font (type.section);
+        juce::Font small = upic::type_theme::font (type.small);
+        juce::Font tiny  = upic::type_theme::font (type.columnHeader);
 
         // v1.33: the column header. The columns are: the arc's id, its
         // pitch range in Hz, its time span in seconds, the page it is on

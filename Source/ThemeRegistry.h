@@ -3,12 +3,12 @@
 //==============================================================================
 // R5.21 (the review's R055 and R056): the theme registry.
 //
-// The app's look is written down in eleven places: the card's frame, the
+// The app's look is written down in twelve places: the card's frame, the
 // canvases, the lists, the score's grid, the sieve zones, the score canvas's
-// chrome, its guides, its gesture, the controls, the app's text and the arc
-// list's palette. Each of those is a named role, and each role has one value
-// - but there was no single place that held them, and no way to hold a
-// second set of them.
+// chrome, its guides, its gesture, the controls, the app's text, the arc
+// list's palette and the app's type. Each of those is a named role, and each
+// role has one value - but there was no single place that held them, and no
+// way to hold a second set of them.
 //
 // This header is that place. It holds:
 //
@@ -23,19 +23,20 @@
 // split into a file per theme comes with it.
 //
 // It holds no widget and no document, and it is free of JUCE: the colours are
-// ARGB values and the metrics are numbers, so the whole palette can be
-// checked without a window.
+// ARGB values, the metrics are numbers and the type is a size and a weight,
+// so the whole look can be checked without a window.
 //
-// The eleven per-surface edges (Source/CardTheme.h, Source/CanvasTheme.h,
+// The twelve per-surface edges (Source/CardTheme.h, Source/CanvasTheme.h,
 // Source/ListTheme.h, Source/ControlTheme.h, Source/TextTheme.h,
-// Source/ArcListTheme.h and the score's five) are the doors into this
-// header. They keep their role names; the values live here, once, per theme.
+// Source/ArcListTheme.h, Source/TypeTheme.h and the score's five) are the
+// doors into this header. They keep their role names; the values live here,
+// once, per theme.
 //
 // The arcs' colours are the waves' data, not the theme's: `upic::paletteColour`
 // belongs to the piece, not to a theme. The arc list's group headers wear the
 // groups' own accents, which are the kinds' data for the same reason. The
-// app's fonts are not named yet - they are sizes that scale, and the look and
-// feel owns them for now.
+// app's type is named here, but the sizes that scale with their owner (the
+// knob's face, the sidebar's hints, the controls) stay with their owners.
 //==============================================================================
 
 #include <cstdint>
@@ -221,6 +222,37 @@ namespace upic
         ModeLook mode;
     };
 
+    /** One type step: a size and a weight. */
+    struct TypeStep
+    {
+        float size = 0.0f;
+        bool bold = false;
+    };
+
+    /** The app's type: the sixteen steps it paints in, by role - the panels'
+        titles, the sections' labels, the rows' text, the hints, the plots'
+        captions, the score canvas' labels and tags, the arc list's column
+        header, the knob's caption and the controls' design sizes. */
+    struct TypeLook
+    {
+        TypeStep title;            // the panels' titles
+        TypeStep warningTitle;     // the clear page's warning title
+        TypeStep warningCaption;   // the clear page's warning caption
+        TypeStep heading;          // the MIDI and OSC headings
+        TypeStep section;          // the sections' labels
+        TypeStep body;             // the rows' text
+        TypeStep hint;             // the hints and the status line
+        TypeStep small;            // the small text
+        TypeStep smallBold;        // the small labels
+        TypeStep caption;          // the plots' captions
+        TypeStep scoreLabel;       // the score canvas' labels
+        TypeStep knobCaption;      // the knob's caption
+        TypeStep columnHeader;     // the arc list's column header
+        TypeStep arcTag;           // the score canvas' arc tags
+        TypeStep control;          // the toggles' design size
+        TypeStep button;           // the buttons' design size
+    };
+
     /** One theme's whole look: every named role, in one value set. */
     struct Theme
     {
@@ -235,6 +267,7 @@ namespace upic
         ControlLook controls;
         TextLook text;
         ArcListLook arcList;
+        TypeLook type;
     };
 
     namespace theme_registry
@@ -286,6 +319,25 @@ namespace upic
                 0xff24242c, 0xff6a6a76, 0x30ffffff, 0xffd6d6e0, 0xffffffff, 0xff9a9aa8, 0xffe8e8f0,
                 RevLook  { 0xff64d2ff, 0xff3a3a46, 0xff8a8a99, 0xff10101a },
                 ModeLook { 0xff23232b, 0xff4a4a56, 0xffc7d2e0 }
+            },
+            TypeLook
+            {
+                TypeStep { 14.0f, true  },   // the panels' titles
+                TypeStep { 15.0f, true  },   // the clear page's warning title
+                TypeStep { 13.0f, false },   // the clear page's warning caption
+                TypeStep { 13.0f, true  },   // the MIDI and OSC headings
+                TypeStep { 12.0f, true  },   // the sections' labels
+                TypeStep { 12.0f, false },   // the rows' text
+                TypeStep { 12.5f, true  },   // the hints and the status line
+                TypeStep { 11.0f, false },   // the small text
+                TypeStep { 11.0f, true  },   // the small labels
+                TypeStep { 10.0f, false },   // the plots' captions
+                TypeStep { 10.0f, true  },   // the score canvas' labels
+                TypeStep { 10.5f, true  },   // the knob's caption
+                TypeStep {  9.5f, true  },   // the arc list's column header
+                TypeStep {  9.0f, true  },   // the score canvas' arc tags
+                TypeStep { 15.0f, false },   // the toggles' design size
+                TypeStep { 16.0f, false }    // the buttons' design size
             }
         };
 

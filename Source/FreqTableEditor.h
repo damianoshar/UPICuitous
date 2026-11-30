@@ -7,6 +7,7 @@
 #include "CanvasTheme.h"
 #include "CurvePlot.h"
 #include "ControlTheme.h"
+#include "TypeTheme.h"   // R5.26: the app's typography, at an edge of its own
 
 //==============================================================================
 // WP1: the drawn frequency-table editor (the New UPIC's editable conversion
@@ -152,7 +153,7 @@ public:
         g.drawRoundedRectangle (card.toFloat().reduced (upic::card_theme::look().borderInset),
                                 upic::card_theme::look().radius, upic::card_theme::look().borderWidth);
 
-        g.setFont (juce::Font (juce::FontOptions (14.0f, juce::Font::bold)));
+        g.setFont (upic::type_theme::font (upic::type_theme::look().title));
         g.setColour (juce::Colour (0xffc8c8d0));
         g.drawText (title, card.reduced (18, 0).removeFromTop (titleH),
                     juce::Justification::centredLeft);
@@ -164,7 +165,7 @@ public:
         // octave grid + labels (the lines are frequencies, so they are the
         // real pitch landmarks the drawing is mapped to)
         const double loLog = std::log2 (ambLoHz), hiLog = std::log2 (ambHiHz);
-        g.setFont (juce::Font (juce::FontOptions (10.0f)));
+        g.setFont (upic::type_theme::font (upic::type_theme::look().caption));
         for (int oct = (int) std::ceil (loLog); oct <= (int) std::floor (hiLog); ++oct)
         {
             const float yy = yForLog2 ((double) oct);
@@ -187,7 +188,7 @@ public:
         upic::freqSpaceRange (ambLoHz, ambHiHz, juce::jlimit (0, 6, shownDef.preset), sLo, sHi);
         g.setColour (juce::Colour (upic::canvas_theme::look().overlay.border));
         g.drawRect (plot, upic::canvas_theme::look().borderWidth);
-        g.setFont (juce::Font (juce::FontOptions (10.0f)));
+        g.setFont (upic::type_theme::font (upic::type_theme::look().caption));
         g.setColour (juce::Colour (0xff7a8aa8));
         g.drawText (juce::String (sLo, 1) + " - " + juce::String (sHi, 1) + " Hz",
                     juce::Rectangle<float> (plot.getRight() - 130.0f, plot.getBottom() + 2.0f,
@@ -216,13 +217,13 @@ public:
         if (shownDef.inverted || invertBtn.getToggleState())
         {
             g.setColour (juce::Colour (0xffc07830));
-            g.setFont (juce::Font (juce::FontOptions (10.0f)));
+            g.setFont (upic::type_theme::font (upic::type_theme::look().caption));
             g.drawText ("inverted", plot.reduced (6.0f).removeFromBottom (14.0f),
                         juce::Justification::centredRight);
         }
 
         g.setColour (juce::Colour (0xff7a7a88));
-        g.setFont (juce::Font (juce::FontOptions (10.0f)));
+        g.setFont (upic::type_theme::font (upic::type_theme::look().caption));
         g.drawText ("drawing position  (bottom -> top of the page)",
                     juce::Rectangle<float> (plot.getX(), plot.getBottom() + 2.0f,
                                             plot.getWidth() * 0.5f, 12.0f),

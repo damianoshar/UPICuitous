@@ -8,6 +8,7 @@
 #include "ListTheme.h"
 #include "ControlTheme.h"
 #include "TextTheme.h"
+#include "TypeTheme.h"   // R5.26: the app's typography, at an edge of its own
 
 //==============================================================================
 // WP6.4: the mixer panel. The channel list (with the name, the level, the
@@ -99,7 +100,7 @@ public:
             if (onGainEnd) onGainEnd (sel);
         };
         addAndMakeVisible (gainSl);
-        gainLab.setFont (juce::Font (juce::FontOptions (11.0f)));
+        gainLab.setFont (upic::type_theme::font (upic::type_theme::look().small));
         gainLab.setText ("Gain", juce::dontSendNotification);
         addAndMakeVisible (gainLab);
 
@@ -249,7 +250,7 @@ public:
         g.drawRoundedRectangle (card.toFloat().reduced (upic::card_theme::look().borderInset),
                                 upic::card_theme::look().radius, upic::card_theme::look().borderWidth);
 
-        g.setFont (juce::Font (juce::FontOptions (14.0f, juce::Font::bold)));
+        g.setFont (upic::type_theme::font (upic::type_theme::look().title));
         g.setColour (juce::Colour (0xffc8c8d0));
         g.drawText ("Mixer channels", card.reduced (18, 0).removeFromTop (titleH),
                     juce::Justification::centredLeft);
@@ -271,7 +272,7 @@ public:
             g.setColour (c.colour);
             g.fillRect (row.removeFromLeft (10).reduced (2, 5));
             g.setColour (juce::Colour (upic::text_theme::look().row));
-            g.setFont (juce::Font (juce::FontOptions (12.0f)));
+            g.setFont (upic::type_theme::font (upic::type_theme::look().body));
             juce::String t = c.name;
             if (c.muted) t += " M";
             if (c.solo) t += " S";
@@ -280,7 +281,7 @@ public:
         if (shown.empty())
         {
             g.setColour (juce::Colour (0xff7a7a88));
-            g.setFont (juce::Font (juce::FontOptions (11.0f)));
+            g.setFont (upic::type_theme::font (upic::type_theme::look().small));
             g.drawFittedText ("No channels. Arcs play on Main.\nPress New to add one.",
                               list.reduced (10), juce::Justification::centred, 3);
         }
@@ -313,7 +314,7 @@ public:
             g.drawHorizontalLine ((int) yFor (1.0f), plot.getX(), plot.getRight());
         }
         g.setColour (juce::Colour (0xff7a7a88));
-        g.setFont (juce::Font (juce::FontOptions (10.0f)));
+        g.setFont (upic::type_theme::font (upic::type_theme::look().caption));
         g.drawText ("channel gain curve (draw, or use a preset)",
                     juce::Rectangle<float> (plot.getX(), plot.getBottom() + 2.0f,
                                             plot.getWidth(), 12.0f),

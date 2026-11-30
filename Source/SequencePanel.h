@@ -8,6 +8,7 @@
 #include "CanvasTheme.h"
 #include "CurvePlot.h"
 #include "ControlTheme.h"
+#include "TypeTheme.h"   // R5.26: the app's typography, at an edge of its own
 
 //==============================================================================
 // WP4: the performance-sequence panel.
@@ -150,7 +151,7 @@ public:
                                 upic::card_theme::look().radius, upic::card_theme::look().borderWidth);
 
         const auto* s = (sel >= 0 && sel < (int) seqs.size()) ? &seqs[(size_t) sel] : nullptr;
-        g.setFont (juce::Font (juce::FontOptions (14.0f, juce::Font::bold)));
+        g.setFont (upic::type_theme::font (upic::type_theme::look().title));
         g.setColour (juce::Colour (0xffc8c8d0));
         g.drawText (s != nullptr ? "Performance sequence - " + s->name
                                  : juce::String ("Performance sequence"),
@@ -167,7 +168,7 @@ public:
         const float laneH = plot.getHeight() / (float) pages;
 
         // page lanes: page 0 is the bottom lane
-        g.setFont (juce::Font (juce::FontOptions (10.0f)));
+        g.setFont (upic::type_theme::font (upic::type_theme::look().caption));
         for (int p = 0; p < pages; ++p)
         {
             const float y = plot.getBottom() - (float) p * laneH;
@@ -205,7 +206,7 @@ public:
         }
 
         g.setColour (juce::Colour (0xff7a7a88));
-        g.setFont (juce::Font (juce::FontOptions (10.0f)));
+        g.setFont (upic::type_theme::font (upic::type_theme::look().caption));
         const juce::String info = s != nullptr
             ? juce::String ((int) s->points.size()) + " points  /  "
               + juce::String (s->lengthSec(), 2) + " s"

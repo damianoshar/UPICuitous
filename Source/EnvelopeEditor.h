@@ -2,6 +2,7 @@
 #include <JuceHeader.h>
 #include "UpicModel.h"
 #include "CanvasTheme.h"
+#include "TypeTheme.h"   // R5.26: the app's typography, at an edge of its own
 #include "CurvePlot.h"
 #include <algorithm>
 #include <functional>
@@ -206,7 +207,7 @@ public:
         g.fillAll (upic::uiBackground());
         auto r = getLocalBounds().toFloat();
         g.setColour(juce::Colour(0xff8a8a99));
-        g.setFont(11.0f);
+        g.setFont (upic::type_theme::font (upic::type_theme::look().small));
         const upic::Envelope* e = current();
         g.drawSingleLineText("ENVELOPE"
                              + (e != nullptr ? "   " + juce::String((int) e->points.size()) + " pts"
@@ -268,7 +269,7 @@ public:
             g.drawLine(q.x, q.y - 9, q.x, q.y + 9, 1.0f);
         }
 
-        g.setColour(juce::Colour(0xffc9c9d4)); g.setFont(10.0f);
+        g.setColour(juce::Colour(0xffc9c9d4)); g.setFont (upic::type_theme::font (upic::type_theme::look().caption));
         g.drawSingleLineText(e->name + "  [" + juce::String(e->id) + "]", (int)plot.getX() + 6, (int)plot.getBottom() - 6);
     }
 
