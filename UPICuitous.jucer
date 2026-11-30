@@ -16,6 +16,7 @@
       <FILE id="sTd19" name="SelfTestDocument.cpp" compile="1" resource="0" file="Source/SelfTestDocument.cpp"/>
       <FILE id="sTl18" name="SelfTestLayout.cpp" compile="1" resource="0" file="Source/SelfTestLayout.cpp"/>
       <FILE id="sTt20" name="SelfTestTransport.cpp" compile="1" resource="0" file="Source/SelfTestTransport.cpp"/>
+      <FILE id="sTtm93" name="SelfTestTransportMachine.cpp" compile="1" resource="0" file="Source/SelfTestTransportMachine.cpp"/>
       <FILE id="sTb21" name="SelfTestBottomLayout.cpp" compile="1" resource="0" file="Source/SelfTestBottomLayout.cpp"/>
       <FILE id="sTo22" name="SelfTestOverlayLayout.cpp" compile="1" resource="0" file="Source/SelfTestOverlayLayout.cpp"/>
       <FILE id="sTd23" name="SelfTestDomain.cpp" compile="1" resource="0" file="Source/SelfTestDomain.cpp"/>

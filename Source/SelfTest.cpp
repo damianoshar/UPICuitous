@@ -130,6 +130,9 @@ int upic::runSelfTest()
     upic::runBottomLayoutCharacterizationChecks (t);
     upic::runDocumentCharacterizationChecks (t);
     upic::runTransportPreviewCharacterizationChecks (t);
+    // R6.1: the transport state machine - the four states, the fades and the
+    // three edges that are not fades.
+    upic::runTransportMachineChecks (t);
     upic::runFreqTableChecks (t);
     upic::runAmpTableChecks (t);
     upic::runGroupChecks (t);

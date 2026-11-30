@@ -65,6 +65,7 @@ namespace upic
     void runOverlayLayoutCharacterizationChecks (SelfTest& t); // R1.3: the three overlay cards
     void runDocumentCharacterizationChecks (SelfTest& t); // R0: the document, before it moves
     void runTransportPreviewCharacterizationChecks (SelfTest& t); // R0: the transport + preview
+    void runTransportMachineChecks (SelfTest& t); // R6.1: the transport state machine
     void runFreqTableChecks (SelfTest& t); // WP1: the drawn conversion tables
     void runAmpTableChecks (SelfTest& t);  // WP2: the amplitude conversion tables
     void runGroupChecks (SelfTest& t);     // WP3: the arc groups
