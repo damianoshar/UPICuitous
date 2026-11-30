@@ -13,6 +13,18 @@
 
 #include <set>
 
+// R8.2: the model's checks are split by subsystem. The headers are the
+// seams; SelfTestModel.cpp stays the one translation unit the Android source
+// list names.
+#include "SelfTestModelPitch.h"
+#include "SelfTestModelTuning.h"
+#include "SelfTestModelLibrary.h"
+#include "SelfTestModelStructure.h"
+#include "SelfTestModelModulation.h"
+#include "SelfTestModelPerformance.h"
+#include "SelfTestModelWorkspace.h"
+#include "SelfTestModelFormat.h"
+
 //==============================================================================
 // The model: the pitch transformations, the frequency spaces, the staircase,
 // the acceleration, the digitised wave page, the polyagogy, the sieve, the

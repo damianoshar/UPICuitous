@@ -74,6 +74,14 @@
       <FILE id="sTy91" name="SelfTestTypeTheme.cpp" compile="1" resource="0" file="Source/SelfTestTypeTheme.cpp"/>
       <FILE id="sTm13" name="SelfTestMidi.cpp" compile="1" resource="0" file="Source/SelfTestMidi.cpp"/>
       <FILE id="sTd14" name="SelfTestModel.cpp" compile="1" resource="0" file="Source/SelfTestModel.cpp"/>
+      <FILE id="sR8p03" name="SelfTestModelPitch.h" compile="0" resource="0" file="Source/SelfTestModelPitch.h"/>
+      <FILE id="sR8t04" name="SelfTestModelTuning.h" compile="0" resource="0" file="Source/SelfTestModelTuning.h"/>
+      <FILE id="sR8l05" name="SelfTestModelLibrary.h" compile="0" resource="0" file="Source/SelfTestModelLibrary.h"/>
+      <FILE id="sR8s06" name="SelfTestModelStructure.h" compile="0" resource="0" file="Source/SelfTestModelStructure.h"/>
+      <FILE id="sR8m07" name="SelfTestModelModulation.h" compile="0" resource="0" file="Source/SelfTestModelModulation.h"/>
+      <FILE id="sR8f08" name="SelfTestModelPerformance.h" compile="0" resource="0" file="Source/SelfTestModelPerformance.h"/>
+      <FILE id="sR8w09" name="SelfTestModelWorkspace.h" compile="0" resource="0" file="Source/SelfTestModelWorkspace.h"/>
+      <FILE id="sR8g10" name="SelfTestModelFormat.h" compile="0" resource="0" file="Source/SelfTestModelFormat.h"/>
       <FILE id="sTs15" name="SelfTestSnapshot.cpp" compile="1" resource="0" file="Source/SelfTestSnapshot.cpp"/>
       <FILE id="sTu16" name="SelfTestUi.cpp" compile="1" resource="0" file="Source/SelfTestUi.cpp"/>
       <FILE id="sTk17" name="SelfTestKnob.cpp" compile="1" resource="0"
