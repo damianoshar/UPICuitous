@@ -144,6 +144,13 @@
             file="Source/SampleExtractPanel.h"/>
       <FILE id="wp7Tst05" name="SelfTestWP7.cpp" compile="1" resource="0"
             file="Source/SelfTestWP7.cpp"/>
+      <FILE id="sW7s01" name="SelfTestWP7Shared.h" compile="0" resource="0" file="Source/SelfTestWP7Shared.h"/>
+      <FILE id="sW7l02" name="SelfTestWP7Library.h" compile="0" resource="0" file="Source/SelfTestWP7Library.h"/>
+      <FILE id="sW7a03" name="SelfTestWP7Analysis.h" compile="0" resource="0" file="Source/SelfTestWP7Analysis.h"/>
+      <FILE id="sW7p04" name="SelfTestWP7Panel.h" compile="0" resource="0" file="Source/SelfTestWP7Panel.h"/>
+      <FILE id="sW7c05" name="SelfTestWP7Commands.h" compile="0" resource="0" file="Source/SelfTestWP7Commands.h"/>
+      <FILE id="sW7i06" name="SelfTestWP7Independence.h" compile="0" resource="0" file="Source/SelfTestWP7Independence.h"/>
+      <FILE id="sW7r07" name="SelfTestWP7Realtime.h" compile="0" resource="0" file="Source/SelfTestWP7Realtime.h"/>
       <FILE id="mChdr3" name="MainComponent.h" compile="0" resource="0" file="Source/MainComponent.h"/>
       <FILE id="icMap1" name="UpicButtonIcons.h" compile="0" resource="0" file="Source/UpicButtonIcons.h"/>
       <FILE id="icData2" name="UpicButtonIconData.h" compile="0" resource="0" file="Source/UpicButtonIconData.h"/>

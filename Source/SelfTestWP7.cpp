@@ -24,6 +24,17 @@
 #include "PerformanceCodec.h"
 #include "WaveformCodec.h"
 
+// R8.4: the WP7 checks are split by behavior. The headers are the seams;
+// SelfTestWP7.cpp stays the one translation unit the Android source list
+// names.
+#include "SelfTestWP7Shared.h"
+#include "SelfTestWP7Library.h"
+#include "SelfTestWP7Analysis.h"
+#include "SelfTestWP7Panel.h"
+#include "SelfTestWP7Commands.h"
+#include "SelfTestWP7Independence.h"
+#include "SelfTestWP7Realtime.h"
+
 #if JUCE_WINDOWS
 namespace juce
 {
