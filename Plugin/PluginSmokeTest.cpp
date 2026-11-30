@@ -42,6 +42,28 @@ int main()
 
         const double sr = 44100.0;
         const int blockSize = 512;
+
+        // R7.1: a deterministic one-page piece for the lifetime checks, and
+        // a helper that renders a number of host blocks and reports the peak.
+        const juce::String renderPiece =
+            "{\"master\":1,\"pages\":[{\"duration\":4,\"nextArcId\":2,\"arcs\":["
+            "{\"id\":1,\"mode\":0,\"waveformId\":1,\"envelopeId\":0,\"intensity\":0.8,"
+            "\"points\":[{\"t\":0,\"f\":220},{\"t\":4,\"f\":440}]}]}]}";
+        auto renderPeak = [] (UpicuitousAudioProcessor& p, int blocks, int blockSamples)
+        {
+            juce::MidiBuffer m;
+            juce::AudioBuffer<float> b (2, blockSamples);
+            float pk = 0.0f;
+            for (int i = 0; i < blocks; ++i)
+            {
+                b.clear();
+                p.processBlock (b, m);
+                pk = juce::jmax (pk, b.getMagnitude (0, 0, blockSamples),
+                                 b.getMagnitude (1, 0, blockSamples));
+            }
+            return pk;
+        };
+
         proc.prepareToPlay(sr, blockSize);
         check(proc.getTotalNumInputChannels() == 2 && proc.getTotalNumOutputChannels() == 2,
               "stereo in / stereo out layout");
@@ -113,6 +135,8 @@ int main()
         {
             UpicuitousAudioProcessor other;
             other.prepareToPlay(sr, blockSize);
+            check (other.getActiveEditor() == nullptr,
+                  "a state load needs no editor");
             other.setStateInformation(mb.getData(), (int) mb.getSize());
             juce::MemoryBlock mb2;
             other.getStateInformation(mb2);
@@ -146,17 +170,41 @@ int main()
                       + juce::String(want) + ")");
         }
 
-        // 7) the editor hosts the processor UI and detaches cleanly
+        // 7) R7.1: the editor hosts the processor UI, detaches cleanly, and
+        //    the processor keeps rendering with no editor open. The piece is
+        //    reloaded because section 6 left a live-only page behind.
         {
+            check (proc.getActiveEditor() == nullptr,
+                   "a processor starts with no editor");
+
+            main.loadFromVar (juce::JSON::parse (renderPiece));
+            main.startPlaybackForTest();
+
+            juce::MemoryBlock beforeEditor;
+            proc.getStateInformation (beforeEditor);
+
             std::unique_ptr<juce::AudioProcessorEditor> ed(proc.createEditor());
             check(ed != nullptr && ed->getWidth() == 1280 && ed->getHeight() == 800,
                   "editor opens at 1280x800");
             check(main.getParentComponent() == ed.get(), "editor hosts the processor UI");
+            check(renderPeak (proc, 32, blockSize) > 0.05f,
+                  "audio renders with the editor open");
+
             ed.reset(); // the host closes the window / destroys the editor
             check(main.getParentComponent() == nullptr, "UI survives closing the editor");
-            buf.clear();
-            proc.processBlock(buf, midi); // audio must keep running without an editor
-            check(true, "audio still processes after the editor is gone");
+            check(renderPeak (proc, 32, blockSize) > 0.05f,
+                  "audio keeps rendering after the editor is gone");
+
+            std::unique_ptr<juce::AudioProcessorEditor> ed2(proc.createEditor());
+            check(ed2 != nullptr && main.getParentComponent() == ed2.get(),
+                  "a second editor reattaches the same session");
+            ed2.reset();
+
+            main.stopPlaybackForTest();
+            juce::MemoryBlock afterEditor;
+            proc.getStateInformation (afterEditor);
+            check(afterEditor.toString() == beforeEditor.toString(),
+                  "opening and closing the editor does not change the piece");
         }
 
         // 8) v1.33.4 (H10): a state load that arrives after the processor is
@@ -222,6 +270,77 @@ int main()
                    "the host's right input channel reaches the app (stereo in, mono out)",
                    "L " + juce::String (main2.inputTapPeakForTest (0), 4)
                      + " R " + juce::String (main2.inputTapPeakForTest (1), 4));
+        }
+
+        // 11) R7.1: repeated preparation and release with no editor. A
+        //     released processor is silent; a re-prepared one renders again.
+        {
+            UpicuitousAudioProcessor p;
+            auto& m = p.getMainComponent();
+            check (p.getActiveEditor() == nullptr,
+                   "a second processor also starts with no editor");
+            p.prepareToPlay (sr, blockSize);
+            m.loadFromVar (juce::JSON::parse (renderPiece));
+            m.startPlaybackForTest();
+            check (renderPeak (p, 3, blockSize) > 0.01f,
+                   "a processor renders with no editor");
+            p.releaseResources();
+            check (renderPeak (p, 3, blockSize) == 0.0f,
+                   "a released processor is silent with no editor");
+            p.prepareToPlay (sr, blockSize);
+            check (renderPeak (p, 3, blockSize) > 0.01f,
+                   "a re-prepared processor renders again");
+            m.stopPlaybackForTest();
+        }
+
+        // 12) R7.1: the host's rate and block size change with no editor.
+        {
+            UpicuitousAudioProcessor p;
+            auto& m = p.getMainComponent();
+            m.loadFromVar (juce::JSON::parse (renderPiece));
+            p.prepareToPlay (48000.0, 1024);
+            check (m.exportSampleRate() == 48000.0,
+                   "a 48 kHz preparation publishes its rate",
+                   juce::String (m.exportSampleRate(), 0));
+            m.startPlaybackForTest();
+            check (renderPeak (p, 3, 1024) > 0.01f,
+                   "a 1024-sample host block renders");
+            p.prepareToPlay (96000.0, 256);
+            check (m.exportSampleRate() == 96000.0,
+                   "a 96 kHz preparation publishes its rate",
+                   juce::String (m.exportSampleRate(), 0));
+            check (renderPeak (p, 3, 256) > 0.01f,
+                   "a 256-sample host block renders");
+            m.stopPlaybackForTest();
+        }
+
+        // 13) R7.1: two processors own two independent sessions.
+        {
+            const juce::String pieceA =
+                "{\"master\":1,\"pages\":[{\"duration\":4,\"nextArcId\":2,\"arcs\":["
+                "{\"id\":1,\"mode\":0,\"waveformId\":1,\"envelopeId\":0,\"intensity\":0.8,"
+                "\"points\":[{\"t\":0,\"f\":220},{\"t\":4,\"f\":440}]}]}]}";
+            const juce::String pieceB =
+                "{\"master\":1,\"pages\":[{\"duration\":4,\"nextArcId\":2,\"arcs\":["
+                "{\"id\":1,\"mode\":0,\"waveformId\":1,\"envelopeId\":0,\"intensity\":0.8,"
+                "\"points\":[{\"t\":0,\"f\":330},{\"t\":4,\"f\":550}]}]}]}";
+            UpicuitousAudioProcessor p1, p2;
+            p1.getMainComponent().loadFromVar (juce::JSON::parse (pieceA));
+            p2.getMainComponent().loadFromVar (juce::JSON::parse (pieceB));
+            juce::MemoryBlock s1, s2;
+            p1.getStateInformation (s1);
+            p2.getStateInformation (s2);
+            check (s1.toString() != s2.toString(),
+                   "two processors keep separate pieces");
+            p1.prepareToPlay (sr, blockSize);
+            p2.prepareToPlay (sr, blockSize);
+            p1.getMainComponent().startPlaybackForTest();
+            p2.getMainComponent().startPlaybackForTest();
+            check (renderPeak (p1, 3, blockSize) > 0.01f
+                   && renderPeak (p2, 3, blockSize) > 0.01f,
+                   "both processors render their own piece");
+            p1.getMainComponent().stopPlaybackForTest();
+            p2.getMainComponent().stopPlaybackForTest();
         }
     }
 
