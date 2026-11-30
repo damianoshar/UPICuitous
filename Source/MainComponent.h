@@ -48,16 +48,23 @@
 #include "SnapshotPublisher.h"     // R6.2: the snapshot publication
 #include "PreviewRouter.h"         // R6.3: the preview routes
 #include "AudioRuntime.h"          // R6.4: the audio runtime's lifecycle
+#include "StandaloneAudioHost.h"    // R7.2: the stand-alone audio device's adapter
 
 //==============================================================================
 // WP7: the audio preview routes moved to their own owner in R6.3
 // (`Source/PreviewRouter.h`): the token, the ordinary record and the table.
 // The shell keeps *when* a source claims and the material itself.
+//
+// R7.2: the component is a juce::AudioSource and no longer inherits
+// juce::AudioAppComponent. The device belongs to the stand-alone audio host
+// (`Source/StandaloneAudioHost.h`), which is the device's callback; the
+// plugin drives this same source itself, through its own session.
 //==============================================================================
 // Main UPIC window: transport + score page + wavetable/envelope editors.
 // X=time, Y=pitch(log). Each arc = wavetable osc * envelope * intensity.
 //==============================================================================
-class MainComponent : public juce::AudioAppComponent,
+class MainComponent : public juce::Component,
+                      public juce::AudioSource,
                       public juce::Timer,
                       private OscScrubReceiver::Listener
 {
@@ -1148,10 +1155,22 @@ public:
     // runtime's state rather than with a second copy of it.
     const upic::AudioRuntime& audioRuntimeForTest() const { return audioRuntime; }
     // R7.2: the device manager the app edits (the settings overlay) and the
-    // device it opened. The stand-alone audio host owns both after R7.2; the
-    // plugin has no manager at all.
-    juce::AudioDeviceManager* deviceManagerForTest() { return &deviceManager; }
-    juce::AudioIODevice* currentAudioDeviceForTest() { return deviceManager.getCurrentAudioDevice(); }
+    // device it opened. The stand-alone audio host owns both; the plugin
+    // never opens a device.
+    juce::AudioDeviceManager* deviceManagerForTest()
+    {
+        return standaloneAudioHost != nullptr ? &standaloneAudioHost->deviceManager() : nullptr;
+    }
+    juce::AudioIODevice* currentAudioDeviceForTest()
+    {
+        return standaloneAudioHost != nullptr ? standaloneAudioHost->currentDevice() : nullptr;
+    }
+    // R7.2: the host itself, so the suite can compare the adapter with the
+    // app it drives.
+    const upic::StandaloneAudioHost* standaloneAudioHostForTest() const noexcept
+    {
+        return standaloneAudioHost.get();
+    }
     void sampleExtractFreezeStopAtForTest (double stopAtMs)
     { previewRouter.updateFreezeStop (stopAtMs); }
     int arcWaveformIdForTest (int arcId) const
@@ -2889,6 +2908,10 @@ public:
     }
 
 private:
+    // R7.2: the stand-alone audio device. The host owns the manager and is
+    // the device's callback; the app is the source it drives.
+    void openStandaloneAudio (int numInputChannels, int numOutputChannels);
+    juce::AudioIODevice* currentAudioDevice() const noexcept;
     void showAudioSettings();
     void closeAudioSettings();
     void showSettings();
@@ -2916,6 +2939,13 @@ private:
     // v1.11 VST3 plugin mode
     bool pluginMode_ = false;
     bool pluginFollowHost = false;
+
+    // R7.2: the stand-alone audio device's adapter. It owns the device
+    // manager and is the device's callback; the app is the source it drives.
+    // It is declared last so it is destroyed first - after the destructor
+    // body has closed it, and while every member it could still touch is
+    // alive.
+    std::unique_ptr<upic::StandaloneAudioHost> standaloneAudioHost;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(MainComponent)
 };

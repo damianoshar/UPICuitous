@@ -682,7 +682,10 @@ MainComponent::~MainComponent()
     // v1.18: stop the audio thread first (no callback can be in flight), then
     // hand back the snapshots it owned so the handover can free them here.
     // R6.2: the publisher owns the handover now.
-    shutdownAudio();
+    // R7.2: the stand-alone audio host owns the device; it is closed here, so
+    // no callback can be in flight while the snapshots are retired.
+    if (standaloneAudioHost != nullptr)
+        standaloneAudioHost->close();
     snapshotPublisher.retireReader();
     snapshotPublisher.clear();
     previewRouter.retireReader();

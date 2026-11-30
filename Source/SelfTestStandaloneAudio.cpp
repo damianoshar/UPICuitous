@@ -1,15 +1,16 @@
 #include <JuceHeader.h>
 #include "MainComponent.h"
 #include "SelfTest.h"
+#include "StandaloneAudioHost.h"
 
 //==============================================================================
 // R7.2 (the review's R076): the stand-alone audio host.
 //
-// The app inherits juce::AudioAppComponent, which hides the device wiring
-// behind three calls - setAudioChannels(), shutdownAudio() and the public
-// deviceManager - and drives the app through JUCE's own AudioSourcePlayer.
-// R7.2 replaces that inheritance with an adapter of the app's own
-// (Source/StandaloneAudioHost.h).
+// The app used to inherit juce::AudioAppComponent, which hid the device
+// wiring behind three calls - setAudioChannels(), shutdownAudio() and the
+// public deviceManager - and drove the app through JUCE's own
+// AudioSourcePlayer. R7.2 replaces that inheritance with an adapter of the
+// app's own (Source/StandaloneAudioHost.h).
 //
 // These checks pin what that adapter has to keep:
 //   - the component is the device's audio source (the plugin drives the same
@@ -39,6 +40,46 @@ namespace
 
         return nullptr;
     }
+
+    // A source that records what the adapter did to it.
+    struct RecordingSource : juce::AudioSource
+    {
+        int prepareCount = 0;
+        int releaseCount = 0;
+        int blockCount = 0;
+        double rate = 0.0;
+        int blockSize = 0;
+        float seenLeft = 0.0f;
+        float seenRight = 0.0f;
+
+        void prepareToPlay (int samplesPerBlockExpected, double sampleRate) override
+        {
+            ++prepareCount;
+            blockSize = samplesPerBlockExpected;
+            rate = sampleRate;
+        }
+
+        void releaseResources() override { ++releaseCount; }
+
+        void getNextAudioBlock (const juce::AudioSourceChannelInfo& info) override
+        {
+            ++blockCount;
+
+            if (info.buffer == nullptr)
+                return;
+
+            const auto channels = info.buffer->getNumChannels();
+
+            if (channels > 0) seenLeft = info.buffer->getSample (0, 0);
+            if (channels > 1) seenRight = info.buffer->getSample (1, 0);
+
+            // the source renders into the buffer it was given
+            info.buffer->clear();
+
+            if (channels > 0)
+                info.buffer->setSample (0, 0, 0.25f);
+        }
+    };
 }
 
 void upic::runStandaloneAudioChecks (upic::SelfTest& t)
@@ -101,5 +142,93 @@ void upic::runStandaloneAudioChecks (upic::SelfTest& t)
         check (noChannels, "R7.2 the plugin asks the device manager for no channels");
         check (dynamic_cast<juce::AudioSource*> (&mc) != nullptr,
                "R7.2 the plugin drives the same audio source as the device");
+    }
+
+    // --- the adapter's own contract ---------------------------------------
+    {
+        RecordingSource source;
+        upic::StandaloneAudioHost host (source);
+
+        // the device's start prepares the source with the device's rate
+        host.prepareSourceForTest (48000.0, 256);
+        check (source.prepareCount == 1
+               && source.rate == 48000.0
+               && source.blockSize == 256
+               && host.preparedSampleRateForTest() == 48000.0
+               && host.preparedBlockSizeForTest() == 256,
+               "R7.2 the adapter prepares the source with the device's rate and block",
+               juce::String (source.rate, 0) + " Hz, " + juce::String (source.blockSize) + " samples");
+
+        // the callback hands the device's input to the source, in place
+        float left[8]  = { 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f };
+        float right[8] = { 0.25f, 0.25f, 0.25f, 0.25f, 0.25f, 0.25f, 0.25f, 0.25f };
+        const float* input[2] = { left, right };
+        float outLeft[8] = {};
+        float outRight[8] = {};
+        float* output[2] = { outLeft, outRight };
+        const juce::AudioIODeviceCallbackContext context;
+
+        host.audioDeviceIOCallbackWithContext (input, 2, output, 2, 8, context);
+        check (source.blockCount == 1
+               && source.seenLeft == 0.5f
+               && source.seenRight == 0.25f,
+               "R7.2 the adapter hands the device's input to the source in place",
+               juce::String (source.seenLeft, 4) + " / " + juce::String (source.seenRight, 4));
+        check (outLeft[0] == 0.25f && outRight[0] == 0.0f,
+               "R7.2 the source's render lands in the device's output channels",
+               juce::String (outLeft[0], 4) + " / " + juce::String (outRight[0], 4));
+
+        // the device's stop releases the source - once
+        host.audioDeviceStopped();
+        host.audioDeviceStopped();
+        check (source.releaseCount == 1,
+               "R7.2 the adapter releases the source when the device stops",
+               juce::String (source.releaseCount) + " release(s)");
+
+        // the close after a stop does not release a second time
+        host.close();
+        check (source.releaseCount == 1,
+               "R7.2 closing the adapter after a stop does not release again",
+               juce::String (source.releaseCount) + " release(s)");
+    }
+
+    // --- the close releases a prepared source ------------------------------
+    {
+        RecordingSource source;
+        upic::StandaloneAudioHost host (source);
+
+        host.prepareSourceForTest (44100.0, 512);
+        host.close();
+        check (source.releaseCount == 1 && source.prepareCount == 1,
+               "R7.2 closing the adapter releases the prepared source once",
+               juce::String (source.releaseCount) + " release(s)");
+
+        // a block that arrives after the release is silent - the old player
+        // had no source in that window and zeroed the outputs
+        float lateLeft[8];
+        float lateRight[8];
+        std::fill (lateLeft, lateLeft + 8, 1.0f);
+        std::fill (lateRight, lateRight + 8, 1.0f);
+        float* lateOut[2] = { lateLeft, lateRight };
+        const juce::AudioIODeviceCallbackContext context;
+
+        host.audioDeviceIOCallbackWithContext (nullptr, 0, lateOut, 2, 8, context);
+        check (lateLeft[0] == 0.0f && lateRight[0] == 0.0f && source.blockCount == 0,
+               "R7.2 a block after the release is silent",
+               juce::String (lateLeft[0], 4) + " / " + juce::String (lateRight[0], 4));
+    }
+
+    // --- the edge and the app ----------------------------------------------
+    {
+        auto mcHolder = std::make_unique<MainComponent> (true);   // plugin mode: no device
+        auto& mc = *mcHolder;
+        auto* host = mc.standaloneAudioHostForTest();
+
+        check (host != nullptr
+               && &host->sourceForTest() == static_cast<juce::AudioSource*> (&mc),
+               "R7.2 the host drives the app's own audio source");
+        check (host != nullptr
+               && mc.deviceManagerForTest() == &host->deviceManager(),
+               "R7.2 the app's device manager is the host's own");
     }
 }

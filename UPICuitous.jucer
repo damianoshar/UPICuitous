@@ -169,6 +169,7 @@
       <FILE id="sPbl95" name="SnapshotPublisher.h" compile="0" resource="0" file="Source/SnapshotPublisher.h"/>
       <FILE id="sPvr96" name="PreviewRouter.h" compile="0" resource="0" file="Source/PreviewRouter.h"/>
       <FILE id="sArt97" name="AudioRuntime.h" compile="0" resource="0" file="Source/AudioRuntime.h"/>
+      <FILE id="sHah99" name="StandaloneAudioHost.h" compile="0" resource="0" file="Source/StandaloneAudioHost.h"/>
       <FILE id="uLaF85" name="UpicLookAndFeel.h" compile="0" resource="0" file="Source/UpicLookAndFeel.h"/>
       <FILE id="sVbr01" name="ScoreViewBar.h" compile="0" resource="0"
             file="Source/ScoreViewBar.h"/>

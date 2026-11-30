@@ -394,13 +394,13 @@ bool MainComponent::enableDeviceInputs()
             flash("No host input: live arcs will be silent");
         return inputEnabled;
     }
-    setAudioChannels(2, 2);
+    openStandaloneAudio (2, 2);
     int nIn = 0;
-    if (auto* dev = deviceManager.getCurrentAudioDevice())
+    if (auto* dev = currentAudioDevice())
         nIn = dev->getActiveInputChannels().countNumberOfSetBits();
     numLiveInputs = nIn;
     if (nIn > 0) { inputEnabled = true; return true; }
-    setAudioChannels(0, 2); // restore output-only
+    openStandaloneAudio (0, 2); // restore output-only
     inputEnabled = false;
     flash("No audio input channels on this device");
     return false;

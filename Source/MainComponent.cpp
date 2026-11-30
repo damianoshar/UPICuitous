@@ -73,8 +73,13 @@ MainComponent::MainComponent(bool pluginMode)
     // (it never takes dataLock any more).
     publishModelSnapshot();
 
+    // R7.2: the stand-alone audio host owns the device; it is the device's
+    // callback and drives this component as its audio source. The plugin
+    // drives the same source itself, through its own session.
+    standaloneAudioHost = std::make_unique<upic::StandaloneAudioHost> (*this);
+
     if (! pluginMode_)
-        setAudioChannels(0, 2); // the VST3 wrapper gets its audio from the host
+        openStandaloneAudio (0, 2); // the VST3 wrapper gets its audio from the host
     startTimerHz(30);
 
 
@@ -990,7 +995,7 @@ void MainComponent::timerCallback()
     // processor keeps it fresh from the host's input bus instead.
     if (! pluginMode_)
     {
-        if (auto* dev = deviceManager.getCurrentAudioDevice())
+        if (auto* dev = currentAudioDevice())
             numLiveInputs = dev->getActiveInputChannels().countNumberOfSetBits();
         else
             numLiveInputs = 0;

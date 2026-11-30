@@ -1614,6 +1614,26 @@ void MainComponent::releaseResources()
 }
 
 //==============================================================================
+// R7.2: the stand-alone audio device.
+//
+// The host owns the device manager and is the device's callback; this
+// component is the source it drives. The plugin never opens a device: the
+// plugin's session drives the same source itself.
+
+void MainComponent::openStandaloneAudio (int numInputChannels, int numOutputChannels)
+{
+    if (standaloneAudioHost == nullptr)
+        standaloneAudioHost = std::make_unique<upic::StandaloneAudioHost> (*this);
+
+    standaloneAudioHost->open (numInputChannels, numOutputChannels);
+}
+
+juce::AudioIODevice* MainComponent::currentAudioDevice() const noexcept
+{
+    return standaloneAudioHost != nullptr ? standaloneAudioHost->currentDevice() : nullptr;
+}
+
+//==============================================================================
 // The audio settings: the device selector as an in-app overlay (on
 // Android JUCE has no floating windows, so a dialog could never be
 // dismissed there).
@@ -1628,7 +1648,7 @@ void MainComponent::showAudioSettings()
     closeSettings();
     if (audioSelector == nullptr)
         audioSelector = std::make_unique<juce::AudioDeviceSelectorComponent>(
-            deviceManager, 0, 2, 0, 2, false, false, true, false);
+            standaloneAudioHost->deviceManager(), 0, 2, 0, 2, false, false, true, false);
     audioOverlay.addAndMakeVisible(*audioSelector);
     // v1.26: keep the OK button above the selector. On some layouts the
     // selector's viewport can otherwise sit over the button and eat its click.
