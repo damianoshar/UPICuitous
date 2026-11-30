@@ -3667,6 +3667,87 @@ The boundary, the lifetime and the state are described in
 39/39, the golden render and the legacy fixture are unchanged, and the full
 gate is green.
 
+### 6.58 R7.2 - the stand-alone audio host
+
+R7's second step, and the review's R076 ("Introduce standalone audio host
+adapter").
+
+**What moves.** `Source/StandaloneAudioHost.h` - a new adapter:
+
+- the `juce::AudioDeviceManager`;
+- the open and the re-open (`AudioDeviceManager::initialise`) and the close
+  (`removeAudioCallback` and `closeAudioDevice`);
+- the device callback: prepare on start, the in-place block, release on stop;
+- the source lock that keeps a release from racing a block in flight.
+
+The old code had all of it in JUCE's `juce::AudioAppComponent`: `MainComponent`
+inherited it, the constructor called `setAudioChannels (0, 2)`, the live input
+called `setAudioChannels (2, 2)` and then `(0, 2)`, the destructor called
+`shutdownAudio()`, the timer and the input check read the public
+`deviceManager`, and the settings overlay edited it.
+
+**What stays.** `MainComponent` keeps the application and is now a
+`juce::AudioSource`: `prepareToPlay()`, `releaseResources()` and
+`getNextAudioBlock()` are unchanged, and the plugin's session still calls them
+directly. The audio runtime's generations and gate (R6.4) still decide whether
+a block renders. The settings overlay, the 30 Hz timer and the live-input
+enable/revert go through the host now - `deviceManager()`, `currentDevice()`
+and `open()`.
+
+**The callback.** The adapter mirrors `AudioSourcePlayer` (JUCE 8): it compacts
+the non-null channels, copies input k into output k, zeroes an output without
+an input, sends extra inputs to a spare buffer sized at device start, holds a
+lock across the block, and stays silent after a release. It applies no gain:
+the app never changed the player's gain, so its 1 -> 1 ramp was a no-op.
+
+**The lifetime.** The host is constructed before the device opens and declared
+last in the component, so it is destroyed first; the destructor closes it
+before the snapshots are retired. `close()` is idempotent and releases the
+source once. The callback is registered before the first `initialise()`, so
+the first open prepares the source exactly once - the old `initialise` ->
+`addAudioCallback` -> `setSource` sequence also prepared once, because the
+player had no source during the first start. In plugin mode the host exists -
+the settings card needs a manager to show - but it never opens a device.
+
+**The contract.** `Source/SelfTestStandaloneAudio.cpp` grew from 0 to 7 checks
+at the characterization and to 16 with the move (4,229 -> 4,236 -> 4,245).
+
+The characterization wrote the device's facts down at the app level: the
+stand-alone app owns a device manager; the default open asks for no input
+channels; the settings overlay edits that same manager; closing the overlay
+leaves the manager alone; the plugin opens no device and asks for no channels;
+the component is a `juce::AudioSource`.
+
+The move added the adapter's own walk - prepare with the device's rate and
+block; the input lands in the source in place; the render lands in the device's
+outputs; a stop releases once; a close after a stop does not release again; a
+close releases a prepared source once; a block after the release is silent -
+and the edge-vs-app checks that the host drives the app's own source and that
+the app's manager is the host's.
+
+**The suite has teeth.** Two perturbations of the adapter - the input copy
+dropped, and a close that does not release - make 1 and 2 of the 4,245 checks
+fail: "the adapter hands the device's input to the source in place"; and
+"closing the adapter releases the prepared source once" together with "a block
+after the release is silent". Both were run, then reverted.
+
+**The edge.** The adapter is header-only: the Android CMake list cannot be
+edited, so a new `Source/*.cpp` would be invisible to that build. The `.jucer`
+lists the header, and B3/B5 see 89 source files (the new suite file is the
+89th). The gate's five JUCE-free groups are unchanged.
+
+**What is not covered yet.** The real selector's device changes are JUCE's;
+the suite pins the manager identity and the default request, not a hardware
+change. The input enable/revert path is rewritten to the host's open, but the
+suite does not open a microphone. The application target and the header split
+are R8's business.
+
+The device, the callback and the lifetime are described in
+[`standalone-audio-host.md`](standalone-audio-host.md).
+
+**Gate.** The suite is 4,245/4,245, the smoke test is 39/39, the golden render
+and the legacy fixture are unchanged, and the full gate is green.
+
 ## 7. Deliberately not doing (yet)
 
 Taken from the review's own §62 "patterns to avoid", plus the adaptations in
@@ -3700,7 +3781,7 @@ Taken from the review's own §62 "patterns to avoid", plus the adaptations in
 | R4 Persistence | **R4.1 + R4.2 + R4.3 + R4.4 shipped** | `479d99b`, `6691a55`, `808dd88`, `f2e6fe2`, `d9762fb`, `04b9619`, `27b4305`, `ac0b707` | app selftest 3,166/3,166, the document's file format lives at the codec edge (`Source/PieceCodec.h`) - the decode, the migration, the validation and the repairs - and the shell keeps the commit, the codec's own suite 82/82, a refused document leaves the piece alone, the document's file adapter lives at an edge of its own (`Source/DocumentRepository.h`) - the read, the write and the size limits - and the shell keeps the picking and the wording, the adapter's own suite 22/22, the recovery snapshot's storage lives at an edge of its own (`Source/RecoveryRepository.h`) - the folder, the write, the read and the cleanup - and the shell keeps the service and the words, the repository's own suite 21/21, the user library's storage lives at an edge of its own (`Source/LibraryRepository.h`) - the folder, the atomic write, the validated read, the listing and the reveal - while the asset's format stays in `Source/UserLibrary.h` and the shell keeps the service, the library repository's own suite 47/47, golden render `0x6d7571bdd80e3cd9` unchanged, legacy fixture `8BF28ABA7975` unchanged, plugin 0.38.0, smoke 22/22, pluginval strictness 5 SUCCESS. |
 | R5 UI decomposition | **R5.1, R5.2, R5.3, R5.4, R5.5, R5.6, R5.7, R5.8, R5.9, R5.10, R5.11, R5.12, R5.13, R5.14, R5.15, R5.16, R5.17, R5.18, R5.19, R5.20, R5.21, R5.22, R5.23, R5.24, R5.25 and R5.26 shipped** | `bf1ad70`, `e7dd14c`, `c2437c2`, `3b23d62`, `be94fc2`, `a563576`, `a3b3eb0`, `1d6ad4d`, `40f93dd`, `caaf6cd`, `4793e09`, `c960480`, `2cd45f1`, `39e7cbb`, `c84a287`, `9dbd160`, `3148d5d`, `60b7224`, `27c85a6`, `1112dc3`, `7ce31c9`, `cb6595c`, `14a2c83`, `4ba1c49`, `53f3ca0`, `167fa8e`, `d9e534d`, `4e73ff4`, `70ec20c`, `06413aa`, `8cd1a87`, `c375f08`, `fa16099`, `23fe4e7`, `b00f58b`, `b40f2f8`, `fdc20f0`, `c0938e5`, `5e126c4`, `72524c4`, `cfc5811`, `13e3998`, `c24fbc9`, `2396674`, `dedc62c`, `f4ed294`, `f1de4fd`, `545400d`, `c536d1d`, `70ffc34`, `90b5dfb`, `617992d`, `54d565d` | app selftest 4,009/4,009, the score canvas's render lives at an edge of its own (`Source/ScoreRenderer.h`) - the frame, the grid, the zones, the arcs, the gesture and the playhead - while the editor keeps the gesture, the selection and the commands; the canvas's coordinates live at an edge of their own (`Source/ScoreCoordinateMapper.h`) and the hit testing at another (`Source/ScoreHitTester.h`), so the drawing and the hit testing share one mapping; each drawing mode has its own controller (`Source/ScoreEditingTools.h`), so the mouse handlers no longer accumulate a condition per mode; each gesture has an explicit transaction (`Source/ScoreGestureTransaction.h`), so it ends in a command or in nothing - never in a dangling command; and the material inspector's contents live in one description (`Source/MaterialInspector.h`), so the material card and the visibility rules can no longer disagree. R5.7 gives the sieve and the frequency controls descriptions of their own (`Source/SievePanel.h`, `Source/FrequencyInspector.h`) and a shared cell vocabulary (`Source/InspectorCell.h`), so the time grid's divisions, the remainder list's text format and the ambitus's "Custom" item id are each written down once. R5.8 gives the sequence card and the performance transport one description of their own (`Source/SequenceTransport.h`), so the card's cells, the three surfaces' wording, the press rule, the tempo's domain and the page-duration fallback are each written down once. R5.9 gives the channel and the modulation controls descriptions of their own (`Source/ChannelControls.h`, `Source/ModulationControls.h`), so the two cards' cells, the channel list's item ids, the modulation list's items and ids, the target rule and the depth's domain are each written down once. R5.10 gives the MIDI settings, the sample material, the live input and the phase modulation descriptions of their own (`Source/MidiSettings.h`, `Source/SampleMaterial.h`, `Source/LiveInput.h`, `Source/PhaseModulation.h`), so the four learn rows' captions, the device list's item ids, the slot list's item ids, the pitch lists' items and ids, the level's and the input gain's domains, the operator counts, the six presets and the three knobs' domains are each written down once. R5.11 gives the overlay card shell one description (`Source/OverlayCard.h`), so the eight shells' card rectangle, their card's maximum size and the content's padding are each written down once. R5.12 gives the card shell one look (`Source/CardTheme.h`), so the eight shells' backdrop, card, border and corner radius are each written down once. R5.13 gives the curve editors one mapping (`Source/CurvePlot.h`), so the unit square, its inverse and the freehand rule are each written down once. R5.14 gives the canvases one look (`Source/CanvasTheme.h`), so the overlay and inspector surfaces' fill and border are each written down once. R5.15 gives the lists one look (`Source/ListTheme.h`), so the three lists' surface, border and selected row are each written down once. R5.16 gives the score's grid one look (`Source/ScoreGridTheme.h`), so the score canvas's five grid roles are each written down once. R5.17 gives the sieve zones one look (`Source/ScoreZoneTheme.h`), so the score canvas's four zone roles are each written down once. R5.18 gives the score's chrome one look (`Source/ScoreChromeTheme.h`), so the score canvas's six chrome roles are each written down once. R5.19 gives the score's guides one look (`Source/ScoreGuideTheme.h`), so the score canvas's three sieve-guide roles are each written down once. R5.20 gives the score's gesture one look (`Source/ScoreGestureTheme.h`), so the score canvas's three gesture roles are each written down once - the score's palette is now whole. R5.21 gives the app's whole look one owner (`Source/ThemeRegistry.h`), so every named role is written down once per theme, and a second theme is a table rather than a hunt through the renderer. R5.22 gives the app's look and feel an edge of its own (`Source/UpicLookAndFeel.h`), so the fonts, the icons and the knob's fallback track live in a file of their own instead of inside the window's shell. R5.23 gives the controls' look one owner (`Source/ControlTheme.h` over the registry's ninth slice), so the sliders, the button's face, the knob's disc and the knob's value editor are each written down once per theme. R5.24 gives the app's text one owner (`Source/TextTheme.h` over the registry's tenth slice), so the window's labels, the panels' labels, the lists' row text, the status line and the hints are each written down once per theme. R5.25 gives the arc list's palette one owner (`Source/ArcListTheme.h` over the registry's eleventh slice), so the panel's frame, the column header, the selected row's wash, the rows' titles and their columns, the Rev box and the mode box are each written down once per theme. R5.26 gives the app's type one owner (`Source/TypeTheme.h` over the registry's twelfth slice), so the panels' titles, the sections' labels, the rows' text, the hints, the plots' captions, the score canvas' labels, the knob's caption and the toggles' and the buttons' design sizes are each written down once per theme. The render's own suite 73/73, the mapper's own suite 14/14, the registry's own suite 27/27, the look and feel's own suite 13/13, the controls' own suite 31/31, the text's own suite 18/18, the arc list's own suite 19/19, the type's own suite 43/43, the hit tester's own suite 34/34, the tools' own suite 45/45, the transactions' own suite 45/45, the inspector's own suite 50/50, the sieve panel's own suite 42/42, the frequency inspector's own suite 29/29, the sequence transport's own suite 45/45, the channel controls' own suite 26/26, the modulation controls' own suite 38/38, the MIDI settings' own suite 28/28, the sample material's own suite 26/26, the live input's own suite 31/31, the phase modulation's own suite 26/26, the overlay card's own suite 38/38, the card theme's own suite 26/26, the curve plot's own suite 24/24, the canvas theme's own suite 28/28, the list theme's own suite 24/24, golden render `0x6d7571bdd80e3cd9` unchanged, legacy fixture `8BF28ABA7975` unchanged, plugin 0.38.0, smoke 22/22, pluginval strictness 5 SUCCESS. |
 | R6 Real-time audio | **shipped** | `aca31d9`, `b6e1662`, `94c03eb`, `7d0960b`, `0e0ef34`, `81ba0d5`, `a9f3156`, `de8609b` | app selftest 4,229/4,229, the transport's state and the table that moves it live at an edge of their own (`Source/TransportStateMachine.h`) - the four states, the two requests and the five edges - and the shell keeps the gain envelope, the engine reset, the playhead, the button and the mailbox; the transport's own suite 68/68, the machine's table walked on its own and the app walked through the same table agree cell by cell; the snapshot publication has an owner too (`Source/SnapshotPublisher.h`) - the handover, the policy (the epoch signal and the 2 s safety net) and the count - and the shell keeps the snapshot's content, the load and the capture that publish at once; the publisher's own suite 45/45, the publisher's policy walked on its own and the app walked through the same policy agree; the preview routes have an owner too (`Source/PreviewRouter.h`) - the token, the ordinary record and the arbitration table - and the shell keeps when a source claims, the transport question and the extraction panel; the router's own suite 63/63, the router's table walked on its own and the app walked through the same table agree; the audio runtime has an owner too (`Source/AudioRuntime.h`) - the preparation request/publication generations and the deferred-work gate - and the shell keeps the engine preparation, the host-thread deferral through JUCE's message queue, the callback body and the preview lifecycle boundary; the runtime's own suite 44/44, the runtime's generations and gate walked on its own and the app walked through the same generation contract agree, golden render `0x6d7571bdd80e3cd9` unchanged, legacy fixture `8BF28ABA7975` unchanged, plugin 0.38.0, smoke 22/22, pluginval strictness 5 SUCCESS, boundaries 5 rules / 0 violations (88 source files). |
-| R7 Plugin and platform | **R7.1 shipped** | `7f22f1a`, `427b50c` | app selftest 4,229/4,229, the plugin's session has an owner of its own (`Plugin/PluginSession.h`) - the host's preparation and release, one host block (the MIDI, the transport, the bus channels and the render), the host state and its untrusted-blob checks, the latency callback and the component the editor attaches - while the processor keeps the JUCE host adapter (the bus layout, the playhead, the bus views and `createEditor`) and the shell keeps the application; the processor and the editor no longer include `MainComponent.h`, and only `PluginSession.cpp` does; the smoke test grew from 22 checks to 39 (15 at the characterization, 2 with the move) and covers processing with no editor, editor open/close during playback, state restore, repeated preparation/release, sample-rate and block-size changes, two independent instances and the editor's attachment; golden render `0x6d7571bdd80e3cd9` unchanged, legacy fixture `8BF28ABA7975` unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS, boundaries 5 rules / 0 violations (88 source files). |
+| R7 Plugin and platform | **R7.1 + R7.2 shipped** | `7f22f1a`, `427b50c`, `6bbb4d9`, `91c5bd5` | app selftest 4,245/4,245, the plugin's session has an owner of its own (`Plugin/PluginSession.h`) - the host's preparation and release, one host block (the MIDI, the transport, the bus channels and the render), the host state and its untrusted-blob checks, the latency callback and the component the editor attaches - while the processor keeps the JUCE host adapter (the bus layout, the playhead, the bus views and `createEditor`) and the shell keeps the application; the processor and the editor no longer include `MainComponent.h`, and only `PluginSession.cpp` does; the smoke test grew from 22 checks to 39 (15 at the characterization, 2 with the move) and covers processing with no editor, editor open/close during playback, state restore, repeated preparation/release, sample-rate and block-size changes, two independent instances and the editor's attachment; the stand-alone app's audio device has an adapter of its own (`Source/StandaloneAudioHost.h`) - the manager, the open and the close, the device callback and the prepare/release - while `MainComponent` is a `juce::AudioSource` and no longer inherits `juce::AudioAppComponent`; the settings overlay, the input count and the live-input reopen go through the host; the suite grew by 7 checks at the characterization and 9 with the move (4,229 -> 4,236 -> 4,245); golden render `0x6d7571bdd80e3cd9` unchanged, legacy fixture `8BF28ABA7975` unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS, boundaries 5 rules / 0 violations (89 source files). |
 | R8 Build and tests | **R8.1 shipped** | `3c3293f` | dependency boundaries 5 rules / 20 self-tests over five JUCE-free groups, the gate fails on a forbidden include, on a source the `.jucer` does not know and on a source missing from the plugin's list, app selftest 2,706/2,706, legacy fixture `8BF28ABA7975` unchanged, plugin 0.38.0, smoke 22/22, pluginval strictness 5 SUCCESS. |
 | R9 Integration and cleanup | not started | - | - |
 
