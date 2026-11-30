@@ -681,9 +681,10 @@ MainComponent::~MainComponent()
     jobs.shutdown();
     // v1.18: stop the audio thread first (no callback can be in flight), then
     // hand back the snapshots it owned so the handover can free them here.
+    // R6.2: the publisher owns the handover now.
     shutdownAudio();
-    snapshots.retireReader(liveSnapshot);
-    snapshots.clear();
+    snapshotPublisher.retireReader();
+    snapshotPublisher.clear();
     ordinaryPreviewSnapshots.retireReader (liveOrdinaryPreviewSnapshot);
     ordinaryPreviewSnapshots.clear();
 }

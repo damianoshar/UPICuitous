@@ -428,7 +428,7 @@ void MainComponent::publishModelSnapshot()
     addSampleExtractPreview (*snap);
 
     // Keep a message-thread-owned copy for the selftest. The audio reader's
-    // liveSnapshot pointer is not safe to inspect from this thread: the
+    // live snapshot pointer is not safe to inspect from this thread: the
     // reader may retire and the writer may free that snapshot at any time.
     publishedSampleExtractPreview.state = snap->sampleExtractPreview;
     publishedSampleExtractPreview.page = snap->samplePreviewPage;
@@ -475,13 +475,13 @@ void MainComponent::publishModelSnapshot()
 
     // v1.33.4 (M22): the revision this snapshot was built from
     snap->revision = document.revision();
-    snapshots.publish(snap); // frees the snapshots the reader retired
-    // R3.4: the epoch is what the status timer watches - it moves with
-    // every change, so a drag is published while it is drawn. The revision
-    // moves once per command.
-    lastPublishedEpoch = document.epoch();
-    lastModelPublishMs = (uint64_t) juce::Time::getMillisecondCounter();
-    snapshotPublishCount.fetch_add(1, std::memory_order_relaxed);
+    // R6.2: the publisher owns the handover, the policy and the count. The
+    // epoch is what the status timer watches - it moves with every change,
+    // so a drag is published while it is drawn. The revision moves once per
+    // command.
+    const auto publishedEpoch = document.epoch();
+    const auto publishedMs = (uint64_t) juce::Time::getMillisecondCounter();
+    snapshotPublisher.publish (snap, publishedEpoch, publishedMs);
 }
 
 void MainComponent::seekPlayhead(double t)
@@ -866,7 +866,7 @@ void MainComponent::getNextAudioBlock(const juce::AudioSourceChannelInfo& info)
         ModelSnapshot* snap = audioPreviewSkipSnapshotForTest.load (
                                   std::memory_order_relaxed)
                                 ? nullptr
-                                : snapshots.take(liveSnapshot);
+                                : snapshotPublisher.take();
 
         // The route is chosen once for the whole block. The extraction
         // generation must also match the snapshot, so an old extraction

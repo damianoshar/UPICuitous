@@ -1036,14 +1036,15 @@ void MainComponent::timerCallback()
     // The safety net: a publish every 2 s even when the epoch did not
     // move. A change path that forgets to mark itself would then be silent
     // for at most 2 s instead of forever.
+    //
+    // R6.2: the policy is the publisher's now - the epoch signal and the
+    // 2 s safety net live with the handover they guard.
     if (!(muteWhileDragging && arcEditing.load(std::memory_order_relaxed)))
     {
         const auto ep = document.epoch();
         const auto nowMs = (uint64_t) juce::Time::getMillisecondCounter();
-        const bool changed = (ep != lastPublishedEpoch);
-        const bool safetyNet = (nowMs - lastModelPublishMs) >= 2000;
-        if (changed || safetyNet)
-    publishModelSnapshot();
+        if (snapshotPublisher.shouldPublish (ep, nowMs))
+            publishModelSnapshot();
     }
     const double dur = curPage().durationSec;
     const bool revNow = playRate.load(std::memory_order_relaxed) < 0.0;

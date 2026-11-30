@@ -2,6 +2,7 @@
 #include "MainComponent.h"
 #include "SelfTest.h"
 #include "ModelSnapshot.h"
+#include "SnapshotPublisher.h"
 #include "AllocCounter.h"
 
 //==============================================================================
@@ -228,5 +229,172 @@ void upic::runSnapshotPublisherChecks (upic::SelfTest& t)
         check (silentPeak < 0.001f,
                "R6.2 the audio thread renders the newest snapshot",
                juce::String (silentPeak, 4) + " peak");
+    }
+
+    // --- the edge: the publisher's own table -----------------------------
+    // The publication is an owner now, so the owner gets a table of its own:
+    // the policy (the epoch signal and the 2 s safety net), the count, and
+    // the handover the reader and the writer share.
+    {
+        upic::SnapshotPublisher publisher;
+
+        // the policy: the epoch signal and the safety net's 2 s
+        check (! publisher.shouldPublish (0, 0),
+               "R6.2 the publisher is quiet while nothing changed");
+        check (publisher.shouldPublish (1, 0),
+               "R6.2 the publisher speaks when the epoch moved");
+        check (! publisher.shouldPublish (0, 1999),
+               "R6.2 the safety net is quiet before its 2 s");
+        check (publisher.shouldPublish (0, 2000),
+               "R6.2 the safety net speaks at its 2 s");
+        check (publisher.shouldPublish (0, 5000),
+               "R6.2 the safety net speaks after its 2 s");
+
+        // the publication updates the policy and the count
+        auto* snap = new ModelSnapshot();
+        publisher.publish (snap, 7, 1000);
+        check (publisher.publishCount() == 1,
+               "R6.2 the publisher counts the publication",
+               juce::String (publisher.publishCount()) + " publication(s)");
+        check (publisher.lastEpoch() == 7,
+               "R6.2 the publisher remembers the epoch it published",
+               juce::String ((juce::int64) publisher.lastEpoch()));
+        check (publisher.lastPublishedMs() == 1000,
+               "R6.2 the publisher remembers the clock it published",
+               juce::String ((juce::int64) publisher.lastPublishedMs()));
+        check (! publisher.shouldPublish (7, 1000),
+               "R6.2 the publisher is quiet right after a publication");
+        check (! publisher.shouldPublish (7, 2999),
+               "R6.2 the safety net is quiet 1 ms before its 2 s");
+        check (publisher.shouldPublish (7, 3000),
+               "R6.2 the safety net speaks 2 s after the publication");
+        check (publisher.shouldPublish (8, 1000),
+               "R6.2 the publisher speaks when the epoch moved again");
+
+        // the reader: the newest snapshot wins, the old one is kept
+        check (publisher.take() == snap,
+               "R6.2 the publisher hands the published snapshot to the reader");
+        check (publisher.take() == snap,
+               "R6.2 the reader keeps the snapshot when nothing new came");
+
+        // the reader's path: no allocation, no free
+        upic::allocCount = 0; upic::allocCounting = true;
+        publisher.take();
+        upic::allocCounting = false;
+        check (upic::allocCount == 0,
+               "R6.2 the publisher's take does not allocate",
+               juce::String (upic::allocCount) + " allocation(s)");
+
+        auto* second = new ModelSnapshot();
+        publisher.publish (second, 8, 1100);
+        check (publisher.take() == second,
+               "R6.2 the publisher hands the newest snapshot to the reader");
+        check (publisher.publishCount() == 2,
+               "R6.2 the publisher counts every publication",
+               juce::String (publisher.publishCount()) + " publication(s)");
+
+        // the shutdown: the reader hands its snapshot back, and the writer
+        // drops what the handover still owns
+        publisher.retireReader();
+        publisher.clear();
+        check (publisher.take() == nullptr,
+               "R6.2 the publisher has nothing left for the reader");
+    }
+
+    // --- the app: the shell asks the publisher, and it answers ------------
+    // The shell keeps the snapshot's content; the publisher owns the
+    // handover, the policy and the count. These checks pin that the shell
+    // really asks - the app's action must be the publisher's answer.
+    {
+        auto mcHolder = std::make_unique<MainComponent> (true);
+        auto& mc = *mcHolder;
+        mc.setSize (1280, 800);
+
+        const auto& publisher = mc.snapshotPublisherForTest();
+
+        // the shell's count is the publisher's count - one owner, one counter
+        check (mc.modelSnapshotPublishCount() == publisher.publishCount(),
+               "R6.2 the shell's count is the publisher's count",
+               juce::String (mc.modelSnapshotPublishCount()) + " / "
+                   + juce::String (publisher.publishCount()));
+
+        // the app's tick follows the publisher's answer: the app publishes
+        // exactly when the publisher says the model is due. (The answer is
+        // compared as an implication and not as "nothing was published", so
+        // the check does not depend on how long the machine took to get
+        // here - the safety net may have fired in the meantime, and then the
+        // publisher says yes and the app publishes.)
+        {
+            const auto epoch = mc.modelEpochForTest();
+            const auto nowMs = (uint64_t) juce::Time::getMillisecondCounter();
+            const auto shouldPublish = publisher.shouldPublish (epoch, nowMs);
+            const auto before = mc.modelSnapshotPublishCount();
+            mc.timerCallback();
+            const auto published = mc.modelSnapshotPublishCount() > before;
+            check (published == shouldPublish,
+                   "R6.2 the app's tick follows the publisher's answer",
+                   juce::String (published ? "published" : "did not publish")
+                       + " / the publisher says "
+                       + (shouldPublish ? "yes" : "no"));
+        }
+
+        // a change moves the epoch: the publisher says yes, and the app
+        // publishes the model
+        std::function<juce::Component*(juce::Component&, const juce::String&)> findByName =
+            [&findByName] (juce::Component& c, const juce::String& n) -> juce::Component*
+            {
+                if (c.getName() == n) return &c;
+                for (int i = 0; i < c.getNumChildComponents(); ++i)
+                    if (auto* r = findByName (*c.getChildComponent (i), n)) return r;
+                return nullptr;
+            };
+        auto* loopBtn = dynamic_cast<juce::ToggleButton*> (findByName (mc, "loopBtn"));
+        check (loopBtn != nullptr, "R6.2 the loop button is there");
+        const auto beforeChange = mc.modelSnapshotPublishCount();
+        if (loopBtn != nullptr)
+        {
+            loopBtn->setToggleState (! loopBtn->getToggleState(), juce::dontSendNotification);
+            if (loopBtn->onClick) loopBtn->onClick();
+        }
+        {
+            const auto epoch = mc.modelEpochForTest();
+            const auto nowMs = (uint64_t) juce::Time::getMillisecondCounter();
+            const auto shouldPublish = publisher.shouldPublish (epoch, nowMs);
+            mc.timerCallback();
+            const auto published = mc.modelSnapshotPublishCount() > beforeChange;
+            check (shouldPublish && published,
+                   "R6.2 the app publishes what the publisher says is due",
+                   published ? "published" : "did not publish");
+        }
+
+        // the publisher was told the document's epoch and a running clock:
+        // the shell's own state cannot drift from the publisher's
+        check (publisher.lastEpoch() == mc.modelEpochForTest(),
+               "R6.2 the publisher was told the document's epoch",
+               juce::String ((juce::int64) publisher.lastEpoch()) + " / "
+                   + juce::String ((juce::int64) mc.modelEpochForTest()));
+        {
+            const auto nowMs = (uint64_t) juce::Time::getMillisecondCounter();
+            const auto age = nowMs - publisher.lastPublishedMs();
+            check (age < 5000,
+                   "R6.2 the publisher's safety-net clock starts at the publication",
+                   juce::String ((juce::int64) age) + " ms ago");
+        }
+
+        // and the next tick is quiet again: the publisher's answer is the
+        // app's answer
+        {
+            const auto epoch = mc.modelEpochForTest();
+            const auto nowMs = (uint64_t) juce::Time::getMillisecondCounter();
+            const auto shouldPublish = publisher.shouldPublish (epoch, nowMs);
+            const auto before = mc.modelSnapshotPublishCount();
+            mc.timerCallback();
+            const auto published = mc.modelSnapshotPublishCount() > before;
+            check (published == shouldPublish,
+                   "R6.2 the app publishes again only when the publisher says so",
+                   juce::String (published ? "published" : "did not publish")
+                       + " / the publisher says "
+                       + (shouldPublish ? "yes" : "no"));
+        }
     }
 }

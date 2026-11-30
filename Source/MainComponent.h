@@ -45,6 +45,7 @@
 #include "LiveInput.h"            // R5.10: the live input panel's description
 #include "PhaseModulation.h"      // R5.10: the phase modulation panel's description
 #include "TransportStateMachine.h" // R6.1: the transport's state machine
+#include "SnapshotPublisher.h"     // R6.2: the snapshot publication
 
 //==============================================================================
 // WP7: the audio preview routes.
@@ -414,7 +415,13 @@ public:
 
     // v1.33.4 (M22): how many model snapshots were published (the timer
     // publishes only when the model changed). The selftest watches it.
-    int modelSnapshotPublishCount() const { return snapshotPublishCount.load (std::memory_order_relaxed); }
+    //
+    // R6.2: the count is the publisher's now - one owner, one counter.
+    int modelSnapshotPublishCount() const { return snapshotPublisher.publishCount(); }
+    // R6.2: the publisher's own view of the publication. The shell's count
+    // must be the publisher's count, and the policy the shell asks must be
+    // the publisher's policy.
+    const upic::SnapshotPublisher& snapshotPublisherForTest() const { return snapshotPublisher; }
 
     // v1.16: the host can only compensate ONE latency for the whole plugin,
     // and the score paths have none while the live path has a lot - so the
@@ -2067,7 +2074,7 @@ private:
     std::atomic<bool> audioPreviewRouteClaimPausedFlagForTest { false };
     std::atomic<bool> audioPreviewRouteClaimResumeForTest { false };
     // Selftest-only: lets the callback exercise its null-snapshot path
-    // without touching the audio reader's liveSnapshot pointer.
+    // without touching the audio reader's live snapshot pointer.
     std::atomic<bool> audioPreviewSkipSnapshotForTest { false };
     // The token that the most recent audio block actually used. It is
     // separate from the published token so a selftest can distinguish the
@@ -2098,7 +2105,7 @@ private:
     std::atomic<std::uint64_t> sampleExtractPreviewGenerationPublished { 0 };
 
     // A message-thread-owned copy of the last published extraction preview.
-    // The audio thread's `liveSnapshot` pointer is deliberately never read
+    // The audio thread's live snapshot pointer is deliberately never read
     // from the message thread: the reader may retire and free that snapshot
     // concurrently. The selftest compares against this immutable copy.
     struct PublishedSampleExtractPreview
@@ -2148,8 +2155,11 @@ private:
     // The message thread builds a ModelSnapshot (30 Hz timer, plus right
     // after a load / capture / sample change) and publishes it; the audio
     // thread renders from the snapshot it last took and never locks.
-    SnapshotHandover<ModelSnapshot> snapshots;
-    ModelSnapshot* liveSnapshot = nullptr;          // audio thread only
+    //
+    // R6.2: the publication has an owner now (`Source/SnapshotPublisher.h`):
+    // the handover, the policy (the epoch signal and the 2 s safety net) and
+    // the count. The shell builds the snapshot's content and hands it over.
+    upic::SnapshotPublisher snapshotPublisher;
 
     // --- v1.33.4 (M28): the worker thread ---
     // The job that is running and the thread itself (one job at a time).
@@ -2235,9 +2245,9 @@ private:
     // R3.4: the epoch is the "the model moved" signal (it moves with every
     // change, so a drag follows the audio while it happens). The revision
     // is the document's own counter now: it moves once per command.
-    uint64_t lastPublishedEpoch = 0;       // message thread
-    uint64_t lastModelPublishMs = 0;      // message thread: the safety-net publish
-    std::atomic<int> snapshotPublishCount { 0 };
+    //
+    // R6.2: the epoch and the clock are the publisher's facts now - the
+    // policy lives with the handover it guards.
 
     // --- v1.1 piece state ---
     bool seqPages = false;              // page sequencer: cycle all pages while looping
