@@ -253,6 +253,9 @@ int upic::runSelfTest()
     // R6.2: the snapshot publication - the handover, the policy and the
     // count.
     upic::runSnapshotPublisherChecks (t);
+    // R6.3: the preview routes - the token, the table and the lifecycle
+    // boundary.
+    upic::runPreviewRouterChecks (t);
     upic::runContinuityChecks (t);
     upic::runRealtimeChecks (t);
     upic::runArcOverrideChecks (t);

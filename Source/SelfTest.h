@@ -135,6 +135,7 @@ namespace upic
     void runEditorChecks (SelfTest& t);
     void runSnapshotChecks (SelfTest& t);
     void runSnapshotPublisherChecks (SelfTest& t); // R6.2: the snapshot publication
+    void runPreviewRouterChecks (SelfTest& t);     // R6.3: the preview routes
     void runContinuityChecks (SelfTest& t);
     void runRealtimeChecks (SelfTest& t);
     void runArcOverrideChecks (SelfTest& t);
