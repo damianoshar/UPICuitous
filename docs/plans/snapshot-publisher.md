@@ -171,13 +171,14 @@ four checks failed.
 
 ## What is not covered yet
 
-- **The preview routes are still the shell's.** The ordinary preview's own
-  handover, the extraction preview's generation and the route choice per block
-  are three separate owners today. They are the preview router's business
-  (R6.3).
-- **The audio thread's own work is still the shell's.** The callback's
-  orchestration, the route choice, the transport request and the mailbox are
-  the last of R6's four steps (R6.4).
+- **The preview routes were still the shell's at this phase.** The ordinary
+  preview's own handover, the extraction preview's generation and the route
+  choice per block were three separate owners; R6.3 gave them
+  `Source/PreviewRouter.h`.
+- **The callback's orchestration is still the shell's.** The route choice, the
+  transport request and the mailbox are R028's work. R6.4 gave the runtime's
+  lifecycle - the preparation generations and the deferred-work gate - its own
+  owner.
 - **There is no publication id.** The epoch says which model the snapshot was
   built from, and the snapshot carries the revision and the page epoch, but the
   publisher does not number its publications: a reader cannot ask "is this the

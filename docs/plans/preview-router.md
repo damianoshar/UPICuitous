@@ -187,7 +187,8 @@ ordinary record and the token cannot be arbitrated separately.
   prepares them; a refused claim returns without publishing.
 - **The audio thread's consumption.** The callback reads the token once per
   block, takes the ordinary record, gates it on the token generation and owns
-  its private playhead. R6.4 gives that work its own owner.
+  its private playhead. The callback's consumption stays the shell's (R028);
+  R6.4 gives the runtime's lifecycle its own owner.
 - **The shutdown gate.** `MainComponentLayout.cpp` closes the callback gate
   and calls `previewRouter.retireReader()` / `clear()` after the audio device is
   gone.
@@ -227,11 +228,12 @@ suite was rebuilt, and two checks failed.
 
 ## What is not covered yet
 
-- **The audio thread's own work is still the shell's.** The callback's
-  orchestration, the route choice, the transport request, the renderers and the
-  mailbox are the last of R6's four steps (R6.4).
+- **The callback's own orchestration is still the shell's.** The route choice,
+  the transport request, the renderers and the mailbox are R028's work. R6.4
+  took the runtime's lifecycle - the preparation generations and the
+  deferred-work gate - not the callback body.
 - **The extraction engine is still the shell's.** Its preparation, cycle and
-  rendering are tied to the snapshot, not to the router; R6.4 owns the runtime
-  that drives it.
+  rendering are tied to the snapshot, not to the router; R6.4 owns the
+  runtime's lifecycle, not the engine.
 - **The page epoch is not the route's.** A page change retargets the preview;
   the router does not learn which page is shown, only that the route survives.
