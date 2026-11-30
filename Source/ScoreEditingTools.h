@@ -168,7 +168,7 @@ namespace upic
 
                 const bool ctrl  = in.mods.isCtrlDown() || in.mods.isCommandDown();
                 const bool shift = in.mods.isShiftDown();
-                const int hit = editor.pickArc (in.position);
+                const int hit = editor.hitTester().pickArc (in.position);
 
                 if (hit >= 0)
                 {
@@ -198,7 +198,7 @@ namespace upic
                 }
 
                 // start a move only when pressing ON a selected arc
-                const int hit2 = editor.pickArc (in.position);
+                const int hit2 = editor.hitTester().pickArc (in.position);
                 if (hit2 >= 0 && editor.isSel (hit2))
                 {
                     editor.movingArc = true;
@@ -377,7 +377,7 @@ namespace upic
             {
                 if (in.mods.isRightButtonDown()) { editor.beginArcMenu (in.position); return; }
 
-                int id = editor.pickArc (in.position);
+                int id = editor.hitTester().pickArc (in.position);
                 if (id >= 0) { editor.selArcs = { id }; editor.deleteSelected(); }
             }
 
@@ -402,14 +402,14 @@ namespace upic
             {
                 if (in.mods.isRightButtonDown())
                 {
-                    const int zid = editor.pickZone (in.position);
+                    const int zid = editor.hitTester().pickZone (in.position);
                     editor.selectedZone = zid;
                     editor.repaint();
                     if (zid >= 0) editor.showZoneMenu (zid);
                     return;
                 }
 
-                const int zid = editor.pickZone (in.position);
+                const int zid = editor.hitTester().pickZone (in.position);
                 if (zid >= 0) // an existing zone: select it, and let it be moved
                 {
                     editor.selectedZone = zid;

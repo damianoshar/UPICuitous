@@ -614,22 +614,8 @@ private:
 
     upic::Arc* findArc(int id);
 
-    // All arcs whose polyline passes within maxD pixels of pos, nearest first.
-    // Touch pointers get a wider grab band (fat fingers, no hover).
-    std::vector<int> arcsNear(juce::Point<float> pos, float maxD = -1.0f) const;
-
-    int pickArc(juce::Point<float> pos) const;
-
-    int pickZone(juce::Point<float> pos) const;
-
     // v1.33: the zone by id.
     upic::SieveZone* findZone (int id);
-
-    // v1.33: which edge or corner of the zone is under the cursor?
-    // 0 = none (move the whole zone), 1 = left, 2 = right, 3 = top,
-    // 4 = bottom, 5..8 = the corners (top-left, top-right, bottom-left,
-    // bottom-right).
-    int zoneHandleAt (const upic::SieveZone& z, juce::Point<float> pos) const;
 
     // v1.33: start a zone drag - the zone under the pointer is moved (or
     // resized by the edge or corner under the pointer).

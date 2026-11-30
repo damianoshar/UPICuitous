@@ -847,7 +847,7 @@ void ScoreEditor::resized()
 
 void ScoreEditor::beginArcMenu (juce::Point<float> pos)
 {
-        const int id = pickArc (pos);
+        const int id = hitTester().pickArc (pos);
         if (id >= 0)
         {
                 setSelectedArc (id);
@@ -1216,13 +1216,13 @@ void ScoreEditor::showTouchMenu(juce::Point<float> pos)
 {
         if (tool == Zone)
         {
-            const int zid = pickZone(pos);
+            const int zid = hitTester().pickZone(pos);
             selectedZone = zid;
             repaint();
             if (zid >= 0) showZoneMenu(zid);
             return;
         }
-        const int id = pickArc(pos);
+        const int id = hitTester().pickArc(pos);
         if (id >= 0)
         {
             setSelectedArc(id);
@@ -1310,31 +1310,11 @@ upic::score_hit_test::ScoreHitTester ScoreEditor::hitTester() const
     return h;
 }
 
-std::vector<int> ScoreEditor::arcsNear(juce::Point<float> pos, float maxD) const
-{
-    return hitTester().arcsNear (pos, maxD);
-}
-
-int ScoreEditor::pickArc(juce::Point<float> pos) const
-{
-    return hitTester().pickArc (pos);
-}
-
-int ScoreEditor::pickZone(juce::Point<float> pos) const
-{
-    return hitTester().pickZone (pos);
-}
-
 upic::SieveZone* ScoreEditor::findZone(int id)
 {
     if (! page) return nullptr;
     for (auto& z : page->zones) if (z.id == id) return &z;
     return nullptr;
-}
-
-int ScoreEditor::zoneHandleAt(const upic::SieveZone& z, juce::Point<float> pos) const
-{
-    return hitTester().zoneHandleAt (z, pos);
 }
 
 //==============================================================================
@@ -1345,34 +1325,34 @@ int ScoreEditor::zoneHandleAt(const upic::SieveZone& z, juce::Point<float> pos) 
 // The doors reach the hit tester where it is: Source/ScoreHitTester.h.
 std::vector<int> ScoreEditor::arcsNearForTest (juce::Point<float> pos, float maxD) const
 {
-    return arcsNear (pos, maxD);
+    return hitTester().arcsNear (pos, maxD);
 }
 
 int ScoreEditor::pickArcForTest (juce::Point<float> pos) const
 {
-    return pickArc (pos);
+    return hitTester().pickArc (pos);
 }
 
 int ScoreEditor::pickZoneForTest (juce::Point<float> pos) const
 {
-    return pickZone (pos);
+    return hitTester().pickZone (pos);
 }
 
 int ScoreEditor::zoneHandleAtForTest (int zoneId, juce::Point<float> pos) const
 {
     if (page == nullptr) return 0;
     for (const auto& z : page->zones)
-        if (z.id == zoneId) return zoneHandleAt (z, pos);
+        if (z.id == zoneId) return hitTester().zoneHandleAt (z, pos);
     return 0;
 }
 
 void ScoreEditor::beginZoneDrag(juce::Point<float> pos)
 {
-        const int zid = pickZone (pos);
+        const int zid = hitTester().pickZone (pos);
         if (zid < 0) return;
         auto* z = findZone (zid);
         if (z == nullptr) return;
-        zoneHandle = zoneHandleAt (*z, pos);
+        zoneHandle = hitTester().zoneHandleAt (*z, pos);
         draggingZone = true;
         zoneDragId = zid;
         zoneDragStart = pos;
