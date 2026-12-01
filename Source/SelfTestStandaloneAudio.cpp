@@ -2,6 +2,7 @@
 #include "MainComponent.h"
 #include "SelfTest.h"
 #include "StandaloneAudioHost.h"
+#include "DeviceSettings.h"
 
 //==============================================================================
 // R7.2 (the review's R076): the stand-alone audio host.
@@ -230,5 +231,69 @@ void upic::runStandaloneAudioChecks (upic::SelfTest& t)
         check (host != nullptr
                && mc.deviceManagerForTest() == &host->deviceManager(),
                "R7.2 the app's device manager is the host's own");
+    }
+
+    // --- the device choice (UPIC-278) ---------------------------------------
+    //
+    // The choice is the data the app remembers: the audio device's type, its
+    // output, its input, and the MIDI input's identifier. These checks need
+    // no sound card - the choice is data, and the decision about what can
+    // still be used is a pure function of it.
+    {
+        upic::device_settings::Choice choice;
+        choice.type      = "Windows Audio";
+        choice.output    = "Speakers (Realtek)";
+        choice.input     = "Microphone (Realtek)";
+        choice.midiInput = "midi-identifier-1";
+
+        const auto value = upic::device_settings::choiceToVar (choice);
+        const auto back = upic::device_settings::choiceFromVar (value);
+        check (back.type == choice.type && back.output == choice.output
+               && back.input == choice.input && back.midiInput == choice.midiInput,
+               "UPIC-278 the device choice survives the store's round trip");
+
+        const auto empty = upic::device_settings::choiceFromVar (juce::JSON::parse ("{}"));
+        check (upic::device_settings::isEmpty (empty),
+               "UPIC-278 a store value without the choice is an empty choice");
+
+        const auto notAnObject = upic::device_settings::choiceFromVar (juce::var (42));
+        check (upic::device_settings::isEmpty (notAnObject),
+               "UPIC-278 a store value that is not an object is an empty choice");
+
+        // what is plugged in now
+        upic::device_settings::Available available;
+        available.types.add ("Windows Audio");
+        available.types.add ("ASIO");
+        available.outputs.add ("Speakers (Realtek)");
+        available.outputs.add ("Headphones (Steam Streaming)");
+        available.inputs.add ("Microphone (Realtek)");
+        available.defaultOutput = "Speakers (Realtek)";
+        available.defaultInput = "Microphone (Realtek)";
+
+        const auto kept = upic::device_settings::resolve (choice, available);
+        check (kept.output == choice.output && kept.input == choice.input,
+               "UPIC-278 a choice that still fits is kept as it is");
+
+        // the output device is gone: the type's default takes its place
+        auto goneOutput = choice; goneOutput.output = "A device that is gone";
+        const auto fellBack = upic::device_settings::resolve (goneOutput, available);
+        check (fellBack.type == choice.type && fellBack.output == available.defaultOutput,
+               "UPIC-278 an output device that is gone falls back to the type's default");
+
+        // the input device is gone: the type's default takes its place
+        auto goneInput = choice; goneInput.input = "A microphone that is gone";
+        const auto fellBackInput = upic::device_settings::resolve (goneInput, available);
+        check (fellBackInput.input == available.defaultInput,
+               "UPIC-278 an input device that is gone falls back to the type's default");
+
+        // the type is gone: the whole audio choice goes with it
+        auto goneType = choice; goneType.type = "A type that is gone";
+        const auto dropped = upic::device_settings::resolve (goneType, available);
+        check (dropped.type.isEmpty() && dropped.output.isEmpty() && dropped.input.isEmpty(),
+               "UPIC-278 a device type that is gone drops the audio choice");
+
+        // the MIDI choice does not depend on the audio one
+        check (dropped.midiInput == choice.midiInput,
+               "UPIC-278 the MIDI choice is independent of the audio device");
     }
 }

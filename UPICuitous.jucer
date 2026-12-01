@@ -196,6 +196,7 @@
       <FILE id="sPvr96" name="PreviewRouter.h" compile="0" resource="0" file="Source/PreviewRouter.h"/>
       <FILE id="sArt97" name="AudioRuntime.h" compile="0" resource="0" file="Source/AudioRuntime.h"/>
       <FILE id="sHah99" name="StandaloneAudioHost.h" compile="0" resource="0" file="Source/StandaloneAudioHost.h"/>
+      <FILE id="dSv01" name="DeviceSettings.h" compile="0" resource="0" file="Source/DeviceSettings.h"/>
       <FILE id="aPth01" name="ApplicationPaths.h" compile="0" resource="0" file="Source/ApplicationPaths.h"/>
       <FILE id="fPkr02" name="FilePickerService.h" compile="0" resource="0" file="Source/FilePickerService.h"/>
       <FILE id="uLaF85" name="UpicLookAndFeel.h" compile="0" resource="0" file="Source/UpicLookAndFeel.h"/>
