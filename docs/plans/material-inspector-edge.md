@@ -71,6 +71,7 @@ namespace upic::material_inspector
         Kind kind;
         int labelWidth = 0;   // the caption's width (design units)
         int width = 0;        // the control's width (design units)
+        bool newLine = false; // the cell starts a new line in its card
     };
 
     /** What the inspector says about one material. */
@@ -101,7 +102,7 @@ description is data, and the data can be checked without a window.
 | the material | the tab | the card's cells | the controls it shows |
 |---|---|---|---|
 | Osc | "Osc" | the polyagogy: what the arc's drawn wave does besides being the timbre | the carrier wave and the polyagogy |
-| Sample | "Sample" | the slot, its Ref, its level, its pitch mode, its grain, its edits, the input gain, the monitor and the capture | the Ref and the Sample's own controls |
+| Sample | "Sample" | the slot, its Ref, its level, its pitch mode, its grain, its edits, the input gain, the monitor and the capture - in two rows (v1.35): the slot row (Slot, Load sample, Rev, Pitch) and the edits row (Norm, Fade, Reset, Mon, Capture, Slot -> Wave, Extract, then the Ref, level, grain and input knobs) | the Ref and the Sample's own controls |
 | Live | "Live" | the Ref, the live pitch, the live grain and the reverse | the Ref and the Live's own controls |
 | PM | "PM" | the operations, the preset, the ratio, the index, the index envelope, the feedback and the import/export | the carrier wave and the PM's own controls |
 
@@ -151,7 +152,7 @@ for (auto control : upic::material_inspector::allControls())
 
 ## The suite
 
-`Source/SelfTestMaterialInspector.cpp` is the inspector's contract: 50 checks
+`Source/SelfTestMaterialInspector.cpp` is the inspector's contract: 51 checks
 that drive the real component - they click the four tab buttons and read the
 card the layout built.
 
@@ -162,6 +163,12 @@ card the layout built.
   order (the caption above the control and the control's kind) - the Sample
   card holds fifteen cells, the PM card eight, the Live card five and the
   Osc card three;
+- the Sample card's rows (v1.35): the slot row (Slot, Load sample, Rev,
+  Pitch) and the edits row (Norm, Fade, Reset, Mon, Capture, Slot -> Wave,
+  Extract, then the Ref, level, grain and input knobs) - the card follows
+  the Pitch card's layout, the line break lives in the description
+  (`newLine`), not in the app, and the engine's plain-before-knob order puts
+  the knobs at the end of the second row;
 - the shared controls: the Ref belongs to the Sample and the Live tab, the
   carrier wave to the Osc and the PM tab.
 

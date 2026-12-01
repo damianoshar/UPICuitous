@@ -4154,6 +4154,7 @@ Taken from the review's own §62 "patterns to avoid", plus the adaptations in
 | UPIC-278 - the device settings | **shipped** | `a59cea2`, `5d3f649` | the app remembers the audio device and the MIDI input, so a restart does not cost the two choices again: the choice has a shape of its own (`Source/DeviceSettings.h` - the type, the output, the input and the MIDI identifier, the store's codec and the decision about what can still be used), the audio half travels as the platform's own `DEVICESETUP` state and the MIDI half by its identifier, the choices live in the store the session settings already use under their own key ("devices"), the restore happens before the first open (the saved device is the one that opens) and the save at the three points where the choice can change; the live-input re-open no longer resets the device to the type's default (it re-opens with the setup of the device that is open) - measured on a four-output machine, the old call lost the choice and the new one keeps it; the selftest never opens a saved device (the persistence is off there, and the suite proves it); the suite grew by 14 checks (4,267 -> 4,281), golden render `0x6d7571bdd80e3cd9` unchanged, legacy fixture `8BF28ABA7975` unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS, boundaries 6 rules / 0 violations (90 source files). See [`device-settings-edge.md`](device-settings-edge.md). |
 | The bank cards' button row (2026-12-01) | **shipped** | `2d2f9f8` | the amplitude-table bank and the group panel pin New/Dup/Del (New/Del) to the bottom of the list column and stop the painted list above it (`listColumn()` / `listRect()`); the root cause was `resized()` placing the row after the last painted row while `setBank()` only repaints, so New painted the fresh row where the buttons were and a full bank squeezed the row to no height; `runOverlayListChecks` adds 12 checks, 6 of them fail against the old layout; app selftest 4,293/4,293, golden render `0x6d7571bdd80e3cd9` unchanged, legacy fixture `8BF28ABA7975` unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS, boundaries 6 rules / 0 violations (90 source files). |
 | The toolbar's four bands (2026-12-01) | **shipped** | `7fdd256` | the toolbar's cards are four bands - File, Transport, seq, Pages, Voice; amp, mod, ch, Sieve, Generator; Tempo, Acceleration, Levels, Material, Magnets, Scrub settings, Drag, Pitch; Page, Clock, Status - and each band starts on a new row at the toolbar's left edge (`CardSpecification.band`: a change of band starts a row, so the band's first card is snapped to the left); File leads the first band (the user's choice); the band tables in `MainComponentLayout.cpp` drive the rank sort as well; `SelfTestLayout` adds 10 checks (each band's first card at `toolbarBounds.x`, every later band below the previous band's last card); the taller toolbar exposed a stacked-editor height bug at 460x1400 (the wave editor had no height), fixed by reserving two editor heights in the fit loop; app selftest 4,301/4,303 (the two absolute realtime-budget checks missed under the foreground game's load; the per-arc ratio check passed), golden render `0x6d7571bdd80e3cd9` unchanged, legacy fixture `8BF28ABA7975` unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS, boundaries 6 rules / 0 violations (90 source files). |
+| The Sample card's two rows (2026-12-01) | **shipped** | `d174356` | the Sample card follows the Pitch card - row 1: Slot, Load sample, Rev, Pitch; row 2: Norm, Fade, Reset, Mon, Capture, Slot -> Wave, Extract, then the Ref, level, grain and input knobs; the break is the description's `newLine` on Normalise (the field the Pitch card already uses), so no app code names the Sample tab, and the engine's plain-before-knob order puts the knobs at the end of the second row; `SelfTestMaterialInspector.cpp` adds one check that reads the rows out of the built card (the cells that share a bottom); app selftest 4,301/4,304 (three timing checks missed under the foreground game's load - the Live-tab stopwatch and the two absolute realtime budgets; both per-arc ratio checks passed), golden render `0x6d7571bdd80e3cd9` unchanged, legacy fixture `8BF28ABA7975` unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS, boundaries 6 rules / 0 violations (90 source files). |
 
 Baseline commit: `b5368b1` (0.38.0), app selftest 1,785/1,785, legacy fixture
 `8BF28ABA7975…`, plugin 0.38.0, smoke 22/22, pluginval strictness 5 SUCCESS.
@@ -9389,3 +9390,49 @@ above), legacy fixture `8BF28ABA7975` unchanged, golden render
 39/39, pluginval strictness 5 SUCCESS, boundaries 6 rules / 0 violations
 (90 source files). The engine note is
 [`card-layout-engine.md`](card-layout-engine.md).
+
+### The Sample card's two rows record (2026-12-01)
+
+The Sample card follows the Pitch card: the slot row, then the edits row.
+
+**The problem.** The Sample card was one flow of fifteen cells. The width
+decided where the edits began, so the slot, its buttons, the pitch mode and
+the four knobs shared the row and the edits (Norm, Fade, Reset, Mon,
+Capture, Slot -> Wave, Extract) trailed wherever the wrap left them. The
+user asked for the Pitch card's split: row 1 Slot, Load sample, Rev, Pitch;
+row 2 Norm, Fade, Reset, Mon, Capture, Slot -> Wave, Extract.
+
+**The fix.** The break is data, not code. `material_inspector::Cell`
+already carries `newLine` (the Pitch card's break is the same field in
+`frequency_inspector`), so the Sample description marks `Normalise` with
+it; `MainComponentLayout.cpp` passes the flag on and the card engine
+starts a row there. The engine's `std::stable_partition` puts the plain
+cells before the knobs, so the knobs (Ref, level, grain, input) collect at
+the end of the second row. No app code names the Sample tab: the edge says
+where the row breaks and the engine obeys.
+
+**The check.** `SelfTestMaterialInspector.cpp` adds "v1.35 the Sample card
+is the slot row and the edits row". It clicks the Sample tab, reads the
+cells of the card the layout built, groups them by their bottom edge and
+compares the two rows cell by cell; a break in the wrong place fails with
+the rows in the detail. The suite is 51 checks.
+
+**The proof.** The gate's app selftest is 4,301/4,304: the new check
+passes, and the three misses are timing checks under the foreground game -
+"Live tab click does not open the audio device" (756 ms; the check allows
+500 ms) and the two absolute realtime-budget checks (210x and 223x of the
+60x budget), while the benchmark's two per-arc ratio checks passed (9.72x
+and 10.21x, allowed 13x). The golden render `0x6d7571bdd80e3cd9` and the
+legacy fixture `8BF28ABA7975` are unchanged. Re-run the gate on an idle
+machine before release.
+
+The plugin leg needed one compile job at a time: four parallel compilers
+ran out of heap (C1060) on the loaded machine - not a code fault - so the
+plugin was rebuilt with `--parallel 1`, the smoke test passed 39/39 and
+pluginval strictness 5 was SUCCESS.
+
+Gate: app selftest 4,301/4,304 (the three timing checks above), legacy
+fixture `8BF28ABA7975` unchanged, golden render `0x6d7571bdd80e3cd9`
+unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS,
+boundaries 6 rules / 0 violations (90 source files). The edge note is
+[`material-inspector-edge.md`](material-inspector-edge.md).
