@@ -92,6 +92,8 @@ if (GUERRERO_SOURCE_DIR AND EXISTS "${GUERRERO_SOURCE_DIR}/guerrero/upic/Guerrer
     get_filename_component(GUERRERO_SOURCE_DIR "${GUERRERO_SOURCE_DIR}" ABSOLUTE)
     message(STATUS "Guerrero: integrating engine from ${GUERRERO_SOURCE_DIR}")
     target_include_directories(UPICuitous PRIVATE "${GUERRERO_SOURCE_DIR}")
+    # CompositionIO.cpp includes the vendored, pinned nlohmann/json header.
+    target_include_directories(UPICuitous PRIVATE "${GUERRERO_SOURCE_DIR}/guerrero/third_party")
     target_compile_definitions(UPICuitous PRIVATE GUERRERO_INTEGRATION=1)
     set(GUERRERO_AVAILABLE TRUE)
 else()
@@ -111,6 +113,7 @@ if (GUERRERO_AVAILABLE)
         "${GUERRERO_SOURCE_DIR}/guerrero/core/Types.cpp"
         "${GUERRERO_SOURCE_DIR}/guerrero/core/Curves.cpp"
         "${GUERRERO_SOURCE_DIR}/guerrero/core/ThreadTransforms.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/core/CompositionIO.cpp"
         "${GUERRERO_SOURCE_DIR}/guerrero/upic/GuerreroUpicPlan.cpp")
 endif()
 

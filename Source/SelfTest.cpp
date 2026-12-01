@@ -285,6 +285,7 @@ int upic::runSelfTest()
 #if GUERRERO_INTEGRATION
     upic::runGuerreroChecks (t);
     upic::runGuerreroDialogChecks (t);   // the parameter dialog and its transactions
+    upic::runGuerreroDocumentChecks (t); // the canonical composition document
 #endif
     // R1.3 last: the overlay suite opens the audio device selector and
     // refreshes the MIDI device list, and nothing after it should see that.

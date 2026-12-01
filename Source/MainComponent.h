@@ -1,6 +1,7 @@
 #pragma once
 #include <JuceHeader.h>
 #include "GuerreroImport.h"
+#include "GuerreroDocument.h"
 #include <atomic>
 #include <cstdint>
 #include <cstring>
@@ -2893,6 +2894,13 @@ public:
     // unsupported version, or geometry edited by the user) and explains why.
     void openGuerreroDialog (int arcId);
 
+    // P0: the canonical Guerrero composition document's file commands. The
+    // document is the authoritative musical model, separate from the UPIC
+    // projection in the piece; a failed load leaves the previous document
+    // untouched. Projection into the piece is a later P0 step.
+    void loadGuerreroDocumentWithDialog();
+    void saveGuerreroDocumentWithDialog();
+
     // Remove and destroy the parameter dialog if one is open. Safe to call
     // when nothing is open.
     //
@@ -2919,6 +2927,11 @@ public:
     // The active parameter dialog, when one is open. Typed as juce::Component
     // so this header does not depend on the dialog's widget layout.
     std::unique_ptr<juce::Component> guerreroOverlay;
+
+    // P0: the canonical Guerrero composition document (the engine's V7
+    // document), separate from the UPIC projection in the piece. Loaded and
+    // saved through the File menu; not yet projected into arcs/events.
+    upic::GuerreroDocument guerreroDocument;
 
     // Page context captured when the dialog opened. Arc ids are page-local and
     // the transport can advance the active page during playback, so an Apply

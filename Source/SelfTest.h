@@ -157,6 +157,7 @@ namespace upic
     void runChooserChecks (SelfTest& t);
     void runGuerreroChecks (SelfTest& t);   // Guerrero engine -> UPIC arc
     void runGuerreroDialogChecks (SelfTest& t);   // the parameter dialog and its transactions
+    void runGuerreroDocumentChecks (SelfTest& t); // the canonical composition document
 
     // Runs every check and returns the number of failures (0 = all passed).
     // The log of the run is written to <temp>/upic_selftest.txt.

@@ -2,9 +2,12 @@
 #include "MainComponent.h"
 #include "SelfTest.h"
 
+#include <cmath>
+
 #if GUERRERO_INTEGRATION
 #include "GuerreroUpicAdapter.h"
 #include "GuerreroDialog.h"
+#include "GuerreroDocument.h"
 #include "guerrero/core/Curves.h"
 #include "guerrero/upic/GuerreroUpicPlan.h"
 #endif
@@ -2204,6 +2207,101 @@ void upic::runGuerreroDialogChecks (SelfTest& t)
         t.check (mcR.guerreroArcLiveHashForTest (id) == liveHashAfterLoad,
                  "Guerrero: the replacement piece's points were not modified");
     }
+#else
+    juce::ignoreUnused (t);
+#endif
+}
+
+//==============================================================================
+// P0: the canonical composition document's host bridge.
+//
+// The engine codec is covered by its own suite; this proves the host wrapper
+// saves and loads it, refuses malformed text atomically, and survives a real
+// file round trip through the same picked-file layer the shell uses.
+void upic::runGuerreroDocumentChecks (SelfTest& t)
+{
+#if GUERRERO_INTEGRATION
+    upic::GuerreroDocument doc;
+
+    guerrero::Composition c;
+    c.name = "document bridge";
+    c.tempoMap.push_back ({ guerrero::RationalBeatTime (0, 1), 120.0 });
+
+    guerrero::EnvelopeCurve env;
+    env.id = 1;
+    env.name = "env";
+    env.knots = { { 0.0, std::log2 (100.0), 1.0, 0 } };
+    c.envelopes = { env };
+
+    guerrero::SeedCurve seed;
+    seed.id = 2;
+    seed.name = "seed";
+    seed.lowerEnvelopeId = 1;
+    seed.knots = { { 0.0, std::log2 (200.0), 1.0, 0 } };
+    c.seeds = { seed };
+
+    guerrero::Thread thread;
+    thread.id = 3;
+    thread.name = "thread";
+    thread.sourceSeedId = 2;
+    thread.knots = { { 0.0, std::log2 (220.0), 1.0, 0 } };
+    c.threads = { thread };
+
+    guerrero::MusicalEvent event;
+    event.id = 4;
+    event.voiceId = 7;
+    event.startTime = guerrero::RationalBeatTime (0, 1);
+    event.duration = guerrero::RationalBeatTime (1, 4);
+    event.pitch = guerrero::QuarterTonePitch { 0 };
+    c.events = { event };
+
+    guerrero::SoundMass mass;
+    mass.id = 5;
+    mass.threadIds = { 3 };
+    mass.startTime = guerrero::RationalBeatTime (0, 1);
+    mass.duration = guerrero::RationalBeatTime (4, 1);
+    c.masses = { mass };
+
+    guerrero::FormalSection section;
+    section.id = 6;
+    section.name = "I";
+    section.startTime = guerrero::RationalBeatTime (0, 1);
+    section.duration = guerrero::RationalBeatTime (4, 1);
+    section.massIds = { 5 };
+    section.proportions = { 1.0 };
+    c.sections = { section };
+
+    doc.setComposition (c);
+
+    juce::String text, error;
+    t.check (doc.saveToText (text, error),
+             "Guerrero document: the composition saves", error);
+    t.check (text.contains ("\"version\""),
+             "Guerrero document: the saved text is the engine JSON");
+
+    upic::GuerreroDocument loaded;
+    t.check (loaded.loadFromText (text, error),
+             "Guerrero document: the saved text loads", error);
+    t.check (loaded.composition().events.size() == 1
+                 && loaded.composition().masses.size() == 1
+                 && loaded.composition().sections.size() == 1,
+             "Guerrero document: the round trip keeps the composition");
+
+    const auto before = loaded.composition().events.size();
+    t.check (! loaded.loadFromText ("{ not a composition", error),
+             "Guerrero document: malformed text is refused");
+    t.check (loaded.composition().events.size() == before,
+             "Guerrero document: a failed load keeps the previous document");
+
+    auto tmp = juce::File::createTempFile (".guerrero.json");
+    t.check (loaded.saveToURL (juce::URL (tmp), error),
+             "Guerrero document: the composition writes to a file", error);
+    upic::GuerreroDocument fromFile;
+    t.check (fromFile.loadFromURL (juce::URL (tmp), error),
+             "Guerrero document: the composition reads from a file", error);
+    t.check (fromFile.composition().sections.size() == 1,
+             "Guerrero document: the file round trip keeps the sections");
+    tmp.deleteFile();
 #else
     juce::ignoreUnused (t);
 #endif
