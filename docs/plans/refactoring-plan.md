@@ -4152,6 +4152,7 @@ Taken from the review's own §62 "patterns to avoid", plus the adaptations in
 | R9 Integration and cleanup | **R9.1 + R9.2 shipped** | `149350b`, `9b5f55b`; docs `0f4346f` | app selftest 4,267/4,267, the four `ScoreEditor` hit-test forwards (`arcsNear`, `pickArc`, `pickZone`, `zoneHandleAt`) are gone, `ScoreEditor::hitTester()` is public, the tools, the editor's gesture and the four self-test doors ask it directly, the hit tester's own suite 34/34, the answers body for body unchanged, the PASS names and order identical before and after, golden render `0x6d7571bdd80e3cd9` unchanged, legacy fixture `8BF28ABA7975` unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS, boundaries 5 rules / 0 violations (90 source files). The architecture decisions and migration guide are published in `UPICuitous-docs/docs/architecture/` (13 files, six ADRs, the boundary note brought up to date, a link check clean), R074 (shared interchange fixtures) is deferred (it depends on the Guerrero/GENDY contracts, R072/R073), R100 ("Copy filtered backlog") is the review's planning-checklist meta-item, not a deliverable. |
 | Audit F1 + F3 - the Android build | **shipped** | `d3869aa` | the Android build's source list is derived from the `.jucer` instead of read out of a stale snapshot (`scripts/android_sources.ps1`, `scripts/fix_android.ps1 -SyncSources`), the Android job and the release job sync it before they build, the boundary check grew a B6 rule ("the Android build compiles every source file on disk") and the check now runs in the CI (a `boundaries` job and the Windows job), the checker's own tests grew from 20 to 28, the debug APK builds and links again (the 21 symbols the link was missing are defined), golden render `0x6d7571bdd80e3cd9` unchanged, legacy fixture `8BF28ABA7975` unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS, boundaries 6 rules / 0 violations (90 source files). |
 | UPIC-278 - the device settings | **shipped** | `a59cea2`, `5d3f649` | the app remembers the audio device and the MIDI input, so a restart does not cost the two choices again: the choice has a shape of its own (`Source/DeviceSettings.h` - the type, the output, the input and the MIDI identifier, the store's codec and the decision about what can still be used), the audio half travels as the platform's own `DEVICESETUP` state and the MIDI half by its identifier, the choices live in the store the session settings already use under their own key ("devices"), the restore happens before the first open (the saved device is the one that opens) and the save at the three points where the choice can change; the live-input re-open no longer resets the device to the type's default (it re-opens with the setup of the device that is open) - measured on a four-output machine, the old call lost the choice and the new one keeps it; the selftest never opens a saved device (the persistence is off there, and the suite proves it); the suite grew by 14 checks (4,267 -> 4,281), golden render `0x6d7571bdd80e3cd9` unchanged, legacy fixture `8BF28ABA7975` unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS, boundaries 6 rules / 0 violations (90 source files). See [`device-settings-edge.md`](device-settings-edge.md). |
+| The bank cards' button row (2026-12-01) | **shipped** | `2d2f9f8` | the amplitude-table bank and the group panel pin New/Dup/Del (New/Del) to the bottom of the list column and stop the painted list above it (`listColumn()` / `listRect()`); the root cause was `resized()` placing the row after the last painted row while `setBank()` only repaints, so New painted the fresh row where the buttons were and a full bank squeezed the row to no height; `runOverlayListChecks` adds 12 checks, 6 of them fail against the old layout; app selftest 4,293/4,293, golden render `0x6d7571bdd80e3cd9` unchanged, legacy fixture `8BF28ABA7975` unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS, boundaries 6 rules / 0 violations (90 source files). |
 
 Baseline commit: `b5368b1` (0.38.0), app selftest 1,785/1,785, legacy fixture
 `8BF28ABA7975…`, plugin 0.38.0, smoke 22/22, pluginval strictness 5 SUCCESS.
@@ -9280,3 +9281,61 @@ Gate: app selftest 4,281/4,281, golden render `0x6d7571bdd80e3cd9` unchanged,
 legacy fixture `8BF28ABA7975` unchanged, plugin 0.38.0, smoke 39/39,
 pluginval strictness 5 SUCCESS, boundaries 6 rules / 0 violations (90 source
 files). The design note is [`device-settings-edge.md`](device-settings-edge.md).
+
+### The bank cards' buttons record (2026-12-01)
+
+New no longer puts the new row underneath the buttons.
+
+**The problem.** The amplitude-table bank (`AmpTableEditor`) and the arc
+groups (`GroupPanel`) painted their list over the whole column and placed the
+New / Dup / Del row after the last painted row: `resized()` took
+`bank.size() * rowH + 4` off the top of the column and put the buttons at
+that edge. The two halves only agreed while the bank was empty. `setBank()`
+only repaints - it does not call `resized()` - so after New the fresh row was
+painted at the same y as the buttons and, because buttons are child
+components, the row disappeared behind them. The opposite case was worse: a
+bank that filled the column (16 amplitude tables, 64 groups) made the button
+row take the leftover height, which is zero, so New, Dup and Del were still
+"inside" the card but had no height and could not be clicked or seen.
+
+**The fix.** The row no longer depends on the bank size, and the list no
+longer owns the whole column. Both headers now say it the way
+`ChannelPanel` does since L3:
+
+| piece | meaning |
+|---|---|
+| `listColumn()` | the bank's whole column - the content edge the card padding leaves |
+| `listRect()` | the column without `listButtonH + 4` (28 px + gap) - the rows' area, and nothing else |
+| `resized()` | `listColumn().removeFromBottom (listButtonH)` and the three (two) buttons share it |
+| `setBank()` | still only repaints; the geometry it paints into no longer moves when the bank grows |
+
+The painted list and the hit rectangles both read `listRect()`, so a row can
+no longer land in the strip the buttons own, and a full bank scrolls past the
+last row that fits instead of eating the buttons.
+
+**The checks.** `runOverlayListChecks` lives in
+`Source/SelfTestControlTheme.cpp` - the Android source list is frozen, so the
+suite goes into an existing compile unit rather than a new `.cpp` - and adds
+12 checks. For each bank: the list of 3 rows stays clear of the buttons; New
+grows it to 4 and the fourth row still stays clear; the buttons are exactly
+28 px and inside `cardRect()`; the list's bottom is at or above the buttons'
+top. A full bank in a small window (16 tables at 500x360, 64 groups at
+840x600) must keep the buttons 28 px and the painted rows clear of them. The
+R5.11 padding check in `SelfTestOverlayCard.cpp` now reads `listColumn()`
+(the content edge) instead of `listRect()`, which from today means the rows'
+area only.
+
+**The proof.** The suite was run against the old layout first (the two panel
+headers and `SelfTestOverlayCard.cpp` stashed, everything else in place):
+6 of the 12 new checks failed, and the failures are the defect itself - "a
+new amplitude table does not land under the buttons", "the amplitude tables'
+list stops above the buttons" (`list bottom 514, buttons 146`), "the
+amplitude tables' buttons survive a small window", "a new group does not
+land under the buttons", "the group panel's list stops above the buttons"
+(`list bottom 544, buttons 118`) and "the group panel's buttons survive a
+full page". With the fix all 12 pass.
+
+Gate: app selftest 4,293/4,293 (4,281 + the 12 checks), golden render
+`0x6d7571bdd80e3cd9` unchanged, legacy fixture `8BF28ABA7975` unchanged,
+plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS, boundaries
+6 rules / 0 violations (90 source files).
