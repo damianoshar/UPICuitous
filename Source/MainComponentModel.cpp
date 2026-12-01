@@ -2116,8 +2116,8 @@ int MainComponent::insertGuerreroArcs(const std::vector<upic::GuerreroImportArc>
             }
 
             upic::Arc a;
-            a.waveformId = selWave;
-            a.envelopeId = selEnv;
+            a.waveformId = document.selection().wave;
+            a.envelopeId = document.selection().envelope;
             a.intensity = in.intensity;
             a.mode = drawMatMode;
             a.sampleId = drawSampleId;
@@ -2135,7 +2135,7 @@ int MainComponent::insertGuerreroArcs(const std::vector<upic::GuerreroImportArc>
                 a.pmIndexEnv = (pmIdx >= 2 && pmIdx - 2 < (int) envelopes.size())
                                    ? envelopes[(size_t)(pmIdx - 2)].id : 0;
                 a.pmFeedback = pmFeedbackSlider.getValue();
-                a.pmOps = pmOpsBox.getSelectedId() == 2 ? 4 : 2;
+                a.pmOps = upic::phase_modulation::opsCountForItemId (pmOpsBox.getSelectedId());
             }
 
             a.points.reserve(in.points.size());
