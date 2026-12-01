@@ -49,6 +49,7 @@ namespace upic
     struct GuerreroCommand
     {
         std::uint64_t sample = 0;
+        std::uint64_t durationSamples = 0;   // NoteOn: length; NoteOff: zero
         GuerreroCommandKind kind = GuerreroCommandKind::NoteOn;
         std::int64_t voiceId = 0;
         std::int64_t eventId = 0;

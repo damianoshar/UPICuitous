@@ -882,13 +882,14 @@ void MainComponent::getNextAudioBlock(const juce::AudioSourceChannelInfo& info)
                 }
             }
         }
+
+#if GUERRERO_INTEGRATION
+        if (guerreroRenderer.render (guerreroSchedule, snap, playingAtStart, n, SL, SR))
+            rendered = true;
+#endif
     }
 
     // v1.15: fade the score in/out, so that no block boundary can click
-#if GUERRERO_INTEGRATION
-    if (guerreroRenderer.render (guerreroSchedule, playingAtStart, n, SL, SR))
-        rendered = true;
-#endif
     applyScoreFade (SL, SR, n, scoreFadeN, rendered, modelChanged, transportStarting);
 
     // F1: the transport's one gain envelope (start and stop) belongs to the

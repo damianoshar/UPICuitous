@@ -31,10 +31,20 @@
 
 namespace upic
 {
+    struct GuerreroHostMaterial
+    {
+        int waveformId = 0;
+        int envelopeId = 0;
+        int mode = 0;          // 0 = Osc; other modes fall back to sine for now
+        int sampleId = 0;
+        double refFreq = 0.0;
+    };
+
     struct GuerreroScheduleSnapshot : SnapshotBase
     {
         std::vector<GuerreroCommand> commands;
         std::uint64_t generation = 0;
+        GuerreroHostMaterial material;
     };
 
     class GuerreroEventRenderer
@@ -43,10 +53,12 @@ namespace upic
         void prepare (double sampleRate);
         void reset();
 
-        // Mixes the schedule into the block. Returns true when a voice or a
-        // command produced signal, so the caller can treat the block as
-        // rendered (and apply the transport fades).
+        // Mixes the schedule into the block. The snapshot supplies the host
+        // waveform/envelope bank; a missing snapshot or material falls back to
+        // the preview sine. Returns true when a voice or a command produced
+        // signal, so the caller can treat the block as rendered.
         bool render (const GuerreroScheduleSnapshot* schedule,
+                     const ModelSnapshot* snapshot,
                      bool playing,
                      int numSamples,
                      float* left,
@@ -57,19 +69,28 @@ namespace upic
         {
             bool active = false;
             bool releasing = false;
-            double phase = 0.0;
-            double increment = 0.0;
+            double phase01 = 0.0;   // one cycle = 1
+            double increment = 0.0; // cycles per sample
             float gain = 0.0f;
-            float envelope = 0.0f;
+            float envelope = 0.0f;  // built-in attack/release
             std::int64_t eventId = 0;
             std::int64_t voiceId = 0;
             std::uint64_t startOrder = 0;
+
+            int waveformId = 0;
+            int envelopeId = 0;
+            int mode = 0;
+            std::uint64_t noteStart = 0;
+            std::uint64_t noteEnd = 0;
+            const upic::Waveform* wave = nullptr;
+            const upic::Envelope* hostEnvelope = nullptr;
         };
 
         static constexpr int kMaxVoices = 64;
 
         void allNotesOff();
-        void noteOn (const GuerreroCommand& command);
+        void noteOn (const GuerreroCommand& command,
+                     const GuerreroHostMaterial& material);
         void noteOff (const GuerreroCommand& command);
 
         std::array<Voice, kMaxVoices> voices {};

@@ -226,11 +226,11 @@ GuerreroScheduleResult buildGuerreroSchedule (
 
         const float velocity = (float) std::clamp (event.dynamics, 0.0, 1.0);
 
-        commands.push_back ({ on, GuerreroCommandKind::NoteOn,
+        commands.push_back ({ on, off - on, GuerreroCommandKind::NoteOn,
                               (std::int64_t) event.voiceId,
                               (std::int64_t) event.id,
                               frequency, velocity });
-        commands.push_back ({ off, GuerreroCommandKind::NoteOff,
+        commands.push_back ({ off, 0, GuerreroCommandKind::NoteOff,
                               (std::int64_t) event.voiceId,
                               (std::int64_t) event.id,
                               frequency, velocity });

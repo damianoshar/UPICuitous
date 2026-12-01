@@ -20,6 +20,14 @@ void MainComponent::publishGuerreroSchedule()
     auto* snapshot = new upic::GuerreroScheduleSnapshot();
     snapshot->generation = ++guerreroScheduleGeneration;
 
+    // The first material-routing slice: every Guerrero event uses the host's
+    // current draw voice. Per-voice assignment and Sample/PM routing follow.
+    snapshot->material.waveformId = document.selection().wave;
+    snapshot->material.envelopeId = document.selection().envelope;
+    snapshot->material.mode = drawMatMode;
+    snapshot->material.sampleId = drawSampleId;
+    snapshot->material.refFreq = drawRef;
+
     if (guerreroDocument.hasDocument())
     {
         upic::GuerreroScheduleOptions options;
