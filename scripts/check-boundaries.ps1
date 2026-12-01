@@ -104,7 +104,11 @@ $juceFreeGroups = @(
         Allowed = @(
             "UpicConstants.h",
             "PieceLimits.h",
-            "UpicMath.h"
+            "UpicMath.h",
+            # The arc carries a plain-data provenance record when the Guerrero
+            # engine generated it. GuerreroImport.h is JUCE-free (std types
+            # only) and is the host/engine data contract, not a shell header.
+            "GuerreroImport.h"
         )
     },
     @{
