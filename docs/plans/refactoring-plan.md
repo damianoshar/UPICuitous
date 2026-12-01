@@ -4151,6 +4151,7 @@ Taken from the review's own §62 "patterns to avoid", plus the adaptations in
 | R8 Build and tests | **R8.1 + R8.2 + R8.3 + R8.4 shipped** | `3c3293f`, `277b5c4`, `948e584`, `e953021`, `0744ba8`, `a8f08b8`, `6ab8870` | dependency boundaries 5 rules / 20 self-tests over five JUCE-free groups, the gate fails on a forbidden include, on a source the `.jucer` does not know and on a source missing from the plugin's list, app selftest 4,267/4,267, the model's 4,831-line self-test is split into eight subsystem headers over a 16-line aggregator (`Source/SelfTestModel*.h`), the audio's 2,982-line and engine's 1,585-line self-tests are split into five headers each over 13-line aggregators (`Source/SelfTestAudio*.h`, `Source/SelfTestEngine*.h`), the WP7's 2,717-line self-test is split into six behaviour headers plus a shared fixture over a 37-line aggregator (`Source/SelfTestWP7*.h`), the check bodies, names and order unchanged, all 4,267 PASS names identical before and after each split, the splits are header-only because the Android source list names the owning `.cpp` files, legacy fixture `8BF28ABA7975` unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS, boundaries 5 rules / 0 violations (90 source files). |
 | R9 Integration and cleanup | **R9.1 + R9.2 shipped** | `149350b`, `9b5f55b`; docs `0f4346f` | app selftest 4,267/4,267, the four `ScoreEditor` hit-test forwards (`arcsNear`, `pickArc`, `pickZone`, `zoneHandleAt`) are gone, `ScoreEditor::hitTester()` is public, the tools, the editor's gesture and the four self-test doors ask it directly, the hit tester's own suite 34/34, the answers body for body unchanged, the PASS names and order identical before and after, golden render `0x6d7571bdd80e3cd9` unchanged, legacy fixture `8BF28ABA7975` unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS, boundaries 5 rules / 0 violations (90 source files). The architecture decisions and migration guide are published in `UPICuitous-docs/docs/architecture/` (13 files, six ADRs, the boundary note brought up to date, a link check clean), R074 (shared interchange fixtures) is deferred (it depends on the Guerrero/GENDY contracts, R072/R073), R100 ("Copy filtered backlog") is the review's planning-checklist meta-item, not a deliverable. |
 | Audit F1 + F3 - the Android build | **shipped** | `d3869aa` | the Android build's source list is derived from the `.jucer` instead of read out of a stale snapshot (`scripts/android_sources.ps1`, `scripts/fix_android.ps1 -SyncSources`), the Android job and the release job sync it before they build, the boundary check grew a B6 rule ("the Android build compiles every source file on disk") and the check now runs in the CI (a `boundaries` job and the Windows job), the checker's own tests grew from 20 to 28, the debug APK builds and links again (the 21 symbols the link was missing are defined), golden render `0x6d7571bdd80e3cd9` unchanged, legacy fixture `8BF28ABA7975` unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS, boundaries 6 rules / 0 violations (90 source files). |
+| UPIC-278 - the device settings | **shipped** | `a59cea2`, `5d3f649` | the app remembers the audio device and the MIDI input, so a restart does not cost the two choices again: the choice has a shape of its own (`Source/DeviceSettings.h` - the type, the output, the input and the MIDI identifier, the store's codec and the decision about what can still be used), the audio half travels as the platform's own `DEVICESETUP` state and the MIDI half by its identifier, the choices live in the store the session settings already use under their own key ("devices"), the restore happens before the first open (the saved device is the one that opens) and the save at the three points where the choice can change; the live-input re-open no longer resets the device to the type's default (it re-opens with the setup of the device that is open) - measured on a four-output machine, the old call lost the choice and the new one keeps it; the selftest never opens a saved device (the persistence is off there, and the suite proves it); the suite grew by 14 checks (4,267 -> 4,281), golden render `0x6d7571bdd80e3cd9` unchanged, legacy fixture `8BF28ABA7975` unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS, boundaries 6 rules / 0 violations (90 source files). See [`device-settings-edge.md`](device-settings-edge.md). |
 
 Baseline commit: `b5368b1` (0.38.0), app selftest 1,785/1,785, legacy fixture
 `8BF28ABA7975…`, plugin 0.38.0, smoke 22/22, pluginval strictness 5 SUCCESS.
@@ -9202,3 +9203,80 @@ The gate is unchanged otherwise: app selftest 4,267/4,267, golden render
 `0x6d7571bdd80e3cd9` unchanged, legacy fixture `8BF28ABA7975` unchanged,
 plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS, boundaries
 6 rules / 0 violations (90 source files).
+
+### UPIC-278 record (2026-12-01)
+
+A restart no longer costs two device choices.
+
+**The problem.** The app kept no settings file at all: the audio device and
+the MIDI input were chosen fresh on every launch. The Kanso card (UPIC-278)
+asked for one small store - `juce::ApplicationProperties`, the same file the
+session settings already use - to remember the audio device's type, output
+and input, and the MIDI input's device.
+
+**The shape.** The choice is data, and the data lives at an edge of its own
+(`Source/DeviceSettings.h`): the four names, the codec the store speaks
+(`choiceToVar` / `choiceFromVar`, tolerant of anything that is not an
+object), and the decision about what can still be used (`resolve`, a pure
+function of the saved choice and what is plugged in now).
+
+| what is gone | what happens |
+|---|---|
+| the device *type* | the whole audio choice goes with it - the platform's default device opens |
+| the output device | the type stays, that type's default output takes its place |
+| the input device | the type stays, that type's default input takes its place |
+| the MIDI device | nothing - the MIDI choice is independent of the audio one |
+
+The audio half travels as the **platform's own state** - JUCE's `DEVICESETUP`
+XML (`deviceType`, `audioOutputDeviceName`, `audioInputDeviceName`), which
+`initialise(..., savedState, true)` already reads. The app therefore does not
+invent a second format for the audio device. The MIDI half is stored by
+**identifier** and reopened through `MidiHub::open`, because that is the only
+identifier the hub has ever used (two MIDI devices can share a name).
+
+**The restore happens before the first open.** The saved choice is turned
+into the platform's state while the shell is still being built, and the state
+waits for the device: the saved device is the one that opens, not the default
+one first and the saved one afterwards. The choices are saved at the three
+points where they can change - the audio overlay's OK button, the MIDI list's
+change, and the app's destructor (which runs before the device is closed, so
+the names are still there).
+
+**The bug the phase found.** Enabling the live input re-opens the device with
+two input channels, and the old call (`initialise(2, 2, nullptr, true)`)
+resets the device *within the current type* to that type's default - so the
+user's chosen output was silently replaced. This was measured, not assumed
+(a scratch JUCE probe on the development machine, which has four Windows
+Audio outputs):
+
+| the call | the device that is open afterwards |
+|---|---|
+| the user picks "Steam Streaming Microphone" | Steam Streaming Microphone |
+| `initialise(2, 2, nullptr, true)` (the old re-open) | **Realtek speakers - the choice is lost** |
+| `initialise(2, 2, nullptr, true, "", &currentSetup)` (the new one) | Steam Streaming Microphone - the choice is kept |
+| `initialise(0, 2, state.get(), true)` (the restore) | Steam Streaming Microphone |
+
+The adapter therefore re-opens with the setup of the device that is open now
+(`preferredSetupOptions`), and falls back to the platform's default device
+when that device is gone.
+
+**The selftest never opens a saved device.** The store is read and written
+only when the persistence is on; the app turns it on (`Source/Main.cpp`), the
+selftest and the plugin never do. Two of the new checks say so out loud
+(`the selftest does not persist the session settings`,
+`the selftest never opens a device from the store`), and the MIDI half is
+watched through the hub's own seams, so no MIDI device is needed either.
+
+**The proof.** 14 new checks (8 for the shape and the decision, 6 for the
+app's own use of it): the choice survives the store's round trip; a value
+that is not an object is an empty choice; a choice that still fits is kept; a
+gone output, a gone input and a gone type each fall back as the table says;
+the MIDI choice is independent; the selftest's store is untouched; the saved
+MIDI device is opened by its identifier; a gone device type opens no device;
+and the remembered choice carries the type, the output, the input and the
+MIDI device.
+
+Gate: app selftest 4,281/4,281, golden render `0x6d7571bdd80e3cd9` unchanged,
+legacy fixture `8BF28ABA7975` unchanged, plugin 0.38.0, smoke 39/39,
+pluginval strictness 5 SUCCESS, boundaries 6 rules / 0 violations (90 source
+files). The design note is [`device-settings-edge.md`](device-settings-edge.md).
