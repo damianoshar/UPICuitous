@@ -123,6 +123,7 @@ namespace upic
     void runThemeRegistryChecks (SelfTest& t);         // R5.21: the theme registry - every named role, one owner
     void runLookAndFeelChecks (SelfTest& t);           // R5.22: the look and feel - the fonts, the icons and the knob's fallback
     void runControlThemeChecks (SelfTest& t);          // R5.23: the controls' look - the sliders, the buttons and the knobs
+    void runOverlayListChecks (SelfTest& t);           // 2026-12-01: the bank cards' pinned button row
     void runTextThemeChecks (SelfTest& t);             // R5.24: the app's text - the labels' levels and the lists' row text
     void runArcListThemeChecks (SelfTest& t);          // R5.25: the arc list's palette - the frame, the header, the rows and the two boxes
     void runTypeThemeChecks (SelfTest& t);             // R5.26: the app's typography - the sizes, the weights and the scale

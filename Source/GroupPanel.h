@@ -222,12 +222,22 @@ public:
         return juce::Rectangle<int> (r.x, r.y, r.w, r.h);
     }
 
-    juce::Rectangle<int> listRect() const
+    // The group column: the list, then the New / Delete row under it.
+    juce::Rectangle<int> listColumn() const
     {
         auto inner = cardRect().reduced (upic::overlay_card::kPaddingX, upic::overlay_card::kPaddingY);
         inner.removeFromTop (titleH);
         inner.removeFromBottom (bottomH);
         return inner.removeFromLeft (listW);
+    }
+
+    // The rows' area: the column without the button row under it, so a row
+    // never paints under the buttons.
+    juce::Rectangle<int> listRect() const
+    {
+        auto l = listColumn();
+        l.removeFromBottom (listButtonH + 4);
+        return l;
     }
 
     void paint (juce::Graphics& g) override
@@ -294,8 +304,7 @@ public:
         auto inner = cardRect().reduced (upic::overlay_card::kPaddingX, upic::overlay_card::kPaddingY);
         inner.removeFromTop (titleH);
         auto bottom = inner.removeFromBottom (bottomH).reduced (0, 4);
-        auto left = inner.removeFromLeft (listW);
-        left.removeFromTop ((int) shownGroups.size() * rowH + 4);
+        inner.removeFromLeft (listW + 16);
 
         closeBtn.setBounds (bottom.removeFromRight (64));
         bottom.removeFromRight (8);
@@ -305,12 +314,11 @@ public:
         bottom.removeFromRight (4);
         addBtn.setBounds (bottom.removeFromRight (70));
 
-        auto lrow = left.removeFromTop (28);
+        auto lrow = listColumn().removeFromBottom (listButtonH);
         newBtn.setBounds (lrow.removeFromLeft (58));
         lrow.removeFromLeft (4);
         delBtn.setBounds (lrow.removeFromLeft (54));
 
-        inner.removeFromLeft (16);
         auto renameRow = inner.removeFromTop (26);
         renameBtn.setBounds (renameRow.removeFromRight (66));
         renameRow.removeFromRight (6);
@@ -417,6 +425,7 @@ private:
     static constexpr int bottomH = 34;
     static constexpr int listW = 230;
     static constexpr int rowH = 22;
+    static constexpr int listButtonH = 28;
 
     void setupSlider (juce::Slider& s, const juce::String& name, const juce::String& tip)
     {

@@ -158,9 +158,9 @@ void upic::runOverlayCardChecks (upic::SelfTest& t)
     // the group's content starts inside the card's padding
     auto* group = dynamic_cast<GroupPanel*> (findByName (mc, "groupPanel"));
     check (group != nullptr
-           && group->listRect() == juce::Rectangle<int> (238, 138, 230, 516),
+           && group->listColumn() == juce::Rectangle<int> (238, 138, 230, 516),
            "R5.11 the group's content sits inside the card's padding",
-           group != nullptr ? rectText (group->listRect()) : juce::String ("no shell"));
+           group != nullptr ? rectText (group->listColumn()) : juce::String ("no shell"));
 
     // --- the smaller window --------------------------------------------------
     mc.setSize (1024, 700);

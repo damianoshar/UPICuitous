@@ -151,13 +151,23 @@ public:
         return juce::Rectangle<int> (r.x, r.y, r.w, r.h);
     }
 
-    juce::Rectangle<int> listRect() const
+    // The bank column: the list, then the New / Dup / Del row under it.
+    juce::Rectangle<int> listColumn() const
     {
         auto inner = cardRect().reduced (upic::overlay_card::kPaddingX, upic::overlay_card::kPaddingY);
         inner.removeFromTop (titleH);
         inner.removeFromTop (libraryH);
         inner.removeFromBottom (bottomH);
         return inner.removeFromLeft (listW);
+    }
+
+    // The rows' area: the column without the button row under it, so a row
+    // never paints under the buttons.
+    juce::Rectangle<int> listRect() const
+    {
+        auto l = listColumn();
+        l.removeFromBottom (listButtonH + 4);
+        return l;
     }
 
     juce::Rectangle<float> plotRect() const
@@ -265,9 +275,13 @@ public:
         inner.removeFromTop (titleH);
         library.setBounds (inner.removeFromTop (libraryH).reduced (0, 2));
         auto bottom = inner.removeFromBottom (bottomH).reduced (0, 4);
-        auto list = inner.removeFromLeft (listW);
-        list.removeFromTop ((int) bank.size() * rowH + 4);
-        auto listBtns = list.removeFromTop (28);
+        inner.removeFromLeft (listW + 16);
+
+        // The New / Dup / Del row sits at the BOTTOM of the bank column, so
+        // it stays put however many tables the bank has. It used to follow
+        // the last row, and `setBank()` only repaints: after New the fresh
+        // row was painted where the buttons were.
+        auto listBtns = listColumn().removeFromBottom (listButtonH);
         newBtn.setBounds (listBtns.removeFromLeft (58));
         listBtns.removeFromLeft (4);
         dupBtn.setBounds (listBtns.removeFromLeft (52));
@@ -280,7 +294,6 @@ public:
         renameBtn.setBounds (bottom.removeFromRight (64));
         nameEd.setBounds (bottom.removeFromLeft (juce::jmin (200, bottom.getWidth() - 80)));
 
-        inner.removeFromLeft (16);
         auto presets = inner.removeFromBottom (presetH).reduced (0, 4);
         int w = juce::jmax (40, presets.getWidth() / 5 - 4);
         for (auto& b : presetBtn)
@@ -378,6 +391,7 @@ private:
     static constexpr int presetH = 30;
     static constexpr int listW = 210;
     static constexpr int rowH = 22;
+    static constexpr int listButtonH = 28;
 
     upic::curve_plot::Plot curvePlot() const
     {

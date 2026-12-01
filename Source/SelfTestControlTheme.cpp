@@ -10,6 +10,7 @@
 #include "SampleExtractPanel.h"
 #include "SequencePanel.h"
 #include "Knob.h"
+#include "PieceLimits.h"
 
 //==============================================================================
 // R5.23 (the review's R055): the controls' look.
@@ -351,4 +352,187 @@ void upic::runControlThemeChecks (upic::SelfTest& t)
     check (knobBodyTop != knobBodyBottom && knobPill != knobPillBorder,
            "R5.23 the knob's body and its pill have two ends",
            knobBodyTop.toDisplayString (true) + ", " + knobPillBorder.toDisplayString (true));
+}
+
+//==============================================================================
+// 2026-12-01: the bank cards' New / Dup / Del row.
+//
+// The row used to follow the last row: `resized()` took the bank's height off
+// the top of the column before placing the buttons, and `setBank()` only
+// repaints. After New the fresh row was painted where the buttons were - the
+// buttons sat in front of it - and a bank that filled the column squeezed the
+// buttons to no height at all. The row now sits at the bottom of the column,
+// and the painted list stops above it.
+void upic::runOverlayListChecks (upic::SelfTest& t)
+{
+    auto check = [&t] (bool ok, const juce::String& name, const juce::String& detail = {})
+    {
+        t.check (ok, name, detail);
+    };
+
+    auto findButton = [] (juce::Component& panel, const juce::String& name) -> juce::TextButton*
+    {
+        for (auto* child : panel.getChildren())
+            if (child->getName() == name)
+                return dynamic_cast<juce::TextButton*> (child);
+        return nullptr;
+    };
+
+    // The row grid the paint loops use, cut where the list ends.
+    auto paintedRows = [] (const juce::Rectangle<int>& list, int count, int rowH)
+    {
+        std::vector<juce::Rectangle<int>> rows;
+        for (int i = 0; i < count; ++i)
+        {
+            auto row = juce::Rectangle<int> (list.getX() + 2, list.getY() + 2 + i * rowH,
+                                             list.getWidth() - 4, rowH);
+            if (! list.contains (row)) break;
+            rows.push_back (row);
+        }
+        return rows;
+    };
+
+    auto clearOfButtons = [] (const std::vector<juce::Rectangle<int>>& rows,
+                              const std::vector<juce::TextButton*>& buttons)
+    {
+        for (auto* b : buttons)
+            if (b == nullptr) return false;
+        for (const auto& row : rows)
+            for (auto* b : buttons)
+                if (row.intersects (b->getBounds()))
+                    return false;
+        return true;
+    };
+
+    auto staysInCard = [] (const auto& panel,
+                           const std::vector<juce::TextButton*>& buttons, int height)
+    {
+        for (auto* b : buttons)
+            if (b == nullptr || b->getHeight() != height
+                || ! panel.cardRect().contains (b->getBounds()))
+                return false;
+        return true;
+    };
+
+    // --- the amplitude tables' bank -----------------------------------------
+    {
+        AmpTableEditor at;
+        std::vector<upic::Envelope> bank (3);
+        for (int i = 0; i < 3; ++i)
+        {
+            bank[(size_t) i].name = "Table " + juce::String (i + 1);
+            bank[(size_t) i].points = { { 0.0f, 0.0f }, { 1.0f, 1.0f } };
+        }
+        std::vector<int> uses (3, 0);
+        at.open (bank, uses, 0);
+        at.setBounds (0, 0, 780, 570);   // the app sizes the panel after open
+
+        const std::vector<juce::TextButton*> buttons
+            { findButton (at, "atNewBtn"), findButton (at, "atDupBtn"),
+              findButton (at, "atDelBtn") };
+        check (clearOfButtons (paintedRows (at.listRect(), 3, 22), buttons),
+               "the amplitude tables' list stays above its buttons");
+
+        // New grows the bank and only repaints: the fourth row must not land
+        // where the buttons are.
+        auto fourth = bank.back();
+        fourth.name = "Table 4";
+        bank.push_back (fourth);
+        uses.push_back (0);
+        at.setBank (bank, uses, 3);
+        check (clearOfButtons (paintedRows (at.listRect(), 4, 22), buttons),
+               "a new amplitude table does not land under the buttons");
+        check (staysInCard (at, buttons, 28),
+               "the amplitude tables' buttons stay inside the card");
+        check (buttons[0] != nullptr
+               && at.listRect().getBottom() <= buttons[0]->getY(),
+               "the amplitude tables' list stops above the buttons",
+               buttons[0] != nullptr
+                   ? "list bottom " + juce::String (at.listRect().getBottom())
+                       + ", buttons " + juce::String (buttons[0]->getY())
+                   : juce::String ("no buttons"));
+
+        // A full bank in a small window: the column is shorter than the bank,
+        // so the buttons used to be squeezed to nothing.
+        AmpTableEditor small;
+        std::vector<upic::Envelope> fullBank (upic::limits::kMaxAmplitudeTables);
+        for (auto& e : fullBank)
+        {
+            e.name = "Table";
+            e.points = { { 0.0f, 0.0f }, { 1.0f, 1.0f } };
+        }
+        std::vector<int> fullUses (fullBank.size(), 0);
+        small.open (fullBank, fullUses, 0);
+        small.setBounds (0, 0, 500, 360);   // the card shrinks with the window
+
+        const std::vector<juce::TextButton*> smallButtons
+            { findButton (small, "atNewBtn"), findButton (small, "atDupBtn"),
+              findButton (small, "atDelBtn") };
+        check (staysInCard (small, smallButtons, 28),
+               "the amplitude tables' buttons survive a small window");
+        check (clearOfButtons (paintedRows (small.listRect(),
+                                            upic::limits::kMaxAmplitudeTables, 22),
+                               smallButtons),
+               "the amplitude tables' full bank stays above the buttons");
+    }
+
+    // --- the arc groups' bank ------------------------------------------------
+    {
+        GroupPanel gp;
+        std::vector<upic::ArcGroup> groups (3);
+        for (int i = 0; i < 3; ++i)
+        {
+            groups[(size_t) i].id = i + 1;
+            groups[(size_t) i].name = "Group " + juce::String (i + 1);
+        }
+        std::vector<int> counts (3, 0);
+        const std::vector<GroupPanel::BankItem> none;
+        gp.open (groups, counts, none, none, none, none, 0);
+        gp.setBounds (0, 0, 840, 600);   // the app sizes the panel after open
+
+        const std::vector<juce::TextButton*> buttons
+            { findButton (gp, "grpNewBtn"), findButton (gp, "grpDelBtn") };
+        check (clearOfButtons (paintedRows (gp.listRect(), 3, 22), buttons),
+               "the group panel's list stays above its buttons");
+
+        auto fourth = groups.back();
+        fourth.id = 4;
+        fourth.name = "Group 4";
+        groups.push_back (fourth);
+        counts.push_back (0);
+        gp.setBank (groups, counts, none, none, none, none, 3);
+        check (clearOfButtons (paintedRows (gp.listRect(), 4, 22), buttons),
+               "a new group does not land under the buttons");
+        check (staysInCard (gp, buttons, 28),
+               "the group panel's buttons stay inside the card");
+        check (buttons[0] != nullptr
+               && gp.listRect().getBottom() <= buttons[0]->getY(),
+               "the group panel's list stops above the buttons",
+               buttons[0] != nullptr
+                   ? "list bottom " + juce::String (gp.listRect().getBottom())
+                       + ", buttons " + juce::String (buttons[0]->getY())
+                   : juce::String ("no buttons"));
+
+        // A full page of groups: 64 rows cannot fit the column, so the
+        // buttons used to be squeezed to nothing.
+        GroupPanel full;
+        std::vector<upic::ArcGroup> many (upic::limits::kMaxGroupsPerPage);
+        for (int i = 0; i < (int) many.size(); ++i)
+        {
+            many[(size_t) i].id = i + 1;
+            many[(size_t) i].name = "G" + juce::String (i + 1);
+        }
+        std::vector<int> manyCounts (many.size(), 0);
+        full.open (many, manyCounts, none, none, none, none, 0);
+        full.setBounds (0, 0, 840, 600);
+
+        const std::vector<juce::TextButton*> fullButtons
+            { findButton (full, "grpNewBtn"), findButton (full, "grpDelBtn") };
+        check (staysInCard (full, fullButtons, 28),
+               "the group panel's buttons survive a full page");
+        check (clearOfButtons (paintedRows (full.listRect(),
+                                            upic::limits::kMaxGroupsPerPage, 22),
+                               fullButtons),
+               "the group panel's full page stays above the buttons");
+    }
 }
