@@ -97,6 +97,8 @@ add_library( ${BINARY_NAME}
     "../../../Source/SelfTest.h"
     "../../../Source/GuerreroDocument.h"
     "../../../Source/GuerreroDocument.cpp"
+    "../../../Source/GuerreroSchedule.h"
+    "../../../Source/GuerreroSchedule.cpp"
     "../../../Source/MainComponentGuerrero.cpp"
     "../../../Source/GuerreroUpicAdapter.h"
     "../../../Source/GuerreroUpicAdapter.cpp"
@@ -2775,6 +2777,7 @@ add_library( ${BINARY_NAME}
 set_source_files_properties(
     "../../../Source/SelfTest.h"
     "../../../Source/GuerreroDocument.h"
+    "../../../Source/GuerreroSchedule.h"
     "../../../Source/GuerreroUpicAdapter.h"
     "../../../Source/GuerreroDialog.h"
     "../../../Source/GuerreroImport.h"

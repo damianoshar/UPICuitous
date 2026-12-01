@@ -288,6 +288,7 @@ int upic::runSelfTest()
     upic::runGuerreroChecks (t);
     upic::runGuerreroDialogChecks (t);   // the parameter dialog and its transactions
     upic::runGuerreroDocumentChecks (t); // the canonical composition document
+    upic::runGuerreroScheduleChecks (t); // the event scheduler's timing core
 #endif
     // R1.3 last: the overlay suite opens the audio device selector and
     // refreshes the MIDI device list, and nothing after it should see that.

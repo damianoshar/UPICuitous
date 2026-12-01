@@ -12,6 +12,8 @@
       <FILE id="sTstH8" name="SelfTest.h" compile="0" resource="0" file="Source/SelfTest.h"/>
       <FILE id="gDcH1" name="GuerreroDocument.h" compile="0" resource="0" file="Source/GuerreroDocument.h"/>
       <FILE id="gDcC1" name="GuerreroDocument.cpp" compile="1" resource="0" file="Source/GuerreroDocument.cpp"/>
+      <FILE id="gScH1" name="GuerreroSchedule.h" compile="0" resource="0" file="Source/GuerreroSchedule.h"/>
+      <FILE id="gScC1" name="GuerreroSchedule.cpp" compile="1" resource="0" file="Source/GuerreroSchedule.cpp"/>
       <FILE id="gMGC1" name="MainComponentGuerrero.cpp" compile="1" resource="0" file="Source/MainComponentGuerrero.cpp"/>
       <FILE id="gAdH1" name="GuerreroUpicAdapter.h" compile="0" resource="0" file="Source/GuerreroUpicAdapter.h"/>
       <FILE id="gAdC1" name="GuerreroUpicAdapter.cpp" compile="1" resource="0" file="Source/GuerreroUpicAdapter.cpp"/>

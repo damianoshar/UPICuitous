@@ -8,6 +8,7 @@
 #include "GuerreroUpicAdapter.h"
 #include "GuerreroDialog.h"
 #include "GuerreroDocument.h"
+#include "GuerreroSchedule.h"
 #include "guerrero/core/Curves.h"
 #include "guerrero/upic/GuerreroUpicPlan.h"
 #endif
@@ -2302,6 +2303,139 @@ void upic::runGuerreroDocumentChecks (SelfTest& t)
     t.check (fromFile.composition().sections.size() == 1,
              "Guerrero document: the file round trip keeps the sections");
     tmp.deleteFile();
+#else
+    juce::ignoreUnused (t);
+#endif
+}
+
+//==============================================================================
+// P0: the event scheduler's timing core.
+//
+// The composition's rational beats are integrated across its tempo map and
+// converted to sample offsets; rests produce no command; a release and an
+// attack on the same sample are ordered release-first; the command cap fails
+// atomically; and the audio-thread cursor seeks and stops without allocating.
+void upic::runGuerreroScheduleChecks (SelfTest& t)
+{
+#if GUERRERO_INTEGRATION
+    auto note = [] (std::int64_t id, std::int64_t voice,
+                    std::int64_t startNum, std::int64_t startDen,
+                    std::int64_t durNum, std::int64_t durDen,
+                    bool rest, double hz)
+    {
+        guerrero::MusicalEvent event;
+        event.id = id;
+        event.voiceId = voice;
+        event.startTime = guerrero::RationalBeatTime (startNum, startDen);
+        event.duration = guerrero::RationalBeatTime (durNum, durDen);
+        if (! rest)
+            event.pitch = guerrero::QuarterTonePitch::fromHz (hz);
+        return event;
+    };
+
+    guerrero::Composition c;
+    c.tempoMap.push_back ({ guerrero::RationalBeatTime (0, 1), 120.0 });
+    c.tempoMap.push_back ({ guerrero::RationalBeatTime (2, 1), 60.0 });
+    c.events = {
+        note (1, 1, 0, 1, 1, 2, false, 440.0),
+        note (2, 2, 1, 1, 1, 4, true, 0.0),
+        note (3, 3, 3, 1, 1, 1, false, 220.0)
+    };
+
+    upic::GuerreroScheduleOptions options;
+    options.sampleRate = 1000.0;
+
+    const auto schedule = upic::buildGuerreroSchedule (c, options);
+    t.check (schedule.success, "Guerrero schedule: the composition schedules",
+             schedule.error);
+    t.check (schedule.rests == 1, "Guerrero schedule: a rest is counted");
+    t.check (schedule.commands.size() == 4,
+             "Guerrero schedule: rests produce no commands");
+
+    if (schedule.commands.size() == 4)
+    {
+        t.check (schedule.commands[0].kind == upic::GuerreroCommandKind::NoteOn
+                     && schedule.commands[0].sample == 0,
+                 "Guerrero schedule: the first note starts at zero");
+        t.check (schedule.commands[1].kind == upic::GuerreroCommandKind::NoteOff
+                     && schedule.commands[1].sample == 250,
+                 "Guerrero schedule: a half beat at 120 BPM is 250 samples");
+        t.check (schedule.commands[2].kind == upic::GuerreroCommandKind::NoteOn
+                     && schedule.commands[2].sample == 2000,
+                 "Guerrero schedule: the tempo change is integrated");
+        t.check (schedule.commands[3].kind == upic::GuerreroCommandKind::NoteOff
+                     && schedule.commands[3].sample == 3000,
+                 "Guerrero schedule: the note ends at the integrated time");
+        t.check (schedule.commands[0].frequencyHz > 430.0
+                     && schedule.commands[0].frequencyHz < 450.0,
+                 "Guerrero schedule: the quarter-tone pitch is converted");
+    }
+
+    // A release and an attack at the same sample: the release goes first.
+    guerrero::Composition crossing;
+    crossing.tempoMap.push_back ({ guerrero::RationalBeatTime (0, 1), 120.0 });
+    crossing.events = {
+        note (10, 1, 0, 1, 1, 1, false, 440.0),
+        note (11, 2, 1, 1, 1, 2, false, 440.0)
+    };
+    const auto ordered = upic::buildGuerreroSchedule (crossing, options);
+    t.check (ordered.success && ordered.commands.size() == 4,
+             "Guerrero schedule: the crossing notes schedule", ordered.error);
+    if (ordered.commands.size() == 4)
+    {
+        t.check (ordered.commands[1].kind == upic::GuerreroCommandKind::NoteOff
+                     && ordered.commands[1].sample == 500,
+                 "Guerrero schedule: the first note releases at 500");
+        t.check (ordered.commands[2].kind == upic::GuerreroCommandKind::NoteOn
+                     && ordered.commands[2].sample == 500,
+                 "Guerrero schedule: the release precedes the attack at a boundary");
+    }
+
+    // The command cap fails atomically.
+    auto bounded = options;
+    bounded.maxCommands = 3;
+    const auto over = upic::buildGuerreroSchedule (c, bounded);
+    t.check (! over.success && over.commands.empty(),
+             "Guerrero schedule: the command cap fails atomically", over.error);
+
+    // A missing tempo map is refused unless a fallback BPM is supplied.
+    guerrero::Composition noTempo;
+    noTempo.events = { note (20, 1, 0, 1, 1, 2, false, 440.0) };
+    const auto missing = upic::buildGuerreroSchedule (noTempo, options);
+    t.check (! missing.success,
+             "Guerrero schedule: a missing tempo map is refused", missing.error);
+
+    auto withFallback = options;
+    withFallback.fallbackBpm = 120.0;
+    const auto fallback = upic::buildGuerreroSchedule (noTempo, withFallback);
+    t.check (fallback.success && fallback.commands.size() == 2
+                 && fallback.commands[0].sample == 0
+                 && fallback.commands[1].sample == 250,
+             "Guerrero schedule: the fallback tempo is used", fallback.error);
+
+    auto badRate = options;
+    badRate.sampleRate = 0.0;
+    t.check (! upic::buildGuerreroSchedule (c, badRate).success,
+             "Guerrero schedule: a zero sample rate is refused");
+
+    // The cursor seeks, advances and stops without allocating.
+    if (schedule.success)
+    {
+        upic::GuerreroScheduleCursor cursor (schedule.commands);
+        t.check (! cursor.atEnd() && cursor.peek() != nullptr
+                     && cursor.peek()->kind == upic::GuerreroCommandKind::NoteOn,
+                 "Guerrero schedule: the cursor starts at the first command");
+        cursor.advance();
+        t.check (cursor.peek() != nullptr
+                     && cursor.peek()->kind == upic::GuerreroCommandKind::NoteOff,
+                 "Guerrero schedule: the cursor advances");
+        cursor.reset (250);
+        t.check (cursor.peek() != nullptr && cursor.peek()->sample == 250,
+                 "Guerrero schedule: the cursor seeks to a sample");
+        cursor.stop();
+        t.check (cursor.atEnd(),
+                 "Guerrero schedule: stop drops the remaining commands");
+    }
 #else
     juce::ignoreUnused (t);
 #endif
