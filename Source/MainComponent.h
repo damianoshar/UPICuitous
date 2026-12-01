@@ -17,6 +17,7 @@
 #include "Knob.h"
 #include "ArcListPanel.h"
 #include "MidiHub.h"
+#include "DeviceSettings.h"   // UPIC-278: the app's device choices
 #include "WaveformEditor.h"
 #include "EnvelopeEditor.h"
 #include "LibraryManager.h"
@@ -1315,6 +1316,17 @@ public:
     juce::var sessionSettingsToVar() const;
     void sessionSettingsFromVar (const juce::var& v);
     static void setSessionSettingsPersistent (bool on);
+    // --- UPIC-278: the device choices -------------------------------------
+    // The app remembers the audio device and the MIDI input, so a restart
+    // does not cost the choice again. The selftest never enables the
+    // persistence, so the checks never read the user's settings file and
+    // never open a saved device.
+    juce::var deviceChoiceToVar() const;
+    upic::device_settings::Choice currentDeviceChoice() const;
+    void applyDeviceChoice (const upic::device_settings::Choice& choice);
+    void loadDeviceChoice();
+    void saveDeviceChoice() const;
+    static bool sessionSettingsArePersistent() { return sessionSettingsPersistent; }
     // The permanent strip's controls, for the layout checks.
     juce::Rectangle<int> permanentStripBoundsForTest() const { return permanentStripBounds; }
     int toolbarRowCountForTest() const { return toolbarRows; }
@@ -2328,6 +2340,10 @@ private:
     juce::ToggleButton* ensureGroupToggle (const juce::String& group);
     void saveSessionSettings() const;
     void loadSessionSettings();
+    // UPIC-278: the platform's own device state, waiting for the device to
+    // open. The saved device must be the one that opens - not the default
+    // one first and the saved one afterwards.
+    std::unique_ptr<juce::XmlElement> pendingDeviceState;
 
     // v1.7 audio settings: an in-app overlay, since Android has no floating
     // dialog windows (a DialogWindow there has no title bar and no close

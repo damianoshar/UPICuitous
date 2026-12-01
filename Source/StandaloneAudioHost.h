@@ -1,6 +1,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include "DeviceSettings.h"
 
 //==============================================================================
 // R7.2 (the review's R076): the stand-alone audio host.
@@ -49,8 +50,15 @@ namespace upic
 
             The app asks for the outputs only until the user enables the live
             input; a re-open with more inputs restarts the device, exactly as
-            the old setAudioChannels() call did. */
-        void open (int numInputChannels, int numOutputChannels);
+            the old setAudioChannels() call did.
+
+            @param savedState  the platform's own device state - the choice
+            the user made last time (UPIC-278). Null means "the device that
+            is open now, or the platform's default". A saved state that no
+            longer fits the machine (the device is gone) falls back to the
+            platform's default device. */
+        void open (int numInputChannels, int numOutputChannels,
+                   const juce::XmlElement* savedState = nullptr);
 
         /** Stops the device and releases the source. Calling it twice is
             harmless - the source is released once. */
@@ -67,6 +75,22 @@ namespace upic
         {
             return deviceManager_.getCurrentAudioDevice();
         }
+
+        // --- the device choice (UPIC-278) -------------------------------------
+
+        /** The choice as it is now: the type and the names of the device that
+            is open. The shell remembers it, so a restart does not cost the
+            choice again. */
+        upic::device_settings::Choice currentChoice() const;
+
+        /** Checks a saved choice against what is plugged in now and builds
+            the platform's own state for it.
+
+            Returns null when the choice cannot be used at all (the device
+            type is gone) - the caller then opens the platform's default
+            device. A device that is gone inside a type that is still there
+            falls back to that type's default device. */
+        std::unique_ptr<juce::XmlElement> stateForChoice (const upic::device_settings::Choice& saved);
 
         // --- the device's callback -------------------------------------------
 
@@ -135,7 +159,8 @@ namespace upic
     }
 
     //==============================================================================
-    inline void StandaloneAudioHost::open (int numInputChannels, int numOutputChannels)
+    inline void StandaloneAudioHost::open (int numInputChannels, int numOutputChannels,
+                                           const juce::XmlElement* savedState)
     {
         // The callback is registered before the device starts, so the first
         // open prepares the source exactly once - the same count the old
@@ -146,14 +171,109 @@ namespace upic
         // is a no-op.
         deviceManager_.addAudioCallback (this);
 
-        const auto error = deviceManager_.initialise (numInputChannels,
-                                                      numOutputChannels,
-                                                      nullptr,
-                                                      true);
+        juce::String error;
+
+        if (savedState != nullptr)
+        {
+            // The saved choice (the platform's own state): the type, the
+            // output and the input. A device that is gone falls back to the
+            // platform's default device.
+            error = deviceManager_.initialise (numInputChannels,
+                                              numOutputChannels,
+                                              savedState,
+                                              true);
+        }
+        else
+        {
+            // The device that is open now is re-opened, not the platform's
+            // default: enabling the live input must not move the app to
+            // another device. The setup carries the names of the device that
+            // is open (and the type is the current one).
+            const auto setup = deviceManager_.getAudioDeviceSetup();
+            error = deviceManager_.initialise (numInputChannels,
+                                              numOutputChannels,
+                                              nullptr,
+                                              true,
+                                              juce::String(),
+                                              &setup);
+            if (error.isNotEmpty())
+            {
+                // the device that was open is gone: the platform's default
+                error = deviceManager_.initialise (numInputChannels,
+                                                  numOutputChannels,
+                                                  nullptr,
+                                                  true);
+            }
+        }
+
         if (error.isNotEmpty())
             juce::Logger::writeToLog ("UPICuitous: the audio device could not start - " + error);
 
         open_ = true;
+    }
+
+    inline upic::device_settings::Choice StandaloneAudioHost::currentChoice() const
+    {
+        // The choice as it is now: the type and the names of the device that
+        // is open. The shell remembers it, so a restart does not cost the
+        // choice again (UPIC-278).
+        upic::device_settings::Choice choice;
+        choice.type = deviceManager_.getCurrentAudioDeviceType();
+
+        const auto setup = deviceManager_.getAudioDeviceSetup();
+        choice.output = setup.outputDeviceName;
+        choice.input = setup.inputDeviceName;
+        return choice;
+    }
+
+    inline std::unique_ptr<juce::XmlElement> StandaloneAudioHost::stateForChoice (
+        const upic::device_settings::Choice& saved)
+    {
+        // What is plugged in now: the device types, and the outputs and the
+        // inputs of the type that is being looked at.
+        upic::device_settings::Available available;
+        juce::AudioIODeviceType* type = nullptr;
+
+        for (auto* t : deviceManager_.getAvailableDeviceTypes())
+        {
+            available.types.add (t->getTypeName());
+            if (t->getTypeName() == saved.type)
+                type = t;
+        }
+
+        if (type == nullptr)
+            return {};   // the type is gone: the platform's default device
+
+        const auto outputs = type->getDeviceNames (false);
+        const auto inputs = type->getDeviceNames (true);
+        available.outputs = outputs;
+        available.inputs = inputs;
+
+        // The type's own default devices - the ones the platform picks when
+        // nothing is chosen. A platform that cannot name a default (-1) has
+        // no default to fall back to, and the choice is left alone.
+        const auto defaultOutput = type->getDefaultDeviceIndex (false);
+        if (defaultOutput >= 0 && defaultOutput < outputs.size())
+            available.defaultOutput = outputs[defaultOutput];
+
+        const auto defaultInput = type->getDefaultDeviceIndex (true);
+        if (defaultInput >= 0 && defaultInput < inputs.size())
+            available.defaultInput = inputs[defaultInput];
+
+        const auto resolved = upic::device_settings::resolve (saved, available);
+        if (resolved.type.isEmpty())
+            return {};
+
+        // The platform's own state: the type, the output and the input. The
+        // sample rate and the block size are left out - the app asks the
+        // device for what it can do, as it always has.
+        auto state = std::make_unique<juce::XmlElement> ("DEVICESETUP");
+        state->setAttribute ("deviceType", resolved.type);
+        if (resolved.output.isNotEmpty())
+            state->setAttribute ("audioOutputDeviceName", resolved.output);
+        if (resolved.input.isNotEmpty())
+            state->setAttribute ("audioInputDeviceName", resolved.input);
+        return state;
     }
 
     inline void StandaloneAudioHost::close()

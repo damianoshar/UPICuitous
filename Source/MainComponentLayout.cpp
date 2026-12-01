@@ -75,6 +75,85 @@ void MainComponent::loadSessionSettings()
     }
 }
 
+//==============================================================================
+// UPIC-278: the device choices.
+//
+// The audio device and the MIDI input are remembered now, so a restart does
+// not cost the two choices again. They live in the same store as the session
+// settings (one file, one place to look), under their own key: "devices".
+//
+// The store is only read and written when the persistence is on - the app
+// turns it on (Source/Main.cpp), the selftest and the plugin never do. A
+// saved device is therefore never opened by the checks.
+
+juce::var MainComponent::deviceChoiceToVar() const
+{
+    return upic::device_settings::choiceToVar (currentDeviceChoice());
+}
+
+upic::device_settings::Choice MainComponent::currentDeviceChoice() const
+{
+    upic::device_settings::Choice choice;
+
+    if (standaloneAudioHost != nullptr)
+    {
+        const auto audio = standaloneAudioHost->currentChoice();
+        choice.type   = audio.type;
+        choice.output = audio.output;
+        choice.input  = audio.input;
+    }
+
+    // The MIDI device is remembered by its identifier, not by its name (two
+    // devices can share a name, and a name can change).
+    choice.midiInput = midi.openDeviceId();
+    return choice;
+}
+
+void MainComponent::applyDeviceChoice (const upic::device_settings::Choice& choice)
+{
+    // The audio device: the platform's own state, resolved against what is
+    // plugged in now. The state waits for the device to open - the saved
+    // device must be the one that opens.
+    if (standaloneAudioHost != nullptr)
+    {
+        if (auto state = standaloneAudioHost->stateForChoice (choice))
+            pendingDeviceState = std::move (state);
+    }
+
+    // The MIDI input: by its identifier. A device that is gone is simply not
+    // opened (the hub says so and the list shows None).
+    if (choice.midiInput.isNotEmpty())
+        midi.open (choice.midiInput);
+}
+
+void MainComponent::loadDeviceChoice()
+{
+    // The selftest never enables the persistence, so the store is not read
+    // there: a saved device must never be opened by the checks.
+    if (! sessionSettingsPersistent) return;
+
+    if (auto* s = sessionProperties().getUserSettings())
+    {
+        const auto text = s->getValue ("devices");
+        if (text.isNotEmpty())
+            applyDeviceChoice (upic::device_settings::choiceFromVar (juce::JSON::parse (text)));
+    }
+}
+
+void MainComponent::saveDeviceChoice() const
+{
+    if (! sessionSettingsPersistent) return;
+
+    const auto choice = currentDeviceChoice();
+    if (upic::device_settings::isEmpty (choice)) return;   // nothing worth writing
+
+    if (auto* s = sessionProperties().getUserSettings())
+    {
+        s->setValue ("devices", juce::JSON::toString (upic::device_settings::choiceToVar (choice)));
+        sessionProperties().saveIfNeeded();
+    }
+}
+
 juce::var MainComponent::sessionSettingsToVar() const
 {
     auto* o = new juce::DynamicObject();
@@ -674,6 +753,9 @@ MainComponent::~MainComponent()
     // F5: remember the fold levels and the view toggles (the app only; the
     // selftest never enables the file).
     saveSessionSettings();
+    // UPIC-278: and the device choices (the app only, and before the device
+    // is closed - the names are still there).
+    saveDeviceChoice();
     stopOscReceiver();
     // v1.33.4 (M28): the worker must be gone before the members it could
     // touch are. It is asked to stop first - a render checks the flag

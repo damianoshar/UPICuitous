@@ -2482,6 +2482,9 @@ void MainComponent::buildMidiControls()
             flash (midi.isOpen() ? "MIDI in: " + midi.openDeviceName() : "MIDI in: none");
         }
         updateMidiLabels();
+        // UPIC-278: the MIDI device is remembered, so the next launch opens
+        // the same one.
+        saveDeviceChoice();
     };
     midiLearnGain.onClick = [this]
     {

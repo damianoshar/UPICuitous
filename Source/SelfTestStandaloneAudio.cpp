@@ -81,6 +81,13 @@ namespace
                 info.buffer->setSample (0, 0, 0.25f);
         }
     };
+
+    // A MIDI device that does nothing (the selftest watches the opener).
+    struct FakeMidiDevice final : MidiHub::Device
+    {
+        void start() override {}
+        void stop() override {}
+    };
 }
 
 void upic::runStandaloneAudioChecks (upic::SelfTest& t)
@@ -295,5 +302,57 @@ void upic::runStandaloneAudioChecks (upic::SelfTest& t)
         // the MIDI choice does not depend on the audio one
         check (dropped.midiInput == choice.midiInput,
                "UPIC-278 the MIDI choice is independent of the audio device");
+    }
+
+    // --- the app remembers the choices (UPIC-278) ---------------------------
+    //
+    // The store is only read when the persistence is on, and the selftest
+    // never turns it on: a saved device is never opened by the checks. The
+    // MIDI half is watched through the hub's own seams, so no MIDI device
+    // is needed either.
+    {
+        check (! MainComponent::sessionSettingsArePersistent(),
+               "UPIC-278 the selftest does not persist the session settings");
+
+        auto mcHolder = std::make_unique<MainComponent> (true);   // plugin mode: no device
+        auto& mc = *mcHolder;
+
+        juce::Array<juce::MidiDeviceInfo> fakeDevices;
+        fakeDevices.add (juce::MidiDeviceInfo ("UPIC Test In", "id-a"));
+
+        juce::String askedFor;
+        mc.midiHub().setSeamsForTest (
+            [fakeDevices] { return fakeDevices; },
+            [&askedFor] (const juce::String& id, juce::MidiInputCallback*)
+            {
+                askedFor = id;
+                return std::unique_ptr<MidiHub::Device> (new FakeMidiDevice());
+            });
+
+        // the store is not read: no device is opened
+        mc.loadDeviceChoice();
+        check (askedFor.isEmpty(),
+               "UPIC-278 the selftest never opens a device from the store");
+
+        // the choice's own seam: the MIDI device is opened by its identifier
+        upic::device_settings::Choice choice;
+        choice.type = "a device type that does not exist";
+        choice.midiInput = "id-a";
+        mc.applyDeviceChoice (choice);
+        check (askedFor == "id-a" && mc.midiHub().isOpen(),
+               "UPIC-278 the saved MIDI device is opened by its identifier",
+               askedFor);
+
+        // a device type that is gone opens no device
+        check (mc.currentAudioDeviceForTest() == nullptr,
+               "UPIC-278 a device type that is gone opens no device");
+
+        // the choice the app would remember
+        const auto value = mc.deviceChoiceToVar();
+        check (value.hasProperty ("type") && value.hasProperty ("output")
+               && value.hasProperty ("input") && value.hasProperty ("midi"),
+               "UPIC-278 the remembered choice carries the type, the output, the input and the MIDI device");
+        check (value.getProperty ("midi", "").toString() == "id-a",
+               "UPIC-278 the remembered MIDI device is the one that is open");
     }
 }

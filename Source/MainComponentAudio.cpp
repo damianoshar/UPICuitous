@@ -1625,7 +1625,10 @@ void MainComponent::openStandaloneAudio (int numInputChannels, int numOutputChan
     if (standaloneAudioHost == nullptr)
         standaloneAudioHost = std::make_unique<upic::StandaloneAudioHost> (*this);
 
-    standaloneAudioHost->open (numInputChannels, numOutputChannels);
+    // UPIC-278: the saved device state (when there is one) is used for this
+    // open, and only for this one - the state is spent here.
+    standaloneAudioHost->open (numInputChannels, numOutputChannels, pendingDeviceState.get());
+    pendingDeviceState.reset();
 }
 
 juce::AudioIODevice* MainComponent::currentAudioDevice() const noexcept

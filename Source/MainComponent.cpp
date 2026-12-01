@@ -78,6 +78,11 @@ MainComponent::MainComponent(bool pluginMode)
     // drives the same source itself, through its own session.
     standaloneAudioHost = std::make_unique<upic::StandaloneAudioHost> (*this);
 
+    // UPIC-278: the device choices are restored before the device opens, so
+    // the saved device is the one that opens - not the default one first and
+    // the saved one afterwards.
+    loadDeviceChoice();
+
     if (! pluginMode_)
         openStandaloneAudio (0, 2); // the VST3 wrapper gets its audio from the host
     startTimerHz(30);
@@ -376,7 +381,7 @@ void MainComponent::buildAudioOverlay()
     audioOverlay.setVisible(false);
     audioOverlay.onDismiss = [this]{ closeAudioSettings(); };
     addChildComponent(audioOverlay); // stays hidden until the Audio button opens it
-    audioOkBtn.onClick = [this]{ closeAudioSettings(); };
+    audioOkBtn.onClick = [this]{ closeAudioSettings(); saveDeviceChoice(); };
     audioOverlay.addAndMakeVisible(audioOkBtn);
 }
 
