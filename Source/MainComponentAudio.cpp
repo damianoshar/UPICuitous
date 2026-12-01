@@ -285,6 +285,12 @@ void MainComponent::startPlayback()
 
         // A new run: any deferred stop raised for the previous run is now stale.
         transportRun.fetch_add (1, std::memory_order_acq_rel);
+#if GUERRERO_INTEGRATION
+        // P0.2b: every Play starts the composition at its beat zero. The build
+        // runs here, on the message thread; the audio thread only takes the
+        // finished snapshot.
+        publishGuerreroSchedule();
+#endif
 
         // Stopped: a fresh start.
         juce::ScopedLock l(dataLock);
@@ -447,6 +453,9 @@ void MainComponent::applyAudioPreparation (std::uint64_t generation,
     audioSampleRateHz.store ((int) std::lround (sampleRate > 0.0 ? sampleRate : 44100.0),
                              std::memory_order_relaxed);
     engine.prepare(audioSampleRate(), samplesPerBlockExpected);
+#if GUERRERO_INTEGRATION
+    guerreroRenderer.prepare (audioSampleRate());
+#endif
     // v1.33.4 (U6-B): the realtime engine bounds its own work; the scrub
     // preview is a single block and stays exact.
     engine.setOverloadGuardEnabled (true);
@@ -539,6 +548,9 @@ void MainComponent::getNextAudioBlock(const juce::AudioSourceChannelInfo& info)
 
     // Live input runs before the clear: the player buffer initially carries
     // the input channels, and the clear would wipe them.
+#if GUERRERO_INTEGRATION
+    auto* const guerreroSchedule = guerreroSchedulePublisher.take (guerreroScheduleLive);
+#endif
     const bool mon = tapLiveInput(info);
     // v1.33.4 (M24): only the OUTPUT channels are cleared and written. A
     // host layout can have more input channels than output ones (stereo in,
@@ -873,6 +885,10 @@ void MainComponent::getNextAudioBlock(const juce::AudioSourceChannelInfo& info)
     }
 
     // v1.15: fade the score in/out, so that no block boundary can click
+#if GUERRERO_INTEGRATION
+    if (guerreroRenderer.render (guerreroSchedule, playingAtStart, n, SL, SR))
+        rendered = true;
+#endif
     applyScoreFade (SL, SR, n, scoreFadeN, rendered, modelChanged, transportStarting);
 
     // F1: the transport's one gain envelope (start and stop) belongs to the

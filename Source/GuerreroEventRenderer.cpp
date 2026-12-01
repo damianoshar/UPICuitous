@@ -1,0 +1,193 @@
+#include "GuerreroEventRenderer.h"
+
+#if GUERRERO_INTEGRATION
+
+#include <algorithm>
+#include <cmath>
+
+namespace upic
+{
+namespace
+{
+    constexpr double kTwoPi = 6.283185307179586476925286766559;
+    constexpr double kAttackSeconds = 0.005;
+    constexpr double kReleaseSeconds = 0.010;
+    constexpr float kVoiceGain = 0.2f;
+}
+
+void GuerreroEventRenderer::prepare (double rate)
+{
+    sampleRate = (rate > 0.0 && std::isfinite (rate)) ? rate : 44100.0;
+
+    const double attackSamples = std::max (1.0, kAttackSeconds * sampleRate);
+    const double releaseSamples = std::max (1.0, kReleaseSeconds * sampleRate);
+    attackStep = 1.0 / attackSamples;
+    releaseStep = 1.0 / releaseSamples;
+
+    reset();
+}
+
+void GuerreroEventRenderer::reset()
+{
+    allNotesOff();
+    position = 0;
+    commandIndex = 0;
+    seenGeneration = 0;
+    voiceOrder = 0;
+    wasPlaying = false;
+}
+
+void GuerreroEventRenderer::allNotesOff()
+{
+    for (auto& voice : voices)
+        voice.active = false;
+}
+
+void GuerreroEventRenderer::noteOn (const GuerreroCommand& command)
+{
+    if (! (command.frequencyHz > 0.0) || ! std::isfinite (command.frequencyHz))
+        return;
+
+    Voice* target = nullptr;
+    for (auto& voice : voices)
+    {
+        if (! voice.active)
+        {
+            target = &voice;
+            break;
+        }
+    }
+
+    if (target == nullptr)
+    {
+        // Steal the oldest voice. The pool is fixed so the audio thread never
+        // allocates when a dense section exceeds it.
+        for (auto& voice : voices)
+            if (target == nullptr || voice.startOrder < target->startOrder)
+                target = &voice;
+    }
+
+    if (target == nullptr)
+        return;
+
+    target->active = true;
+    target->releasing = false;
+    target->phase = 0.0;
+    target->increment = kTwoPi * command.frequencyHz / sampleRate;
+    target->gain = kVoiceGain * std::clamp (command.velocity, 0.0f, 1.0f);
+    target->envelope = 0.0f;
+    target->eventId = command.eventId;
+    target->voiceId = command.voiceId;
+    target->startOrder = ++voiceOrder;
+}
+
+void GuerreroEventRenderer::noteOff (const GuerreroCommand& command)
+{
+    for (auto& voice : voices)
+        if (voice.active
+            && voice.eventId == command.eventId
+            && voice.voiceId == command.voiceId)
+            voice.releasing = true;
+}
+
+bool GuerreroEventRenderer::render (const GuerreroScheduleSnapshot* schedule,
+                                    bool playing,
+                                    int numSamples,
+                                    float* left,
+                                    float* right)
+{
+    if (! playing)
+    {
+        if (wasPlaying)
+            allNotesOff();
+        wasPlaying = false;
+        return false;
+    }
+
+    if (schedule == nullptr)
+    {
+        if (wasPlaying)
+            allNotesOff();
+        wasPlaying = false;
+        return false;
+    }
+
+    if (schedule->generation != seenGeneration)
+    {
+        seenGeneration = schedule->generation;
+        commandIndex = 0;
+        position = 0;
+        allNotesOff();
+    }
+    else if (! wasPlaying)
+    {
+        // A fresh Play starts the composition at its beat zero.
+        commandIndex = 0;
+        position = 0;
+        allNotesOff();
+    }
+
+    wasPlaying = true;
+
+    const auto& commands = schedule->commands;
+    bool produced = false;
+
+    for (int i = 0; i < numSamples; ++i)
+    {
+        while (commandIndex < commands.size()
+               && commands[commandIndex].sample <= position)
+        {
+            const auto& command = commands[commandIndex];
+            if (command.kind == GuerreroCommandKind::NoteOn)
+                noteOn (command);
+            else
+                noteOff (command);
+            ++commandIndex;
+        }
+
+        float mix = 0.0f;
+
+        for (auto& voice : voices)
+        {
+            if (! voice.active)
+                continue;
+
+            if (voice.releasing)
+            {
+                voice.envelope -= (float) releaseStep;
+                if (voice.envelope <= 0.0f)
+                {
+                    voice.active = false;
+                    continue;
+                }
+            }
+            else if (voice.envelope < 1.0f)
+            {
+                voice.envelope += (float) attackStep;
+                if (voice.envelope > 1.0f)
+                    voice.envelope = 1.0f;
+            }
+
+            mix += (float) std::sin (voice.phase) * voice.envelope * voice.gain;
+
+            voice.phase += voice.increment;
+            if (voice.phase >= kTwoPi)
+                voice.phase -= kTwoPi;
+        }
+
+        if (std::abs (mix) > 1.0e-9f)
+            produced = true;
+
+        left[i] += mix;
+        if (right != nullptr)
+            right[i] += mix;
+
+        ++position;
+    }
+
+    return produced;
+}
+
+} // namespace upic
+
+#endif // GUERRERO_INTEGRATION
