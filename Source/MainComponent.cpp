@@ -609,6 +609,13 @@ void MainComponent::buildLiveControls()
         m.addItem (5, "Audio settings...");
         m.addItem (6, "MIDI + OSC settings...");
         m.addItem (7, "Clear page...");
+        // P0: the canonical Guerrero composition document. It is separate from
+        // the UPIC piece; the entries are absent in a build without the engine.
+#if GUERRERO_INTEGRATION
+        m.addSeparator();
+        m.addItem (400, "Load Guerrero composition...");
+        m.addItem (401, "Save Guerrero composition...");
+#endif
         // M4: the tuning - the scale the drawing snaps to. The arcs hold
         // frequencies, so a tuning does not retune what is already drawn.
         m.addSeparator();
@@ -691,6 +698,10 @@ void MainComponent::buildLiveControls()
                              break;                    // v1.33.4 (H3)
                     case 12: sp->importScalaTuning(); break;  // M4
                     case 13: sp->applyTuning (upic::Tuning{}); break;  // M4
+#if GUERRERO_INTEGRATION
+                    case 400: sp->loadGuerreroDocumentWithDialog(); break;
+                    case 401: sp->saveGuerreroDocumentWithDialog(); break;
+#endif
                     default:
                         // WP8: the transform menu's items are 200 and up.
                         // WP9: the convert menu's items are 300 and up.
