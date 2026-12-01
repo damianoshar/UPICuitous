@@ -10,6 +10,7 @@
 #include "GuerreroDocument.h"
 #include "GuerreroSchedule.h"
 #include "GuerreroEventRenderer.h"
+#include "GuerreroProjection.h"
 #include "guerrero/core/Curves.h"
 #include "guerrero/upic/GuerreroUpicPlan.h"
 #endif
@@ -2477,6 +2478,95 @@ void upic::runGuerreroScheduleChecks (SelfTest& t)
         t.check (audio.getMagnitude (0, 0, 256) > 0.0f,
                  "Guerrero renderer: the host audio block plays the schedule");
     }
+#else
+    juce::ignoreUnused (t);
+#endif
+}
+
+//==============================================================================
+// P0.1b: project composition threads into host arcs.
+//
+// The projection converts beat time through the tempo map and log2 pitch to
+// Hz, then uses the host's existing one-transaction import path. A thread that
+// reaches outside the page is refused rather than clipped; undo removes the
+// projected arcs.
+void upic::runGuerreroProjectionChecks (SelfTest& t)
+{
+#if GUERRERO_INTEGRATION
+    guerrero::Composition c;
+    c.name = "projection";
+    c.tempoMap.push_back ({ guerrero::RationalBeatTime (0, 1), 120.0 });
+
+    guerrero::EnvelopeCurve env;
+    env.id = 1;
+    env.name = "env";
+    env.knots = { { 0.0, std::log2 (100.0), 1.0, 0 },
+                  { 4.0, std::log2 (100.0), 1.0, 0 } };
+    c.envelopes = { env };
+
+    guerrero::SeedCurve seed;
+    seed.id = 2;
+    seed.name = "seed";
+    seed.lowerEnvelopeId = 1;
+    seed.knots = { { 0.0, std::log2 (200.0), 1.0, 0 },
+                   { 4.0, std::log2 (200.0), 1.0, 0 } };
+    c.seeds = { seed };
+
+    guerrero::Thread thread;
+    thread.id = 3;
+    thread.name = "thread";
+    thread.sourceSeedId = 2;
+    thread.knots = { { 0.0, std::log2 (220.0), 1.0, 0 },
+                     { 2.0, std::log2 (440.0), 1.0, 0 } };
+    c.threads = { thread };
+
+    const auto projected = upic::projectCompositionThreads (c, 8.0);
+    t.check (projected.success && projected.arcs.size() == 1,
+             "Guerrero projection: one thread becomes one arc", projected.error);
+
+    if (projected.arcs.size() == 1)
+    {
+        const auto& arc = projected.arcs.front();
+        t.check (arc.points.size() == 2,
+                 "Guerrero projection: the arc keeps the thread's points");
+        t.check (std::abs (arc.points.front().t) < 1.0e-9
+                     && std::abs (arc.points.back().t - 1.0) < 1.0e-9,
+                 "Guerrero projection: beats become seconds through the tempo map");
+        t.check (std::abs (arc.points.front().freq - 220.0) < 0.5
+                     && std::abs (arc.points.back().freq - 440.0) < 0.5,
+                 "Guerrero projection: log2 pitch becomes Hz");
+    }
+
+    const auto tooShort = upic::projectCompositionThreads (c, 0.5);
+    t.check (! tooShort.success && tooShort.skipped == 1,
+             "Guerrero projection: a thread outside the page is refused");
+
+    MainComponent mc;
+    mc.setSize (1280, 800);
+    mc.setGuerreroCompositionForTest (c);
+
+    auto arcCount = [&mc]() -> int
+    {
+        const juce::var piece = mc.pieceToVar();
+        if (auto* root = piece.getDynamicObject())
+            if (auto* pages = root->getProperty ("pages").getArray())
+                if (pages->size() > 0)
+                    if (auto* page = pages->getReference (0).getDynamicObject())
+                        if (auto* arcs = page->getProperty ("arcs").getArray())
+                            return arcs->size();
+        return 0;
+    };
+
+    const int before = arcCount();
+    const int added = mc.projectGuerreroCompositionForTest();
+    t.check (added == 1,
+             "Guerrero projection: the host inserts the thread arc");
+    t.check (arcCount() == before + 1,
+             "Guerrero projection: the page gains one arc");
+
+    mc.undo();
+    t.check (arcCount() == before,
+             "Guerrero projection: undo removes the projected arc");
 #else
     juce::ignoreUnused (t);
 #endif

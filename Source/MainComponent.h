@@ -2908,6 +2908,11 @@ public:
     // message thread.
     void publishGuerreroSchedule();
 
+    // P0.1b: project the loaded composition's threads into the current page as
+    // arcs, in one undo transaction. Events/masses/sections are not projected
+    // (an arc cannot represent rests or note-offs losslessly).
+    void projectGuerreroComposition();
+
     // Remove and destroy the parameter dialog if one is open. Safe to call
     // when nothing is open.
     //
@@ -2994,6 +2999,10 @@ public:
 
     // P0.2b test hook: install a composition and publish its audio schedule.
     void setGuerreroCompositionForTest (guerrero::Composition value);
+
+    // P0.1b test hook: project the installed composition; returns the number
+    // of arcs inserted, or -1 when nothing could be projected.
+    int projectGuerreroCompositionForTest();
 
     // Test hooks for page identity: add a copy of the current page (so arc ids
     // overlap) and switch to it without going through the transport. The page

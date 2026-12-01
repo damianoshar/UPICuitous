@@ -615,6 +615,7 @@ void MainComponent::buildLiveControls()
         m.addSeparator();
         m.addItem (400, "Load Guerrero composition...");
         m.addItem (401, "Save Guerrero composition...");
+        m.addItem (402, "Project Guerrero composition into this page");
 #endif
         // M4: the tuning - the scale the drawing snaps to. The arcs hold
         // frequencies, so a tuning does not retune what is already drawn.
@@ -701,6 +702,7 @@ void MainComponent::buildLiveControls()
 #if GUERRERO_INTEGRATION
                     case 400: sp->loadGuerreroDocumentWithDialog(); break;
                     case 401: sp->saveGuerreroDocumentWithDialog(); break;
+                    case 402: sp->projectGuerreroComposition(); break;
 #endif
                     default:
                         // WP8: the transform menu's items are 200 and up.

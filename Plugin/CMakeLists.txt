@@ -66,6 +66,7 @@ target_sources(UPICuitousPlugin PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../Source/GuerreroDocument.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../Source/GuerreroSchedule.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../Source/GuerreroEventRenderer.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../Source/GuerreroProjection.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../Source/GuerreroUpicAdapter.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../Source/SelfTestGuerrero.cpp)
 
@@ -127,6 +128,7 @@ target_sources(UPICuitousPluginSmokeTest PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../Source/GuerreroDocument.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../Source/GuerreroSchedule.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../Source/GuerreroEventRenderer.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../Source/GuerreroProjection.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../Source/GuerreroUpicAdapter.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../Source/SelfTestGuerrero.cpp)
 
