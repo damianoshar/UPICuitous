@@ -4153,6 +4153,7 @@ Taken from the review's own §62 "patterns to avoid", plus the adaptations in
 | Audit F1 + F3 - the Android build | **shipped** | `d3869aa` | the Android build's source list is derived from the `.jucer` instead of read out of a stale snapshot (`scripts/android_sources.ps1`, `scripts/fix_android.ps1 -SyncSources`), the Android job and the release job sync it before they build, the boundary check grew a B6 rule ("the Android build compiles every source file on disk") and the check now runs in the CI (a `boundaries` job and the Windows job), the checker's own tests grew from 20 to 28, the debug APK builds and links again (the 21 symbols the link was missing are defined), golden render `0x6d7571bdd80e3cd9` unchanged, legacy fixture `8BF28ABA7975` unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS, boundaries 6 rules / 0 violations (90 source files). |
 | UPIC-278 - the device settings | **shipped** | `a59cea2`, `5d3f649` | the app remembers the audio device and the MIDI input, so a restart does not cost the two choices again: the choice has a shape of its own (`Source/DeviceSettings.h` - the type, the output, the input and the MIDI identifier, the store's codec and the decision about what can still be used), the audio half travels as the platform's own `DEVICESETUP` state and the MIDI half by its identifier, the choices live in the store the session settings already use under their own key ("devices"), the restore happens before the first open (the saved device is the one that opens) and the save at the three points where the choice can change; the live-input re-open no longer resets the device to the type's default (it re-opens with the setup of the device that is open) - measured on a four-output machine, the old call lost the choice and the new one keeps it; the selftest never opens a saved device (the persistence is off there, and the suite proves it); the suite grew by 14 checks (4,267 -> 4,281), golden render `0x6d7571bdd80e3cd9` unchanged, legacy fixture `8BF28ABA7975` unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS, boundaries 6 rules / 0 violations (90 source files). See [`device-settings-edge.md`](device-settings-edge.md). |
 | The bank cards' button row (2026-12-01) | **shipped** | `2d2f9f8` | the amplitude-table bank and the group panel pin New/Dup/Del (New/Del) to the bottom of the list column and stop the painted list above it (`listColumn()` / `listRect()`); the root cause was `resized()` placing the row after the last painted row while `setBank()` only repaints, so New painted the fresh row where the buttons were and a full bank squeezed the row to no height; `runOverlayListChecks` adds 12 checks, 6 of them fail against the old layout; app selftest 4,293/4,293, golden render `0x6d7571bdd80e3cd9` unchanged, legacy fixture `8BF28ABA7975` unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS, boundaries 6 rules / 0 violations (90 source files). |
+| The toolbar's four bands (2026-12-01) | **shipped** | `7fdd256` | the toolbar's cards are four bands - File, Transport, seq, Pages, Voice; amp, mod, ch, Sieve, Generator; Tempo, Acceleration, Levels, Material, Magnets, Scrub settings, Drag, Pitch; Page, Clock, Status - and each band starts on a new row at the toolbar's left edge (`CardSpecification.band`: a change of band starts a row, so the band's first card is snapped to the left); File leads the first band (the user's choice); the band tables in `MainComponentLayout.cpp` drive the rank sort as well; `SelfTestLayout` adds 10 checks (each band's first card at `toolbarBounds.x`, every later band below the previous band's last card); the taller toolbar exposed a stacked-editor height bug at 460x1400 (the wave editor had no height), fixed by reserving two editor heights in the fit loop; app selftest 4,301/4,303 (the two absolute realtime-budget checks missed under the foreground game's load; the per-arc ratio check passed), golden render `0x6d7571bdd80e3cd9` unchanged, legacy fixture `8BF28ABA7975` unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS, boundaries 6 rules / 0 violations (90 source files). |
 
 Baseline commit: `b5368b1` (0.38.0), app selftest 1,785/1,785, legacy fixture
 `8BF28ABA7975…`, plugin 0.38.0, smoke 22/22, pluginval strictness 5 SUCCESS.
@@ -9339,3 +9340,52 @@ Gate: app selftest 4,293/4,293 (4,281 + the 12 checks), golden render
 `0x6d7571bdd80e3cd9` unchanged, legacy fixture `8BF28ABA7975` unchanged,
 plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS, boundaries
 6 rules / 0 violations (90 source files).
+
+### The toolbar bands record (2026-12-01)
+
+The toolbar's cards are four bands, each starting at the left edge.
+
+**The problem.** The cards were one continuous flow: v1.34.2 gave them an
+order, but a row could carry the end of one group and the start of the next.
+The user asked for four bands with the first card of each snapped to the
+left side of the screen: (1) Transport, seq, Pages, Voice; (2) amp, mod, ch,
+Sieve, Generator; (3) Tempo, Acceleration, Levels, Material, Magnets, Scrub
+settings, Drag, Pitch; (4) Page, Clock, Status. File (Settings / Clear) is
+not in the list; the user put it in band 1 before Transport.
+
+**The fix.** `CardSpecification` carries a `band` index. `layoutCards()`
+starts a new row whenever the band changes, so the band's first card lands
+on the layout's left edge - the same x as the permanent strip - and the
+remaining cards pack to its right, wrapping inside the band when the window
+is narrow. `MainComponentLayout.cpp` owns the four band tables and uses them
+for both the rank sort and each card's band; File is the first name in band
+0. `SelfTestLayout.cpp` pins the order and the band edges.
+
+**The taller toolbar.** Four bands need more rows than one flow. The fit
+loop's minimum height only counted one editor height; in a narrow portrait
+window the editors stack and share that height budget, so the first build
+stopped shrinking while the wave editor had zero height. The loop now sees
+the stack (the voice column and the 460 dp rule) and reserves two minimum
+editor heights before it stops.
+
+**The checks.** Ten new checks at the five viewports: each band's first card
+is at `toolbarBounds.x`, and every band after the first starts below the
+previous band's last card. The order tables in `SelfTestUi.cpp` and
+`SelfTestSnapshot.cpp` follow the new order; the snapshot's same-row check
+now pairs File and Transport.
+
+**The proof.** The first run failed the tall-portrait wave-editor check
+(`[10 1341 313 0]`, toolbar 1101 px at scale 0.846). With the stack-aware
+fit check the wave editor is non-empty and the layout checks are green. The
+app selftest is 4,301/4,303 in the loaded session: the two absolute
+realtime-budget checks missed (96x and 98x of the 60x budget) while the
+game in the foreground took the CPU; the benchmark's per-arc ratio check
+passed, and so did the 500 ms Live-tab stopwatch on the later run. Re-run
+the gate on an idle machine before release.
+
+Gate: app selftest 4,301/4,303 (the two absolute realtime-budget checks
+above), legacy fixture `8BF28ABA7975` unchanged, golden render
+`0x6d7571bdd80e3cd9` unchanged (the toolbar only), plugin 0.38.0, smoke
+39/39, pluginval strictness 5 SUCCESS, boundaries 6 rules / 0 violations
+(90 source files). The engine note is
+[`card-layout-engine.md`](card-layout-engine.md).

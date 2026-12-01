@@ -20,9 +20,11 @@ MainComponent::resized()                 Source/CardLayoutEngine.{h,cpp}
 The engine owns every piece of arithmetic that turns a card into
 rectangles: the card's own width and height, the packing of its cells into
 lines, the two-column span of the Pitch card, the header, the permanent
-strip's flow and its per-line segments. It is a pure function of the
-specification: no globals, no `juce::Component`, no fonts, no allocation
-beyond the result vectors.
+strip's flow and its per-line segments. Since v1.35 it also owns the four
+toolbar bands: a card carries a `band` index, and a change of band starts a
+new row, so each band's first card is snapped to the layout's left edge.
+It is a pure function of the specification: no globals, no
+`juce::Component`, no fonts, no allocation beyond the result vectors.
 
 `MainComponent` keeps the JUCE side and is the compatibility seam:
 
@@ -78,11 +80,12 @@ depending on the machine's fonts.
 
 ## The gate
 
-`Source/SelfTestLayout.cpp` (R0.1, 30 checks) is the contract: the card rank
-order, the placement order, no overlap, the cards and controls inside the
-window and the toolbar, determinism across a repeated layout and a resize
-round trip, the document untouched, and the permanent strip at five
-viewports.
+`Source/SelfTestLayout.cpp` (R0.1, 40 checks since v1.35) is the contract: the
+card rank order, the placement order, no overlap, the cards and controls
+inside the window and the toolbar, determinism across a repeated layout and a
+resize round trip, the document untouched, the permanent strip at five
+viewports, and the four bands' first cards at the toolbar's left edge with
+each band starting a new row.
 
 Because those checks are structural (a golden pixel rectangle depends on the
 installed fonts), R1.1 was additionally verified with a temporary
