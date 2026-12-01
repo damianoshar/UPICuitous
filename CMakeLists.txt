@@ -71,6 +71,21 @@ if (NOT GUERRERO_SOURCE_DIR)
             break()
         endif()
     endforeach()
+
+    # A workspace may keep the engine in a differently named sibling folder
+    # (for example <workspace>/<engine>/Source). Probe the siblings for any
+    # Source tree that carries the Guerrero UPIC planner, so renaming the
+    # engine folder cannot silently disable the integration.
+    if (NOT GUERRERO_SOURCE_DIR)
+        file(GLOB _guerrero_sibling_sources LIST_DIRECTORIES true
+             "${CMAKE_CURRENT_SOURCE_DIR}/../*/Source")
+        foreach(_guerrero_candidate IN LISTS _guerrero_sibling_sources)
+            if (EXISTS "${_guerrero_candidate}/guerrero/upic/GuerreroUpicPlan.h")
+                set(GUERRERO_SOURCE_DIR "${_guerrero_candidate}")
+                break()
+            endif()
+        endforeach()
+    endif()
 endif()
 
 if (GUERRERO_SOURCE_DIR AND EXISTS "${GUERRERO_SOURCE_DIR}/guerrero/upic/GuerreroUpicPlan.h")
