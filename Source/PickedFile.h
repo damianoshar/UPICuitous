@@ -190,6 +190,50 @@ namespace upic
         return true;
     }
 
+    // Copies a provider document's current bytes into a local backup so a
+    // failed replacement can be rolled back. Returns true only when the backup
+    // is complete. A missing or unreadable document yields false: there is then
+    // nothing to preserve (a first save) or the platform refused the read.
+    inline bool backupProviderDocument (const juce::URL& url, juce::File& backup)
+    {
+        auto in = openProviderStream (url);
+        if (in == nullptr) return false;
+
+        auto out = backup.createOutputStream();
+        if (out == nullptr) return false;
+
+        juce::HeapBlock<char> block (kCopyBlockSize);
+        for (;;)
+        {
+            const auto read = in->read (block.get(), kCopyBlockSize);
+            if (read <= 0) break;
+            if (! out->write (block.get(), (size_t) read)) return false;
+        }
+        out.reset();
+        return true;
+    }
+
+    // Writes a verified local backup back to the provider document. Used only to
+    // undo a failed replacement.
+    inline bool restoreProviderDocument (const juce::URL& url, const juce::File& backup)
+    {
+        auto in = backup.createInputStream();
+        if (in == nullptr) return false;
+
+        auto out = openProviderOutput (url);
+        if (out == nullptr) return false;
+
+        juce::HeapBlock<char> block (kCopyBlockSize);
+        for (;;)
+        {
+            const auto read = in->read (block.get(), kCopyBlockSize);
+            if (read <= 0) break;
+            if (! out->write (block.get(), (size_t) read)) return false;
+        }
+        out.reset();
+        return true;
+    }
+
     // Writes bytes to a picked destination - a local file (through a
     // temporary sibling, so a failed write keeps the old file) or a provider
     // document (through its output stream).
@@ -222,19 +266,37 @@ namespace upic
             return true;
         }
 
-        // a provider document (Android)
+        // A provider document (Android). The provider API has no atomic
+        // replace, so opening the output truncates the existing document.
+        // Copy the previous bytes to a local backup first; if the new write or
+        // close fails, write the backup back. A process killed during the write
+        // can still truncate the document - that is a platform limitation.
+        auto backup = juce::File::createTempFile (".upicbak");
+        bool haveBackup = false;
+        if (backup != juce::File())
+        {
+            haveBackup = backupProviderDocument (url, backup);
+            if (! haveBackup) backup.deleteFile();
+        }
+
         auto out = openProviderOutput (url);
         if (out == nullptr)
         {
+            if (haveBackup) backup.deleteFile();
             error = "The chosen destination could not be opened";
             return false;
         }
         if (! out->write (data, numBytes))
         {
+            out.reset();
+            if (haveBackup) restoreProviderDocument (url, backup);
+            if (haveBackup) backup.deleteFile();
             error = "Could not write to the chosen destination";
             return false;
         }
         out.reset();
+
+        if (haveBackup) backup.deleteFile();
         return true;
     }
 
@@ -258,9 +320,20 @@ namespace upic
             error = "Could not read " + source.getFileName();
             return false;
         }
+        // Same preservation rule as writePickedBytes: back up the previous
+        // provider document, and roll back if the replacement fails.
+        auto backup = juce::File::createTempFile (".upicbak");
+        bool haveBackup = false;
+        if (backup != juce::File())
+        {
+            haveBackup = backupProviderDocument (url, backup);
+            if (! haveBackup) backup.deleteFile();
+        }
+
         auto out = openProviderOutput (url);
         if (out == nullptr)
         {
+            if (haveBackup) backup.deleteFile();
             error = "The chosen destination could not be opened";
             return false;
         }
@@ -271,11 +344,15 @@ namespace upic
             if (read <= 0) break;
             if (! out->write (block.get(), (size_t) read))
             {
+                out.reset();
+                if (haveBackup) restoreProviderDocument (url, backup);
+                if (haveBackup) backup.deleteFile();
                 error = "Could not write to the chosen destination";
                 return false;
             }
         }
         out.reset();
+        if (haveBackup) backup.deleteFile();
         return true;
     }
 

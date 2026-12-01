@@ -26,7 +26,9 @@ namespace upic
         bool regenerateFromRecipe (const upic::GuerreroRecipe& recipe,
                                    guerrero::upicadapter::PlannedArc& out,
                                    bool* lossyOut,
-                                   uint32_t* omittedOut)
+                                   uint32_t* omittedOut,
+                                   size_t* clampedOut,
+                                   std::string* messageOut)
         {
             if (recipe.generatorVersion != 1 || recipe.generator != 0)
                 return false;   // unknown generator: refuse rather than guess
@@ -77,9 +79,10 @@ namespace upic
             opts.fallbackBpm = recipe.bpm;
 
             const auto planned = guerrero::upicadapter::planArcFromCurve (seed, comp, opts);
+            if (clampedOut != nullptr) *clampedOut = planned.clampedFrequencies;
+            if (messageOut != nullptr)  *messageOut = planned.message;
             if (! planned.success)
                 return false;
-
             if (lossyOut != nullptr)   *lossyOut = planned.lossy;
             if (omittedOut != nullptr) *omittedOut = planned.omittedPoints;
 

@@ -32,8 +32,12 @@ def sha256_of(path):
 
 def main():
     if (DEST / "CMakeLists.txt").exists():
-        print(f"JUCE already present at {DEST}, skipping.")
-        return 0
+        if os.environ.get("GUERRERO_ALLOW_UNVERIFIED_JUCE") == "1":
+            print(f"WARNING: using the unverified local JUCE tree at {DEST} (opt-in).")
+            return 0
+        print(f"ERROR: JUCE already present at {DEST} but its hash was not verified.")
+        print("       Set GUERRERO_ALLOW_UNVERIFIED_JUCE=1 to accept the risk, or delete the tree.")
+        return 2
 
     tmp = ROOT / f"juce-{VERSION}.zip"
     print(f"Downloading {URL} ...")

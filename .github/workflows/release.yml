@@ -213,16 +213,16 @@ jobs:
             echo "FAILED: the APK is signed with the debug key"
             exit 1
           fi
-          if [ -n "${EXPECTED_CERT_SHA256:-}" ]; then
-            ACTUAL=$(grep 'SHA-256 digest' cert.txt | head -n1 | awk '{print $NF}')
-            if [ "$ACTUAL" != "$EXPECTED_CERT_SHA256" ]; then
-              echo "FAILED: the certificate is $ACTUAL, expected $EXPECTED_CERT_SHA256"
-              exit 1
-            fi
-            echo "certificate matches the expected release certificate"
-          else
-            echo "ANDROID_RELEASE_CERT_SHA256 is not set - the fingerprint was not compared"
+          if [ -z "${EXPECTED_CERT_SHA256:-}" ]; then
+            echo "FAILED: ANDROID_RELEASE_CERT_SHA256 is not set; refusing to publish without a fingerprint check"
+            exit 1
           fi
+          ACTUAL=$(grep 'SHA-256 digest' cert.txt | head -n1 | awk '{print $NF}')
+          if [ "$ACTUAL" != "$EXPECTED_CERT_SHA256" ]; then
+            echo "FAILED: the certificate is $ACTUAL, expected $EXPECTED_CERT_SHA256"
+            exit 1
+          fi
+          echo "certificate matches the expected release certificate"
 
       - name: Clean up the key
         if: always()

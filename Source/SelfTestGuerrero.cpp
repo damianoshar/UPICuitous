@@ -894,6 +894,30 @@ void upic::runGuerreroChecks (SelfTest& t)
                      "Guerrero: a zero-width range with expansion is accepted");
         }
 
+        // --- M1: the executable recipe contract is the final authority ------
+        // A recipe that parses but cannot be run by the current generator is
+        // damage, not a valid record.
+        {
+            auto pv = upic::guerreroio::toVar (prov);
+            auto recipe = pv.getProperty ("recipe", juce::var());
+            if (auto* ro = recipe.getDynamicObject())
+                ro->setProperty ("generatorVersion", 2);   // future schema
+            if (auto* o = pv.getDynamicObject()) o->setProperty ("recipe", recipe);
+            const auto bad = upic::guerreroio::fromVar (pv);
+            t.check (! bad.recipeValid && bad.malformed,
+                     "Guerrero: an unsupported generatorVersion is rejected");
+        }
+        {
+            auto pv = upic::guerreroio::toVar (prov);
+            auto recipe = pv.getProperty ("recipe", juce::var());
+            if (auto* ro = recipe.getDynamicObject())
+                ro->setProperty ("generator", 1);          // unknown generator
+            if (auto* o = pv.getDynamicObject()) o->setProperty ("recipe", recipe);
+            const auto bad = upic::guerreroio::fromVar (pv);
+            t.check (! bad.recipeValid && bad.malformed,
+                     "Guerrero: an unsupported generator id is rejected");
+        }
+
         // 2^53 is excluded: 2^53+1 rounds DOWN to it, so it may stand for a
         // different seed.
         {
@@ -1719,12 +1743,13 @@ void upic::runGuerreroDialogChecks (SelfTest& t)
     };
 
     // --- a saved recipe outside the dialog's preferred defaults ------------
-    // 0.5 BPM, depth 20 and maxPoints 2000 are all valid in the persisted
-    // format, so opening and pressing Apply must not reject them.
+    // 0.5 BPM and depth 20 are valid in the persisted format, so opening and
+    // pressing Apply must not reject them. maxPoints is capped at the host arc
+    // limit (1,000), so a saved value above it is not editable here.
     {
         upic::GuerreroRecipe slow = baseRecipe();
         slow.bpm = 0.5;
-        slow.maxPoints = 2000;
+        slow.maxPoints = 1000;
         slow.lower.depth = 20;
         slow.upper.depth = 20;
         slow.seed.depth = 20;
@@ -1736,8 +1761,8 @@ void upic::runGuerreroDialogChecks (SelfTest& t)
         upic::GuerreroRecipe out;
         juce::String err;
         t.check (dlg.collect (out, err),
-                 "Guerrero dialog: a saved 0.5 BPM / 2000 point recipe stays editable", err);
-        t.check (out.bpm == 0.5 && out.maxPoints == 2000 && out.lower.depth == 20,
+                 "Guerrero dialog: a saved 0.5 BPM / 1000 point recipe stays editable", err);
+        t.check (out.bpm == 0.5 && out.maxPoints == 1000 && out.lower.depth == 20,
                  "Guerrero dialog: those saved values survive the round trip");
     }
 
@@ -1862,7 +1887,7 @@ void upic::runGuerreroDialogChecks (SelfTest& t)
                  "Guerrero: the edited arc has geometry and a fingerprint");
     }
 
-    // --- a six-digit point limit is enterable ------------------------------
+    // --- a point limit above the host arc cap is rejected ------------------
     {
         GuerreroParamOverlay dlg;
         dlg.recipe = baseRecipe();
@@ -1871,10 +1896,11 @@ void upic::runGuerreroDialogChecks (SelfTest& t)
 
         upic::GuerreroRecipe out;
         juce::String err;
-        t.check (dlg.collect (out, err),
-                 "Guerrero dialog: a 100000 point limit is accepted", err);
+        t.check (! dlg.collect (out, err),
+                 "Guerrero dialog: a 100000 point limit is rejected", err);
+        // The dialog rejects rather than silently clamping to the host cap.
         t.check (out.maxPoints == 100000,
-                 "Guerrero dialog: the six-digit point limit survives");
+                 "Guerrero dialog: the rejected limit is reported, not clamped");
     }
 
     // --- a non-default saved recipe applies end to end ---------------------
@@ -2005,7 +2031,7 @@ void upic::runGuerreroDialogChecks (SelfTest& t)
         err.clear();
         t.check (! mcO.applyGuerreroRecipe (id, changed, err),
                  "Guerrero: a changed recipe that cannot fit the page is refused");
-        t.check (err.containsIgnoreCase ("fit"),
+        t.check (err.containsIgnoreCase ("page"),
                  "Guerrero: the refusal says it does not fit the page", err);
     }
 

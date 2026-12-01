@@ -32,7 +32,9 @@ namespace upic
         bool regenerateFromRecipe (const upic::GuerreroRecipe& recipe,
                                    guerrero::upicadapter::PlannedArc& out,
                                    bool* lossyOut = nullptr,
-                                   uint32_t* omittedOut = nullptr);
+                                   uint32_t* omittedOut = nullptr,
+                                   size_t* clampedOut = nullptr,
+                                   std::string* messageOut = nullptr);
     }
 }
 
