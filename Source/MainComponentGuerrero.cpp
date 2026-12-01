@@ -5,6 +5,7 @@
 #include "ApplicationPaths.h"
 #include "FilePickerService.h"
 #include "PickedFile.h"
+#include "GuerreroProjection.h"
 
 //==============================================================================
 // P0.2b: the message-thread half of the audio handoff.
@@ -43,6 +44,47 @@ void MainComponent::setGuerreroCompositionForTest (guerrero::Composition value)
 {
     guerreroDocument.setComposition (std::move (value));
     publishGuerreroSchedule();
+}
+
+void MainComponent::projectGuerreroComposition()
+{
+    if (! guerreroDocument.hasDocument())
+    {
+        flash ("Load a Guerrero composition first");
+        return;
+    }
+
+    const auto projected = upic::projectCompositionThreads (
+        guerreroDocument.composition(), curPage().durationSec);
+
+    if (! projected.success)
+    {
+        flash ("Guerrero projection: " + juce::String (projected.error));
+        return;
+    }
+
+    const int added = insertGuerreroArcs (projected.arcs,
+                                          "Project the Guerrero composition");
+
+    if (added > 0 && projected.skipped > 0)
+        flash ("Projected " + juce::String (added) + " Guerrero threads; "
+               + juce::String ((int) projected.skipped)
+               + " did not fit the page");
+}
+
+int MainComponent::projectGuerreroCompositionForTest()
+{
+    if (! guerreroDocument.hasDocument())
+        return -1;
+
+    const auto projected = upic::projectCompositionThreads (
+        guerreroDocument.composition(), curPage().durationSec);
+
+    if (! projected.success)
+        return -1;
+
+    return insertGuerreroArcs (projected.arcs,
+                               "Project the Guerrero composition");
 }
 
 //==============================================================================
