@@ -2452,7 +2452,7 @@ void upic::runGuerreroScheduleChecks (SelfTest& t)
         juce::AudioBuffer<float> audio (2, 400);
         audio.clear();
 
-        const bool produced = renderer.render (&snap, true, 400,
+        const bool produced = renderer.render (&snap, nullptr, true, 400,
                                                audio.getWritePointer (0),
                                                audio.getWritePointer (1));
         t.check (produced,
@@ -2461,6 +2461,40 @@ void upic::runGuerreroScheduleChecks (SelfTest& t)
                  "Guerrero renderer: sound before the note-off");
         t.check (audio.getMagnitude (0, 300, 100) < 0.01f,
                  "Guerrero renderer: silence after the release");
+    }
+
+    // P0.2c: when the snapshot provides the host material, the renderer uses
+    // its waveform and envelope instead of the fallback sine.
+    {
+        ModelSnapshot bank;
+        upic::Waveform wave;
+        wave.id = 7;
+        wave.samples = { 1.0f, -1.0f, 1.0f, -1.0f };
+        bank.waveforms.push_back (wave);
+
+        upic::Envelope envelope;
+        envelope.id = 9;
+        envelope.points = { { 0.0f, 1.0f }, { 1.0f, 1.0f } };
+        bank.envelopes.push_back (envelope);
+
+        upic::GuerreroScheduleSnapshot materialSnap;
+        materialSnap.generation = 2;
+        materialSnap.material.waveformId = 7;
+        materialSnap.material.envelopeId = 9;
+        materialSnap.material.mode = 0;
+        materialSnap.commands = schedule.commands;
+
+        upic::GuerreroEventRenderer materialRenderer;
+        materialRenderer.prepare (1000.0);
+
+        juce::AudioBuffer<float> audio (2, 200);
+        audio.clear();
+        const bool produced = materialRenderer.render (
+            &materialSnap, &bank, true, 200,
+            audio.getWritePointer (0), audio.getWritePointer (1));
+
+        t.check (produced && audio.getMagnitude (0, 0, 200) > 0.0f,
+                 "Guerrero renderer: the host waveform and envelope are used");
     }
 
     // P0.2b: the host audio block consumes the published schedule.

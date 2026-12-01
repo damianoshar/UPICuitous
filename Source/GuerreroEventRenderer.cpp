@@ -43,7 +43,8 @@ void GuerreroEventRenderer::allNotesOff()
         voice.active = false;
 }
 
-void GuerreroEventRenderer::noteOn (const GuerreroCommand& command)
+void GuerreroEventRenderer::noteOn (const GuerreroCommand& command,
+                                    const GuerreroHostMaterial& material)
 {
     if (! (command.frequencyHz > 0.0) || ! std::isfinite (command.frequencyHz))
         return;
@@ -72,13 +73,21 @@ void GuerreroEventRenderer::noteOn (const GuerreroCommand& command)
 
     target->active = true;
     target->releasing = false;
-    target->phase = 0.0;
-    target->increment = kTwoPi * command.frequencyHz / sampleRate;
+    target->phase01 = 0.0;
+    target->increment = command.frequencyHz / sampleRate;
     target->gain = kVoiceGain * std::clamp (command.velocity, 0.0f, 1.0f);
     target->envelope = 0.0f;
     target->eventId = command.eventId;
     target->voiceId = command.voiceId;
     target->startOrder = ++voiceOrder;
+    target->waveformId = material.waveformId;
+    target->envelopeId = material.envelopeId;
+    target->mode = material.mode;
+    target->noteStart = command.sample;
+    target->noteEnd = command.sample
+                    + std::max<std::uint64_t> (command.durationSamples, 1);
+    target->wave = nullptr;
+    target->hostEnvelope = nullptr;
 }
 
 void GuerreroEventRenderer::noteOff (const GuerreroCommand& command)
@@ -91,6 +100,7 @@ void GuerreroEventRenderer::noteOff (const GuerreroCommand& command)
 }
 
 bool GuerreroEventRenderer::render (const GuerreroScheduleSnapshot* schedule,
+                                    const ModelSnapshot* snapshot,
                                     bool playing,
                                     int numSamples,
                                     float* left,
@@ -129,6 +139,32 @@ bool GuerreroEventRenderer::render (const GuerreroScheduleSnapshot* schedule,
 
     wasPlaying = true;
 
+    // Resolve the host material once per block. A missing snapshot or id falls
+    // back to the preview sine; the pointers stay valid while the snapshot is
+    // live for this block.
+    for (auto& voice : voices)
+    {
+        voice.wave = nullptr;
+        voice.hostEnvelope = nullptr;
+
+        if (! voice.active || snapshot == nullptr)
+            continue;
+
+        for (const auto& wave : snapshot->waveforms)
+            if (wave.id == voice.waveformId)
+            {
+                voice.wave = &wave;
+                break;
+            }
+
+        for (const auto& envelope : snapshot->envelopes)
+            if (envelope.id == voice.envelopeId)
+            {
+                voice.hostEnvelope = &envelope;
+                break;
+            }
+    }
+
     const auto& commands = schedule->commands;
     bool produced = false;
 
@@ -139,7 +175,7 @@ bool GuerreroEventRenderer::render (const GuerreroScheduleSnapshot* schedule,
         {
             const auto& command = commands[commandIndex];
             if (command.kind == GuerreroCommandKind::NoteOn)
-                noteOn (command);
+                noteOn (command, schedule->material);
             else
                 noteOff (command);
             ++commandIndex;
@@ -168,11 +204,26 @@ bool GuerreroEventRenderer::render (const GuerreroScheduleSnapshot* schedule,
                     voice.envelope = 1.0f;
             }
 
-            mix += (float) std::sin (voice.phase) * voice.envelope * voice.gain;
+            const float oscillator = (voice.mode == 0 && voice.wave != nullptr)
+                ? voice.wave->valueAt (voice.phase01)
+                : (float) std::sin (voice.phase01 * kTwoPi);
 
-            voice.phase += voice.increment;
-            if (voice.phase >= kTwoPi)
-                voice.phase -= kTwoPi;
+            float hostEnvelope = 1.0f;
+            if (voice.hostEnvelope != nullptr)
+            {
+                const double life = voice.noteEnd > voice.noteStart
+                    ? (double) (position - voice.noteStart)
+                          / (double) (voice.noteEnd - voice.noteStart)
+                    : 1.0;
+                hostEnvelope = voice.hostEnvelope->valueAt (
+                    (float) std::clamp (life, 0.0, 1.0));
+            }
+
+            mix += oscillator * voice.envelope * hostEnvelope * voice.gain;
+
+            voice.phase01 += voice.increment;
+            if (voice.phase01 >= 1.0)
+                voice.phase01 -= std::floor (voice.phase01);
         }
 
         if (std::abs (mix) > 1.0e-9f)
