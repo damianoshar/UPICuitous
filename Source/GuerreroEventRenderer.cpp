@@ -32,9 +32,19 @@ void GuerreroEventRenderer::reset()
     allNotesOff();
     position = 0;
     commandIndex = 0;
+    seekPending = false;
     seenGeneration = 0;
     voiceOrder = 0;
     wasPlaying = false;
+}
+
+void GuerreroEventRenderer::seek (double seconds)
+{
+    const long double raw = (long double) seconds * sampleRate;
+    position = raw > 0.0L ? (std::uint64_t) std::llround (raw) : 0;
+    commandIndex = 0;
+    seekPending = true;
+    allNotesOff();
 }
 
 void GuerreroEventRenderer::allNotesOff()
@@ -122,11 +132,25 @@ bool GuerreroEventRenderer::render (const GuerreroScheduleSnapshot* schedule,
         return false;
     }
 
+    const auto& commands = schedule->commands;
+
     if (schedule->generation != seenGeneration)
     {
         seenGeneration = schedule->generation;
         commandIndex = 0;
         position = 0;
+        seekPending = false;
+        allNotesOff();
+    }
+    else if (seekPending)
+    {
+        commandIndex = (std::size_t) (std::lower_bound (
+            commands.begin(), commands.end(), position,
+            [] (const GuerreroCommand& command, std::uint64_t sample)
+            {
+                return command.sample < sample;
+            }) - commands.begin());
+        seekPending = false;
         allNotesOff();
     }
     else if (! wasPlaying)
@@ -165,7 +189,6 @@ bool GuerreroEventRenderer::render (const GuerreroScheduleSnapshot* schedule,
             }
     }
 
-    const auto& commands = schedule->commands;
     bool produced = false;
 
     for (int i = 0; i < numSamples; ++i)

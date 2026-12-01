@@ -53,6 +53,11 @@ namespace upic
         void prepare (double sampleRate);
         void reset();
 
+        // Re-position the composition timeline to `seconds`. Called from the
+        // audio thread when the host seeks or changes page; the next block
+        // applies the seek and drops any sounding voices.
+        void seek (double seconds);
+
         // Mixes the schedule into the block. The snapshot supplies the host
         // waveform/envelope bank; a missing snapshot or material falls back to
         // the preview sine. Returns true when a voice or a command produced
@@ -100,6 +105,7 @@ namespace upic
 
         std::uint64_t position = 0;
         std::size_t commandIndex = 0;
+        bool seekPending = false;
         std::uint64_t seenGeneration = 0;
         std::uint64_t voiceOrder = 0;
         bool wasPlaying = false;

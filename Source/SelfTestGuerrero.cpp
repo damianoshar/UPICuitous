@@ -2497,6 +2497,42 @@ void upic::runGuerreroScheduleChecks (SelfTest& t)
                  "Guerrero renderer: the host waveform and envelope are used");
     }
 
+    // P0.2d: seeking re-positions the composition timeline. The first note runs
+    // at samples 0-250; a seek back to zero retriggers it, while a seek to
+    // 0.5 s (sample 500) lands after the note and before the next one.
+    if (schedule.success)
+    {
+        upic::GuerreroScheduleSnapshot seekSnap;
+        seekSnap.generation = 3;
+        seekSnap.commands = schedule.commands;
+
+        upic::GuerreroEventRenderer seekRenderer;
+        seekRenderer.prepare (1000.0);
+
+        juce::AudioBuffer<float> first (2, 100);
+        first.clear();
+        seekRenderer.render (&seekSnap, nullptr, true, 100,
+                             first.getWritePointer (0), first.getWritePointer (1));
+
+        seekRenderer.seek (0.0);
+        juce::AudioBuffer<float> again (2, 100);
+        again.clear();
+        const bool replayed = seekRenderer.render (
+            &seekSnap, nullptr, true, 100,
+            again.getWritePointer (0), again.getWritePointer (1));
+        t.check (replayed && again.getMagnitude (0, 0, 100) > 0.0f,
+                 "Guerrero schedule: seeking to zero restarts the note");
+
+        seekRenderer.seek (0.5);
+        juce::AudioBuffer<float> later (2, 100);
+        later.clear();
+        const bool silent = seekRenderer.render (
+            &seekSnap, nullptr, true, 100,
+            later.getWritePointer (0), later.getWritePointer (1));
+        t.check (! silent && later.getMagnitude (0, 0, 100) < 0.001f,
+                 "Guerrero schedule: seeking past the note is silent");
+    }
+
     // P0.2b: the host audio block consumes the published schedule.
     {
         MainComponent mc;
