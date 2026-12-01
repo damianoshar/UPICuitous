@@ -2502,10 +2502,17 @@ bool MainComponent::applyGuerreroRecipe (int arcId, const upic::GuerreroRecipe& 
     guerrero::upicadapter::PlannedArc plan;
     bool lossy = false;
     uint32_t omitted = 0;
+    size_t clamped = 0;
+    std::string plannerMessage;
 
-    if (! upic::guerrero_bridge::regenerateFromRecipe (recipe, plan, &lossy, &omitted))
+    if (! upic::guerrero_bridge::regenerateFromRecipe (recipe, plan, &lossy, &omitted,
+                                                       &clamped, &plannerMessage))
     {
-        error = "this recipe could not be generated";
+        // The planner's own message distinguishes an unsupported generator from
+        // an out-of-domain range, a point-limit rejection and so on.
+        error = plannerMessage.empty()
+                    ? "this recipe could not be generated"
+                    : juce::String (plannerMessage);
         return false;
     }
 
@@ -2551,6 +2558,8 @@ bool MainComponent::applyGuerreroRecipe (int arcId, const upic::GuerreroRecipe& 
         juce::String label = "Guerrero: envelope + seed";
         if (lossy)
             label += " (" + juce::String ((int) omitted) + " points dropped)";
+        if (clamped > 0)
+            label += " (" + juce::String ((int) clamped) + " frequencies clamped)";
 
         std::vector<int> ids;
         if (insertGuerreroArcs ({ arc }, label, &ids) == 0)
@@ -2689,9 +2698,20 @@ bool MainComponent::regenerateGuerreroArc (int arcId)
     }
 
     guerrero::upicadapter::PlannedArc rebuilt;
-    if (! upic::guerrero_bridge::regenerateFromRecipe (prov.recipe, rebuilt))
+    size_t clamped = 0;
+    std::string plannerMessage;
+    if (! upic::guerrero_bridge::regenerateFromRecipe (prov.recipe, rebuilt,
+                                                       nullptr, nullptr,
+                                                       &clamped, &plannerMessage))
     {
-        flash ("Regenerate: this recipe version is not supported");
+        // Only an unsupported generator/version gets the version message; any
+        // other failure shows the planner's specific reason.
+        if (prov.recipe.generatorVersion != 1 || prov.recipe.generator != 0)
+            flash ("Regenerate: this recipe version is not supported");
+        else
+            flash ("Regenerate: " + (plannerMessage.empty()
+                                         ? juce::String ("the recipe could not be generated")
+                                         : juce::String (plannerMessage)));
         return false;
     }
 
@@ -2746,7 +2766,11 @@ bool MainComponent::regenerateGuerreroArc (int arcId)
     score.repaint();
     endEdit();
 
-    flash ("Regenerated Guerrero arc from its recipe");
+    if (clamped > 0)
+        flash ("Regenerated Guerrero arc from its recipe ("
+               + juce::String ((int) clamped) + " frequencies clamped)");
+    else
+        flash ("Regenerated Guerrero arc from its recipe");
     return true;
 #else
     juce::ignoreUnused (arcId);

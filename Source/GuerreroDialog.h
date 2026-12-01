@@ -313,9 +313,9 @@ struct GuerreroParamOverlay : juce::Component
 
         if (! (std::isfinite (out.bpm) && out.bpm > 0.0 && out.bpm <= 1000.0)) { error = "Tempo must be greater than 0 and at most 1000 BPM"; return false; }
 
-        if (out.maxPoints < 2 || out.maxPoints > 100000)
+        if (out.maxPoints < 2 || out.maxPoints > 1000)
         {
-            error = "Max points must be within [2, 100000]";
+            error = "Max points must be within [2, 1000] (the host arc limit)";
             return false;
         }
 
@@ -343,11 +343,24 @@ struct GuerreroParamOverlay : juce::Component
                 error = juce::String (name) + " range is zero-width; this recipe does not allow expansion";
                 return false;
             }
+            if (! (e.timeStart >= 0.0))
+            {
+                error = juce::String (name) + " envelope start time must not be negative";
+                return false;
+            }
             if (! (e.timeEnd > e.timeStart))
             {
                 error = juce::String (name) + " envelope has no time span";
                 return false;
             }
+        }
+
+        // Final authority: the same executable contract the persistence reader
+        // uses, so the dialog cannot accept a recipe the generator cannot run.
+        if (! upic::isRecipeExecutable (out))
+        {
+            error = "the recipe is outside the generator's executable domain";
+            return false;
         }
 
         return true;

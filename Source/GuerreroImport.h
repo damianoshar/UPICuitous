@@ -76,6 +76,45 @@ namespace upic
         int      maxPoints = 1000;
     };
 
+    // The single executable-recipe contract. Both the dialog and the
+    // persistence reader call this, so a recipe that passes validation is
+    // guaranteed to be runnable by the current generator. Keep it in sync with
+    // GuerreroUpicAdapter.cpp (generatorVersion/generator) and the engine
+    // domains in Curves.cpp / GuerreroUpicPlan.cpp.
+    inline bool isRecipeExecutable (const GuerreroRecipe& r)
+    {
+        if (r.generatorVersion != 1 || r.generator != 0)
+            return false;   // unknown generator: refuse rather than guess
+
+        if (! (r.bpm > 0.0 && r.bpm <= 1000.0))
+            return false;
+        if (r.maxPoints < 2 || r.maxPoints > 100000)
+            return false;
+
+        const GuerreroEnvelopeRecipe* envelopes[] = { &r.lower, &r.upper };
+        for (const auto* e : envelopes)
+        {
+            if (! (e->roughness >= 0.0 && e->roughness <= 8.0)) return false;
+            if (e->depth < 0 || e->depth > 30) return false;
+            // The engine's frequency domain is [1, 100000] Hz; a value outside
+            // it produces an empty envelope and the recipe cannot be rebuilt.
+            if (! (e->freqLo >= 1.0 && e->freqLo <= 100000.0)) return false;
+            if (! (e->freqHi >= 1.0 && e->freqHi <= 100000.0)) return false;
+            if (e->freqHi < e->freqLo) return false;
+            if (e->freqHi == e->freqLo && ! e->allowDegenerateRangeExpansion)
+                return false;
+            // Score time is nonnegative; the UPIC conversion maps a negative
+            // beat to zero, which would silently displace the whole curve.
+            if (! (e->timeStart >= 0.0)) return false;
+            if (! (e->timeEnd > e->timeStart)) return false;
+        }
+
+        if (! (r.seed.roughness >= 0.0 && r.seed.roughness <= 8.0)) return false;
+        if (r.seed.depth < 0 || r.seed.depth > 30) return false;
+
+        return true;
+    }
+
     struct GuerreroProvenance
     {
         int version = 1;

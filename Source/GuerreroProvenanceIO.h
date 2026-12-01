@@ -174,6 +174,52 @@ namespace upic
             return std::isfinite (out);
         }
 
+        // Requires an integral value in [0, UINT32_MAX]. A negative, fractional,
+        // over-range or wrongly typed value is rejected rather than narrowed:
+        // (int) 4294967297.0 is 1, which would silently change the meaning of
+        // the field.
+        inline bool readU32Strict (const juce::var& parent, const char* key, uint32_t& out)
+        {
+            if (! parent.hasProperty (key)) return false;
+
+            const auto v = parent.getProperty (key, juce::var());
+            if (v.isInt() || v.isInt64())
+            {
+                const auto n = (juce::int64) v;
+                if (n < 0 || n > (juce::int64) std::numeric_limits<uint32_t>::max())
+                    return false;
+                out = (uint32_t) n;
+                return true;
+            }
+            if (v.isDouble())
+            {
+                const double d = (double) v;
+                if (! std::isfinite (d) || d != std::floor (d))
+                    return false;
+                if (d < 0.0 || d > 4294967295.0)
+                    return false;
+                out = (uint32_t) d;
+                return true;
+            }
+            return false;
+        }
+
+        enum class BoolRead { Absent, Ok, Invalid };
+
+        // Requires a real boolean. JUCE's (bool) var coercion treats any nonzero
+        // number and strings such as "yes" as true, so a present-but-wrongly
+        // typed field must be reported as damage instead of reinterpreted.
+        inline BoolRead readBoolStrict (const juce::var& parent, const char* key, bool& out)
+        {
+            if (! parent.hasProperty (key)) return BoolRead::Absent;
+
+            const auto v = parent.getProperty (key, juce::var());
+            if (! v.isBool()) return BoolRead::Invalid;
+
+            out = (bool) v;
+            return BoolRead::Ok;
+        }
+
         inline juce::var envelopeToVar (const GuerreroEnvelopeRecipe& e)
         {
             auto* o = new juce::DynamicObject();
@@ -246,7 +292,10 @@ namespace upic
             if (! readFiniteDoubleStrict (v, "freqHi", e.freqHi)) return false;
             if (! readFiniteDoubleStrict (v, "timeStart", e.timeStart)) return false;
             if (! readFiniteDoubleStrict (v, "timeEnd", e.timeEnd)) return false;
-            e.allowDegenerateRangeExpansion = (bool) v.getProperty ("expandDegenerate", false);
+            bool expand = false;
+            if (readBoolStrict (v, "expandDegenerate", expand) == BoolRead::Invalid)
+                return false;   // present but not a boolean: damage
+            e.allowDegenerateRangeExpansion = expand;
 
             if (e.roughness < 0.0 || e.roughness > 8.0) return false;
             if (e.depth < 0 || e.depth > 30) return false;
@@ -331,7 +380,11 @@ namespace upic
                 return RecipeStatus::Invalid;
             r.maxPoints = mp;
 
-            return RecipeStatus::Valid;
+            // The executable contract is the final authority: a recipe that
+            // parses but cannot be run (unsupported generator/version,
+            // out-of-domain frequency, negative score time) is damage, not a
+            // valid record.
+            return isRecipeExecutable (r) ? RecipeStatus::Valid : RecipeStatus::Invalid;
         }
 
         inline juce::var toVar (const GuerreroProvenance& p)
@@ -350,7 +403,9 @@ namespace upic
                 o->setProperty ("recipe", recipeToVar (p.recipe));
 
             o->setProperty ("lossy", p.lossy);
-            o->setProperty ("omittedPoints", (int) p.omittedPoints);
+            // Written as a 64-bit integer so a uint32 value cannot be narrowed
+            // through int (4294967295 would become -1 on write).
+            o->setProperty ("omittedPoints", (juce::int64) p.omittedPoints);
 
             o->setProperty ("revision", p.revision);
             o->setProperty ("geometryEdited", p.geometryEdited);
@@ -381,7 +436,9 @@ namespace upic
                 p.version = 1;
             }
 
-            if (p.version < 1 || p.version > kSupportedProvenanceVersion)
+            const bool versionSupported =
+                (p.version >= 1 && p.version <= kSupportedProvenanceVersion);
+            if (! versionSupported)
             {
                 p.malformed = true;
                 p.recipeValid = false;
@@ -424,24 +481,50 @@ namespace upic
             // void value, so isVoid() alone cannot distinguish "null" from "absent".
             const bool recipePresent = v.hasProperty ("recipe");
 
-            switch (recipeFromVar (v.getProperty ("recipe", juce::var()), p.recipe))
+            if (! versionSupported)
             {
-                case RecipeStatus::Valid:
-                    p.recipeValid = true;
-                    break;
-                case RecipeStatus::Invalid:
-                    p.recipeValid = false;
-                    p.malformed = true;
-                    break;
-                case RecipeStatus::Absent:
-                    p.recipeValid = false;
-                    // Present but not a recipe object (null, number, string) is
-                    // damage; genuinely absent is a legacy record.
-                    if (recipePresent) p.malformed = true;
-                    break;
+                // The outer schema version is unknown, so the recipe fields
+                // cannot be interpreted. Never let a valid-looking inner recipe
+                // re-enable regeneration of a record whose version is damaged.
+                p.recipeValid = false;
             }
-            p.lossy         = (bool) v.getProperty ("lossy", false);
-            p.omittedPoints = (uint32_t) juce::jmax (0, (int) v.getProperty ("omittedPoints", 0));
+            else
+            {
+                switch (recipeFromVar (v.getProperty ("recipe", juce::var()), p.recipe))
+                {
+                    case RecipeStatus::Valid:
+                        p.recipeValid = true;
+                        break;
+                    case RecipeStatus::Invalid:
+                        p.recipeValid = false;
+                        p.malformed = true;
+                        break;
+                    case RecipeStatus::Absent:
+                        p.recipeValid = false;
+                        // Present but not a recipe object (null, number, string) is
+                        // damage; genuinely absent is a legacy record.
+                        if (recipePresent) p.malformed = true;
+                        break;
+                }
+            }
+
+            // Strict boolean: a present non-boolean is damage, not "false".
+            switch (readBoolStrict (v, "lossy", p.lossy))
+            {
+                case BoolRead::Invalid: p.malformed = true; break;
+                default: break;
+            }
+
+            // Strict uint32: a negative, fractional, over-range or wrongly typed
+            // value is damage rather than a silently narrowed count.
+            if (v.hasProperty ("omittedPoints"))
+            {
+                uint32_t op = 0;
+                if (! readU32Strict (v, "omittedPoints", op))
+                    p.malformed = true;
+                else
+                    p.omittedPoints = op;
+            }
 
             // A revision read from JSON is user-supplied: narrow it strictly.
             if (v.hasProperty ("revision"))
@@ -456,11 +539,37 @@ namespace upic
             {
                 p.revision = 1;
             }
-            // New key first, then the older name.
-            p.geometryEdited = (bool) v.getProperty ("geometryEdited",
-                                 (bool) v.getProperty ("baked", false));
-            // A damaged record stays damaged across a save and reload.
-            if ((bool) v.getProperty ("malformed", false)) p.malformed = true;
+            // New key first, then the older name. A present non-boolean is
+            // damage; only a real boolean is accepted.
+            {
+                bool ge = false;
+                const auto geRead = readBoolStrict (v, "geometryEdited", ge);
+                if (geRead == BoolRead::Invalid)
+                {
+                    p.malformed = true;
+                }
+                else if (geRead == BoolRead::Ok)
+                {
+                    p.geometryEdited = ge;
+                }
+                else
+                {
+                    bool baked = false;
+                    const auto bRead = readBoolStrict (v, "baked", baked);
+                    if (bRead == BoolRead::Invalid)
+                        p.malformed = true;
+                    else if (bRead == BoolRead::Ok)
+                        p.geometryEdited = baked;
+                }
+            }
+            // A damaged record stays damaged across a save and reload. A present
+            // non-boolean damage flag is itself damage.
+            {
+                bool m = false;
+                const auto mRead = readBoolStrict (v, "malformed", m);
+                if (mRead == BoolRead::Invalid || (mRead == BoolRead::Ok && m))
+                    p.malformed = true;
+            }
 
             // pointCount is user-supplied too, and gates the fingerprint.
             if (v.hasProperty ("pointCount"))
