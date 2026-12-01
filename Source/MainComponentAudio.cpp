@@ -674,6 +674,10 @@ void MainComponent::getNextAudioBlock(const juce::AudioSourceChannelInfo& info)
             seenSeekSerial = seek;
             audioPlayhead = seekTo.load(std::memory_order_relaxed);
             engine.reset();
+#if GUERRERO_INTEGRATION
+            // The composition timeline follows the host seek.
+            guerreroRenderer.seek (audioPlayhead);
+#endif
         }
 
         // The ordinary route's request is one immutable record. Taking it
@@ -774,6 +778,9 @@ void MainComponent::getNextAudioBlock(const juce::AudioSourceChannelInfo& info)
                     : juce::jlimit(0, (int) snap->pages.size() - 1, snap->currentPage);
                 audioPlayhead = 0.0;
                 engine.reset();
+#if GUERRERO_INTEGRATION
+                guerreroRenderer.seek (0.0);
+#endif
             }
 
             // v1.28: gain crossfade between preview and freeze
