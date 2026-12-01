@@ -61,7 +61,11 @@ target_sources(UPICuitousPlugin PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../Source/ScoreRenderer.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../Source/UpicEngine.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../Source/OscScrubReceiver.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/../Source/JobRunner.cpp)
+    ${CMAKE_CURRENT_SOURCE_DIR}/../Source/JobRunner.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../Source/MainComponentGuerrero.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../Source/GuerreroDocument.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../Source/GuerreroUpicAdapter.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../Source/SelfTestGuerrero.cpp)
 
 target_include_directories(UPICuitousPlugin PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../Source)
 
@@ -116,7 +120,11 @@ target_sources(UPICuitousPluginSmokeTest PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../Source/ScoreRenderer.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../Source/UpicEngine.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../Source/OscScrubReceiver.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/../Source/JobRunner.cpp)
+    ${CMAKE_CURRENT_SOURCE_DIR}/../Source/JobRunner.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../Source/MainComponentGuerrero.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../Source/GuerreroDocument.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../Source/GuerreroUpicAdapter.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../Source/SelfTestGuerrero.cpp)
 
 target_include_directories(UPICuitousPluginSmokeTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../Source)
 

@@ -10,6 +10,15 @@
       <FILE id="mNcpp1" name="Main.cpp" compile="1" resource="0" file="Source/Main.cpp"/>
       <FILE id="sTst9" name="SelfTest.cpp" compile="1" resource="0" file="Source/SelfTest.cpp"/>
       <FILE id="sTstH8" name="SelfTest.h" compile="0" resource="0" file="Source/SelfTest.h"/>
+      <FILE id="gDcH1" name="GuerreroDocument.h" compile="0" resource="0" file="Source/GuerreroDocument.h"/>
+      <FILE id="gDcC1" name="GuerreroDocument.cpp" compile="1" resource="0" file="Source/GuerreroDocument.cpp"/>
+      <FILE id="gMGC1" name="MainComponentGuerrero.cpp" compile="1" resource="0" file="Source/MainComponentGuerrero.cpp"/>
+      <FILE id="gAdH1" name="GuerreroUpicAdapter.h" compile="0" resource="0" file="Source/GuerreroUpicAdapter.h"/>
+      <FILE id="gAdC1" name="GuerreroUpicAdapter.cpp" compile="1" resource="0" file="Source/GuerreroUpicAdapter.cpp"/>
+      <FILE id="gDlH1" name="GuerreroDialog.h" compile="0" resource="0" file="Source/GuerreroDialog.h"/>
+      <FILE id="gImH1" name="GuerreroImport.h" compile="0" resource="0" file="Source/GuerreroImport.h"/>
+      <FILE id="gPvH1" name="GuerreroProvenanceIO.h" compile="0" resource="0" file="Source/GuerreroProvenanceIO.h"/>
+      <FILE id="gSgC1" name="SelfTestGuerrero.cpp" compile="1" resource="0" file="Source/SelfTestGuerrero.cpp"/>
       <FILE id="sTa10" name="SelfTestAudio.cpp" compile="1" resource="0" file="Source/SelfTestAudio.cpp"/>
       <FILE id="sR9a11" name="SelfTestAudioThread.h" compile="0" resource="0" file="Source/SelfTestAudioThread.h"/>
       <FILE id="sR9b12" name="SelfTestAudioLive.h" compile="0" resource="0" file="Source/SelfTestAudioLive.h"/>
