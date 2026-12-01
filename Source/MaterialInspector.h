@@ -119,6 +119,13 @@ namespace upic::material_inspector
                 "Sample: Pitch sets how arcs transpose the slot\n"
                 "Ref = unison",
                 {
+                    // v1.35: the card is two rows, like the Pitch card's
+                    // button row and its own row below it. The first row is
+                    // the slot, the two buttons and the pitch mode; the
+                    // second row is the slot's own edits. The knobs (the
+                    // Ref, the level, the grain and the input gain) follow
+                    // the plain cells, so they sit at the end of the second
+                    // row.
                     { Control::Slot,         Kind::Labelled, 34, 180 },
                     { Control::LoadSample,   Kind::Plain,     0, 110 },
                     { Control::Reverse,      Kind::Plain,     0,  64 },
@@ -126,7 +133,8 @@ namespace upic::material_inspector
                     { Control::Level,        Kind::Knob,     34,   0 },
                     { Control::SamplePitch,  Kind::Labelled, 34, 180 },
                     { Control::Grain,        Kind::Knob,     40,   0 },
-                    { Control::Normalise,    Kind::Plain,     0,  64 },
+                    // the second row starts here
+                    { Control::Normalise,    Kind::Plain,     0,  64, true },
                     { Control::Fade,         Kind::Plain,     0,  64 },
                     { Control::Reset,        Kind::Plain,     0,  64 },
                     { Control::InputGain,    Kind::Knob,     30,   0 },

@@ -323,6 +323,77 @@ void upic::runMaterialInspectorChecks (upic::SelfTest& t)
         }
     }
 
+    // --- v1.35: the Sample card is two rows --------------------------------
+    //
+    // The user asked for the Sample card to follow the Pitch card's layout:
+    // the slot row (Slot, Load sample, Rev, Pitch) and the edits row (Norm,
+    // Fade, Reset, Mon, Capture, Slot -> Wave, Extract). The card's rows are
+    // read from the layout itself: the cells that share a row share its
+    // bottom.
+    {
+        auto* tab = findButton (mc, "Sample");
+        if (tab != nullptr) tab->onClick();
+
+        const auto cells = materialCard (mc);
+        std::vector<std::vector<juce::String>> rows;
+        int lastBottom = -1;
+        for (const auto& c : cells)
+        {
+            if (c.bottom != lastBottom)
+            {
+                rows.push_back ({});
+                lastBottom = c.bottom;
+            }
+            rows.back().push_back (c.text);
+        }
+
+        const char* const firstRow[] = { "Slot|Combo", "Load sample|Button",
+                                         "Rev|Button", "Pitch|Combo" };
+        const char* const secondRow[] = { "Norm|Button", "Fade|Button",
+                                          "Reset|Button", "Mon|Toggle",
+                                          "Capture|Button", "Slot -> Wave|Button",
+                                          "Extract|Button" };
+
+        const auto rowText = [] (const std::vector<juce::String>& row) -> juce::String
+        {
+            juce::String out;
+            for (const auto& c : row)
+            {
+                if (out.isNotEmpty()) out += ", ";
+                out += c;
+            }
+            return out;
+        };
+
+        bool ok = rows.size() == 2
+                  && rows[0].size() == (size_t) juce::numElementsInArray (firstRow)
+                  && rows[1].size() >= (size_t) juce::numElementsInArray (secondRow);
+        juce::String detail;
+        if (ok)
+        {
+            for (int i = 0; i < (int) juce::numElementsInArray (firstRow); ++i)
+                if (rows[0][(size_t) i] != firstRow[i])
+                {
+                    ok = false;
+                    detail << "row 1: " << rows[0][(size_t) i] << "  ";
+                }
+            for (int i = 0; i < (int) juce::numElementsInArray (secondRow); ++i)
+                if (rows[1][(size_t) i] != secondRow[i])
+                {
+                    ok = false;
+                    detail << "row 2: " << rows[1][(size_t) i] << "  ";
+                }
+        }
+        else
+        {
+            detail << rows.size() << " row(s): ";
+            for (const auto& row : rows)
+                detail << "[" << rowText (row) << "]  ";
+        }
+        check (ok, "v1.35 the Sample card is the slot row and the edits row",
+               detail.trim());
+    }
+
     // --- the tab strip ------------------------------------------------------
     // The four tabs are radio buttons: one is on at a time.
     {
