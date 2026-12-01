@@ -150,20 +150,23 @@ void upic::runSnapshotChecks (upic::SelfTest& t)
                 // and the pages sit side by side). v1.34.1: the cards keep
                 // their own heights, so they share the row - not a control
                 // baseline - and the controls stay inside their cards.
+                // v1.35: the cards are split into four bands, so the first
+                // band's File and Transport are the pair that share a row.
                 auto* loop = find ("loopBtn");
+                const auto fileCard = mc.toolbarCardBoundsForGroupForTest ("file");
                 const auto transportCard = mc.toolbarCardBoundsForGroupForTest ("transport");
                 const auto pagesCard = mc.toolbarCardBoundsForGroupForTest ("pages");
                 check (play != nullptr && loop != nullptr && page != nullptr
                        && play->getBounds().getBottom() <= transportCard.getY()
-                       && ! transportCard.isEmpty() && ! pagesCard.isEmpty()
-                       && transportCard.getY() == pagesCard.getY()
+                       && ! fileCard.isEmpty() && ! transportCard.isEmpty()
+                       && fileCard.getY() == transportCard.getY()
                        && transportCard.contains (loop->getBounds())
                        && pagesCard.contains (page->getBounds()),
-                       "F5 the permanent strip sits above two group cards on one line",
+                       "F5 the permanent strip sits above the first band's cards",
                        play != nullptr && loop != nullptr && page != nullptr
-                         ? play->getBounds().toString() + " / transport "
-                           + transportCard.toString() + " vs pages "
-                           + pagesCard.toString()
+                         ? play->getBounds().toString() + " / file "
+                           + fileCard.toString() + " vs transport "
+                           + transportCard.toString()
                          : juce::String());
 
                 // no button may be narrower than its own text
@@ -291,14 +294,17 @@ void upic::runSnapshotChecks (upic::SelfTest& t)
                         mc.resized();
                     }
 
-                    // v1.34.3: the cards follow the user's order - the
-                    // acceleration card sits after the tempo, the drag card
-                    // after the scrub settings, the status last.
+                    // v1.35: the cards follow the user's four bands - File
+                    // joins the first band before Transport, the status
+                    // card stays last.
                     {
-                        const char* order[] = { "transport", "pages", "file", "voice",
-                                                "sieve", "tools", "tempo", "accel",
-                                                "levels", "material", "magnets", "scrub",
-                                                "drag", "pitch", "page", "clock", "status" };
+                        const char* order[] = { "file", "transport", "seq",
+                                                "pages", "voice", "amp", "mod",
+                                                "ch", "sieve", "tools", "tempo",
+                                                "accel", "levels", "material",
+                                                "magnets", "scrub", "drag",
+                                                "pitch", "page", "clock",
+                                                "status" };
                         bool inOrder = true;
                         juce::String detail;
                         for (int i = 0; i + 1 < (int) juce::numElementsInArray (order); ++i)
@@ -315,7 +321,7 @@ void upic::runSnapshotChecks (upic::SelfTest& t)
                                        << order[i + 1] << b.toString() << "  ";
                             }
                         }
-                        check (inOrder, "v1.34.3 the cards follow the user's order",
+                        check (inOrder, "v1.35 the cards follow the user's four bands",
                                detail.trim());
                     }
 

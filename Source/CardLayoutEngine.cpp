@@ -443,7 +443,12 @@ namespace upic::layout
         std::vector<int> rowW, rowH;
         for (size_t i = 0; i < cards.size(); ++i)
         {
-            if (rowCards.empty() || rowW.back() + gap + cards[i].w > areaW)
+            // A new band always starts a new row: the band's first card is
+            // therefore at the layout's left edge, whatever the previous
+            // row had left over.
+            const bool newBand = i > 0 && list[i].band != list[i - 1].band;
+            if (rowCards.empty() || newBand
+                || rowW.back() + gap + cards[i].w > areaW)
             {
                 rowCards.push_back ({});
                 rowW.push_back (0);

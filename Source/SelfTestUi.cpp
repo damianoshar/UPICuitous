@@ -1608,7 +1608,7 @@ void upic::runInterfaceChecks (upic::SelfTest& t)
     // card out of its place.
     {
         static const char* const expected[] = {
-            "transport", "seq", "pages", "file", "voice", "amp", "mod", "ch",
+            "file", "transport", "seq", "pages", "voice", "amp", "mod", "ch",
             "sieve", "tools", "tempo", "accel", "levels", "material", "magnets",
             "scrub", "drag", "pitch", "page", "clock", "status"
         };

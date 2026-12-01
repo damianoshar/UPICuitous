@@ -21,13 +21,25 @@
 
 namespace
 {
-    // The card order the user chose (v1.34.2: the rank table in resized()).
-    // It is the same table the M3 check uses - this suite repeats it at
-    // every size, and only for the cards that are actually there.
+    // The card order the user chose (v1.35: four bands; File joins the
+    // first band before Transport). It is the same table the M3 check uses -
+    // this suite repeats it at every size, and only for the cards that are
+    // actually there.
     const char* const kCardOrder[] = {
-        "transport", "seq", "pages", "file", "voice", "amp", "mod", "ch",
+        "file", "transport", "seq", "pages", "voice", "amp", "mod", "ch",
         "sieve", "tools", "tempo", "accel", "levels", "material", "magnets",
         "scrub", "drag", "pitch", "page", "clock", "status"
+    };
+
+    // The first and last card of each band. The first card must sit at the
+    // toolbar's left edge; a band after the first must start below the
+    // previous band's last card (a new row).
+    struct BandEdges { const char* first; const char* last; };
+    const BandEdges kBandEdges[] = {
+        { "file",  "voice" },
+        { "amp",   "tools" },
+        { "tempo", "pitch" },
+        { "page",  "status" }
     };
 
     // The viewports the layout has to survive: a desktop, the app's own
@@ -130,6 +142,45 @@ void upic::runLayoutCharacterizationChecks (upic::SelfTest& t)
         check (visualOk,
                "R0 the cards are placed in the rank order at " + at + " size",
                detail.trim());
+
+        // --- v1.35: each of the four bands is its own row, and its first
+        //     card is snapped to the toolbar's left edge --------------------
+        {
+            const int left = mc.toolbarBoundsForTest().getX();
+            bool snapped = true;
+            juce::String snapDetail;
+            for (const auto& band : kBandEdges)
+            {
+                const auto first = mc.toolbarCardBoundsForGroupForTest (band.first);
+                if (first.isEmpty() || first.getX() != left)
+                {
+                    snapped = false;
+                    snapDetail << band.first << first.toString()
+                               << " (left " << left << ")  ";
+                }
+            }
+            check (snapped,
+                   "v1.35 every toolbar band starts at the left edge at " + at + " size",
+                   snapDetail.trim());
+
+            bool newRow = true;
+            juce::String rowDetail;
+            for (int b = 1; b < (int) juce::numElementsInArray (kBandEdges); ++b)
+            {
+                const auto first = mc.toolbarCardBoundsForGroupForTest (kBandEdges[b].first);
+                const auto prev = mc.toolbarCardBoundsForGroupForTest (kBandEdges[b - 1].last);
+                if (first.isEmpty() || prev.isEmpty() || first.getY() <= prev.getY())
+                {
+                    newRow = false;
+                    rowDetail << kBandEdges[b - 1].last << prev.toString()
+                              << " then " << kBandEdges[b].first
+                              << first.toString() << "  ";
+                }
+            }
+            check (newRow,
+                   "v1.35 every toolbar band starts on a new row at " + at + " size",
+                   rowDetail.trim());
+        }
 
         // --- the cards do not overlap ---------------------------------------
         bool noOverlap = true;

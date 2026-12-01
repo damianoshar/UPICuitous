@@ -65,6 +65,9 @@ namespace upic::layout
         std::vector<CellSpecification> items;
         bool hasHeader = false;
         int headerWidthDp = 0;
+        // Cards in a different band start a new row, so every band's first
+        // card is snapped to the layout's left edge.
+        int band = 0;
     };
 
     /** Everything the engine needs besides the specifications. */

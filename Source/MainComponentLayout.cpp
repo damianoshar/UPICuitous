@@ -1152,26 +1152,55 @@ void MainComponent::resized()
     // the status line: its card is measured to the one-line text
     groups.push_back ({ "status", { FX (&statusLab, kStatusMinWidthDp) } });
 
-    // v1.34.2: the user's card order. A rank table keeps the order in one
-    // place - the groups above are built where their controls are easiest
-    // to describe, and the material card depends on the active tab. The
-    // status line stays last: it is the flexible card that fills a row.
+    // v1.35: the user's four toolbar bands. A band starts on a new row at
+    // the layout's left edge, so its first card is always snapped to the
+    // left; the cards inside a band keep the order below and wrap onto the
+    // band's next row when the window is narrow. File joins the first band
+    // before Transport (the user's choice), so it sits right under the
+    // permanent strip's File button.
     //
-    // Every card needs a rank: a card without one sorted AFTER the status
-    // line (the rank of an unknown name is the table's length), so the
-    // status card stopped being the last one when WP2/WP4/WP5/WP6 added
-    // their cards.
-    static const char* const cardOrder[] = {
-        "transport", "seq", "pages", "file", "voice", "amp", "mod", "ch",
-        "sieve", "tools", "tempo", "accel", "levels", "material", "magnets",
-        "scrub", "drag", "pitch", "page", "clock", "status"
+    // Every card needs a place: a card without one sorts AFTER the bands
+    // (the rank of an unknown name is the table's length).
+    static const char* const band0[] = {
+        "file", "transport", "seq", "pages", "voice"
+    };
+    static const char* const band1[] = {
+        "amp", "mod", "ch", "sieve", "tools"
+    };
+    static const char* const band2[] = {
+        "tempo", "accel", "levels", "material", "magnets",
+        "scrub", "drag", "pitch"
+    };
+    static const char* const band3[] = {
+        "page", "clock", "status"
+    };
+    struct Band
+    {
+        const char* const* cards;
+        int count;
+    };
+    static const Band bands[] = {
+        { band0, (int) juce::numElementsInArray (band0) },
+        { band1, (int) juce::numElementsInArray (band1) },
+        { band2, (int) juce::numElementsInArray (band2) },
+        { band3, (int) juce::numElementsInArray (band3) }
+    };
+    auto cardBand = [] (const juce::String& name) -> int
+    {
+        for (int b = 0; b < (int) juce::numElementsInArray (bands); ++b)
+            for (int i = 0; i < bands[b].count; ++i)
+                if (name == bands[b].cards[i])
+                    return b;
+        return (int) juce::numElementsInArray (bands);
     };
     auto cardRank = [] (const juce::String& name) -> int
     {
-        for (int i = 0; i < (int) juce::numElementsInArray (cardOrder); ++i)
-            if (name == cardOrder[i])
-                return i;
-        return (int) juce::numElementsInArray (cardOrder);
+        int rank = 0;
+        for (int b = 0; b < (int) juce::numElementsInArray (bands); ++b)
+            for (int i = 0; i < bands[b].count; ++i, ++rank)
+                if (name == bands[b].cards[i])
+                    return rank;
+        return rank;
     };
     std::stable_sort (groups.begin(), groups.end(),
                       [&] (const FlowGroup& a, const FlowGroup& b)
@@ -1290,6 +1319,7 @@ void MainComponent::resized()
         upic::layout::CardSpecification card;
         card.hasHeader = grp.header != nullptr;
         card.headerWidthDp = headerWidthDp (grp);
+        card.band = cardBand (grp.name);
         card.items.reserve (grp.items.size());
         for (auto& it : grp.items)
         {
@@ -1492,12 +1522,22 @@ void MainComponent::resized()
     for (int iter = 0; ; ++iter)
     {
         topH = toolbarHeightAt (s);
+        // The editors stack in a narrow portrait window and each gets half
+        // of the shared height budget, so the fit check has to leave room
+        // for two minimum editor heights, not one (v1.35: the four bands
+        // made the toolbar taller, and the old one-height check stopped
+        // shrinking while the stacked editors had no height left).
+        const int voiceColW = juce::jmax ((int) std::lround (150.0f * s),
+                                          b.getWidth() * 12 / 100);
+        const bool editorsStack = anyEditors && ! stripMode
+            && b.getWidth() - voiceColW < (int) std::lround (460.0f * s);
         const int minH = topH + 6
                        + (int) std::lround (minScoreH * s)
                        + (int) std::lround (26.0f * s) // Osc|Sample|Live tab strip
                        // F6: the view bar's row comes out of the editors'
                        // height, so the canvas keeps its space
-                       + (anyEditors ? (int) std::lround (minEdH * s) + 6
+                       + (anyEditors ? (int) std::lround ((editorsStack ? 2 : 1)
+                                                          * minEdH * s) + 6
                                         + (int) std::lround (26.0f * s) : 0)
                        + (stripMode ? (int) std::lround (34.0f * s) : 0);
         if (minH <= b.getHeight() || iter >= 40) break;
