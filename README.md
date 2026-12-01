@@ -443,15 +443,15 @@ same sweep, so an export sounds like the session.
 
 **Scrub audition** - with Scrub on, dragging the centre line or the
 playhead triangle plays a short preview while the transport is stopped.
-The toolbar sets **Scrub len**, **Crossfade**, **Release tail** and
-**Hold grain**; **Mute drag** mutes the material while editing, and
-**Smooth** sets the drag smoothing. A click without a drag holds the
-preview; releasing after a drag does not start playback.
+The **Scrub settings** panel sets **Scrub len**, **Crossfade**,
+**Release tail** and **Hold grain**; **Mute drag** mutes the material
+while editing, and **Smooth** sets the drag smoothing. A click without a
+drag holds the preview; releasing after a drag does not start playback.
 
 ![Scrub audition](docs/screenshots/upicuitous-scrub-audition.png)
 
-*Focused: scrub audition. The scrub row shapes the preview; the material
-view time bar follows the playhead while dragging.*
+*Focused: scrub audition. The scrub settings shape the preview; the
+material view time bar follows the playhead while scrubbing.*
 
 **Phone / MobMuPlat scrub (OSC)** - UPICuitous listens on UDP port 9000 and
 also joins MobMuPlat's default multicast output `224.0.0.1:54321`, so the
@@ -611,11 +611,6 @@ Graphic Notation Today"** (Hatje Cantz / ZKM, 2024, open access) -
 François-Bernard Mâche's "The UPIC Upside Down" and Brigitte Robindoré's
 "Beyond the Continuum" - and against the official Xenakis dictionary
 entry (Di Scipio, 2023).
-
-Next: see `FUTURE_IDEAS.md` in the private `UPICuitous-docs` repository and
-the Kanso board. The signed playhead,
-MIDI scrub, live reverse and PM voice shipped in v1.25; the FM8 bridge,
-the full FM engine and DAW sync are still flagged as future ideas.
 
 ### Vector button and tool images
 
