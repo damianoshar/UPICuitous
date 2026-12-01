@@ -774,6 +774,10 @@ MainComponent::~MainComponent()
         standaloneAudioHost->close();
     snapshotPublisher.retireReader();
     snapshotPublisher.clear();
+#if GUERRERO_INTEGRATION
+    guerreroSchedulePublisher.retireReader (guerreroScheduleLive);
+    guerreroSchedulePublisher.clear();
+#endif
     previewRouter.retireReader();
     previewRouter.clear();
 }

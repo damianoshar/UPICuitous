@@ -7,6 +7,45 @@
 #include "PickedFile.h"
 
 //==============================================================================
+// P0.2b: the message-thread half of the audio handoff.
+//
+// The composition is built into a bounded command stream once, here, and the
+// immutable snapshot is published through the same handover the model uses.
+// The audio thread never builds, allocates or parses.
+//==============================================================================
+
+void MainComponent::publishGuerreroSchedule()
+{
+    auto* snapshot = new upic::GuerreroScheduleSnapshot();
+    snapshot->generation = ++guerreroScheduleGeneration;
+
+    if (guerreroDocument.hasDocument())
+    {
+        upic::GuerreroScheduleOptions options;
+        options.sampleRate = audioSampleRate();
+
+        auto built = upic::buildGuerreroSchedule (guerreroDocument.composition(),
+                                                  options);
+        if (built.success)
+        {
+            snapshot->commands = std::move (built.commands);
+        }
+        else
+        {
+            flash ("Guerrero schedule: " + juce::String (built.error));
+        }
+    }
+
+    guerreroSchedulePublisher.publish (snapshot);
+}
+
+void MainComponent::setGuerreroCompositionForTest (guerrero::Composition value)
+{
+    guerreroDocument.setComposition (std::move (value));
+    publishGuerreroSchedule();
+}
+
+//==============================================================================
 // P0: the canonical composition document's file commands.
 //
 // These are deliberately separate from the UPIC piece's Save/Open: the
@@ -35,6 +74,7 @@ void MainComponent::loadGuerreroDocumentWithDialog()
             }
 
             const auto& c = sp->guerreroDocument.composition();
+            sp->publishGuerreroSchedule();
             sp->flash ("Loaded the Guerrero composition: "
                        + juce::String ((int) c.envelopes.size()) + " envelopes, "
                        + juce::String ((int) c.threads.size()) + " threads, "

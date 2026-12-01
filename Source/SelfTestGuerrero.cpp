@@ -9,6 +9,7 @@
 #include "GuerreroDialog.h"
 #include "GuerreroDocument.h"
 #include "GuerreroSchedule.h"
+#include "GuerreroEventRenderer.h"
 #include "guerrero/core/Curves.h"
 #include "guerrero/upic/GuerreroUpicPlan.h"
 #endif
@@ -2435,6 +2436,46 @@ void upic::runGuerreroScheduleChecks (SelfTest& t)
         cursor.stop();
         t.check (cursor.atEnd(),
                  "Guerrero schedule: stop drops the remaining commands");
+    }
+
+    // P0.2b: the audio renderer plays the command stream. The first note runs
+    // from sample 0 to sample 250 at 1 kHz; its release ends by sample 300.
+    {
+        upic::GuerreroScheduleSnapshot snap;
+        snap.generation = 1;
+        snap.commands = schedule.commands;
+
+        upic::GuerreroEventRenderer renderer;
+        renderer.prepare (1000.0);
+
+        juce::AudioBuffer<float> audio (2, 400);
+        audio.clear();
+
+        const bool produced = renderer.render (&snap, true, 400,
+                                               audio.getWritePointer (0),
+                                               audio.getWritePointer (1));
+        t.check (produced,
+                 "Guerrero renderer: a scheduled note produces audio");
+        t.check (audio.getMagnitude (0, 0, 200) > 0.0f,
+                 "Guerrero renderer: sound before the note-off");
+        t.check (audio.getMagnitude (0, 300, 100) < 0.01f,
+                 "Guerrero renderer: silence after the release");
+    }
+
+    // P0.2b: the host audio block consumes the published schedule.
+    {
+        MainComponent mc;
+        mc.prepareToPlay (256, 1000.0);
+        mc.setGuerreroCompositionForTest (crossing);
+        mc.clickPlayForTest();
+
+        juce::AudioBuffer<float> audio (2, 256);
+        audio.clear();
+        juce::AudioSourceChannelInfo info (&audio, 0, 256);
+        mc.getNextAudioBlock (info);
+
+        t.check (audio.getMagnitude (0, 0, 256) > 0.0f,
+                 "Guerrero renderer: the host audio block plays the schedule");
     }
 #else
     juce::ignoreUnused (t);

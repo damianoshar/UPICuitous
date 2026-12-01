@@ -14,6 +14,7 @@
 #include "UpicEngine.h"
 #include "DocumentSession.h"
 #include "ModelSnapshot.h"
+#include "GuerreroEventRenderer.h"
 #include "ScoreEditor.h"
 #include "ScoreViewBar.h"
 #include "Knob.h"
@@ -2901,6 +2902,12 @@ public:
     void loadGuerreroDocumentWithDialog();
     void saveGuerreroDocumentWithDialog();
 
+    // P0.2b: build and publish the audio schedule from the current canonical
+    // composition. Called after a load and when Play starts. The audio thread
+    // takes the immutable snapshot and renders it; this build runs on the
+    // message thread.
+    void publishGuerreroSchedule();
+
     // Remove and destroy the parameter dialog if one is open. Safe to call
     // when nothing is open.
     //
@@ -2932,6 +2939,14 @@ public:
     // document), separate from the UPIC projection in the piece. Loaded and
     // saved through the File menu; not yet projected into arcs/events.
     upic::GuerreroDocument guerreroDocument;
+
+    // P0.2b: the audio-thread renderer and the immutable schedule handover.
+    // `guerreroScheduleLive` is audio-thread owned; the publisher is message
+    // thread owned.
+    upic::GuerreroEventRenderer guerreroRenderer;
+    SnapshotHandover<upic::GuerreroScheduleSnapshot> guerreroSchedulePublisher;
+    upic::GuerreroScheduleSnapshot* guerreroScheduleLive = nullptr;
+    std::uint64_t guerreroScheduleGeneration = 0;
 
     // Page context captured when the dialog opened. Arc ids are page-local and
     // the transport can advance the active page during playback, so an Apply
@@ -2976,6 +2991,9 @@ public:
     // impossible on the current page, which is how the apply ordering is
     // verified (an unchanged recipe must return before any generation).
     bool setGuerreroRecipeForTest (int arcId, const upic::GuerreroRecipe& recipe);
+
+    // P0.2b test hook: install a composition and publish its audio schedule.
+    void setGuerreroCompositionForTest (guerrero::Composition value);
 
     // Test hooks for page identity: add a copy of the current page (so arc ids
     // overlap) and switch to it without going through the transport. The page
