@@ -19,6 +19,12 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Check the dependency boundaries
+        # The same check the local gate runs (scripts/build.ps1). It needs no
+        # build, and it is the check that says whether every source file is
+        # in every project - the Android build included (B6).
+        run: powershell -ExecutionPolicy Bypass -File scripts/check-boundaries.ps1
+
       - name: Fetch JUCE
         run: python Tools/fetch_juce.py
 

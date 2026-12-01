@@ -55,6 +55,16 @@ jobs:
             exit 1
           fi
 
+      - name: Sync the Android source list with the .jucer
+        # The generated CMakeLists carries a snapshot of the project's file
+        # list from the day the Projucer wrote it. The snapshot goes stale as
+        # soon as a file is added to Source/ - and a stale snapshot is a
+        # broken build: the Android link misses every symbol the new file
+        # defines (KI-014). The list is rebuilt from the .jucer here, so the
+        # release APK always compiles every source file the project has.
+        shell: pwsh
+        run: ./scripts/fix_android.ps1 -SyncSources
+
       - name: Accept Android SDK licenses
         run: |
           SDKMANAGER="$(command -v sdkmanager || find /usr/local/lib/android/sdk/cmdline-tools -name sdkmanager -type f | head -n1)"

@@ -14,11 +14,20 @@
       B3  the Projucer project (.jucer) lists every source file on disk
       B4  the plugin's two CMake targets carry the same, complete source list
       B5  the generated Visual Studio project lists every source file on disk
+      B6  the Android build compiles every source file on disk
 
     B3 and B5 catch the silent omission: a new .cpp that the Projucer does
     not know about is not compiled by the app project, so the gate would pass
     without ever building it. B4 catches the same omission in the plugin,
     where a new engine would otherwise be missing from the VST3.
+
+    B6 is the same omission in the generated Android project - the list that
+    actually drifted (KI-014: it held 27 of the 90 .cpp files for four days,
+    and the Android link failed with 21 undefined symbols). The list the
+    Android build uses is the generated file's list after the sync with the
+    .jucer (scripts/fix_android.ps1 -SyncSources does the sync, and
+    scripts/android_sources.ps1 knows how), because the committed snapshot of
+    a generated file is allowed to lag - the build never uses a lagging list.
 
     The check is a source-level check on purpose: it runs in a second, it
     needs no build, and it works on a tree that does not compile yet.
@@ -36,6 +45,10 @@ param(
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
+
+# the Android source list: the .jucer is the source of truth, the generated
+# CMakeLists carries a snapshot of it
+. (Join-Path $PSScriptRoot "android_sources.ps1")
 
 # ------------------------------------------------------------------ rules ---
 
@@ -273,14 +286,42 @@ function Get-VisualStudioSourceFiles([string] $repoRoot) {
 }
 
 function Get-TreeManifest([string] $repoRoot) {
+    # the Android project: the generated CMakeLists carries a snapshot of the
+    # project's file list, and the build uses the list after the sync with
+    # the .jucer (scripts/fix_android.ps1 -SyncSources does the sync)
+    $jucerPath = Join-Path $repoRoot "UPICuitous.jucer"
+    $jucerText = ""
+    if (Test-Path $jucerPath) {
+        $jucerText = [IO.File]::ReadAllText($jucerPath, [Text.Encoding]::UTF8)
+    }
+    $jucerEntries = @(Get-UpicJucerSourceEntries $jucerText)
+
+    $androidText = ""
+    $androidPath = Join-Path $repoRoot "Builds\Android\app\CMakeLists.txt"
+    if (Test-Path $androidPath) {
+        $androidText = [IO.File]::ReadAllText($androidPath, [Text.Encoding]::UTF8)
+    }
+    $androidReadable = $false
+    $androidSources = @()
+    if ($androidText -ne "") {
+        $androidReadable = Test-UpicAndroidSourceList $androidText
+        if ($androidReadable) {
+            $synced = Sync-UpicAndroidSourceList $androidText $jucerEntries
+            $androidSources = @(Get-UpicAndroidSourceEntries $synced | Where-Object { $_ -like '*.cpp' })
+        }
+    }
+
     return @{
-        SourceCpp     = @(Get-SourceCppFiles $repoRoot)
-        JucerFiles    = @(Get-JucerSourceFiles $repoRoot)
-        PluginTargets = @{
+        SourceCpp       = @(Get-SourceCppFiles $repoRoot)
+        JucerFiles      = @(Get-JucerSourceFiles $repoRoot)
+        PluginTargets   = @{
             "UPICuitousPlugin"          = @(Get-CMakeTargetSources $repoRoot "UPICuitousPlugin")
             "UPICuitousPluginSmokeTest" = @(Get-CMakeTargetSources $repoRoot "UPICuitousPluginSmokeTest")
         }
-        VisualStudio  = @(Get-VisualStudioSourceFiles $repoRoot)
+        VisualStudio    = @(Get-VisualStudioSourceFiles $repoRoot)
+        AndroidPresent  = ($androidText -ne "")
+        AndroidReadable = $androidReadable
+        AndroidSources  = $androidSources
     }
 }
 
@@ -321,6 +362,24 @@ function Find-ManifestViolations($manifest) {
             if ($manifest.VisualStudio -notcontains $n) {
                 $violations += "B5 the generated Visual Studio project lists every source file: Source/$n is not in the project"
             }
+        }
+    }
+
+    # B6: the Android build must compile every source file. The list it uses
+    # is the generated file's list after the sync with the .jucer, because
+    # the committed snapshot of a generated file is allowed to lag - the
+    # build never uses a lagging list.
+    if ($manifest.AndroidPresent) {
+        if (-not $manifest.AndroidReadable) {
+            $violations += "B6 the Android build compiles every source file: the generated CMakeLists has no add_library block, so its source list cannot be read"
+        }
+        foreach ($n in $names) {
+            if ($manifest.AndroidSources -notcontains $n) {
+                $violations += "B6 the Android build compiles every source file: Source/$n is not in the Android build"
+            }
+        }
+        foreach ($n in @($manifest.AndroidSources | Where-Object { $names -notcontains $_ })) {
+            $violations += "B6 the Android build compiles every source file: the Android build lists Source/$n, which is not on disk"
         }
     }
     return $violations
@@ -387,13 +446,16 @@ function Invoke-SelfTest {
 
     # the manifest rules
     $manifest = @{
-        SourceCpp     = @("Source/MainComponent.cpp", "Source/CardLayoutEngine.cpp")
-        JucerFiles    = @("Source/MainComponent.cpp", "Source/CardLayoutEngine.cpp")
-        PluginTargets = @{
+        SourceCpp      = @("Source/MainComponent.cpp", "Source/CardLayoutEngine.cpp")
+        JucerFiles     = @("Source/MainComponent.cpp", "Source/CardLayoutEngine.cpp")
+        PluginTargets  = @{
             "UPICuitousPlugin"          = @("MainComponent.cpp", "CardLayoutEngine.cpp")
             "UPICuitousPluginSmokeTest" = @("MainComponent.cpp", "CardLayoutEngine.cpp")
         }
-        VisualStudio  = @("MainComponent.cpp", "CardLayoutEngine.cpp")
+        VisualStudio   = @("MainComponent.cpp", "CardLayoutEngine.cpp")
+        AndroidPresent = $true
+        AndroidReadable = $true
+        AndroidSources = @("MainComponent.cpp", "CardLayoutEngine.cpp")
     }
     $v = @(Find-ManifestViolations $manifest)
     $results += @{ Name = "a complete manifest has no violation"; Ok = ($v.Count -eq 0) }
@@ -427,6 +489,31 @@ function Invoke-SelfTest {
     $results += @{ Name = "a tree without a generated Visual Studio project is skipped"
                    Ok = ($v.Count -eq 0) }
 
+    # the Android rules: the list the build uses has to be the whole tree
+    $broken = $manifest.Clone()
+    $broken.AndroidSources = @("MainComponent.cpp")
+    $v = @(Find-ManifestViolations $broken)
+    $results += @{ Name = "a source file missing from the Android build is a violation"
+                   Ok = (($v -join " | ") -match "not in the Android build") }
+
+    $broken = $manifest.Clone()
+    $broken.AndroidSources = @("MainComponent.cpp", "CardLayoutEngine.cpp", "Ghost.cpp")
+    $v = @(Find-ManifestViolations $broken)
+    $results += @{ Name = "a source file in the Android build that is not on disk is a violation"
+                   Ok = (($v -join " | ") -match "which is not on disk") }
+
+    $broken = $manifest.Clone()
+    $broken.AndroidReadable = $false
+    $v = @(Find-ManifestViolations $broken)
+    $results += @{ Name = "a generated Android CMake without a source list is a violation"
+                   Ok = (($v -join " | ") -match "no add_library block") }
+
+    $broken = $manifest.Clone()
+    $broken.AndroidPresent = $false
+    $v = @(Find-ManifestViolations $broken)
+    $results += @{ Name = "a tree without a generated Android project is skipped"
+                   Ok = ($v.Count -eq 0) }
+
     # the manifest readers: the check has to read the real manifests, not
     # just the rule engine
     $jucerText = @'
@@ -443,6 +530,36 @@ function Invoke-SelfTest {
     $v = @(Get-JucerSourceFilesFromText $jucerText)
     $results += @{ Name = "the .jucer reader finds the Source entries only"
                    Ok = ($v.Count -eq 2 -and $v -contains "Source/MainComponent.cpp") }
+
+    # the Android reader and the sync: a generated file with a stale list
+    $androidText = @'
+add_library( ${BINARY_NAME}
+
+    SHARED
+
+    "../../../Source/Old.cpp"
+    "../../../Source/Old.h"
+    "../../../JUCE/modules/juce_core/juce_core.cpp"
+)
+
+set_source_files_properties(
+    "../../../Source/Old.h"
+    "../../../JUCE/modules/juce_core/juce_core.h"
+    PROPERTIES HEADER_FILE_ONLY TRUE)
+'@
+    $entries = @(Get-UpicJucerSourceEntries $jucerText)
+    $synced = Sync-UpicAndroidSourceList $androidText $entries
+    $v = @(Get-UpicAndroidSourceEntries $synced)
+    $results += @{ Name = "the Android reader finds the app's compile units"
+                   Ok = ($v.Count -eq 2 -and $v -contains "MainComponent.cpp" -and $v -notcontains "Old.cpp") }
+    $h = @(Get-UpicAndroidHeaderEntries $synced)
+    $results += @{ Name = "the Android reader finds the files that are not compiled"
+                   Ok = ($h.Count -eq 1 -and $h -contains "CardLayoutEngine.h") }
+    $results += @{ Name = "the sync leaves the JUCE entries alone"
+                   Ok = (($synced -match 'JUCE/modules/juce_core/juce_core\.cpp') -and
+                         ($synced -match 'JUCE/modules/juce_core/juce_core\.h')) }
+    $results += @{ Name = "the sync is idempotent"
+                   Ok = ((Sync-UpicAndroidSourceList $synced $entries) -eq $synced) }
 
     $cmakeText = @'
 target_sources(UPICuitousPlugin PRIVATE
@@ -529,5 +646,11 @@ if ($manifest.VisualStudio.Count -gt 0) {
 else {
     Write-Host "    B5 the generated Visual Studio project: not generated here (skipped)"
 }
-Write-Host "    dependency boundaries: 5 rules, 0 violations" -ForegroundColor Green
+if ($manifest.AndroidPresent) {
+    Write-Host "    B6 the Android build compiles all $($manifest.AndroidSources.Count) source files"
+}
+else {
+    Write-Host "    B6 the generated Android project: not here (skipped)"
+}
+Write-Host "    dependency boundaries: 6 rules, 0 violations" -ForegroundColor Green
 exit 0

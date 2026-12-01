@@ -23,6 +23,27 @@ jobs:
   windows:
     uses: ./.github/workflows/windows.yml
 
+  boundaries:
+    # The dependency-boundary check (scripts/check-boundaries.ps1) needs no
+    # build and no JUCE tree: it reads the project files and answers in two
+    # seconds whether every source file is in every build. It used to run
+    # only on the machine of whoever was working - which is how the Android
+    # source list could stay 63 files behind for four days while every other
+    # list was complete (KI-015).
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Check the dependency boundaries
+        shell: pwsh
+        run: ./scripts/check-boundaries.ps1
+
   android:
     runs-on: ubuntu-latest
     permissions:
@@ -61,6 +82,16 @@ jobs:
       - name: Verify the Android project matches the .jucer
         shell: pwsh
         run: ./scripts/fix_android.ps1 -Verify
+
+      - name: Sync the Android source list with the .jucer
+        # The generated CMakeLists carries a snapshot of the project's file
+        # list from the day the Projucer wrote it. The snapshot goes stale as
+        # soon as a file is added to Source/ - and a stale snapshot is a
+        # broken build: the Android link misses every symbol the new file
+        # defines (KI-014). The list is rebuilt from the .jucer here, so the
+        # build always compiles every source file the project has.
+        shell: pwsh
+        run: ./scripts/fix_android.ps1 -SyncSources
 
       - name: Accept Android SDK licenses
         run: |

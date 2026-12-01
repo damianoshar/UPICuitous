@@ -19,13 +19,26 @@
     against the .jucer, so a drift is reported instead of silently breaking
     the APK build.
 
+    A THIRD thing is a snapshot: the generated CMakeLists carries the
+    project's file list from the day the Projucer wrote it. The snapshot goes
+    stale as soon as a file is added to Source/, and a stale snapshot is a
+    broken build - the Android link then misses every symbol the new file
+    defines (that is what broke the Android job on 2026-11-26: the list held
+    27 of the repository's 90 .cpp files). The list is therefore rebuilt from
+    the .jucer, which is the source of truth (scripts/android_sources.ps1
+    knows how), and -SyncSources does that and nothing else - the CI runs it
+    before the Android build, so the build always compiles every source file
+    the project has.
+
     Usage:
-        .\scripts\fix_android.ps1            # fix the NDK line + verify
+        .\scripts\fix_android.ps1            # fix the NDK line + the source list + verify
         .\scripts\fix_android.ps1 -Verify    # only verify, change nothing
+        .\scripts\fix_android.ps1 -SyncSources  # only rebuild the source list
 #>
 [CmdletBinding()]
 param(
     [switch] $Verify,
+    [switch] $SyncSources,
     [string] $NdkVersion = "28.1.13356709"
 )
 
@@ -38,6 +51,10 @@ $rootGradle = Join-Path $android "build.gradle"
 $wrapper = Join-Path $android "gradle\wrapper\gradle-wrapper.properties"
 $manifest = Join-Path $android "app\src\main\AndroidManifest.xml"
 $appCMake = Join-Path $android "app\CMakeLists.txt"
+
+# the source list: the .jucer is the source of truth, the generated file
+# carries a snapshot of it
+. (Join-Path $PSScriptRoot "android_sources.ps1")
 
 if (-not (Test-Path $jucer)) { throw "UPICuitous.jucer not found" }
 if (-not (Test-Path $appGradle)) { throw "Builds/Android/app/build.gradle not found" }
@@ -60,6 +77,9 @@ $want = @{
 }
 $projectVersion = [string] $jx.JUCERPROJECT.version
 
+# the project's Source/ files, in the order the Projucer lists them
+$jucerEntries = @(Get-UpicJucerSourceEntries ([IO.File]::ReadAllText($jucer, [Text.Encoding]::UTF8)))
+
 $problems = @()
 
 function Get-Setting([string] $text, [string] $pattern, [string] $name) {
@@ -69,6 +89,33 @@ function Get-Setting([string] $text, [string] $pattern, [string] $name) {
         return $null
     }
     return $m.Groups[1].Value.Trim()
+}
+
+# ------------------------------------------------------- the source list ---
+# The generated CMakeLists carries the project's file list from the day the
+# Projucer wrote it. The snapshot goes stale as soon as a file is added to
+# Source/, and a stale snapshot is a broken build: the Android link misses
+# every symbol the new file defines (KI-014 - the list held 27 of the 90
+# .cpp files for four days, and 25 CI runs were red).
+#
+# So the list is rebuilt from the .jucer, which is the source of truth. The
+# -SyncSources switch does exactly that and nothing else: the CI runs it
+# before the Android build, so the build always compiles every source file
+# the project has - whatever the snapshot in the repository says.
+if ($SyncSources) {
+    if (-not (Test-Path $appCMake)) { throw "Builds/Android/app/CMakeLists.txt not found" }
+    $text = [IO.File]::ReadAllText($appCMake, [Text.Encoding]::UTF8)
+    $synced = Sync-UpicAndroidSourceList $text $jucerEntries
+    if ($synced -ne $text) {
+        [IO.File]::WriteAllText($appCMake, $synced, (New-Object System.Text.UTF8Encoding($false)))
+        $written = @(Get-UpicAndroidSourceEntries $synced)
+        $cpp = @($written | Where-Object { $_ -like '*.cpp' }).Count
+        Write-Host "  the Android source list now has $($written.Count) files ($cpp of them .cpp) - the .jucer's list" -ForegroundColor Cyan
+    }
+    else {
+        Write-Host "  the Android source list is already the .jucer's list" -ForegroundColor Cyan
+    }
+    exit 0
 }
 
 # ------------------------------------------- the generated CMakeLists
@@ -416,6 +463,15 @@ if (Test-Path $appCMake) {
             Write-Host "  the generated CMakeLists now uses the fetched JUCE tree" -ForegroundColor Cyan
             $cmText = $repaired
         }
+        # and the source list: the .jucer's files, not the snapshot's
+        $synced = Sync-UpicAndroidSourceList $cmText $jucerEntries
+        if ($synced -ne $cmText) {
+            [IO.File]::WriteAllText($appCMake, $synced, (New-Object System.Text.UTF8Encoding($false)))
+            $written = @(Get-UpicAndroidSourceEntries $synced)
+            $cpp = @($written | Where-Object { $_ -like '*.cpp' }).Count
+            Write-Host "  the Android source list now has $($written.Count) files ($cpp of them .cpp) - the .jucer's list" -ForegroundColor Cyan
+            $cmText = $synced
+        }
     }
     elseif ($cmText -match '\.\./\.\./\.\./JuceLibraryCode/(modules|include_juce|JuceHeader)') {
         $problems += "the generated CMakeLists still points at JuceLibraryCode (run this script without -Verify to fix it)"
@@ -439,6 +495,33 @@ if (Test-Path $appCMake) {
     $cmakeHex = Get-Setting $cmText '-DJUCE_APP_VERSION_HEX=([^]]+)\]\]' "the CMakeLists version hex"
     if ($cmakeHex -ne $hex) {
         $problems += "the generated CMakeLists says JUCE_APP_VERSION_HEX=$cmakeHex, the .jucer project version is '$projectVersion' ($hex)"
+    }
+
+    # the source list: the .jucer has to know every source file on disk, or
+    # the Android build compiles a tree that is not the one the project says
+    $diskCpp = @()
+    $sourceDir = Join-Path $root "Source"
+    if (Test-Path $sourceDir) {
+        $diskCpp = @(Get-ChildItem $sourceDir -File -Filter "*.cpp" | ForEach-Object { $_.Name })
+    }
+    $jucerCpp = @($jucerEntries | Where-Object { $_.Compile } | ForEach-Object { $_.Name })
+    foreach ($n in $diskCpp) {
+        if ($jucerCpp -notcontains $n) {
+            $problems += "the .jucer does not list Source/$n - the Android build would not compile it"
+        }
+    }
+    foreach ($n in $jucerCpp) {
+        if ($diskCpp -notcontains $n) {
+            $problems += "the .jucer lists Source/$n, but there is no such file"
+        }
+    }
+    # the snapshot in the repository may lag - the build syncs it - but it is
+    # worth saying so: a developer who opens the project without running the
+    # script gets the stale list.
+    $committed = @(Get-UpicAndroidSourceEntries $cmText)
+    $behind = @($diskCpp | Where-Object { $committed -notcontains $_ })
+    if ($behind.Count -gt 0) {
+        Write-Host "  the Android source list in the repository is $($behind.Count) files behind the .jucer - the build syncs it (scripts/fix_android.ps1 -SyncSources)" -ForegroundColor Yellow
     }
 }
 

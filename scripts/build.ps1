@@ -405,7 +405,7 @@ catch {
     Die "the dependency-boundary check failed: $_"
 }
 if ($boundaryRc -ne 0) { Die "the dependency-boundary check failed" }
-$boundarySummary = "5 rules, 0 violations"
+$boundarySummary = "6 rules, 0 violations"
 
 # ------------------------------------------------------------------- app ---
 $appOk = $true
