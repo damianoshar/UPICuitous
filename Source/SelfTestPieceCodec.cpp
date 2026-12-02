@@ -576,6 +576,80 @@ void upic::runPieceCodecChecks (upic::SelfTest& t)
                "the document that comes back is the document that went in");
     }
 
+    // --- the pages' own identity (P0.1f) -----------------------------------
+    // A page's index is its place and a place moves; the id is the page's
+    // own identity. An old document's pages have none, so they get the one
+    // their place gives them, and a document that carries ids keeps them.
+    {
+        const auto twoPages = juce::JSON::parse (
+            "{\"pages\":[{\"duration\":30,\"nextArcId\":1,\"arcs\":[]},"
+            "{\"duration\":30,\"nextArcId\":1,\"arcs\":[]}]}");
+
+        upic::PieceModel candidate;
+        upic::PieceDiagnostics diag;
+        check (upic::pieceFromVar (twoPages, candidate, diag),
+               "a document with two old pages loads");
+        check (candidate.pages.size() == 2
+               && candidate.pages[0].id == 1 && candidate.pages[1].id == 2,
+               "the pages of an old document get an identity of their own",
+               candidate.pages.size() == 2
+                   ? juce::String (candidate.pages[0].id) + ", "
+                     + juce::String (candidate.pages[1].id) : juce::String ("no pages"));
+
+        // the old document is written back without the ids: it is the file
+        // it was, byte for byte.
+        const auto oldDoc = upic::pieceToVar (candidate);
+        auto* written = arrayOf (oldDoc, "pages");
+        check (written != nullptr && written->size() == 2
+               && ! (*written)[0].hasProperty ("id")
+               && ! (*written)[1].hasProperty ("id"),
+               "an old document is written without the page identities");
+    }
+    {
+        const auto withIds = juce::JSON::parse (
+            "{\"pages\":[{\"id\":5,\"duration\":30,\"nextArcId\":1,\"arcs\":[]},"
+            "{\"id\":9,\"duration\":30,\"nextArcId\":1,\"arcs\":[]}]}");
+
+        upic::PieceModel candidate;
+        upic::PieceDiagnostics diag;
+        check (upic::pieceFromVar (withIds, candidate, diag),
+               "a document with page identities loads");
+        check (candidate.pages.size() == 2
+               && candidate.pages[0].id == 5 && candidate.pages[1].id == 9,
+               "a document keeps the identities its pages carry",
+               candidate.pages.size() == 2
+                   ? juce::String (candidate.pages[0].id) + ", "
+                     + juce::String (candidate.pages[1].id) : juce::String ("no pages"));
+        check (diag.renamedIds == 0, "the identities of a document need no repair",
+               juce::String (diag.renamedIds));
+
+        const auto withIdsDoc = upic::pieceToVar (candidate);
+        auto* written = arrayOf (withIdsDoc, "pages");
+        check (written != nullptr && written->size() == 2
+               && (int) (*written)[0].getProperty ("id", 0) == 5
+               && (int) (*written)[1].getProperty ("id", 0) == 9,
+               "a page that does not sit where its identity says writes it");
+    }
+    {
+        const auto sameId = juce::JSON::parse (
+            "{\"pages\":[{\"id\":4,\"duration\":30,\"nextArcId\":1,\"arcs\":[]},"
+            "{\"id\":4,\"duration\":30,\"nextArcId\":1,\"arcs\":[]}]}");
+
+        upic::PieceModel candidate;
+        upic::PieceDiagnostics diag;
+        check (upic::pieceFromVar (sameId, candidate, diag),
+               "a document with two pages of one identity loads");
+        check (candidate.pages.size() == 2
+               && candidate.pages[0].id == 4 && candidate.pages[1].id != 4
+               && candidate.pages[1].id > 0,
+               "the first page of an identity keeps it and the other gets a free one",
+               candidate.pages.size() == 2
+                   ? juce::String (candidate.pages[0].id) + ", "
+                     + juce::String (candidate.pages[1].id) : juce::String ("no pages"));
+        check (diag.renamedIds == 1, "the repair of a page identity is reported",
+               juce::String (diag.renamedIds));
+    }
+
     // --- a document may carry keys the app does not know -------------------
     {
         const auto loaded = load (document (

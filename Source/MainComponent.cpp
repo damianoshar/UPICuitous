@@ -44,6 +44,10 @@ MainComponent::MainComponent(bool pluginMode)
     envelopes = upic::defaultEnvelopes();
     ampTables = upic::defaultAmplitudeTables();   // WP2: the identity table
     pages.push_back(upic::demoPage());
+    // P0.1f: the first page gets an identity of its own, so the page is the
+    // same page wherever it is looked at (a later page, a saved piece, the
+    // document bridge).
+    pages.back().id = 1;
     for (int i = 0; i < upic::kMaxSampleSlots; ++i)
     {
         upic::SampleSlot s;
@@ -761,6 +765,9 @@ void MainComponent::buildCombos()
                 return;
             }
             upic::Page p; p.durationSec = curPage().durationSec;
+            // P0.1f: the new page gets an identity of its own. It is a new
+            // page, not a copy of the one it was made next to.
+            p.id = nextPageIdLocked();
             pages.insert(pages.begin() + currentPage + 1, p);
             currentPage++;
             seekPlayhead(0.0);
@@ -783,7 +790,11 @@ void MainComponent::buildCombos()
                        + " pages (the limit) - delete one before duplicating one");
                 return;
             }
-            pages.insert(pages.begin() + currentPage + 1, curPage());
+            // P0.1f: the copy is a page of its own, so it gets its own id.
+            // Two pages with one id would make the identity useless.
+            upic::Page copy = curPage();
+            copy.id = nextPageIdLocked();
+            pages.insert(pages.begin() + currentPage + 1, copy);
             currentPage++;
             seekPlayhead(0.0);
             bumpPageEpoch();
