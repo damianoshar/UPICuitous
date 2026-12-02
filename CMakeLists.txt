@@ -115,6 +115,7 @@ if (GUERRERO_AVAILABLE)
         "${GUERRERO_SOURCE_DIR}/guerrero/core/ThreadTransforms.cpp"
         "${GUERRERO_SOURCE_DIR}/guerrero/core/CompositionIO.cpp"
         "${GUERRERO_SOURCE_DIR}/guerrero/core/SoundMassRealization.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/core/RhythmicRealization.cpp"
         "${GUERRERO_SOURCE_DIR}/guerrero/core/FormalSection.cpp"
         "${GUERRERO_SOURCE_DIR}/guerrero/upic/GuerreroUpicPlan.cpp")
 endif()

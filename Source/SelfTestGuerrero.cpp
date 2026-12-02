@@ -3199,12 +3199,54 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
                  "Guerrero workbench: the status reports an empty document",
                  workbench.statusText());
 
+        // The A4 realisation requires a voice assignment on the thread.
+        c.threads[0].voiceId = 1;
         wb.setGuerreroCompositionForTest (c);
         wb.showGuerreroWorkbench();
         t.check (workbench.statusText().contains ("revision 1")
                      && workbench.statusText().contains ("identity"),
                  "Guerrero workbench: the status reports the document",
                  workbench.statusText());
+
+        // --- M2: the Geometry tab edits the document -----------------------
+        auto& document = wb.guerreroDocumentForTest();
+        t.check (workbench.curveListText().contains ("Envelope 1")
+                     && workbench.curveListText().contains ("Seed 2")
+                     && workbench.curveListText().contains ("Thread 3"),
+                 "Guerrero workbench: the curve list is the document",
+                 workbench.curveListText());
+
+        juce::String editError;
+        const auto revisionBefore = document.revision();
+        const bool applied = workbench.applyKnots (0, "0 7.5 1\n2 8.5 1", editError);
+        t.check (applied
+                     && std::abs (document.composition().envelopes[0].knots[0].log2Hz - 7.5)
+                            < 1.0e-9,
+                 "Guerrero workbench: a knot edit is applied", editError);
+        t.check (document.revision() == revisionBefore + 1
+                     && document.composition().envelopes[0].knots.size() == 2,
+                 "Guerrero workbench: the edit is one revision",
+                 juce::String ((juce::int64) document.revision()));
+
+        document.undo();
+        t.check (std::abs (document.composition().envelopes[0].knots[0].log2Hz
+                           - std::log2 (100.0)) < 1.0e-9,
+                 "Guerrero workbench: one undo restores the curve",
+                 juce::String (document.composition().envelopes[0].knots[0].log2Hz));
+
+        const auto revisionAfterUndo = document.revision();
+        const bool refused = workbench.applyKnots (0, "x y z", editError);
+        t.check (! refused && editError.isNotEmpty()
+                     && document.revision() == revisionAfterUndo,
+                 "Guerrero workbench: a refused edit changes nothing", editError);
+
+        // --- M2: the Rhythm tab previews -----------------------------------
+        const auto preview = workbench.previewRhythmAndMaterials (0, "5 6 7 8", "3 2", 3);
+        t.check (preview.contains ("Resultant:")
+                     && preview.contains ("counterpoint:")
+                     && preview.contains ("held:")
+                     && preview.contains ("repeated (x3):"),
+                 "Guerrero workbench: the rhythm and material previews run", preview);
 
         workbench.setTab (3);
         t.check (workbench.getTab() == 3

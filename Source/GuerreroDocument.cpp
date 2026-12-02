@@ -257,6 +257,34 @@ namespace upic
         commit (std::move (value));
     }
 
+    bool GuerreroDocument::editComposition (
+        const std::function<bool (guerrero::Composition&, std::string&)>& edit,
+        std::string& error)
+    {
+        if (! loaded)
+        {
+            error = "no document";
+            return false;
+        }
+
+        // Work on a copy: a refused edit must leave everything untouched.
+        guerrero::Composition candidate = document;
+        if (! edit (candidate, error))
+            return false;
+
+        if (! candidate.validate())
+        {
+            const auto errors = candidate.getValidationErrors();
+            error = errors.empty() ? "the edited composition is not valid"
+                                   : errors.front();
+            return false;
+        }
+
+        commit (std::move (candidate));
+        error.clear();
+        return true;
+    }
+
     void GuerreroDocument::clear() noexcept
     {
         document = {};

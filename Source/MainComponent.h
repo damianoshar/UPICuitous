@@ -3119,6 +3119,7 @@ public:
     // Test hooks for the dialog lifecycle.
     int guerreroOverlayGenerationForTest() const { return guerreroOverlayGeneration; }
     upic::GuerreroWorkbench& guerreroWorkbenchForTest() { return guerreroWorkbench; }
+    upic::GuerreroDocument& guerreroDocumentForTest() { return guerreroDocument; }
 #endif
 
     // Regenerate one Guerrero arc from its stored recipe, in place: the host id
