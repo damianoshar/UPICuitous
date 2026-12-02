@@ -26,7 +26,13 @@
 //==============================================================================
 upic::Page& MainComponent::curPage()
 {
-    if (pages.empty()) pages.push_back(upic::Page());
+    if (pages.empty())
+    {
+        pages.push_back(upic::Page());
+        // P0.1f: a page that is built here has no identity yet. It gets one
+        // of its own, so the page is the same page wherever it is looked at.
+        pages.back().id = 1;
+    }
     currentPage = juce::jlimit(0, (int)pages.size() - 1, currentPage);
     return pages[(size_t)currentPage];
 }
@@ -36,6 +42,42 @@ const upic::Page& MainComponent::curPage() const
     if (pages.empty()) return emptyFallback;
     int idx = juce::jlimit(0, (int)pages.size() - 1, currentPage);
     return pages[(size_t)idx];
+}
+
+//==============================================================================
+// P0.1f: the pages' own identity.
+//
+// A page's index is its place in the piece, and a place moves: inserting,
+// deleting or reordering a page changes every later index. The id is the
+// page's own identity, and it travels with the page. It is what lets the
+// host (and the document bridge) talk about "that page" instead of "the
+// page at index 3".
+int MainComponent::nextPageIdLocked() const
+{
+    return upic::nextBankId (pages, 1);
+}
+
+void MainComponent::ensurePageIdsLocked()
+{
+    // The pages that already have an id keep it. The ones that do not (an
+    // old piece, a page built by hand) get the first free id.
+    for (auto& p : pages)
+        if (p.id <= 0)
+            p.id = nextPageIdLocked();
+}
+
+int MainComponent::pageIdForTest (int index) const
+{
+    if (index < 0 || index >= (int) pages.size()) return -1;
+    return pages[(size_t) index].id;
+}
+
+int MainComponent::pageCountWithIdsForTest() const
+{
+    int n = 0;
+    for (const auto& p : pages)
+        if (p.id > 0) ++n;
+    return n;
 }
 
 //==============================================================================
@@ -3087,7 +3129,10 @@ bool MainComponent::setGuerreroRecipeForTest (int arcId, const upic::GuerreroRec
 int MainComponent::addPageCopyForTest()
 {
     const juce::ScopedLock l (dataLock);
-    pages.insert (pages.begin() + currentPage + 1, curPage());
+    // P0.1f: the copy is a page of its own, so it gets its own id.
+    upic::Page copy = curPage();
+    copy.id = nextPageIdLocked();
+    pages.insert (pages.begin() + currentPage + 1, copy);
     currentPage++;
     return currentPage;
 }

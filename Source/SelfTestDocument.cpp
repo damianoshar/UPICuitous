@@ -287,4 +287,40 @@ void upic::runDocumentCharacterizationChecks (upic::SelfTest& t)
                            && ! out.hasProperty ("tuning");
         check (noExtras, "R0 a plain piece does not grow the optional features");
     }
+
+    // --- P0.1f: the pages' own identity -------------------------------------
+    // A page's index is its place and a place moves; the id is the page's
+    // own identity. It has to be unique inside the piece, it has to travel
+    // with the page through a save and a load, and a copy of a page is a
+    // page of its own.
+    {
+        auto idHolder = std::make_unique<MainComponent> (true);
+        auto& idMc = *idHolder;
+        idMc.setSize (1280, 800);
+
+        const int firstId = idMc.pageIdForTest (0);
+        idMc.addPageCopyForTest();
+        const int copyId = idMc.pageIdForTest (1);
+
+        check (firstId > 0 && copyId > 0 && copyId != firstId,
+               "P0.1f a copy of a page is a page of its own",
+               juce::String (firstId) + ", " + juce::String (copyId));
+        check (idMc.pageCountWithIdsForTest() == idMc.pageCountForTest(),
+               "P0.1f every page of the piece carries an identity",
+               juce::String (idMc.pageCountWithIdsForTest()) + " of "
+                 + juce::String (idMc.pageCountForTest()));
+
+        // the identities survive a save and a load
+        const auto savedPages = idMc.pieceToVar();
+        auto idSecondHolder = std::make_unique<MainComponent> (true);
+        auto& idSecond = *idSecondHolder;
+        idSecond.setSize (1280, 800);
+        check (idSecond.loadFromVar (savedPages),
+               "P0.1f the piece with the page identities loads");
+        check (idSecond.pageIdForTest (0) == firstId
+               && idSecond.pageIdForTest (1) == copyId,
+               "P0.1f the page identities survive the round trip",
+               juce::String (idSecond.pageIdForTest (0)) + ", "
+                 + juce::String (idSecond.pageIdForTest (1)));
+    }
 }

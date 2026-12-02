@@ -28,6 +28,14 @@ namespace upic
     //---------------- Page ----------------
     struct Page
     {
+        //---------------- the page's own identity ----------------
+        // The page's INDEX is its place in the piece, and a place moves: a
+        // page that is inserted, deleted or reordered changes its index. The
+        // id is the page's own identity inside the piece, and it travels with
+        // the page when the page moves. 0 means "not assigned yet" - the piece
+        // hands every page it holds an id of its own.
+        int id = 0;
+
         double durationSec = 30.0;
         double tempoBpm    = 120.0; // musical time: beats per minute
         std::vector<Arc> arcs;

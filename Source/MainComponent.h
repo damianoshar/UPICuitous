@@ -774,6 +774,9 @@ public:
     bool waveFromSelectedSlotForTest() { return waveFromSelectedSlot(); }
     int zoneCountForTest() const { return (int) curPage().zones.size(); }
     int pageCountForTest() const { return (int) pages.size(); }
+    // P0.1f: the pages' own identity (the id is not the index).
+    int pageIdForTest (int index) const;
+    int pageCountWithIdsForTest() const;
     juce::String flashMessageForTest() const { return flashMsg; }
     // --- F2/F3: the wavetable and envelope libraries ---
     int waveformCountForTest() const { return (int) waveforms.size(); }
@@ -2673,6 +2676,14 @@ private:
 
     upic::Page& curPage();
     const upic::Page& curPage() const;
+    // P0.1f: the next free page id. A page's index is its place and a place
+    // moves; the id is the page's own identity inside the piece. The caller
+    // holds the model lock.
+    int nextPageIdLocked() const;
+    // Gives every page an id if it does not have one yet (an old piece that
+    // was loaded, or a page that was built by hand). The caller holds the
+    // model lock.
+    void ensurePageIdsLocked();
     void refreshBoxes();
     void refreshScoreBinding();
     void updateStatus();

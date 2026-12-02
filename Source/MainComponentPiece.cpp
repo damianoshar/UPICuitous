@@ -129,6 +129,10 @@ void MainComponent::commitPieceModel (const upic::PieceModel& m,
         document.selection().channel = channels.empty() ? -1 : channels.front().id;
         document.selection().sequence = sequences.empty() ? -1 : sequences.front().id;
         pages = m.pages;
+        // P0.1f: every page of the piece carries an identity of its own. A
+        // piece that was built by hand (or by an older version) may have
+        // pages without one; they get the first free id.
+        ensurePageIdsLocked();
         sampleSlots = m.sampleSlots;
     }
     // The frequency-table editor captured a page/space in the piece that was
