@@ -664,3 +664,90 @@ void MainComponent::exportMusicXmlWithDialog()
                 [sp] (Job& job) { sp->flash (job.message); });
         });
 }
+
+//==============================================================================
+// The export inspector: the same projection, shown before anything is written.
+//==============================================================================
+juce::String MainComponent::exportInspectorText (const upic::Page& page,
+                                                 double stepSeconds,
+                                                 const std::vector<ExportLine>& lines,
+                                                 const ExportReport& report)
+{
+    juce::String s;
+    s << "Page: " << report.arcs << " arc(s), "
+      << juce::String ((page.tempoBpm > 1.0) ? page.tempoBpm : 120.0, 1) << " BPM, "
+      << juce::String (stepSeconds, 3) << " s pitch grid\n";
+
+    if (lines.empty())
+        s << "No playable arc: Live arcs are a performance source, and an arc "
+             "needs at least two points.\n";
+    else
+        s << report.lines << " line(s), " << report.notes << " note(s) to export\n";
+
+    for (const auto& line : lines)
+    {
+        double from = 0.0, to = 0.0;
+        if (! line.notes.empty())
+        {
+            from = line.notes.front().start;
+            to = line.notes.back().end;
+        }
+
+        s << "  Arc " << line.arcId << " ("
+          << (line.mode == 0 ? "Osc" : line.mode == 1 ? "Sample" : "PM")
+          << "): " << (int) line.notes.size() << " note(s), "
+          << juce::String (from, 3) << "-" << juce::String (to, 3) << " s\n";
+    }
+
+    if (report.skippedLive > 0 || report.skippedEmpty > 0)
+        s << "Skipped: " << report.skippedLive << " Live arc(s), "
+          << report.skippedEmpty << " empty arc(s)\n";
+
+    if (report.clampedPitches > 0)
+        s << "Clamped: " << report.clampedPitches << " of "
+          << report.quantisedSteps << " step(s) to MIDI 0-127\n";
+
+    if (report.warpIgnored)
+        s << "Time: score time; the page's audio warp is not represented\n";
+
+    s << "\nWhat the files cannot say:\n"
+         "- pitch is rounded to the nearest semitone\n"
+         "- a glide becomes a run of notes on the grid\n"
+         "- the envelope, wavetable, PM and modulators are not written\n"
+         "- Live arcs are not written (a performance source)\n"
+         "- a warped page's audio timing is not written\n"
+         "- MIDI: one track per arc, program 0; MusicXML: one part per arc, 4/4\n";
+    return s;
+}
+
+void MainComponent::showExportInspector()
+{
+    upic::Page page;
+    {
+        const juce::ScopedLock l (dataLock);
+        page = curPage();
+    }
+
+    const double step = 0.125;
+    std::vector<ExportLine> lines;
+    ExportReport report;
+    projectPageToLines (page, step, lines, report);
+
+    auto* window = new juce::AlertWindow ("Export issues", "",
+                                          juce::MessageBoxIconType::NoIcon);
+    window->addTextBlock (exportInspectorText (page, step, lines, report));
+    window->addButton ("Export MIDI...", 1);
+    window->addButton ("Export MusicXML...", 2);
+    window->addButton ("Close", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+
+    juce::Component::SafePointer<MainComponent> sp (this);
+    window->enterModalState (true,
+        juce::ModalCallbackFunction::create ([sp] (int result)
+        {
+            if (sp == nullptr)
+                return;
+
+            if (result == 1) sp->exportMidiWithDialog();
+            else if (result == 2) sp->exportMusicXmlWithDialog();
+        }), true);
+}

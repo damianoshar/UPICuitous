@@ -581,6 +581,15 @@ public:
     void exportMidiWithDialog();
     void exportMusicXmlWithDialog();
 
+    // The export inspector: the projection's losses before anything is
+    // written, plus what neither format can carry. The text is pure (the
+    // self-test checks it); the panel opens with the two export commands.
+    static juce::String exportInspectorText (const upic::Page& page,
+                                             double stepSeconds,
+                                             const std::vector<ExportLine>& lines,
+                                             const ExportReport& report);
+    void showExportInspector();
+
     // The sample decode, off the message thread: the file is decoded into
     // the import, and the message thread installs it in the slot.
     struct SampleImport
