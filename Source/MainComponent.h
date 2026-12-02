@@ -2953,6 +2953,11 @@ public:
     upic::GuerreroScheduleSnapshot* guerreroScheduleLive = nullptr;
     std::uint64_t guerreroScheduleGeneration = 0;
 
+    // P0.2e: per-voice host material overrides, copied into the schedule
+    // snapshot on publication. Voices without an entry use the current draw
+    // voice (`snapshot.material`).
+    std::map<std::int64_t, upic::GuerreroHostMaterial> guerreroVoiceMaterials;
+
     // Page context captured when the dialog opened. Arc ids are page-local and
     // the transport can advance the active page during playback, so an Apply
     // must be bound to the page the dialog was opened on - otherwise the same
@@ -2999,6 +3004,11 @@ public:
 
     // P0.2b test hook: install a composition and publish its audio schedule.
     void setGuerreroCompositionForTest (guerrero::Composition value);
+
+    // P0.2e test hook: assign a host material to one Guerrero voice and
+    // republish the schedule.
+    void setGuerreroVoiceMaterialForTest (
+        std::int64_t voiceId, const upic::GuerreroHostMaterial& material);
 
     // P0.1b test hook: project the installed composition; returns the number
     // of arcs inserted, or -1 when nothing could be projected.
