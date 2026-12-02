@@ -503,6 +503,50 @@ public:
     static StemExport exportStemsToDir (const juce::File& dir, const ExportModel& model,
                                         const std::function<bool (int percent)>& progress = {});
 
+    //--------------------------------------------------------------------------
+    // The MIDI export.
+    //
+    // Arcs are continuous pitch contours over score seconds; a standard MIDI
+    // file holds discrete notes, so the export is a projection - like the
+    // piece itself - and every loss is reported, never silent. The export
+    // issue matrix:
+    //
+    //   pitch            rounded to the nearest semitone (quantisedSteps)
+    //   glide            read on a fixed grid; the contour becomes a run of
+    //                    notes (stepSeconds), repeated pitches are merged
+    //   out of 0..127    clamped and counted (clampedPitches)
+    //   envelope         NOT exported (the file has no envelope)
+    //   wavetable        NOT exported: the track's program is the place-holder 0
+    //   PM / modulators  NOT exported (only the arc's own pitch line is)
+    //   Live arcs        NOT exported: a performance source, not a score
+    //   page time warp   NOT exported: the file is in score time, not audio time
+    //   intensity        the note velocity (arc intensity x point pressure)
+    //--------------------------------------------------------------------------
+    struct MidiExportReport
+    {
+        int arcs = 0;              // arcs considered on the page
+        int tracks = 0;            // tracks written (one per exported arc)
+        int notes = 0;             // note pairs written
+        int skippedLive = 0;       // Live arcs (a performance source)
+        int skippedEmpty = 0;      // arcs with no usable contour
+        int clampedPitches = 0;    // steps outside MIDI 0..127, clamped
+        int quantisedSteps = 0;    // steps rounded to the nearest semitone
+        double stepSeconds = 0.0;  // the pitch grid the contour was read on
+        bool warpIgnored = false;  // the page's time warp is not in the file
+        juce::String summary() const;
+    };
+
+    // Build a standard MIDI file from the page. Pure (no I/O, no model
+    // access), so the self-test drives it directly. Returns false when no
+    // arc could be exported; the report says why.
+    static bool buildMidiFile (const upic::Page& page,
+                               double stepSeconds,
+                               juce::MidiFile& out,
+                               MidiExportReport& report);
+
+    // The File-menu command: choose a .mid target and write it as a job.
+    void exportMidiWithDialog();
+
     // The sample decode, off the message thread: the file is decoded into
     // the import, and the message thread installs it in the slot.
     struct SampleImport
