@@ -4157,6 +4157,7 @@ Taken from the review's own §62 "patterns to avoid", plus the adaptations in
 | The Sample card's two rows (2026-12-01) | **shipped** | `d174356` | the Sample card follows the Pitch card - row 1: Slot, Load sample, Rev, Pitch; row 2: Norm, Fade, Reset, Mon, Capture, Slot -> Wave, Extract, then the Ref, level, grain and input knobs; the break is the description's `newLine` on Normalise (the field the Pitch card already uses), so no app code names the Sample tab, and the engine's plain-before-knob order puts the knobs at the end of the second row; `SelfTestMaterialInspector.cpp` adds one check that reads the rows out of the built card (the cells that share a bottom); app selftest 4,301/4,304 (three timing checks missed under the foreground game's load - the Live-tab stopwatch and the two absolute realtime budgets; both per-arc ratio checks passed), golden render `0x6d7571bdd80e3cd9` unchanged, legacy fixture `8BF28ABA7975` unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS, boundaries 6 rules / 0 violations (90 source files). |
 | The Sample card's knob column (2026-12-02) | **shipped** | `b9763ab` | the Sample card's four knobs (Ref, level, grain, input) stand in the card's right column and span the two rows beside them, so the rows are neighbours instead of being separated by the knobs' height (the 68 px band is gone - the gap is 12 px); the card engine's span grew from one knob to a group (the cells that carry `spansRows` and follow each other share the right column), the material description says so (`Cell::spansRows`), and the app names no cell; the Pitch card and every card without a span lay out identically to before, which a throwaway engine harness proved by comparing the old and new engine; `SelfTestMaterialInspector.cpp` adds "v1.36 the Sample card's knobs are a column that spans the rows"; app selftest 4,302/4,305 (the three timing checks missed under the foreground game's load - the Live-tab stopwatch and the two absolute realtime budgets), golden render `0x6d7571bdd80e3cd9` unchanged, legacy fixture `8BF28ABA7975` unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS, boundaries 6 rules / 0 violations (90 source files). |
 | The README screenshots (2026-12-02) | **shipped** | `6a65fe7` | the three UI screenshots are regenerated from the app itself, offscreen: `Source/Main.cpp` has a `--screenshot` mode (a 1280x800 window rendered at 1.25x to 1600x1000; no window is shown, nothing is captured, no focus is taken) and `Tools/make_readme_screenshots.py` writes the demo piece (a synthesized 1.6 s sample at ref 261.63 Hz and 14 arcs across the oscillator, sample, live and PM layers) and drives the app for each image; the mode ticks the app's timer once (the Clock and Status cards were blank without a message loop) and moves the material time bar to the scrub position; the overview shows the four toolbar bands, the two Sample images show the two-row card with its knob column and the arc ratio curves (0.25x-4x); the README's toolbar paragraph and the two captions follow; app selftest 4,305/4,305, golden render `0x6d7571bdd80e3cd9` unchanged, legacy fixture `8BF28ABA7975` unchanged, boundaries 6 rules / 0 violations (90 source files); the plugin is untouched (the app entry point is not compiled into it). |
+| The Sample selftest's Android text (2026-12-02) | **shipped** | `b54000d` | the v1.35 and v1.36 checks' detail strings streamed a `size_t` (`rows.size()`, `slotRow.size()`, `editsRow.size()`, `knobCells.size()`) into a `juce::String`; Android's clang rejects that insertion as ambiguous, so the counts are cast to `int`; the check bodies, the reads and the PASS names are unchanged; app selftest 4,305/4,305, golden render `0x6d7571bdd80e3cd9` unchanged, legacy fixture `8BF28ABA7975` unchanged, boundaries 6 rules / 0 violations (90 source files). |
 
 Baseline commit: `b5368b1` (0.38.0), app selftest 1,785/1,785, legacy fixture
 `8BF28ABA7975…`, plugin 0.38.0, smoke 22/22, pluginval strictness 5 SUCCESS.
@@ -9540,4 +9541,32 @@ the app images are rendered offscreen by the script.
 boundaries 6 rules / 0 violations (90 source files). The plugin is untouched
 - `Source/Main.cpp` is not part of its target list - so the plugin
 smoke/pluginval leg was not re-run for this phase.
+
+### The Sample selftest's Android text record (2026-12-02)
+
+The two new Sample-card checks build on Android again.
+
+**The problem.** Both checks write their failure detail through
+`juce::String::operator<<`, and both streamed a `size_t` into it:
+`rows.size()` in v1.35, and `slotRow.size()`, `editsRow.size()` and
+`knobCells.size()` in v1.36. MSVC, macOS clang and gcc accept the insertion;
+Android's clang finds it ambiguous between the integer and `double`
+overloads and stopped the Android job at
+`SelfTestMaterialInspector.cpp:426` and `:504` on the run for `bf41587`.
+The two-rows commit `d174356` had introduced the first; `b9763ab` copied it
+into the second.
+
+**The fix.** The counts are cast to `int` before the insertion. Nothing else
+changes: the same cells are read, the same rows are compared and the PASS
+names are the same. The app gate is green after the cast - app selftest
+4,305/4,305, golden render `0x6d7571bdd80e3cd9` unchanged, legacy fixture
+`8BF28ABA7975` unchanged, boundaries 6 rules / 0 violations (90 source
+files).
+
+**The other jobs.** The same run was red on macOS and Linux, but those
+failures predate the Sample-card work: the R6.2 baseline run (`efc5e34`)
+already fails the same R4.4 temp-file permission checks, the R5.1 off-by-one
+zone fill (`FF283A48` vs `FF283A49`), the Linux image-font pixel checks and
+the host-prepare timing checks. The Android compile error was the only
+failure this work introduced.
 
