@@ -1213,7 +1213,7 @@ void upic::runLegacyFixtureChecks (upic::SelfTest& t)
 // these checks pin the projection's contract: one track per exported arc, the
 // page tempo, semitone rounding, velocity from intensity, the flat-line merge,
 // clamping, Live/empty skipping, and the file's own round trip.
-void upic::runMidiExportChecks (upic::SelfTest& t)
+void upic::runScoreExportChecks (upic::SelfTest& t)
 {
     auto check = [&t] (bool ok, const juce::String& name, const juce::String& detail = {})
     {
@@ -1253,7 +1253,7 @@ void upic::runMidiExportChecks (upic::SelfTest& t)
     page.arcs = { rising, flat, live, dot };
 
     juce::MidiFile file;
-    MainComponent::MidiExportReport report;
+    MainComponent::ExportReport report;
     // A sixth of a second per step: the octave's midpoints fall on whole
     // semitones (two per step), so the expected notes do not depend on a
     // half-semitone tie.
@@ -1262,8 +1262,8 @@ void upic::runMidiExportChecks (upic::SelfTest& t)
     check (built, "MIDI export: the page builds a file", report.summary());
     check (report.arcs == 4, "MIDI export: every arc is considered",
            juce::String (report.arcs));
-    check (report.tracks == 2, "MIDI export: one track per exported arc",
-           juce::String (report.tracks));
+    check (report.lines == 2, "MIDI export: one track per exported arc",
+           juce::String (report.lines));
     check (report.skippedLive == 1, "MIDI export: a Live arc is not exported",
            juce::String (report.skippedLive));
     check (report.skippedEmpty == 1, "MIDI export: a one-point arc is not exported",
@@ -1383,7 +1383,7 @@ void upic::runMidiExportChecks (upic::SelfTest& t)
         extreme.arcs = { low, high };
 
         juce::MidiFile f2;
-        MainComponent::MidiExportReport r2;
+        MainComponent::ExportReport r2;
         check (MainComponent::buildMidiFile (extreme, 0.25, f2, r2),
                "MIDI export: an extreme page still builds");
         // Two 0.25 s steps on each of the two arcs, all out of range.
@@ -1396,10 +1396,102 @@ void upic::runMidiExportChecks (upic::SelfTest& t)
         upic::Page onlyLive;
         onlyLive.arcs = { live };
         juce::MidiFile f3;
-        MainComponent::MidiExportReport r3;
+        MainComponent::ExportReport r3;
         check (! MainComponent::buildMidiFile (onlyLive, 0.25, f3, r3),
                "MIDI export: a page with no playable arc is refused");
         check (r3.summary().contains ("no playable arc"),
                "MIDI export: the refusal says why", r3.summary());
+    }
+
+    // MusicXML: one part per exported line, 4/4 measures, spelled pitches.
+    {
+        juce::XmlElement score ("score-partwise");
+        MainComponent::ExportReport xr;
+        check (MainComponent::buildMusicXmlFile (page, 1.0 / 6.0, score, xr),
+               "MusicXML export: the page builds a score");
+        check (xr.lines == 2 && xr.notes == 7,
+               "MusicXML export: the projection matches the MIDI one",
+               juce::String (xr.lines) + " / " + juce::String (xr.notes));
+
+        check (score.hasTagName ("score-partwise")
+                   && score.getStringAttribute ("version") == "4.0",
+               "MusicXML export: a MusicXML 4.0 score-partwise");
+
+        auto* partList = score.getChildByName ("part-list");
+        check (partList != nullptr && partList->getNumChildElements() == 2,
+               "MusicXML export: one score-part per exported line",
+               juce::String (partList != nullptr ? partList->getNumChildElements() : -1));
+
+        auto* part = score.getChildElement (1);   // part-list, then the parts
+        check (part != nullptr && part->hasTagName ("part")
+                   && part->getNumChildElements() == 1,
+               "MusicXML export: the first part has one 4/4 measure",
+               juce::String (part != nullptr ? part->getNumChildElements() : -1));
+
+        auto* measure = part != nullptr ? part->getChildElement (0) : nullptr;
+        auto* attributes = measure != nullptr ? measure->getChildByName ("attributes") : nullptr;
+        auto* divisions = attributes != nullptr ? attributes->getChildByName ("divisions") : nullptr;
+        auto* sound = measure != nullptr ? measure->getChildByName ("sound") : nullptr;
+        check (divisions != nullptr && divisions->getAllSubText().trim() == "480"
+                   && sound != nullptr
+                   && std::abs (sound->getDoubleAttribute ("tempo") - 120.0) < 1.0e-9,
+               "MusicXML export: 480 divisions per quarter at the page tempo");
+
+        auto* note = measure != nullptr ? measure->getChildByName ("note") : nullptr;
+        auto* pitch = note != nullptr ? note->getChildByName ("pitch") : nullptr;
+        auto* step = pitch != nullptr ? pitch->getChildByName ("step") : nullptr;
+        auto* alter = pitch != nullptr ? pitch->getChildByName ("alter") : nullptr;
+        auto* octave = pitch != nullptr ? pitch->getChildByName ("octave") : nullptr;
+        auto* duration = note != nullptr ? note->getChildByName ("duration") : nullptr;
+        check (step != nullptr && step->getAllSubText().trim() == "A"
+                   && alter != nullptr && alter->getAllSubText().trim() == "1"
+                   && octave != nullptr && octave->getAllSubText().trim() == "3"
+                   && duration != nullptr && duration->getAllSubText().trim() == "160",
+               "MusicXML export: the first note is A#3 for 160 divisions");
+
+        const auto text = MainComponent::musicXmlText (score);
+        check (text.startsWith ("<?xml")
+                   && text.contains ("<!DOCTYPE score-partwise")
+                   && text.contains ("<score-partwise"),
+               "MusicXML export: the file carries the declaration and the doctype");
+        check (juce::XmlDocument::parse (text) != nullptr,
+               "MusicXML export: the written file is well-formed XML");
+    }
+
+    // A note that crosses a bar line is split and tied.
+    {
+        upic::Page crossing;
+        crossing.tempoBpm = 120.0;
+        upic::Arc arc;
+        arc.id = 7;
+        arc.intensity = 1.0f;
+        arc.points = { { 1.9, 220.0, 1.0f }, { 2.1, 220.0, 1.0f } };
+        crossing.arcs = { arc };
+
+        juce::XmlElement score ("score-partwise");
+        MainComponent::ExportReport xr;
+        check (MainComponent::buildMusicXmlFile (crossing, 0.125, score, xr),
+               "MusicXML export: the crossing line builds");
+
+        auto* part = score.getChildElement (1);
+        auto* m1 = part != nullptr ? part->getChildElement (0) : nullptr;
+        auto* m2 = part != nullptr ? part->getChildElement (1) : nullptr;
+
+        auto tieType = [] (juce::XmlElement* measure) -> juce::String
+        {
+            if (measure == nullptr) return {};
+            for (int i = 0; i < measure->getNumChildElements(); ++i)
+            {
+                auto* n = measure->getChildElement (i);
+                if (n == nullptr || ! n->hasTagName ("note")) continue;
+                if (auto* tie = n->getChildByName ("tie"))
+                    return tie->getStringAttribute ("type");
+            }
+            return {};
+        };
+
+        check (tieType (m1) == "start" && tieType (m2) == "stop",
+               "MusicXML export: a note across a bar line is split and tied",
+               tieType (m1) + " / " + tieType (m2));
     }
 }

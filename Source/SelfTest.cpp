@@ -107,7 +107,7 @@ int upic::runSelfTest()
     upic::runDspChecks (t);
     upic::runAudioThreadChecks (t);
     upic::runLoadedPieceChecks (t);
-upic::runMidiExportChecks (t);
+upic::runScoreExportChecks (t);
     upic::runLegacyFixtureChecks (t);
     upic::runThreadValueChecks (t);
     upic::runPieceStateChecks (t);

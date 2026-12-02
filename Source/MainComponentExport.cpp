@@ -157,21 +157,21 @@ void MainComponent::exportStems()
 void MainComponent::updateStatus() {}
 
 //==============================================================================
-// The MIDI export.
+// The score exports: MIDI and MusicXML.
 //
-// Arcs are continuous pitch contours; a standard MIDI file is discrete notes,
-// so this is a projection with a report (see MidiExportReport in the header
-// for the issue matrix). The conversion is deliberately pure: the self-test
-// builds the file in memory and inspects the events.
+// Arcs are continuous pitch contours; both file formats are discrete notes, so
+// this is a projection with a report (see ExportReport in the header for the
+// issue matrix). The projection is shared and pure: the self-test builds both
+// files in memory and inspects them.
 //==============================================================================
-juce::String MainComponent::MidiExportReport::summary() const
+juce::String MainComponent::ExportReport::summary() const
 {
-    if (tracks == 0)
+    if (lines == 0)
         return "no playable arc on this page (Live arcs and empty contours are "
                "not exported)";
 
     juce::String s;
-    s << tracks << " track(s), " << notes << " note(s) on a "
+    s << lines << " line(s), " << notes << " note(s) on a "
       << juce::String (stepSeconds, 3) << " s pitch grid";
 
     if (quantisedSteps > 0)
@@ -189,34 +189,18 @@ juce::String MainComponent::MidiExportReport::summary() const
     return s;
 }
 
-bool MainComponent::buildMidiFile (const upic::Page& page, double stepSeconds,
-                                   juce::MidiFile& out, MidiExportReport& report)
+bool MainComponent::projectPageToLines (const upic::Page& page, double stepSeconds,
+                                        std::vector<ExportLine>& lines,
+                                        ExportReport& report)
 {
-    report = MidiExportReport();
+    lines.clear();
+    report = ExportReport();
     report.arcs = (int) page.arcs.size();
     report.stepSeconds = stepSeconds;
     report.warpIgnored = std::abs (page.warp) > 1.0e-6;
 
-    const double bpm = (page.tempoBpm > 1.0) ? page.tempoBpm : 120.0;
-    const int ticksPerQuarter = 480;
-    out.setTicksPerQuarterNote (ticksPerQuarter);
-
-    auto toTicks = [bpm] (double seconds)
-    {
-        return (juce::int64) std::llround (seconds * bpm / 60.0 * 480.0);
-    };
-
-    // The conductor track: the page's tempo (or the 120 BPM default) and 4/4.
-    juce::MidiMessageSequence conductor;
-    conductor.addEvent (juce::MidiMessage::tempoMetaEvent (
-                            juce::roundToInt (60000000.0 / bpm)), 0.0);
-    conductor.addEvent (juce::MidiMessage::timeSignatureMetaEvent (4, 4), 0.0);
-    out.addTrack (conductor);
-
     const double step = (stepSeconds > 0.0 && std::isfinite (stepSeconds))
                             ? stepSeconds : 0.125;
-
-    struct Note { double start = 0.0, end = 0.0; int note = 0; int velocity = 0; };
 
     for (const auto& arc : page.arcs)
     {
@@ -261,7 +245,9 @@ bool MainComponent::buildMidiFile (const upic::Page& page, double stepSeconds,
             return (double) a.i + u * ((double) b.i - (double) a.i);
         };
 
-        std::vector<Note> notes;
+        ExportLine line;
+        line.arcId = arc.id;
+        line.mode = arc.mode;
 
         for (size_t p = 0; p + 1 < pts.size(); ++p)
         {
@@ -291,33 +277,66 @@ bool MainComponent::buildMidiFile (const upic::Page& page, double stepSeconds,
 
                 // A continuous line that stays on one semitone is one held
                 // note, not a run of identical attacks.
-                if (! notes.empty() && notes.back().note == note
-                    && notes.back().velocity == velocity
-                    && std::abs (notes.back().end - t) < 1.0e-9)
+                if (! line.notes.empty() && line.notes.back().pitch == note
+                    && line.notes.back().velocity == velocity
+                    && std::abs (line.notes.back().end - t) < 1.0e-9)
                 {
-                    notes.back().end = end;
+                    line.notes.back().end = end;
                 }
                 else
                 {
-                    notes.push_back (Note{ t, end, note, velocity });
+                    line.notes.push_back (ExportNote{ t, end, note, velocity });
                 }
             }
         }
 
-        if (notes.empty()) { ++report.skippedEmpty; continue; }
+        if (line.notes.empty()) { ++report.skippedEmpty; continue; }
 
+        report.notes += (int) line.notes.size();
+        lines.push_back (std::move (line));
+        ++report.lines;
+    }
+
+    return ! lines.empty();
+}
+
+bool MainComponent::buildMidiFile (const upic::Page& page, double stepSeconds,
+                                   juce::MidiFile& out, ExportReport& report)
+{
+    std::vector<ExportLine> lines;
+    if (! projectPageToLines (page, stepSeconds, lines, report))
+        return false;
+
+    const double bpm = (page.tempoBpm > 1.0) ? page.tempoBpm : 120.0;
+    const int ticksPerQuarter = 480;
+    out.setTicksPerQuarterNote (ticksPerQuarter);
+
+    auto toTicks = [bpm] (double seconds)
+    {
+        return (juce::int64) std::llround (seconds * bpm / 60.0 * 480.0);
+    };
+
+    // The conductor track: the page's tempo (or the 120 BPM default) and 4/4.
+    juce::MidiMessageSequence conductor;
+    conductor.addEvent (juce::MidiMessage::tempoMetaEvent (
+                            juce::roundToInt (60000000.0 / bpm)), 0.0);
+    conductor.addEvent (juce::MidiMessage::timeSignatureMetaEvent (4, 4), 0.0);
+    out.addTrack (conductor);
+
+    for (const auto& line : lines)
+    {
         juce::MidiMessageSequence track;
         // Meta type 0x03 is the track name.
         track.addEvent (juce::MidiMessage::textMetaEvent (
-                            0x03, "Arc " + juce::String (arc.id) + " ("
-                            + (arc.mode == 0 ? "Osc"
-                               : arc.mode == 1 ? "Sample" : "PM")
+                            0x03, "Arc " + juce::String (line.arcId) + " ("
+                            + (line.mode == 0 ? "Osc"
+                               : line.mode == 1 ? "Sample" : "PM")
                             + ")"), 0.0);
         // The timbre is not represented; program 0 is a neutral place-holder.
         track.addEvent (juce::MidiMessage::programChange (1, 0), 0.0);
 
         int written = 0;
-        for (const auto& n : notes)
+        for (const auto& n : line.notes)
         {
             const juce::int64 on = toTicks (n.start);
             const juce::int64 off = toTicks (n.end);
@@ -325,20 +344,219 @@ bool MainComponent::buildMidiFile (const upic::Page& page, double stepSeconds,
 
             // Insertion order keeps a note-off before the next note-on when
             // two notes abut on the same tick.
-            track.addEvent (juce::MidiMessage::noteOn (1, n.note, (juce::uint8) n.velocity),
+            track.addEvent (juce::MidiMessage::noteOn (1, n.pitch, (juce::uint8) n.velocity),
                             (double) on);
-            track.addEvent (juce::MidiMessage::noteOff (1, n.note), (double) off);
+            track.addEvent (juce::MidiMessage::noteOff (1, n.pitch), (double) off);
             ++written;
         }
 
-        if (written == 0) { ++report.skippedEmpty; continue; }
-
+        if (written == 0) continue;
         out.addTrack (track);
-        ++report.tracks;
-        report.notes += written;
     }
 
-    return report.tracks > 0;
+    return out.getNumTracks() > 1;   // the conductor is always there
+}
+
+namespace {
+
+const char* musicXmlType (int divisions)
+{
+    return divisions == 1920 ? "whole"
+         : divisions == 960  ? "half"
+         : divisions == 480  ? "quarter"
+         : divisions == 240  ? "eighth"
+         : divisions == 120  ? "16th"
+         : divisions == 60   ? "32nd"
+         : nullptr;
+}
+
+void musicXmlPitch (int pitch, juce::String& step, int& alter, int& octave)
+{
+    static const char* const steps[12] =
+        { "C", "C", "D", "D", "E", "F", "F", "G", "G", "A", "A", "B" };
+    static const int alters[12] = { 0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 1, 0 };
+
+    const int pc = ((pitch % 12) + 12) % 12;
+    step = steps[pc];
+    alter = alters[pc];
+    octave = pitch / 12 - 1;
+}
+
+void musicXmlRest (juce::XmlElement& measure, int duration)
+{
+    auto* note = measure.createNewChildElement ("note");
+    note->createNewChildElement ("rest");
+    note->createNewChildElement ("duration")->addTextElement (juce::String (duration));
+    note->createNewChildElement ("voice")->addTextElement ("1");
+    if (const char* type = musicXmlType (duration))
+        note->createNewChildElement ("type")->addTextElement (type);
+}
+
+void musicXmlNote (juce::XmlElement& measure, int pitch, int duration,
+                   bool tieStart, bool tieStop)
+{
+    auto* note = measure.createNewChildElement ("note");
+
+    juce::String step;
+    int alter = 0, octave = 0;
+    musicXmlPitch (pitch, step, alter, octave);
+
+    auto* p = note->createNewChildElement ("pitch");
+    p->createNewChildElement ("step")->addTextElement (step);
+    if (alter != 0)
+        p->createNewChildElement ("alter")->addTextElement (juce::String (alter));
+    p->createNewChildElement ("octave")->addTextElement (juce::String (octave));
+
+    note->createNewChildElement ("duration")->addTextElement (juce::String (duration));
+
+    if (tieStop)
+        note->createNewChildElement ("tie")->setAttribute ("type", "stop");
+    if (tieStart)
+        note->createNewChildElement ("tie")->setAttribute ("type", "start");
+
+    note->createNewChildElement ("voice")->addTextElement ("1");
+    if (const char* type = musicXmlType (duration))
+        note->createNewChildElement ("type")->addTextElement (type);
+
+    if (tieStart || tieStop)
+    {
+        auto* notations = note->createNewChildElement ("notations");
+        if (tieStop)
+            notations->createNewChildElement ("tied")->setAttribute ("type", "stop");
+        if (tieStart)
+            notations->createNewChildElement ("tied")->setAttribute ("type", "start");
+    }
+}
+
+// One measure of one part: the notes clipped to [mStart, mEnd) in order, the
+// gaps as rests, and the bar filled. A note that crosses the bar line is
+// split and tied (the caller sees tieStop/tieStart from the note's own span).
+void musicXmlMeasure (juce::XmlElement& measure,
+                      const std::vector<MainComponent::ExportNote>& notes,
+                      double mStart, double mEnd, double divisionsPerSecond,
+                      int barDivisions)
+{
+    auto divisionsFrom = [divisionsPerSecond] (double seconds)
+    {
+        return (int) std::llround (seconds * divisionsPerSecond);
+    };
+
+    int cursor = 0;
+    for (const auto& n : notes)
+    {
+        if (n.end <= mStart + 1.0e-9 || n.start >= mEnd - 1.0e-9)
+            continue;
+
+        const double from = std::max (n.start, mStart);
+        const double to = std::min (n.end, mEnd);
+        const int startDiv = divisionsFrom (from - mStart);
+        const int endDiv = divisionsFrom (to - mStart);
+        if (endDiv <= cursor) continue;
+
+        if (startDiv > cursor)
+        {
+            musicXmlRest (measure, startDiv - cursor);
+            cursor = startDiv;
+        }
+
+        const int duration = endDiv - cursor;
+        if (duration > 0)
+        {
+            musicXmlNote (measure, n.pitch, duration,
+                          n.end > mEnd + 1.0e-9,      // continues into the next bar
+                          n.start < mStart - 1.0e-9); // started in the previous bar
+            cursor = endDiv;
+        }
+    }
+
+    if (cursor < barDivisions)
+        musicXmlRest (measure, barDivisions - cursor);
+}
+
+} // namespace
+
+bool MainComponent::buildMusicXmlFile (const upic::Page& page, double stepSeconds,
+                                       juce::XmlElement& out, ExportReport& report)
+{
+    std::vector<ExportLine> lines;
+    if (! projectPageToLines (page, stepSeconds, lines, report))
+        return false;
+
+    const double bpm = (page.tempoBpm > 1.0) ? page.tempoBpm : 120.0;
+    const int divisions = 480;
+    const double divisionsPerSecond = bpm / 60.0 * divisions;
+    const int barDivisions = 4 * divisions;   // 4/4
+
+    double endSeconds = 0.0;
+    for (const auto& line : lines)
+        for (const auto& n : line.notes)
+            endSeconds = std::max (endSeconds, n.end);
+
+    const int endDivisions = (int) std::ceil (endSeconds * divisionsPerSecond);
+    const int measureCount = std::max (1, (endDivisions + barDivisions - 1) / barDivisions);
+
+    out.deleteAllChildElements();
+    out.removeAllAttributes();
+    out.setTagName ("score-partwise");
+    out.setAttribute ("version", "4.0");
+
+    auto* partList = out.createNewChildElement ("part-list");
+    for (size_t i = 0; i < lines.size(); ++i)
+    {
+        auto* scorePart = partList->createNewChildElement ("score-part");
+        scorePart->setAttribute ("id", "P" + juce::String ((int) i + 1));
+        scorePart->createNewChildElement ("part-name")->addTextElement (
+            "Arc " + juce::String (lines[i].arcId));
+    }
+
+    for (size_t i = 0; i < lines.size(); ++i)
+    {
+        auto* part = out.createNewChildElement ("part");
+        part->setAttribute ("id", "P" + juce::String ((int) i + 1));
+
+        const auto& line = lines[i];
+
+        for (int m = 0; m < measureCount; ++m)
+        {
+            auto* measure = part->createNewChildElement ("measure");
+            measure->setAttribute ("number", juce::String (m + 1));
+
+            if (m == 0)
+            {
+                auto* attributes = measure->createNewChildElement ("attributes");
+                attributes->createNewChildElement ("divisions")
+                    ->addTextElement (juce::String (divisions));
+
+                auto* time = attributes->createNewChildElement ("time");
+                time->createNewChildElement ("beats")->addTextElement ("4");
+                time->createNewChildElement ("beat-type")->addTextElement ("4");
+
+                auto* clef = attributes->createNewChildElement ("clef");
+                clef->createNewChildElement ("sign")->addTextElement ("G");
+                clef->createNewChildElement ("line")->addTextElement ("2");
+
+                auto* sound = measure->createNewChildElement ("sound");
+                sound->setAttribute ("tempo", bpm);
+            }
+
+            const double mStart = (double) (m * barDivisions) / divisionsPerSecond;
+            const double mEnd = (double) ((m + 1) * barDivisions) / divisionsPerSecond;
+
+            musicXmlMeasure (*measure, line.notes, mStart, mEnd,
+                             divisionsPerSecond, barDivisions);
+        }
+    }
+
+    return true;
+}
+
+juce::String MainComponent::musicXmlText (const juce::XmlElement& score)
+{
+    return "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+           "<!DOCTYPE score-partwise PUBLIC \"-//Recordare//DTD MusicXML 4.0 "
+           "Partwise//EN\" \"http://www.musicxml.org/dtds/partwise.dtd\">\n"
+           + score.toString (juce::XmlElement::TextFormat().withoutHeader())
+           + "\n";
 }
 
 void MainComponent::exportMidiWithDialog()
@@ -365,7 +583,7 @@ void MainComponent::exportMidiWithDialog()
                 [page, url] (Job& job)
                 {
                     juce::MidiFile file;
-                    MidiExportReport report;
+                    ExportReport report;
                     if (! buildMidiFile (page, 0.125, file, report))
                     {
                         job.ok = false;
@@ -398,3 +616,51 @@ void MainComponent::exportMidiWithDialog()
         });
 }
 
+void MainComponent::exportMusicXmlWithDialog()
+{
+    juce::Component::SafePointer<MainComponent> sp (this);
+
+    upic::file_picker::saveFile ("Export the page as a MusicXML file",
+                                 upic::paths::documentsDirectory(),
+                                 "*.musicxml",
+        [sp] (const juce::URL& url)
+        {
+            if (sp == nullptr || ! url.isWellFormed())
+                return;
+
+            upic::Page page;
+            {
+                const juce::ScopedLock l (sp->dataLock);
+                page = sp->curPage();
+            }
+
+            sp->startJob ("Writing the MusicXML file",
+                [page, url] (Job& job)
+                {
+                    juce::XmlElement score ("score-partwise");
+                    ExportReport report;
+                    if (! buildMusicXmlFile (page, 0.125, score, report))
+                    {
+                        job.ok = false;
+                        job.message = "MusicXML export: " + report.summary();
+                        return;
+                    }
+
+                    const auto text = musicXmlText (score);
+                    juce::String error;
+                    if (! upic::writePickedBytes (url, text.toRawUTF8(),
+                                                  (size_t) text.getNumBytesAsUTF8(),
+                                                  error))
+                    {
+                        job.ok = false;
+                        job.message = "MusicXML export: " + error;
+                        return;
+                    }
+
+                    job.ok = true;
+                    job.message = "Exported " + upic::pickedFileName (url)
+                                  + ": " + report.summary();
+                },
+                [sp] (Job& job) { sp->flash (job.message); });
+        });
+}
