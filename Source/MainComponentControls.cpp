@@ -141,13 +141,13 @@ void MainComponent::buildMaterialControls()
                           "the timbre - the UPIC let the same curve be\n"
                           "the sound and a control signal at once.");
     modRateSlider.setRange (0.05, 20.0, 0.05);
-    modRateSlider.setValue (1.0);
+    modRateSlider.setValue (1.0, juce::dontSendNotification);
     modRateSlider.setNumDecimalPlacesToDisplay (2);
     modRateSlider.setTextValueSuffix (" Hz");
     modRateSlider.setTooltip ("The LFO's rate: 1 Hz is one sweep over a\n"
                               "second of score time.");
     modDepthSlider.setRange (0.0, 1.0, 0.01);
-    modDepthSlider.setValue (0.0);
+    modDepthSlider.setValue (0.0, juce::dontSendNotification);
     modDepthSlider.setNumDecimalPlacesToDisplay (2);
     modDepthSlider.setTooltip ("How deep the modulation goes: 1 is an octave\n"
                               "of pitch, or a full swing of the amplitude.");
@@ -437,7 +437,7 @@ void MainComponent::buildStepControls()
                         "per octave, so a glissando is heard as a staircase\n"
                         "of discrete steps. Off = the continuum.");
     stepDivSlider.setRange (1.0, 99.0, 1.0);
-    stepDivSlider.setValue (12.0);
+    stepDivSlider.setValue (12.0, juce::dontSendNotification);
     stepDivSlider.setTooltip ("Equal divisions per octave: 12 is the\n"
                               "chromatic scale, 19 and 31 the tempered\n"
                               "ones, 7 the diatonic one.");
@@ -518,7 +518,7 @@ void MainComponent::buildFrequencyControls()
     addAndMakeVisible(warpSlider); addAndMakeVisible(warpLab);
     warpSlider.setName("warpSlider");
     warpSlider.setRange (fi::kMinWarp, fi::kMaxWarp, fi::kWarpInterval);
-    warpSlider.setValue (0.0);
+    warpSlider.setValue (0.0, juce::dontSendNotification);
     warpSlider.setNumDecimalPlacesToDisplay (2);
     warpSlider.setTooltip (fi::tooltip (fi::Control::Warp));
     warpLab.setTooltip (fi::labelTooltip (fi::Control::Warp));
@@ -2553,7 +2553,7 @@ void MainComponent::buildMaterialTabs()
     matPmTog.onClick    = [this]{ setMaterial(3); };
     refSlider.setName("refSlider");
     refSlider.setNormalisableRange(juce::NormalisableRange<double>(20.0, 4000.0, 0.01, 0.4));
-    refSlider.setValue(upic::kDefaultRefFreq);
+    refSlider.setValue(upic::kDefaultRefFreq, juce::dontSendNotification);
     refSlider.setTextValueSuffix(" Hz");
     refSlider.setTooltip("Reference pitch: the 1x pitch of the material and the grid's 1x.\n"
                          "On the Sample tab it is the SLOT's Ref (the material's base\n"
@@ -2606,7 +2606,7 @@ void MainComponent::buildMaterialTabs()
                                           upic::sequence_transport::kMaxTempoBpm,
                                           upic::sequence_transport::kTempoIntervalBpm,
                                           upic::sequence_transport::kTempoSkew));
-    tempoSlider.setValue (120.0);
+    tempoSlider.setValue (120.0, juce::dontSendNotification);
     tempoSlider.setName ("tempoSlider");
     tempoSlider.setTooltip (upic::sequence_transport::tempoTooltip());
     tempoSlider.onValueChange = [this]
@@ -2627,14 +2627,14 @@ void MainComponent::buildPmControls()
     pmRatioSlider.setName ("pmRatioSlider");
     pmRatioSlider.setNormalisableRange (juce::NormalisableRange<double> (pm::kRatioMin, pm::kRatioMax,
                                                                        pm::kRatioInterval, pm::kRatioSkew));
-    pmRatioSlider.setValue (pm::kDefaultRatio);
+    pmRatioSlider.setValue (pm::kDefaultRatio, juce::dontSendNotification);
     pmIndexSlider.setName ("pmIndexSlider");
     pmIndexSlider.setNormalisableRange (juce::NormalisableRange<double> (pm::kIndexMin, pm::kIndexMax,
                                                                         pm::kIndexInterval, pm::kIndexSkew));
-    pmIndexSlider.setValue (pm::kDefaultIndex);
+    pmIndexSlider.setValue (pm::kDefaultIndex, juce::dontSendNotification);
     pmFeedbackSlider.setNormalisableRange (juce::NormalisableRange<double> (pm::kFeedbackMin, pm::kFeedbackMax,
                                                                              pm::kFeedbackInterval, pm::kFeedbackSkew));
-    pmFeedbackSlider.setValue (pm::kDefaultFeedback);
+    pmFeedbackSlider.setValue (pm::kDefaultFeedback, juce::dontSendNotification);
     pmFeedbackSlider.onValueChange = [this]{
         if (! score.getSelectedArcs().empty())
         {
@@ -2862,7 +2862,7 @@ void MainComponent::buildSampleControls()
     levelSlider.setName("levelSlider");
     levelSlider.setNormalisableRange (juce::NormalisableRange<double> (sm::kLevelMin, sm::kLevelMax,
                                                                      sm::kLevelInterval, sm::kLevelSkew));
-    levelSlider.setValue (sm::kDefaultLevel);
+    levelSlider.setValue (sm::kDefaultLevel, juce::dontSendNotification);
     levelSlider.onValueChange = [this]{
         if (document.selection().sampleSlot < 0 || document.selection().sampleSlot >= (int) sampleSlots.size()) return;
         const float v = (float) levelSlider.getValue();
@@ -2950,7 +2950,7 @@ void MainComponent::buildLiveInputControls()
     inGainSlider.setName("inGainSlider");
     inGainSlider.setRange(upic::live_input::kInputGainMin, upic::live_input::kInputGainMax,
                            upic::live_input::kInputGainInterval);
-    inGainSlider.setValue(upic::live_input::kDefaultInputGain);
+    inGainSlider.setValue(upic::live_input::kDefaultInputGain, juce::dontSendNotification);
     inGainSlider.onValueChange = [this]{ inputGain = (float) inGainSlider.getValue(); };
 
     // v1.31 (U4): the digitised wave page. The real UPIC could fill the

@@ -94,7 +94,17 @@ void upic::runGoldenRenderChecks (upic::SelfTest& t)
 
     const juce::String hex = "0x" + juce::String::toHexString ((juce::int64) hash);
     check (ok, "golden: the piece renders");
-    check (hash == 0x6d7571bdd80e3cd9ull, "golden: the render matches the reference", hex);
+   #if JUCE_LINUX
+    // The renderer uses the platform's sin/exp2/tanh; Linux's libm and code
+    // generation round some operations a ULP differently from the MSVC and
+    // Apple toolchains, so Linux keeps its own reference of the same render.
+    // The check still guards the engine: any change to the piece's samples
+    // changes the hash.
+    constexpr std::uint64_t expected = 0xd84b9e6ed177b385ull;
+   #else
+    constexpr std::uint64_t expected = 0x6d7571bdd80e3cd9ull;
+   #endif
+    check (hash == expected, "golden: the render matches the reference", hex);
 }
 
 //==============================================================================

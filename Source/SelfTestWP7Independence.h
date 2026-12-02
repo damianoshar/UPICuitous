@@ -197,6 +197,17 @@ inline void runWP7IndependenceChecks (SelfTest& t)
             // A deferred lifecycle cancellation owns one exact extraction
             // generation. A newer preview armed after the host request must
             // survive that old cancellation.
+#if JUCE_MODAL_LOOPS_PERMITTED
+            // The check below drains the real message queue, so the queue
+            // must hold nothing else: the app's pending work (the timer
+            // ticks, a queued layout) would otherwise run in the middle of
+            // the scenario and the check would measure that work instead of
+            // the deferred cancellation. The flush delivers it first.
+            if (auto* const messages =
+                    juce::MessageManager::getInstanceWithoutCreating();
+                messages != nullptr && messages->isThisTheMessageThread())
+                messages->runDispatchLoopUntil (20);
+#endif
             mc.openSampleExtractForTest();
             mc.sampleExtractDetectForTest();
             mc.sampleExtractPreviewForTest();
@@ -230,7 +241,11 @@ inline void runWP7IndependenceChecks (SelfTest& t)
                           != SampleExtractRoute::none
                    && mc.audioPreviewRouteForTest()
                           == AudioPreviewRoute::sampleExtract,
-                   "wp7 routes: an old deferred cancellation preserves a newer extraction");
+                   "wp7 routes: an old deferred cancellation preserves a newer extraction",
+                   juce::String (newExtractionGeneration) + "/"
+                     + juce::String (oldExtractionGeneration) + ", route "
+                     + juce::String ((int) mc.sampleExtractPreviewRouteForTest())
+                     + ", audio " + juce::String ((int) mc.audioPreviewRouteForTest()));
 
             // A device/host release cancels every route and clears the
             // ordinary route state, not only the extraction snapshot.

@@ -139,13 +139,17 @@ void upic::runDocumentIOChecks (SelfTest& t)
 
         // --- a write that fails keeps what was there ---
         {
-            // a directory where the file should go: the write cannot replace
-            // it, and the refusal leaves it alone
+            // A non-empty directory where the file should go: the write
+            // cannot replace it, and the refusal leaves it alone. It has a
+            // child because POSIX removes an empty directory before the
+            // rename while Windows does not.
             const auto blocked = work.getChildFile ("blocked.upic.json");
             blocked.deleteRecursively();
             blocked.createDirectory();
+            blocked.getChildFile ("keep.txt").replaceWithText ("not empty");
             const bool failed = mc.savePieceToFile (blocked);
-            check (! failed && blocked.isDirectory(),
+            check (! failed && blocked.isDirectory()
+                   && blocked.getChildFile ("keep.txt").existsAsFile(),
                    "R4.2 a write that fails keeps what was there");
             check (mc.flashMessageForTest() == "Could not write " + blocked.getFileName(),
                    "R4.2 a failed write says what went wrong",

@@ -897,7 +897,7 @@ void MainComponent::buildToolbarControls()
     // and the value box takes an exact number.
     durSlider.setRange (upic::kMinPageSeconds, upic::kMaxPageSeconds, 0.005);
     durSlider.setSkewFactorFromMidPoint (30.0);
-    durSlider.setValue (30.0);
+    durSlider.setValue (30.0, juce::dontSendNotification);
     durSlider.setNumDecimalPlacesToDisplay (3);
     durSlider.setTextValueSuffix (" s");
     durSlider.onValueChange = [this]{
@@ -910,9 +910,9 @@ void MainComponent::buildToolbarControls()
         // same page pointer: just repaint (a full rebind would drop the selection)
         score.repaint();
     };
-    masterSlider.setRange(0.0, 1.5, 0.01); masterSlider.setValue(0.8);
+    masterSlider.setRange(0.0, 1.5, 0.01); masterSlider.setValue(0.8, juce::dontSendNotification);
     masterSlider.onValueChange = [this]{ masterGain.store((float) masterSlider.getValue()); };
-    intenSlider.setRange(0.05, 1.0, 0.01); intenSlider.setValue(0.8);
+    intenSlider.setRange(0.05, 1.0, 0.01); intenSlider.setValue(0.8, juce::dontSendNotification);
     intenSlider.onValueChange = [this]{
         drawIntensity = (float) intenSlider.getValue();
         pushVoice();

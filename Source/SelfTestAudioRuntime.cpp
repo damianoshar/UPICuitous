@@ -53,10 +53,9 @@ namespace juce
 namespace
 {
 #if JUCE_WINDOWS
-    // The app is built with JUCE's modal-loop API disabled. This pumps the
-    // hidden message-manager window directly so a preparation queued from a
-    // host thread reaches the message thread while the selftest remains on
-    // the message thread.
+    // The app pumps the hidden message-manager window directly so a
+    // preparation queued from a host thread reaches the message thread while
+    // the selftest remains on the message thread.
     bool pumpMessageManagerQueueOnce()
     {
         if (juce::juce_messageWindowHandle == nullptr)
@@ -84,6 +83,19 @@ namespace
         #if JUCE_WINDOWS
             if (pumpMessageManagerQueueOnce())
             {
+                if (predicate())
+                    return true;
+                continue;
+            }
+        #elif JUCE_MODAL_LOOPS_PERMITTED
+            // Unix has no hidden message window. One short dispatch loop turn
+            // delivers the same queued callback; the app itself never opens a
+            // modal loop.
+            if (auto* const messages =
+                    juce::MessageManager::getInstanceWithoutCreating();
+                messages != nullptr && messages->isThisTheMessageThread())
+            {
+                messages->runDispatchLoopUntil (0);
                 if (predicate())
                     return true;
                 continue;

@@ -66,6 +66,15 @@ target_compile_definitions(UPICuitous PRIVATE
     JUCE_STRICT_REFCOUNTEDPOINTER=1
 )
 
+# The selftest runs before JUCE's dispatch loop starts, so a callback queued
+# with MessageManager::callAsync has to be dispatched by hand. Windows pumps
+# the hidden message window; macOS and Linux have no such window, so their
+# selftest uses MessageManager::runDispatchLoopUntil - the API is compiled in
+# only where the tests need it. The app itself never opens a modal loop.
+if (UNIX AND NOT ANDROID)
+    target_compile_definitions(UPICuitous PRIVATE JUCE_MODAL_LOOPS_PERMITTED=1)
+endif()
+
 # UPIC-58: ASIO in the stand-alone app. JUCE needs Steinberg's ASIO SDK
 # headers (asio.h, iasiodrv.h, ...) at build time; they are not part of the
 # JUCE zip. Put them in the path below (or point UPIC_ASIO_SDK_PATH at an

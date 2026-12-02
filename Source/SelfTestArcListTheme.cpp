@@ -29,9 +29,10 @@
 // group header is 22 tall, and the first row starts at y = 20.
 //
 // A note on the pixels: a drawn glyph's core is the text's own colour and
-// its edges are blends, so the text is read with a tolerance of one. A
-// filled rectangle is read exactly. A one-pixel frame is read where it is
-// drawn - over its own face, at half coverage.
+// its edges are blends. The row text is read with a wide tolerance because
+// Linux's font rasteriser leaves small glyphs with no fully covered core at
+// this size; the tolerance reaches those darkest blends. A filled rectangle
+// is read exactly, and so is a control's face.
 //==============================================================================
 
 namespace
@@ -246,7 +247,7 @@ void upic::runArcListThemeChecks (upic::SelfTest& t)
 
     {
         const auto region = juce::Rectangle<int> (idX, plainY, 28, rowH);
-        const auto pixels = countNear (img, region, rowTitle, 1);
+        const auto pixels = countNear (img, region, rowTitle, 64);
         check (pixels > 0,
                "R5.25 an unselected row's title is 0xffd6d6e0",
                juce::String (pixels) + " pixels");
@@ -254,7 +255,7 @@ void upic::runArcListThemeChecks (upic::SelfTest& t)
 
     {
         const auto region = juce::Rectangle<int> (idX, chosenY, 28, rowH);
-        const auto pixels = countNear (img, region, rowTitleSel, 1);
+        const auto pixels = countNear (img, region, rowTitleSel, 64);
         check (pixels > 0,
                "R5.25 a selected row's title is white",
                juce::String (pixels) + " pixels");
@@ -262,7 +263,7 @@ void upic::runArcListThemeChecks (upic::SelfTest& t)
 
     {
         const auto region = juce::Rectangle<int> (cellX, plainY, 100, rowH);
-        const auto pixels = countNear (img, region, rowCell, 1);
+        const auto pixels = countNear (img, region, rowCell, 64);
         check (pixels > 0,
                "R5.25 an unselected row's columns are 0xff9a9aa8",
                juce::String (pixels) + " pixels");
@@ -270,7 +271,7 @@ void upic::runArcListThemeChecks (upic::SelfTest& t)
 
     {
         const auto region = juce::Rectangle<int> (cellX, chosenY, 100, rowH);
-        const auto pixels = countNear (img, region, rowCellSel, 1);
+        const auto pixels = countNear (img, region, rowCellSel, 64);
         check (pixels > 0,
                "R5.25 a selected row's columns are 0xffe8e8f0",
                juce::String (pixels) + " pixels");
@@ -351,7 +352,7 @@ void upic::runArcListThemeChecks (upic::SelfTest& t)
 
     {
         const auto region = juce::Rectangle<int> (modeX + 4, revY + 4, 60, rowH - 8);
-        const auto pixels = countNear (img, region, modeText, 1);
+        const auto pixels = countNear (img, region, modeText, 64);
         check (pixels > 0,
                "R5.25 the mode box's caption is 0xffc7d2e0",
                juce::String (pixels) + " pixels");

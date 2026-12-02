@@ -60,19 +60,24 @@ namespace
         return nullptr;
     }
 
-    juce::Image render (juce::Component& c)
+    juce::Image render (juce::Component& c, float scale = 1.0f)
     {
-        juce::Image img (juce::Image::ARGB, juce::jmax (1, c.getWidth()),
-                         juce::jmax (1, c.getHeight()), true);
+        juce::Image img (juce::Image::ARGB,
+                         juce::jmax (1, juce::roundToInt ((float) c.getWidth() * scale)),
+                         juce::jmax (1, juce::roundToInt ((float) c.getHeight() * scale)),
+                         true);
         {
             juce::Graphics g (img);
+            if (scale != 1.0f)
+                g.addTransform (juce::AffineTransform::scale (scale));
             c.paint (g);
         }
         return img;
     }
 
     // The pixels that carry the colour, within a small tolerance: a glyph's
-    // core is the colour itself, its edges are blends.
+    // core is the colour itself, its edges are blends. The lists below render
+    // at 2x so the small row text keeps a core on every rasteriser.
     int countNear (const juce::Image& img, const juce::Colour& wanted, int tol = 3)
     {
         int n = 0;
@@ -244,7 +249,7 @@ void upic::runTextThemeChecks (upic::SelfTest& t)
         }
         ch.setChannels (bank, 0);
         ch.setBounds (0, 0, 1280, 800);
-        const auto img = render (ch);
+        const auto img = render (ch, 2.0f);
         const auto pixels = countNear (img, listText);
         check (pixels > 0,
                "R5.24 the mixer's list draws its rows' text in the list text level",
@@ -261,7 +266,7 @@ void upic::runTextThemeChecks (upic::SelfTest& t)
         }
         ed.setBank (bank, std::vector<int> (3, 0), 0);
         ed.setBounds (0, 0, 1280, 800);
-        const auto img = render (ed);
+        const auto img = render (ed, 2.0f);
         const auto pixels = countNear (img, listText);
         check (pixels > 0,
                "R5.24 the amplitude tables' list draws its rows' text in the list text level",
@@ -279,7 +284,7 @@ void upic::runTextThemeChecks (upic::SelfTest& t)
         const std::vector<GroupPanel::BankItem> none;
         gp.setBank (groups, { 0, 0, 0 }, none, none, none, none, 0);
         gp.setBounds (0, 0, 1280, 800);
-        const auto img = render (gp);
+        const auto img = render (gp, 2.0f);
         const auto pixels = countNear (img, listText);
         check (pixels > 0,
                "R5.24 the group panel's list draws its rows' text in the list text level",

@@ -200,6 +200,8 @@ void upic::runRecoveryRepositoryChecks (SelfTest& t)
         const auto name = sidecarName (dir);
         dir.getChildFile (name).deleteFile();
         dir.getChildFile (name).createDirectory();
+        // non-empty: POSIX removes an empty directory before the rename
+        dir.getChildFile (name).getChildFile ("keep.txt").replaceWithText ("not empty");
         const bool written = upic::writeRecoverySnapshot (dir, modelWithAudio(), error);
         check (! written && error == "the recovery audio could not be stored"
                && dir.getChildFile (name).isDirectory(),
@@ -210,6 +212,8 @@ void upic::runRecoveryRepositoryChecks (SelfTest& t)
         // a piece file that cannot be stored
         const auto dir = workFolder ("blocked_piece");
         dir.getChildFile ("piece.json").createDirectory();
+        // non-empty: POSIX removes an empty directory before the rename
+        dir.getChildFile ("piece.json").getChildFile ("keep.txt").replaceWithText ("not empty");
         juce::String error;
         const bool written = upic::writeRecoverySnapshot (dir, modelWithAudio(), error);
         check (! written && error == "the recovery snapshot could not be stored",

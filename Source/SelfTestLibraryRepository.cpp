@@ -359,13 +359,16 @@ void upic::runLibraryRepositoryChecks (SelfTest& t)
     }
 
     {
-        // The temp file cannot be written: the target is never touched, and
-        // no asset is left behind. A read-only temp file is the block (a
-        // directory would be removed by the write's own cleanup).
+        // The temp path cannot be written: the target is never touched, and
+        // no asset is left behind. A non-empty directory is the block - a
+        // read-only file is not, because POSIX unlinks it regardless of its
+        // mode and Windows would keep it; an empty directory is not either,
+        // because POSIX removes it before the rename.
         const auto folder = upic::library_repository::folderFor (upic::UserAssetKind::Wave);
         const auto temp = folder.getChildFile ("blocked_write.json.tmp");
-        temp.replaceWithText ("in the way");
-        temp.setReadOnly (true);
+        temp.deleteRecursively();
+        temp.createDirectory();
+        temp.getChildFile ("keep.txt").replaceWithText ("not empty");
 
         juce::String error;
         const bool ok = upic::library_repository::publish (upic::UserAssetKind::Wave, 1, "Blocked Write",
@@ -374,8 +377,7 @@ void upic::runLibraryRepositoryChecks (SelfTest& t)
                && ! folder.getChildFile ("blocked_write.json").exists(),
                "R4.4 a temp file that cannot be written is refused, and no asset is left", error);
 
-        temp.setReadOnly (false);
-        temp.deleteFile();
+        temp.deleteRecursively();
     }
 
     // --- the read ------------------------------------------------------------
