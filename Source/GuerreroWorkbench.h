@@ -60,6 +60,15 @@ namespace upic
         // schedule and refresh the status (the stale count is its knowledge).
         std::function<void()> onDocumentEdited;
 
+        // M5: the action bar. The owner binds these to its existing commands
+        // (projections, re-bake, export); the workbench adds no second path.
+        std::function<void()> onProjectThreads, onProjectForm, onProjectEvents;
+        std::function<void()> onRebake, onExport;
+
+        // Trigger one action (0 threads, 1 form, 2 events, 3 re-bake,
+        // 4 export). Returns false when no action is bound.
+        bool triggerAction (int index);
+
         //--------------------------------------------------------------------------
         // M2 doors. The tab buttons call these; the self-test calls them too.
         //--------------------------------------------------------------------------
@@ -169,6 +178,9 @@ namespace upic
         juce::TextEditor massFieldsEditor;
         juce::TextButton applyMassButton;
         juce::TextEditor massResult;
+
+        // The action bar (M5)
+        juce::TextButton actionThreads, actionForm, actionEvents, actionRebake, actionExport;
 
         // Form, textures and provenance (M4)
         juce::ComboBox sectionBox;
