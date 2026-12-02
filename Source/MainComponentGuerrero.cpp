@@ -199,6 +199,32 @@ int MainComponent::projectGuerreroEventsForTest()
         projected.arcs, "Project the Guerrero events (approximate)");
 }
 
+void MainComponent::undoGuerreroDocument()
+{
+    if (! guerreroDocument.undo())
+    {
+        flash ("No Guerrero document change to undo");
+        return;
+    }
+
+    publishGuerreroSchedule();
+    flash ("Guerrero document revision "
+           + juce::String ((int) guerreroDocument.revision()));
+}
+
+void MainComponent::redoGuerreroDocument()
+{
+    if (! guerreroDocument.redo())
+    {
+        flash ("No Guerrero document change to redo");
+        return;
+    }
+
+    publishGuerreroSchedule();
+    flash ("Guerrero document revision "
+           + juce::String ((int) guerreroDocument.revision()));
+}
+
 //==============================================================================
 // P0: the canonical composition document's file commands.
 //
