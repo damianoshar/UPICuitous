@@ -29,8 +29,10 @@ unchanged - only the colours are.
 
 ![UPICuitous desktop app](docs/screenshots/upicuitous-overview.png)
 
-*Overview: the score page with the Osc material layer selected. Draw
-pitch arcs over time; each tab is a separate material on the same page.*
+*Overview: the toolbar's four bands above the score page, with the Osc
+material layer selected. Draw pitch arcs over time; each tab is a separate
+material on the same page. A band starts at the window's left edge and
+wraps onto its own next row when the window is too narrow for its cards.*
 
 ![Sample arcs and pitch modes](docs/screenshots/upicuitous-sample-arcs.png)
 
@@ -38,9 +40,15 @@ pitch arcs over time; each tab is a separate material on the same page.*
 choose the pitch mode. Arc x is time; arc y is the playback ratio
 (1x = Ref). Granular (stretch) fits the slot to the arc length;
 Varispeed and Granular (no stretch) change the slot's playback length
-with pitch; Phase vocoder shifts pitch only. The material view shows the
-waveform and a time bar; drag the centre line to scrub, and drag the two
-yellow edges to trim the material.*
+with pitch; Phase vocoder shifts pitch only. The card keeps the slot on its
+first row and the edits on the second, with the Ref, level, grain and input
+knobs in a column of their own. The material view shows the waveform and a
+time bar; drag the centre line to scrub, and drag the two yellow edges to
+trim the material.*
+
+The app screenshots are rendered offscreen by
+`Tools/make_readme_screenshots.py`: the app opens no window and the desktop
+is not captured.
 
 ## Builds in this repo
 
@@ -86,12 +94,13 @@ The microphone is opened on demand (Sample tab -> **Mon** / **Capture**, or
 own canvas layer, on the same page and timeline. Switching tabs is
 instant and never touches the audio device (v1.17).
 
-**The toolbar** - the settings are laid out in **groups**: transport, pages,
-files, tempo, clock, voice, levels, pitch, material, sieve, magnets, page,
-tools, scrub and dragging. A group keeps its controls together, but it no
-longer needs a row of its own - the next group continues on the same line
-when there is room. A group wider than the line wraps inside itself, and
-its card follows it line by line, so no control is left on the bare
+**The toolbar** - the settings are laid out in **four bands**, each starting
+at the window's left edge: File, Transport, seq, Pages and Voice; amp, mod,
+ch, Sieve and Generator; Tempo, Acceleration, Levels, Material, Magnets and
+the Scrub settings, Drag and Pitch set; Page, Clock and Status. A card keeps
+its controls together and a band keeps its cards together; when the window
+is narrow a band wraps onto its next row at the left edge, and a card wider
+than the line wraps inside itself, so no control is left on the bare
 background. The **level sliders** (intensity, duration, master) are
 one group, so they always sit together. The whole window - toolbar,
 score, editors and the tab strip - shares one dark surface, so the cards

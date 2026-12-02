@@ -4156,6 +4156,7 @@ Taken from the review's own §62 "patterns to avoid", plus the adaptations in
 | The toolbar's four bands (2026-12-01) | **shipped** | `7fdd256` | the toolbar's cards are four bands - File, Transport, seq, Pages, Voice; amp, mod, ch, Sieve, Generator; Tempo, Acceleration, Levels, Material, Magnets, Scrub settings, Drag, Pitch; Page, Clock, Status - and each band starts on a new row at the toolbar's left edge (`CardSpecification.band`: a change of band starts a row, so the band's first card is snapped to the left); File leads the first band (the user's choice); the band tables in `MainComponentLayout.cpp` drive the rank sort as well; `SelfTestLayout` adds 10 checks (each band's first card at `toolbarBounds.x`, every later band below the previous band's last card); the taller toolbar exposed a stacked-editor height bug at 460x1400 (the wave editor had no height), fixed by reserving two editor heights in the fit loop; app selftest 4,301/4,303 (the two absolute realtime-budget checks missed under the foreground game's load; the per-arc ratio check passed), golden render `0x6d7571bdd80e3cd9` unchanged, legacy fixture `8BF28ABA7975` unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS, boundaries 6 rules / 0 violations (90 source files). |
 | The Sample card's two rows (2026-12-01) | **shipped** | `d174356` | the Sample card follows the Pitch card - row 1: Slot, Load sample, Rev, Pitch; row 2: Norm, Fade, Reset, Mon, Capture, Slot -> Wave, Extract, then the Ref, level, grain and input knobs; the break is the description's `newLine` on Normalise (the field the Pitch card already uses), so no app code names the Sample tab, and the engine's plain-before-knob order puts the knobs at the end of the second row; `SelfTestMaterialInspector.cpp` adds one check that reads the rows out of the built card (the cells that share a bottom); app selftest 4,301/4,304 (three timing checks missed under the foreground game's load - the Live-tab stopwatch and the two absolute realtime budgets; both per-arc ratio checks passed), golden render `0x6d7571bdd80e3cd9` unchanged, legacy fixture `8BF28ABA7975` unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS, boundaries 6 rules / 0 violations (90 source files). |
 | The Sample card's knob column (2026-12-02) | **shipped** | `b9763ab` | the Sample card's four knobs (Ref, level, grain, input) stand in the card's right column and span the two rows beside them, so the rows are neighbours instead of being separated by the knobs' height (the 68 px band is gone - the gap is 12 px); the card engine's span grew from one knob to a group (the cells that carry `spansRows` and follow each other share the right column), the material description says so (`Cell::spansRows`), and the app names no cell; the Pitch card and every card without a span lay out identically to before, which a throwaway engine harness proved by comparing the old and new engine; `SelfTestMaterialInspector.cpp` adds "v1.36 the Sample card's knobs are a column that spans the rows"; app selftest 4,302/4,305 (the three timing checks missed under the foreground game's load - the Live-tab stopwatch and the two absolute realtime budgets), golden render `0x6d7571bdd80e3cd9` unchanged, legacy fixture `8BF28ABA7975` unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS, boundaries 6 rules / 0 violations (90 source files). |
+| The README screenshots (2026-12-02) | **shipped** | `6a65fe7` | the three UI screenshots are regenerated from the app itself, offscreen: `Source/Main.cpp` has a `--screenshot` mode (a 1280x800 window rendered at 1.25x to 1600x1000; no window is shown, nothing is captured, no focus is taken) and `Tools/make_readme_screenshots.py` writes the demo piece (a synthesized 1.6 s sample at ref 261.63 Hz and 14 arcs across the oscillator, sample, live and PM layers) and drives the app for each image; the mode ticks the app's timer once (the Clock and Status cards were blank without a message loop) and moves the material time bar to the scrub position; the overview shows the four toolbar bands, the two Sample images show the two-row card with its knob column and the arc ratio curves (0.25x-4x); the README's toolbar paragraph and the two captions follow; app selftest 4,305/4,305, golden render `0x6d7571bdd80e3cd9` unchanged, legacy fixture `8BF28ABA7975` unchanged, boundaries 6 rules / 0 violations (90 source files); the plugin is untouched (the app entry point is not compiled into it). |
 
 Baseline commit: `b5368b1` (0.38.0), app selftest 1,785/1,785, legacy fixture
 `8BF28ABA7975…`, plugin 0.38.0, smoke 22/22, pluginval strictness 5 SUCCESS.
@@ -9488,4 +9489,55 @@ the check allows 500 ms) and the two absolute realtime-budget checks (195x
 and 206x of the 60x budget). The golden render `0x6d7571bdd80e3cd9` and the
 legacy fixture `8BF28ABA7975` are unchanged. Re-run the gate on an idle
 machine before release.
+
+### The README screenshots record (2026-12-02)
+
+The README's three app images show the shipped layout: the four toolbar
+bands, and the Sample card's two rows with the knob column.
+
+**The problem.** The images were captured before v1.35. The overview still
+showed the old continuous flow of cards, and both Sample images still
+showed the one-row Sample card. Re-capturing a live window would take the
+focus from whatever is running in front - the user plays full-screen and
+asked that the work never steal focus.
+
+**The fix.** The app can render its own window offscreen.
+`Source/Main.cpp` grew
+`--screenshot <piece> <out.png> [tab] [scale] [hints] [playhead]`: it
+creates `MainComponent`, sizes it to the 1280x800 desktop, loads the piece
+through `loadFromURLForTest`, opens the named material tab and the hints
+sidebar, and writes `createComponentSnapshot (bounds, true, scale)`.
+Nothing is shown and nothing is captured; `setRecoveryAllowed (false)`
+keeps the loaded piece from offering a recovery snapshot at the next start.
+Two details were found in the first images: the Clock and Status cards were
+blank because their labels are published by the app's timer and the mode has
+no message loop - the mode now ticks `timerCallback()` once and re-flows;
+and the scrub image needs the material time bar, so a playhead also calls
+the existing `sampleExtractScrubForTest` hook.
+
+`Tools/make_readme_screenshots.py` is the reproducible driver. It
+synthesizes the demo piece - one 30 s page, a 1.6 s plucked string at
+44.1 kHz whose Ref is middle C, 6 oscillator arcs, 4 sample arcs
+(0.25x-4x, with curves so the ratio grid reads), 2 live arcs and 2 PM arcs
+- and runs the app once per image: overview (Osc, hints off), sample arcs
+(Sample, hints off), scrub audition (Sample, playhead 18 s). The images are
+1600x1000 px: the old files' 1600 px width at the 1.25 display scale.
+
+**The images.** The overview now shows the four bands with each band's first
+card at the left edge (Voice and Generator wrap to their bands' next rows at
+1280 dp), the Sample card's slot row, edits row and knob column, and the
+clock/status text. The sample-arcs image shows four curved ratio arcs on the
+0.125x-32x grid. The scrub image shows the playhead at 18.0 s and the
+material time bar marker.
+
+**The README.** The toolbar paragraph now describes the four bands instead
+of the old continuous flow; the overview and sample-arcs captions mention
+the bands, the wraps and the Sample card's rows/knob column; and a note says
+the app images are rendered offscreen by the script.
+
+**The gate.** App selftest 4,305/4,305, golden render
+`0x6d7571bdd80e3cd9` unchanged, legacy fixture `8BF28ABA7975` unchanged,
+boundaries 6 rules / 0 violations (90 source files). The plugin is untouched
+- `Source/Main.cpp` is not part of its target list - so the plugin
+smoke/pluginval leg was not re-run for this phase.
 
