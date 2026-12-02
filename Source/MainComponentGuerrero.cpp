@@ -58,23 +58,67 @@ namespace
     }
 }
 
+upic::GuerreroHostMaterial MainComponent::currentGuerreroMaterial() const
+{
+    upic::GuerreroHostMaterial material;
+
+    material.waveformId = document.selection().wave;
+    material.envelopeId = document.selection().envelope;
+    material.mode = drawMatMode;
+    material.sampleId = drawSampleId;
+    material.refFreq = drawRef;
+
+    // The PM part: the host's own chain. The toolbar carries the first
+    // stage's ratio and index, the feedback and the operator count.
+    material.pmRatio = pmRatioSlider.getValue();
+    material.pmIndex = pmIndexSlider.getValue();
+    material.pmFeedback = pmFeedbackSlider.getValue();
+    material.pmOps =
+        upic::phase_modulation::opsCountForItemId (pmOpsBox.getSelectedId());
+
+    // The index envelope: the toolbar's selection, or 0 - the amplitude
+    // envelope - when the toolbar says "(amp env)".
+    {
+        const int itemId = pmIndexEnvBox.getSelectedId();
+        int envId = 0;
+        if (itemId >= 2)
+        {
+            const juce::ScopedLock l (dataLock);
+            if (itemId - 2 < (int) envelopes.size())
+                envId = envelopes[(size_t)(itemId - 2)].id;
+        }
+        material.pmIndexEnvId = envId;
+    }
+
+    // The deeper stages of the chain: the toolbar carries only the first
+    // stage, so a selected PM arc's own values are used when there is one.
+    {
+        const int selected = score.getSelectedArc();
+        if (selected >= 0)
+        {
+            const juce::ScopedLock l (dataLock);
+            for (const auto& a : curPage().arcs)
+                if (a.id == selected && a.mode == 3)
+                {
+                    material.pmR2 = a.pmR2;
+                    material.pmR3 = a.pmR3;
+                    material.pmI2 = a.pmI2;
+                    material.pmI3 = a.pmI3;
+                    break;
+                }
+        }
+    }
+
+    return material;
+}
+
 void MainComponent::publishGuerreroSchedule()
 {
     auto* snapshot = new upic::GuerreroScheduleSnapshot();
     snapshot->generation = ++guerreroScheduleGeneration;
 
-    // The first material-routing slice: every Guerrero event uses the host's
-    // current draw voice. Per-voice assignment and Sample/PM routing follow.
-    snapshot->material.waveformId = document.selection().wave;
-    snapshot->material.envelopeId = document.selection().envelope;
-    snapshot->material.mode = drawMatMode;
-    snapshot->material.sampleId = drawSampleId;
-    snapshot->material.refFreq = drawRef;
-    snapshot->material.pmRatio = pmRatioSlider.getValue();
-    snapshot->material.pmIndex = pmIndexSlider.getValue();
-    snapshot->material.pmFeedback = pmFeedbackSlider.getValue();
-    snapshot->material.pmOps =
-        upic::phase_modulation::opsCountForItemId (pmOpsBox.getSelectedId());
+    // The host material the events are played with: the current draw voice.
+    snapshot->material = currentGuerreroMaterial();
 
     snapshot->voiceMaterials.reserve (guerreroVoiceMaterials.size());
     for (const auto& entry : guerreroVoiceMaterials)

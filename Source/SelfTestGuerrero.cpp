@@ -2685,6 +2685,162 @@ void upic::runGuerreroScheduleChecks (SelfTest& t)
                  "Guerrero renderer: Live falls back to the preview sine");
     }
 
+    // P0.2j: the event PM voice plays the host's own chain - 2 OR 4
+    // operators, the host's depth convention (radians of phase deviation)
+    // and the host's index envelope - not a 2-op approximation. The checks
+    // below pin the three properties that make it the host's chain:
+    //   - the deeper stages change the sound (4-op is not 2-op);
+    //   - with no index depth the voice is the bare carrier (the chain
+    //     reduces to the carrier, as the host engine's does);
+    //   - a silent index envelope silences the index, and the feedback
+    //     changes the tone.
+    if (schedule.success)
+    {
+        ModelSnapshot bank;
+        upic::Waveform carrier;
+        carrier.id = 7;
+        carrier.makeSine();
+        bank.waveforms.push_back (carrier);
+
+        upic::Envelope envelope;
+        envelope.id = 9;
+        envelope.points = { { 0.0f, 1.0f }, { 1.0f, 1.0f } };
+        bank.envelopes.push_back (envelope);
+
+        // A silent index envelope: every depth is scaled to nothing.
+        upic::Envelope flatZero;
+        flatZero.id = 10;
+        flatZero.points = { { 0.0f, 0.0f }, { 1.0f, 0.0f } };
+        bank.envelopes.push_back (flatZero);
+
+        auto render = [&schedule] (const upic::GuerreroHostMaterial& material,
+                                   const ModelSnapshot& bank,
+                                   juce::AudioBuffer<float>& out)
+        {
+            upic::GuerreroScheduleSnapshot snap;
+            snap.generation = 12;   // every call gets a fresh renderer
+            snap.material = material;
+            snap.commands = schedule.commands;
+
+            upic::GuerreroEventRenderer renderer;
+            renderer.prepare (1000.0);
+            out.clear();
+            renderer.render (&snap, &bank, true, 100,
+                             out.getWritePointer (0), out.getWritePointer (1));
+        };
+
+        auto maxDifference = [] (const juce::AudioBuffer<float>& a,
+                                 const juce::AudioBuffer<float>& b)
+        {
+            double max = 0.0;
+            for (int i = 0; i < 100; ++i)
+                max = std::max (max, (double) std::abs (a.getSample (0, i)
+                                                        - b.getSample (0, i)));
+            return max;
+        };
+
+        upic::GuerreroHostMaterial pm;
+        pm.mode = 3;
+        pm.waveformId = 7;
+        pm.envelopeId = 9;
+        pm.pmRatio = 2.0;
+        pm.pmIndex = 1.5;
+        pm.pmFeedback = 0.0;
+        pm.pmOps = 2;
+
+        juce::AudioBuffer<float> twoOp (2, 100), fourOp (2, 100);
+        render (pm, bank, twoOp);
+
+        upic::GuerreroHostMaterial pm4 = pm;
+        pm4.pmOps = 4;
+        render (pm4, bank, fourOp);
+
+        t.check (twoOp.getMagnitude (0, 0, 100) > 0.0f
+                     && fourOp.getMagnitude (0, 0, 100) > 0.0f,
+                 "Guerrero renderer: the 2-op and 4-op PM chains both sound");
+        t.check (maxDifference (twoOp, fourOp) > 1.0e-4,
+                 "Guerrero renderer: the 4-op chain is not the 2-op approximation");
+
+        // No index depth: the chain reduces to the bare carrier. The Osc
+        // branch is the reference - same carrier, same note, same envelope.
+        juce::AudioBuffer<float> bare (2, 100), silentChain (2, 100);
+        upic::GuerreroHostMaterial osc = pm;
+        osc.mode = 0;
+        render (osc, bank, bare);
+
+        upic::GuerreroHostMaterial zeroDepth = pm4;
+        zeroDepth.pmIndex = 0.0;
+        zeroDepth.pmI2 = 0.0;
+        zeroDepth.pmI3 = 0.0;
+        render (zeroDepth, bank, silentChain);
+
+        t.check (maxDifference (bare, silentChain) < 1.0e-3,
+                 "Guerrero renderer: no index depth is the bare carrier");
+
+        // The index envelope scales the depths: a silent one leaves the
+        // carrier unmodulated, the amplitude envelope (the default) does not.
+        juce::AudioBuffer<float> indexMuted (2, 100);
+        upic::GuerreroHostMaterial muted = pm;
+        muted.pmIndexEnvId = 10;
+        render (muted, bank, indexMuted);
+
+        t.check (maxDifference (bare, indexMuted) < 1.0e-3,
+                 "Guerrero renderer: a silent index envelope leaves the carrier unmodulated");
+        t.check (maxDifference (twoOp, indexMuted) > 1.0e-4,
+                 "Guerrero renderer: the index envelope shapes the index");
+
+        // The feedback changes the tone (it is the top operator's feedback).
+        juce::AudioBuffer<float> feedback (2, 100);
+        upic::GuerreroHostMaterial fb = pm;
+        fb.pmFeedback = 1.0;
+        render (fb, bank, feedback);
+
+        t.check (maxDifference (twoOp, feedback) > 1.0e-4,
+                 "Guerrero renderer: the PM feedback changes the tone");
+    }
+
+    // P0.2j: the material the host publishes carries the host's own PM chain:
+    // the selected PM arc's operator count and deeper stages. The toolbar's
+    // ratio and index are the first stage.
+    {
+        MainComponent mc;
+        mc.setSize (1280, 800);
+
+        const auto piece = juce::JSON::parse (
+            "{\"pages\":[{\"duration\":4,\"nextArcId\":2,\"arcs\":["
+            "{\"id\":1,\"mode\":3,\"pmRatio\":2.5,\"pmIndex\":1.5,\"pmOps\":4,"
+            "\"pmR2\":2.5,\"pmR3\":3.5,\"pmI2\":0.5,\"pmI3\":0.75,"
+            "\"points\":[{\"t\":0,\"f\":220},{\"t\":2,\"f\":440}]}]}]}");
+        t.check (mc.loadFromVar (piece),
+                 "Guerrero material: the 4-op PM piece loads");
+
+        // A PM arc is only selectable on the PM layer - the score filters the
+        // selection by the material layer, as the R5.10 checks do it.
+        std::function<juce::Component* (juce::Component&, const juce::String&)> findByName =
+            [&findByName] (juce::Component& c, const juce::String& n) -> juce::Component*
+        {
+            if (c.getName() == n) return &c;
+            for (int i = 0; i < c.getNumChildComponents(); ++i)
+                if (auto* r = findByName (*c.getChildComponent (i), n)) return r;
+            return nullptr;
+        };
+
+        if (auto* sc = dynamic_cast<ScoreEditor*> (findByName (mc, "score")))
+            sc->setLayer (3);
+
+        mc.selectArcsAndSyncForTest ({ 1 });
+        const auto material = mc.guerreroMaterialForTest();
+
+        t.check (material.mode == 3 && material.pmOps == 4,
+                 "Guerrero material: the selected 4-op arc is the draw voice",
+                 juce::String (material.mode) + " / " + juce::String (material.pmOps));
+        t.check (std::abs (material.pmR2 - 2.5) < 1.0e-9
+                     && std::abs (material.pmR3 - 3.5) < 1.0e-9
+                     && std::abs (material.pmI2 - 0.5) < 1.0e-9
+                     && std::abs (material.pmI3 - 0.75) < 1.0e-9,
+                 "Guerrero material: the deeper stages come from the selected arc");
+    }
+
     // P0.2d: seeking re-positions the composition timeline. The first note runs
     // at samples 0-250; a seek back to zero retriggers it, while a seek to
     // 0.5 s (sample 500) lands after the note and before the next one.
