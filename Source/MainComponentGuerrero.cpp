@@ -152,6 +152,53 @@ int MainComponent::projectGuerreroFormForTest()
                                "Project the Guerrero form");
 }
 
+void MainComponent::projectGuerreroEvents()
+{
+    if (! guerreroDocument.hasDocument())
+    {
+        flash ("Load a Guerrero composition first");
+        return;
+    }
+
+    const auto projected = upic::projectCompositionEvents (
+        guerreroDocument.composition(), curPage().durationSec);
+
+    if (! projected.success)
+    {
+        flash ("Guerrero event projection: " + juce::String (projected.error));
+        return;
+    }
+
+    const int added = insertGuerreroArcs (
+        projected.arcs, "Project the Guerrero events (approximate)");
+
+    if (added > 0)
+    {
+        juce::String message = "Projected " + juce::String (added) + " note arcs";
+        if (projected.rests > 0)
+            message += "; " + juce::String ((int) projected.rests) + " rests omitted";
+        if (projected.skipped > 0)
+            message += "; " + juce::String ((int) projected.skipped) + " did not fit";
+        message += " (arcs cannot represent note-off/rest semantics)";
+        flash (message);
+    }
+}
+
+int MainComponent::projectGuerreroEventsForTest()
+{
+    if (! guerreroDocument.hasDocument())
+        return -1;
+
+    const auto projected = upic::projectCompositionEvents (
+        guerreroDocument.composition(), curPage().durationSec);
+
+    if (! projected.success)
+        return -1;
+
+    return insertGuerreroArcs (
+        projected.arcs, "Project the Guerrero events (approximate)");
+}
+
 //==============================================================================
 // P0: the canonical composition document's file commands.
 //

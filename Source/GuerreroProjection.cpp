@@ -302,6 +302,98 @@ GuerreroProjectionResult projectCompositionForm (
     return result;
 }
 
+GuerreroProjectionResult projectCompositionEvents (
+    const guerrero::Composition& composition,
+    double pageSeconds,
+    std::optional<double> fallbackBpm)
+{
+    GuerreroProjectionResult result;
+
+    if (! (pageSeconds > 0.0) || ! std::isfinite (pageSeconds))
+    {
+        result.error = "the current page has no valid duration";
+        return result;
+    }
+    if (composition.events.empty())
+    {
+        result.error = "the composition has no events";
+        return result;
+    }
+
+    double furthest = 0.0;
+    std::string conversionError;
+
+    for (const auto& event : composition.events)
+    {
+        if (! event.pitch.has_value())
+        {
+            ++result.rests;
+            continue;
+        }
+
+        if (! event.startTime.isValid()
+            || ! event.duration.isValid()
+            || ! (event.duration > guerrero::RationalBeatTime (0, 1)))
+        {
+            ++result.skipped;
+            continue;
+        }
+
+        const auto end = event.startTime + event.duration;
+        if (! end.isValid() || ! (end > event.startTime))
+        {
+            ++result.skipped;
+            continue;
+        }
+
+        double startSeconds = 0.0;
+        double endSeconds = 0.0;
+        if (! beatsToSeconds (event.startTime.toDouble(), composition,
+                              fallbackBpm, startSeconds, conversionError)
+            || ! beatsToSeconds (end.toDouble(), composition,
+                                 fallbackBpm, endSeconds, conversionError))
+        {
+            ++result.skipped;
+            continue;
+        }
+
+        const double frequency = event.pitch->toHz (440.0);
+        furthest = std::max (furthest, endSeconds);
+
+        if (startSeconds < 0.0 || endSeconds > pageSeconds
+            || endSeconds <= startSeconds
+            || ! std::isfinite (frequency)
+            || frequency < kMinFreq || frequency > kMaxFreq)
+        {
+            ++result.skipped;
+            continue;
+        }
+
+        const float pressure = (float) std::clamp (event.dynamics, 0.0, 1.0);
+        GuerreroImportArc arc;
+        arc.points.push_back ({ startSeconds, frequency, pressure });
+        arc.points.push_back ({ endSeconds, frequency, pressure });
+        arc.intensity = pressure;
+        result.arcs.push_back (std::move (arc));
+        ++result.projectedNotes;
+    }
+
+    if (result.arcs.empty())
+    {
+        if (! conversionError.empty())
+            result.error = conversionError;
+        else if (result.rests > 0)
+            result.error = "the composition has no pitched events to project";
+        else
+            result.error = "no event fits the current page (the piece reaches "
+                         + std::to_string ((int) std::ceil (furthest)) + " s)";
+        return result;
+    }
+
+    result.success = true;
+    return result;
+}
+
 } // namespace upic
 
 #endif // GUERRERO_INTEGRATION
