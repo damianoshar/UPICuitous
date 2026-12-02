@@ -9,6 +9,7 @@
 #include "GuerreroUpicAdapter.h"
 #include "GuerreroDialog.h"
 #include "GuerreroDocument.h"
+#include "GuerreroProvenanceIO.h"
 #include "GuerreroSchedule.h"
 #include "GuerreroEventRenderer.h"
 #include "GuerreroProjection.h"
@@ -2911,6 +2912,120 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
     mc.undo();
     t.check (arcCount() == eventBase,
              "Guerrero projection: undo removes the projected event");
+
+    // --- P0.1g: the stale state of a projection ----------------------------
+    // The identity of a document is its CONTENT, so the same content has the
+    // same identity and an undo brings the identity back. That is what makes
+    // a projection fresh again after an undo.
+    {
+        upic::GuerreroDocument identityDoc;
+        guerrero::Composition first;
+        first.name = "first";
+        first.tempoMap.push_back ({ guerrero::RationalBeatTime (0, 1), 120.0 });
+
+        identityDoc.setComposition (first);
+        const auto firstIdentity = identityDoc.identity();
+        t.check (firstIdentity != 0,
+                 "Guerrero document: a document has an identity");
+
+        guerrero::Composition same = first;
+        identityDoc.setComposition (same);
+        t.check (identityDoc.identity() == firstIdentity,
+                 "Guerrero document: the same content has the same identity");
+
+        guerrero::Composition other = first;
+        other.name = "other";
+        identityDoc.setComposition (other);
+        t.check (identityDoc.identity() != firstIdentity,
+                 "Guerrero document: a different content has a different identity");
+
+        identityDoc.undo();
+        t.check (identityDoc.identity() == firstIdentity,
+                 "Guerrero document: an undo brings the identity back");
+    }
+
+    // The arcs remember the document they were projected from, the binding
+    // survives a save, and a changed document makes the projection stale.
+    {
+        // The binding of the first BOUND arc of the first page, read back
+        // from the saved piece. The page may hold other arcs (the ones the
+        // host starts with), so the bound one is looked for.
+        auto bindingOfFirstArc = [] (const juce::var& piece,
+                                     upic::GuerreroDocumentBinding& out) -> bool
+        {
+            if (auto* root = piece.getDynamicObject())
+                if (auto* pages = root->getProperty ("pages").getArray())
+                    if (pages->size() > 0)
+                    {
+                        const auto page = pages->getReference (0);
+                        const auto arcs = page.getProperty ("arcs", juce::var());
+                        if (auto* arr = arcs.getArray())
+                            for (int i = 0; i < arr->size(); ++i)
+                            {
+                                const auto arc = (*arr)[i];
+                                const auto doc = arc.getProperty ("guerreroDoc", juce::var());
+                                const auto b = upic::guerreroio::bindingFromVar (doc);
+                                if (b.bound) { out = b; return true; }
+                            }
+                    }
+            return false;
+        };
+
+        MainComponent staleMc;
+        staleMc.setSize (1280, 800);
+        staleMc.setGuerreroCompositionForTest (c);
+
+        t.check (staleMc.projectGuerreroCompositionForTest() == 1,
+                 "Guerrero stale: the projection is inserted");
+
+        upic::GuerreroDocumentBinding binding;
+        {
+            const juce::var piece = staleMc.pieceToVar();
+            t.check (bindingOfFirstArc (piece, binding) && binding.bound,
+                     "Guerrero stale: the projected arc is bound to the document");
+            t.check (binding.projection == (int) upic::GuerreroProjectionKind::threads,
+                     "Guerrero stale: the binding says which projection made the arc",
+                     juce::String (binding.projection));
+        }
+
+        t.check (staleMc.staleGuerreroArcCount() == 0,
+                 "Guerrero stale: a fresh projection is not stale",
+                 juce::String (staleMc.staleGuerreroArcCount()));
+
+        // a changed document makes the projection stale
+        guerrero::Composition changed = c;
+        changed.name = "changed";
+        staleMc.setGuerreroCompositionForTest (changed);
+
+        t.check (staleMc.staleGuerreroArcCount() == 1,
+                 "Guerrero stale: a changed document makes the projection stale",
+                 juce::String (staleMc.staleGuerreroArcCount()));
+
+        // the binding survives a save and a load
+        {
+            const juce::var piece = staleMc.pieceToVar();
+            upic::GuerreroDocumentBinding readBack;
+            t.check (bindingOfFirstArc (piece, readBack) && readBack.bound
+                         && readBack.documentIdentity == binding.documentIdentity,
+                     "Guerrero stale: the binding survives the save");
+        }
+
+        // the re-bake: the stale arc goes and the projection is made again
+        const int beforeBake = staleMc.arcCountForTest();
+        staleMc.rebakeGuerreroDocument();
+        t.check (staleMc.staleGuerreroArcCount() == 0,
+                 "Guerrero stale: the re-bake makes the projection fresh again",
+                 juce::String (staleMc.staleGuerreroArcCount()));
+        t.check (staleMc.arcCountForTest() == beforeBake,
+                 "Guerrero stale: the re-bake replaces the stale arc",
+                 juce::String (staleMc.arcCountForTest()));
+
+        // the re-bake is one undo step
+        staleMc.undo();
+        t.check (staleMc.staleGuerreroArcCount() == 1,
+                 "Guerrero stale: one undo brings the stale arc back",
+                 juce::String (staleMc.staleGuerreroArcCount()));
+    }
 #else
     juce::ignoreUnused (t);
 #endif

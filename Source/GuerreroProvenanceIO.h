@@ -584,5 +584,47 @@ namespace upic
 
             return p;
         }
+
+        //======================================================================
+        // P0.1g: the document binding.
+        //
+        // The record is small and it is not a recipe: it says which canonical
+        // document the arc was projected from, and which projection made it.
+        // A damaged record is not bound at all - an arc that cannot say where
+        // it came from must not be treated as fresh.
+        //======================================================================
+        inline juce::var bindingToVar (const GuerreroDocumentBinding& b)
+        {
+            auto* o = new juce::DynamicObject();
+            o->setProperty ("documentIdentity", u64ToString (b.documentIdentity));
+            o->setProperty ("documentRevision", u64ToString (b.documentRevision));
+            o->setProperty ("projection", b.projection);
+            return juce::var (o);
+        }
+
+        inline GuerreroDocumentBinding bindingFromVar (const juce::var& v)
+        {
+            GuerreroDocumentBinding b;
+            if (! v.isObject()) return b;
+
+            uint64_t identity = 0, revision = 0;
+            if (readU64 (v, "documentIdentity", identity) != ReadStatus::Ok) return b;
+            if (readU64 (v, "documentRevision", revision) != ReadStatus::Ok) return b;
+
+            int kind = 0;
+            if (! readIntStrict (v, "projection", kind)) return b;
+            if (kind < (int) GuerreroProjectionKind::threads
+                || kind > (int) GuerreroProjectionKind::events) return b;
+
+            // An identity of zero means "the identity could not be computed".
+            // Such an arc is not bound: nothing can be said about it.
+            if (identity == 0) return b;
+
+            b.bound = true;
+            b.documentIdentity = identity;
+            b.documentRevision = revision;
+            b.projection = kind;
+            return b;
+        }
     }
 }
