@@ -4,6 +4,8 @@
 
 #include "UpicConstants.h"
 
+#include "guerrero/core/FormalSection.h"
+#include "guerrero/core/SoundMassRealization.h"
 #include "guerrero/core/ThreadTransforms.h"
 
 #include <algorithm>
@@ -21,7 +23,7 @@ namespace
     {
         if (! std::isfinite (beat) || beat < 0.0)
         {
-            error = "a thread has an invalid beat position";
+            error = "a projected curve has an invalid beat position";
             return false;
         }
 
@@ -97,6 +99,71 @@ namespace
         seconds = (double) elapsed;
         return true;
     }
+
+    bool knotsToArc (const std::vector<guerrero::CurveKnot>& knots,
+                     const guerrero::Composition& composition,
+                     double pageSeconds,
+                     std::optional<double> fallbackBpm,
+                     GuerreroImportArc& arc,
+                     double& furthest,
+                     std::string& error)
+    {
+        if (knots.size() < 2)
+        {
+            error = "a projected curve has fewer than two points";
+            return false;
+        }
+
+        arc = {};
+        double amplitudeSum = 0.0;
+
+        for (const auto& knot : knots)
+        {
+            double seconds = 0.0;
+            if (! beatsToSeconds (knot.time, composition, fallbackBpm,
+                                  seconds, error))
+                return false;
+
+            const double frequency = std::exp2 (knot.log2Hz);
+            furthest = std::max (furthest, seconds);
+
+            if (! std::isfinite (seconds) || seconds < 0.0
+                || seconds > pageSeconds
+                || ! std::isfinite (frequency)
+                || frequency < kMinFreq || frequency > kMaxFreq)
+            {
+                error = "a projected point lies outside the page or host range";
+                return false;
+            }
+
+            const float pressure = (float) std::clamp (knot.amplitude, 0.0, 1.0);
+            arc.points.push_back ({ seconds, frequency, pressure });
+            amplitudeSum += pressure;
+        }
+
+        arc.intensity = (float) std::clamp (
+            amplitudeSum / (double) arc.points.size(), 0.0, 1.0);
+        return true;
+    }
+
+    void setNoFitError (GuerreroProjectionResult& result,
+                        const guerrero::Composition& composition,
+                        double furthest,
+                        const std::string& conversionError,
+                        const std::string& realizationError)
+    {
+        if (! conversionError.empty())
+            result.error = conversionError;
+        else if (! realizationError.empty())
+            result.error = realizationError;
+        else if (composition.threads.empty()
+                 && composition.masses.empty()
+                 && composition.sections.empty())
+            result.error = "the composition has no threads, masses or sections";
+        else
+            result.error = "no realized curve fits the current page (the piece reaches "
+                         + std::to_string ((int) std::ceil (furthest)) + " s)";
+    }
 }
 
 GuerreroProjectionResult projectCompositionThreads (
@@ -133,63 +200,101 @@ GuerreroProjectionResult projectCompositionThreads (
             source = &replayed;
         }
 
-        if (source->knots.size() < 2)
-        {
-            ++result.skipped;
-            continue;
-        }
-
         GuerreroImportArc arc;
-        double amplitudeSum = 0.0;
-        bool bad = false;
-
-        for (const auto& knot : source->knots)
-        {
-            double seconds = 0.0;
-            if (! beatsToSeconds (knot.time, composition, fallbackBpm,
-                                  seconds, conversionError))
-            {
-                bad = true;
-                break;
-            }
-
-            const double frequency = std::exp2 (knot.log2Hz);
-            furthest = std::max (furthest, seconds);
-
-            if (! std::isfinite (seconds) || seconds < 0.0
-                || seconds > pageSeconds
-                || ! std::isfinite (frequency)
-                || frequency < kMinFreq || frequency > kMaxFreq)
-            {
-                bad = true;
-                break;
-            }
-
-            const float pressure = (float) std::clamp (knot.amplitude, 0.0, 1.0);
-            arc.points.push_back ({ seconds, frequency, pressure });
-            amplitudeSum += pressure;
-        }
-
-        if (bad || arc.points.size() < 2)
+        if (! knotsToArc (source->knots, composition, pageSeconds, fallbackBpm,
+                          arc, furthest, conversionError))
         {
             ++result.skipped;
             continue;
         }
 
-        arc.intensity = (float) std::clamp (
-            amplitudeSum / (double) arc.points.size(), 0.0, 1.0);
         result.arcs.push_back (std::move (arc));
     }
 
     if (result.arcs.empty())
     {
-        if (! conversionError.empty())
-            result.error = conversionError;
-        else if (composition.threads.empty())
-            result.error = "the composition has no threads";
-        else
-            result.error = "no thread fits the current page (the piece reaches "
-                         + std::to_string ((int) std::ceil (furthest)) + " s)";
+        setNoFitError (result, composition, furthest, conversionError, {});
+        return result;
+    }
+
+    result.success = true;
+    return result;
+}
+
+GuerreroProjectionResult projectCompositionForm (
+    const guerrero::Composition& composition,
+    double pageSeconds,
+    std::optional<double> fallbackBpm)
+{
+    GuerreroProjectionResult result;
+
+    if (! (pageSeconds > 0.0) || ! std::isfinite (pageSeconds))
+    {
+        result.error = "the current page has no valid duration";
+        return result;
+    }
+
+    double furthest = 0.0;
+    std::string conversionError;
+    std::string realizationError;
+
+    auto addGeometry = [&] (const std::vector<guerrero::CurveKnot>& knots)
+    {
+        GuerreroImportArc arc;
+        if (! knotsToArc (knots, composition, pageSeconds, fallbackBpm,
+                          arc, furthest, conversionError))
+        {
+            ++result.skipped;
+            return;
+        }
+
+        result.arcs.push_back (std::move (arc));
+    };
+
+    if (! composition.sections.empty())
+    {
+        for (const auto& section : composition.sections)
+        {
+            const auto realized = guerrero::realizeFormalSection (section,
+                                                                  composition);
+            if (! realized.success)
+            {
+                ++result.skipped;
+                realizationError = realized.message;
+                continue;
+            }
+
+            for (const auto& mass : realized.masses)
+                for (const auto& instance : mass.realization.instances)
+                    addGeometry (instance.geometry.knots);
+        }
+    }
+    else if (! composition.masses.empty())
+    {
+        for (const auto& mass : composition.masses)
+        {
+            const auto realized = guerrero::realizeSoundMass (mass, composition);
+            if (! realized.success)
+            {
+                ++result.skipped;
+                realizationError = realized.message;
+                continue;
+            }
+
+            for (const auto& instance : realized.instances)
+                addGeometry (instance.geometry.knots);
+        }
+    }
+    else
+    {
+        result.error = "the composition has no masses or sections";
+        return result;
+    }
+
+    if (result.arcs.empty())
+    {
+        setNoFitError (result, composition, furthest,
+                       conversionError, realizationError);
         return result;
     }
 

@@ -111,6 +111,47 @@ int MainComponent::projectGuerreroCompositionForTest()
                                "Project the Guerrero composition");
 }
 
+void MainComponent::projectGuerreroForm()
+{
+    if (! guerreroDocument.hasDocument())
+    {
+        flash ("Load a Guerrero composition first");
+        return;
+    }
+
+    const auto projected = upic::projectCompositionForm (
+        guerreroDocument.composition(), curPage().durationSec);
+
+    if (! projected.success)
+    {
+        flash ("Guerrero form projection: " + juce::String (projected.error));
+        return;
+    }
+
+    const int added = insertGuerreroArcs (projected.arcs,
+                                          "Project the Guerrero form");
+
+    if (added > 0 && projected.skipped > 0)
+        flash ("Projected " + juce::String (added) + " realized parts; "
+               + juce::String ((int) projected.skipped)
+               + " did not fit the page");
+}
+
+int MainComponent::projectGuerreroFormForTest()
+{
+    if (! guerreroDocument.hasDocument())
+        return -1;
+
+    const auto projected = upic::projectCompositionForm (
+        guerreroDocument.composition(), curPage().durationSec);
+
+    if (! projected.success)
+        return -1;
+
+    return insertGuerreroArcs (projected.arcs,
+                               "Project the Guerrero form");
+}
+
 //==============================================================================
 // P0: the canonical composition document's file commands.
 //
