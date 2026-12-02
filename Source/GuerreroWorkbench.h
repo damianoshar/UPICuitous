@@ -103,6 +103,28 @@ namespace upic
         // Realise the mass and report its instances, span, ambitus and ratio.
         juce::String previewMass (int massIndex);
 
+        //--------------------------------------------------------------------------
+        // M4 doors: Form, textures and provenance.
+        //--------------------------------------------------------------------------
+
+        // Preview the formal plan (transient: the plan's weights are not V7
+        // data) from the total and the weights.
+        juce::String planSections (int totalMeasures, const juce::String& weights);
+
+        // Replace a section's name/window/references from
+        // "name start duration massId...", in one revision.
+        bool applySection (int sectionIndex, const juce::String& fields, juce::String& error);
+
+        // The preset schedule in the editor's text form.
+        juce::String oleadaScheduleText() const;
+
+        // Parse and validate a schedule against the accepted policy and the
+        // form's total. Transient: the schedule is not V7 data.
+        juce::String validateSchedule (const juce::String& scheduleText, int totalMeasures);
+
+        // The versioned generation-provenance record for the schedule (JSON).
+        juce::String provenanceText (const juce::String& scheduleText);
+
         void paint (juce::Graphics& g) override;
         void resized() override;
         bool keyPressed (const juce::KeyPress& key) override;
@@ -113,6 +135,7 @@ namespace upic
         void layoutRhythm (juce::Rectangle<int> area);
         void layoutVoices (juce::Rectangle<int> area);
         void layoutMasses (juce::Rectangle<int> area);
+        void layoutForm (juce::Rectangle<int> area);
         void updatePlaceholder();
 
         GuerreroDocument* document = nullptr;
@@ -146,6 +169,14 @@ namespace upic
         juce::TextEditor massFieldsEditor;
         juce::TextButton applyMassButton;
         juce::TextEditor massResult;
+
+        // Form, textures and provenance (M4)
+        juce::ComboBox sectionBox;
+        juce::TextEditor formTotalEditor, formWeightsEditor, sectionFieldsEditor;
+        juce::TextButton planButton, applySectionButton, presetButton, validateScheduleButton;
+        juce::Label planResult, sectionResult, scheduleResult;
+        juce::TextEditor scheduleEditor, provenanceView;
+        juce::TextButton exportProvenanceButton;
 
         Status status;
         int currentTab = 0;
