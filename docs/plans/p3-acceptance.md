@@ -1,0 +1,154 @@
+# P3 acceptance plan
+
+The plan for the acceptance phase the gap analysis calls P3: the full host
+integration/sanitizer pass, the real-window checklist, device profiling, and the
+isolation of test hooks from shipping builds.
+
+**This is a plan, not a result.** Nothing in this document has been run unless a
+later entry records it against a build id and a date. A headless self-test run
+supports the headless line only; it is not evidence for a real window, a device
+or a plugin host.
+
+## 1. Evidence classes
+
+| Class | What it is | What it can support | What it cannot |
+|---|---|---|---|
+| **H — headless** | `UPICuitous.exe --selftest`, the engine probes, the Python oracles, the boundary gate | Model correctness, persistence, timing logic, the projections | Anything about a real window, audio device, DPI, touch, or a DAW |
+| **W — real window** | A human (or a scripted UI driver) at a stand-alone window | Layout, focus, menus, overlays, device dialogs | Device-specific behaviour, plugin hosting |
+| **D — device** | An installed Android build on a named device | Touch, process death, provider storage, low RAM | Desktop-only paths |
+| **P — plugin** | The VST3/stand-alone plugin in a named DAW | Host transport, state save/load, editor | The stand-alone transport |
+
+Every record names its class, the build (commit + configuration), the date and
+the observer. "Passed" without those fields is not a record.
+
+## 2. The headless gate (runnable anywhere)
+
+Re-run on the candidate commit, in this order:
+
+```text
+# engine
+cmake -S . -B out/verify -G "Visual Studio 18 2026" -A x64
+cmake --build out/verify --config Release --parallel 4
+out/verify/Release/guerrero_test.exe
+ctest --test-dir out/verify -C Release --output-on-failure
+python scripts/verify_formal_plan.py out/verify/Release/guerrero_formal_plan_probe.exe
+python scripts/verify_rational_projection.py out/verify/Release/guerrero_projection_probe.exe
+
+# host, engine enabled and disabled
+UPICuitous.exe --selftest            (from the repository root, for the fixture)
+scripts/check-boundaries.ps1         (6 rules, 0 violations, the source counts)
+```
+
+The expected figures are the ones the gap analysis records. A headless gate is
+**necessary and not sufficient** for P3.
+
+## 3. Sanitizer pass
+
+| Build | Tool | Scope |
+|---|---|---|
+| Engine, GCC/Clang | UBSan (the existing `guerrero_ub` probe plus the test suite) | Arithmetic edges, overflow, rationals, the formal planner |
+| Engine, Clang | ASan + UBSan | Parser, realization, provenance, the schedule builder |
+| Host, MSVC | ASan (debug) where the toolchain supports it | The Guerrero paths: document, projections, renderer, workbench |
+
+A sanitizer finding is a defect until it is explained; a suppressed category is
+listed with the reason.
+
+## 4. Real-window checklist (stand-alone, Windows)
+
+Run on a named build and record each line.
+
+1. **Launch and layout** — the window opens at the default size; at 100/150/200 %
+   DPI the toolbar, the score, the panels and the Guerrero workbench do not clip
+   or overlap; the minimum window size keeps the actions reachable.
+2. **Audio** — the device opens; play/stop is click-free; a page renders; the
+   sample rate and buffer changes take effect.
+3. **Document flow** — load a Guerrero composition; the header shows its counts,
+   revision and identity; project threads, form and events; the stale badge
+   appears after an edit and clears after a re-bake; undo/redo are one step each.
+4. **Workbench** — open it from the menu; switch all five tabs; apply one edit per
+   tab (a knot, a preview, a transform, a mass, a section, a schedule check); a
+   refused edit shows its message and changes nothing; Escape closes it.
+5. **Export** — export MIDI and MusicXML; the inspector lists the losses; both
+   files open in a named DAW and a named notation application; the notes, tempo
+   and measures match the inspector's report.
+6. **Files** — save a piece with projected arcs, reopen it: the arcs, the
+   document sidecar and the provenance record survive; a failed load leaves the
+   previous state alone.
+7. **Keyboard and focus** — the shortcut map still works; the workbench and the
+   overlays take and release focus cleanly; no typing leaks into the canvas.
+
+## 5. Device checklist (Android, low RAM)
+
+Run on a named device and Android version; logcat is captured for each line.
+
+1. **Install and launch** — cold start to a usable window; no ANR; the release
+   signature matches (a debug/release mismatch is a failed install, not a bug).
+2. **Storage** — load/save a piece and a Guerrero document through the document
+   provider; a cancelled picker changes nothing; a provider write failure is
+   reported and the old file survives.
+3. **Lifecycle** — background/foreground keeps the document; process death then
+   restore keeps the last committed state (the recovery snapshot).
+4. **Touch** — the score and the workbench tabs respond; no hidden 44 px targets;
+   the overlays dismiss on the backdrop and on Escape where a keyboard exists.
+5. **Audio** — the device plays; the sample rate is reported; a low-RAM device
+   does not drop the audio thread under the worst-case page.
+6. **Memory** — record the peak after the worst-case page and the workbench; an
+   OOM is a failed item.
+
+## 6. Plugin checklist (VST3)
+
+1. **Load** in a named DAW; the editor opens and closes; no modal loop blocks the
+   host.
+2. **Transport** — follow-host on and off: play/stop/seek align with the DAW; the
+   Guerrero schedule starts at the host's beat zero where the policy says so.
+3. **State** — save the project, reopen; the piece, the document and the
+   projection are restored; an older state loads without repair.
+4. **Multiple instances** — two instances do not share document state.
+
+## 7. Profiling
+
+| Scenario | Metric | Tool | Proposed threshold |
+|---|---|---|---|
+| Worst-case page (the self-test's fixture) | audio callback time, GUI frame time | the host's own timing check; Windows perf counters; Android systrace | the existing self-test ratios, recorded on the candidate device |
+| Dense Guerrero projection (hundreds of arcs) | projection time, undo time | the timing checks | no regression against the previous record |
+| PM voices at the 64-voice pool | render time per block | the renderer's timing check | no drops under the recorded block size |
+| Idle GUI with the workbench open | frame time, memory | the same tools | steady, no timer-driven redraw storm |
+
+The numbers are recorded, not invented: a threshold without a measurement is a
+non-claim.
+
+## 8. Test-hook isolation
+
+The host has `*ForTest` hooks (the Guerrero document, the workbench, the
+projection, the schedule and the renderer). The plan:
+
+1. **Inventory** them by file and classify: model-only, UI-only, timing.
+2. **Gate** them behind one compile-time flag (proposed
+   `UPIC_ALLOW_TEST_HOOKS=0` for shipping builds) rather than deleting them, so
+   the self-test target keeps its coverage and a release build cannot call them.
+3. **Verify** the shipping build: the flag off, the app builds, the hooks are not
+   in the binary (a symbol search), the size difference is recorded.
+4. **Keep the self-test target separate**; a shipping build does not run the
+   self-test.
+
+## 9. Exit criteria
+
+P3 passes when:
+
+- the headless gate is green on the candidate commit (engine and host, both
+  engine configurations);
+- the sanitizer pass has no unexplained finding;
+- every real-window item has a W record, every device item a D record, and the
+  plugin items a P record, each with build, date and observer;
+- the test-hook flag is verified in a shipping build;
+- the profiling table has at least the worst-case-page and PM voice records.
+
+Anything not run stays "not run". A partial pass is recorded as partial; the
+gap analysis keeps the remaining items open rather than rounding up.
+
+## 10. Non-claims
+
+- No item in this document is a result.
+- A headless run does not support a real-window or device claim.
+- A single device or DAW is not evidence for all of them.
+- The proposed thresholds are planning values until they are measured.
