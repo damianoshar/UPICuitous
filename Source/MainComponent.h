@@ -2928,6 +2928,12 @@ public:
     // message thread.
     void publishGuerreroSchedule();
 
+    // P0.2j: the host material the Guerrero events are played with: the
+    // current draw voice. The PM part carries the host's own chain - the
+    // operator count, the first stage's ratio and index, the deeper stages
+    // of the selected PM arc when there is one, and the index envelope.
+    upic::GuerreroHostMaterial currentGuerreroMaterial() const;
+
     // P0.1b: project the loaded composition's threads into the current page as
     // arcs, in one undo transaction. Events/masses/sections are not projected
     // (an arc cannot represent rests or note-offs losslessly).
@@ -3050,6 +3056,13 @@ public:
     // republish the schedule.
     void setGuerreroVoiceMaterialForTest (
         std::int64_t voiceId, const upic::GuerreroHostMaterial& material);
+
+    // P0.2j test hook: the material the Guerrero events would be played with
+    // right now - the current draw voice.
+    upic::GuerreroHostMaterial guerreroMaterialForTest() const
+    {
+        return currentGuerreroMaterial();
+    }
 
     // P0.1b test hook: project the installed composition; returns the number
     // of arcs inserted, or -1 when nothing could be projected.

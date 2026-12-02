@@ -7,13 +7,13 @@
 // This renderer is the audio-thread consumer: a fixed voice pool, a per-sample
 // command cursor and no allocation, lock or message-thread work.
 //
-// Scheduling policy for this first slice:
+// Scheduling policy:
 //   - the composition timeline starts at sample zero when Play starts;
 //   - Stop releases every voice at once (the host's transport fade owns the
 //     click-free edge);
 //   - a new published schedule, or a restart, resets the cursor;
-//   - a seek does not re-position the composition yet (the host playhead is a
-//     page time, not the composition's beat zero).
+//   - a seek, a page change or a forward wrap re-positions the composition
+//     timeline and drops the sounding voices (guerreroTransportWrapped).
 //
 // The schedule travels as an immutable `GuerreroScheduleSnapshot` through the
 // same `SnapshotHandover` the model uses: the message thread publishes, the
@@ -50,12 +50,24 @@ namespace upic
         int sampleId = 0;
         double refFreq = 0.0;
 
-        // PM material (mode 3). The first slice renders the 2-operator chain;
-        // pmOps is carried for the host and documented as an approximation.
-        double pmRatio = 2.0;
-        double pmIndex = 1.5;
+        // PM material (mode 3). The event voice plays the HOST's chain: a
+        // serial stack of 2 or 4 operators, the top one carrying the
+        // feedback, each operator modulating the one below it. The depths
+        // are radians of phase deviation, as in the host engine, so an
+        // event note and a drawn PM arc are the same instrument.
+        //
+        // The first stage is the toolbar's ratio and index; the deeper
+        // stages are the host's per-stage values (the selected arc's, or
+        // the model's defaults).
+        double pmRatio = 2.0;    // stage 1 ratio
+        double pmIndex = 1.5;    // stage 1 depth
+        double pmR2 = 2.0;       // stage 2 ratio
+        double pmR3 = 3.0;       // stage 3 ratio
+        double pmI2 = 1.0;       // stage 2 depth
+        double pmI3 = 1.0;       // stage 3 depth
         double pmFeedback = 0.0;
         int pmOps = 2;
+        int pmIndexEnvId = 0;    // the envelope shaping the index (0 = the amp envelope)
     };
 
     struct GuerreroVoiceMaterial
@@ -121,15 +133,18 @@ namespace upic
             double sampleIncrement = 1.0;
             bool sampleReverse = false;
 
-            double pmRatio = 2.0;
-            double pmIndex = 1.5;
+            // The PM chain: one phase per operator (in radians, as in the
+            // host engine), the feedback's previous output, the per-stage
+            // ratios and the per-stage depths. Index 0 is the carrier.
+            double pmPhase[4] = { 0.0, 0.0, 0.0, 0.0 };
+            double pmPrev[4] = { 0.0, 0.0, 0.0, 0.0 };
+            double pmRatios[4] = { 1.0, 2.0, 2.0, 3.0 };
+            double pmDepths[4] = { 0.0, 1.5, 1.0, 1.0 };
             double pmFeedback = 0.0;
             int pmOps = 2;
-            double carrierPhase = 0.0;
-            double modPhase = 0.0;
-            double previousMod = 0.0;
+            int pmIndexEnvId = 0;
+            const upic::Envelope* indexEnvelope = nullptr;
         };
-
         static constexpr int kMaxVoices = 64;
 
         void allNotesOff();
