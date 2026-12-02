@@ -134,6 +134,25 @@ namespace upic
         // The versioned generation-provenance record for the schedule (JSON).
         juce::String provenanceText (const juce::String& scheduleText);
 
+        //--------------------------------------------------------------------------
+        // Workbench polish: curve add/delete, send-to-voices, curve preview.
+        //--------------------------------------------------------------------------
+
+        // Add a curve (0 envelope, 1 seed, 2 thread) with a fresh id. A seed
+        // needs an envelope to lower-bound it and a thread a seed, so the
+        // refusal names the missing parent.
+        bool addCurve (int kind, juce::String& error);
+
+        // Delete the indexed curve. The engine's validation refuses a curve
+        // that is still referenced (the document is untouched then).
+        bool deleteCurve (int curveIndex, juce::String& error);
+
+        // Derive N threads from the selected seed (round-robin voice ids).
+        bool sendSeedToVoices (int seedIndex, int voiceCount, juce::String& error);
+
+        // The strip the Geometry tab reserves for the curve preview.
+        juce::Rectangle<int> curvePreviewBounds() const { return previewArea; }
+
         void paint (juce::Graphics& g) override;
         void resized() override;
         bool keyPressed (const juce::KeyPress& key) override;
@@ -160,6 +179,14 @@ namespace upic
         juce::TextEditor knotsEditor;
         juce::TextButton applyKnotsButton;
         juce::Label errorLabel;
+        juce::TextButton addEnvButton, addSeedButton, addThreadButton, deleteCurveButton;
+        juce::Rectangle<int> previewArea;
+        void drawCurvePreview (juce::Graphics& g) const;
+
+        // Voices (M3 polish)
+        juce::ComboBox seedBox;
+        juce::TextEditor voiceCountEditor;
+        juce::TextButton sendSeedButton;
 
         // Rhythm (M2)
         juce::ComboBox threadBox;

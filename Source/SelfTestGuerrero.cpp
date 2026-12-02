@@ -3347,6 +3347,53 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
         t.check (! workbench.triggerAction (9),
                  "Guerrero workbench: an unknown action does nothing");
 
+        // --- Polish: curve add/delete, send-to-voices, the preview strip ----
+        const auto polishBase = document.revision();
+
+        juce::String polishError;
+        const auto envelopesBefore = (int) document.composition().envelopes.size();
+        t.check (workbench.addCurve (0, polishError)
+                     && (int) document.composition().envelopes.size() == envelopesBefore + 1,
+                 "Guerrero workbench: a curve can be added", polishError);
+        t.check (document.revision() == polishBase + 1,
+                 "Guerrero workbench: adding a curve is one revision",
+                 juce::String ((juce::int64) document.revision()));
+
+        // The new envelope is unreferenced, so deleting it works; deleting the
+        // original (referenced by the seed) is refused.
+        const auto newIndex = (int) document.composition().envelopes.size() - 1;
+        t.check (workbench.deleteCurve (newIndex, polishError)
+                     && (int) document.composition().envelopes.size() == envelopesBefore,
+                 "Guerrero workbench: an unreferenced curve can be deleted", polishError);
+
+        const auto revBeforeRefusedDelete = document.revision();
+        t.check (! workbench.deleteCurve (0, polishError) && polishError.isNotEmpty()
+                     && document.revision() == revBeforeRefusedDelete,
+                 "Guerrero workbench: deleting a referenced curve is refused", polishError);
+
+        // Send the seed to two voices.
+        const auto threadsBefore = (int) document.composition().threads.size();
+        const auto sendBase = document.revision();
+        t.check (workbench.sendSeedToVoices (0, 2, polishError)
+                     && (int) document.composition().threads.size() == threadsBefore + 2,
+                 "Guerrero workbench: a seed is sent to voices", polishError);
+        t.check (document.revision() == sendBase + 1
+                     && document.composition().threads.back().voiceId == 2,
+                 "Guerrero workbench: the derived voices are one revision",
+                 juce::String ((juce::int64) document.revision()));
+        t.check (document.composition().threads.back().sourceSeedId
+                     == document.composition().seeds[0].id,
+                 "Guerrero workbench: the derived threads keep their seed");
+        t.check (workbench.undoEdit (polishError),
+                 "Guerrero workbench: the send undoes", polishError);
+
+        workbench.setTab (0);
+        t.check (workbench.curvePreviewBounds().getWidth() > 0
+                     && workbench.curvePreviewBounds().getHeight() > 0,
+                 "Guerrero workbench: the curve preview reserves a strip",
+                 juce::String (workbench.curvePreviewBounds().getWidth()) + "x"
+                     + juce::String (workbench.curvePreviewBounds().getHeight()));
+
         workbench.setTab (3);
         t.check (workbench.getTab() == 3
                      && juce::String (upic::GuerreroWorkbench::tabName (3)) == "Masses",
