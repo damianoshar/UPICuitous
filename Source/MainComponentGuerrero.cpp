@@ -27,6 +27,11 @@ void MainComponent::publishGuerreroSchedule()
     snapshot->material.mode = drawMatMode;
     snapshot->material.sampleId = drawSampleId;
     snapshot->material.refFreq = drawRef;
+    snapshot->material.pmRatio = pmRatioSlider.getValue();
+    snapshot->material.pmIndex = pmIndexSlider.getValue();
+    snapshot->material.pmFeedback = pmFeedbackSlider.getValue();
+    snapshot->material.pmOps =
+        upic::phase_modulation::opsCountForItemId (pmOpsBox.getSelectedId());
 
     snapshot->voiceMaterials.reserve (guerreroVoiceMaterials.size());
     for (const auto& entry : guerreroVoiceMaterials)

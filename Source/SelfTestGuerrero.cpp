@@ -2594,6 +2594,63 @@ void upic::runGuerreroScheduleChecks (SelfTest& t)
                  "Guerrero renderer: sample material plays the host slot");
     }
 
+    // P0.2h: PM material uses the host carrier waveform with 2-op modulation.
+    {
+        ModelSnapshot bank;
+        upic::Waveform carrier;
+        carrier.id = 7;
+        carrier.makeSine();
+        bank.waveforms.push_back (carrier);
+
+        upic::Envelope envelope;
+        envelope.id = 9;
+        envelope.points = { { 0.0f, 1.0f }, { 1.0f, 1.0f } };
+        bank.envelopes.push_back (envelope);
+
+        upic::GuerreroScheduleSnapshot pmSnap;
+        pmSnap.generation = 6;
+        pmSnap.material.mode = 3;
+        pmSnap.material.waveformId = 7;
+        pmSnap.material.envelopeId = 9;
+        pmSnap.material.pmRatio = 2.0;
+        pmSnap.material.pmIndex = 1.5;
+        pmSnap.commands = schedule.commands;
+
+        upic::GuerreroEventRenderer pmRenderer;
+        pmRenderer.prepare (1000.0);
+
+        juce::AudioBuffer<float> audio (2, 100);
+        audio.clear();
+        pmRenderer.render (&pmSnap, &bank, true, 100,
+                           audio.getWritePointer (0),
+                           audio.getWritePointer (1));
+
+        t.check (audio.getMagnitude (0, 0, 100) > 0.0f,
+                 "Guerrero renderer: PM material uses the host carrier");
+    }
+
+    // P0.2i: Live input is a performance source, not an event material. A Live
+    // event falls back to the preview sine rather than pretending to read the
+    // live bus on the audio thread.
+    {
+        upic::GuerreroScheduleSnapshot liveSnap;
+        liveSnap.generation = 7;
+        liveSnap.material.mode = 2;
+        liveSnap.commands = schedule.commands;
+
+        upic::GuerreroEventRenderer liveRenderer;
+        liveRenderer.prepare (1000.0);
+
+        juce::AudioBuffer<float> audio (2, 100);
+        audio.clear();
+        const bool produced = liveRenderer.render (
+            &liveSnap, nullptr, true, 100,
+            audio.getWritePointer (0), audio.getWritePointer (1));
+
+        t.check (produced && audio.getMagnitude (0, 0, 100) > 0.0f,
+                 "Guerrero renderer: Live falls back to the preview sine");
+    }
+
     // P0.2d: seeking re-positions the composition timeline. The first note runs
     // at samples 0-250; a seek back to zero retriggers it, while a seek to
     // 0.5 s (sample 500) lands after the note and before the next one.
