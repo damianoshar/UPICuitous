@@ -4,6 +4,104 @@
 #include "RecoveryRepository.h"
 #include "SelfTest.h"
 
+//==============================================================================
+// The documentation screenshots. The app renders its own window offscreen -
+// no window is shown, nothing is captured from the screen and no focus is
+// taken - so a README image is a build artefact of the piece it shows:
+//
+//   UPICuitous.exe --screenshot <piece.upic.json> <out.png> [tab] [scale] [hints] [playhead]
+//
+// `tab` names the material tab to open (Osc, Sample, Live or PM), `scale` is
+// the pixel density of the image (1.25 = the 125% display the README images
+// use, so a 1280x800 window is written as 1600x1000), `hints` is "on" or
+// "off" for the hints sidebar, and `playhead` is the time the playhead is
+// moved to (in seconds). Returns 0 when the image was written.
+static int writeScreenshot (const juce::String& commandLine)
+{
+    const auto args = juce::StringArray::fromTokens (commandLine, true);
+    const int i = args.indexOf ("--screenshot");
+    if (i < 0 || i + 2 >= args.size())
+        return 1;
+
+    const juce::File piece (args[i + 1]);
+    const juce::File out (args[i + 2]);
+    const juce::String tab = (i + 3 < args.size()) ? args[i + 3] : "Osc";
+    const float scale = (i + 4 < args.size())
+                            ? juce::jlimit (1.0f, 3.0f, (float) args[i + 4].getDoubleValue())
+                            : 1.25f;
+    const bool hints = (i + 5 < args.size()) && args[i + 5].equalsIgnoreCase ("on");
+    const double playhead = (i + 6 < args.size()) ? args[i + 6].getDoubleValue() : -1.0;
+
+    if (! piece.existsAsFile())
+        return 2;
+
+    // The loaded piece is "changed", so the app must not leave a recovery
+    // snapshot behind - a screenshot must not offer itself at the next start.
+    MainComponent::setRecoveryAllowed (false);
+
+    auto mc = std::make_unique<MainComponent> ();
+    mc->setSize (1280, 800);
+    if (! mc->loadFromURLForTest (juce::URL (piece)))
+        return 3;
+
+    // click the material tab (the tabs are named for their text)
+    std::function<juce::Component* (juce::Component&, const juce::String&)> findIn;
+    findIn = [&findIn] (juce::Component& c, const juce::String& n) -> juce::Component*
+    {
+        if (c.getName() == n)
+            return &c;
+        for (int k = 0; k < c.getNumChildComponents(); ++k)
+            if (auto* r = findIn (*c.getChildComponent (k), n))
+                return r;
+        return nullptr;
+    };
+    if (auto* tabBtn = dynamic_cast<juce::Button*> (findIn (*mc, tab)))
+    {
+        tabBtn->setToggleState (true, juce::dontSendNotification);
+        if (tabBtn->onClick)
+            tabBtn->onClick();
+    }
+
+    if (auto* hintsBtn = dynamic_cast<juce::Button*> (findIn (*mc, "Hints")))
+    {
+        if (hintsBtn->getToggleState() != hints)
+        {
+            hintsBtn->setToggleState (hints, juce::dontSendNotification);
+            if (hintsBtn->onClick)
+                hintsBtn->onClick();
+        }
+    }
+
+    mc->resized();   // the tab and the hints changed the cards
+
+    if (playhead >= 0.0)
+    {
+        const double t = juce::jlimit (0.0, mc->pageDurationForTest(), playhead);
+        mc->seekPlayheadForTest (t);
+        // the sample material's time bar follows the scrub position
+        mc->sampleExtractScrubForTest (t);
+    }
+
+    // The clock and the status line are published by the app's timer; there
+    // is no message loop here, so tick it once - otherwise the image would
+    // show two empty cards - and re-flow for the status card's new text.
+    mc->timerCallback();
+    mc->resized();
+
+    const auto image = mc->createComponentSnapshot (mc->getLocalBounds(), true, scale);
+    out.deleteFile();
+    if (auto stream = out.createOutputStream())
+    {
+        juce::PNGImageFormat png;
+        if (png.writeImageToStream (image, *stream))
+        {
+            stream->flush();
+            return 0;
+        }
+    }
+    return 4;
+}
+
 class UpicApplication : public juce::JUCEApplication
 {
 public:
@@ -13,6 +111,16 @@ public:
 
     void initialise(const juce::String& commandLine) override
     {
+        if (commandLine.contains("--screenshot"))
+        {
+            // The documentation screenshot: the window is rendered offscreen
+            // and written to the file. Nothing is shown, so the desktop is
+            // never disturbed.
+            if (writeScreenshot (commandLine) != 0)
+                std::exit(1);
+            quit();
+            return;
+        }
         if (commandLine.contains("--selftest"))
         {
             // The headless checks live in SelfTest.cpp - they are much too
