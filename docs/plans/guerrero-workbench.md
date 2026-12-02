@@ -1,6 +1,6 @@
 # The Guerrero workbench
 
-**Status:** M1 (the shell) and M2 (Geometry + Rhythm) are implemented; M3 (Voices + Masses) is next.
+**Status:** M1–M3 (shell, Geometry + Rhythm, Voices + Masses) are implemented; M4 (Form + textures + provenance) is next.
 
 The implementation plan for H9, the A3–A6 editing surface. It is a plan, not a
 claim that the surface exists: nothing here is implemented yet except the
