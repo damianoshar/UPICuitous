@@ -3248,6 +3248,52 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
                      && preview.contains ("repeated (x3):"),
                  "Guerrero workbench: the rhythm and material previews run", preview);
 
+        // --- M3: a transform, one revision, undo ---------------------------
+        t.check (workbench.threadListText().contains ("Thread 3"),
+                 "Guerrero workbench: the thread list is the document",
+                 workbench.threadListText());
+
+        const auto transformBase = document.revision();
+        juce::String transformError;
+        const bool transformed = workbench.applyTransform (0, 4, "12", transformError);
+        t.check (transformed
+                     && std::abs (document.composition().threads[0].knots[0].log2Hz
+                                  - (std::log2 (220.0) + 1.0)) < 1.0e-9
+                     && document.composition().threads[0].transformOperations.size() == 1,
+                 "Guerrero workbench: a transpose is baked into the thread",
+                 transformError);
+        t.check (document.revision() == transformBase + 1,
+                 "Guerrero workbench: the transform is one revision",
+                 juce::String ((juce::int64) document.revision()));
+
+        t.check (workbench.undoEdit (transformError),
+                 "Guerrero workbench: the transform edit undoes", transformError);
+        t.check (std::abs (document.composition().threads[0].knots[0].log2Hz
+                           - std::log2 (220.0)) < 1.0e-9
+                     && document.composition().threads[0].transformOperations.empty(),
+                 "Guerrero workbench: undo restores the thread");
+
+        // --- M3: the mass edit and its realisation -------------------------
+        t.check (workbench.massListText().contains ("Mass"),
+                 "Guerrero workbench: the mass list is the document",
+                 workbench.massListText());
+
+        const auto massBase = document.revision();
+        const bool massApplied = workbench.applyMass (0, "0 4 1 1 3", transformError);
+        t.check (massApplied
+                     && document.composition().masses[0].duration
+                            == guerrero::RationalBeatTime (4, 1)
+                     && document.composition().masses[0].threadIds.size() == 1,
+                 "Guerrero workbench: a mass edit is applied", transformError);
+        t.check (document.revision() == massBase + 1,
+                 "Guerrero workbench: the mass edit is one revision",
+                 juce::String ((juce::int64) document.revision()));
+
+        const auto massPreview = workbench.previewMass (0);
+        t.check (massPreview.contains ("instance(s)")
+                     && massPreview.contains ("ratio"),
+                 "Guerrero workbench: the mass preview realises", massPreview);
+
         workbench.setTab (3);
         t.check (workbench.getTab() == 3
                      && juce::String (upic::GuerreroWorkbench::tabName (3)) == "Masses",

@@ -79,6 +79,30 @@ namespace upic
                                                 const juce::String& yacenteText,
                                                 int repeatCount);
 
+        //--------------------------------------------------------------------------
+        // M3 doors: Voices + Masses.
+        //--------------------------------------------------------------------------
+
+        juce::String threadListText() const;
+        juce::String massListText() const;
+
+        // Append one typed transform to the selected thread and bake it into the
+        // geometry, in one validated revision. `kind`: 0 invert, 1 retrograde,
+        // 2 compress pitch, 3 scale time, 4 transpose. `params` are the
+        // operation's numbers ("center", "anchor scale", ...).
+        bool applyTransform (int threadIndex, int kind, const juce::String& params,
+                             juce::String& error);
+
+        // Undo the last document edit (one history step) and refresh.
+        bool undoEdit (juce::String& error);
+
+        // Replace a mass's window/scales/references from
+        // "start duration timeScale pitchScale threadId...", in one revision.
+        bool applyMass (int massIndex, const juce::String& fields, juce::String& error);
+
+        // Realise the mass and report its instances, span, ambitus and ratio.
+        juce::String previewMass (int massIndex);
+
         void paint (juce::Graphics& g) override;
         void resized() override;
         bool keyPressed (const juce::KeyPress& key) override;
@@ -87,6 +111,8 @@ namespace upic
         void refreshFromDocument();
         void layoutGeometry (juce::Rectangle<int> area);
         void layoutRhythm (juce::Rectangle<int> area);
+        void layoutVoices (juce::Rectangle<int> area);
+        void layoutMasses (juce::Rectangle<int> area);
         void updatePlaceholder();
 
         GuerreroDocument* document = nullptr;
@@ -108,6 +134,18 @@ namespace upic
         juce::TextEditor gridEditor, yacenteEditor, repeatEditor;
         juce::TextButton previewButton;
         juce::TextEditor previewText;
+
+        // Voices (M3)
+        juce::ComboBox voiceBox, transformBox;
+        juce::TextEditor transformParamEditor;
+        juce::TextButton applyTransformButton, undoButton;
+        juce::Label voiceResult;
+
+        // Masses (M3)
+        juce::ComboBox massBox;
+        juce::TextEditor massFieldsEditor;
+        juce::TextButton applyMassButton;
+        juce::TextEditor massResult;
 
         Status status;
         int currentTab = 0;
