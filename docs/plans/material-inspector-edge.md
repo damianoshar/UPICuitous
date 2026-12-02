@@ -72,6 +72,8 @@ namespace upic::material_inspector
         int labelWidth = 0;   // the caption's width (design units)
         int width = 0;        // the control's width (design units)
         bool newLine = false; // the cell starts a new line in its card
+        bool spansRows = false; // the cell takes the card's right column and
+                                 // spans the rows beside it (a knob)
     };
 
     /** What the inspector says about one material. */
@@ -102,7 +104,7 @@ description is data, and the data can be checked without a window.
 | the material | the tab | the card's cells | the controls it shows |
 |---|---|---|---|
 | Osc | "Osc" | the polyagogy: what the arc's drawn wave does besides being the timbre | the carrier wave and the polyagogy |
-| Sample | "Sample" | the slot, its Ref, its level, its pitch mode, its grain, its edits, the input gain, the monitor and the capture - in two rows (v1.35): the slot row (Slot, Load sample, Rev, Pitch) and the edits row (Norm, Fade, Reset, Mon, Capture, Slot -> Wave, Extract, then the Ref, level, grain and input knobs) | the Ref and the Sample's own controls |
+| Sample | "Sample" | the slot, its Ref, its level, its pitch mode, its grain, its edits, the input gain, the monitor and the capture - in two rows (v1.35): the slot row (Slot, Load sample, Rev, Pitch) and the edits row (Norm, Fade, Reset, Mon, Capture, Slot -> Wave, Extract); the four knobs are the card's right column and span both rows (v1.36) | the Ref and the Sample's own controls |
 | Live | "Live" | the Ref, the live pitch, the live grain and the reverse | the Ref and the Live's own controls |
 | PM | "PM" | the operations, the preset, the ratio, the index, the index envelope, the feedback and the import/export | the carrier wave and the PM's own controls |
 
@@ -152,7 +154,7 @@ for (auto control : upic::material_inspector::allControls())
 
 ## The suite
 
-`Source/SelfTestMaterialInspector.cpp` is the inspector's contract: 51 checks
+`Source/SelfTestMaterialInspector.cpp` is the inspector's contract: 52 checks
 that drive the real component - they click the four tab buttons and read the
 card the layout built.
 
@@ -165,10 +167,13 @@ card the layout built.
   Osc card three;
 - the Sample card's rows (v1.35): the slot row (Slot, Load sample, Rev,
   Pitch) and the edits row (Norm, Fade, Reset, Mon, Capture, Slot -> Wave,
-  Extract, then the Ref, level, grain and input knobs) - the card follows
-  the Pitch card's layout, the line break lives in the description
-  (`newLine`), not in the app, and the engine's plain-before-knob order puts
-  the knobs at the end of the second row;
+  Extract) - the card follows the Pitch card's layout, and the line break
+  lives in the description (`newLine`), not in the app;
+- the Sample card's knob column (v1.36): the four knobs (Ref, level, grain,
+  input) stand in the card's right column, each one as tall as the column,
+  and span the rows beside it - the description says so (`spansRows`), the
+  card engine lays them out, and the two rows stay neighbours instead of
+  being separated by the knobs' height;
 - the shared controls: the Ref belongs to the Sample and the Live tab, the
   carrier wave to the Osc and the PM tab.
 

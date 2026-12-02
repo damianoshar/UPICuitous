@@ -23,7 +23,10 @@ lines, the two-column span of the Pitch card, the header, the permanent
 strip's flow and its per-line segments. Since v1.35 it also owns the four
 toolbar bands: a card carries a `band` index, and a change of band starts a
 new row, so each band's first card is snapped to the layout's left edge.
-It is a pure function of the specification: no globals, no
+Since v1.36 a span can be a *group*: the cells that carry `spansRows` and
+follow each other share the card's right column (the Sample card's four
+knobs), each one as tall as the column, so the rows beside them stay
+neighbours. It is a pure function of the specification: no globals, no
 `juce::Component`, no fonts, no allocation beyond the result vectors.
 
 `MainComponent` keeps the JUCE side and is the compatibility seam:
@@ -48,8 +51,9 @@ the resolved numbers in `CellSpecification`.
 
 R5.6 gave the material card its *contents* an edge of their own
 (`Source/MaterialInspector.h`): which cells the material card holds, in
-which order and with which widths. R5.7 gave the same to the sieve card, the
-magnets card, the page card, the pitch card's frequency cell and the
+which order and with which widths - and since v1.36 which of them stand in
+the card's right column (`spansRows`). R5.7 gave the same to the sieve card,
+the magnets card, the page card, the pitch card's frequency cell and the
 acceleration card (`Source/SievePanel.h`, `Source/FrequencyInspector.h`),
 and the way a cell is drawn now lives in one vocabulary
 (`Source/InspectorCell.h`) that the three descriptions share. R5.8 gives the

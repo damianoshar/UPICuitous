@@ -4155,6 +4155,7 @@ Taken from the review's own §62 "patterns to avoid", plus the adaptations in
 | The bank cards' button row (2026-12-01) | **shipped** | `2d2f9f8` | the amplitude-table bank and the group panel pin New/Dup/Del (New/Del) to the bottom of the list column and stop the painted list above it (`listColumn()` / `listRect()`); the root cause was `resized()` placing the row after the last painted row while `setBank()` only repaints, so New painted the fresh row where the buttons were and a full bank squeezed the row to no height; `runOverlayListChecks` adds 12 checks, 6 of them fail against the old layout; app selftest 4,293/4,293, golden render `0x6d7571bdd80e3cd9` unchanged, legacy fixture `8BF28ABA7975` unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS, boundaries 6 rules / 0 violations (90 source files). |
 | The toolbar's four bands (2026-12-01) | **shipped** | `7fdd256` | the toolbar's cards are four bands - File, Transport, seq, Pages, Voice; amp, mod, ch, Sieve, Generator; Tempo, Acceleration, Levels, Material, Magnets, Scrub settings, Drag, Pitch; Page, Clock, Status - and each band starts on a new row at the toolbar's left edge (`CardSpecification.band`: a change of band starts a row, so the band's first card is snapped to the left); File leads the first band (the user's choice); the band tables in `MainComponentLayout.cpp` drive the rank sort as well; `SelfTestLayout` adds 10 checks (each band's first card at `toolbarBounds.x`, every later band below the previous band's last card); the taller toolbar exposed a stacked-editor height bug at 460x1400 (the wave editor had no height), fixed by reserving two editor heights in the fit loop; app selftest 4,301/4,303 (the two absolute realtime-budget checks missed under the foreground game's load; the per-arc ratio check passed), golden render `0x6d7571bdd80e3cd9` unchanged, legacy fixture `8BF28ABA7975` unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS, boundaries 6 rules / 0 violations (90 source files). |
 | The Sample card's two rows (2026-12-01) | **shipped** | `d174356` | the Sample card follows the Pitch card - row 1: Slot, Load sample, Rev, Pitch; row 2: Norm, Fade, Reset, Mon, Capture, Slot -> Wave, Extract, then the Ref, level, grain and input knobs; the break is the description's `newLine` on Normalise (the field the Pitch card already uses), so no app code names the Sample tab, and the engine's plain-before-knob order puts the knobs at the end of the second row; `SelfTestMaterialInspector.cpp` adds one check that reads the rows out of the built card (the cells that share a bottom); app selftest 4,301/4,304 (three timing checks missed under the foreground game's load - the Live-tab stopwatch and the two absolute realtime budgets; both per-arc ratio checks passed), golden render `0x6d7571bdd80e3cd9` unchanged, legacy fixture `8BF28ABA7975` unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS, boundaries 6 rules / 0 violations (90 source files). |
+| The Sample card's knob column (2026-12-02) | **shipped** | `b9763ab` | the Sample card's four knobs (Ref, level, grain, input) stand in the card's right column and span the two rows beside them, so the rows are neighbours instead of being separated by the knobs' height (the 68 px band is gone - the gap is 12 px); the card engine's span grew from one knob to a group (the cells that carry `spansRows` and follow each other share the right column), the material description says so (`Cell::spansRows`), and the app names no cell; the Pitch card and every card without a span lay out identically to before, which a throwaway engine harness proved by comparing the old and new engine; `SelfTestMaterialInspector.cpp` adds "v1.36 the Sample card's knobs are a column that spans the rows"; app selftest 4,302/4,305 (the three timing checks missed under the foreground game's load - the Live-tab stopwatch and the two absolute realtime budgets), golden render `0x6d7571bdd80e3cd9` unchanged, legacy fixture `8BF28ABA7975` unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS, boundaries 6 rules / 0 violations (90 source files). |
 
 Baseline commit: `b5368b1` (0.38.0), app selftest 1,785/1,785, legacy fixture
 `8BF28ABA7975…`, plugin 0.38.0, smoke 22/22, pluginval strictness 5 SUCCESS.
@@ -9436,3 +9437,55 @@ fixture `8BF28ABA7975` unchanged, golden render `0x6d7571bdd80e3cd9`
 unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS,
 boundaries 6 rules / 0 violations (90 source files). The edge note is
 [`material-inspector-edge.md`](material-inspector-edge.md).
+
+### The Sample card's knob column record (2026-12-02)
+
+The Sample card's four knobs stand in the card's right column, and the two
+rows of buttons sit next to them.
+
+**The problem.** The v1.35 card had the slot row and the edits row, and the
+four knobs (Ref, level, grain, input) shared the edits row. A knob cell is
+90 dp tall and a button is 26 dp, so the buttons were bottom-aligned in a
+90 dp row: the card showed a band of nothing between the two rows (68 px at
+the desktop size), and the space above the knob column was empty too. The
+user saw the gap and asked for it to go.
+
+**The fix.** The Pitch card already has the answer: a knob that spans the
+card's rows takes the right column, and the rows beside it share the left
+one. The card engine's span grew from one knob to a *group*: the cells that
+carry `spansRows` and follow each other share the right column, each one as
+tall as the column. The material description says so - the Sample card's
+four knob cells carry `spansRows` - and the app passes the flag on. The
+engine places the group; the app names no cell.
+
+**The checks.** `SelfTestMaterialInspector.cpp` has two checks for the card:
+"v1.35 the Sample card is the slot row and the edits row" (the two rows and
+the knob column, read out of the built card) and "v1.36 the Sample card's
+knobs are a column that spans the rows" (the knobs share a top and a
+bottom, they stand side by side, the column starts at or above the slot row
+and ends at or below the edits row, and the gap between the two rows is
+smaller than a button). The suite is 52 checks.
+
+**The proof.** The card engine is JUCE-free, so the geometry was checked
+first with a throwaway harness that runs `layoutCards()` on the Sample
+card's specification: the old engine and the new one place the Pitch card
+identically, and they place the Sample card identically when no cell asks
+to span. With the span, the card is 820x116 dp (it was 820x160), the slot
+row ends 12 px above the edits row (it was 68 px), and the knobs stand at
+the right from the body's top to its bottom.
+
+The first run of the gate found the two rows on different baselines: the
+spanner path centres a row's cells, and the slot row mixes captioned combos
+with plain buttons, so the combos and the buttons ended 9 px apart. The
+engine now centres a row whose cells have the same height (the Pitch card's
+buttons) and shares the baseline of a row whose cells differ (the Sample
+card's slot row) - the same rule the non-spanning path already follows.
+
+Gate: app selftest 4,302/4,305 - the new v1.36 check and the rewritten
+v1.35 check pass, and the three misses are the timing checks under the
+foreground game: "Live tab click does not open the audio device" (677 ms;
+the check allows 500 ms) and the two absolute realtime-budget checks (195x
+and 206x of the 60x budget). The golden render `0x6d7571bdd80e3cd9` and the
+legacy fixture `8BF28ABA7975` are unchanged. Re-run the gate on an idle
+machine before release.
+
