@@ -1207,3 +1207,199 @@ void upic::runLegacyFixtureChecks (upic::SelfTest& t)
     check (juce::JSON::toString (second.pieceToVar(), false) == savedText,
            "legacy fixture: the current piece round trip is exact");
 }
+
+//==============================================================================
+// The MIDI export. The page is a contour score, so the export is a projection;
+// these checks pin the projection's contract: one track per exported arc, the
+// page tempo, semitone rounding, velocity from intensity, the flat-line merge,
+// clamping, Live/empty skipping, and the file's own round trip.
+void upic::runMidiExportChecks (upic::SelfTest& t)
+{
+    auto check = [&t] (bool ok, const juce::String& name, const juce::String& detail = {})
+    {
+        t.check (ok, name, detail);
+    };
+
+    upic::Page page;
+    page.durationSec = 4.0;
+    page.tempoBpm = 120.0;
+
+    // A rising contour: 220 Hz at 0 s -> 440 Hz at 1 s (one octave).
+    upic::Arc rising;
+    rising.id = 1;
+    rising.mode = 0;
+    rising.intensity = 1.0f;
+    rising.points = { { 0.0, 220.0, 1.0f }, { 1.0, 440.0, 1.0f } };
+
+    // A flat line: one held note, not a run of identical attacks.
+    upic::Arc flat;
+    flat.id = 2;
+    flat.mode = 0;
+    flat.intensity = 0.5f;
+    flat.points = { { 0.0, 660.0, 1.0f }, { 1.0, 660.0, 1.0f } };
+
+    // A Live arc: a performance source, not score material.
+    upic::Arc live;
+    live.id = 3;
+    live.mode = 2;
+    live.points = { { 0.0, 440.0, 1.0f }, { 1.0, 440.0, 1.0f } };
+
+    // A one-point arc: no contour to export.
+    upic::Arc dot;
+    dot.id = 4;
+    dot.mode = 0;
+    dot.points = { { 0.0, 440.0, 1.0f } };
+
+    page.arcs = { rising, flat, live, dot };
+
+    juce::MidiFile file;
+    MainComponent::MidiExportReport report;
+    // A sixth of a second per step: the octave's midpoints fall on whole
+    // semitones (two per step), so the expected notes do not depend on a
+    // half-semitone tie.
+    const bool built = MainComponent::buildMidiFile (page, 1.0 / 6.0, file, report);
+
+    check (built, "MIDI export: the page builds a file", report.summary());
+    check (report.arcs == 4, "MIDI export: every arc is considered",
+           juce::String (report.arcs));
+    check (report.tracks == 2, "MIDI export: one track per exported arc",
+           juce::String (report.tracks));
+    check (report.skippedLive == 1, "MIDI export: a Live arc is not exported",
+           juce::String (report.skippedLive));
+    check (report.skippedEmpty == 1, "MIDI export: a one-point arc is not exported",
+           juce::String (report.skippedEmpty));
+    check (! report.warpIgnored, "MIDI export: an unwarped page is not flagged");
+
+    // The file round-trips: the conductor carries the tempo, and the tracks
+    // hold the notes.
+    {
+        juce::MemoryOutputStream bytes;
+        const bool written = file.writeTo (bytes);
+        check (written, "MIDI export: the file serialises");
+
+        juce::MemoryInputStream in (bytes.getData(), bytes.getDataSize(), false);
+        juce::MidiFile reloaded;
+        const bool read = reloaded.readFrom (in);
+
+        check (read && reloaded.getNumTracks() == 3,
+               "MIDI export: the file reloads with the conductor and two tracks",
+               juce::String (reloaded.getNumTracks()));
+        check (reloaded.getTimeFormat() == 480,
+               "MIDI export: the file is 480 ticks per quarter",
+               juce::String ((int) reloaded.getTimeFormat()));
+
+        bool tempoOk = false;
+        if (reloaded.getNumTracks() > 0)
+        {
+            const auto& conductor = *reloaded.getTrack (0);
+            for (int i = 0; i < conductor.getNumEvents(); ++i)
+            {
+                const auto& m = conductor.getEventPointer (i)->message;
+                if (m.isTempoMetaEvent())
+                    tempoOk = (std::abs (m.getTempoSecondsPerQuarterNote() - 0.5) < 1.0e-9);
+            }
+        }
+        check (tempoOk, "MIDI export: the page tempo (120 BPM) is in the file");
+
+        // The rising arc: six steps of two semitones, one octave apart at
+        // the ends.
+        int ons = 0, firstNote = -1, lastNote = -1, velocity = 0;
+        bool increasing = true;
+        juce::int64 firstTick = -1, lastTick = -1;
+        if (reloaded.getNumTracks() > 1)
+        {
+            const auto& track = *reloaded.getTrack (1);
+            for (int i = 0; i < track.getNumEvents(); ++i)
+            {
+                const auto& m = track.getEventPointer (i)->message;
+                if (m.isNoteOn())
+                {
+                    const int n = m.getNoteNumber();
+                    if (firstNote < 0) { firstNote = n; firstTick = (juce::int64) track.getEventTime (i); }
+                    else if (n < lastNote) increasing = false;
+                    lastNote = n;
+                    velocity = (int) m.getVelocity();
+                    lastTick = (juce::int64) track.getEventTime (i);
+                    ++ons;
+                }
+            }
+        }
+
+        check (ons == 6, "MIDI export: the rising contour is six steps",
+               juce::String (ons));
+        check (increasing && firstNote == 58 && lastNote == 68,
+               "MIDI export: the contour is rounded to semitones",
+               juce::String (firstNote) + ".." + juce::String (lastNote));
+        check (firstTick == 0 && lastTick == 800,
+               "MIDI export: the notes sit on the 120 BPM tick grid",
+               juce::String ((int) firstTick) + ".." + juce::String ((int) lastTick));
+        check (velocity == 127, "MIDI export: intensity becomes velocity",
+               juce::String (velocity));
+    }
+
+    // The flat arc: six grid steps merge into one held note.
+    {
+        int ons = 0, note = -1, velocity = 0;
+        juce::int64 on = -1, off = -1;
+        if (file.getNumTracks() > 2)
+        {
+            const auto& track = *file.getTrack (2);
+            for (int i = 0; i < track.getNumEvents(); ++i)
+            {
+                const auto& m = track.getEventPointer (i)->message;
+                if (m.isNoteOn())
+                {
+                    ++ons;
+                    note = m.getNoteNumber();
+                    velocity = (int) m.getVelocity();
+                    on = (juce::int64) track.getEventTime (i);
+                }
+                else if (m.isNoteOff())
+                {
+                    off = (juce::int64) track.getEventTime (i);
+                }
+            }
+        }
+        check (ons == 1, "MIDI export: a flat line is one held note",
+               juce::String (ons));
+        check (note == 76 && velocity == 64,
+               "MIDI export: the held note keeps its pitch and velocity",
+               juce::String (note) + " / " + juce::String (velocity));
+        check (on == 0 && off == 960,
+               "MIDI export: the held note spans the line",
+               juce::String ((int) on) + ".." + juce::String ((int) off));
+    }
+
+    // A contour outside the MIDI range is clamped and counted.
+    {
+        upic::Page extreme;
+        extreme.tempoBpm = 100.0;
+        upic::Arc low;
+        low.id = 1;
+        low.points = { { 0.0, 5.0, 1.0f }, { 0.5, 5.0, 1.0f } };
+        upic::Arc high;
+        high.id = 2;
+        high.points = { { 0.0, 30000.0, 1.0f }, { 0.5, 30000.0, 1.0f } };
+        extreme.arcs = { low, high };
+
+        juce::MidiFile f2;
+        MainComponent::MidiExportReport r2;
+        check (MainComponent::buildMidiFile (extreme, 0.25, f2, r2),
+               "MIDI export: an extreme page still builds");
+        // Two 0.25 s steps on each of the two arcs, all out of range.
+        check (r2.clampedPitches == 4, "MIDI export: out-of-range pitches are clamped",
+               juce::String (r2.clampedPitches));
+    }
+
+    // A Live-only page is a refusal with a reason, not an empty file.
+    {
+        upic::Page onlyLive;
+        onlyLive.arcs = { live };
+        juce::MidiFile f3;
+        MainComponent::MidiExportReport r3;
+        check (! MainComponent::buildMidiFile (onlyLive, 0.25, f3, r3),
+               "MIDI export: a page with no playable arc is refused");
+        check (r3.summary().contains ("no playable arc"),
+               "MIDI export: the refusal says why", r3.summary());
+    }
+}
