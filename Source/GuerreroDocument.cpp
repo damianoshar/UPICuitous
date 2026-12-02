@@ -6,8 +6,252 @@
 
 #include "PickedFile.h"
 
+#include <cstring>
+#include <type_traits>
+#include <variant>
+
 namespace upic
 {
+    namespace
+    {
+        //======================================================================
+        // P0.1g: the document's content hash.
+        //
+        // The identity of a document is its CONTENT, not its name and not its
+        // revision number: an undo brings the earlier content back, and a
+        // projection that matches that content is fresh again. The hash
+        // covers every field of the composition, so a change anywhere changes
+        // it - and the same content always gives the same hash.
+        //
+        // The doubles are hashed by their bits, so two documents that differ
+        // in the last bit of a knot are two documents.
+        //======================================================================
+        struct ContentHash
+        {
+            std::uint64_t h = 1469598103934665603ULL;
+
+            void byte (unsigned char b)
+            {
+                h ^= (std::uint64_t) b;
+                h *= 1099511628211ULL;
+            }
+
+            void bytes (const void* data, std::size_t n)
+            {
+                const auto* p = (const unsigned char*) data;
+                for (std::size_t i = 0; i < n; ++i)
+                    byte (p[i]);
+            }
+
+            void integer (std::uint64_t v)
+            {
+                for (int i = 0; i < 8; ++i)
+                    byte ((unsigned char) ((v >> (i * 8)) & 0xffu));
+            }
+
+            void signedInteger (std::int64_t v)
+            {
+                integer ((std::uint64_t) v);
+            }
+
+            void real (double v)
+            {
+                std::uint64_t bits = 0;
+                std::memcpy (&bits, &v, sizeof (bits));
+                integer (bits);
+            }
+
+            void boolean (bool v) { byte (v ? 1 : 0); }
+
+            void text (const std::string& s)
+            {
+                integer ((std::uint64_t) s.size());
+                bytes (s.data(), s.size());
+            }
+
+            void rational (const guerrero::RationalBeatTime& r)
+            {
+                signedInteger (r.numerator);
+                signedInteger (r.denominator);
+            }
+        };
+
+        void hashCurve (ContentHash& h, const guerrero::Curve& c)
+        {
+            h.integer (c.id);
+            h.integer (c.parentId);
+            h.integer (c.revision);
+            h.integer ((std::uint64_t) c.knots.size());
+            for (const auto& k : c.knots)
+            {
+                h.real (k.time);
+                h.real (k.log2Hz);
+                h.real (k.amplitude);
+                h.integer (k.flags);
+            }
+            h.text (c.name);
+            h.integer (c.generationVersion);
+            h.text (c.generatorType);
+            h.integer (c.seed);
+        }
+
+        void hashTransform (ContentHash& h, const guerrero::ThreadTransform& t)
+        {
+            // The variant's index first: two different operations may well
+            // carry the same bytes.
+            h.integer ((std::uint64_t) t.index());
+            std::visit ([&h] (const auto& op)
+            {
+                using T = std::decay_t<decltype (op)>;
+                if constexpr (std::is_same_v<T, guerrero::InvertPitchTransform>)
+                {
+                    h.real (op.centerLog2Hz);
+                }
+                else if constexpr (std::is_same_v<T, guerrero::RetrogradeTimeTransform>)
+                {
+                    h.byte (0);
+                }
+                else if constexpr (std::is_same_v<T, guerrero::CompressPitchTransform>)
+                {
+                    h.real (op.anchorLog2Hz);
+                    h.real (op.scale);
+                }
+                else if constexpr (std::is_same_v<T, guerrero::ScaleTimeTransform>)
+                {
+                    h.real (op.anchorTime);
+                    h.real (op.scale);
+                }
+                else if constexpr (std::is_same_v<T, guerrero::TransposeTransform>)
+                {
+                    h.signedInteger (op.semitones);
+                }
+            }, t);
+        }
+
+        void hashRhythmicProvenance (ContentHash& h, const guerrero::RhythmicProvenance& p)
+        {
+            h.integer (p.sequenceId);
+            h.integer (p.sequenceIndex);
+            h.integer (p.yacenteUnits);
+            h.integer ((std::uint64_t) p.selectionPolicy);
+            h.boolean (p.selectionSeed.has_value());
+            if (p.selectionSeed.has_value()) h.integer (*p.selectionSeed);
+            h.real (p.calibrationReferenceHz);
+            h.signedInteger (p.calibrationReferenceQuarterTone);
+            h.signedInteger (p.rangeMinimumQuarterTone);
+            h.signedInteger (p.rangeMaximumQuarterTone);
+            h.integer ((std::uint64_t) p.rangePolicy);
+            h.integer ((std::uint64_t) p.components.size());
+            for (const auto& c : p.components)
+            {
+                h.integer (c.measure);
+                h.integer (c.beat);
+                h.integer (c.subdivisionCount);
+                h.integer (c.firstSubdivision);
+                h.integer (c.unitCount);
+            }
+        }
+
+        std::uint64_t identityOf (const guerrero::Composition& c)
+        {
+            ContentHash h;
+
+            h.text (c.name);
+            h.integer (c.version);
+            h.integer (c.seed);
+
+            h.integer ((std::uint64_t) c.envelopes.size());
+            for (const auto& e : c.envelopes)
+                hashCurve (h, e);
+
+            h.integer ((std::uint64_t) c.seeds.size());
+            for (const auto& s : c.seeds)
+            {
+                hashCurve (h, s);
+                h.integer (s.lowerEnvelopeId);
+                h.integer (s.upperEnvelopeId);
+            }
+
+            h.integer ((std::uint64_t) c.threads.size());
+            for (const auto& t : c.threads)
+            {
+                hashCurve (h, t);
+                h.integer (t.sourceSeedId);
+                h.integer (t.derivedFromThreadId);
+                h.integer ((std::uint64_t) t.transformStack.size());
+                for (const auto& s : t.transformStack)
+                    h.text (s);
+                h.integer ((std::uint64_t) t.transformOperations.size());
+                for (const auto& op : t.transformOperations)
+                    hashTransform (h, op);
+                h.integer ((std::uint64_t) t.transformMode);
+                h.integer (t.voiceId);
+                h.integer (t.materialId);
+            }
+
+            h.integer ((std::uint64_t) c.events.size());
+            for (const auto& e : c.events)
+            {
+                h.integer (e.id);
+                h.integer (e.sourceCurveId);
+                h.integer (e.voiceId);
+                h.integer (e.materialId);
+                h.rational (e.startTime);
+                h.rational (e.duration);
+                h.boolean (e.pitch.has_value());
+                if (e.pitch.has_value())
+                    h.signedInteger ((std::int64_t) e.pitch->value);
+                h.real (e.dynamics);
+                h.integer (e.articulation);
+                h.integer (e.flags);
+                h.boolean (e.rhythmicProvenance.has_value());
+                if (e.rhythmicProvenance.has_value())
+                    hashRhythmicProvenance (h, *e.rhythmicProvenance);
+            }
+
+            h.integer ((std::uint64_t) c.masses.size());
+            for (const auto& m : c.masses)
+            {
+                h.integer (m.id);
+                h.integer ((std::uint64_t) m.threadIds.size());
+                for (const auto& id : m.threadIds)
+                    h.integer (id);
+                h.rational (m.startTime);
+                h.rational (m.duration);
+                h.integer (m.materialId);
+                h.integer (m.textureId);
+                h.real (m.timeScale);
+                h.real (m.pitchScale);
+            }
+
+            h.integer ((std::uint64_t) c.sections.size());
+            for (const auto& s : c.sections)
+            {
+                h.integer (s.id);
+                h.text (s.name);
+                h.rational (s.startTime);
+                h.rational (s.duration);
+                h.integer ((std::uint64_t) s.massIds.size());
+                for (const auto& id : s.massIds)
+                    h.integer (id);
+                h.integer ((std::uint64_t) s.proportions.size());
+                for (const auto& p : s.proportions)
+                    h.real (p);
+            }
+
+            h.integer ((std::uint64_t) c.tempoMap.size());
+            for (const auto& e : c.tempoMap)
+            {
+                h.rational (e.beatPosition);
+                h.real (e.bpm);
+            }
+
+            // Zero means "the identity could not be computed", so a hash of
+            // zero is moved out of the way.
+            return h.h != 0 ? h.h : 1u;
+        }
+    }
+
     void GuerreroDocument::setComposition (guerrero::Composition value)
     {
         commit (std::move (value));
@@ -20,13 +264,14 @@ namespace upic
         history.clear();
         historyIndex = 0;
         currentRevision = 0;
+        currentIdentity = 0;
     }
 
     void GuerreroDocument::commit (guerrero::Composition value)
     {
         if (history.empty())
         {
-            history.push_back ({ document, currentRevision, loaded });
+            history.push_back ({ document, currentRevision, currentIdentity, loaded });
             historyIndex = 0;
         }
 
@@ -37,8 +282,11 @@ namespace upic
         document = std::move (value);
         loaded = true;
         ++currentRevision;
+        // P0.1g: the identity of the new content. It is what tells a fresh
+        // projection from a stale one.
+        currentIdentity = identityOf (document);
 
-        history.push_back ({ document, currentRevision, loaded });
+        history.push_back ({ document, currentRevision, currentIdentity, loaded });
         historyIndex = history.size() - 1;
 
         if (history.size() > kMaxHistory)
@@ -59,6 +307,7 @@ namespace upic
         document = entry.composition;
         loaded = entry.loaded;
         currentRevision = entry.revision;
+        currentIdentity = entry.identity;
         return true;
     }
 
@@ -72,6 +321,7 @@ namespace upic
         document = entry.composition;
         loaded = entry.loaded;
         currentRevision = entry.revision;
+        currentIdentity = entry.identity;
         return true;
     }
 

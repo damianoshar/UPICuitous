@@ -56,6 +56,13 @@ namespace upic
         bool redo();
         std::uint64_t revision() const noexcept { return currentRevision; }
 
+        // The document's identity: a hash of its CONTENT. Two documents with
+        // the same content have the same identity, so a projection stays
+        // fresh across an undo (which brings the earlier content back) and
+        // goes stale only when the content really changed. 0 means "the
+        // identity could not be computed" - nothing can be said then.
+        std::uint64_t identity() const noexcept { return currentIdentity; }
+
         // Atomic in the sense that matters: the current document is replaced
         // only when the engine accepts the text. A malformed or unsupported
         // document leaves the previous composition (and `hasDocument`) as it
@@ -73,6 +80,7 @@ namespace upic
         {
             guerrero::Composition composition;
             std::uint64_t revision = 0;
+            std::uint64_t identity = 0;
             bool loaded = false;
         };
 
@@ -85,6 +93,7 @@ namespace upic
         std::vector<Entry> history;
         std::size_t historyIndex = 0;
         std::uint64_t currentRevision = 0;
+        std::uint64_t currentIdentity = 0;
     };
 }
 

@@ -626,6 +626,14 @@ void MainComponent::buildLiveControls()
             m.addItem (405, "Undo Guerrero document change");
         if (guerreroDocument.canRedo())
             m.addItem (406, "Redo Guerrero document change");
+        // P0.1g: the stale state of a projection. The entry is there only
+        // when there is something to bake.
+        {
+            const int stale = staleGuerreroArcCount();
+            if (stale > 0)
+                m.addItem (407, "Re-bake the stale Guerrero projection ("
+                            + juce::String (stale) + " arc(s))");
+        }
 #endif
         // M4: the tuning - the scale the drawing snaps to. The arcs hold
         // frequencies, so a tuning does not retune what is already drawn.
@@ -717,6 +725,7 @@ void MainComponent::buildLiveControls()
                     case 404: sp->projectGuerreroEvents(); break;
                     case 405: sp->undoGuerreroDocument(); break;
                     case 406: sp->redoGuerreroDocument(); break;
+                    case 407: sp->rebakeGuerreroDocument(); break;
 #endif
                     default:
                         // WP8: the transform menu's items are 200 and up.

@@ -2105,24 +2105,20 @@ void MainComponent::runGenerator(int kind)
 // so an inserted arc cannot be silently truncated when the piece is reopened.
 // If nothing is inserted, no model change is published and no undo entry is
 // left behind.
-int MainComponent::insertGuerreroArcs(const std::vector<upic::GuerreroImportArc>& arcs,
-                                      const juce::String& label,
-                                      std::vector<int>* insertedIds)
+int MainComponent::insertGuerreroArcsInCommand (const std::vector<upic::GuerreroImportArc>& arcs,
+                                                std::vector<int>* insertedIds,
+                                                int& skipped,
+                                                juce::String& lastReason)
 {
     if (insertedIds != nullptr)
         insertedIds->clear();
 
-    if (arcs.empty())
-    {
-        flash("Guerrero produced no arcs");
-        return 0;
-    }
+    skipped = 0;
+    lastReason.clear();
 
     std::vector<int> created;
-    int added = 0, skipped = 0;
-    juce::String lastReason;
+    int added = 0;
 
-    beginEdit(label.isNotEmpty() ? label : juce::String("Insert Guerrero arcs"));
     {
         juce::ScopedLock l(dataLock);
         auto& pg = curPage();
@@ -2227,6 +2223,10 @@ int MainComponent::insertGuerreroArcs(const std::vector<upic::GuerreroImportArc>
             }
 
             a.id = pg.nextArcId++;
+            // P0.1g: the document the arc was projected from travels with it.
+            // It is what tells a fresh projection from a stale one, and it
+            // has to survive the save.
+            a.documentBinding = in.documentBinding;
             // Provenance travels with the arc: it is serialized by Arc::toVar
             // and therefore also survives undo/redo and reload.
             if (in.hasProvenance)
@@ -2249,6 +2249,31 @@ int MainComponent::insertGuerreroArcs(const std::vector<upic::GuerreroImportArc>
             score.setSelectedArcs(created);
     }
 
+    if (insertedIds != nullptr)
+        *insertedIds = created;
+
+    return added;
+}
+
+int MainComponent::insertGuerreroArcs(const std::vector<upic::GuerreroImportArc>& arcs,
+                                      const juce::String& label,
+                                      std::vector<int>* insertedIds)
+{
+    if (insertedIds != nullptr)
+        insertedIds->clear();
+
+    if (arcs.empty())
+    {
+        flash("Guerrero produced no arcs");
+        return 0;
+    }
+
+    int skipped = 0;
+    juce::String lastReason;
+
+    beginEdit(label.isNotEmpty() ? label : juce::String("Insert Guerrero arcs"));
+    const int added = insertGuerreroArcsInCommand (arcs, insertedIds, skipped, lastReason);
+
     if (added == 0)
     {
         // Nothing changed: close the transaction without publishing a model
@@ -2270,9 +2295,6 @@ int MainComponent::insertGuerreroArcs(const std::vector<upic::GuerreroImportArc>
     markModelChanged();
     publishModelSnapshot();
     endEdit();
-
-    if (insertedIds != nullptr)
-        *insertedIds = created;
 
     juce::String msg = "Inserted " + juce::String(added) + " Guerrero arc"
                        + (added == 1 ? "" : "s");

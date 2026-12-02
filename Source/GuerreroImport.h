@@ -168,6 +168,37 @@ namespace upic
         bool malformed = false;
     };
 
+    //---- the canonical document a projection was baked from ------------------
+    //
+    // The arcs that a canonical Guerrero document was projected into remember
+    // which document they came from. The identity is the document's own
+    // content hash: the same content has the same identity, so an undo (which
+    // brings the earlier content back) makes the projection fresh again, and
+    // only a real change makes it stale. The revision is the document's
+    // revision number when the arc was baked - it says which version of the
+    // document it was, even when the content is the same.
+    //
+    // "bound" means "we know which document this came from". An arc that was
+    // drawn by hand, or that was projected from a document whose identity
+    // could not be computed, is not bound: nothing can be said about it.
+    struct GuerreroDocumentBinding
+    {
+        bool     bound = false;          // the arc was projected from a document
+        uint64_t documentIdentity = 0;   // the identity of that document
+        uint64_t documentRevision = 0;   // its revision when the arc was baked
+        int      projection = 0;         // which projection made it
+    };
+
+    // Which projection made an arc. The kind is what lets a stale projection
+    // be baked again: the host knows which projection to run.
+    enum class GuerreroProjectionKind
+    {
+        none = 0,
+        threads = 1,
+        form = 2,
+        events = 3
+    };
+
     struct GuerreroImportArc
     {
         std::vector<GuerreroImportPoint> points;
@@ -175,6 +206,9 @@ namespace upic
 
         bool hasProvenance = false;
         GuerreroProvenance provenance;
+
+        // The canonical document this arc was projected from (P0.1g).
+        GuerreroDocumentBinding documentBinding;
 
         double startTime() const { return points.empty() ? 0.0 : points.front().t; }
         double endTime()   const { return points.empty() ? 0.0 : points.back().t; }

@@ -126,6 +126,13 @@ namespace upic
         bool hasGuerrero = false;
         GuerreroProvenance guerrero;
 
+        //---------------- Guerrero document binding (P0.1g) ----------------
+        // The canonical document this arc was projected from. It is what
+        // tells a fresh projection from a stale one, and it has to survive a
+        // save: a piece that is closed and opened again must still know
+        // which document its arcs came from.
+        GuerreroDocumentBinding documentBinding;
+
         // Fingerprints use a quantised representation because JSON's 15-digit
         // round-trip can change low floating-point bits without editing geometry.
         static uint64_t geometryFingerprint (const std::vector<ArcPoint>& pts)

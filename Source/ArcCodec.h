@@ -67,6 +67,10 @@ namespace upic
         if (a.reversed) o->setProperty("reversed", true);
         // Guerrero provenance is absent on ordinary hand-drawn arcs.
         if (a.hasGuerrero) o->setProperty ("guerrero", guerreroio::toVar (a.guerrero));
+        // P0.1g: the document the arc was projected from. It is what tells a
+        // fresh projection from a stale one, so it has to travel with the arc.
+        if (a.documentBinding.bound)
+            o->setProperty ("guerreroDoc", guerreroio::bindingToVar (a.documentBinding));
         juce::Array<juce::var> arr;
         for (auto& p : a.points)
         {
@@ -129,6 +133,11 @@ namespace upic
             a.hasGuerrero = true;
             a.guerrero = guerreroio::fromVar (v.getProperty ("guerrero", juce::var()));
         }
+        // P0.1g: the document the arc was projected from (absent on an arc
+        // that was not projected from a document).
+        if (v.hasProperty ("guerreroDoc"))
+            a.documentBinding = guerreroio::bindingFromVar (
+                v.getProperty ("guerreroDoc", juce::var()));
         if (auto* arr = v.getProperty("points", juce::var()).getArray())
             for (auto& pv : *arr)
             {

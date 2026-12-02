@@ -2894,6 +2894,15 @@ public:
                            const juce::String& label,
                            std::vector<int>* insertedIds = nullptr);
 
+    // The body of the insert, for a command that is already open: a command
+    // that does more than one thing (the re-bake removes arcs and projects
+    // again) is still ONE undo step, and the dispatcher does not nest
+    // transactions. The caller owns the transaction and the publishing.
+    int insertGuerreroArcsInCommand (const std::vector<upic::GuerreroImportArc>& arcs,
+                                     std::vector<int>* insertedIds,
+                                     int& skipped,
+                                     juce::String& lastReason);
+
 #if GUERRERO_INTEGRATION
     // Generate a Guerrero envelope and a confined seed curve, convert the seed
     // into an arc and insert it: the complete engine -> host pipeline behind
@@ -2935,6 +2944,15 @@ public:
     // P0.1e: document-level undo/redo over the canonical composition.
     void undoGuerreroDocument();
     void redoGuerreroDocument();
+
+    // P0.1g: the stale state of a projection. An arc that was projected
+    // from the canonical document remembers which document it came from, so
+    // the host can tell a fresh projection from a stale one - and bake the
+    // stale arcs again from the current document.
+    void bindGuerreroProjection (std::vector<upic::GuerreroImportArc>& arcs,
+                                 upic::GuerreroProjectionKind kind) const;
+    int staleGuerreroArcCount();
+    void rebakeGuerreroDocument();
 
     // Remove and destroy the parameter dialog if one is open. Safe to call
     // when nothing is open.
