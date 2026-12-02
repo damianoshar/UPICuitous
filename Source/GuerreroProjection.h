@@ -31,6 +31,8 @@ namespace upic
         std::string error;
         std::vector<GuerreroImportArc> arcs;
         std::size_t skipped = 0;
+        std::size_t projectedNotes = 0;   // event projection only
+        std::size_t rests = 0;            // event projection only
     };
 
     // Project every thread that fits `pageSeconds`. A thread that is empty,
@@ -45,6 +47,14 @@ namespace upic
     // Project the realized form: formal sections (or, when none exist, the
     // sound masses themselves). Each realized thread instance becomes one arc.
     GuerreroProjectionResult projectCompositionForm (
+        const guerrero::Composition& composition,
+        double pageSeconds,
+        std::optional<double> fallbackBpm = std::nullopt);
+
+    // Project discrete events as one short constant-pitch arc per note. Rests
+    // are omitted and counted; note-off/rest semantics are not representable, so
+    // the caller must present this as an approximate projection.
+    GuerreroProjectionResult projectCompositionEvents (
         const guerrero::Composition& composition,
         double pageSeconds,
         std::optional<double> fallbackBpm = std::nullopt);

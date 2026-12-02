@@ -617,6 +617,7 @@ void MainComponent::buildLiveControls()
         m.addItem (401, "Save Guerrero composition...");
         m.addItem (402, "Project Guerrero composition into this page");
         m.addItem (403, "Project the Guerrero form into this page");
+        m.addItem (404, "Project Guerrero events as arcs (approximate)");
 #endif
         // M4: the tuning - the scale the drawing snaps to. The arcs hold
         // frequencies, so a tuning does not retune what is already drawn.
@@ -705,6 +706,7 @@ void MainComponent::buildLiveControls()
                     case 401: sp->saveGuerreroDocumentWithDialog(); break;
                     case 402: sp->projectGuerreroComposition(); break;
                     case 403: sp->projectGuerreroForm(); break;
+                    case 404: sp->projectGuerreroEvents(); break;
 #endif
                     default:
                         // WP8: the transform menu's items are 200 and up.

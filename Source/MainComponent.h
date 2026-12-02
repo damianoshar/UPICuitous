@@ -2917,6 +2917,10 @@ public:
     // exist) into the current page, in one undo transaction.
     void projectGuerreroForm();
 
+    // P0.1d: project discrete events as one short arc per note (approximate;
+    // rests are omitted and counted).
+    void projectGuerreroEvents();
+
     // Remove and destroy the parameter dialog if one is open. Safe to call
     // when nothing is open.
     //
@@ -3020,6 +3024,9 @@ public:
 
     // P0.1c test hook: project the realized form.
     int projectGuerreroFormForTest();
+
+    // P0.1d test hook: project discrete events as short arcs.
+    int projectGuerreroEventsForTest();
 
     // Test hooks for page identity: add a copy of the current page (so arc ids
     // overlap) and switch to it without going through the transport. The page

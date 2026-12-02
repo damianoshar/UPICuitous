@@ -2800,6 +2800,36 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
         t.check (form.arcs.front().points.size() >= 2,
                  "Guerrero projection: the realized part keeps its geometry");
 
+    // P0.1d: discrete events become short constant-pitch arcs; rests are
+    // omitted and counted.
+    guerrero::MusicalEvent noteEvent;
+    noteEvent.id = 20;
+    noteEvent.voiceId = 1;
+    noteEvent.startTime = guerrero::RationalBeatTime (0, 1);
+    noteEvent.duration = guerrero::RationalBeatTime (1, 2);
+    noteEvent.pitch = guerrero::QuarterTonePitch::fromHz (440.0);
+
+    guerrero::MusicalEvent restEvent;
+    restEvent.id = 21;
+    restEvent.voiceId = 1;
+    restEvent.startTime = guerrero::RationalBeatTime (1, 1);
+    restEvent.duration = guerrero::RationalBeatTime (1, 2);
+    c.events = { noteEvent, restEvent };
+
+    const auto events = upic::projectCompositionEvents (c, 8.0);
+    t.check (events.success && events.arcs.size() == 1
+                 && events.projectedNotes == 1 && events.rests == 1,
+             "Guerrero projection: a note becomes an arc and a rest is counted",
+             events.error);
+
+    if (events.arcs.size() == 1)
+    {
+        const auto& arc = events.arcs.front();
+        t.check (arc.points.size() == 2
+                     && std::abs (arc.points.back().t - 0.25) < 1.0e-9,
+                 "Guerrero projection: the note arc spans its rational duration");
+    }
+
     MainComponent mc;
     mc.setSize (1280, 800);
     mc.setGuerreroCompositionForTest (c);
@@ -2837,6 +2867,17 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
     mc.undo();
     t.check (arcCount() == formBase,
              "Guerrero projection: undo removes the projected form");
+
+    const int eventBase = arcCount();
+    const int eventAdded = mc.projectGuerreroEventsForTest();
+    t.check (eventAdded == 1,
+             "Guerrero projection: the host inserts the note arc");
+    t.check (arcCount() == eventBase + 1,
+             "Guerrero projection: the event adds one arc");
+
+    mc.undo();
+    t.check (arcCount() == eventBase,
+             "Guerrero projection: undo removes the projected event");
 #else
     juce::ignoreUnused (t);
 #endif
