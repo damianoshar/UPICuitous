@@ -8,6 +8,8 @@
 #include "guerrero/core/RhythmicRealization.h"
 #include "guerrero/core/ThreadTransforms.h"
 #include "guerrero/core/SoundMassRealization.h"
+#include "guerrero/core/FormalPlan.h"
+#include "guerrero/core/GenerationProvenance.h"
 
 #include <cstring>
 #include <limits>
@@ -72,6 +74,88 @@ namespace upic
                 return false;
             }
             return true;
+        }
+    }
+
+    namespace
+    {
+        bool parseScheduleText (const juce::String& text, guerrero::TextureSchedule& schedule,
+                                juce::String& error)
+        {
+            schedule.segments.clear();
+            for (const auto& line : juce::StringArray::fromLines (text))
+            {
+                const auto trimmed = line.trim();
+                if (trimmed.isEmpty())
+                    continue;
+
+                juce::StringArray tokens;
+                tokens.addTokens (trimmed, " ,\t", "");
+                tokens.removeEmptyStrings();
+
+                if (tokens.size() < 3)
+                {
+                    error = "a schedule line needs texture, measures and group mask";
+                    return false;
+                }
+
+                guerrero::TextureSegment segment;
+                const auto name = tokens[0].toLowerCase();
+                if (name == "alpha") segment.texture = guerrero::TextureType::OverlappingMasses;
+                else if (name == "beta") segment.texture = guerrero::TextureType::GloballyMonodic;
+                else if (name == "gamma") segment.texture = guerrero::TextureType::PolyphonyOfMasses;
+                else
+                {
+                    error = "unknown texture '" + tokens[0] + "'";
+                    return false;
+                }
+
+                segment.measures = (uint32_t) juce::jmax (0, tokens[1].getIntValue());
+                segment.groupMask = (uint32_t) tokens[2].getLargeIntValue();
+
+                for (int i = 3; i < tokens.size(); ++i)
+                {
+                    const auto part = tokens[i];
+                    const int colon = part.indexOfChar (':');
+                    if (colon <= 0)
+                    {
+                        error = "a placement must be mass:group";
+                        return false;
+                    }
+
+                    guerrero::MassPlacement placement;
+                    placement.massId = (guerrero::MassId) part.substring (0, colon).getLargeIntValue();
+                    placement.groupIndex = (uint32_t) part.substring (colon + 1).getIntValue();
+                    segment.masses.push_back (placement);
+                }
+
+                schedule.segments.push_back (std::move (segment));
+            }
+
+            if (schedule.segments.empty())
+            {
+                error = "the schedule has no segments";
+                return false;
+            }
+            return true;
+        }
+
+        juce::String scheduleText (const guerrero::TextureSchedule& schedule)
+        {
+            juce::String text;
+            for (const auto& segment : schedule.segments)
+            {
+                const char* name = segment.texture == guerrero::TextureType::GloballyMonodic ? "beta"
+                                 : segment.texture == guerrero::TextureType::PolyphonyOfMasses ? "gamma"
+                                 : "alpha";
+                text << name << " " << (int) segment.measures << " "
+                     << (int) segment.groupMask;
+                for (const auto& placement : segment.masses)
+                    text << " " << juce::String ((juce::int64) placement.massId)
+                         << ":" << (int) placement.groupIndex;
+                text << "\n";
+            }
+            return text.trimEnd();
         }
     }
 
@@ -284,6 +368,94 @@ namespace upic
             juce::Font::getDefaultMonospacedFontName())));
         addAndMakeVisible (massResult);
 
+        // Form, textures and provenance (M4).
+        sectionBox.setTextWhenNothingSelected ("No section selected");
+        addAndMakeVisible (sectionBox);
+
+        formTotalEditor.setMultiLine (false);
+        formTotalEditor.setText ("188");
+        addAndMakeVisible (formTotalEditor);
+
+        formWeightsEditor.setMultiLine (false);
+        formWeightsEditor.setText ("93 60 21 14");
+        addAndMakeVisible (formWeightsEditor);
+
+        planButton.setButtonText ("Plan");
+        planButton.onClick = [this]
+        {
+            planResult.setText (planSections (formTotalEditor.getText().getIntValue(),
+                                              formWeightsEditor.getText()),
+                                juce::dontSendNotification);
+        };
+        addAndMakeVisible (planButton);
+
+        planResult.setFont (upic::type_theme::font (upic::type_theme::look().warningCaption));
+        planResult.setColour (juce::Label::textColourId, juce::Colour (0xffc8c8d0));
+        addAndMakeVisible (planResult);
+
+        sectionFieldsEditor.setMultiLine (false);
+        sectionFieldsEditor.setText ("I 0 8 10");
+        sectionFieldsEditor.setTooltip ("name start duration massId...");
+        addAndMakeVisible (sectionFieldsEditor);
+
+        applySectionButton.setButtonText ("Apply section");
+        applySectionButton.onClick = [this]
+        {
+            juce::String error;
+            if (! applySection (sectionBox.getSelectedItemIndex(),
+                                sectionFieldsEditor.getText(), error))
+            {
+                sectionResult.setText (error, juce::dontSendNotification);
+                return;
+            }
+            sectionResult.setText ("Section applied", juce::dontSendNotification);
+        };
+        addAndMakeVisible (applySectionButton);
+
+        sectionResult.setFont (upic::type_theme::font (upic::type_theme::look().warningCaption));
+        sectionResult.setColour (juce::Label::textColourId, juce::Colour (0xffc8c8d0));
+        addAndMakeVisible (sectionResult);
+
+        scheduleEditor.setMultiLine (true, true);
+        scheduleEditor.setFont (juce::Font (juce::FontOptions (14.0f).withName (
+            juce::Font::getDefaultMonospacedFontName())));
+        scheduleEditor.setText (oleadaScheduleText());
+        addAndMakeVisible (scheduleEditor);
+
+        presetButton.setButtonText ("Oleada preset");
+        presetButton.onClick = [this]
+        {
+            scheduleEditor.setText (oleadaScheduleText(), juce::dontSendNotification);
+        };
+        addAndMakeVisible (presetButton);
+
+        validateScheduleButton.setButtonText ("Validate schedule");
+        validateScheduleButton.onClick = [this]
+        {
+            scheduleResult.setText (validateSchedule (scheduleEditor.getText(),
+                                                      formTotalEditor.getText().getIntValue()),
+                                    juce::dontSendNotification);
+        };
+        addAndMakeVisible (validateScheduleButton);
+
+        scheduleResult.setFont (upic::type_theme::font (upic::type_theme::look().warningCaption));
+        scheduleResult.setColour (juce::Label::textColourId, juce::Colour (0xffc8c8d0));
+        addAndMakeVisible (scheduleResult);
+
+        provenanceView.setMultiLine (true);
+        provenanceView.setReadOnly (true);
+        provenanceView.setFont (juce::Font (juce::FontOptions (13.0f).withName (
+            juce::Font::getDefaultMonospacedFontName())));
+        addAndMakeVisible (provenanceView);
+
+        exportProvenanceButton.setButtonText ("Show provenance");
+        exportProvenanceButton.onClick = [this]
+        {
+            provenanceView.setText (provenanceText (scheduleEditor.getText()),
+                                    juce::dontSendNotification);
+        };
+        addAndMakeVisible (exportProvenanceButton);
+
         setWantsKeyboardFocus (true);
         setTab (0);
     }
@@ -317,6 +489,9 @@ namespace upic
             voiceBox.addItem ("Thread " + juce::String (c.threads[i].id), (int) i + 1);
         for (size_t i = 0; i < c.masses.size(); ++i)
             massBox.addItem ("Mass " + juce::String (c.masses[i].id), (int) i + 1);
+        for (size_t i = 0; i < c.sections.size(); ++i)
+            sectionBox.addItem ("Section " + juce::String (c.sections[i].id)
+                                    + " " + juce::String (c.sections[i].name), (int) i + 1);
 
         if (curveBox.getNumItems() > 0)
         {
@@ -332,6 +507,8 @@ namespace upic
             threadBox.setSelectedItemIndex (0, juce::dontSendNotification);
         if (voiceBox.getNumItems() > 0)
             voiceBox.setSelectedItemIndex (0, juce::dontSendNotification);
+        if (sectionBox.getNumItems() > 0)
+            sectionBox.setSelectedItemIndex (0, juce::dontSendNotification);
         if (massBox.getNumItems() > 0)
         {
             massBox.setSelectedItemIndex (0, juce::dontSendNotification);
@@ -747,6 +924,149 @@ namespace upic
                + " semitones, ratio " + juce::String (ratio, 3);
     }
 
+    juce::String GuerreroWorkbench::planSections (int totalMeasures,
+                                                   const juce::String& weights)
+    {
+        juce::StringArray tokens;
+        tokens.addTokens (weights, " ,\t", "");
+        tokens.removeEmptyStrings();
+
+        guerrero::FormalPlanRequest request;
+        request.totalMeasures = (uint32_t) juce::jmax (0, totalMeasures);
+        for (const auto& token : tokens)
+            request.weights.push_back (token.getDoubleValue());
+
+        const auto plan = guerrero::planFormalSections (request);
+        if (! plan.success)
+            return "Plan: " + juce::String (plan.message);
+
+        juce::String text = "Plan: " + juce::String ((int) plan.sections.size()) + " section(s):";
+        for (const auto& section : plan.sections)
+            text << " " << (int) section.measureCount;
+        return text;
+    }
+
+    bool GuerreroWorkbench::applySection (int sectionIndex, const juce::String& fields,
+                                          juce::String& error)
+    {
+        error.clear();
+        if (document == nullptr || ! document->hasDocument())
+        {
+            error = "No Guerrero composition is loaded";
+            return false;
+        }
+        if (sectionIndex < 0 || sectionIndex >= (int) document->composition().sections.size())
+        {
+            error = "No section selected";
+            return false;
+        }
+
+        juce::StringArray tokens;
+        tokens.addTokens (fields, " ,\t", "");
+        tokens.removeEmptyStrings();
+        if (tokens.size() < 4)
+        {
+            error = "a section needs a name, start, duration and a mass id";
+            return false;
+        }
+
+        const auto name = tokens[0].toStdString();
+        const double start = tokens[1].getDoubleValue();
+        const double duration = tokens[2].getDoubleValue();
+        if (! (duration > 0.0))
+        {
+            error = "the section duration must be positive";
+            return false;
+        }
+
+        std::vector<guerrero::MassId> massIds;
+        for (int i = 3; i < tokens.size(); ++i)
+        {
+            const auto id = (guerrero::MassId) tokens[i].getLargeIntValue();
+            if (id == guerrero::kInvalidId)
+            {
+                error = "a section reference is not a valid mass id";
+                return false;
+            }
+            massIds.push_back (id);
+        }
+
+        std::string failure;
+        const bool ok = document->editComposition (
+            [&] (guerrero::Composition& c, std::string& reason)
+            {
+                auto& section = c.sections[(size_t) sectionIndex];
+                section.name = name;
+                section.startTime = guerrero::RationalBeatTime ((int64_t) std::llround (start), 1);
+                section.duration = guerrero::RationalBeatTime ((int64_t) std::llround (duration), 1);
+                section.massIds = massIds;
+                (void) reason;
+                return true;
+            },
+            failure);
+
+        if (! ok)
+        {
+            error = juce::String (failure);
+            return false;
+        }
+
+        refreshFromDocument();
+        if (onDocumentEdited != nullptr)
+            onDocumentEdited();
+        return true;
+    }
+
+    juce::String GuerreroWorkbench::oleadaScheduleText() const
+    {
+        return scheduleText (guerrero::oleadaTextureSchedule());
+    }
+
+    juce::String GuerreroWorkbench::validateSchedule (const juce::String& scheduleTextIn,
+                                                      int totalMeasures)
+    {
+        guerrero::TextureSchedule schedule;
+        juce::String error;
+        if (! parseScheduleText (scheduleTextIn, schedule, error))
+            return "Schedule: " + error;
+
+        const auto options = guerrero::oleadaTextureOptions();
+        const auto r = guerrero::realizeTextureSchedule (
+            schedule, options, (uint32_t) juce::jmax (0, totalMeasures));
+
+        if (! r.success)
+            return "Schedule: " + juce::String (r.message);
+
+        juce::String text = "Schedule: " + juce::String ((int) r.segments.size()) + " segment(s)";
+        for (const auto& segment : r.segments)
+            text << " [" << (int) segment.startMeasure << "+" << (int) segment.measures << "]";
+        return text;
+    }
+
+    juce::String GuerreroWorkbench::provenanceText (const juce::String& scheduleTextIn)
+    {
+        guerrero::TextureSchedule schedule;
+        juce::String error;
+        if (! parseScheduleText (scheduleTextIn, schedule, error))
+            return "Provenance: " + error;
+
+        guerrero::GenerationProvenance provenance;
+        provenance.algorithmVersion = "a4.1+a6.4";
+        provenance.schedule = schedule;
+        provenance.texture = guerrero::oleadaTextureOptions();
+
+        // The assignments default to counterpoint (M): the document has no
+        // material-assignment field until the schema revision.
+        if (document != nullptr && document->hasDocument())
+            for (const auto& thread : document->composition().threads)
+                provenance.assignments.push_back (
+                    { thread.id, guerrero::MaterialType::Counterpoint });
+
+        provenance.materials.kind = guerrero::MaterialType::Counterpoint;
+        provenance.contentHash = guerrero::generationProvenanceHash (provenance);
+        return juce::String (guerrero::generationProvenanceToText (provenance));
+    }
+
     void GuerreroWorkbench::setStatus (Status newStatus)
     {
         status = std::move (newStatus);
@@ -767,7 +1087,7 @@ namespace upic
             "",   // Rhythm: real controls
             "",
             "",
-            "Form - the A6 plan, sections, textures and provenance (planned: M4)"
+            ""
         };
         placeholder.setText (planned[currentTab], juce::dontSendNotification);
         placeholder.setVisible (currentTab >= 2);
@@ -857,6 +1177,46 @@ namespace upic
         massResult.setBounds (area);
     }
 
+    void GuerreroWorkbench::layoutForm (juce::Rectangle<int> area)
+    {
+        auto row = area.removeFromTop (28);
+        formTotalEditor.setBounds (row.removeFromLeft (70));
+        row.removeFromLeft (6);
+        formWeightsEditor.setBounds (row.removeFromLeft (170));
+        row.removeFromLeft (6);
+        planButton.setBounds (row.removeFromLeft (70));
+        row.removeFromLeft (6);
+        planResult.setBounds (row);
+
+        area.removeFromTop (6);
+        row = area.removeFromTop (28);
+        sectionBox.setBounds (row.removeFromLeft (150));
+        row.removeFromLeft (6);
+        sectionFieldsEditor.setBounds (row.removeFromLeft (250));
+        row.removeFromLeft (6);
+        applySectionButton.setBounds (row.removeFromLeft (120));
+        row.removeFromLeft (6);
+        sectionResult.setBounds (row);
+
+        area.removeFromTop (6);
+        auto scheduleButtons = area.removeFromTop (28);
+        presetButton.setBounds (scheduleButtons.removeFromLeft (110));
+        scheduleButtons.removeFromLeft (6);
+        validateScheduleButton.setBounds (scheduleButtons.removeFromLeft (140));
+        scheduleButtons.removeFromLeft (6);
+        scheduleResult.setBounds (scheduleButtons);
+
+        area.removeFromTop (6);
+        auto provenanceArea = area.removeFromBottom (juce::jmin (160, area.getHeight() / 3));
+        auto exportRow = provenanceArea.removeFromTop (28);
+        exportProvenanceButton.setBounds (exportRow.removeFromLeft (130));
+        provenanceArea.removeFromTop (4);
+        provenanceView.setBounds (provenanceArea);
+
+        area.removeFromTop (6);
+        scheduleEditor.setBounds (area);
+    }
+
     void GuerreroWorkbench::resized()
     {
         auto panel = getLocalBounds().reduced (24);
@@ -883,6 +1243,7 @@ namespace upic
         const bool rhythm = currentTab == 1;
         const bool voices = currentTab == 2;
         const bool masses = currentTab == 3;
+        const bool form = currentTab == 4;
 
         curveBox.setVisible (geometry);
         knotsEditor.setVisible (geometry);
@@ -908,10 +1269,26 @@ namespace upic
         applyMassButton.setVisible (masses);
         massResult.setVisible (masses);
 
+        sectionBox.setVisible (form);
+        formTotalEditor.setVisible (form);
+        formWeightsEditor.setVisible (form);
+        planButton.setVisible (form);
+        planResult.setVisible (form);
+        sectionFieldsEditor.setVisible (form);
+        applySectionButton.setVisible (form);
+        sectionResult.setVisible (form);
+        scheduleEditor.setVisible (form);
+        presetButton.setVisible (form);
+        validateScheduleButton.setVisible (form);
+        scheduleResult.setVisible (form);
+        provenanceView.setVisible (form);
+        exportProvenanceButton.setVisible (form);
+
         if (geometry) layoutGeometry (content);
         else if (rhythm) layoutRhythm (content);
         else if (voices) layoutVoices (content);
         else if (masses) layoutMasses (content);
+        else if (form) layoutForm (content);
         else placeholder.setBounds (content);
     }
 

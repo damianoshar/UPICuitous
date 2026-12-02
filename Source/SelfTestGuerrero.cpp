@@ -14,6 +14,7 @@
 #include "GuerreroEventRenderer.h"
 #include "GuerreroProjection.h"
 #include "guerrero/core/Curves.h"
+#include "guerrero/core/GenerationProvenance.h"
 #include "guerrero/upic/GuerreroUpicPlan.h"
 #endif
 
@@ -3293,6 +3294,47 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
         t.check (massPreview.contains ("instance(s)")
                      && massPreview.contains ("ratio"),
                  "Guerrero workbench: the mass preview realises", massPreview);
+
+        // --- M4: the formal plan, a section and the schedule ----------------
+        const auto plan = workbench.planSections (188, "93 60 21 14");
+        t.check (plan.contains ("4 section(s)") && plan.contains ("93 60 21 14"),
+                 "Guerrero workbench: the formal plan previews", plan);
+
+        const auto sectionBase = document.revision();
+        juce::String sectionError;
+        const bool sectionApplied = workbench.applySection (0, "I 0 8 10", sectionError);
+        t.check (sectionApplied
+                     && std::abs ((double) document.composition().sections[0].duration.numerator
+                                  / (double) document.composition().sections[0].duration.denominator
+                                  - 8.0) < 1.0e-9,
+                 "Guerrero workbench: a section edit is applied", sectionError);
+        t.check (document.revision() == sectionBase + 1,
+                 "Guerrero workbench: the section edit is one revision",
+                 juce::String ((juce::int64) document.revision()));
+        t.check (workbench.undoEdit (sectionError),
+                 "Guerrero workbench: the section edit undoes", sectionError);
+
+        const auto schedule = workbench.validateSchedule (workbench.oleadaScheduleText(), 188);
+        t.check (schedule.contains ("4 segment(s)"),
+                 "Guerrero workbench: the Oleada schedule validates", schedule);
+
+        const auto shortSchedule = workbench.validateSchedule (
+            "alpha 93 0 1:0\nbeta 60 0 1:0\ngamma 21 0 1:0", 188);
+        t.check (shortSchedule.contains ("fill"),
+                 "Guerrero workbench: a schedule that does not fill the form is refused",
+                 shortSchedule);
+
+        // --- M4: the provenance record -------------------------------------
+        const auto record = workbench.provenanceText (workbench.oleadaScheduleText());
+        guerrero::GenerationProvenance parsed;
+        std::string parseError;
+        t.check (guerrero::generationProvenanceFromText (record.toStdString(), parsed, parseError),
+                 "Guerrero workbench: the provenance record round-trips",
+                 juce::String (parseError));
+        t.check (record.contains ("\"version\": 1")
+                     && record.contains ("contentHash")
+                     && parsed.assignments.size() == document.composition().threads.size(),
+                 "Guerrero workbench: the provenance reports the version and the assignments");
 
         workbench.setTab (3);
         t.check (workbench.getTab() == 3
