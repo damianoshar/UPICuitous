@@ -161,6 +161,13 @@ void GuerreroEventRenderer::noteOn (const GuerreroCommand& command,
     target->samplePos = 0.0;
     target->sampleIncrement = 1.0;
     target->sampleReverse = false;
+    target->pmRatio = material.pmRatio;
+    target->pmIndex = material.pmIndex;
+    target->pmFeedback = material.pmFeedback;
+    target->pmOps = material.pmOps;
+    target->carrierPhase = 0.0;
+    target->modPhase = 0.0;
+    target->previousMod = 0.0;
     target->noteStart = command.sample;
     target->noteEnd = command.sample
                     + std::max<std::uint64_t> (command.durationSamples, 1);
@@ -320,6 +327,27 @@ bool GuerreroEventRenderer::render (const GuerreroScheduleSnapshot* schedule,
                     while (next < (double) start) next += (double) frames;
                     voice.samplePos = next;
                 }
+            }
+            else if (voice.mode == 3)
+            {
+                // 2-operator PM: the host's 4-operator chain is approximated by
+                // its first modulator/carrier pair for event notes.
+                voice.modPhase += voice.increment * voice.pmRatio;
+                if (voice.modPhase >= 1.0)
+                    voice.modPhase -= std::floor (voice.modPhase);
+
+                const double mod = std::sin (voice.modPhase * kTwoPi)
+                                 + voice.pmFeedback * voice.previousMod;
+                voice.previousMod = mod;
+
+                voice.carrierPhase += voice.increment;
+                if (voice.carrierPhase >= 1.0)
+                    voice.carrierPhase -= std::floor (voice.carrierPhase);
+
+                const double phase = voice.carrierPhase + voice.pmIndex * mod;
+                oscillator = voice.wave != nullptr
+                    ? voice.wave->valueAt (phase)
+                    : (float) std::sin (phase * kTwoPi);
             }
             else
             {

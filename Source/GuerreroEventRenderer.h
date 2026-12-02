@@ -46,9 +46,16 @@ namespace upic
     {
         int waveformId = 0;
         int envelopeId = 0;
-        int mode = 0;          // 0 = Osc; other modes fall back to sine for now
+        int mode = 0;          // 0 = Osc, 1 = Sample, 2 = Live, 3 = PM
         int sampleId = 0;
         double refFreq = 0.0;
+
+        // PM material (mode 3). The first slice renders the 2-operator chain;
+        // pmOps is carried for the host and documented as an approximation.
+        double pmRatio = 2.0;
+        double pmIndex = 1.5;
+        double pmFeedback = 0.0;
+        int pmOps = 2;
     };
 
     struct GuerreroVoiceMaterial
@@ -113,6 +120,14 @@ namespace upic
             double samplePos = 0.0;
             double sampleIncrement = 1.0;
             bool sampleReverse = false;
+
+            double pmRatio = 2.0;
+            double pmIndex = 1.5;
+            double pmFeedback = 0.0;
+            int pmOps = 2;
+            double carrierPhase = 0.0;
+            double modPhase = 0.0;
+            double previousMod = 0.0;
         };
 
         static constexpr int kMaxVoices = 64;
