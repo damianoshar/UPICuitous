@@ -259,6 +259,27 @@ namespace upic
         errorLabel.setColour (juce::Label::textColourId, juce::Colour (0xffd08080));
         addAndMakeVisible (errorLabel);
 
+        addEnvButton.setButtonText ("Add envelope");
+        addEnvButton.onClick = [this] { juce::String e; if (! addCurve (0, e)) errorLabel.setText (e, juce::dontSendNotification); };
+        addAndMakeVisible (addEnvButton);
+
+        addSeedButton.setButtonText ("Add seed");
+        addSeedButton.onClick = [this] { juce::String e; if (! addCurve (1, e)) errorLabel.setText (e, juce::dontSendNotification); };
+        addAndMakeVisible (addSeedButton);
+
+        addThreadButton.setButtonText ("Add thread");
+        addThreadButton.onClick = [this] { juce::String e; if (! addCurve (2, e)) errorLabel.setText (e, juce::dontSendNotification); };
+        addAndMakeVisible (addThreadButton);
+
+        deleteCurveButton.setButtonText ("Delete curve");
+        deleteCurveButton.onClick = [this]
+        {
+            juce::String e;
+            if (! deleteCurve (curveBox.getSelectedItemIndex(), e))
+                errorLabel.setText (e, juce::dontSendNotification);
+        };
+        addAndMakeVisible (deleteCurveButton);
+
         // Rhythm.
         threadBox.setTextWhenNothingSelected ("No thread selected");
         addAndMakeVisible (threadBox);
@@ -338,6 +359,25 @@ namespace upic
         voiceResult.setFont (upic::type_theme::font (upic::type_theme::look().warningCaption));
         voiceResult.setColour (juce::Label::textColourId, juce::Colour (0xffc8c8d0));
         addAndMakeVisible (voiceResult);
+
+        seedBox.setTextWhenNothingSelected ("No seed selected");
+        addAndMakeVisible (seedBox);
+
+        voiceCountEditor.setMultiLine (false);
+        voiceCountEditor.setText ("4");
+        voiceCountEditor.setTooltip ("How many threads the seed is sent to (1-32)");
+        addAndMakeVisible (voiceCountEditor);
+
+        sendSeedButton.setButtonText ("Send seed to voices");
+        sendSeedButton.onClick = [this]
+        {
+            juce::String e;
+            voiceResult.setText (sendSeedToVoices (seedBox.getSelectedItemIndex(),
+                                                   voiceCountEditor.getText().getIntValue(), e)
+                                     ? "Sent" : e,
+                                 juce::dontSendNotification);
+        };
+        addAndMakeVisible (sendSeedButton);
 
         // Masses (M3).
         massBox.setTextWhenNothingSelected ("No mass selected");
@@ -513,6 +553,8 @@ namespace upic
         for (size_t i = 0; i < c.sections.size(); ++i)
             sectionBox.addItem ("Section " + juce::String (c.sections[i].id)
                                     + " " + juce::String (c.sections[i].name), (int) i + 1);
+        for (size_t i = 0; i < c.seeds.size(); ++i)
+            seedBox.addItem ("Seed " + juce::String (c.seeds[i].id), (int) i + 1);
 
         if (curveBox.getNumItems() > 0)
         {
@@ -530,6 +572,8 @@ namespace upic
             voiceBox.setSelectedItemIndex (0, juce::dontSendNotification);
         if (sectionBox.getNumItems() > 0)
             sectionBox.setSelectedItemIndex (0, juce::dontSendNotification);
+        if (seedBox.getNumItems() > 0)
+            seedBox.setSelectedItemIndex (0, juce::dontSendNotification);
         if (massBox.getNumItems() > 0)
         {
             massBox.setSelectedItemIndex (0, juce::dontSendNotification);
@@ -1108,6 +1152,230 @@ namespace upic
         return true;
     }
 
+    bool GuerreroWorkbench::addCurve (int kind, juce::String& error)
+    {
+        error.clear();
+        if (document == nullptr || ! document->hasDocument())
+        {
+            error = "No Guerrero composition is loaded";
+            return false;
+        }
+
+        const auto& c = document->composition();
+        if (kind == 1 && c.envelopes.empty())
+        {
+            error = "A seed needs an envelope to lower-bound it; add an envelope first";
+            return false;
+        }
+        if (kind == 2 && c.seeds.empty())
+        {
+            error = "A thread needs a seed; add a seed first";
+            return false;
+        }
+
+        guerrero::CurveId nextId = 1;
+        for (const auto& e : c.envelopes) nextId = juce::jmax (nextId, (guerrero::CurveId) e.id + 1);
+        for (const auto& s : c.seeds) nextId = juce::jmax (nextId, (guerrero::CurveId) s.id + 1);
+        for (const auto& t : c.threads) nextId = juce::jmax (nextId, (guerrero::CurveId) t.id + 1);
+
+        std::string failure;
+        const bool ok = document->editComposition (
+            [&] (guerrero::Composition& composition, std::string& reason)
+            {
+                (void) reason;
+                if (kind == 0)
+                {
+                    guerrero::EnvelopeCurve e;
+                    e.id = nextId;
+                    e.name = "Env " + std::to_string (nextId);
+                    e.knots = { guerrero::CurveKnot{ 0.0, std::log2 (440.0), 1.0, 0 } };
+                    composition.envelopes.push_back (std::move (e));
+                }
+                else if (kind == 1)
+                {
+                    guerrero::SeedCurve s;
+                    s.id = nextId;
+                    s.name = "Seed " + std::to_string (nextId);
+                    s.lowerEnvelopeId = composition.envelopes.front().id;
+                    s.knots = { guerrero::CurveKnot{ 0.0, std::log2 (440.0), 1.0, 0 } };
+                    composition.seeds.push_back (std::move (s));
+                }
+                else
+                {
+                    guerrero::Thread t;
+                    t.id = nextId;
+                    t.name = "Thread " + std::to_string (nextId);
+                    t.sourceSeedId = composition.seeds.front().id;
+                    t.knots = { guerrero::CurveKnot{ 0.0, std::log2 (220.0), 1.0, 0 } };
+                    composition.threads.push_back (std::move (t));
+                }
+                return true;
+            },
+            failure);
+
+        if (! ok)
+        {
+            error = juce::String (failure);
+            return false;
+        }
+
+        refreshFromDocument();
+        if (onDocumentEdited != nullptr)
+            onDocumentEdited();
+        return true;
+    }
+
+    bool GuerreroWorkbench::deleteCurve (int curveIndex, juce::String& error)
+    {
+        error.clear();
+        if (document == nullptr || ! document->hasDocument())
+        {
+            error = "No Guerrero composition is loaded";
+            return false;
+        }
+        if (curveIndex < 0)
+        {
+            error = "No curve selected";
+            return false;
+        }
+
+        std::string failure;
+        const bool ok = document->editComposition (
+            [&] (guerrero::Composition& c, std::string& reason)
+            {
+                int index = 0;
+                for (size_t i = 0; i < c.envelopes.size(); ++i)
+                    if (index++ == curveIndex) { c.envelopes.erase (c.envelopes.begin() + (long) i); return true; }
+                for (size_t i = 0; i < c.seeds.size(); ++i)
+                    if (index++ == curveIndex) { c.seeds.erase (c.seeds.begin() + (long) i); return true; }
+                for (size_t i = 0; i < c.threads.size(); ++i)
+                    if (index++ == curveIndex) { c.threads.erase (c.threads.begin() + (long) i); return true; }
+
+                reason = "the curve no longer exists";
+                return false;
+            },
+            failure);
+
+        if (! ok)
+        {
+            error = juce::String (failure);
+            return false;
+        }
+
+        refreshFromDocument();
+        if (onDocumentEdited != nullptr)
+            onDocumentEdited();
+        return true;
+    }
+
+    bool GuerreroWorkbench::sendSeedToVoices (int seedIndex, int voiceCount,
+                                              juce::String& error)
+    {
+        error.clear();
+        if (document == nullptr || ! document->hasDocument())
+        {
+            error = "No Guerrero composition is loaded";
+            return false;
+        }
+        if (seedIndex < 0 || seedIndex >= (int) document->composition().seeds.size())
+        {
+            error = "No seed selected";
+            return false;
+        }
+        if (voiceCount < 1 || voiceCount > 32)
+        {
+            error = "The voice count must be 1-32";
+            return false;
+        }
+
+        const auto& c = document->composition();
+        guerrero::ThreadId nextId = 1;
+        for (const auto& t : c.threads) nextId = juce::jmax (nextId, (guerrero::ThreadId) t.id + 1);
+
+        std::string failure;
+        const bool ok = document->editComposition (
+            [&] (guerrero::Composition& composition, std::string& reason)
+            {
+                const auto seed = composition.seeds[(size_t) seedIndex];
+                for (int v = 0; v < voiceCount; ++v)
+                {
+                    auto derived = guerrero::deriveThread (
+                        seed, nextId++, "voice " + std::to_string (v + 1));
+                    if (! derived.success)
+                    {
+                        reason = derived.error;
+                        return false;
+                    }
+                    derived.thread.voiceId = (guerrero::VoiceId) (v + 1);
+                    composition.threads.push_back (std::move (derived.thread));
+                }
+                return true;
+            },
+            failure);
+
+        if (! ok)
+        {
+            error = juce::String (failure);
+            return false;
+        }
+
+        refreshFromDocument();
+        if (onDocumentEdited != nullptr)
+            onDocumentEdited();
+        return true;
+    }
+
+    void GuerreroWorkbench::drawCurvePreview (juce::Graphics& g) const
+    {
+        if (document == nullptr || ! document->hasDocument()
+            || previewArea.getHeight() <= 0)
+            return;
+
+        const auto& c = document->composition();
+        const std::vector<guerrero::CurveKnot>* knots = nullptr;
+        int index = 0;
+        const int wanted = curveBox.getSelectedItemIndex();
+        for (const auto& e : c.envelopes) { if (index++ == wanted) { knots = &e.knots; break; } }
+        if (knots == nullptr) for (const auto& s : c.seeds) { if (index++ == wanted) { knots = &s.knots; break; } }
+        if (knots == nullptr) for (const auto& t : c.threads) { if (index++ == wanted) { knots = &t.knots; break; } }
+        if (knots == nullptr || knots->empty())
+            return;
+
+        auto area = previewArea.toFloat().reduced (6.0f);
+        g.setColour (juce::Colour (0xff121218));
+        g.fillRoundedRectangle (area, 4.0f);
+        g.setColour (juce::Colour (0xff3a3a44));
+        g.drawRoundedRectangle (area, 4.0f, 1.0f);
+
+        double minT = knots->front().time, maxT = knots->front().time;
+        double minL = knots->front().log2Hz, maxL = knots->front().log2Hz;
+        for (const auto& k : *knots)
+        {
+            minT = std::min (minT, k.time);
+            maxT = std::max (maxT, k.time);
+            minL = std::min (minL, k.log2Hz);
+            maxL = std::max (maxL, k.log2Hz);
+        }
+        if (maxT - minT < 1.0e-9) maxT = minT + 1.0;
+        if (maxL - minL < 1.0e-9) maxL = minL + 0.25;
+
+        auto toPoint = [&] (const guerrero::CurveKnot& k)
+        {
+            const float x = area.getX() + (float) ((k.time - minT) / (maxT - minT)) * area.getWidth();
+            const float y = area.getBottom()
+                          - (float) ((k.log2Hz - minL) / (maxL - minL)) * area.getHeight();
+            return juce::Point<float> (x, y);
+        };
+
+        juce::Path path;
+        path.startNewSubPath (toPoint (knots->front()));
+        for (size_t i = 1; i < knots->size(); ++i)
+            path.lineTo (toPoint ((*knots)[i]));
+
+        g.setColour (juce::Colour (0xff8fd0a0));
+        g.strokePath (path, juce::PathStrokeType (1.8f));
+    }
+
     void GuerreroWorkbench::setStatus (Status newStatus)
     {
         status = std::move (newStatus);
@@ -1156,13 +1424,25 @@ namespace upic
         g.fillRoundedRectangle (panel.toFloat(), 8.0f);
         g.setColour (juce::Colour (0xff44444e));
         g.drawRoundedRectangle (panel.toFloat().reduced (0.5f), 8.0f, 1.0f);
+
+        if (currentTab == 0)
+            drawCurvePreview (g);
     }
 
     void GuerreroWorkbench::layoutGeometry (juce::Rectangle<int> area)
     {
         auto top = area.removeFromTop (28);
-        curveBox.setBounds (top.removeFromLeft (juce::jmin (320, top.getWidth() / 2)));
-        area.removeFromTop (8);
+        curveBox.setBounds (top.removeFromLeft (200));
+        top.removeFromLeft (6);
+        addEnvButton.setBounds (top.removeFromLeft (110).reduced (1, 2));
+        addSeedButton.setBounds (top.removeFromLeft (90).reduced (1, 2));
+        addThreadButton.setBounds (top.removeFromLeft (100).reduced (1, 2));
+        top.removeFromLeft (6);
+        deleteCurveButton.setBounds (top.removeFromLeft (110).reduced (1, 2));
+
+        area.removeFromTop (6);
+        previewArea = area.removeFromTop (juce::jmin (90, area.getHeight() / 4));
+        area.removeFromTop (6);
 
         auto bottom = area.removeFromBottom (30);
         applyKnotsButton.setBounds (bottom.removeFromRight (130));
@@ -1201,7 +1481,15 @@ namespace upic
         top.removeFromLeft (8);
         undoButton.setBounds (top.removeFromLeft (100));
 
-        area.removeFromTop (10);
+        area.removeFromTop (8);
+        auto seedRow = area.removeFromTop (28);
+        seedBox.setBounds (seedRow.removeFromLeft (150));
+        seedRow.removeFromLeft (6);
+        voiceCountEditor.setBounds (seedRow.removeFromLeft (60));
+        seedRow.removeFromLeft (6);
+        sendSeedButton.setBounds (seedRow.removeFromLeft (170));
+
+        area.removeFromTop (8);
         voiceResult.setBounds (area.removeFromTop (24));
     }
 
@@ -1298,6 +1586,10 @@ namespace upic
         knotsEditor.setVisible (geometry);
         applyKnotsButton.setVisible (geometry);
         errorLabel.setVisible (geometry);
+        addEnvButton.setVisible (geometry);
+        addSeedButton.setVisible (geometry);
+        addThreadButton.setVisible (geometry);
+        deleteCurveButton.setVisible (geometry);
 
         threadBox.setVisible (rhythm);
         gridEditor.setVisible (rhythm);
@@ -1312,6 +1604,9 @@ namespace upic
         applyTransformButton.setVisible (voices);
         undoButton.setVisible (voices);
         voiceResult.setVisible (voices);
+        seedBox.setVisible (voices);
+        voiceCountEditor.setVisible (voices);
+        sendSeedButton.setVisible (voices);
 
         massBox.setVisible (masses);
         massFieldsEditor.setVisible (masses);
