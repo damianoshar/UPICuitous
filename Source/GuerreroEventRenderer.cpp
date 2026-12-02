@@ -13,6 +13,16 @@ namespace
     constexpr double kAttackSeconds = 0.005;
     constexpr double kReleaseSeconds = 0.010;
     constexpr float kVoiceGain = 0.2f;
+
+    const GuerreroHostMaterial& materialForVoice (
+        const GuerreroScheduleSnapshot& schedule, std::int64_t voiceId)
+    {
+        for (const auto& entry : schedule.voiceMaterials)
+            if (entry.voiceId == voiceId)
+                return entry.material;
+
+        return schedule.material;
+    }
 }
 
 void GuerreroEventRenderer::prepare (double rate)
@@ -53,8 +63,32 @@ void GuerreroEventRenderer::allNotesOff()
         voice.active = false;
 }
 
+void GuerreroEventRenderer::resolveMaterial (Voice& voice, const ModelSnapshot* snapshot)
+{
+    voice.wave = nullptr;
+    voice.hostEnvelope = nullptr;
+
+    if (! voice.active || snapshot == nullptr)
+        return;
+
+    for (const auto& wave : snapshot->waveforms)
+        if (wave.id == voice.waveformId)
+        {
+            voice.wave = &wave;
+            break;
+        }
+
+    for (const auto& envelope : snapshot->envelopes)
+        if (envelope.id == voice.envelopeId)
+        {
+            voice.hostEnvelope = &envelope;
+            break;
+        }
+}
+
 void GuerreroEventRenderer::noteOn (const GuerreroCommand& command,
-                                    const GuerreroHostMaterial& material)
+                                    const GuerreroHostMaterial& material,
+                                    const ModelSnapshot* snapshot)
 {
     if (! (command.frequencyHz > 0.0) || ! std::isfinite (command.frequencyHz))
         return;
@@ -98,6 +132,7 @@ void GuerreroEventRenderer::noteOn (const GuerreroCommand& command,
                     + std::max<std::uint64_t> (command.durationSamples, 1);
     target->wave = nullptr;
     target->hostEnvelope = nullptr;
+    resolveMaterial (*target, snapshot);
 }
 
 void GuerreroEventRenderer::noteOff (const GuerreroCommand& command)
@@ -167,27 +202,7 @@ bool GuerreroEventRenderer::render (const GuerreroScheduleSnapshot* schedule,
     // back to the preview sine; the pointers stay valid while the snapshot is
     // live for this block.
     for (auto& voice : voices)
-    {
-        voice.wave = nullptr;
-        voice.hostEnvelope = nullptr;
-
-        if (! voice.active || snapshot == nullptr)
-            continue;
-
-        for (const auto& wave : snapshot->waveforms)
-            if (wave.id == voice.waveformId)
-            {
-                voice.wave = &wave;
-                break;
-            }
-
-        for (const auto& envelope : snapshot->envelopes)
-            if (envelope.id == voice.envelopeId)
-            {
-                voice.hostEnvelope = &envelope;
-                break;
-            }
-    }
+        resolveMaterial (voice, snapshot);
 
     bool produced = false;
 
@@ -198,7 +213,8 @@ bool GuerreroEventRenderer::render (const GuerreroScheduleSnapshot* schedule,
         {
             const auto& command = commands[commandIndex];
             if (command.kind == GuerreroCommandKind::NoteOn)
-                noteOn (command, schedule->material);
+                noteOn (command, materialForVoice (*schedule, command.voiceId),
+                        snapshot);
             else
                 noteOff (command);
             ++commandIndex;

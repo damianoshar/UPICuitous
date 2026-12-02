@@ -28,6 +28,10 @@ void MainComponent::publishGuerreroSchedule()
     snapshot->material.sampleId = drawSampleId;
     snapshot->material.refFreq = drawRef;
 
+    snapshot->voiceMaterials.reserve (guerreroVoiceMaterials.size());
+    for (const auto& entry : guerreroVoiceMaterials)
+        snapshot->voiceMaterials.push_back ({ entry.first, entry.second });
+
     if (guerreroDocument.hasDocument())
     {
         upic::GuerreroScheduleOptions options;
@@ -51,6 +55,13 @@ void MainComponent::publishGuerreroSchedule()
 void MainComponent::setGuerreroCompositionForTest (guerrero::Composition value)
 {
     guerreroDocument.setComposition (std::move (value));
+    publishGuerreroSchedule();
+}
+
+void MainComponent::setGuerreroVoiceMaterialForTest (
+    std::int64_t voiceId, const upic::GuerreroHostMaterial& material)
+{
+    guerreroVoiceMaterials[voiceId] = material;
     publishGuerreroSchedule();
 }
 

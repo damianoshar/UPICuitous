@@ -2497,6 +2497,65 @@ void upic::runGuerreroScheduleChecks (SelfTest& t)
                  "Guerrero renderer: the host waveform and envelope are used");
     }
 
+    // P0.2e: a per-voice override selects a different host waveform. Voice 1
+    // uses the default (+1 table), voice 2 the override (-1 table); at 120 BPM
+    // the notes start at samples 0 and 500.
+    {
+        guerrero::Composition voices;
+        voices.tempoMap.push_back ({ guerrero::RationalBeatTime (0, 1), 120.0 });
+        voices.events = {
+            note (30, 1, 0, 1, 1, 4, false, 440.0),
+            note (31, 2, 1, 1, 1, 4, false, 440.0)
+        };
+
+        const auto voiceSchedule = upic::buildGuerreroSchedule (voices, options);
+
+        upic::GuerreroScheduleSnapshot voiceSnap;
+        voiceSnap.generation = 4;
+        voiceSnap.commands = voiceSchedule.commands;
+        voiceSnap.material.waveformId = 7;
+        voiceSnap.material.envelopeId = 9;
+        voiceSnap.material.mode = 0;
+
+        upic::GuerreroVoiceMaterial override;
+        override.voiceId = 2;
+        override.material.waveformId = 8;
+        override.material.envelopeId = 9;
+        override.material.mode = 0;
+        voiceSnap.voiceMaterials.push_back (override);
+
+        ModelSnapshot bank;
+        upic::Waveform positive;
+        positive.id = 7;
+        positive.samples.assign (4, 1.0f);
+        upic::Waveform negative;
+        negative.id = 8;
+        negative.samples.assign (4, -1.0f);
+        bank.waveforms = { positive, negative };
+
+        upic::Envelope envelope;
+        envelope.id = 9;
+        envelope.points = { { 0.0f, 1.0f }, { 1.0f, 1.0f } };
+        bank.envelopes = { envelope };
+
+        upic::GuerreroEventRenderer voiceRenderer;
+        voiceRenderer.prepare (1000.0);
+
+        juce::AudioBuffer<float> audio (2, 800);
+        audio.clear();
+        voiceRenderer.render (&voiceSnap, &bank, true, 800,
+                              audio.getWritePointer (0),
+                              audio.getWritePointer (1));
+
+        t.check (voiceSchedule.success,
+                 "Guerrero renderer: the per-voice composition schedules",
+                 voiceSchedule.error);
+        t.check (audio.getSample (0, 50) > 0.01f,
+                 "Guerrero renderer: voice 1 uses the default material");
+        t.check (audio.getSample (0, 550) < -0.01f,
+                 "Guerrero renderer: voice 2 uses its assigned material");
+    }
+
     // P0.2d: seeking re-positions the composition timeline. The first note runs
     // at samples 0-250; a seek back to zero retriggers it, while a seek to
     // 0.5 s (sample 500) lands after the note and before the next one.

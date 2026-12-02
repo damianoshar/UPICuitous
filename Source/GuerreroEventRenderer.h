@@ -40,11 +40,18 @@ namespace upic
         double refFreq = 0.0;
     };
 
+    struct GuerreroVoiceMaterial
+    {
+        std::int64_t voiceId = 0;
+        GuerreroHostMaterial material;
+    };
+
     struct GuerreroScheduleSnapshot : SnapshotBase
     {
         std::vector<GuerreroCommand> commands;
+        std::vector<GuerreroVoiceMaterial> voiceMaterials;
         std::uint64_t generation = 0;
-        GuerreroHostMaterial material;
+        GuerreroHostMaterial material;   // default for voices without an entry
     };
 
     class GuerreroEventRenderer
@@ -95,8 +102,10 @@ namespace upic
 
         void allNotesOff();
         void noteOn (const GuerreroCommand& command,
-                     const GuerreroHostMaterial& material);
+                     const GuerreroHostMaterial& material,
+                     const ModelSnapshot* snapshot);
         void noteOff (const GuerreroCommand& command);
+        void resolveMaterial (Voice& voice, const ModelSnapshot* snapshot);
 
         std::array<Voice, kMaxVoices> voices {};
         double sampleRate = 44100.0;
