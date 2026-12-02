@@ -3248,6 +3248,9 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
                      && preview.contains ("held:")
                      && preview.contains ("repeated (x3):"),
                  "Guerrero workbench: the rhythm and material previews run", preview);
+        t.check (workbench.rhythmLaneCountForTest() == 3,
+                 "Guerrero workbench: the rhythm canvas has three lanes",
+                 juce::String (workbench.rhythmLaneCountForTest()));
 
         // --- M3: a transform, one revision, undo ---------------------------
         t.check (workbench.threadListText().contains ("Thread 3"),
@@ -3294,6 +3297,9 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
         t.check (massPreview.contains ("instance(s)")
                      && massPreview.contains ("ratio"),
                  "Guerrero workbench: the mass preview realises", massPreview);
+        t.check (workbench.massLineCountForTest() == 1,
+                 "Guerrero workbench: the mass canvas has the instance lines",
+                 juce::String (workbench.massLineCountForTest()));
 
         // --- M4: the formal plan, a section and the schedule ----------------
         const auto plan = workbench.planSections (188, "93 60 21 14");
@@ -3394,7 +3400,15 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
                  juce::String (workbench.curvePreviewBounds().getWidth()) + "x"
                      + juce::String (workbench.curvePreviewBounds().getHeight()));
 
+        workbench.setTab (1);
+        t.check (workbench.rhythmCanvasBoundsForTest().getHeight() > 0,
+                 "Guerrero workbench: the rhythm canvas is laid out",
+                 juce::String (workbench.rhythmCanvasBoundsForTest().getHeight()));
+
         workbench.setTab (3);
+        t.check (workbench.massCanvasBoundsForTest().getHeight() > 0,
+                 "Guerrero workbench: the mass canvas is laid out",
+                 juce::String (workbench.massCanvasBoundsForTest().getHeight()));
         t.check (workbench.getTab() == 3
                      && juce::String (upic::GuerreroWorkbench::tabName (3)) == "Masses",
                  "Guerrero workbench: the tabs switch");

@@ -704,24 +704,33 @@ namespace upic
         if (! realised.success)
             return "Resultant: " + juce::String (realised.error);
 
-        auto count = [&realised] (guerrero::MaterialType kind, int repeats)
+        auto build = [&realised] (guerrero::MaterialType kind, int repeats)
         {
             guerrero::MaterialBehaviourOptions o;
             o.kind = kind;
             o.repeatCount = repeats;
-            const auto r = guerrero::applyMaterialBehaviour (realised.events, o);
-            return r.success ? (int) r.events.size() : -1;
+            return guerrero::applyMaterialBehaviour (realised.events, o);
         };
+
+        const auto counterpoint = build (guerrero::MaterialType::Counterpoint, 0);
+        const auto held = build (guerrero::MaterialType::SustainedNotes, 0);
+        const auto repeated = build (guerrero::MaterialType::RepeatedNotes, repeatCount);
+
+        rhythmLanes.clear();
+        if (counterpoint.success)
+            rhythmLanes.push_back ({ "counterpoint", counterpoint.events });
+        if (held.success)
+            rhythmLanes.push_back ({ "held", held.events });
+        if (repeated.success)
+            rhythmLanes.push_back ({ "repeated", repeated.events });
 
         juce::String text;
         text << "Resultant: " << (int) realised.events.size() << " event(s)\n"
-             << "counterpoint: " << count (guerrero::MaterialType::Counterpoint, 0)
-             << " event(s)\n"
-             << "held: " << count (guerrero::MaterialType::SustainedNotes, 0)
-             << " event(s)\n"
+             << "counterpoint: " << (int) rhythmLanes[0].events.size() << " event(s)\n"
+             << "held: " << (int) rhythmLanes[1].events.size() << " event(s)\n"
              << "repeated (x" << juce::String (juce::jmax (0, repeatCount)) << "): "
-             << count (guerrero::MaterialType::RepeatedNotes, repeatCount)
-             << " event(s)";
+             << (int) rhythmLanes[2].events.size() << " event(s)";
+        repaint();
         return text;
     }
 
@@ -965,6 +974,11 @@ namespace upic
         const auto realised = guerrero::realizeSoundMass (c.masses[(size_t) massIndex], c);
         if (! realised.success)
             return "Mass: " + juce::String (realised.message);
+
+        massLines.clear();
+        for (const auto& instance : realised.instances)
+            massLines.push_back (instance.geometry.knots);
+        repaint();
 
         double first = std::numeric_limits<double>::infinity();
         double last = -std::numeric_limits<double>::infinity();
@@ -1415,6 +1429,113 @@ namespace upic
         resized();
     }
 
+    void GuerreroWorkbench::drawRhythmCanvas (juce::Graphics& g) const
+    {
+        if (rhythmCanvas.getHeight() <= 0 || rhythmLanes.empty())
+            return;
+
+        auto area = rhythmCanvas.toFloat().reduced (6.0f);
+        g.setColour (juce::Colour (0xff121218));
+        g.fillRoundedRectangle (area, 4.0f);
+        g.setColour (juce::Colour (0xff3a3a44));
+        g.drawRoundedRectangle (area, 4.0f, 1.0f);
+
+        double maxEnd = 0.0;
+        for (const auto& lane : rhythmLanes)
+            for (const auto& e : lane.events)
+                maxEnd = std::max (maxEnd,
+                                   e.startTime.toDouble() + e.duration.toDouble());
+        if (maxEnd <= 0.0)
+            return;
+
+        const float laneHeight = area.getHeight() / (float) rhythmLanes.size();
+        static const juce::Colour colours[3] =
+        {
+            juce::Colour (0xff7fb0d0), juce::Colour (0xff8fd0a0), juce::Colour (0xffd0b080)
+        };
+
+        for (size_t i = 0; i < rhythmLanes.size(); ++i)
+        {
+            const auto& lane = rhythmLanes[i];
+            const float top = area.getY() + laneHeight * (float) i;
+            const float bar = juce::jmax (2.0f, laneHeight * 0.55f);
+
+            g.setColour (juce::Colour (0xff50505a));
+            g.drawLine (area.getX(), top + laneHeight, area.getRight(), top + laneHeight, 0.6f);
+
+            g.setColour (colours[i % 3]);
+            for (const auto& e : lane.events)
+            {
+                const float x0 = area.getX()
+                    + (float) (e.startTime.toDouble() / maxEnd) * area.getWidth();
+                const float x1 = area.getX()
+                    + (float) ((e.startTime.toDouble() + e.duration.toDouble()) / maxEnd)
+                      * area.getWidth();
+                g.fillRect (juce::Rectangle<float> (x0, top + (laneHeight - bar) * 0.5f,
+                                                    juce::jmax (1.5f, x1 - x0), bar));
+            }
+        }
+    }
+
+    void GuerreroWorkbench::drawMassCanvas (juce::Graphics& g) const
+    {
+        if (massCanvas.getHeight() <= 0 || massLines.empty())
+            return;
+
+        auto area = massCanvas.toFloat().reduced (6.0f);
+        g.setColour (juce::Colour (0xff121218));
+        g.fillRoundedRectangle (area, 4.0f);
+        g.setColour (juce::Colour (0xff3a3a44));
+        g.drawRoundedRectangle (area, 4.0f, 1.0f);
+
+        // Placement as a whole: every instance shares the bounds, so the
+        // relative offsets and the aggregate ambitus are visible.
+        double first = std::numeric_limits<double>::infinity();
+        double last = -std::numeric_limits<double>::infinity();
+        double low = std::numeric_limits<double>::infinity();
+        double high = -std::numeric_limits<double>::infinity();
+        for (const auto& line : massLines)
+            for (const auto& knot : line)
+            {
+                first = std::min (first, knot.time);
+                last = std::max (last, knot.time);
+                low = std::min (low, knot.log2Hz);
+                high = std::max (high, knot.log2Hz);
+            }
+        if (! (last > first) || ! (high > low))
+            return;
+
+        static const juce::Colour colours[4] =
+        {
+            juce::Colour (0xff8fd0a0), juce::Colour (0xff7fb0d0),
+            juce::Colour (0xffd0b080), juce::Colour (0xffd080b0)
+        };
+
+        for (size_t i = 0; i < massLines.size(); ++i)
+        {
+            const auto& line = massLines[i];
+            if (line.empty())
+                continue;
+
+            juce::Path path;
+            auto point = [&] (const guerrero::CurveKnot& k)
+            {
+                const float x = area.getX()
+                    + (float) ((k.time - first) / (last - first)) * area.getWidth();
+                const float y = area.getBottom()
+                    - (float) ((k.log2Hz - low) / (high - low)) * area.getHeight();
+                return juce::Point<float> (x, y);
+            };
+
+            path.startNewSubPath (point (line.front()));
+            for (size_t k = 1; k < line.size(); ++k)
+                path.lineTo (point (line[k]));
+
+            g.setColour (colours[i % 4]);
+            g.strokePath (path, juce::PathStrokeType (1.6f));
+        }
+    }
+
     void GuerreroWorkbench::paint (juce::Graphics& g)
     {
         g.fillAll (juce::Colour (0xdd0e0e12));
@@ -1427,6 +1548,10 @@ namespace upic
 
         if (currentTab == 0)
             drawCurvePreview (g);
+        else if (currentTab == 1)
+            drawRhythmCanvas (g);
+        else if (currentTab == 3)
+            drawMassCanvas (g);
     }
 
     void GuerreroWorkbench::layoutGeometry (juce::Rectangle<int> area)
@@ -1465,6 +1590,8 @@ namespace upic
         previewButton.setBounds (top.removeFromLeft (100));
 
         area.removeFromTop (8);
+        rhythmCanvas = area.removeFromTop (juce::jmin (150, area.getHeight() / 2));
+        area.removeFromTop (6);
         previewText.setBounds (area);
     }
 
@@ -1503,6 +1630,8 @@ namespace upic
         applyMassButton.setBounds (top.removeFromLeft (120));
 
         area.removeFromTop (10);
+        massCanvas = area.removeFromTop (juce::jmin (150, area.getHeight() / 2));
+        area.removeFromTop (6);
         massResult.setBounds (area);
     }
 
