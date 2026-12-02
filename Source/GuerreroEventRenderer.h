@@ -103,10 +103,16 @@ namespace upic
             int waveformId = 0;
             int envelopeId = 0;
             int mode = 0;
+            int sampleId = 0;
             std::uint64_t noteStart = 0;
             std::uint64_t noteEnd = 0;
             const upic::Waveform* wave = nullptr;
             const upic::Envelope* hostEnvelope = nullptr;
+
+            const upic::SampleSlot* sample = nullptr;
+            double samplePos = 0.0;
+            double sampleIncrement = 1.0;
+            bool sampleReverse = false;
         };
 
         static constexpr int kMaxVoices = 64;
