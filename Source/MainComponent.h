@@ -3049,6 +3049,11 @@ public:
     // verified (an unchanged recipe must return before any generation).
     bool setGuerreroRecipeForTest (int arcId, const upic::GuerreroRecipe& recipe);
 
+#if GUERRERO_INTEGRATION
+    // These hooks name engine types (the composition and the host material),
+    // so they exist only when the engine is compiled in. The Guerrero hooks
+    // below them use plain data and stay available either way.
+    //
     // P0.2b test hook: install a composition and publish its audio schedule.
     void setGuerreroCompositionForTest (guerrero::Composition value);
 
@@ -3063,6 +3068,7 @@ public:
     {
         return currentGuerreroMaterial();
     }
+#endif
 
     // P0.1b test hook: project the installed composition; returns the number
     // of arcs inserted, or -1 when nothing could be projected.
