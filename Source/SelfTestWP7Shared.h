@@ -106,14 +106,18 @@ namespace
                 continue;
             }
         #elif JUCE_MODAL_LOOPS_PERMITTED
-            // Unix has no hidden message window. One short dispatch loop turn
+            // Unix has no hidden message window. One short dispatch turn
             // delivers the same queued callback; the app itself never opens a
             // modal loop.
+            //
+            // The turn is a moment, not zero: macOS hands the queued message
+            // over from the main run loop's source, and a dispatch loop with
+            // no time left returns before it has run the loop at all.
             if (auto* const messages =
                     juce::MessageManager::getInstanceWithoutCreating();
                 messages != nullptr && messages->isThisTheMessageThread())
             {
-                messages->runDispatchLoopUntil (0);
+                messages->runDispatchLoopUntil (5);
                 if (predicate())
                     return true;
                 continue;
