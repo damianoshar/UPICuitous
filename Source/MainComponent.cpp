@@ -610,6 +610,7 @@ void MainComponent::buildLiveControls()
         m.addItem (3, "Render WAV...");
         m.addItem (4, "Render stems...");
         m.addItem (14, "Export MIDI file...");
+        m.addItem (15, "Export MusicXML file...");
         m.addSeparator();
         m.addItem (5, "Audio settings...");
         m.addItem (6, "MIDI + OSC settings...");
@@ -709,6 +710,7 @@ void MainComponent::buildLiveControls()
                     case 3: sp->renderWav(); break;
                     case 4: sp->exportStems(); break;
                     case 14: sp->exportMidiWithDialog(); break;
+                    case 15: sp->exportMusicXmlWithDialog(); break;
                     case 5: sp->showAudioSettings(); break;
                     case 6: sp->showSettings(); break;
                     case 7: sp->showClearWarning(); break;

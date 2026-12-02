@@ -504,28 +504,46 @@ public:
                                         const std::function<bool (int percent)>& progress = {});
 
     //--------------------------------------------------------------------------
-    // The MIDI export.
+    // The score exports (MIDI and MusicXML).
     //
-    // Arcs are continuous pitch contours over score seconds; a standard MIDI
-    // file holds discrete notes, so the export is a projection - like the
-    // piece itself - and every loss is reported, never silent. The export
-    // issue matrix:
+    // Arcs are continuous pitch contours over score seconds; both file formats
+    // hold discrete notes, so the exports are a projection - like the piece
+    // itself - and every loss is reported, never silent. The export issue
+    // matrix:
     //
     //   pitch            rounded to the nearest semitone (quantisedSteps)
     //   glide            read on a fixed grid; the contour becomes a run of
     //                    notes (stepSeconds), repeated pitches are merged
     //   out of 0..127    clamped and counted (clampedPitches)
-    //   envelope         NOT exported (the file has no envelope)
-    //   wavetable        NOT exported: the track's program is the place-holder 0
+    //   envelope         NOT exported (neither format has one)
+    //   wavetable        NOT exported (MIDI: program 0; MusicXML: no instrument)
     //   PM / modulators  NOT exported (only the arc's own pitch line is)
     //   Live arcs        NOT exported: a performance source, not a score
-    //   page time warp   NOT exported: the file is in score time, not audio time
-    //   intensity        the note velocity (arc intensity x point pressure)
+    //   page time warp   NOT exported: the files are in score time
+    //   intensity        the note velocity (MIDI) / a fixed velocity (MusicXML)
+    //   polyphony        MIDI: one track per arc; MusicXML: one part per arc.
+    //                    MusicXML notes that cross a bar line are split and
+    //                    tied; the bar grid is 4/4.
     //--------------------------------------------------------------------------
-    struct MidiExportReport
+    struct ExportNote
+    {
+        double start = 0.0;   // score seconds
+        double end = 0.0;
+        int pitch = 0;        // MIDI note number 0..127
+        int velocity = 0;     // 1..127
+    };
+
+    struct ExportLine
+    {
+        int arcId = 0;
+        int mode = 0;         // 0 = Osc, 1 = Sample, 3 = PM
+        std::vector<ExportNote> notes;
+    };
+
+    struct ExportReport
     {
         int arcs = 0;              // arcs considered on the page
-        int tracks = 0;            // tracks written (one per exported arc)
+        int lines = 0;             // exported lines (one per arc)
         int notes = 0;             // note pairs written
         int skippedLive = 0;       // Live arcs (a performance source)
         int skippedEmpty = 0;      // arcs with no usable contour
@@ -536,16 +554,32 @@ public:
         juce::String summary() const;
     };
 
-    // Build a standard MIDI file from the page. Pure (no I/O, no model
-    // access), so the self-test drives it directly. Returns false when no
-    // arc could be exported; the report says why.
+    // The projection both formats share: every playable arc becomes a line of
+    // discrete notes on the pitch grid. Pure (no I/O, no model access).
+    static bool projectPageToLines (const upic::Page& page,
+                                    double stepSeconds,
+                                    std::vector<ExportLine>& lines,
+                                    ExportReport& report);
+
+    // Standard MIDI file: a conductor track (tempo, 4/4) and one track per
+    // exported line.
     static bool buildMidiFile (const upic::Page& page,
                                double stepSeconds,
                                juce::MidiFile& out,
-                               MidiExportReport& report);
+                               ExportReport& report);
 
-    // The File-menu command: choose a .mid target and write it as a job.
+    // MusicXML 4.0 partwise score: one part per exported line, 4/4 measures,
+    // notes split and tied at bar lines. `musicXmlText` adds the declaration
+    // and the MusicXML doctype to the element tree.
+    static bool buildMusicXmlFile (const upic::Page& page,
+                                   double stepSeconds,
+                                   juce::XmlElement& out,
+                                   ExportReport& report);
+    static juce::String musicXmlText (const juce::XmlElement& score);
+
+    // The File-menu commands: choose a target and write it as a job.
     void exportMidiWithDialog();
+    void exportMusicXmlWithDialog();
 
     // The sample decode, off the message thread: the file is decoded into
     // the import, and the message thread installs it in the slot.

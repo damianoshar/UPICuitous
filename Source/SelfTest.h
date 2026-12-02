@@ -41,7 +41,7 @@ namespace upic
     void runDspChecks (SelfTest& t);
     void runAudioThreadChecks (SelfTest& t);
     void runLoadedPieceChecks (SelfTest& t);
-void runMidiExportChecks (SelfTest& t);
+void runScoreExportChecks (SelfTest& t);
     void runLegacyFixtureChecks (SelfTest& t); // the v0.29 file compatibility guard
     void runThreadValueChecks (SelfTest& t);
     void runPieceStateChecks (SelfTest& t);
