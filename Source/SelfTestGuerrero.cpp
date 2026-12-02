@@ -3,6 +3,7 @@
 #include "SelfTest.h"
 
 #include <cmath>
+#include <memory>
 
 #if GUERRERO_INTEGRATION
 #include "GuerreroUpicAdapter.h"
@@ -2554,6 +2555,43 @@ void upic::runGuerreroScheduleChecks (SelfTest& t)
                  "Guerrero renderer: voice 1 uses the default material");
         t.check (audio.getSample (0, 550) < -0.01f,
                  "Guerrero renderer: voice 2 uses its assigned material");
+    }
+
+    // P0.2g: Sample mode reads the host slot at varispeed. The slot's impulse
+    // at frame 2 reaches the output with the note's built-in attack.
+    {
+        upic::SampleSlot slot;
+        slot.id = 5;
+        slot.sampleRate = 1000.0;
+        slot.refFreq = 440.0;
+        auto buffer = std::make_shared<juce::AudioBuffer<float>> (1, 100);
+        buffer->clear();
+        buffer->setSample (0, 2, 1.0f);
+        slot.data = buffer;
+        slot.loopStart = 0;
+        slot.loopEnd = 100;
+
+        ModelSnapshot bank;
+        bank.slots.push_back (slot);
+
+        upic::GuerreroScheduleSnapshot sampleSnap;
+        sampleSnap.generation = 5;
+        sampleSnap.material.mode = 1;
+        sampleSnap.material.sampleId = 5;
+        sampleSnap.material.refFreq = 440.0;
+        sampleSnap.commands = schedule.commands;
+
+        upic::GuerreroEventRenderer sampleRenderer;
+        sampleRenderer.prepare (1000.0);
+
+        juce::AudioBuffer<float> audio (2, 100);
+        audio.clear();
+        sampleRenderer.render (&sampleSnap, &bank, true, 100,
+                               audio.getWritePointer (0),
+                               audio.getWritePointer (1));
+
+        t.check (audio.getMagnitude (0, 0, 100) > 0.0f,
+                 "Guerrero renderer: sample material plays the host slot");
     }
 
     // P0.2d: seeking re-positions the composition timeline. The first note runs

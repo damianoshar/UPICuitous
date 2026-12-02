@@ -23,6 +23,27 @@ namespace
 
         return schedule.material;
     }
+
+    float sampleValue (const upic::SampleSlot& slot, int index)
+    {
+        if (! slot.loaded())
+            return 0.0f;
+
+        const int start = slot.regionStart();
+        const int end = slot.regionEnd();
+        const int frames = end - start;
+        if (frames <= 0)
+            return 0.0f;
+
+        int wrapped = start + ((index - start) % frames + frames) % frames;
+        const auto& buffer = *slot.data;
+
+        if (buffer.getNumChannels() >= 2)
+            return 0.5f * (buffer.getSample (0, wrapped)
+                         + buffer.getSample (1, wrapped));
+
+        return buffer.getSample (0, wrapped);
+    }
 }
 
 void GuerreroEventRenderer::prepare (double rate)
@@ -67,6 +88,7 @@ void GuerreroEventRenderer::resolveMaterial (Voice& voice, const ModelSnapshot* 
 {
     voice.wave = nullptr;
     voice.hostEnvelope = nullptr;
+    voice.sample = nullptr;
 
     if (! voice.active || snapshot == nullptr)
         return;
@@ -82,6 +104,13 @@ void GuerreroEventRenderer::resolveMaterial (Voice& voice, const ModelSnapshot* 
         if (envelope.id == voice.envelopeId)
         {
             voice.hostEnvelope = &envelope;
+            break;
+        }
+
+    for (const auto& slot : snapshot->slots)
+        if (slot.id == voice.sampleId && slot.loaded())
+        {
+            voice.sample = &slot;
             break;
         }
 }
@@ -127,12 +156,34 @@ void GuerreroEventRenderer::noteOn (const GuerreroCommand& command,
     target->waveformId = material.waveformId;
     target->envelopeId = material.envelopeId;
     target->mode = material.mode;
+    target->sampleId = material.sampleId;
+    target->sample = nullptr;
+    target->samplePos = 0.0;
+    target->sampleIncrement = 1.0;
+    target->sampleReverse = false;
     target->noteStart = command.sample;
     target->noteEnd = command.sample
                     + std::max<std::uint64_t> (command.durationSamples, 1);
     target->wave = nullptr;
     target->hostEnvelope = nullptr;
     resolveMaterial (*target, snapshot);
+
+    if (target->mode == 1 && target->sample != nullptr)
+    {
+        const auto& slot = *target->sample;
+        const double ref = slot.refFreq > 0.0
+            ? slot.refFreq
+            : (material.refFreq > 0.0 ? material.refFreq : 440.0);
+
+        target->sampleIncrement = (command.frequencyHz / ref)
+                                * (slot.sampleRate / sampleRate);
+        target->sampleReverse = slot.reversed;
+        target->samplePos = slot.reversed
+            ? (double) (slot.regionEnd() - 1)
+            : (double) slot.regionStart();
+        target->gain *= juce::jlimit (0.0f, 2.0f, slot.level)
+                      * juce::jlimit (0.0f, 2.0f, slot.gain);
+    }
 }
 
 void GuerreroEventRenderer::noteOff (const GuerreroCommand& command)
@@ -243,9 +294,43 @@ bool GuerreroEventRenderer::render (const GuerreroScheduleSnapshot* schedule,
                     voice.envelope = 1.0f;
             }
 
-            const float oscillator = (voice.mode == 0 && voice.wave != nullptr)
-                ? voice.wave->valueAt (voice.phase01)
-                : (float) std::sin (voice.phase01 * kTwoPi);
+            float oscillator = 0.0f;
+            const bool sampleVoice = voice.mode == 1 && voice.sample != nullptr;
+
+            if (sampleVoice)
+            {
+                const auto& slot = *voice.sample;
+                const int start = slot.regionStart();
+                const int end = slot.regionEnd();
+                const int frames = end - start;
+
+                if (frames > 0)
+                {
+                    const double pos = voice.samplePos;
+                    const int index = (int) std::floor (pos);
+                    const float fraction = (float) (pos - (double) index);
+                    const float first = sampleValue (slot, index);
+                    const float second = sampleValue (slot, index + 1);
+                    oscillator = first + (second - first) * fraction;
+
+                    double next = pos + (voice.sampleReverse
+                                             ? -voice.sampleIncrement
+                                             : voice.sampleIncrement);
+                    while (next >= (double) end) next -= (double) frames;
+                    while (next < (double) start) next += (double) frames;
+                    voice.samplePos = next;
+                }
+            }
+            else
+            {
+                oscillator = (voice.mode == 0 && voice.wave != nullptr)
+                    ? voice.wave->valueAt (voice.phase01)
+                    : (float) std::sin (voice.phase01 * kTwoPi);
+
+                voice.phase01 += voice.increment;
+                if (voice.phase01 >= 1.0)
+                    voice.phase01 -= std::floor (voice.phase01);
+            }
 
             float hostEnvelope = 1.0f;
             if (voice.hostEnvelope != nullptr)
@@ -259,10 +344,6 @@ bool GuerreroEventRenderer::render (const GuerreroScheduleSnapshot* schedule,
             }
 
             mix += oscillator * voice.envelope * hostEnvelope * voice.gain;
-
-            voice.phase01 += voice.increment;
-            if (voice.phase01 >= 1.0)
-                voice.phase01 -= std::floor (voice.phase01);
         }
 
         if (std::abs (mix) > 1.0e-9f)
