@@ -608,6 +608,12 @@ void MainComponent::getNextAudioBlock(const juce::AudioSourceChannelInfo& info)
     const bool playingAtStart = transportActive();
     const bool transportStarting = (transport() == TransportState::starting);
     {
+#if GUERRERO_INTEGRATION
+        // A page change or a forward loop wrap re-starts the composition
+        // timeline; reverse motion is not a wrap.
+        const int guerreroPageBefore = audioPage;
+        const double guerreroPlayheadBefore = audioPlayhead;
+#endif
         // v1.18 (wave 15): no lock on the audio thread. Take the newest
         // immutable model snapshot and render from it - the message thread
         // owns the live model and frees retired snapshots on its own thread.
@@ -891,6 +897,12 @@ void MainComponent::getNextAudioBlock(const juce::AudioSourceChannelInfo& info)
         }
 
 #if GUERRERO_INTEGRATION
+        if (upic::guerreroTransportWrapped (
+                guerreroPageBefore, audioPage,
+                guerreroPlayheadBefore, audioPlayhead,
+                playRate.load (std::memory_order_relaxed)))
+            guerreroRenderer.seek (0.0);
+
         if (guerreroRenderer.render (guerreroSchedule, snap, playingAtStart, n, SL, SR))
             rendered = true;
 #endif

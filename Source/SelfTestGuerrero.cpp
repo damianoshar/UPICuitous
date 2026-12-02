@@ -2592,6 +2592,16 @@ void upic::runGuerreroScheduleChecks (SelfTest& t)
                  "Guerrero schedule: seeking past the note is silent");
     }
 
+    // P0.2f: the transport wrap predicate that re-starts the composition.
+    t.check (upic::guerreroTransportWrapped (0, 0, 5.0, 0.0, 1.0),
+             "Guerrero schedule: a forward playhead reset is a wrap");
+    t.check (! upic::guerreroTransportWrapped (0, 0, 5.0, 5.1, 1.0),
+             "Guerrero schedule: an ordinary advance is not a wrap");
+    t.check (upic::guerreroTransportWrapped (0, 1, 5.0, 0.0, 1.0),
+             "Guerrero schedule: a page change is a wrap");
+    t.check (! upic::guerreroTransportWrapped (0, 0, 5.0, 4.9, -1.0),
+             "Guerrero schedule: reverse motion is not a wrap");
+
     // P0.2b: the host audio block consumes the published schedule.
     {
         MainComponent mc;
