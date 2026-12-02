@@ -3196,6 +3196,10 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
 
         wb.showGuerreroWorkbench();
         t.check (workbench.isVisible(), "Guerrero workbench: it opens");
+        t.check (workbench.getParentComponent() == &wb,
+                 "Guerrero workbench: it is a child of the window",
+                 workbench.getParentComponent() == nullptr ? juce::String ("no parent")
+                                                           : juce::String ("attached"));
         t.check (workbench.statusText().contains ("no Guerrero composition loaded"),
                  "Guerrero workbench: the status reports an empty document",
                  workbench.statusText());

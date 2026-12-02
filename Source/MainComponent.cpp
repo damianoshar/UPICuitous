@@ -100,6 +100,11 @@ MainComponent::MainComponent(bool pluginMode)
     buildAudioOverlay();
     buildSettingsOverlay();
     buildClearOverlay();
+    // P2/H9: the Guerrero workbench is an in-app overlay like the others, so
+    // it must be a child before setVisible can show it.
+#if GUERRERO_INTEGRATION
+    addChildComponent (guerreroWorkbench);
+#endif
     buildLiveControls();
     buildCombos();
     buildToolbarControls();
