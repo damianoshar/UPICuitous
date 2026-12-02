@@ -31,6 +31,17 @@
 
 namespace upic
 {
+    // A page change or a forward playhead reset means the composition timeline
+    // must re-start. Reverse motion is not a wrap.
+    inline bool guerreroTransportWrapped (int pageBefore, int pageAfter,
+                                          double playheadBefore,
+                                          double playheadAfter,
+                                          double rate) noexcept
+    {
+        return pageAfter != pageBefore
+            || (rate >= 0.0 && playheadAfter < playheadBefore - 0.001);
+    }
+
     struct GuerreroHostMaterial
     {
         int waveformId = 0;
