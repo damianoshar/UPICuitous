@@ -2775,6 +2775,31 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
     t.check (! tooShort.success && tooShort.skipped == 1,
              "Guerrero projection: a thread outside the page is refused");
 
+    // P0.1c: the realized form projects through the sound mass and formal
+    // section. The thread spans 0-2 beats; the mass/section window is 0-4 beats.
+    guerrero::SoundMass mass;
+    mass.id = 10;
+    mass.threadIds = { 3 };
+    mass.startTime = guerrero::RationalBeatTime (0, 1);
+    mass.duration = guerrero::RationalBeatTime (4, 1);
+    c.masses = { mass };
+
+    guerrero::FormalSection section;
+    section.id = 11;
+    section.startTime = guerrero::RationalBeatTime (0, 1);
+    section.duration = guerrero::RationalBeatTime (4, 1);
+    section.massIds = { 10 };
+    c.sections = { section };
+
+    const auto form = upic::projectCompositionForm (c, 8.0);
+    t.check (form.success && form.arcs.size() == 1,
+             "Guerrero projection: a formal section projects its realized parts",
+             form.error);
+
+    if (form.arcs.size() == 1)
+        t.check (form.arcs.front().points.size() >= 2,
+                 "Guerrero projection: the realized part keeps its geometry");
+
     MainComponent mc;
     mc.setSize (1280, 800);
     mc.setGuerreroCompositionForTest (c);
@@ -2801,6 +2826,17 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
     mc.undo();
     t.check (arcCount() == before,
              "Guerrero projection: undo removes the projected arc");
+
+    const int formBase = arcCount();
+    const int formAdded = mc.projectGuerreroFormForTest();
+    t.check (formAdded == 1,
+             "Guerrero projection: the host inserts the realized form");
+    t.check (arcCount() == formBase + 1,
+             "Guerrero projection: the form adds one arc");
+
+    mc.undo();
+    t.check (arcCount() == formBase,
+             "Guerrero projection: undo removes the projected form");
 #else
     juce::ignoreUnused (t);
 #endif

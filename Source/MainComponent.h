@@ -2913,6 +2913,10 @@ public:
     // (an arc cannot represent rests or note-offs losslessly).
     void projectGuerreroComposition();
 
+    // P0.1c: project the realized formal sections (or masses when no sections
+    // exist) into the current page, in one undo transaction.
+    void projectGuerreroForm();
+
     // Remove and destroy the parameter dialog if one is open. Safe to call
     // when nothing is open.
     //
@@ -3013,6 +3017,9 @@ public:
     // P0.1b test hook: project the installed composition; returns the number
     // of arcs inserted, or -1 when nothing could be projected.
     int projectGuerreroCompositionForTest();
+
+    // P0.1c test hook: project the realized form.
+    int projectGuerreroFormForTest();
 
     // Test hooks for page identity: add a copy of the current page (so arc ids
     // overlap) and switch to it without going through the transport. The page

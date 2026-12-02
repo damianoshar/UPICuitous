@@ -41,6 +41,13 @@ namespace upic
         const guerrero::Composition& composition,
         double pageSeconds,
         std::optional<double> fallbackBpm = std::nullopt);
+
+    // Project the realized form: formal sections (or, when none exist, the
+    // sound masses themselves). Each realized thread instance becomes one arc.
+    GuerreroProjectionResult projectCompositionForm (
+        const guerrero::Composition& composition,
+        double pageSeconds,
+        std::optional<double> fallbackBpm = std::nullopt);
 }
 
 #endif // GUERRERO_INTEGRATION
