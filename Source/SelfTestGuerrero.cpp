@@ -3336,6 +3336,17 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
                      && parsed.assignments.size() == document.composition().threads.size(),
                  "Guerrero workbench: the provenance reports the version and the assignments");
 
+        // --- M5: the action bar uses the host's own commands ---------------
+        const int arcsBefore = wb.arcCountForTest();
+        t.check (workbench.triggerAction (0),
+                 "Guerrero workbench: the project action runs");
+        t.check (wb.arcCountForTest() == arcsBefore + 1
+                     && wb.staleGuerreroArcCount() == 0,
+                 "Guerrero workbench: projecting threads inserts a fresh arc",
+                 juce::String (wb.arcCountForTest() - arcsBefore));
+        t.check (! workbench.triggerAction (9),
+                 "Guerrero workbench: an unknown action does nothing");
+
         workbench.setTab (3);
         t.check (workbench.getTab() == 3
                      && juce::String (upic::GuerreroWorkbench::tabName (3)) == "Masses",

@@ -531,14 +531,27 @@ void MainComponent::saveGuerreroDocumentWithDialog()
 void MainComponent::showGuerreroWorkbench()
 {
     guerreroWorkbench.setDocument (&guerreroDocument);
-    guerreroWorkbench.onDocumentEdited = [this]
+
+    std::function<void()> refresh = [this]
+    {
+        guerreroWorkbench.setStatus (upic::GuerreroWorkbench::statusFor (
+            guerreroDocument, staleGuerreroArcCount()));
+    };
+
+    guerreroWorkbench.onDocumentEdited = [this, refresh]
     {
         // A committed edit changes the canonical document: republish the
         // schedule and refresh the shell's status (the stale count is ours).
         publishGuerreroSchedule();
-        guerreroWorkbench.setStatus (upic::GuerreroWorkbench::statusFor (
-            guerreroDocument, staleGuerreroArcCount()));
+        refresh();
     };
+
+    // M5: the action bar uses the host's existing commands, never a copy.
+    guerreroWorkbench.onProjectThreads = [this, refresh] { projectGuerreroComposition(); refresh(); };
+    guerreroWorkbench.onProjectForm    = [this, refresh] { projectGuerreroForm(); refresh(); };
+    guerreroWorkbench.onProjectEvents  = [this, refresh] { projectGuerreroEvents(); refresh(); };
+    guerreroWorkbench.onRebake         = [this, refresh] { rebakeGuerreroDocument(); refresh(); };
+    guerreroWorkbench.onExport         = [this] { showExportInspector(); };
 
     guerreroWorkbench.setStatus (upic::GuerreroWorkbench::statusFor (
         guerreroDocument, staleGuerreroArcCount()));

@@ -456,6 +456,27 @@ namespace upic
         };
         addAndMakeVisible (exportProvenanceButton);
 
+        // The action bar (M5).
+        actionThreads.setButtonText ("Project threads");
+        actionThreads.onClick = [this] { triggerAction (0); };
+        addAndMakeVisible (actionThreads);
+
+        actionForm.setButtonText ("Project form");
+        actionForm.onClick = [this] { triggerAction (1); };
+        addAndMakeVisible (actionForm);
+
+        actionEvents.setButtonText ("Project events");
+        actionEvents.onClick = [this] { triggerAction (2); };
+        addAndMakeVisible (actionEvents);
+
+        actionRebake.setButtonText ("Re-bake");
+        actionRebake.onClick = [this] { triggerAction (3); };
+        addAndMakeVisible (actionRebake);
+
+        actionExport.setButtonText ("Export...");
+        actionExport.onClick = [this] { triggerAction (4); };
+        addAndMakeVisible (actionExport);
+
         setWantsKeyboardFocus (true);
         setTab (0);
     }
@@ -1067,6 +1088,26 @@ namespace upic
         return juce::String (guerrero::generationProvenanceToText (provenance));
     }
 
+    bool GuerreroWorkbench::triggerAction (int index)
+    {
+        std::function<void()>* action = nullptr;
+        switch (index)
+        {
+            case 0: action = &onProjectThreads; break;
+            case 1: action = &onProjectForm; break;
+            case 2: action = &onProjectEvents; break;
+            case 3: action = &onRebake; break;
+            case 4: action = &onExport; break;
+            default: return false;
+        }
+
+        if (*action == nullptr)
+            return false;
+
+        (*action)();
+        return true;
+    }
+
     void GuerreroWorkbench::setStatus (Status newStatus)
     {
         status = std::move (newStatus);
@@ -1236,6 +1277,14 @@ namespace upic
         auto statusArea = panel.removeFromBottom (50);
         documentLine.setBounds (statusArea.removeFromTop (24));
         projectionLine.setBounds (statusArea);
+
+        auto actionRow = panel.removeFromBottom (30);
+        const int actionWidth = juce::jmin (130, actionRow.getWidth() / 5);
+        actionThreads.setBounds (actionRow.removeFromLeft (actionWidth).reduced (2, 2));
+        actionForm.setBounds (actionRow.removeFromLeft (actionWidth).reduced (2, 2));
+        actionEvents.setBounds (actionRow.removeFromLeft (actionWidth).reduced (2, 2));
+        actionRebake.setBounds (actionRow.removeFromLeft (actionWidth).reduced (2, 2));
+        actionExport.setBounds (actionRow.removeFromLeft (actionWidth).reduced (2, 2));
 
         auto content = panel.reduced (12);
 
