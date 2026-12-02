@@ -2921,6 +2921,10 @@ public:
     // rests are omitted and counted).
     void projectGuerreroEvents();
 
+    // P0.1e: document-level undo/redo over the canonical composition.
+    void undoGuerreroDocument();
+    void redoGuerreroDocument();
+
     // Remove and destroy the parameter dialog if one is open. Safe to call
     // when nothing is open.
     //

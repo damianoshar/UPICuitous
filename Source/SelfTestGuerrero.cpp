@@ -2291,6 +2291,39 @@ void upic::runGuerreroDocumentChecks (SelfTest& t)
                  && loaded.composition().sections.size() == 1,
              "Guerrero document: the round trip keeps the composition");
 
+    t.check (loaded.composition().envelopes.front().id == 1
+                 && loaded.composition().seeds.front().id == 2
+                 && loaded.composition().threads.front().id == 3,
+             "Guerrero document: stable curve ids survive the round trip");
+    t.check (loaded.composition().events.front().id == 4
+                 && loaded.composition().masses.front().id == 5
+                 && loaded.composition().sections.front().id == 6,
+             "Guerrero document: stable event/mass/section ids survive");
+    t.check (loaded.composition().threads.front().revision
+                 == c.threads.front().revision,
+             "Guerrero document: object revisions survive the round trip");
+
+    upic::GuerreroDocument historyDoc;
+    guerrero::Composition first;
+    first.name = "first";
+    first.tempoMap.push_back ({ guerrero::RationalBeatTime (0, 1), 120.0 });
+
+    historyDoc.setComposition (first);
+    const auto firstRevision = historyDoc.revision();
+
+    guerrero::Composition second = first;
+    second.name = "second";
+    historyDoc.setComposition (second);
+
+    t.check (historyDoc.revision() > firstRevision
+                 && historyDoc.canUndo() && ! historyDoc.canRedo(),
+             "Guerrero document: a commit advances the revision and the history");
+    t.check (historyDoc.undo() && historyDoc.composition().name == "first"
+                 && historyDoc.canRedo(),
+             "Guerrero document: undo restores the previous composition");
+    t.check (historyDoc.redo() && historyDoc.composition().name == "second",
+             "Guerrero document: redo restores the later composition");
+
     const auto before = loaded.composition().events.size();
     t.check (! loaded.loadFromText ("{ not a composition", error),
              "Guerrero document: malformed text is refused");

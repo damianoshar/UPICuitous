@@ -23,7 +23,10 @@
 
 #include "guerrero/core/Types.h"
 
+#include <cstddef>
+#include <cstdint>
 #include <utility>
+#include <vector>
 
 namespace upic
 {
@@ -37,17 +40,21 @@ namespace upic
 
         // Replace the document without touching the file system. Used by tests
         // and by the future composition commands (A3/A4/A5/A6).
-        void setComposition (guerrero::Composition value)
-        {
-            document = std::move (value);
-            loaded = true;
-        }
+        void setComposition (guerrero::Composition value);
 
-        void clear() noexcept
+        void clear() noexcept;
+
+        // Document-level history. One commit is one revision; undo/redo restore
+        // the exact composition and its revision number. The history is bounded
+        // so a long editing session cannot grow without limit.
+        bool canUndo() const noexcept { return historyIndex > 0; }
+        bool canRedo() const noexcept
         {
-            document = {};
-            loaded = false;
+            return ! history.empty() && historyIndex + 1 < history.size();
         }
+        bool undo();
+        bool redo();
+        std::uint64_t revision() const noexcept { return currentRevision; }
 
         // Atomic in the sense that matters: the current document is replaced
         // only when the engine accepts the text. A malformed or unsupported
@@ -62,8 +69,22 @@ namespace upic
         bool saveToURL (const juce::URL& url, juce::String& error) const;
 
     private:
+        struct Entry
+        {
+            guerrero::Composition composition;
+            std::uint64_t revision = 0;
+            bool loaded = false;
+        };
+
+        void commit (guerrero::Composition value);
+
         guerrero::Composition document;
         bool loaded = false;
+
+        static constexpr std::size_t kMaxHistory = 32;
+        std::vector<Entry> history;
+        std::size_t historyIndex = 0;
+        std::uint64_t currentRevision = 0;
     };
 }
 
