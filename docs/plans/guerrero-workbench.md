@@ -1,6 +1,6 @@
 # The Guerrero workbench
 
-**Status:** M1–M5 and the first polish slice are implemented. Done beyond the milestones: send-to-voices, curve add/delete, and the selected curve's contour preview. Remaining: canvases for the rhythm/mass previews (still text) and the P3 real-window acceptance pass.
+**Status:** M1–M5 and the polish are implemented, including the canvases (the selected curve, the three rhythm lanes, the mass instance lines). Remaining: the P3 real-window acceptance pass (see `p3-acceptance.md`).
 
 The implementation plan for H9, the A3–A6 editing surface. It is a plan, not a
 claim that the surface exists: nothing here is implemented yet except the
