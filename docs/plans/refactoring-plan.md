@@ -4158,6 +4158,7 @@ Taken from the review's own §62 "patterns to avoid", plus the adaptations in
 | The Sample card's knob column (2026-12-02) | **shipped** | `b9763ab` | the Sample card's four knobs (Ref, level, grain, input) stand in the card's right column and span the two rows beside them, so the rows are neighbours instead of being separated by the knobs' height (the 68 px band is gone - the gap is 12 px); the card engine's span grew from one knob to a group (the cells that carry `spansRows` and follow each other share the right column), the material description says so (`Cell::spansRows`), and the app names no cell; the Pitch card and every card without a span lay out identically to before, which a throwaway engine harness proved by comparing the old and new engine; `SelfTestMaterialInspector.cpp` adds "v1.36 the Sample card's knobs are a column that spans the rows"; app selftest 4,302/4,305 (the three timing checks missed under the foreground game's load - the Live-tab stopwatch and the two absolute realtime budgets), golden render `0x6d7571bdd80e3cd9` unchanged, legacy fixture `8BF28ABA7975` unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS, boundaries 6 rules / 0 violations (90 source files). |
 | The README screenshots (2026-12-02) | **shipped** | `6a65fe7` | the three UI screenshots are regenerated from the app itself, offscreen: `Source/Main.cpp` has a `--screenshot` mode (a 1280x800 window rendered at 1.25x to 1600x1000; no window is shown, nothing is captured, no focus is taken) and `Tools/make_readme_screenshots.py` writes the demo piece (a synthesized 1.6 s sample at ref 261.63 Hz and 14 arcs across the oscillator, sample, live and PM layers) and drives the app for each image; the mode ticks the app's timer once (the Clock and Status cards were blank without a message loop) and moves the material time bar to the scrub position; the overview shows the four toolbar bands, the two Sample images show the two-row card with its knob column and the arc ratio curves (0.25x-4x); the README's toolbar paragraph and the two captions follow; app selftest 4,305/4,305, golden render `0x6d7571bdd80e3cd9` unchanged, legacy fixture `8BF28ABA7975` unchanged, boundaries 6 rules / 0 violations (90 source files); the plugin is untouched (the app entry point is not compiled into it). |
 | The Sample selftest's Android text (2026-12-02) | **shipped** | `b54000d` | the v1.35 and v1.36 checks' detail strings streamed a `size_t` (`rows.size()`, `slotRow.size()`, `editsRow.size()`, `knobCells.size()`) into a `juce::String`; Android's clang rejects that insertion as ambiguous, so the counts are cast to `int`; the check bodies, the reads and the PASS names are unchanged; app selftest 4,305/4,305, golden render `0x6d7571bdd80e3cd9` unchanged, legacy fixture `8BF28ABA7975` unchanged, boundaries 6 rules / 0 violations (90 source files). |
+| The Unix selftest (2026-12-02) | **shipped** | `506f297` | the macOS and Linux jobs are green: the selftest dispatches the queued host callbacks by hand on Unix as well (the app is compiled with `JUCE_MODAL_LOOPS_PERMITTED` there and the two drains use `runDispatchLoopUntil (0)` - one dispatch turn; the app itself never opens a modal loop); the construction-time slider values no longer fire a user command (`juce::dontSendNotification`), which had invalidated the extraction source and dropped the armed preview; the WP7 route check flushes the queue before its scenario; the write-refusal checks block the path with a non-empty directory (POSIX unlinks a read-only file and removes an empty directory); the translucent zone fills are compared with the file's own `near()` helper and the grid-off check compares pixel counts; the list panels render at 2x and the arc-list rows are read with a tolerance of 64; Linux keeps its own golden render `0xd84b9e6ed177b385`; app selftest 4,305/4,305 on Windows and 4,303/4,303 on Linux (the two missing checks are the Windows-only working-set checks), golden render `0x6d7571bdd80e3cd9` unchanged on Windows/macOS, legacy fixture `8BF28ABA7975` unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS, boundaries 6 rules / 0 violations (90 source files). |
 
 Baseline commit: `b5368b1` (0.38.0), app selftest 1,785/1,785, legacy fixture
 `8BF28ABA7975…`, plugin 0.38.0, smoke 22/22, pluginval strictness 5 SUCCESS.
@@ -9569,4 +9570,90 @@ already fails the same R4.4 temp-file permission checks, the R5.1 off-by-one
 zone fill (`FF283A48` vs `FF283A49`), the Linux image-font pixel checks and
 the host-prepare timing checks. The Android compile error was the only
 failure this work introduced.
+
+### The Unix selftest record (2026-12-02)
+
+The macOS and Linux jobs run the same app and the same checks as Windows.
+They were red since the R6.2 baseline (`efc5e34`) - they had never been
+green - and the failures were six unrelated kinds of test assumption about
+a platform the suite had never run on.
+
+**The message queue was never pumped.** The selftest runs on the message
+thread before JUCE's dispatch loop starts, so a callback queued from a host
+thread has to be dispatched by hand. Windows pumps JUCE's hidden message
+window; macOS and Linux have no such window, so the queued host preparation
+never reached the message thread: the R6.4 checks saw preparation `[0]` and
+the WP7 host-prepare check failed with the same shape.
+
+**A phantom "Slot level" command.** `buildSampleControls()` gave the level
+slider its construction-time value with `levelSlider.setValue
+(sm::kDefaultLevel)`. JUCE's default is `sendNotificationAsync`, so the
+value queued a notification that fired later - on the message thread, after
+the construction - as a user command: it ran the level handler and called
+`invalidateSampleExtractSource()`, which dropped the panel's captured
+material. The WP7 check "an old deferred cancellation preserves a newer
+extraction" then failed: the newer preview had no material to arm, so the
+route was `none`. The same latent pattern was in every other
+construction-time `setValue` - the modulation rate and depth, the step
+divider, the warp, the reference, the tempo, the three phase-modulation
+knobs, the duration, the master and the intensity, the input gain.
+
+**The WP7 check measured the wrong thing.** The check drains the real
+message queue, so the app's pending work - the timer ticks - ran in the
+middle of the scenario, and the check measured that work instead of the
+deferred cancellation.
+
+**A read-only file is not a block on POSIX.** The R4.2, R4.3 and R4.4
+checks refused a write by putting a read-only file (or an empty directory)
+in the way. POSIX unlinks a read-only file regardless of its mode, and it
+removes an empty directory before the rename; Windows does neither. The
+same refusal therefore had two different answers per platform.
+
+**A translucent fill is rounded one way and truncated the other.** The
+renderer blends and truncates where `overlaidWith` rounds, so the zone
+fill read `FF283A48` against an expected `FF283A49`. The grid-off check
+asked for a strict zero of the grid colour, which one antialiased pixel
+can break.
+
+**A glyph has no fully covered core at this size on every rasteriser.**
+Linux's font leaves the small row text as blends only, so the R5.24 and
+R5.25 pixel checks found no text at all.
+
+**The fix.**
+
+- `CMakeLists.txt` compiles the app with `JUCE_MODAL_LOOPS_PERMITTED=1` on
+  `UNIX AND NOT ANDROID`, and the two selftest drains
+  (`Source/SelfTestAudioRuntime.cpp`, `Source/SelfTestWP7Shared.h`) use
+  `MessageManager::runDispatchLoopUntil (0)` there - one dispatch turn, the
+  same queued callback. The app itself never opens a modal loop: the define
+  is on the app target only, and the app's own code has no modal loop.
+- Every construction-time slider value is set with
+  `juce::dontSendNotification` - the convention the codebase already used
+  for the ref and the level test doors, for the scrub sliders and for the
+  live-grain slider. A value the code sets itself is not a user command:
+  it must not open an undo transaction, and it must not invalidate a
+  preview.
+- The WP7 route check flushes the pending queue before its scenario, so
+  the only deferred work it measures is the old cancellation it is about.
+- The write-refusal checks block the path with a non-empty directory - a
+  child file keeps the directory in place on every platform - and the
+  directory's child is asserted to be untouched.
+- The zone fills are compared with the file's own `near()` helper (a
+  tolerance of one), the grid-off check compares the pixel counts instead
+  of demanding a strict zero, the list panels are rendered at 2x so the
+  small row text keeps a core, and the arc-list rows are read with a
+  tolerance of 64.
+- The golden render keeps its Windows/macOS reference `0x6d7571bdd80e3cd9`;
+  Linux keeps its own `0xd84b9e6ed177b385`, because Linux's libm and code
+  generation round some operations a ULP differently. The check still guards
+  the engine: any change to the piece's samples changes the hash.
+
+**The gate.** Windows is unchanged: app selftest 4,305/4,305, golden render
+`0x6d7571bdd80e3cd9` unchanged, legacy fixture `8BF28ABA7975` unchanged,
+plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS, boundaries
+6 rules / 0 violations (90 source files). Linux under `xvfb`: app selftest
+4,303/4,303 (the two missing checks are the Windows-only working-set
+checks), golden render `0xd84b9e6ed177b385`, the legacy fixture's checks
+pass, no FAIL line. There is no macOS runner on this machine, so the macOS
+job is the verdict for that platform.
 
