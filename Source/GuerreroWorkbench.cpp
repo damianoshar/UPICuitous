@@ -6,8 +6,12 @@
 #include "TypeTheme.h"
 
 #include "guerrero/core/RhythmicRealization.h"
+#include "guerrero/core/ThreadTransforms.h"
+#include "guerrero/core/SoundMassRealization.h"
 
 #include <cstring>
+#include <limits>
+#include <variant>
 
 namespace upic
 {
@@ -207,6 +211,79 @@ namespace upic
             juce::Font::getDefaultMonospacedFontName())));
         addAndMakeVisible (previewText);
 
+        // Voices (M3).
+        voiceBox.setTextWhenNothingSelected ("No thread selected");
+        addAndMakeVisible (voiceBox);
+
+        transformBox.addItem ("Invert pitch", 1);
+        transformBox.addItem ("Retrograde time", 2);
+        transformBox.addItem ("Compress pitch", 3);
+        transformBox.addItem ("Scale time", 4);
+        transformBox.addItem ("Transpose (semitones)", 5);
+        transformBox.setSelectedItemIndex (4, juce::dontSendNotification);
+        addAndMakeVisible (transformBox);
+
+        transformParamEditor.setMultiLine (false);
+        transformParamEditor.setText ("12");
+        addAndMakeVisible (transformParamEditor);
+
+        applyTransformButton.setButtonText ("Apply transform");
+        applyTransformButton.onClick = [this]
+        {
+            juce::String error;
+            const int kind = juce::jmax (0, transformBox.getSelectedItemIndex());
+            if (! applyTransform (voiceBox.getSelectedItemIndex(), kind,
+                                  transformParamEditor.getText(), error))
+            {
+                voiceResult.setText (error, juce::dontSendNotification);
+                return;
+            }
+            voiceResult.setText ("Transform applied", juce::dontSendNotification);
+        };
+        addAndMakeVisible (applyTransformButton);
+
+        undoButton.setButtonText ("Undo edit");
+        undoButton.onClick = [this]
+        {
+            juce::String error;
+            voiceResult.setText (undoEdit (error) ? "Undone" : error,
+                                 juce::dontSendNotification);
+        };
+        addAndMakeVisible (undoButton);
+
+        voiceResult.setFont (upic::type_theme::font (upic::type_theme::look().warningCaption));
+        voiceResult.setColour (juce::Label::textColourId, juce::Colour (0xffc8c8d0));
+        addAndMakeVisible (voiceResult);
+
+        // Masses (M3).
+        massBox.setTextWhenNothingSelected ("No mass selected");
+        addAndMakeVisible (massBox);
+
+        massFieldsEditor.setMultiLine (false);
+        massFieldsEditor.setText ("0 4 1 1 3");
+        massFieldsEditor.setTooltip ("start duration timeScale pitchScale threadId...");
+        addAndMakeVisible (massFieldsEditor);
+
+        applyMassButton.setButtonText ("Apply mass");
+        applyMassButton.onClick = [this]
+        {
+            juce::String error;
+            if (! applyMass (massBox.getSelectedItemIndex(), massFieldsEditor.getText(), error))
+            {
+                massResult.setText (error, juce::dontSendNotification);
+                return;
+            }
+            massResult.setText (previewMass (massBox.getSelectedItemIndex()),
+                                juce::dontSendNotification);
+        };
+        addAndMakeVisible (applyMassButton);
+
+        massResult.setMultiLine (true);
+        massResult.setReadOnly (true);
+        massResult.setFont (juce::Font (juce::FontOptions (14.0f).withName (
+            juce::Font::getDefaultMonospacedFontName())));
+        addAndMakeVisible (massResult);
+
         setWantsKeyboardFocus (true);
         setTab (0);
     }
@@ -236,6 +313,10 @@ namespace upic
 
         for (size_t i = 0; i < c.threads.size(); ++i)
             threadBox.addItem ("Thread " + juce::String (c.threads[i].id), (int) i + 1);
+        for (size_t i = 0; i < c.threads.size(); ++i)
+            voiceBox.addItem ("Thread " + juce::String (c.threads[i].id), (int) i + 1);
+        for (size_t i = 0; i < c.masses.size(); ++i)
+            massBox.addItem ("Mass " + juce::String (c.masses[i].id), (int) i + 1);
 
         if (curveBox.getNumItems() > 0)
         {
@@ -249,6 +330,21 @@ namespace upic
         }
         if (threadBox.getNumItems() > 0)
             threadBox.setSelectedItemIndex (0, juce::dontSendNotification);
+        if (voiceBox.getNumItems() > 0)
+            voiceBox.setSelectedItemIndex (0, juce::dontSendNotification);
+        if (massBox.getNumItems() > 0)
+        {
+            massBox.setSelectedItemIndex (0, juce::dontSendNotification);
+            const auto& m = c.masses[0];
+            juce::String fields;
+            fields << juce::String ((double) m.startTime.numerator / (double) m.startTime.denominator)
+                   << " "
+                   << juce::String ((double) m.duration.numerator / (double) m.duration.denominator)
+                   << " " << juce::String (m.timeScale) << " " << juce::String (m.pitchScale);
+            for (const auto id : m.threadIds)
+                fields << " " << juce::String ((juce::int64) id);
+            massFieldsEditor.setText (fields, juce::dontSendNotification);
+        }
     }
 
     juce::String GuerreroWorkbench::curveListText() const
@@ -387,6 +483,270 @@ namespace upic
         return text;
     }
 
+    juce::String GuerreroWorkbench::threadListText() const
+    {
+        if (document == nullptr || ! document->hasDocument())
+            return {};
+
+        juce::StringArray parts;
+        for (const auto& t : document->composition().threads)
+            parts.add ("Thread " + juce::String (t.id));
+        return parts.joinIntoString (" | ");
+    }
+
+    juce::String GuerreroWorkbench::massListText() const
+    {
+        if (document == nullptr || ! document->hasDocument())
+            return {};
+
+        juce::StringArray parts;
+        for (const auto& m : document->composition().masses)
+            parts.add ("Mass " + juce::String (m.id));
+        return parts.joinIntoString (" | ");
+    }
+
+    bool GuerreroWorkbench::applyTransform (int threadIndex, int kind,
+                                            const juce::String& params, juce::String& error)
+    {
+        error.clear();
+        if (document == nullptr || ! document->hasDocument())
+        {
+            error = "No Guerrero composition is loaded";
+            return false;
+        }
+        if (threadIndex < 0 || threadIndex >= (int) document->composition().threads.size())
+        {
+            error = "No thread selected";
+            return false;
+        }
+
+        juce::StringArray tokens;
+        tokens.addTokens (params, " ,\t", "");
+        tokens.removeEmptyStrings();
+
+        guerrero::ThreadTransform op;
+        juce::String description;
+
+        switch (kind)
+        {
+            case 0:
+            {
+                const double center = tokens.isEmpty() ? std::log2 (440.0)
+                                                       : tokens[0].getDoubleValue();
+                op = guerrero::InvertPitchTransform{ center };
+                description = "invert " + juce::String (center);
+                break;
+            }
+            case 1:
+                op = guerrero::RetrogradeTimeTransform{};
+                description = "retrograde";
+                break;
+            case 2:
+                if (tokens.size() < 2)
+                {
+                    error = "compress pitch needs an anchor and a scale";
+                    return false;
+                }
+                op = guerrero::CompressPitchTransform{ tokens[0].getDoubleValue(),
+                                                       tokens[1].getDoubleValue() };
+                description = "compress " + tokens[0] + " x" + tokens[1];
+                break;
+            case 3:
+                if (tokens.size() < 2)
+                {
+                    error = "scale time needs an anchor and a scale";
+                    return false;
+                }
+                op = guerrero::ScaleTimeTransform{ tokens[0].getDoubleValue(),
+                                                   tokens[1].getDoubleValue() };
+                description = "scale time " + tokens[0] + " x" + tokens[1];
+                break;
+            case 4:
+                if (tokens.isEmpty())
+                {
+                    error = "transpose needs a semitone count";
+                    return false;
+                }
+                op = guerrero::TransposeTransform{ tokens[0].getIntValue() };
+                description = "transpose " + juce::String (tokens[0].getIntValue());
+                break;
+            default:
+                error = "Unknown transform";
+                return false;
+        }
+
+        std::string why;
+        if (! guerrero::validateThreadTransformParameters (op, why))
+        {
+            error = juce::String (why);
+            return false;
+        }
+
+        std::string failure;
+        const bool ok = document->editComposition (
+            [&] (guerrero::Composition& c, std::string& reason)
+            {
+                auto& thread = c.threads[(size_t) threadIndex];
+
+                // In place: the thread keeps its identity (masses and seeds
+                // reference it), so the geometry is transformed directly.
+                auto knots = thread.knots;
+                std::string whyOp;
+                if (! guerrero::applyThreadTransform (knots, op, whyOp))
+                {
+                    reason = whyOp;
+                    return false;
+                }
+
+                thread.knots = std::move (knots);
+                thread.transformOperations.push_back (op);
+                thread.transformStack.push_back (description.toStdString());
+                thread.transformMode = guerrero::ThreadTransformMode::Baked;
+                return true;
+            },
+            failure);
+
+        if (! ok)
+        {
+            error = juce::String (failure);
+            return false;
+        }
+
+        refreshFromDocument();
+        if (onDocumentEdited != nullptr)
+            onDocumentEdited();
+        return true;
+    }
+
+    bool GuerreroWorkbench::undoEdit (juce::String& error)
+    {
+        error.clear();
+        if (document == nullptr || ! document->hasDocument())
+        {
+            error = "No Guerrero composition is loaded";
+            return false;
+        }
+        if (! document->undo())
+        {
+            error = "Nothing to undo";
+            return false;
+        }
+
+        refreshFromDocument();
+        if (onDocumentEdited != nullptr)
+            onDocumentEdited();
+        return true;
+    }
+
+    bool GuerreroWorkbench::applyMass (int massIndex, const juce::String& fields,
+                                       juce::String& error)
+    {
+        error.clear();
+        if (document == nullptr || ! document->hasDocument())
+        {
+            error = "No Guerrero composition is loaded";
+            return false;
+        }
+        if (massIndex < 0 || massIndex >= (int) document->composition().masses.size())
+        {
+            error = "No mass selected";
+            return false;
+        }
+
+        juce::StringArray tokens;
+        tokens.addTokens (fields, " ,\t", "");
+        tokens.removeEmptyStrings();
+        if (tokens.size() < 5)
+        {
+            error = "a mass needs start, duration, time scale, pitch scale and a thread id";
+            return false;
+        }
+
+        const double start = tokens[0].getDoubleValue();
+        const double duration = tokens[1].getDoubleValue();
+        const double timeScale = tokens[2].getDoubleValue();
+        const double pitchScale = tokens[3].getDoubleValue();
+
+        if (! (duration > 0.0) || ! std::isfinite (timeScale) || ! std::isfinite (pitchScale))
+        {
+            error = "the mass window or its scales are not valid";
+            return false;
+        }
+
+        std::vector<guerrero::ThreadId> threadIds;
+        for (int i = 4; i < tokens.size(); ++i)
+        {
+            const auto id = (guerrero::ThreadId) tokens[i].getLargeIntValue();
+            if (id == guerrero::kInvalidId)
+            {
+                error = "a mass reference is not a valid thread id";
+                return false;
+            }
+            threadIds.push_back (id);
+        }
+
+        std::string failure;
+        const bool ok = document->editComposition (
+            [&] (guerrero::Composition& c, std::string& reason)
+            {
+                auto& mass = c.masses[(size_t) massIndex];
+                mass.startTime = guerrero::RationalBeatTime ((int64_t) std::llround (start), 1);
+                mass.duration = guerrero::RationalBeatTime ((int64_t) std::llround (duration), 1);
+                mass.timeScale = timeScale;
+                mass.pitchScale = pitchScale;
+                mass.threadIds = threadIds;
+                (void) reason;
+                return true;
+            },
+            failure);
+
+        if (! ok)
+        {
+            error = juce::String (failure);
+            return false;
+        }
+
+        refreshFromDocument();
+        if (onDocumentEdited != nullptr)
+            onDocumentEdited();
+        return true;
+    }
+
+    juce::String GuerreroWorkbench::previewMass (int massIndex)
+    {
+        if (document == nullptr || ! document->hasDocument())
+            return "Mass: no Guerrero composition is loaded";
+        if (massIndex < 0 || massIndex >= (int) document->composition().masses.size())
+            return "Mass: no mass selected";
+
+        const auto& c = document->composition();
+        const auto realised = guerrero::realizeSoundMass (c.masses[(size_t) massIndex], c);
+        if (! realised.success)
+            return "Mass: " + juce::String (realised.message);
+
+        double first = std::numeric_limits<double>::infinity();
+        double last = -std::numeric_limits<double>::infinity();
+        double low = std::numeric_limits<double>::infinity();
+        double high = -std::numeric_limits<double>::infinity();
+
+        for (const auto& instance : realised.instances)
+            for (const auto& knot : instance.geometry.knots)
+            {
+                first = std::min (first, knot.time);
+                last = std::max (last, knot.time);
+                low = std::min (low, knot.log2Hz);
+                high = std::max (high, knot.log2Hz);
+            }
+
+        const double span = last > first ? last - first : 0.0;
+        const double ambitus = high > low ? (high - low) * 12.0 : 0.0;
+        const double ratio = ambitus > 1.0e-9 ? span / ambitus : 0.0;
+
+        return "Mass: " + juce::String ((int) realised.instances.size()) + " instance(s), span "
+               + juce::String (span, 3) + " beats, ambitus " + juce::String (ambitus, 2)
+               + " semitones, ratio " + juce::String (ratio, 3);
+    }
+
     void GuerreroWorkbench::setStatus (Status newStatus)
     {
         status = std::move (newStatus);
@@ -405,8 +765,8 @@ namespace upic
         {
             "",   // Geometry: real controls
             "",   // Rhythm: real controls
-            "Voices - A3 transforms and send-to-voices (planned: M3)",
-            "Masses - A5 references, scaling and the realisation preview (planned: M3)",
+            "",
+            "",
             "Form - the A6 plan, sections, textures and provenance (planned: M4)"
         };
         placeholder.setText (planned[currentTab], juce::dontSendNotification);
@@ -467,6 +827,36 @@ namespace upic
         previewText.setBounds (area);
     }
 
+    void GuerreroWorkbench::layoutVoices (juce::Rectangle<int> area)
+    {
+        auto top = area.removeFromTop (28);
+        voiceBox.setBounds (top.removeFromLeft (160));
+        top.removeFromLeft (8);
+        transformBox.setBounds (top.removeFromLeft (180));
+        top.removeFromLeft (8);
+        transformParamEditor.setBounds (top.removeFromLeft (110));
+        top.removeFromLeft (8);
+        applyTransformButton.setBounds (top.removeFromLeft (140));
+        top.removeFromLeft (8);
+        undoButton.setBounds (top.removeFromLeft (100));
+
+        area.removeFromTop (10);
+        voiceResult.setBounds (area.removeFromTop (24));
+    }
+
+    void GuerreroWorkbench::layoutMasses (juce::Rectangle<int> area)
+    {
+        auto top = area.removeFromTop (28);
+        massBox.setBounds (top.removeFromLeft (150));
+        top.removeFromLeft (8);
+        massFieldsEditor.setBounds (top.removeFromLeft (250));
+        top.removeFromLeft (8);
+        applyMassButton.setBounds (top.removeFromLeft (120));
+
+        area.removeFromTop (10);
+        massResult.setBounds (area);
+    }
+
     void GuerreroWorkbench::resized()
     {
         auto panel = getLocalBounds().reduced (24);
@@ -491,6 +881,8 @@ namespace upic
 
         const bool geometry = currentTab == 0;
         const bool rhythm = currentTab == 1;
+        const bool voices = currentTab == 2;
+        const bool masses = currentTab == 3;
 
         curveBox.setVisible (geometry);
         knotsEditor.setVisible (geometry);
@@ -504,8 +896,22 @@ namespace upic
         previewButton.setVisible (rhythm);
         previewText.setVisible (rhythm);
 
+        voiceBox.setVisible (voices);
+        transformBox.setVisible (voices);
+        transformParamEditor.setVisible (voices);
+        applyTransformButton.setVisible (voices);
+        undoButton.setVisible (voices);
+        voiceResult.setVisible (voices);
+
+        massBox.setVisible (masses);
+        massFieldsEditor.setVisible (masses);
+        applyMassButton.setVisible (masses);
+        massResult.setVisible (masses);
+
         if (geometry) layoutGeometry (content);
         else if (rhythm) layoutRhythm (content);
+        else if (voices) layoutVoices (content);
+        else if (masses) layoutMasses (content);
         else placeholder.setBounds (content);
     }
 
