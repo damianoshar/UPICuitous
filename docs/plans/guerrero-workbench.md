@@ -1,5 +1,7 @@
 # The Guerrero workbench
 
+**Status:** M1 (the shell) is implemented; M2 (Geometry + Rhythm) is next.
+
 The implementation plan for H9, the A3–A6 editing surface. It is a plan, not a
 claim that the surface exists: nothing here is implemented yet except the
 document bridge and the projections it drives.

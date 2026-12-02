@@ -16,6 +16,8 @@
       <FILE id="gScC1" name="GuerreroSchedule.cpp" compile="1" resource="0" file="Source/GuerreroSchedule.cpp"/>
       <FILE id="gEvH1" name="GuerreroEventRenderer.h" compile="0" resource="0" file="Source/GuerreroEventRenderer.h"/>
       <FILE id="gEvC1" name="GuerreroEventRenderer.cpp" compile="1" resource="0" file="Source/GuerreroEventRenderer.cpp"/>
+<FILE id="gWbH1" name="GuerreroWorkbench.h" compile="0" resource="0" file="Source/GuerreroWorkbench.h"/>
+<FILE id="gWbC1" name="GuerreroWorkbench.cpp" compile="1" resource="0" file="Source/GuerreroWorkbench.cpp"/>
       <FILE id="gPrH1" name="GuerreroProjection.h" compile="0" resource="0" file="Source/GuerreroProjection.h"/>
       <FILE id="gPrC1" name="GuerreroProjection.cpp" compile="1" resource="0" file="Source/GuerreroProjection.cpp"/>
       <FILE id="gMGC1" name="MainComponentGuerrero.cpp" compile="1" resource="0" file="Source/MainComponentGuerrero.cpp"/>
