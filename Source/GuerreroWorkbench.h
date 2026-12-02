@@ -153,6 +153,13 @@ namespace upic
         // The strip the Geometry tab reserves for the curve preview.
         juce::Rectangle<int> curvePreviewBounds() const { return previewArea; }
 
+        // The rhythm and mass canvases: the last previews, drawn beside the
+        // text. Exposed for the self-test.
+        int rhythmLaneCountForTest() const { return (int) rhythmLanes.size(); }
+        int massLineCountForTest() const { return (int) massLines.size(); }
+        juce::Rectangle<int> rhythmCanvasBoundsForTest() const { return rhythmCanvas; }
+        juce::Rectangle<int> massCanvasBoundsForTest() const { return massCanvas; }
+
         void paint (juce::Graphics& g) override;
         void resized() override;
         bool keyPressed (const juce::KeyPress& key) override;
@@ -182,6 +189,19 @@ namespace upic
         juce::TextButton addEnvButton, addSeedButton, addThreadButton, deleteCurveButton;
         juce::Rectangle<int> previewArea;
         void drawCurvePreview (juce::Graphics& g) const;
+
+        // The rhythm canvas: three lanes (counterpoint, held, repeated) of the
+        // last preview's events; the mass canvas: the realised instance lines.
+        struct RhythmLane
+        {
+            juce::String name;
+            std::vector<guerrero::MusicalEvent> events;
+        };
+        std::vector<RhythmLane> rhythmLanes;
+        std::vector<std::vector<guerrero::CurveKnot>> massLines;
+        juce::Rectangle<int> rhythmCanvas, massCanvas;
+        void drawRhythmCanvas (juce::Graphics& g) const;
+        void drawMassCanvas (juce::Graphics& g) const;
 
         // Voices (M3 polish)
         juce::ComboBox seedBox;
