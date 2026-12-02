@@ -89,9 +89,14 @@ namespace upic::layout
         // A card whose knob spans the card's rows (the Pitch card): the knob
         // takes the right column, the other cells share the left one, and the
         // knob's disc is cut in half by the boundary between their rows.
+        //
+        // v1.36: the spanning cells can be a GROUP (the Sample card's four
+        // knobs): they share the right column, side by side, and each one
+        // spans the rows beside it.
         struct SpannerLayout
         {
-            int index = -1;
+            int index = -1;   // the first spanning cell
+            int last = -1;    // the last cell of the spanning group
             int knobW = 0, knobH = 0, half = 0, bodyH = 0, leftW = 0;
             std::vector<CardLine> lines;
         };
@@ -112,14 +117,29 @@ namespace upic::layout
                 return out;
 
             const auto& sp = cells[(size_t) out.index];
-            out.knobW = atLeast (8, scaled (sp.widthDp, scale));
+            const int cellW = atLeast (8, scaled (sp.widthDp, scale));
             out.knobH = atLeast (8, scaled (m.knobCellHeight, scale));
             const int capH = atLeast (8, scaled (m.knobCellCaptionH, scale));
             const int pillH = atLeast (6, scaled (m.knobCellPillH, scale));
             const int knobGap = atLeast (1, scaled (m.knobCellGap, scale));
-            const int side = maxOf (0, minOf (out.knobW,
+            const int side = maxOf (0, minOf (cellW,
                                               out.knobH - capH - pillH - 2 * knobGap));
             out.half = capH + knobGap + side / 2;   // the disc's middle
+
+            // the group: the spanning cells that follow each other take the
+            // right column together, so the column is as wide as all of them
+            out.last = out.index;
+            {
+                int groupW = 0;
+                for (size_t i = (size_t) out.index; i < cells.size(); ++i)
+                {
+                    if (! items[(size_t) cells[i].item].spansRows) break;
+                    out.last = (int) i;
+                    const int cw = atLeast (8, scaled (cells[i].widthDp, scale));
+                    groupW += cw + (i > (size_t) out.index ? gap : 0);
+                }
+                out.knobW = groupW;
+            }
 
             const int leftMax = atLeast (8, maxW - out.knobW - gap);
             CardLine cur;
@@ -138,7 +158,9 @@ namespace upic::layout
             };
             for (size_t i = 0; i < cells.size(); ++i)
             {
-                if ((int) i == out.index) continue;
+                // the spanning group is the right column - it is not part of
+                // the left one
+                if ((int) i >= out.index && (int) i <= out.last) continue;
                 const auto& c = cells[i];
                 const auto& item = items[(size_t) c.item];
                 const int cw = atLeast (8, scaled (c.widthDp, scale));
@@ -282,17 +304,24 @@ namespace upic::layout
 
             // v1.34.4: the Pitch card's knob spans the card's rows - it takes
             // the right column and the other cells share the left one.
+            //
+            // v1.36: the spanning group (the Sample card's four knobs) takes
+            // the right column together: each knob is as tall as the column
+            // and spans the rows beside it.
             const auto spanner = layoutSpanner (cells, card.items, scale,
                                                 body.w, gap, m);
             if (spanner.index >= 0)
             {
-                const int knobItem = cells[(size_t) spanner.index].item;
+                int gx = body.getRight() - spanner.knobW;
+                for (int i = spanner.index; i <= spanner.last; ++i)
                 {
-                    auto& p = add (knobItem);
-                    p.hasComp = card.items[(size_t) knobItem].hasComp;
+                    const auto& c = cells[(size_t) i];
+                    const int cw = atLeast (8, scaled (c.widthDp, scale));
+                    auto& p = add (c.item);
+                    p.hasComp = card.items[(size_t) c.item].hasComp;
                     p.hideLabel = true;
-                    p.comp = { body.getRight() - spanner.knobW, body.y,
-                               spanner.knobW, minOf (spanner.knobH, body.h) };
+                    p.comp = { gx, body.y, cw, minOf (spanner.knobH, body.h) };
+                    gx += cw + gap;
                 }
 
                 // the left column: the rows are flush, so the knob bridges
@@ -300,6 +329,27 @@ namespace upic::layout
                 for (const auto& line : spanner.lines)
                 {
                     int x = body.x;
+
+                    // v1.36: a row of equal cells is centred in its line (the
+                    // Pitch card's buttons); a row whose cells differ in
+                    // height shares their baseline instead (the Sample
+                    // card's slot row: the captioned combos and the plain
+                    // buttons).
+                    const auto cellHeightOf = [&] (const CellSpecification& it) -> int
+                    {
+                        if (it.flex) return line.height;
+                        if (it.inlineLabel) return ctrlH;
+                        return (it.hasLabel ? captionH : 0) + ctrlH;
+                    };
+                    const int firstH = cellHeightOf (card.items[(size_t) cells[line.cells[0]].item]);
+                    bool equalHeights = true;
+                    for (auto ci : line.cells)
+                        if (cellHeightOf (card.items[(size_t) cells[ci].item]) != firstH)
+                        {
+                            equalHeights = false;
+                            break;
+                        }
+
                     for (auto ci : line.cells)
                     {
                         const auto& c = cells[ci];
@@ -318,7 +368,9 @@ namespace upic::layout
                             const int gapPx = atLeast (2, scaled (m.inlineGapDp, scale));
                             const int lw = minOf (scaled (item.labelWidthDp, scale),
                                                   atLeast (0, cw - gapPx));
-                            const int cy = rowY + (line.height - ctrlH) / 2;
+                            const int cy = equalHeights
+                                ? rowY + (line.height - ctrlH) / 2
+                                : rowY + line.height - ctrlH;
                             p.label = { x, cy, lw, ctrlH };
                             p.comp  = { x + lw + gapPx, cy,
                                         atLeast (1, cw - lw - gapPx), ctrlH };
@@ -326,7 +378,10 @@ namespace upic::layout
                         else
                         {
                             const int capH = item.hasLabel ? captionH : 0;
-                            const int cy = rowY + (line.height - (capH + ctrlH)) / 2;
+                            const int cellH = capH + ctrlH;
+                            const int cy = equalHeights
+                                ? rowY + (line.height - cellH) / 2
+                                : rowY + line.height - cellH;
                             p.label = { x, cy, cw, capH };
                             p.comp  = { x, cy + capH, cw, ctrlH };
                         }

@@ -73,6 +73,8 @@ namespace upic::material_inspector
         int labelWidth = 0;   // the caption's width (design units)
         int width = 0;        // the control's width (design units)
         bool newLine = false; // the cell starts a new line in its card
+        bool spansRows = false; // the cell takes the card's right column and
+                                 // spans the rows beside it (a knob)
     };
 
     /** What the inspector says about one material. */
@@ -122,22 +124,24 @@ namespace upic::material_inspector
                     // v1.35: the card is two rows, like the Pitch card's
                     // button row and its own row below it. The first row is
                     // the slot, the two buttons and the pitch mode; the
-                    // second row is the slot's own edits. The knobs (the
-                    // Ref, the level, the grain and the input gain) follow
-                    // the plain cells, so they sit at the end of the second
-                    // row.
+                    // second row is the slot's own edits.
+                    //
+                    // v1.36: the four knobs are the card's right column and
+                    // span both rows (the Pitch card's layout) - otherwise
+                    // they would share the edits row, and their height would
+                    // leave an empty band between the two rows.
                     { Control::Slot,         Kind::Labelled, 34, 180 },
                     { Control::LoadSample,   Kind::Plain,     0, 110 },
                     { Control::Reverse,      Kind::Plain,     0,  64 },
-                    { Control::Ref,          Kind::Knob,     34,   0 },
-                    { Control::Level,        Kind::Knob,     34,   0 },
+                    { Control::Ref,          Kind::Knob,     34,   0, false, true },
+                    { Control::Level,        Kind::Knob,     34,   0, false, true },
                     { Control::SamplePitch,  Kind::Labelled, 34, 180 },
-                    { Control::Grain,        Kind::Knob,     40,   0 },
+                    { Control::Grain,        Kind::Knob,     40,   0, false, true },
                     // the second row starts here
                     { Control::Normalise,    Kind::Plain,     0,  64, true },
                     { Control::Fade,         Kind::Plain,     0,  64 },
                     { Control::Reset,        Kind::Plain,     0,  64 },
-                    { Control::InputGain,    Kind::Knob,     30,   0 },
+                    { Control::InputGain,    Kind::Knob,     30,   0, false, true },
                     { Control::Monitor,      Kind::Plain,     0,  64 },
                     { Control::Capture,      Kind::Plain,     0,  84 },
                     { Control::WaveFromSlot, Kind::Plain,     0, 110 },

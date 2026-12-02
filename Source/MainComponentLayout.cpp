@@ -1044,8 +1044,15 @@ void MainComponent::resized()
     {
         FlowGroup mat { "material", {} };
         for (auto& cell : material.card)
+        {
             addCell (mat, materialControls[(size_t) cell.control],
                      cell.kind, cell.labelWidth, cell.width, cell.newLine);
+            // v1.36: the card's right column (the Sample card's four knobs)
+            // spans the rows beside it - the Pitch card's layout.
+            if (cell.spansRows && cell.kind == upic::inspector::Kind::Knob
+                && ! mat.items.empty())
+                mat.items.back().spansRows = true;
+        }
         groups.push_back (mat);
     }
 

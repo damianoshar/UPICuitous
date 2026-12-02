@@ -66,6 +66,8 @@ namespace
         juce::String text;
         int bottom = 0;   // the row's bottom - the reading order
         int x = 0;
+        int top = 0;      // the cell's own top
+        int right = 0;    // the cell's own right edge
     };
 
     const char* kindOf (juce::Component* c)
@@ -140,6 +142,8 @@ namespace
             cell.text = fingerprintOf (c, label);
             cell.bottom = c->getBounds().getBottom();
             cell.x = c->getBounds().getX();
+            cell.top = c->getBounds().getY();
+            cell.right = c->getBounds().getRight();
             cells.push_back (cell);
         }
 
@@ -160,6 +164,36 @@ namespace
             out += c.text;
         }
         return out;
+    }
+
+    // The card's cells, grouped into the rows that share a bottom: a row of
+    // the card is a row of cells.
+    std::vector<std::vector<Cell>> cardRows (const std::vector<Cell>& cells)
+    {
+        std::vector<std::vector<Cell>> rows;
+        int lastBottom = -1;
+        for (const auto& c : cells)
+        {
+            if (c.bottom != lastBottom)
+            {
+                rows.push_back ({});
+                lastBottom = c.bottom;
+            }
+            rows.back().push_back (c);
+        }
+        return rows;
+    }
+
+    // The row that holds the cell with this fingerprint (an empty row if
+    // the card does not hold it).
+    const std::vector<Cell>& rowWith (const std::vector<std::vector<Cell>>& rows,
+                                      const juce::String& fingerprint)
+    {
+        static const std::vector<Cell> empty;
+        for (const auto& row : rows)
+            for (const auto& c : row)
+                if (c.text == fingerprint) return row;
+        return empty;
     }
 
     // The edge's card, seen through the app's binding: the same cells, in the
@@ -330,22 +364,16 @@ void upic::runMaterialInspectorChecks (upic::SelfTest& t)
     // Fade, Reset, Mon, Capture, Slot -> Wave, Extract). The card's rows are
     // read from the layout itself: the cells that share a row share its
     // bottom.
+    //
+    // v1.36: the card's four knobs are the right column and span both rows
+    // (the Pitch card's layout), so the two rows are neighbours instead of
+    // being separated by the knobs' height.
     {
         auto* tab = findButton (mc, "Sample");
         if (tab != nullptr) tab->onClick();
 
         const auto cells = materialCard (mc);
-        std::vector<std::vector<juce::String>> rows;
-        int lastBottom = -1;
-        for (const auto& c : cells)
-        {
-            if (c.bottom != lastBottom)
-            {
-                rows.push_back ({});
-                lastBottom = c.bottom;
-            }
-            rows.back().push_back (c.text);
-        }
+        const auto rows = cardRows (cells);
 
         const char* const firstRow[] = { "Slot|Combo", "Load sample|Button",
                                          "Rev|Button", "Pitch|Combo" };
@@ -353,35 +381,44 @@ void upic::runMaterialInspectorChecks (upic::SelfTest& t)
                                           "Reset|Button", "Mon|Toggle",
                                           "Capture|Button", "Slot -> Wave|Button",
                                           "Extract|Button" };
+        const char* const knobColumn[] = { "Ref|Knob", "Level|Knob",
+                                           "Grain|Knob", "In|Knob" };
 
-        const auto rowText = [] (const std::vector<juce::String>& row) -> juce::String
+        const auto rowText = [] (const std::vector<Cell>& row) -> juce::String
         {
             juce::String out;
             for (const auto& c : row)
             {
                 if (out.isNotEmpty()) out += ", ";
-                out += c;
+                out += c.text;
             }
             return out;
         };
 
-        bool ok = rows.size() == 2
+        bool ok = rows.size() == 3
                   && rows[0].size() == (size_t) juce::numElementsInArray (firstRow)
-                  && rows[1].size() >= (size_t) juce::numElementsInArray (secondRow);
+                  && rows[1].size() == (size_t) juce::numElementsInArray (secondRow)
+                  && rows[2].size() == (size_t) juce::numElementsInArray (knobColumn);
         juce::String detail;
         if (ok)
         {
             for (int i = 0; i < (int) juce::numElementsInArray (firstRow); ++i)
-                if (rows[0][(size_t) i] != firstRow[i])
+                if (rows[0][(size_t) i].text != firstRow[i])
                 {
                     ok = false;
-                    detail << "row 1: " << rows[0][(size_t) i] << "  ";
+                    detail << "row 1: " << rows[0][(size_t) i].text << "  ";
                 }
             for (int i = 0; i < (int) juce::numElementsInArray (secondRow); ++i)
-                if (rows[1][(size_t) i] != secondRow[i])
+                if (rows[1][(size_t) i].text != secondRow[i])
                 {
                     ok = false;
-                    detail << "row 2: " << rows[1][(size_t) i] << "  ";
+                    detail << "row 2: " << rows[1][(size_t) i].text << "  ";
+                }
+            for (int i = 0; i < (int) juce::numElementsInArray (knobColumn); ++i)
+                if (rows[2][(size_t) i].text != knobColumn[i])
+                {
+                    ok = false;
+                    detail << "knobs: " << rows[2][(size_t) i].text << "  ";
                 }
         }
         else
@@ -391,6 +428,83 @@ void upic::runMaterialInspectorChecks (upic::SelfTest& t)
                 detail << "[" << rowText (row) << "]  ";
         }
         check (ok, "v1.35 the Sample card is the slot row and the edits row",
+               detail.trim());
+    }
+
+    // --- v1.36: the Sample card's knobs are a column that spans the rows ---
+    //
+    // The four knobs stand in the card's right column, each one as tall as
+    // the column, and the two rows of buttons sit next to them. The knob
+    // column must not leave an empty band between the rows.
+    {
+        auto* tab = findButton (mc, "Sample");
+        if (tab != nullptr) tab->onClick();
+
+        const auto cells = materialCard (mc);
+        const auto rows = cardRows (cells);
+        const auto& slotRow   = rowWith (rows, "Slot|Combo");
+        const auto& editsRow  = rowWith (rows, "Norm|Button");
+        const auto& knobCells = rowWith (rows, "Ref|Knob");
+
+        bool ok = slotRow.size() == 4 && editsRow.size() == 7 && knobCells.size() == 4;
+        juce::String detail;
+        if (ok)
+        {
+            // the knobs are one column: the same top, the same bottom, side
+            // by side
+            const int top = knobCells[0].top;
+            const int bottom = knobCells[0].bottom;
+            int previousRight = -1;
+            for (const auto& k : knobCells)
+            {
+                if (k.top != top || k.bottom != bottom)
+                {
+                    ok = false;
+                    detail << "the knobs do not share a column: " << k.text
+                           << " " << k.top << ".." << k.bottom << "  ";
+                }
+                if (k.x <= previousRight)
+                {
+                    ok = false;
+                    detail << k.text << " overlaps the knob before it  ";
+                }
+                previousRight = k.right;
+            }
+
+            // the column spans both rows: it starts at or above the slot row
+            // and ends at or below the edits row
+            int slotTop = slotRow[0].top;
+            int editsBottom = editsRow[0].bottom;
+            for (const auto& c : slotRow)  slotTop    = juce::jmin (slotTop, c.top);
+            for (const auto& c : editsRow) editsBottom = juce::jmax (editsBottom, c.bottom);
+            if (top > slotTop)
+            {
+                ok = false;
+                detail << "the knob column starts below the slot row  ";
+            }
+            if (bottom < editsBottom)
+            {
+                ok = false;
+                detail << "the knob column ends above the edits row  ";
+            }
+
+            // and the two rows are neighbours: the gap between them is
+            // smaller than a button
+            const int gap = editsRow[0].top - slotRow[0].bottom;
+            const int buttonH = editsRow[0].bottom - editsRow[0].top;
+            if (gap >= buttonH)
+            {
+                ok = false;
+                detail << "the rows are " << gap << " px apart (a button is "
+                       << buttonH << " px)  ";
+            }
+        }
+        else
+        {
+            detail << slotRow.size() << " slot cell(s), " << editsRow.size()
+                   << " edit cell(s), " << knobCells.size() << " knob(s)  ";
+        }
+        check (ok, "v1.36 the Sample card's knobs are a column that spans the rows",
                detail.trim());
     }
 
