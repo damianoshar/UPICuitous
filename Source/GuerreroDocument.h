@@ -25,6 +25,8 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -55,6 +57,12 @@ namespace upic
         bool undo();
         bool redo();
         std::uint64_t revision() const noexcept { return currentRevision; }
+
+        // Edit a copy and commit only when `edit` returns true AND the result
+        // validates. One revision and one history entry on success; on failure
+        // the document, the revision and the history are untouched.
+        bool editComposition (const std::function<bool (guerrero::Composition&, std::string&)>& edit,
+                              std::string& error);
 
         // The document's identity: a hash of its CONTENT. Two documents with
         // the same content have the same identity, so a projection stays

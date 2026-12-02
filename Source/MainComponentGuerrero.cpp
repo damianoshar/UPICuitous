@@ -530,6 +530,16 @@ void MainComponent::saveGuerreroDocumentWithDialog()
 //==============================================================================
 void MainComponent::showGuerreroWorkbench()
 {
+    guerreroWorkbench.setDocument (&guerreroDocument);
+    guerreroWorkbench.onDocumentEdited = [this]
+    {
+        // A committed edit changes the canonical document: republish the
+        // schedule and refresh the shell's status (the stale count is ours).
+        publishGuerreroSchedule();
+        guerreroWorkbench.setStatus (upic::GuerreroWorkbench::statusFor (
+            guerreroDocument, staleGuerreroArcCount()));
+    };
+
     guerreroWorkbench.setStatus (upic::GuerreroWorkbench::statusFor (
         guerreroDocument, staleGuerreroArcCount()));
     guerreroWorkbench.onClose = [this] { closeGuerreroWorkbench(); };

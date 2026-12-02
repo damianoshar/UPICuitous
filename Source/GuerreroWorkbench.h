@@ -1,17 +1,17 @@
 #pragma once
 
 //==============================================================================
-// P2/H9 M1: the Guerrero workbench shell.
+// P2/H9: the Guerrero workbench.
 //
 // The workbench edits the canonical Guerrero document, not the arc projection.
-// M1 is the shell only: the document header (identity, revision), the five
-// tabs, the inspector/status line and the stale-projection count. The tabs are
-// placeholders until their milestones (Geometry/Rhythm M2, Voices/Masses M3,
-// Form/provenance M4, projections/export M5).
+// M1 is the shell (header, tabs, status, stale count); M2 adds the Geometry
+// tab (the curve list and knot editing) and the Rhythm tab (the grid/yacente
+// inputs and the resultant + material previews). The later tabs stay
+// placeholders until their milestones.
 //
-// The component holds no model: the owner sets the status before showing it and
-// receives the close request through `onClose`, the same way the app's other
-// overlays work.
+// The component holds a pointer to the owner's document (set before showing)
+// and edits it through GuerreroDocument::editComposition, so every change is
+// one validated, undoable revision. It never mutates a composition directly.
 //==============================================================================
 
 #if GUERRERO_INTEGRATION
@@ -43,6 +43,10 @@ namespace upic
 
         GuerreroWorkbench();
 
+        // The owner sets the document before showing the workbench.
+        void setDocument (GuerreroDocument* document);
+        GuerreroDocument* getDocument() const noexcept { return document; }
+
         void setStatus (Status newStatus);
         Status getStatus() const { return status; }
         juce::String statusText() const;
@@ -52,16 +56,58 @@ namespace upic
 
         std::function<void()> onClose;
 
+        // Called after a committed edit, so the owner can republish the
+        // schedule and refresh the status (the stale count is its knowledge).
+        std::function<void()> onDocumentEdited;
+
+        //--------------------------------------------------------------------------
+        // M2 doors. The tab buttons call these; the self-test calls them too.
+        //--------------------------------------------------------------------------
+
+        // "Envelope 1 | Seed 2 | Thread 3" in document order.
+        juce::String curveListText() const;
+
+        // Replace the selected curve's knots from text lines of
+        // "time log2Hz amplitude [flags]". One validated revision on success;
+        // on failure the document and the revision are untouched.
+        bool applyKnots (int curveIndex, const juce::String& text, juce::String& error);
+
+        // Run the resultant and the three material behaviours on explicit
+        // inputs and return the preview text ("Resultant: N event(s)" ...).
+        juce::String previewRhythmAndMaterials (int threadIndex,
+                                                const juce::String& gridText,
+                                                const juce::String& yacenteText,
+                                                int repeatCount);
+
         void paint (juce::Graphics& g) override;
         void resized() override;
         bool keyPressed (const juce::KeyPress& key) override;
 
     private:
+        void refreshFromDocument();
+        void layoutGeometry (juce::Rectangle<int> area);
+        void layoutRhythm (juce::Rectangle<int> area);
+        void updatePlaceholder();
+
+        GuerreroDocument* document = nullptr;
+
         juce::Label title;
         juce::TextButton tabs[kTabCount];
         juce::Label placeholder;
         juce::Label documentLine, projectionLine;
         juce::TextButton closeButton;
+
+        // Geometry (M2)
+        juce::ComboBox curveBox;
+        juce::TextEditor knotsEditor;
+        juce::TextButton applyKnotsButton;
+        juce::Label errorLabel;
+
+        // Rhythm (M2)
+        juce::ComboBox threadBox;
+        juce::TextEditor gridEditor, yacenteEditor, repeatEditor;
+        juce::TextButton previewButton;
+        juce::TextEditor previewText;
 
         Status status;
         int currentTab = 0;
