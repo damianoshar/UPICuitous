@@ -3182,6 +3182,38 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
                  "Guerrero stale: one undo brings the stale arc back",
                  juce::String (staleMc.staleGuerreroArcCount()));
     }
+
+    // --- P2/H9 M1: the workbench shell -------------------------------------
+    // The shell reports the document it is given and the page's stale arcs; it
+    // edits nothing yet (M1).
+    {
+        MainComponent wb;
+        wb.setSize (1280, 800);
+
+        auto& workbench = wb.guerreroWorkbenchForTest();
+        t.check (! workbench.isVisible(), "Guerrero workbench: it starts hidden");
+
+        wb.showGuerreroWorkbench();
+        t.check (workbench.isVisible(), "Guerrero workbench: it opens");
+        t.check (workbench.statusText().contains ("no Guerrero composition loaded"),
+                 "Guerrero workbench: the status reports an empty document",
+                 workbench.statusText());
+
+        wb.setGuerreroCompositionForTest (c);
+        wb.showGuerreroWorkbench();
+        t.check (workbench.statusText().contains ("revision 1")
+                     && workbench.statusText().contains ("identity"),
+                 "Guerrero workbench: the status reports the document",
+                 workbench.statusText());
+
+        workbench.setTab (3);
+        t.check (workbench.getTab() == 3
+                     && juce::String (upic::GuerreroWorkbench::tabName (3)) == "Masses",
+                 "Guerrero workbench: the tabs switch");
+
+        wb.closeGuerreroWorkbench();
+        t.check (! workbench.isVisible(), "Guerrero workbench: it closes");
+    }
 #else
     juce::ignoreUnused (t);
 #endif

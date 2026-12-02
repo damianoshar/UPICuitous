@@ -15,6 +15,7 @@
 #include "DocumentSession.h"
 #include "ModelSnapshot.h"
 #include "GuerreroEventRenderer.h"
+#include "GuerreroWorkbench.h"
 #include "ScoreEditor.h"
 #include "ScoreViewBar.h"
 #include "Knob.h"
@@ -3047,6 +3048,11 @@ public:
     int staleGuerreroArcCount();
     void rebakeGuerreroDocument();
 
+    // P2/H9 M1: the workbench shell (the document header, the five tabs, the
+    // inspector/status and the stale-projection count). It edits nothing yet.
+    void showGuerreroWorkbench();
+    void closeGuerreroWorkbench();
+
     // Remove and destroy the parameter dialog if one is open. Safe to call
     // when nothing is open.
     //
@@ -3079,6 +3085,9 @@ public:
     // saved through the File menu; not yet projected into arcs/events.
     upic::GuerreroDocument guerreroDocument;
 
+    // P2/H9 M1: the workbench shell over the canonical document.
+    upic::GuerreroWorkbench guerreroWorkbench;
+
     // P0.2b: the audio-thread renderer and the immutable schedule handover.
     // `guerreroScheduleLive` is audio-thread owned; the publisher is message
     // thread owned.
@@ -3109,6 +3118,7 @@ public:
 
     // Test hooks for the dialog lifecycle.
     int guerreroOverlayGenerationForTest() const { return guerreroOverlayGeneration; }
+    upic::GuerreroWorkbench& guerreroWorkbenchForTest() { return guerreroWorkbench; }
 #endif
 
     // Regenerate one Guerrero arc from its stored recipe, in place: the host id

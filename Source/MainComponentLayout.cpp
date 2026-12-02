@@ -2155,6 +2155,12 @@ void MainComponent::layoutOverlays (float s)
 
     // v1.30 (UPIC-54): MIDI + OSC settings overlay.
     settingsOverlay.setBounds(getLocalBounds());
+
+    // P2/H9 M1: the Guerrero workbench overlay (a full-window shell).
+#if GUERRERO_INTEGRATION
+    guerreroWorkbench.setBounds (getLocalBounds());
+#endif
+
     if (settingsOverlay.isVisible())
     {
         // R1.3: the card's contents are the overlay engine's.

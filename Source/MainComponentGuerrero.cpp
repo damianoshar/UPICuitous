@@ -524,3 +524,22 @@ void MainComponent::saveGuerreroDocumentWithDialog()
 }
 
 #endif // GUERRERO_INTEGRATION
+
+//==============================================================================
+// P2/H9 M1: the workbench shell.
+//==============================================================================
+void MainComponent::showGuerreroWorkbench()
+{
+    guerreroWorkbench.setStatus (upic::GuerreroWorkbench::statusFor (
+        guerreroDocument, staleGuerreroArcCount()));
+    guerreroWorkbench.onClose = [this] { closeGuerreroWorkbench(); };
+    guerreroWorkbench.setBounds (getLocalBounds());
+    guerreroWorkbench.setVisible (true);
+    guerreroWorkbench.toFront (true);
+    guerreroWorkbench.grabKeyboardFocus();
+}
+
+void MainComponent::closeGuerreroWorkbench()
+{
+    guerreroWorkbench.setVisible (false);
+}
