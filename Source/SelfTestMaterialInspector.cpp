@@ -423,7 +423,7 @@ void upic::runMaterialInspectorChecks (upic::SelfTest& t)
         }
         else
         {
-            detail << rows.size() << " row(s): ";
+            detail << (int) rows.size() << " row(s): ";
             for (const auto& row : rows)
                 detail << "[" << rowText (row) << "]  ";
         }
@@ -501,8 +501,9 @@ void upic::runMaterialInspectorChecks (upic::SelfTest& t)
         }
         else
         {
-            detail << slotRow.size() << " slot cell(s), " << editsRow.size()
-                   << " edit cell(s), " << knobCells.size() << " knob(s)  ";
+            detail << (int) slotRow.size() << " slot cell(s), "
+                   << (int) editsRow.size() << " edit cell(s), "
+                   << (int) knobCells.size() << " knob(s)  ";
         }
         check (ok, "v1.36 the Sample card's knobs are a column that spans the rows",
                detail.trim());
