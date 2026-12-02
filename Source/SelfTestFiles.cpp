@@ -1494,4 +1494,35 @@ void upic::runScoreExportChecks (upic::SelfTest& t)
                "MusicXML export: a note across a bar line is split and tied",
                tieType (m1) + " / " + tieType (m2));
     }
+
+    // The export inspector shows the same projection before anything is
+    // written, and says what neither format can carry.
+    {
+        std::vector<MainComponent::ExportLine> lines;
+        MainComponent::ExportReport r;
+        MainComponent::projectPageToLines (page, 1.0 / 6.0, lines, r);
+        const auto text = MainComponent::exportInspectorText (page, 1.0 / 6.0, lines, r);
+
+        check (text.contains ("4 arc(s)") && text.contains ("2 line(s)")
+                   && text.contains ("7 note(s)"),
+               "Export inspector: the projection is in the text",
+               text.substring (0, 70));
+        check (text.contains ("Arc 1 (Osc)") && text.contains ("Arc 2 (Osc)"),
+               "Export inspector: one row per exported line");
+        check (text.contains ("1 Live arc(s)") && text.contains ("1 empty arc(s)"),
+               "Export inspector: the skipped arcs are named");
+        check (text.contains ("nearest semitone")
+                   && text.contains ("envelope, wavetable, PM and modulators")
+                   && text.contains ("Live arcs are not written"),
+               "Export inspector: the issue list is in the text");
+
+        upic::Page onlyLive;
+        onlyLive.arcs = { live };
+        std::vector<MainComponent::ExportLine> noLines;
+        MainComponent::ExportReport nr;
+        MainComponent::projectPageToLines (onlyLive, 0.125, noLines, nr);
+        check (MainComponent::exportInspectorText (onlyLive, 0.125, noLines, nr)
+                   .contains ("No playable arc"),
+               "Export inspector: a page with nothing to export says so");
+    }
 }
