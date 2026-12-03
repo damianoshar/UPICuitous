@@ -1,6 +1,6 @@
 # The Guerrero workbench
 
-**Status:** M1–M5 and the polish are implemented, including the canvases (the selected curve, the three rhythm lanes, the mass instance lines). Remaining: the P3 real-window acceptance pass (see `p3-acceptance.md`).
+**Status:** M1–M5, the polish and the event editor + A/B/C material assignment are implemented. Remaining: notation (the event list is text, not a score), technique metadata, and the P3 real-window acceptance pass (see `p3-acceptance.md`).
 
 The implementation plan for H9, the A3–A6 editing surface. It is a plan, not a
 claim that the surface exists: nothing here is implemented yet except the
