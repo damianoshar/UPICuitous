@@ -283,15 +283,11 @@ bool GuerreroEventRenderer::render (const GuerreroScheduleSnapshot* schedule,
 
     const auto& commands = schedule->commands;
 
-    if (schedule->generation != seenGeneration)
-    {
-        seenGeneration = schedule->generation;
-        commandIndex = 0;
-        position = 0;
-        seekPending = false;
-        allNotesOff();
-    }
-    else if (seekPending)
+    // Re-index at the current composition position. The position is the
+    // transport's, set by seek() on a page seek or advanced per sample while
+    // playing; it is NOT reset to zero when a new schedule is published or a
+    // fresh Play starts.
+    auto reindexAtPosition = [&]
     {
         commandIndex = (std::size_t) (std::lower_bound (
             commands.begin(), commands.end(), position,
@@ -299,14 +295,28 @@ bool GuerreroEventRenderer::render (const GuerreroScheduleSnapshot* schedule,
             {
                 return command.sample < sample;
             }) - commands.begin());
+    };
+
+    if (schedule->generation != seenGeneration)
+    {
+        seenGeneration = schedule->generation;
+        reindexAtPosition();
+        seekPending = false;
+        allNotesOff();
+    }
+    else if (seekPending)
+    {
+        reindexAtPosition();
         seekPending = false;
         allNotesOff();
     }
     else if (! wasPlaying)
     {
-        // A fresh Play starts the composition at its beat zero.
-        commandIndex = 0;
-        position = 0;
+        // Resume at the transport's position. The old rule restarted the
+        // composition at beat zero on every Play, so a page seeked to 5 s
+        // still played the beat-zero note; the composition now follows the
+        // host playhead like the arcs do.
+        reindexAtPosition();
         allNotesOff();
     }
 

@@ -439,6 +439,12 @@ public:
     bool sampleGranularTab = false;
     void setPlaying(bool p);
 
+    // The Guerrero composition's event layer: drawn over the page as short
+    // markers so the notes the event renderer plays are visible. The markers
+    // are in score seconds and Hz; a rest has no pitch.
+    void setGuerreroEventMarkers (std::vector<upic::score_render::EventMarker> markers);
+    int guerreroEventMarkerCountForTest() const { return (int) guerreroEventMarkers.size(); }
+
 private:
     // R5.4: the editing tools are the canvas's controllers - they act on the
     // gesture state below and call the canvas's commands, so they are
@@ -452,6 +458,7 @@ private:
     upic::Page* page = nullptr;
     std::vector<upic::Waveform>* waves = nullptr;
     double* playheadSec = nullptr;
+    std::vector<upic::score_render::EventMarker> guerreroEventMarkers;
     // v1.18: the playhead the audio thread owns is read through the getter;
     // scrubbing goes back through the seek hook.
     std::function<double()> playheadGetter;

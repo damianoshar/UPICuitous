@@ -796,6 +796,12 @@ void ScoreEditor::timerCallback()
         }
     }
 
+void ScoreEditor::setGuerreroEventMarkers (std::vector<upic::score_render::EventMarker> markers)
+{
+    guerreroEventMarkers = std::move (markers);
+    repaint();
+}
+
 void ScoreEditor::paint(juce::Graphics& g)
 {
     // R5.1: the editor hands the render what it draws and keeps the
@@ -821,6 +827,7 @@ void ScoreEditor::paint(juce::Graphics& g)
     s.zoneTool = (tool == Zone);
     s.curRef = curRef;
     s.selectedZone = selectedZone;
+    s.eventMarkers = &guerreroEventMarkers;
 
     // the gesture in progress
     s.strokePts = &strokePts;

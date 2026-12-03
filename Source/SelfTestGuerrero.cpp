@@ -2954,6 +2954,38 @@ void upic::runGuerreroScheduleChecks (SelfTest& t)
                  "Guerrero schedule: seeking past the note is silent");
     }
 
+    // P3: a fresh Play resumes at the transport position, not the
+    // composition's beat zero. The first note runs at samples 0-250; play past
+    // it, stop, then Play again without a seek: the note must not replay.
+    if (schedule.success)
+    {
+        upic::GuerreroScheduleSnapshot resumeSnap;
+        resumeSnap.generation = 4;
+        resumeSnap.commands = schedule.commands;
+
+        upic::GuerreroEventRenderer resumeRenderer;
+        resumeRenderer.prepare (1000.0);
+
+        juce::AudioBuffer<float> run (2, 600);
+        run.clear();
+        resumeRenderer.render (&resumeSnap, nullptr, true, 600,
+                               run.getWritePointer (0), run.getWritePointer (1));
+
+        juce::AudioBuffer<float> stopped (2, 100);
+        stopped.clear();
+        resumeRenderer.render (&resumeSnap, nullptr, false, 100,
+                               stopped.getWritePointer (0), stopped.getWritePointer (1));
+
+        juce::AudioBuffer<float> resumed (2, 100);
+        resumed.clear();
+        const bool resumedSound = resumeRenderer.render (
+            &resumeSnap, nullptr, true, 100,
+            resumed.getWritePointer (0), resumed.getWritePointer (1));
+        t.check (! resumedSound && resumed.getMagnitude (0, 0, 100) < 0.001f,
+                 "Guerrero schedule: a fresh Play resumes at the transport position",
+                 juce::String (resumed.getMagnitude (0, 0, 100)));
+    }
+
     // P0.2f: the transport wrap predicate that re-starts the composition.
     t.check (upic::guerreroTransportWrapped (0, 0, 5.0, 0.0, 1.0),
              "Guerrero schedule: a forward playhead reset is a wrap");
@@ -3100,6 +3132,12 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
     MainComponent mc;
     mc.setSize (1280, 800);
     mc.setGuerreroCompositionForTest (c);
+
+    // The composition has two events, one of them a rest; the score overlay
+    // shows the one sounded event.
+    t.check (mc.scoreEditorForTest().guerreroEventMarkerCountForTest() == 1,
+             "Guerrero projection: the score shows the composition's event layer",
+             juce::String (mc.scoreEditorForTest().guerreroEventMarkerCountForTest()));
 
     auto arcCount = [&mc]() -> int
     {

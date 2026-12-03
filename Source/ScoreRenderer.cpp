@@ -351,6 +351,37 @@ namespace upic
                 g.drawSingleLineText(t.s, t.x, t.y);
             }
 
+            // P3: the Guerrero composition's event layer. Arcs are the
+            // projected layer; these are the document's own events, so the
+            // notes the event renderer plays are visible on the page.
+            if (s.eventMarkers != nullptr)
+            {
+                for (const auto& m : *s.eventMarkers)
+                {
+                    const float x0 = s.mapper.timeToX (m.startSec);
+                    const float x1 = s.mapper.timeToX (m.endSec);
+                    if (x1 < r.getX() || x0 > r.getRight())
+                        continue;
+
+                    if (m.rest)
+                    {
+                        g.setColour (juce::Colour (0xccb08050));
+                        g.fillRect (juce::Rectangle<float> (
+                            x0, r.getBottom() - 5.0f,
+                            juce::jmax (2.0f, x1 - x0), 3.0f));
+                        continue;
+                    }
+
+                    const float y = s.mapper.freqToY (m.hz);
+                    const juce::Rectangle<float> bar (
+                        x0, y - 1.5f, juce::jmax (2.5f, x1 - x0), 3.0f);
+                    g.setColour (juce::Colour (0xccd0a060));
+                    g.fillRect (bar);
+                    g.setColour (juce::Colour (0xff2a1e10));
+                    g.drawRect (bar, 0.5f);
+                }
+            }
+
             // playhead: the top triangle is always the scrub handle; the line is
             // only drawn once there is a position to show.
             if (s.hasPlayhead)

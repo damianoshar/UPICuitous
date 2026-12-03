@@ -45,6 +45,16 @@ namespace upic
             float press = 1.0f;
         };
 
+        // A Guerrero composition event, drawn on the page so the audible
+        // event layer is visible. `rest` markers have no pitch.
+        struct EventMarker
+        {
+            double startSec = 0.0;
+            double endSec = 0.0;
+            double hz = 0.0;
+            bool rest = false;
+        };
+
         // The state the render draws. The pointers borrow the editor's data
         // (the page, the waves, the tuning, the selection, the sieve's
         // remainders and the stroke); the render reads them and writes
@@ -75,6 +85,7 @@ namespace upic
             int selectedZone = -1;
 
             // the in-progress gesture
+            const std::vector<EventMarker>* eventMarkers = nullptr;
             const std::vector<StrokePoint>* strokePts = nullptr;
             bool hasLineAnchor = false;
             juce::Point<float> lineAnchor;
