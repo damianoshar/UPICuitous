@@ -3260,6 +3260,72 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
                  juce::String (staleMc.staleGuerreroArcCount()));
     }
 
+    // --- P0.1g+: freeze, rebind and the unbound-arc migration --------------
+    {
+        // Two more MainComponents would overflow this function's stack frame;
+        // they live on the heap like the other large fixtures.
+        auto mcHolder = std::make_unique<MainComponent>();
+        auto& mc = *mcHolder;
+        mc.setSize (1280, 800);
+        mc.setGuerreroCompositionForTest (c);
+        t.check (mc.projectGuerreroCompositionForTest() == 1,
+                 "Guerrero freeze: the projection is inserted");
+
+        guerrero::Composition changed = c;
+        changed.name = "freeze-changed";
+        mc.setGuerreroCompositionForTest (changed);
+        t.check (mc.staleGuerreroArcCount() == 1,
+                 "Guerrero freeze: the changed document makes it stale");
+
+        const int frozenChanged = mc.freezeGuerreroProjectionForTest (true);
+        const int frozenStale = mc.staleGuerreroArcCount();
+        t.check (frozenChanged == 1 && frozenStale == 0,
+                 "Guerrero freeze: a frozen projection is not stale",
+                 juce::String (frozenStale));
+
+        const int unfrozenChanged = mc.freezeGuerreroProjectionForTest (false);
+        const int unfrozenStale = mc.staleGuerreroArcCount();
+        t.check (unfrozenChanged == 1 && unfrozenStale == 1,
+                 "Guerrero freeze: unfreezing brings the stale state back",
+                 juce::String (unfrozenStale));
+
+        const int rebound = mc.rebindGuerreroProjectionForTest();
+        const int reboundStale = mc.staleGuerreroArcCount();
+        t.check (rebound == 1 && reboundStale == 0,
+                 "Guerrero rebind: the arcs adopt the current document",
+                 juce::String (reboundStale));
+
+        // A frozen binding survives a save and a load: a DIFFERENT document
+        // after the load still leaves it fresh.
+        mc.freezeGuerreroProjectionForTest (true);
+        const auto frozenPiece = mc.pieceToVar();
+
+        auto mc2Holder = std::make_unique<MainComponent>();
+        auto& mc2 = *mc2Holder;
+        mc2.setSize (1280, 800);
+        mc2.setGuerreroCompositionForTest (changed);
+        t.check (mc2.loadFromVar (frozenPiece), "Guerrero freeze: the piece reloads");
+        guerrero::Composition other = c;
+        other.name = "freeze-other";
+        mc2.setGuerreroCompositionForTest (other);
+        t.check (mc2.staleGuerreroArcCount() == 0,
+                 "Guerrero freeze: the frozen binding survives the save",
+                 juce::String (mc2.staleGuerreroArcCount()));
+
+        // Migration: an arc saved before the binding existed is adopted, and an
+        // adopted arc is never stale.
+        t.check (mc.clearGuerreroBindingsForTest() == 1,
+                 "Guerrero migration: the fixture has one bound arc");
+        t.check (mc.adoptUnboundGuerreroArcsForTest() == 1,
+                 "Guerrero migration: the unbound arc is adopted");
+        guerrero::Composition adopted = c;
+        adopted.name = "adopt-changed";
+        mc.setGuerreroCompositionForTest (adopted);
+        t.check (mc.staleGuerreroArcCount() == 0,
+                 "Guerrero migration: an adopted arc is never stale",
+                 juce::String (mc.staleGuerreroArcCount()));
+    }
+
     // --- P2/H9 M1: the workbench shell -------------------------------------
     // The shell reports the document it is given and the page's stale arcs; it
     // edits nothing yet (M1).
@@ -3379,6 +3445,23 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
                      && eventError.isNotEmpty()
                      && document.revision() == revBeforeOverlap,
                  "Guerrero workbench: an overlapping event is refused", eventError);
+
+        // Technique metadata: the model's articulation/flags slots are editable
+        // and listed (V7 persists both).
+        {
+            const auto& firstEvent = document.composition().events.front();
+            const juce::String technique = juce::String (firstEvent.startTime.toDouble(), 3)
+                + " " + juce::String (firstEvent.duration.toDouble(), 3)
+                + " " + juce::String (firstEvent.pitch->value) + " 0.8 3 5";
+
+            t.check (workbench.editEvent (0, technique, eventError)
+                         && document.composition().events.front().articulation == 3
+                         && document.composition().events.front().flags == 5,
+                     "Guerrero workbench: the technique slots are editable", eventError);
+            t.check (workbench.eventListText().contains ("art 3, flags 5"),
+                     "Guerrero workbench: the technique slots are listed",
+                     workbench.eventListText());
+        }
 
         // Material assignment: C on the thread, previewed and in the record.
         t.check (workbench.setMaterialAssignment (0, 2),
@@ -3557,6 +3640,9 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
         t.check (workbench.rhythmCanvasBoundsForTest().getHeight() > 0,
                  "Guerrero workbench: the rhythm canvas is laid out",
                  juce::String (workbench.rhythmCanvasBoundsForTest().getHeight()));
+        t.check (workbench.eventsCanvasBoundsForTest().getHeight() > 0,
+                 "Guerrero workbench: the event notation is laid out",
+                 juce::String (workbench.eventsCanvasBoundsForTest().getHeight()));
 
         workbench.setTab (3);
         t.check (workbench.massCanvasBoundsForTest().getHeight() > 0,

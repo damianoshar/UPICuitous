@@ -3048,6 +3048,15 @@ public:
     int staleGuerreroArcCount();
     void rebakeGuerreroDocument();
 
+    // P0.1g+: freeze a projection against document changes, rebind it to the
+    // current document without re-projecting, and adopt arcs that were saved
+    // before the binding existed (the migration path).
+    static bool isStaleGuerreroBinding (const upic::GuerreroDocumentBinding& binding,
+                                        std::uint64_t identity);
+    int freezeGuerreroProjection (bool frozen);
+    int rebindGuerreroProjection();
+    int adoptUnboundGuerreroArcs();
+
     // P2/H9 M1: the workbench shell (the document header, the five tabs, the
     // inspector/status and the stale-projection count). It edits nothing yet.
     void showGuerreroWorkbench();
@@ -3120,6 +3129,10 @@ public:
     int guerreroOverlayGenerationForTest() const { return guerreroOverlayGeneration; }
     upic::GuerreroWorkbench& guerreroWorkbenchForTest() { return guerreroWorkbench; }
     upic::GuerreroDocument& guerreroDocumentForTest() { return guerreroDocument; }
+    int freezeGuerreroProjectionForTest (bool frozen) { return freezeGuerreroProjection (frozen); }
+    int rebindGuerreroProjectionForTest() { return rebindGuerreroProjection(); }
+    int adoptUnboundGuerreroArcsForTest() { return adoptUnboundGuerreroArcs(); }
+    int clearGuerreroBindingsForTest();
 #endif
 
     // Regenerate one Guerrero arc from its stored recipe, in place: the host id

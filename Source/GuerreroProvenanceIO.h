@@ -599,6 +599,7 @@ namespace upic
             o->setProperty ("documentIdentity", u64ToString (b.documentIdentity));
             o->setProperty ("documentRevision", u64ToString (b.documentRevision));
             o->setProperty ("projection", b.projection);
+            o->setProperty ("frozen", b.frozen);
             return juce::var (o);
         }
 
@@ -614,7 +615,12 @@ namespace upic
             int kind = 0;
             if (! readIntStrict (v, "projection", kind)) return b;
             if (kind < (int) GuerreroProjectionKind::threads
-                || kind > (int) GuerreroProjectionKind::events) return b;
+                || kind > (int) GuerreroProjectionKind::adopted) return b;
+
+            bool frozen = false;
+            const auto frozenRead = readBoolStrict (v, "frozen", frozen);
+            if (frozenRead == BoolRead::Invalid) return b;
+            b.frozen = (frozenRead == BoolRead::Ok) && frozen;
 
             // An identity of zero means "the identity could not be computed".
             // Such an arc is not bound: nothing can be said about it.

@@ -616,6 +616,9 @@ void MainComponent::buildLiveControls()
         m.addItem (4, "Render stems...");
         m.addItem (14, "Export score... (issues)");
         m.addItem (16, "Guerrero workbench...");
+        m.addItem (408, "Freeze the Guerrero projection");
+        m.addItem (409, "Unfreeze the Guerrero projection");
+        m.addItem (410, "Adopt the page's unbound Guerrero arcs");
         m.addSeparator();
         m.addItem (5, "Audio settings...");
         m.addItem (6, "MIDI + OSC settings...");
@@ -716,6 +719,9 @@ void MainComponent::buildLiveControls()
                     case 4: sp->exportStems(); break;
                     case 14: sp->showExportInspector(); break;
                     case 16: sp->showGuerreroWorkbench(); break;
+                    case 408: sp->freezeGuerreroProjection (true); break;
+                    case 409: sp->freezeGuerreroProjection (false); break;
+                    case 410: sp->adoptUnboundGuerreroArcs(); break;
                     case 5: sp->showAudioSettings(); break;
                     case 6: sp->showSettings(); break;
                     case 7: sp->showClearWarning(); break;
