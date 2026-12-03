@@ -19,8 +19,10 @@
 #include <JuceHeader.h>
 
 #include "GuerreroDocument.h"
+#include "guerrero/core/RhythmicRealization.h"
 
 #include <functional>
+#include <map>
 
 namespace upic
 {
@@ -150,6 +152,28 @@ namespace upic
         // Derive N threads from the selected seed (round-robin voice ids).
         bool sendSeedToVoices (int seedIndex, int voiceCount, juce::String& error);
 
+        //--------------------------------------------------------------------------
+        // Event editing (A4) and material assignment (A/B/C).
+        //--------------------------------------------------------------------------
+
+        int eventCountForTest() const;
+        juce::String eventListText() const;
+
+        // "start duration pitch|rest dynamics" (beats, quarter-tone pitch).
+        bool addEvent (const juce::String& fields, juce::String& error);
+        bool editEvent (int index, const juce::String& fields, juce::String& error);
+        bool deleteEvent (int index, juce::String& error);
+
+        // Replace the document's events with the selected thread's realisation
+        // of the current grid/yacente inputs (A4), in one revision.
+        bool realiseSelectedThreadToEvents (juce::String& error);
+
+        // Per-line material kind: 0 counterpoint A, 1 held B, 2 repeated C.
+        // Transient composer data (the provenance sidecar carries it; V7 does not).
+        bool setMaterialAssignment (int threadIndex, int kind);
+        juce::String materialAssignmentText() const;
+        juce::String previewAssignedMaterial (int threadIndex);
+
         // The strip the Geometry tab reserves for the curve preview.
         juce::Rectangle<int> curvePreviewBounds() const { return previewArea; }
 
@@ -168,6 +192,10 @@ namespace upic
         void refreshFromDocument();
         void layoutGeometry (juce::Rectangle<int> area);
         void layoutRhythm (juce::Rectangle<int> area);
+        bool buildRealisation (int threadIndex, const juce::String& gridText,
+                               const juce::String& yacenteText,
+                               guerrero::RhythmicRealizationResult& out,
+                               juce::String& error) const;
         void layoutVoices (juce::Rectangle<int> area);
         void layoutMasses (juce::Rectangle<int> area);
         void layoutForm (juce::Rectangle<int> area);
@@ -207,6 +235,15 @@ namespace upic
         juce::ComboBox seedBox;
         juce::TextEditor voiceCountEditor;
         juce::TextButton sendSeedButton;
+
+        // Events + material assignment
+        juce::ComboBox eventBox, materialBox;
+        juce::TextEditor eventFieldsEditor;
+        juce::TextButton addEventButton, editEventButton, deleteEventButton,
+                        realiseEventsButton, assignButton;
+        juce::Label eventResult, materialResult;
+        std::vector<guerrero::MusicalEvent> lastPreviewEvents;
+        std::map<guerrero::ThreadId, guerrero::MaterialType> materialAssignments;
 
         // Rhythm (M2)
         juce::ComboBox threadBox;
