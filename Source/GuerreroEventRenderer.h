@@ -21,6 +21,7 @@
 
 #if GUERRERO_INTEGRATION
 
+#include "GendynBackend.h"
 #include "GuerreroSchedule.h"
 #include "ModelSnapshot.h"
 
@@ -46,7 +47,7 @@ namespace upic
     {
         int waveformId = 0;
         int envelopeId = 0;
-        int mode = 0;          // 0 = Osc, 1 = Sample, 2 = Live, 3 = PM
+        int mode = 0;          // 0 = Osc, 1 = Sample, 2 = Live, 3 = PM, 4 = GENDYN
         int sampleId = 0;
         double refFreq = 0.0;
 
@@ -95,6 +96,11 @@ namespace upic
         // applies the seek and drops any sounding voices.
         void seek (double seconds);
 
+        // G1: install the GENDYN backend (the fake in tests, the C ABI in G2).
+        // One oscillator per voice is created here, on the message thread.
+        // Without a backend, mode 4 falls back to the preview sine.
+        void setGendynBackend (std::unique_ptr<gendynbridge::GendynBackend> backend);
+
         // Mixes the schedule into the block. The snapshot supplies the host
         // waveform/envelope bank; a missing snapshot or material falls back to
         // the preview sine. Returns true when a voice or a command produced
@@ -133,6 +139,9 @@ namespace upic
             double sampleIncrement = 1.0;
             bool sampleReverse = false;
 
+            // GENDYN (mode 4): one oscillator per voice, created in prepare.
+            std::unique_ptr<gendynbridge::GendynOscillator> gendyn;
+
             // The PM chain: one phase per operator (in radians, as in the
             // host engine), the feedback's previous output, the per-stage
             // ratios and the per-stage depths. Index 0 is the carrier.
@@ -155,6 +164,7 @@ namespace upic
         void resolveMaterial (Voice& voice, const ModelSnapshot* snapshot);
 
         std::array<Voice, kMaxVoices> voices {};
+        std::unique_ptr<gendynbridge::GendynBackend> gendynBackend;
         double sampleRate = 44100.0;
         double attackStep = 1.0;
         double releaseStep = 1.0;

@@ -2686,6 +2686,82 @@ void upic::runGuerreroScheduleChecks (SelfTest& t)
                  "Guerrero renderer: Live falls back to the preview sine");
     }
 
+    // G1: the GENDYN backend seam. The fake records each note's frequency and
+    // seed and renders a constant, so the contract is testable without GENDYN.
+    if (schedule.success)
+    {
+        auto fake = std::make_unique<upic::gendynbridge::FakeGendynBackend>();
+        auto* recorder = fake.get();
+
+        upic::GuerreroScheduleSnapshot gendynSnap;
+        gendynSnap.generation = 21;
+        gendynSnap.material.mode = 4;
+        gendynSnap.commands = schedule.commands;
+
+        upic::GuerreroEventRenderer gendynRenderer;
+        gendynRenderer.prepare (1000.0);
+        t.check (recorder->created == 0,
+                 "Gendyn renderer: no oscillators before the backend is set");
+        gendynRenderer.setGendynBackend (std::move (fake));
+        t.check (recorder->created == 64,
+                 "Gendyn renderer: one oscillator per voice is created",
+                 juce::String (recorder->created));
+
+        juce::AudioBuffer<float> audio (2, 100);
+        audio.clear();
+        const bool produced = gendynRenderer.render (
+            &gendynSnap, nullptr, true, 100,
+            audio.getWritePointer (0), audio.getWritePointer (1));
+
+        t.check (produced && audio.getMagnitude (0, 0, 100) > 0.0f,
+                 "Gendyn renderer: the backend renders the note");
+        t.check (! recorder->calls.empty() && recorder->calls.front().frequency > 430.0,
+                 "Gendyn renderer: the note's frequency reaches the backend",
+                 juce::String (recorder->calls.empty() ? 0.0 : recorder->calls.front().frequency));
+
+        // The same schedule records the same seed on a second renderer.
+        auto fake2 = std::make_unique<upic::gendynbridge::FakeGendynBackend>();
+        auto* recorder2 = fake2.get();
+        upic::GuerreroEventRenderer gendynRenderer2;
+        gendynRenderer2.prepare (1000.0);
+        gendynRenderer2.setGendynBackend (std::move (fake2));
+
+        juce::AudioBuffer<float> audio2 (2, 100);
+        audio2.clear();
+        gendynRenderer2.render (&gendynSnap, nullptr, true, 100,
+                                audio2.getWritePointer (0), audio2.getWritePointer (1));
+
+        const auto seed1 = recorder->calls.empty() ? 1u : recorder->calls.front().seed;
+        const auto seed2 = recorder2->calls.empty() ? 2u : recorder2->calls.front().seed;
+        t.check (! recorder2->calls.empty() && ! recorder->calls.empty() && seed2 == seed1,
+                 "Gendyn renderer: the seed is deterministic",
+                 juce::String ((juce::int64) seed2));
+
+        // Without a backend, mode 4 falls back to the preview sine.
+        upic::GuerreroScheduleSnapshot noBackend;   // snapshots are not copyable
+        noBackend.generation = 22;
+        noBackend.material = gendynSnap.material;
+        noBackend.commands = gendynSnap.commands;
+        upic::GuerreroEventRenderer plain;
+        plain.prepare (1000.0);
+
+        juce::AudioBuffer<float> audio3 (2, 100);
+        audio3.clear();
+        const bool produced3 = plain.render (&noBackend, nullptr, true, 100,
+                                             audio3.getWritePointer (0), audio3.getWritePointer (1));
+        t.check (produced3 && audio3.getMagnitude (0, 0, 100) > 0.0f,
+                 "Gendyn renderer: without a backend mode 4 falls back to the sine");
+
+        // Stop silences the path.
+        juce::AudioBuffer<float> stopped (2, 100);
+        stopped.clear();
+        const bool played = gendynRenderer.render (&gendynSnap, nullptr, false, 100,
+                                                   stopped.getWritePointer (0),
+                                                   stopped.getWritePointer (1));
+        t.check (! played && stopped.getMagnitude (0, 0, 100) < 0.001f,
+                 "Gendyn renderer: stop silences the backend path");
+    }
+
     // P0.2j: the event PM voice plays the host's own chain - 2 OR 4
     // operators, the host's depth convention (radians of phase deviation)
     // and the host's index envelope - not a 2-op approximation. The checks
