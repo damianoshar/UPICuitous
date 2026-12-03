@@ -180,6 +180,8 @@ namespace upic
         // The rhythm and mass canvases: the last previews, drawn beside the
         // text. Exposed for the self-test.
         int rhythmLaneCountForTest() const { return (int) rhythmLanes.size(); }
+        int threadBoxItemCountForTest() const { return threadBox.getNumItems(); }
+        int voiceBoxItemCountForTest() const { return voiceBox.getNumItems(); }
         int massLineCountForTest() const { return (int) massLines.size(); }
         juce::Rectangle<int> rhythmCanvasBoundsForTest() const { return rhythmCanvas; }
         juce::Rectangle<int> massCanvasBoundsForTest() const { return massCanvas; }

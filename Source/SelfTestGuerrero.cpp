@@ -3678,6 +3678,13 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
                      && document.composition().threads.back().voiceId == 2,
                  "Guerrero workbench: the derived voices are one revision",
                  juce::String ((juce::int64) document.revision()));
+        t.check (workbench.voiceBoxItemCountForTest()
+                     == (int) document.composition().threads.size()
+                     && workbench.threadBoxItemCountForTest()
+                            == (int) document.composition().threads.size(),
+                 "Guerrero workbench: the voice list is rebuilt, not appended to",
+                 juce::String (workbench.voiceBoxItemCountForTest()) + " voice / "
+                     + juce::String (workbench.threadBoxItemCountForTest()) + " thread");
         t.check (document.composition().threads.back().sourceSeedId
                      == document.composition().seeds[0].id,
                  "Guerrero workbench: the derived threads keep their seed");
