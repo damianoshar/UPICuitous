@@ -681,6 +681,11 @@ namespace upic
     {
         curveBox.clear (juce::dontSendNotification);
         threadBox.clear (juce::dontSendNotification);
+        voiceBox.clear (juce::dontSendNotification);
+        seedBox.clear (juce::dontSendNotification);
+        massBox.clear (juce::dontSendNotification);
+        sectionBox.clear (juce::dontSendNotification);
+        eventBox.clear (juce::dontSendNotification);
 
         if (document == nullptr || ! document->hasDocument())
         {
@@ -727,7 +732,6 @@ namespace upic
             sectionBox.setSelectedItemIndex (0, juce::dontSendNotification);
         if (seedBox.getNumItems() > 0)
             seedBox.setSelectedItemIndex (0, juce::dontSendNotification);
-        eventBox.clear (juce::dontSendNotification);
         for (size_t i = 0; i < c.events.size(); ++i)
             eventBox.addItem ("Event " + juce::String ((juce::int64) c.events[i].id)
                                   + " @" + juce::String (c.events[i].startTime.toDouble(), 3),
