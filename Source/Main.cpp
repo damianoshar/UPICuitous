@@ -4,6 +4,10 @@
 #include "RecoveryRepository.h"
 #include "SelfTest.h"
 
+#ifndef UPIC_ALLOW_TEST_HOOKS
+ #define UPIC_ALLOW_TEST_HOOKS 1
+#endif
+
 //==============================================================================
 // The documentation screenshots. The app renders its own window offscreen -
 // no window is shown, nothing is captured from the screen and no focus is
@@ -221,6 +225,7 @@ public:
             quit();
             return;
         }
+#if UPIC_ALLOW_TEST_HOOKS
         if (commandLine.contains("--selftest"))
         {
             // The headless checks live in SelfTest.cpp - they are much too
@@ -230,6 +235,7 @@ public:
             quit();
             return;
         }
+#endif
         // F5: the app remembers the toolbar's fold levels and the view
         // toggles. The plugin leaves the file alone (a host session owns its
         // own window), and the selftest never enables it.
