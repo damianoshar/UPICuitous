@@ -286,9 +286,11 @@ void MainComponent::startPlayback()
         // A new run: any deferred stop raised for the previous run is now stale.
         transportRun.fetch_add (1, std::memory_order_acq_rel);
 #if GUERRERO_INTEGRATION
-        // P0.2b: every Play starts the composition at its beat zero. The build
-        // runs here, on the message thread; the audio thread only takes the
-        // finished snapshot.
+        // Republish so the schedule and the score overlay reflect the current
+        // document and material. The build runs here, on the message thread;
+        // the audio thread only takes the finished snapshot. The event
+        // renderer keeps the transport position, so a Play at 5 s does not
+        // replay the composition's beat-zero notes.
         publishGuerreroSchedule();
 #endif
 

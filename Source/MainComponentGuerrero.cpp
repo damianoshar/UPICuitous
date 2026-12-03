@@ -124,6 +124,11 @@ void MainComponent::publishGuerreroSchedule()
     for (const auto& entry : guerreroVoiceMaterials)
         snapshot->voiceMaterials.push_back ({ entry.first, entry.second });
 
+    // The score overlay: one marker per sounded event, at the same sample
+    // positions the renderer plays. Built from the schedule, so the picture
+    // and the sound cannot disagree about where an event is.
+    std::vector<upic::score_render::EventMarker> markers;
+
     if (guerreroDocument.hasDocument())
     {
         upic::GuerreroScheduleOptions options;
@@ -134,6 +139,19 @@ void MainComponent::publishGuerreroSchedule()
         if (built.success)
         {
             snapshot->commands = std::move (built.commands);
+
+            const double rate = juce::jmax (1.0, options.sampleRate);
+            for (const auto& command : snapshot->commands)
+            {
+                if (command.kind != upic::GuerreroCommandKind::NoteOn)
+                    continue;
+
+                upic::score_render::EventMarker marker;
+                marker.startSec = (double) command.sample / rate;
+                marker.endSec = (double) (command.sample + command.durationSamples) / rate;
+                marker.hz = command.frequencyHz;
+                markers.push_back (marker);
+            }
         }
         else
         {
@@ -141,6 +159,7 @@ void MainComponent::publishGuerreroSchedule()
         }
     }
 
+    score.setGuerreroEventMarkers (std::move (markers));
     guerreroSchedulePublisher.publish (snapshot);
 }
 
