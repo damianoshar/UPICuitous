@@ -3668,6 +3668,22 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
                      && document.revision() == revBeforeRefusedDelete,
                  "Guerrero workbench: deleting a referenced curve is refused", polishError);
 
+        // A thread added from Geometry is voiced, so the Rhythm realisation
+        // accepts it (the old thread had voice 0 and was refused).
+        const auto threadCountBeforeAdd = (int) document.composition().threads.size();
+        t.check (workbench.addCurve (2, polishError)
+                     && (int) document.composition().threads.size() == threadCountBeforeAdd + 1,
+                 "Guerrero workbench: a thread can be added", polishError);
+        t.check (document.composition().threads.back().voiceId > 0,
+                 "Guerrero workbench: an added thread is assigned a voice",
+                 juce::String (document.composition().threads.back().voiceId));
+        const auto addedThreadPreview = workbench.previewRhythmAndMaterials (
+            (int) document.composition().threads.size() - 1, "5 6 7 8", "3 2", 1);
+        t.check (addedThreadPreview.contains ("counterpoint:")
+                     && addedThreadPreview.contains ("held:")
+                     && addedThreadPreview.contains ("repeated"),
+                 "Guerrero workbench: the added thread realises", addedThreadPreview);
+
         // Send the seed to two voices.
         const auto threadsBefore = (int) document.composition().threads.size();
         const auto sendBase = document.revision();
