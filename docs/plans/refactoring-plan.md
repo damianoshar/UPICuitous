@@ -4159,6 +4159,7 @@ Taken from the review's own §62 "patterns to avoid", plus the adaptations in
 | The README screenshots (2026-12-02) | **shipped** | `6a65fe7` | the three UI screenshots are regenerated from the app itself, offscreen: `Source/Main.cpp` has a `--screenshot` mode (a 1280x800 window rendered at 1.25x to 1600x1000; no window is shown, nothing is captured, no focus is taken) and `Tools/make_readme_screenshots.py` writes the demo piece (a synthesized 1.6 s sample at ref 261.63 Hz and 14 arcs across the oscillator, sample, live and PM layers) and drives the app for each image; the mode ticks the app's timer once (the Clock and Status cards were blank without a message loop) and moves the material time bar to the scrub position; the overview shows the four toolbar bands, the two Sample images show the two-row card with its knob column and the arc ratio curves (0.25x-4x); the README's toolbar paragraph and the two captions follow; app selftest 4,305/4,305, golden render `0x6d7571bdd80e3cd9` unchanged, legacy fixture `8BF28ABA7975` unchanged, boundaries 6 rules / 0 violations (90 source files); the plugin is untouched (the app entry point is not compiled into it). |
 | The Sample selftest's Android text (2026-12-02) | **shipped** | `b54000d` | the v1.35 and v1.36 checks' detail strings streamed a `size_t` (`rows.size()`, `slotRow.size()`, `editsRow.size()`, `knobCells.size()`) into a `juce::String`; Android's clang rejects that insertion as ambiguous, so the counts are cast to `int`; the check bodies, the reads and the PASS names are unchanged; app selftest 4,305/4,305, golden render `0x6d7571bdd80e3cd9` unchanged, legacy fixture `8BF28ABA7975` unchanged, boundaries 6 rules / 0 violations (90 source files). |
 | The Unix selftest (2026-12-02) | **shipped** | `506f297` | the macOS and Linux jobs are green: the selftest dispatches the queued host callbacks by hand on Unix as well (the app is compiled with `JUCE_MODAL_LOOPS_PERMITTED` there and the two drains use `runDispatchLoopUntil (5)` - one dispatch turn, and a moment rather than zero, because macOS hands the message over from the main run loop; the app itself never opens a modal loop); the construction-time slider values no longer fire a user command (`juce::dontSendNotification`), which had invalidated the extraction source and dropped the armed preview; the WP7 route check flushes the queue before its scenario; the write-refusal checks block the path with a non-empty directory (POSIX unlinks a read-only file and removes an empty directory); the translucent zone fills are compared with the file's own `near()` helper and the grid-off check compares pixel counts; the list panels render at 2x and the arc-list rows are read with a tolerance of 64; Linux keeps its own golden render `0xd84b9e6ed177b385`; app selftest 4,305/4,305 on Windows and 4,303/4,303 on Linux (the two missing checks are the Windows-only working-set checks), golden render `0x6d7571bdd80e3cd9` unchanged on Windows/macOS, legacy fixture `8BF28ABA7975` unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS, boundaries 6 rules / 0 violations (90 source files); the CI run for `a80bdbe` is green on all six jobs - Android, Windows, macOS, Linux, the boundaries and the security scan. |
+| The README's consistency (2026-12-03) | **shipped** | `28ed991` | the README described a repository that no longer exists: the "Builds in this repo" table listed the Python and the WebAudio prototypes and the commands that run them, but both were untracked in `24a6830` and are kept outside the repository; the version in the table and in the two commands that name it was v0.28.1 where the project is 0.38.0; the Requirements named JUCE 8.0.6 where the tree holds 8.0.16 (`8.0.16-security`); the Tests section counted 730 headless checks and a 22-check plugin smoke test where the gate runs 4,305 and 39; the Layout block named the pre-split selftest areas, put the allocation counter under `SelfTest.*` (it is `AllocCounter.h`), missed `MainComponentSampleExtract.cpp` and `scripts/android_sources.ps1`, and listed the two prototype directories; the MobMuPlat paragraph promised a patch file the repository does not carry (only the instructions are there); no code changed, so the app gate is untouched (app selftest 4,305/4,305, golden render `0x6d7571bdd80e3cd9`, legacy fixture `8BF28ABA7975`, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS, boundaries 6 rules / 0 violations (90 source files)). |
 
 Baseline commit: `b5368b1` (0.38.0), app selftest 1,785/1,785, legacy fixture
 `8BF28ABA7975…`, plugin 0.38.0, smoke 22/22, pluginval strictness 5 SUCCESS.
@@ -9661,4 +9662,40 @@ pass, no FAIL line. There is no macOS runner on this machine, so the CI job
 is the verdict for that platform - and the run for `a80bdbe` is green on all
 six jobs: Android, Windows, macOS, Linux, the boundaries and the security
 scan. The macOS job says "the selftest passed".
+
+### The README's consistency record (2026-12-03)
+
+The README described a repository that no longer exists.
+
+**The problem.** The "Builds in this repo" table listed the Python and the
+WebAudio prototypes with the commands that run them, but both were
+untracked in `24a6830` ("Ignore Python and web prototypes", 2026-10-31) and
+are kept outside the repository - `.gitignore` ignores both directories, so
+a fresh clone has neither. The table's own heading is "Builds in this
+repo". The version in that table, and in the two commands that name it,
+was v0.28.1 - ten minor versions behind the project's 0.38.0. The
+Requirements named JUCE 8.0.6 where the tree holds 8.0.16 and the build
+pins the `8.0.16-security` release. The Tests section counted 730 headless
+checks and a 22-check plugin smoke test where the gate runs 4,305 and 39.
+The Layout block still named the pre-split selftest areas, claimed the
+allocation counter was part of `SelfTest.*` (it is `AllocCounter.h`),
+omitted `MainComponentSampleExtract.cpp` and `scripts/android_sources.ps1`,
+and listed the two prototype directories. The MobMuPlat paragraph promised
+a patch file in `docs/mobmuplat/` that the repository does not carry -
+only the instructions are there.
+
+**The fix.** The table names the one build that is in the repository and
+says plainly that the two prototypes are not part of it any more; the
+version, the JUCE release, the check counts, the layout and the MobMuPlat
+sentence now match the tree. Every claim was checked against the files:
+the version in `UPICuitous.jucer` and `CMakeLists.txt`, the JUCE release
+in `Tools/fetch_juce.py` and `JUCE/modules/juce_core`, the check counts
+in the gate's own output, and every file the Layout block names.
+
+**The gate.** No code changed - the README and the MobMuPlat instructions
+are the only files touched - so the app gate is untouched: app selftest
+4,305/4,305, golden render `0x6d7571bdd80e3cd9` unchanged, legacy fixture
+`8BF28ABA7975` unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness
+5 SUCCESS, boundaries 6 rules / 0 violations (90 source files). The CI run
+for this commit is the check that the docs did not break the build.
 
