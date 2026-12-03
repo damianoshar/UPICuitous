@@ -183,6 +183,7 @@ namespace upic
         int massLineCountForTest() const { return (int) massLines.size(); }
         juce::Rectangle<int> rhythmCanvasBoundsForTest() const { return rhythmCanvas; }
         juce::Rectangle<int> massCanvasBoundsForTest() const { return massCanvas; }
+        juce::Rectangle<int> eventsCanvasBoundsForTest() const { return eventsCanvas; }
 
         void paint (juce::Graphics& g) override;
         void resized() override;
@@ -227,9 +228,12 @@ namespace upic
         };
         std::vector<RhythmLane> rhythmLanes;
         std::vector<std::vector<guerrero::CurveKnot>> massLines;
-        juce::Rectangle<int> rhythmCanvas, massCanvas;
+        juce::Rectangle<int> rhythmCanvas, massCanvas, eventsCanvas;
         void drawRhythmCanvas (juce::Graphics& g) const;
         void drawMassCanvas (juce::Graphics& g) const;
+        // The event notation: the document's events as a piano roll (time x
+        // quarter-tone pitch; a rest is a marker on the floor).
+        void drawEventsCanvas (juce::Graphics& g) const;
 
         // Voices (M3 polish)
         juce::ComboBox seedBox;
