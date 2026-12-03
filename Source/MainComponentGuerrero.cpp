@@ -339,9 +339,142 @@ int MainComponent::staleGuerreroArcCount()
     int n = 0;
     const juce::ScopedLock l (dataLock);
     for (const auto& a : curPage().arcs)
-        if (a.documentBinding.bound && a.documentBinding.documentIdentity != identity)
+        if (isStaleGuerreroBinding (a.documentBinding, identity))
             ++n;
     return n;
+}
+
+// A binding is stale when it was projected from a DIFFERENT document and the
+// caller has neither frozen it nor adopted it. An adopted arc has no
+// projection to re-run, so it is never stale; a frozen one is kept as it is.
+bool MainComponent::isStaleGuerreroBinding (const upic::GuerreroDocumentBinding& binding,
+                                            std::uint64_t identity)
+{
+    return binding.bound
+        && ! binding.frozen
+        && binding.projection != (int) upic::GuerreroProjectionKind::adopted
+        && binding.documentIdentity != identity;
+}
+
+int MainComponent::freezeGuerreroProjection (bool frozen)
+{
+    const auto identity = guerreroDocument.identity();
+    if (identity == 0)
+    {
+        flash ("Load a Guerrero composition first");
+        return 0;
+    }
+
+    int changed = 0;
+    beginEdit (frozen ? "Freeze the Guerrero projection"
+                      : "Unfreeze the Guerrero projection");
+    {
+        const juce::ScopedLock l (dataLock);
+        for (auto& a : curPage().arcs)
+        {
+            if (! a.documentBinding.bound) continue;
+            if (a.documentBinding.projection == (int) upic::GuerreroProjectionKind::adopted)
+                continue;
+            if (a.documentBinding.frozen == frozen) continue;
+            a.documentBinding.frozen = frozen;
+            ++changed;
+        }
+    }
+
+    if (changed > 0)
+    {
+        refreshBoxes();
+        updateStatus();
+        score.repaint();
+        markModelChanged();
+        publishModelSnapshot();
+    }
+    endEdit();
+
+    flash ((frozen ? "Froze " : "Unfroze ") + juce::String (changed)
+           + " Guerrero arc(s)");
+    return changed;
+}
+
+int MainComponent::rebindGuerreroProjection()
+{
+    const auto identity = guerreroDocument.identity();
+    if (identity == 0)
+    {
+        flash ("Load a Guerrero composition first");
+        return 0;
+    }
+
+    int changed = 0;
+    beginEdit ("Rebind the Guerrero projection to the current document");
+    {
+        const juce::ScopedLock l (dataLock);
+        for (auto& a : curPage().arcs)
+        {
+            if (! a.documentBinding.bound) continue;
+            if (a.documentBinding.documentIdentity == identity
+                && a.documentBinding.documentRevision == guerreroDocument.revision())
+                continue;
+            a.documentBinding.documentIdentity = identity;
+            a.documentBinding.documentRevision = guerreroDocument.revision();
+            ++changed;
+        }
+    }
+
+    if (changed > 0)
+    {
+        refreshBoxes();
+        updateStatus();
+        score.repaint();
+        markModelChanged();
+        publishModelSnapshot();
+    }
+    endEdit();
+
+    flash ("Rebound " + juce::String (changed)
+           + " Guerrero arc(s) to the current document");
+    return changed;
+}
+
+int MainComponent::adoptUnboundGuerreroArcs()
+{
+    const auto identity = guerreroDocument.identity();
+    if (identity == 0)
+    {
+        flash ("Load a Guerrero composition first");
+        return 0;
+    }
+
+    int changed = 0;
+    beginEdit ("Adopt the page's unbound Guerrero arcs");
+    {
+        const juce::ScopedLock l (dataLock);
+        for (auto& a : curPage().arcs)
+        {
+            // An arc with Guerrero provenance but no binding is a projection
+            // from a piece written before the binding existed.
+            if (a.documentBinding.bound || ! a.hasGuerrero) continue;
+            a.documentBinding.bound = true;
+            a.documentBinding.documentIdentity = identity;
+            a.documentBinding.documentRevision = guerreroDocument.revision();
+            a.documentBinding.projection = (int) upic::GuerreroProjectionKind::adopted;
+            ++changed;
+        }
+    }
+
+    if (changed > 0)
+    {
+        refreshBoxes();
+        updateStatus();
+        score.repaint();
+        markModelChanged();
+        publishModelSnapshot();
+    }
+    endEdit();
+
+    flash ("Adopted " + juce::String (changed)
+           + " unbound Guerrero arc(s) into the current document");
+    return changed;
 }
 
 void MainComponent::rebakeGuerreroDocument()
@@ -368,8 +501,7 @@ void MainComponent::rebakeGuerreroDocument()
         pageSeconds = curPage().durationSec;
         for (const auto& a : curPage().arcs)
         {
-            if (! a.documentBinding.bound) continue;
-            if (a.documentBinding.documentIdentity == identity) continue;
+            if (! isStaleGuerreroBinding (a.documentBinding, identity)) continue;
             staleIds.push_back (a.id);
             if (std::find (kinds.begin(), kinds.end(), a.documentBinding.projection)
                 == kinds.end())

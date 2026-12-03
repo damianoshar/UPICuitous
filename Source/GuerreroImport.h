@@ -187,6 +187,7 @@ namespace upic
         uint64_t documentIdentity = 0;   // the identity of that document
         uint64_t documentRevision = 0;   // its revision when the arc was baked
         int      projection = 0;         // which projection made it
+        bool     frozen = false;         // the projection is kept as it stands
     };
 
     // Which projection made an arc. The kind is what lets a stale projection
@@ -196,7 +197,8 @@ namespace upic
         none = 0,
         threads = 1,
         form = 2,
-        events = 3
+        events = 3,
+        adopted = 4    // an unbound arc taken over: never stale, never re-baked
     };
 
     struct GuerreroImportArc
