@@ -880,8 +880,20 @@ namespace upic
             return false;
         }
 
+        // The realisation validates its generated ids against the events the
+        // composition already holds; start past them so a preview (or a
+        // re-realise) does not collide with existing rhythm provenance.
         guerrero::RhythmicRealizationOptions options;
         options.firstEventId = 1;
+        for (const auto& existing : c.events)
+        {
+            options.firstEventId = std::max (options.firstEventId,
+                                             (guerrero::EventId) (existing.id + 1));
+            if (existing.rhythmicProvenance.has_value())
+                options.firstEventId = std::max (
+                    options.firstEventId,
+                    (guerrero::EventId) (existing.rhythmicProvenance->sequenceId + 1));
+        }
         options.pitchCalibration = { 180.0, 72 };
         options.instrumentRange = { 0, 127, guerrero::InstrumentRangePolicy::Rest };
 
@@ -929,10 +941,10 @@ namespace upic
 
         juce::String text;
         text << "Resultant: " << (int) realised.events.size() << " event(s)\n"
-             << "counterpoint: " << (int) rhythmLanes[0].events.size() << " event(s)\n"
-             << "held: " << (int) rhythmLanes[1].events.size() << " event(s)\n"
+             << "counterpoint: " << (int) counterpoint.events.size() << " event(s)\n"
+             << "held: " << (int) held.events.size() << " event(s)\n"
              << "repeated (x" << juce::String (juce::jmax (0, repeatCount)) << "): "
-             << (int) rhythmLanes[2].events.size() << " event(s)";
+             << (int) repeated.events.size() << " event(s)";
         resized();
         repaint();
         return text;
@@ -1721,10 +1733,17 @@ namespace upic
                 }
                 else
                 {
+                    // A thread without a voice cannot be realised. Assign the
+                    // next free voice so Add thread produces a usable thread.
+                    int nextVoice = 1;
+                    for (const auto& existing : composition.threads)
+                        nextVoice = juce::jmax (nextVoice, (int) existing.voiceId + 1);
+
                     guerrero::Thread t;
                     t.id = nextId;
                     t.name = "Thread " + std::to_string (nextId);
                     t.sourceSeedId = composition.seeds.front().id;
+                    t.voiceId = nextVoice;
                     t.knots = { guerrero::CurveKnot{ 0.0, std::log2 (220.0), 1.0, 0 } };
                     composition.threads.push_back (std::move (t));
                 }
