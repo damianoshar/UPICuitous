@@ -58,12 +58,27 @@ void GuerreroEventRenderer::prepare (double rate)
 {
     sampleRate = (rate > 0.0 && std::isfinite (rate)) ? rate : 44100.0;
 
+    // The GENDYN pool is created here (message thread), never in render.
+    for (auto& voice : voices)
+        voice.gendyn = gendynBackend != nullptr ? gendynBackend->create (sampleRate)
+                                                : nullptr;
+
     const double attackSamples = std::max (1.0, kAttackSeconds * sampleRate);
     const double releaseSamples = std::max (1.0, kReleaseSeconds * sampleRate);
     attackStep = 1.0 / attackSamples;
     releaseStep = 1.0 / releaseSamples;
 
     reset();
+}
+
+void GuerreroEventRenderer::setGendynBackend (std::unique_ptr<gendynbridge::GendynBackend> backend)
+{
+    allNotesOff();
+    gendynBackend = std::move (backend);
+
+    for (auto& voice : voices)
+        voice.gendyn = gendynBackend != nullptr ? gendynBackend->create (sampleRate)
+                                                : nullptr;
 }
 
 void GuerreroEventRenderer::reset()
@@ -206,6 +221,15 @@ void GuerreroEventRenderer::noteOn (const GuerreroCommand& command,
     target->wave = nullptr;
     target->hostEnvelope = nullptr;
     resolveMaterial (*target, snapshot);
+
+    // GENDYN: a fresh, deterministic walk per note and a direct retune.
+    if (target->mode == 4 && target->gendyn != nullptr)
+    {
+        const std::uint32_t seed = (std::uint32_t) (command.eventId * 2654435761u)
+                                 ^ (std::uint32_t) command.voiceId;
+        target->gendyn->setFrequency (command.frequencyHz);
+        target->gendyn->reset (seed);
+    }
 
     if (target->mode == 1 && target->sample != nullptr)
     {
@@ -371,6 +395,12 @@ bool GuerreroEventRenderer::render (const GuerreroScheduleSnapshot* schedule,
                     while (next < (double) start) next += (double) frames;
                     voice.samplePos = next;
                 }
+            }
+            else if (voice.mode == 4 && voice.gendyn != nullptr)
+            {
+                // GENDYN: the backend renders the sample; the host envelope and
+                // gain still apply in the mix below.
+                oscillator = voice.gendyn->nextSample();
             }
             else if (voice.mode == 3)
             {
