@@ -1,5 +1,9 @@
 # MobMuPlat scrub controller
 
+The patch files (`.mmp`, `.pd`) are not part of this repository - only
+these instructions are. The app side needs nothing but the network settings
+below: any controller that sends `/upic/scrub <0..1>` over UDP works.
+
 1. Copy `UPICuitous-Scrub.mmp` and `UPICuitous-Scrub.pd` to the phone
    (MobMuPlat's Documents folder).
 2. Load `UPICuitous-Scrub.mmp` in MobMuPlat.

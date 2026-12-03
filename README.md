@@ -54,9 +54,11 @@ is not captured.
 
 | Build | Where | State |
 |---|---|---|
-| JUCE C++ (desktop + Android + VST3) | `Source/`, `Plugin/`, `Builds/Android/` | The main build. v0.28.1 |
-| Python + tkinter + numpy | `python-upic/` | Prototype, shares `.upic.json`. `python python-upic/upicuitous.py` |
-| Single-page WebAudio | `web-upic/` | Prototype, shares `.upic.json`. Open `web-upic/index.html` |
+| JUCE C++ (desktop + Android + VST3) | `Source/`, `Plugin/`, `Builds/Android/` | The main build. v0.38.0 |
+
+The Python (tkinter + numpy) and the WebAudio prototypes are not part of
+this repository any more: they were untracked in `24a6830` and are kept
+outside it. They read and wrote the same `.upic.json` piece format.
 
 ## Quick start
 
@@ -68,10 +70,10 @@ is not captured.
 .\Builds\VisualStudio2026\x64\Debug\App\UPICuitous.exe
 
 # VST3 (built by the script; the install asks for admin rights)
-.\scripts\install_plugin.ps1 -Version 0.28.1
+.\scripts\install_plugin.ps1 -Version 0.38.0
 ```
 
-`scripts/build.ps1 -Version 0.28.1` bumps the version everywhere it is
+`scripts/build.ps1 -Version 0.38.0` bumps the version everywhere it is
 written - the app, the plugin, the root CMake project, the Android manifest
 and the generated exporters - from one number in `UPICuitous.jucer`. Every
 build checks that the others still agree with it. `-SkipApp` or `-SkipPlugin`
@@ -470,11 +472,12 @@ playhead: 0 is the page start and 1 is the page end. The value feeds the
 same seek and scrub-preview path as a canvas drag. Values keep the
 preview alive; 2000 ms after the last message the gesture ends (holding
 freezes the preview), and releasing never starts playback. The status line shows `OSC 9000` (plus
-`MCAST` when the multicast listener is active). A ready-made MobMuPlat
-patch lives in `docs/mobmuplat/`: load `UPICuitous-Scrub.mmp`, then set
-MobMuPlat's Network output address to the computer's LAN IP and the output
-port to 9000 (or leave the defaults). The slider sends values while it is
-dragged. The **MIDI + OSC settings** overlay can change the UDP port,
+`MCAST` when the multicast listener is active). The MobMuPlat setup is
+written down in `docs/mobmuplat/README.md` (the patch files themselves are
+not part of this repository): load `UPICuitous-Scrub.mmp` on the phone, then
+set MobMuPlat's Network output address to the computer's LAN IP and the
+output port to 9000 (or leave the defaults). The slider sends values while
+it is dragged. The **MIDI + OSC settings** overlay can change the UDP port,
 turn multicast on or off, and change the multicast group and port; press
 **Apply** to rebind the receivers. These endpoint changes are session-only.
 
@@ -525,21 +528,23 @@ Source/              JUCE app + shared engine/UI
   MainComponent.*    tabs, transport, pages, file IO, audio, status
                      (MainComponent.cpp + Controls / Layout / Model /
                      Audio / Input / Midi / Piece / Export / Jobs /
-                     Recovery)
+                     Recovery / SampleExtract)
   JobRunner.h        the long jobs (the worker thread, the report)
   AndroidBars.h      Android status/nav bar helpers
   Main.cpp           the app entry point
-  SelfTest.*         the headless checks (--selftest): the runner, the
-                     checks by area (Engine / Audio / Model / Files /
-                     Midi / Ui / Snapshot) and the allocation counter
+  SelfTest.*         the headless checks (--selftest): the runner
+                     (SelfTest.cpp / .h) and the checks by area (Arc /
+                     Audio / Codec / Document / Engine / Files / Layout /
+                     Material / Midi / Model / Platform / Theme /
+                     Transport / Ui / WP7)
+  AllocCounter.h     the allocation counter (the selftest's instrument)
 Plugin/              VST3 wrapper (CMake): processor, editor, smoke test
 scripts/             build.ps1, check-boundaries.ps1, install_plugin.ps1,
-                     fix_android.ps1, check_juce.ps1, fetch_pluginval.ps1
+                     fix_android.ps1, android_sources.ps1, check_juce.ps1,
+                     fetch_pluginval.ps1
 Builds/Android/      Android Studio project (Gradle + CMake)
 Builds/VisualStudio2026/  generated Projucer solution (not committed)
 docs/android-build.md  what the .jucer owns and what the script owns
-python-upic/         tkinter + numpy prototype
-web-upic/            single-file browser sketch
 ```
 
 The development notes - the backlog, the feature plan, the build guide, the
@@ -551,15 +556,16 @@ repository.
 
 - Windows with **Visual Studio 2026** (Desktop development with C++),
   MSBuild and CMake 3.22+.
-- **JUCE 8.0.6** in `JUCE/` (the app CMakeLists also fetches it if
-  missing; `python Tools/fetch_juce.py` downloads it without git).
+- **JUCE 8.0.16** in `JUCE/` (the app CMakeLists also fetches it if
+  missing - it pins the `8.0.16-security` release;
+  `python Tools/fetch_juce.py` downloads it without git).
 - MinGW is not supported by JUCE 8 - use MSVC.
 - Android: JDK 17, SDK 35, NDK 28.1.13356709, CMake 3.22.1 (see
   `BUILDING.md` in the private `UPICuitous-docs` repository).
 
 ## Tests
 
-`UPICuitous.exe --selftest` runs 730 headless checks (DSP, pitch math,
+`UPICuitous.exe --selftest` runs 4,305 headless checks (DSP, pitch math,
 all seven pitch modes, click guard, JSON round-trip, UI layout sweep,
 tab wiring, latency rules, the lock-free model snapshot, the sample
 reverse read, the live reverse, the live grain size, the forced live
@@ -606,7 +612,7 @@ the intensity and the envelope, forwards and backwards), the overload
 guard (the fade, the limit, the adaptive ceiling and the silenced arcs) ) and
 writes
 the log to `%TEMP%\upic_selftest.txt`. The build script also runs the
-22-check plugin smoke test and pluginval at strictness 5.
+39-check plugin smoke test and pluginval at strictness 5.
 
 ## Xenakis notes
 
