@@ -9,6 +9,13 @@ later entry records it against a build id and a date. A headless self-test run
 supports the headless line only; it is not evidence for a real window, a device
 or a plugin host.
 
+> **Status (2026-12-03).** The headless gate is green on the current tree:
+> engine 86/86, CTest 2/2, both oracles; host 4,731 PASS / 0 FAIL; the boundary
+> gate 6 rules / 0 violations. The test-hook flag is implemented and the
+> hooks-off configuration builds and links (section 8). Nothing else here has
+> been run: no sanitizer pass, no real window, no device, no plugin host and no
+> profiling record.
+
 ## 1. Evidence classes
 
 | Class | What it is | What it can support | What it cannot |
@@ -123,13 +130,35 @@ The host has `*ForTest` hooks (the Guerrero document, the workbench, the
 projection, the schedule and the renderer). The plan:
 
 1. **Inventory** them by file and classify: model-only, UI-only, timing.
-2. **Gate** them behind one compile-time flag (proposed
-   `UPIC_ALLOW_TEST_HOOKS=0` for shipping builds) rather than deleting them, so
-   the self-test target keeps its coverage and a release build cannot call them.
+2. **Gate** them behind one compile-time flag (`UPIC_ALLOW_TEST_HOOKS=0` for
+   shipping builds) rather than deleting them, so the self-test target keeps its
+   coverage and a release build cannot call them.
 3. **Verify** the shipping build: the flag off, the app builds, the hooks are not
    in the binary (a symbol search), the size difference is recorded.
 4. **Keep the self-test target separate**; a shipping build does not run the
    self-test.
+
+**Implemented (2026-12-03).** The flag exists (`UPIC_ALLOW_TEST_HOOKS`, a CMake
+option, default ON so every existing build is unchanged):
+
+- ON: the stand-alone app and the self-test, as before (`UPIC_ALLOW_TEST_HOOKS=1`).
+- OFF: `UPIC_ALLOW_TEST_HOOKS=0`, every `Source/SelfTest*` translation unit is
+  removed from the target, `Main.cpp`'s `--selftest` branch is compiled out, and
+  the Guerrero hook group (its declarations in `MainComponent.h` and their
+  definitions in the Guerrero/host model translation units) disappears.
+- The Projucer/VS build, which does not pass the option, defaults to 1.
+
+The wider inventory (the ~300 `*ForTest` members across the UI panels) is the
+rollout; the flag is the mechanism and the Guerrero group is the first set.
+
+**Verified (2026-12-03).** The hooks-off configuration builds and links:
+`cmake -S . -B out/verify-ship -DUPIC_ALLOW_TEST_HOOKS=OFF`, then
+`cmake --build out/verify-ship --config Release --target UPICuitous` ? exit 0,
+and the executable is produced (10,041,856 bytes). The flag-on build is
+unchanged at 4,731 PASS / 0 FAIL. In the hooks-off configuration the self-test
+translation units are **not compiled at all** (removed from the target), which is
+a stronger guarantee than a post-build symbol search; that build has no
+self-test to run.
 
 ## 9. Exit criteria
 

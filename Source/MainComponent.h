@@ -60,6 +60,10 @@
 // Visual Studio project defines neither, so the default is 0 here. Without
 // this the compiler would take the undefined name for 0 anyway, but it
 // would warn about it on every use.
+#ifndef UPIC_ALLOW_TEST_HOOKS
+ #define UPIC_ALLOW_TEST_HOOKS 1
+#endif
+
 #ifndef GUERRERO_INTEGRATION
  #define GUERRERO_INTEGRATION 0
 #endif
@@ -3126,6 +3130,7 @@ public:
     int guerreroOverlayGeneration = 0;
 
     // Test hooks for the dialog lifecycle.
+#if UPIC_ALLOW_TEST_HOOKS
     int guerreroOverlayGenerationForTest() const { return guerreroOverlayGeneration; }
     upic::GuerreroWorkbench& guerreroWorkbenchForTest() { return guerreroWorkbench; }
     upic::GuerreroDocument& guerreroDocumentForTest() { return guerreroDocument; }
@@ -3133,6 +3138,7 @@ public:
     int rebindGuerreroProjectionForTest() { return rebindGuerreroProjection(); }
     int adoptUnboundGuerreroArcsForTest() { return adoptUnboundGuerreroArcs(); }
     int clearGuerreroBindingsForTest();
+#endif
 #endif
 
     // Regenerate one Guerrero arc from its stored recipe, in place: the host id
@@ -3144,6 +3150,7 @@ public:
     bool regenerateGuerreroArc (int arcId);
 
     // --- test hooks for the Guerrero self-test -------------------------
+#if UPIC_ALLOW_TEST_HOOKS
     void transformPageForTest (int op) { transformPage (op); }
     bool guerreroArcGeometryEditedForTest (int arcId) const;
     uint64_t guerreroArcHashForTest (int arcId) const;
@@ -3196,6 +3203,7 @@ public:
     // switch itself is setCurrentPageForTest() above: it already exists for the
     // WP7 frequency-table test, so it is not declared a second time here.
     int  addPageCopyForTest();
+#endif
     // v1.33.4 (L15): the save with a file chooser, for the window's
     // unsaved-changes prompt: the app closes only when the piece really was
     // written (a cancelled chooser leaves the window open).

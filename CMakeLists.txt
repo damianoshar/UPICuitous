@@ -106,6 +106,23 @@ else()
     set(GUERRERO_AVAILABLE FALSE)
 endif()
 
+# The development test hooks and the self-test. The stand-alone app and the
+# self-test build with the hooks on; a shipping configuration sets
+# -DUPIC_ALLOW_TEST_HOOKS=OFF, which removes every self-test translation unit
+# and leaves the hooks out of the headers (P3, test-hook isolation).
+option(UPIC_ALLOW_TEST_HOOKS "Compile the development test hooks and the self-test" ON)
+if (UPIC_ALLOW_TEST_HOOKS)
+    target_compile_definitions(UPICuitous PRIVATE UPIC_ALLOW_TEST_HOOKS=1)
+else()
+    target_compile_definitions(UPICuitous PRIVATE UPIC_ALLOW_TEST_HOOKS=0)
+    foreach(_entry IN LISTS UPIC_SOURCES)
+        get_filename_component(_name "${_entry}" NAME)
+        if (_name MATCHES "^SelfTest")
+            list(REMOVE_ITEM UPIC_SOURCES "${_entry}")
+        endif()
+    endforeach()
+endif()
+
 target_sources(UPICuitous PRIVATE ${UPIC_SOURCES})
 
 if (GUERRERO_AVAILABLE)

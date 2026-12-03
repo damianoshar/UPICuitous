@@ -144,18 +144,22 @@ void MainComponent::publishGuerreroSchedule()
     guerreroSchedulePublisher.publish (snapshot);
 }
 
+#if UPIC_ALLOW_TEST_HOOKS
 void MainComponent::setGuerreroCompositionForTest (guerrero::Composition value)
 {
     guerreroDocument.setComposition (std::move (value));
     publishGuerreroSchedule();
 }
+#endif
 
+#if UPIC_ALLOW_TEST_HOOKS
 void MainComponent::setGuerreroVoiceMaterialForTest (
     std::int64_t voiceId, const upic::GuerreroHostMaterial& material)
 {
     guerreroVoiceMaterials[voiceId] = material;
     publishGuerreroSchedule();
 }
+#endif
 
 void MainComponent::projectGuerreroComposition()
 {
@@ -185,6 +189,7 @@ void MainComponent::projectGuerreroComposition()
                + " did not fit the page");
 }
 
+#if UPIC_ALLOW_TEST_HOOKS
 int MainComponent::projectGuerreroCompositionForTest()
 {
     if (! guerreroDocument.hasDocument())
@@ -201,6 +206,7 @@ int MainComponent::projectGuerreroCompositionForTest()
     return insertGuerreroArcs (projected.arcs,
                                "Project the Guerrero composition");
 }
+#endif
 
 void MainComponent::projectGuerreroForm()
 {
@@ -230,6 +236,7 @@ void MainComponent::projectGuerreroForm()
                + " did not fit the page");
 }
 
+#if UPIC_ALLOW_TEST_HOOKS
 int MainComponent::projectGuerreroFormForTest()
 {
     if (! guerreroDocument.hasDocument())
@@ -246,6 +253,7 @@ int MainComponent::projectGuerreroFormForTest()
     return insertGuerreroArcs (projected.arcs,
                                "Project the Guerrero form");
 }
+#endif
 
 void MainComponent::projectGuerreroEvents()
 {
@@ -281,6 +289,7 @@ void MainComponent::projectGuerreroEvents()
     }
 }
 
+#if UPIC_ALLOW_TEST_HOOKS
 int MainComponent::projectGuerreroEventsForTest()
 {
     if (! guerreroDocument.hasDocument())
@@ -297,6 +306,7 @@ int MainComponent::projectGuerreroEventsForTest()
     return insertGuerreroArcs (
         projected.arcs, "Project the Guerrero events (approximate)");
 }
+#endif
 
 //==============================================================================
 // P0.1g: the stale state of a projection.

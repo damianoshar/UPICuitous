@@ -3104,6 +3104,7 @@ void MainComponent::clearCurrentPage()
 //==============================================================================
 // Guerrero test hooks. These only read Arc fields, so they exist whether or
 // not the engine was compiled in.
+#if UPIC_ALLOW_TEST_HOOKS
 bool MainComponent::guerreroArcGeometryEditedForTest (int arcId) const
 {
     const juce::ScopedLock l (dataLock);
@@ -3174,4 +3175,5 @@ int MainComponent::addPageCopyForTest()
     currentPage++;
     return currentPage;
 }
+#endif
 
