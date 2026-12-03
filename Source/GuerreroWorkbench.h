@@ -193,6 +193,7 @@ namespace upic
         void refreshFromDocument();
         void layoutGeometry (juce::Rectangle<int> area);
         void layoutRhythm (juce::Rectangle<int> area);
+        bool hasCurvePreview() const;
         bool buildRealisation (int threadIndex, const juce::String& gridText,
                                const juce::String& yacenteText,
                                guerrero::RhythmicRealizationResult& out,

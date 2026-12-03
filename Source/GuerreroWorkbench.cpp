@@ -683,7 +683,10 @@ namespace upic
         threadBox.clear (juce::dontSendNotification);
 
         if (document == nullptr || ! document->hasDocument())
+        {
+            resized();
             return;
+        }
 
         const auto& c = document->composition();
         int index = 0;
@@ -744,6 +747,8 @@ namespace upic
                 fields << " " << juce::String ((juce::int64) id);
             massFieldsEditor.setText (fields, juce::dontSendNotification);
         }
+
+        resized();
     }
 
     juce::String GuerreroWorkbench::curveListText() const
@@ -924,6 +929,7 @@ namespace upic
              << "held: " << (int) rhythmLanes[1].events.size() << " event(s)\n"
              << "repeated (x" << juce::String (juce::jmax (0, repeatCount)) << "): "
              << (int) rhythmLanes[2].events.size() << " event(s)";
+        resized();
         repaint();
         return text;
     }
@@ -1467,6 +1473,7 @@ namespace upic
         massLines.clear();
         for (const auto& instance : realised.instances)
             massLines.push_back (instance.geometry.knots);
+        resized();
         repaint();
 
         double first = std::numeric_limits<double>::infinity();
@@ -1833,6 +1840,23 @@ namespace upic
         return true;
     }
 
+    bool GuerreroWorkbench::hasCurvePreview() const
+    {
+        if (document == nullptr || ! document->hasDocument())
+            return false;
+
+        const int wanted = curveBox.getSelectedItemIndex();
+        if (wanted < 0)
+            return false;
+
+        const auto& c = document->composition();
+        int index = 0;
+        for (const auto& e : c.envelopes) { if (index++ == wanted) return ! e.knots.empty(); }
+        for (const auto& s : c.seeds)     { if (index++ == wanted) return ! s.knots.empty(); }
+        for (const auto& t : c.threads)   { if (index++ == wanted) return ! t.knots.empty(); }
+        return false;
+    }
+
     void GuerreroWorkbench::drawCurvePreview (juce::Graphics& g) const
     {
         if (document == nullptr || ! document->hasDocument()
@@ -2138,9 +2162,16 @@ namespace upic
         top.removeFromLeft (6);
         deleteCurveButton.setBounds (top.removeFromLeft (110).reduced (1, 2));
 
-        area.removeFromTop (6);
-        previewArea = area.removeFromTop (juce::jmin (90, area.getHeight() / 4));
-        area.removeFromTop (6);
+        if (hasCurvePreview())
+        {
+            area.removeFromTop (6);
+            previewArea = area.removeFromTop (juce::jmin (90, area.getHeight() / 4));
+            area.removeFromTop (6);
+        }
+        else
+        {
+            previewArea = {};
+        }
 
         auto bottom = area.removeFromBottom (30);
         applyKnotsButton.setBounds (bottom.removeFromRight (130));
@@ -2184,10 +2215,32 @@ namespace upic
         materialRow.removeFromLeft (6);
         materialResult.setBounds (materialRow);
 
-        area.removeFromTop (6);
-        rhythmCanvas = area.removeFromTop (juce::jmin (120, area.getHeight() / 3));
-        area.removeFromTop (6);
-        eventsCanvas = area.removeFromTop (juce::jmin (120, area.getHeight() / 2));
+        // A canvas only takes space when it has something to draw; an empty
+        // tab leaves the text area the full height instead of a blank band.
+        const bool haveRhythm = ! rhythmLanes.empty();
+        const bool haveEvents = document != nullptr && document->hasDocument()
+                                && ! document->composition().events.empty();
+
+        if (haveRhythm)
+        {
+            area.removeFromTop (6);
+            rhythmCanvas = area.removeFromTop (juce::jmin (120, area.getHeight() / 3));
+        }
+        else
+        {
+            rhythmCanvas = {};
+        }
+
+        if (haveEvents)
+        {
+            area.removeFromTop (6);
+            eventsCanvas = area.removeFromTop (juce::jmin (120, area.getHeight() / 2));
+        }
+        else
+        {
+            eventsCanvas = {};
+        }
+
         area.removeFromTop (6);
         previewText.setBounds (area);
     }
@@ -2226,9 +2279,17 @@ namespace upic
         top.removeFromLeft (8);
         applyMassButton.setBounds (top.removeFromLeft (120));
 
-        area.removeFromTop (10);
-        massCanvas = area.removeFromTop (juce::jmin (150, area.getHeight() / 2));
-        area.removeFromTop (6);
+        if (! massLines.empty())
+        {
+            area.removeFromTop (10);
+            massCanvas = area.removeFromTop (juce::jmin (150, area.getHeight() / 2));
+            area.removeFromTop (6);
+        }
+        else
+        {
+            massCanvas = {};
+            area.removeFromTop (6);
+        }
         massResult.setBounds (area);
     }
 
@@ -2370,6 +2431,11 @@ namespace upic
         else if (masses) layoutMasses (content);
         else if (form) layoutForm (content);
         else placeholder.setBounds (content);
+
+        // Hiding or showing a tab's controls and resizing/clearing its canvases
+        // leaves stale pixels until something else repaints this component;
+        // refresh its whole area so a tab switch is immediate.
+        repaint();
     }
 
     bool GuerreroWorkbench::keyPressed (const juce::KeyPress& key)

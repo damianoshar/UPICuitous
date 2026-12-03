@@ -3346,6 +3346,23 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
                  "Guerrero workbench: the status reports an empty document",
                  workbench.statusText());
 
+        // An empty tab must not reserve a blank canvas band above its text:
+        // the strip only exists when there is something to draw.
+        t.check (workbench.curvePreviewBounds().isEmpty(),
+                 "Guerrero workbench: an empty Geometry tab reserves no strip",
+                 juce::String (workbench.curvePreviewBounds().getHeight()));
+        workbench.setTab (1);
+        t.check (workbench.rhythmCanvasBoundsForTest().isEmpty()
+                     && workbench.eventsCanvasBoundsForTest().isEmpty(),
+                 "Guerrero workbench: an empty Rhythm tab reserves no canvas",
+                 juce::String (workbench.rhythmCanvasBoundsForTest().getHeight())
+                     + "x" + juce::String (workbench.eventsCanvasBoundsForTest().getHeight()));
+        workbench.setTab (3);
+        t.check (workbench.massCanvasBoundsForTest().isEmpty(),
+                 "Guerrero workbench: an empty Masses tab reserves no canvas",
+                 juce::String (workbench.massCanvasBoundsForTest().getHeight()));
+        workbench.setTab (0);
+
         // The A4 realisation requires a voice assignment on the thread.
         c.threads[0].voiceId = 1;
         wb.setGuerreroCompositionForTest (c);
