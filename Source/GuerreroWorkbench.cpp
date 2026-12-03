@@ -149,7 +149,8 @@ namespace upic
 
             if (tokens.size() < 4)
             {
-                error = "an event needs start, duration, pitch (or rest) and dynamics";
+                error = "an event needs start, duration, pitch (or rest) and dynamics "
+                        "[, then optional articulation and flags]";
                 return false;
             }
 
@@ -182,6 +183,27 @@ namespace upic
             event.duration = guerrero::RationalBeatTime (
                 (int64_t) std::llround (duration * 1.0e6), 1000000);
             event.dynamics = juce::jlimit (0.0, 1.0, tokens[3].getDoubleValue());
+
+            // The model's technique slots (V7 persists both): articulation is
+            // the per-event technique bitfield, flags the event's own bits.
+            if (tokens.size() > 4)
+            {
+                if (! isNumber (tokens[4]))
+                {
+                    error = "the articulation is not a number";
+                    return false;
+                }
+                event.articulation = (std::uint32_t) juce::jmax (0, tokens[4].getIntValue());
+            }
+            if (tokens.size() > 5)
+            {
+                if (! isNumber (tokens[5]))
+                {
+                    error = "the flags are not a number";
+                    return false;
+                }
+                event.flags = (std::uint32_t) juce::jmax (0, tokens[5].getIntValue());
+            }
 
             if (! event.startTime.isValid() || ! event.duration.isValid())
             {
@@ -919,8 +941,13 @@ namespace upic
 
         juce::StringArray parts;
         for (const auto& e : document->composition().events)
-            parts.add ("Event " + juce::String ((juce::int64) e.id) + " @"
-                       + juce::String (e.startTime.toDouble(), 3));
+        {
+            juce::String one = "Event " + juce::String ((juce::int64) e.id) + " @"
+                             + juce::String (e.startTime.toDouble(), 3);
+            if (e.articulation != 0 || e.flags != 0)
+                one << " (art " << (int) e.articulation << ", flags " << (int) e.flags << ")";
+            parts.add (one);
+        }
         return parts.joinIntoString (" | ");
     }
 
@@ -1041,6 +1068,8 @@ namespace upic
                 event.duration = edited.duration;
                 event.pitch = edited.pitch;
                 event.dynamics = edited.dynamics;
+                event.articulation = edited.articulation;
+                event.flags = edited.flags;
                 event.rhythmicProvenance.reset();
                 std::stable_sort (c.events.begin(), c.events.end(),
                                   [] (const guerrero::MusicalEvent& a,
@@ -2001,6 +2030,82 @@ namespace upic
         }
     }
 
+    void GuerreroWorkbench::drawEventsCanvas (juce::Graphics& g) const
+    {
+        if (eventsCanvas.getHeight() <= 0 || document == nullptr || ! document->hasDocument())
+            return;
+
+        const auto& events = document->composition().events;
+        auto area = eventsCanvas.toFloat().reduced (6.0f);
+
+        g.setColour (juce::Colour (0xff121218));
+        g.fillRoundedRectangle (area, 4.0f);
+        g.setColour (juce::Colour (0xff3a3a44));
+        g.drawRoundedRectangle (area, 4.0f, 1.0f);
+
+        if (events.empty())
+            return;
+
+        // The roll: time across, quarter-tone pitch up. A rest sits on the
+        // floor so the list's rests are visible too.
+        double maxEnd = 0.0;
+        int lowPitch = 0, highPitch = 0;
+        bool havePitch = false;
+        for (const auto& e : events)
+        {
+            maxEnd = std::max (maxEnd, e.startTime.toDouble() + e.duration.toDouble());
+            if (e.pitch.has_value())
+            {
+                lowPitch = havePitch ? std::min (lowPitch, e.pitch->value) : e.pitch->value;
+                highPitch = havePitch ? std::max (highPitch, e.pitch->value) : e.pitch->value;
+                havePitch = true;
+            }
+        }
+        if (maxEnd <= 0.0)
+            maxEnd = 1.0;
+        if (highPitch <= lowPitch)
+            highPitch = lowPitch + 1;
+
+        const float floorY = area.getBottom() - 3.0f;
+        const float topY = area.getY() + 3.0f;
+        const float barHeight = juce::jmax (2.0f, (floorY - topY) / 8.0f);
+
+        g.setColour (juce::Colour (0xff50505a));
+        g.drawLine (area.getX(), floorY, area.getRight(), floorY, 0.6f);
+
+        for (const auto& e : events)
+        {
+            const float x0 = area.getX()
+                + (float) (e.startTime.toDouble() / maxEnd) * area.getWidth();
+            const float x1 = area.getX()
+                + (float) ((e.startTime.toDouble() + e.duration.toDouble()) / maxEnd)
+                  * area.getWidth();
+
+            if (! e.pitch.has_value())
+            {
+                g.setColour (juce::Colour (0xff808088));
+                g.fillRect (juce::Rectangle<float> (x0, floorY - 2.0f,
+                                                    juce::jmax (1.5f, x1 - x0), 2.0f));
+                continue;
+            }
+
+            const float y = floorY - barHeight
+                - (float) (e.pitch->value - lowPitch) / (float) (highPitch - lowPitch)
+                  * (floorY - topY - barHeight);
+
+            // Dynamics shade the bar; articulation marks it.
+            const float shade = (float) juce::jlimit (0.35, 1.0, e.dynamics);
+            g.setColour (juce::Colour (0xff8fd0a0).withMultipliedBrightness (shade));
+            g.fillRect (juce::Rectangle<float> (x0, y, juce::jmax (1.5f, x1 - x0), barHeight));
+
+            if (e.articulation != 0 || e.flags != 0)
+            {
+                g.setColour (juce::Colour (0xffd0b080));
+                g.fillRect (juce::Rectangle<float> (x0, y, 2.0f, barHeight));
+            }
+        }
+    }
+
     void GuerreroWorkbench::paint (juce::Graphics& g)
     {
         g.fillAll (juce::Colour (0xdd0e0e12));
@@ -2014,7 +2119,10 @@ namespace upic
         if (currentTab == 0)
             drawCurvePreview (g);
         else if (currentTab == 1)
+        {
             drawRhythmCanvas (g);
+            drawEventsCanvas (g);
+        }
         else if (currentTab == 3)
             drawMassCanvas (g);
     }
@@ -2077,7 +2185,9 @@ namespace upic
         materialResult.setBounds (materialRow);
 
         area.removeFromTop (6);
-        rhythmCanvas = area.removeFromTop (juce::jmin (150, area.getHeight() / 2));
+        rhythmCanvas = area.removeFromTop (juce::jmin (120, area.getHeight() / 3));
+        area.removeFromTop (6);
+        eventsCanvas = area.removeFromTop (juce::jmin (120, area.getHeight() / 2));
         area.removeFromTop (6);
         previewText.setBounds (area);
     }
