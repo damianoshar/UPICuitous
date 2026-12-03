@@ -140,6 +140,57 @@ namespace upic
             return true;
         }
 
+        bool parseEventFields (const juce::String& text, guerrero::MusicalEvent& event,
+                               juce::String& error)
+        {
+            juce::StringArray tokens;
+            tokens.addTokens (text, " ,\t", "");
+            tokens.removeEmptyStrings();
+
+            if (tokens.size() < 4)
+            {
+                error = "an event needs start, duration, pitch (or rest) and dynamics";
+                return false;
+            }
+
+            auto isNumber = [] (const juce::String& s)
+            {
+                return s.isNotEmpty() && s.containsOnly ("0123456789+-.eE");
+            };
+            if (! isNumber (tokens[0]) || ! isNumber (tokens[1])
+                || ! isNumber (tokens[3]))
+            {
+                error = "an event field is not a number";
+                return false;
+            }
+
+            const double start = tokens[0].getDoubleValue();
+            const double duration = tokens[1].getDoubleValue();
+            if (start < 0.0 || ! (duration > 0.0))
+            {
+                error = "the event span must start at or after zero and be positive";
+                return false;
+            }
+
+            if (tokens[2].toLowerCase() == "rest")
+                event.pitch.reset();
+            else
+                event.pitch = guerrero::QuarterTonePitch{ tokens[2].getIntValue() };
+
+            event.startTime = guerrero::RationalBeatTime (
+                (int64_t) std::llround (start * 1.0e6), 1000000);
+            event.duration = guerrero::RationalBeatTime (
+                (int64_t) std::llround (duration * 1.0e6), 1000000);
+            event.dynamics = juce::jlimit (0.0, 1.0, tokens[3].getDoubleValue());
+
+            if (! event.startTime.isValid() || ! event.duration.isValid())
+            {
+                error = "the event span is not representable";
+                return false;
+            }
+            return true;
+        }
+
         juce::String scheduleText (const guerrero::TextureSchedule& schedule)
         {
             juce::String text;
@@ -379,6 +430,83 @@ namespace upic
         };
         addAndMakeVisible (sendSeedButton);
 
+        // Event editing (A4).
+        eventBox.setTextWhenNothingSelected ("No event selected");
+        addAndMakeVisible (eventBox);
+
+        eventFieldsEditor.setMultiLine (false);
+        eventFieldsEditor.setText ("0 1 60 1");
+        eventFieldsEditor.setTooltip ("start duration pitch|rest dynamics");
+        addAndMakeVisible (eventFieldsEditor);
+
+        addEventButton.setButtonText ("Add event");
+        addEventButton.onClick = [this]
+        {
+            juce::String e;
+            eventResult.setText (addEvent (eventFieldsEditor.getText(), e) ? "Event added" : e,
+                                 juce::dontSendNotification);
+        };
+        addAndMakeVisible (addEventButton);
+
+        editEventButton.setButtonText ("Edit event");
+        editEventButton.onClick = [this]
+        {
+            juce::String e;
+            eventResult.setText (editEvent (eventBox.getSelectedItemIndex(),
+                                            eventFieldsEditor.getText(), e)
+                                     ? "Event edited" : e,
+                                 juce::dontSendNotification);
+        };
+        addAndMakeVisible (editEventButton);
+
+        deleteEventButton.setButtonText ("Delete event");
+        deleteEventButton.onClick = [this]
+        {
+            juce::String e;
+            eventResult.setText (deleteEvent (eventBox.getSelectedItemIndex(), e)
+                                     ? "Event deleted" : e,
+                                 juce::dontSendNotification);
+        };
+        addAndMakeVisible (deleteEventButton);
+
+        realiseEventsButton.setButtonText ("Realise thread -> events");
+        realiseEventsButton.onClick = [this]
+        {
+            juce::String e;
+            eventResult.setText (realiseSelectedThreadToEvents (e)
+                                     ? "Events replaced by the realisation" : e,
+                                 juce::dontSendNotification);
+        };
+        addAndMakeVisible (realiseEventsButton);
+
+        eventResult.setFont (upic::type_theme::font (upic::type_theme::look().warningCaption));
+        eventResult.setColour (juce::Label::textColourId, juce::Colour (0xffc8c8d0));
+        addAndMakeVisible (eventResult);
+
+        // Material assignment (A/B/C).
+        materialBox.addItem ("Counterpoint (A)", 1);
+        materialBox.addItem ("Held (B)", 2);
+        materialBox.addItem ("Repeated (C)", 3);
+        materialBox.setSelectedItemIndex (0, juce::dontSendNotification);
+        addAndMakeVisible (materialBox);
+
+        assignButton.setButtonText ("Assign material");
+        assignButton.onClick = [this]
+        {
+            if (! setMaterialAssignment (threadBox.getSelectedItemIndex(),
+                                         materialBox.getSelectedItemIndex()))
+            {
+                materialResult.setText ("Assign: no thread selected", juce::dontSendNotification);
+                return;
+            }
+            materialResult.setText (materialAssignmentText(), juce::dontSendNotification);
+        };
+        addAndMakeVisible (assignButton);
+
+        materialResult.setFont (upic::type_theme::font (upic::type_theme::look().warningCaption));
+        materialResult.setColour (juce::Label::textColourId, juce::Colour (0xffc8c8d0));
+        addAndMakeVisible (materialResult);
+
         // Masses (M3).
         massBox.setTextWhenNothingSelected ("No mass selected");
         addAndMakeVisible (massBox);
@@ -574,6 +702,13 @@ namespace upic
             sectionBox.setSelectedItemIndex (0, juce::dontSendNotification);
         if (seedBox.getNumItems() > 0)
             seedBox.setSelectedItemIndex (0, juce::dontSendNotification);
+        eventBox.clear (juce::dontSendNotification);
+        for (size_t i = 0; i < c.events.size(); ++i)
+            eventBox.addItem ("Event " + juce::String ((juce::int64) c.events[i].id)
+                                  + " @" + juce::String (c.events[i].startTime.toDouble(), 3),
+                              (int) i + 1);
+        if (eventBox.getNumItems() > 0)
+            eventBox.setSelectedItemIndex (0, juce::dontSendNotification);
         if (massBox.getNumItems() > 0)
         {
             massBox.setSelectedItemIndex (0, juce::dontSendNotification);
@@ -645,25 +780,37 @@ namespace upic
         return true;
     }
 
-    juce::String GuerreroWorkbench::previewRhythmAndMaterials (
+    bool GuerreroWorkbench::buildRealisation (
         int threadIndex, const juce::String& gridText, const juce::String& yacenteText,
-        int repeatCount)
+        guerrero::RhythmicRealizationResult& out, juce::String& error) const
     {
+        error.clear();
         if (document == nullptr || ! document->hasDocument())
-            return "Resultant: no Guerrero composition is loaded";
+        {
+            error = "no Guerrero composition is loaded";
+            return false;
+        }
 
         const auto& c = document->composition();
         if (threadIndex < 0 || threadIndex >= (int) c.threads.size())
-            return "Resultant: no thread selected";
+        {
+            error = "no thread selected";
+            return false;
+        }
         if (c.threads[(size_t) threadIndex].voiceId == 0)
-            return "Resultant: the thread has no voice assignment "
-                   "(set one in the Voices tab)";
+        {
+            error = "the thread has no voice assignment (set one in the Voices tab)";
+            return false;
+        }
 
         juce::StringArray gridTokens;
         gridTokens.addTokens (gridText, " ,\t", "");
         gridTokens.removeEmptyStrings();
         if (gridTokens.size() != 4)
-            return "Resultant: the grid needs four subdivisions (5-8)";
+        {
+            error = "the grid needs four subdivisions (5-8)";
+            return false;
+        }
 
         guerrero::RhythmGrid grid;
         grid.voiceId = c.threads[(size_t) threadIndex].voiceId;
@@ -673,7 +820,10 @@ namespace upic
         {
             const int n = token.getIntValue();
             if (n < 5 || n > 8)
-                return "Resultant: a subdivision is outside 5-8";
+            {
+                error = "a subdivision is outside 5-8";
+                return false;
+            }
             measure.subdivisions.push_back ((uint32_t) n);
         }
         grid.measures.push_back (measure);
@@ -687,22 +837,44 @@ namespace upic
         {
             const int units = token.getIntValue();
             if (units < 1)
-                return "Resultant: a yacente count must be at least 1";
+            {
+                error = "a yacente count must be at least 1";
+                return false;
+            }
             sequence.durations.push_back ({ (uint32_t) units });
         }
         if (sequence.durations.empty())
-            return "Resultant: the yacente sequence is empty";
+        {
+            error = "the yacente sequence is empty";
+            return false;
+        }
 
         guerrero::RhythmicRealizationOptions options;
         options.firstEventId = 1;
         options.pitchCalibration = { 180.0, 72 };
         options.instrumentRange = { 0, 127, guerrero::InstrumentRangePolicy::Rest };
 
-        const auto realised = guerrero::realizeThreadToEvents (
+        out = guerrero::realizeThreadToEvents (
             c, c.threads[(size_t) threadIndex].id, grid, sequence, options);
 
-        if (! realised.success)
-            return "Resultant: " + juce::String (realised.error);
+        if (! out.success)
+        {
+            error = out.error;
+            return false;
+        }
+        return true;
+    }
+
+    juce::String GuerreroWorkbench::previewRhythmAndMaterials (
+        int threadIndex, const juce::String& gridText, const juce::String& yacenteText,
+        int repeatCount)
+    {
+        guerrero::RhythmicRealizationResult realised;
+        juce::String error;
+        if (! buildRealisation (threadIndex, gridText, yacenteText, realised, error))
+            return "Resultant: " + error;
+
+        lastPreviewEvents = realised.events;
 
         auto build = [&realised] (guerrero::MaterialType kind, int repeats)
         {
@@ -732,6 +904,294 @@ namespace upic
              << (int) rhythmLanes[2].events.size() << " event(s)";
         repaint();
         return text;
+    }
+
+    int GuerreroWorkbench::eventCountForTest() const
+    {
+        return document != nullptr && document->hasDocument()
+            ? (int) document->composition().events.size() : 0;
+    }
+
+    juce::String GuerreroWorkbench::eventListText() const
+    {
+        if (document == nullptr || ! document->hasDocument())
+            return {};
+
+        juce::StringArray parts;
+        for (const auto& e : document->composition().events)
+            parts.add ("Event " + juce::String ((juce::int64) e.id) + " @"
+                       + juce::String (e.startTime.toDouble(), 3));
+        return parts.joinIntoString (" | ");
+    }
+
+    bool GuerreroWorkbench::addEvent (const juce::String& fields, juce::String& error)
+    {
+        error.clear();
+        if (document == nullptr || ! document->hasDocument())
+        {
+            error = "No Guerrero composition is loaded";
+            return false;
+        }
+
+        guerrero::MusicalEvent event;
+        if (! parseEventFields (fields, event, error))
+            return false;
+
+        guerrero::EventId nextId = 1;
+        for (const auto& existing : document->composition().events)
+            nextId = juce::jmax (nextId, (guerrero::EventId) existing.id + 1);
+        event.id = nextId;
+
+        // The editor refuses an overlap (the engine allows hand-placed pairs to
+        // overlap; a plain event list that does not is easier to reason about
+        // and to realise).
+        {
+            const auto newEnd = event.startTime + event.duration;
+            for (const auto& existing : document->composition().events)
+            {
+                const auto existingEnd = existing.startTime + existing.duration;
+                if (event.startTime < existingEnd && existing.startTime < newEnd)
+                {
+                    error = "the event overlaps an existing event";
+                    return false;
+                }
+            }
+        }
+
+        // The engine requires a voice; an event created in the editor belongs
+        // to the selected line (or the first line), not to voice 0.
+        if (event.voiceId == 0)
+        {
+            const auto& threads = document->composition().threads;
+            int ti = threadBox.getSelectedItemIndex();
+            if (ti < 0 || ti >= (int) threads.size())
+                ti = 0;
+            event.voiceId = threads.empty() ? 1 : threads[(size_t) ti].voiceId;
+            if (event.voiceId == 0)
+                event.voiceId = 1;
+        }
+
+        std::string failure;
+        const bool ok = document->editComposition (
+            [&] (guerrero::Composition& c, std::string& reason)
+            {
+                c.events.push_back (event);
+                std::stable_sort (c.events.begin(), c.events.end(),
+                                  [] (const guerrero::MusicalEvent& a,
+                                      const guerrero::MusicalEvent& b)
+                                  { return a.startTime < b.startTime; });
+                (void) reason;
+                return true;
+            },
+            failure);
+
+        if (! ok)
+        {
+            error = juce::String (failure);
+            return false;
+        }
+
+        refreshFromDocument();
+        if (onDocumentEdited != nullptr)
+            onDocumentEdited();
+        return true;
+    }
+
+    bool GuerreroWorkbench::editEvent (int index, const juce::String& fields,
+                                       juce::String& error)
+    {
+        error.clear();
+        if (document == nullptr || ! document->hasDocument())
+        {
+            error = "No Guerrero composition is loaded";
+            return false;
+        }
+        if (index < 0 || index >= (int) document->composition().events.size())
+        {
+            error = "No event selected";
+            return false;
+        }
+
+        guerrero::MusicalEvent edited;
+        if (! parseEventFields (fields, edited, error))
+            return false;
+
+        {
+            const auto& events = document->composition().events;
+            const auto editedEnd = edited.startTime + edited.duration;
+            for (size_t i = 0; i < events.size(); ++i)
+            {
+                if ((int) i == index)
+                    continue;
+                const auto existingEnd = events[i].startTime + events[i].duration;
+                if (edited.startTime < existingEnd && events[i].startTime < editedEnd)
+                {
+                    error = "the event overlaps an existing event";
+                    return false;
+                }
+            }
+        }
+
+        std::string failure;
+        const bool ok = document->editComposition (
+            [&] (guerrero::Composition& c, std::string& reason)
+            {
+                auto& event = c.events[(size_t) index];
+                event.startTime = edited.startTime;
+                event.duration = edited.duration;
+                event.pitch = edited.pitch;
+                event.dynamics = edited.dynamics;
+                event.rhythmicProvenance.reset();
+                std::stable_sort (c.events.begin(), c.events.end(),
+                                  [] (const guerrero::MusicalEvent& a,
+                                      const guerrero::MusicalEvent& b)
+                                  { return a.startTime < b.startTime; });
+                (void) reason;
+                return true;
+            },
+            failure);
+
+        if (! ok)
+        {
+            error = juce::String (failure);
+            return false;
+        }
+
+        refreshFromDocument();
+        if (onDocumentEdited != nullptr)
+            onDocumentEdited();
+        return true;
+    }
+
+    bool GuerreroWorkbench::deleteEvent (int index, juce::String& error)
+    {
+        error.clear();
+        if (document == nullptr || ! document->hasDocument())
+        {
+            error = "No Guerrero composition is loaded";
+            return false;
+        }
+        if (index < 0 || index >= (int) document->composition().events.size())
+        {
+            error = "No event selected";
+            return false;
+        }
+
+        std::string failure;
+        const bool ok = document->editComposition (
+            [&] (guerrero::Composition& c, std::string& reason)
+            {
+                c.events.erase (c.events.begin() + (long) index);
+                (void) reason;
+                return true;
+            },
+            failure);
+
+        if (! ok)
+        {
+            error = juce::String (failure);
+            return false;
+        }
+
+        refreshFromDocument();
+        if (onDocumentEdited != nullptr)
+            onDocumentEdited();
+        return true;
+    }
+
+    bool GuerreroWorkbench::realiseSelectedThreadToEvents (juce::String& error)
+    {
+        error.clear();
+        guerrero::RhythmicRealizationResult realised;
+        if (! buildRealisation (threadBox.getSelectedItemIndex(), gridEditor.getText(),
+                                yacenteEditor.getText(), realised, error))
+            return false;
+
+        std::string failure;
+        const bool ok = document->editComposition (
+            [&] (guerrero::Composition& c, std::string& reason)
+            {
+                c.events = realised.events;
+                std::stable_sort (c.events.begin(), c.events.end(),
+                                  [] (const guerrero::MusicalEvent& a,
+                                      const guerrero::MusicalEvent& b)
+                                  { return a.startTime < b.startTime; });
+                (void) reason;
+                return true;
+            },
+            failure);
+
+        if (! ok)
+        {
+            error = juce::String (failure);
+            return false;
+        }
+
+        lastPreviewEvents = realised.events;
+        refreshFromDocument();
+        if (onDocumentEdited != nullptr)
+            onDocumentEdited();
+        return true;
+    }
+
+    bool GuerreroWorkbench::setMaterialAssignment (int threadIndex, int kind)
+    {
+        if (document == nullptr || ! document->hasDocument())
+            return false;
+        if (threadIndex < 0 || threadIndex >= (int) document->composition().threads.size())
+            return false;
+        if (kind < 0 || kind > 2)
+            return false;
+
+        const auto type = kind == 0 ? guerrero::MaterialType::Counterpoint
+                        : kind == 1 ? guerrero::MaterialType::SustainedNotes
+                                    : guerrero::MaterialType::RepeatedNotes;
+
+        materialAssignments[document->composition().threads[(size_t) threadIndex].id] = type;
+        return true;
+    }
+
+    juce::String GuerreroWorkbench::materialAssignmentText() const
+    {
+        if (document == nullptr || ! document->hasDocument())
+            return {};
+
+        juce::StringArray parts;
+        for (const auto& t : document->composition().threads)
+        {
+            auto it = materialAssignments.find (t.id);
+            const auto type = it != materialAssignments.end()
+                ? it->second : guerrero::MaterialType::Counterpoint;
+            const char* name = type == guerrero::MaterialType::SustainedNotes ? "B"
+                             : type == guerrero::MaterialType::RepeatedNotes ? "C" : "A";
+            parts.add ("Thread " + juce::String (t.id) + ": " + juce::String (name));
+        }
+        return parts.joinIntoString (" | ");
+    }
+
+    juce::String GuerreroWorkbench::previewAssignedMaterial (int threadIndex)
+    {
+        if (lastPreviewEvents.empty())
+            return "Assigned: run the rhythm preview first";
+        if (document == nullptr || ! document->hasDocument()
+            || threadIndex < 0 || threadIndex >= (int) document->composition().threads.size())
+            return "Assigned: no thread selected";
+
+        const auto id = document->composition().threads[(size_t) threadIndex].id;
+        auto it = materialAssignments.find (id);
+        const auto type = it != materialAssignments.end()
+            ? it->second : guerrero::MaterialType::Counterpoint;
+
+        guerrero::MaterialBehaviourOptions options;
+        options.kind = type;
+        const auto r = guerrero::applyMaterialBehaviour (lastPreviewEvents, options);
+        if (! r.success)
+            return "Assigned: " + juce::String (r.message);
+
+        const char* name = type == guerrero::MaterialType::SustainedNotes ? "B"
+                         : type == guerrero::MaterialType::RepeatedNotes ? "C" : "A";
+        return "Assigned (" + juce::String (name) + "): "
+               + juce::String ((int) r.events.size()) + " event(s)";
     }
 
     juce::String GuerreroWorkbench::threadListText() const
@@ -1134,12 +1594,17 @@ namespace upic
         provenance.schedule = schedule;
         provenance.texture = guerrero::oleadaTextureOptions();
 
-        // The assignments default to counterpoint (M): the document has no
-        // material-assignment field until the schema revision.
+        // The assignments come from the workbench's map; an unassigned line
+        // defaults to counterpoint (M). V7 has no assignment field until the
+        // schema revision, so the record is the sidecar that carries it.
         if (document != nullptr && document->hasDocument())
             for (const auto& thread : document->composition().threads)
+            {
+                auto it = materialAssignments.find (thread.id);
                 provenance.assignments.push_back (
-                    { thread.id, guerrero::MaterialType::Counterpoint });
+                    { thread.id, it != materialAssignments.end()
+                          ? it->second : guerrero::MaterialType::Counterpoint });
+            }
 
         provenance.materials.kind = guerrero::MaterialType::Counterpoint;
         provenance.contentHash = guerrero::generationProvenanceHash (provenance);
@@ -1589,7 +2054,29 @@ namespace upic
         top.removeFromLeft (6);
         previewButton.setBounds (top.removeFromLeft (100));
 
-        area.removeFromTop (8);
+        area.removeFromTop (6);
+        auto eventRow = area.removeFromTop (28);
+        eventBox.setBounds (eventRow.removeFromLeft (130));
+        eventRow.removeFromLeft (6);
+        eventFieldsEditor.setBounds (eventRow.removeFromLeft (170));
+        eventRow.removeFromLeft (6);
+        addEventButton.setBounds (eventRow.removeFromLeft (90));
+        editEventButton.setBounds (eventRow.removeFromLeft (90));
+        deleteEventButton.setBounds (eventRow.removeFromLeft (100));
+        eventRow.removeFromLeft (6);
+        realiseEventsButton.setBounds (eventRow.removeFromLeft (175));
+        eventRow.removeFromLeft (6);
+        eventResult.setBounds (eventRow);
+
+        area.removeFromTop (6);
+        auto materialRow = area.removeFromTop (28);
+        materialBox.setBounds (materialRow.removeFromLeft (150));
+        materialRow.removeFromLeft (6);
+        assignButton.setBounds (materialRow.removeFromLeft (140));
+        materialRow.removeFromLeft (6);
+        materialResult.setBounds (materialRow);
+
+        area.removeFromTop (6);
         rhythmCanvas = area.removeFromTop (juce::jmin (150, area.getHeight() / 2));
         area.removeFromTop (6);
         previewText.setBounds (area);
@@ -1726,6 +2213,16 @@ namespace upic
         repeatEditor.setVisible (rhythm);
         previewButton.setVisible (rhythm);
         previewText.setVisible (rhythm);
+        eventBox.setVisible (rhythm);
+        eventFieldsEditor.setVisible (rhythm);
+        addEventButton.setVisible (rhythm);
+        editEventButton.setVisible (rhythm);
+        deleteEventButton.setVisible (rhythm);
+        realiseEventsButton.setVisible (rhythm);
+        eventResult.setVisible (rhythm);
+        materialBox.setVisible (rhythm);
+        assignButton.setVisible (rhythm);
+        materialResult.setVisible (rhythm);
 
         voiceBox.setVisible (voices);
         transformBox.setVisible (voices);

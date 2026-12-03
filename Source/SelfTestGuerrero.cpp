@@ -3256,6 +3256,79 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
                  "Guerrero workbench: the rhythm canvas has three lanes",
                  juce::String (workbench.rhythmLaneCountForTest()));
 
+        // --- Event editing + material assignment (A4) ----------------------
+        juce::String eventError;
+        const auto previewBase = document.revision();
+        t.check (workbench.realiseSelectedThreadToEvents (eventError),
+                 "Guerrero workbench: the realisation becomes document events",
+                 eventError);
+        t.check (workbench.eventCountForTest() == 2
+                     && document.revision() == previewBase + 1,
+                 "Guerrero workbench: the realised events are one revision",
+                 juce::String (workbench.eventCountForTest()) + " / "
+                     + juce::String ((juce::int64) document.revision()));
+
+        // Add an event after the realisation, then edit and delete it.
+        const auto& realised = document.composition().events;
+        const double lastEnd = realised.back().startTime.toDouble()
+                             + realised.back().duration.toDouble();
+        const juce::String after = juce::String (lastEnd + 0.5, 3) + " 0.5 60 0.8";
+
+        const auto eventsBeforeAdd = workbench.eventCountForTest();
+        t.check (workbench.addEvent (after, eventError),
+                 "Guerrero workbench: an event can be added", eventError);
+        t.check (workbench.eventCountForTest() == eventsBeforeAdd + 1,
+                 "Guerrero workbench: the added event is in the document",
+                 juce::String (workbench.eventCountForTest()));
+
+        const int addedIndex = workbench.eventCountForTest() - 1;
+        t.check (workbench.editEvent (addedIndex,
+                                      juce::String (lastEnd + 0.5, 3) + " 0.5 62 0.5",
+                                      eventError)
+                     && document.composition().events.back().pitch.has_value()
+                     && document.composition().events.back().pitch->value == 62,
+                 "Guerrero workbench: an event can be edited", eventError);
+
+        t.check (workbench.deleteEvent (addedIndex, eventError)
+                     && workbench.eventCountForTest() == eventsBeforeAdd,
+                 "Guerrero workbench: an event can be deleted", eventError);
+
+        // An event overlapping the first realised one is refused.
+        const auto firstStart = document.composition().events.front().startTime.toDouble();
+        const auto firstDuration = document.composition().events.front().duration.toDouble();
+        const auto revBeforeOverlap = document.revision();
+        t.check (! workbench.addEvent (juce::String (firstStart, 3) + " "
+                                           + juce::String (firstDuration * 0.5, 3) + " 60 0.8",
+                                       eventError)
+                     && eventError.isNotEmpty()
+                     && document.revision() == revBeforeOverlap,
+                 "Guerrero workbench: an overlapping event is refused", eventError);
+
+        // Material assignment: C on the thread, previewed and in the record.
+        t.check (workbench.setMaterialAssignment (0, 2),
+                 "Guerrero workbench: a material can be assigned");
+        t.check (workbench.materialAssignmentText().contains ("Thread 3: C"),
+                 "Guerrero workbench: the assignment names A/B/C",
+                 workbench.materialAssignmentText());
+        t.check (workbench.previewAssignedMaterial (0).contains ("Assigned (C)"),
+                 "Guerrero workbench: the assigned behaviour previews",
+                 workbench.previewAssignedMaterial (0));
+
+        {
+            const auto record = workbench.provenanceText (workbench.oleadaScheduleText());
+            guerrero::GenerationProvenance parsed;
+            std::string parseError;
+            const bool parsedOk = guerrero::generationProvenanceFromText (
+                record.toStdString(), parsed, parseError);
+            bool assignmentOk = false;
+            for (const auto& assignment : parsed.assignments)
+                if (assignment.lineId == document.composition().threads[0].id)
+                    assignmentOk = assignment.kind == guerrero::MaterialType::RepeatedNotes;
+            t.check (parsedOk && assignmentOk,
+                     "Guerrero workbench: the provenance carries the assignment",
+                     juce::String (parseError));
+        }
+
         // --- M3: a transform, one revision, undo ---------------------------
         t.check (workbench.threadListText().contains ("Thread 3"),
                  "Guerrero workbench: the thread list is the document",
