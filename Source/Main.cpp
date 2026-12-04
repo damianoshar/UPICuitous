@@ -307,12 +307,22 @@ public:
 #endif
             setVisible(true);
 #if JUCE_ANDROID
+            // Kiosk mode is what makes JUCE's own fullscreen handling hide
+            // the bars instead of showing them: on focus and display changes
+            // the peer calls setFullScreen(true), and shouldNavBarsBeHidden()
+            // is true only for the kiosk component. Without it, hiding the
+            // bars changes the display insets, JUCE reacts with
+            // setFullScreen(true), and its non-kiosk path calls
+            // show(systemBars()) - the bars come straight back and the hide
+            // request repeats forever (the Android 15 flicker).
+            // setKioskComponent() enters fullscreen on Android, so the peer
+            // is not sent a second, animation-restarting request.
             if (getPeer() != nullptr)
-                getPeer()->setFullScreen(true);
-            // setFullScreen alone does NOT hide the bars (the peer only
-            // raises its hide flags for the kiosk component, and those are
-            // ignored under Android 15 edge-to-edge): drive them explicitly,
-            // then keep re-asserting from the refitter.
+                juce::Desktop::getInstance().setKioskModeComponent(this);
+
+            // Kiosk mode already hides the bars through the same
+            // WindowInsetsController path; this keeps the startup state
+            // explicit as a fallback for the first layout.
             hideSystemBars();
 
             // Rotation/fold: JUCE refreshes its Displays data from the
@@ -401,12 +411,10 @@ public:
 
                 if (! target.isEmpty() && window.getBounds() != target)
                     window.setBounds (target);
-
-                // Re-assert immersive bars (AndroidBars.h): swipe reveals,
-                // focus loss, volume panels and rotation all clear the hide
-                // request otherwise.
-                if (target == d->logicalBounds.toNearestInt())
-                    hideSystemBars();
+                // The bars are not re-asserted here: kiosk mode makes JUCE
+                // re-apply the hide itself on focus, display and resume
+                // changes. Hiding from this tick restarted the system
+                // animation every 200 ms - the original flicker.
             }
 
             juce::DocumentWindow& window;
