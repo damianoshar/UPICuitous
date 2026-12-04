@@ -9699,3 +9699,41 @@ are the only files touched - so the app gate is untouched: app selftest
 5 SUCCESS, boundaries 6 rules / 0 violations (90 source files). The CI run
 for this commit is the check that the docs did not break the build.
 
+### The Android bars flicker record (2026-12-04)
+
+The tablet's status and navigation bars flickered, and the app never settled
+into fullscreen.
+
+**The problem.** `WindowRefitter` called `hideSystemBars()` every 200 ms. On
+Android 15 every `WindowInsetsController.hide()` request restarts the hide
+animation and gives the window a fresh layout pass, so the bars never
+settled: `dumpsys window` kept both insets sources `visible=true`, the
+window's `mLayoutSeq` climbed on every sample, and `DecorViewDelegate` logged
+in 200 ms bursts. The window was also not JUCE's kiosk component, so every
+display-inset change made `AndroidComponentPeer::handleScreenSizeChange()`
+call `setFullScreen(true)`, whose non-kiosk path calls `show(systemBars())` -
+JUCE actively undid the hide. The 5 Hz request had been in the tree since
+`2193f47` (v0.35.0), so the flicker was pre-existing, not a 0.38.0
+regression.
+
+**The fix.** `MainWindow` now makes itself the kiosk component
+(`Desktop::setKioskModeComponent(this)`), which on Android enters fullscreen
+through `setKioskComponent()` and makes `shouldNavBarsBeHidden()` true. JUCE
+now re-applies the hide on focus, display and resume changes instead of
+showing the bars. The per-tick `hideSystemBars()` is gone. `AndroidBars.h`
+keeps the explicit startup request and makes it safe to repeat: it asks
+`WindowInsets.isVisible()` first, skips the request while both bars are
+hidden, and keeps real requests a second apart; the pre-30 path checks the
+system-UI visibility flags.
+
+**The gate.** The Windows job stayed green: app selftest 4,305/4,305, golden
+render `0x6d7571bdd80e3cd9` unchanged, legacy fixture `8BF28ABA7975`
+unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS,
+boundaries 6 rules / 0 violations (90 source files). On the tablet (Lenovo
+TB330FU, Android 15): the release-signed APK installed over 0.38.0 with data
+kept; a 10 s idle logcat window had 0 `DecorViewDelegate` lines and 0
+`VRI[StatusBar]` lines; `mLayoutSeq` stayed at 38328 over five one-second
+samples; both insets sources reported `visible=false`; a screenshot showed
+the bars hidden. A bottom-edge swipe revealed both bars transiently and they
+were `visible=false` again three seconds later.
+
