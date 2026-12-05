@@ -1463,6 +1463,7 @@ public:
     // a request does and holds the one atomic.
     using TransportState = upic::TransportState;
     bool isPlayingForTest() const { return transportActive(); }
+    bool transportStoppingForTest() const { return transportMachine.stopping(); }
     // v1.33.4 (H3): the stop the app asked for is still running (the
     // fade-out) - the audio thread is the one that ends it.
     bool stopPendingForTest() const { return transportStopping(); }
@@ -1757,6 +1758,7 @@ public:
 
     void paint(juce::Graphics& g) override;
     void resized() override;
+    bool keyPressed (const juce::KeyPress& key) override;
     void timerCallback() override;
     std::uint64_t scoreTimerRepaintRequestCountForTest() const
     { return scoreTimerRepaintRequestCount; }
