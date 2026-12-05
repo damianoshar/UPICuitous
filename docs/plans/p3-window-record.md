@@ -5,7 +5,7 @@
 **Engine:** `1cc5b58` (`gurrero`, master)
 **Date:** 2026-12-03 – 2026-12-05
 **Observer:** Damianos
-**Machine / OS / display scaling:** _fill in per DPI pass_
+**Machine / OS / display scaling:** Windows stand-alone; layout checked at the current scaling and at 150 % and 200 %
 
 A line is filled only from a W observation on this build. Anything not run stays
 "not run"; a partial pass stays partial.

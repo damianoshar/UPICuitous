@@ -89,7 +89,7 @@ Run on a named build and record each line.
 7. **Keyboard and focus** — the shortcut map still works; the workbench and the
    overlays take and release focus cleanly; no typing leaks into the canvas.
 
-**Result (2026-12-05), build `c50aa21`.** Items 1-4, 6 and 7 pass (item 1
+**Result (2026-12-05), build `d9942aa`.** Items 1-4, 6 and 7 pass (item 1
 includes the 150 % and 200 % sweep and the minimum size). Item 5 is partial: the
 MIDI and MusicXML were produced and structurally verified but not opened in a
 named DAW or notation application. The observations and the defects fixed on the
