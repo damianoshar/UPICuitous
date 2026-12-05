@@ -416,6 +416,7 @@ void MainComponent::buildToolsControls()
                        "Ctrl+A: select all\n"
                        "Ctrl+D: duplicate\n"
                        "Del: delete\n"
+                       "Space: play / stop\n"
                        "R-click: arc menu\n"
                        "centre line: scrub playhead"
                        + juce::String(juce::Desktop::getInstance().getMainMouseSource().isTouch()
@@ -427,6 +428,25 @@ void MainComponent::buildToolsControls()
     kbdHintLab.setFont (upic::type_theme::font (upic::type_theme::look().hint));
     kbdHintLab.setJustificationType(juce::Justification::topLeft);
     kbdHintLab.setColour(juce::Label::textColourId, juce::Colour(upic::text_theme::look().dim));
+}
+
+bool MainComponent::keyPressed (const juce::KeyPress& key)
+{
+    // P3: Space is the transport's play/stop, as in every DAW. A stopped
+    // transport starts; a playing or starting one stops; one that is fading
+    // out (Stopping) resumes, exactly as the Play button does. A handled key
+    // returns true so it does not bubble further.
+    if (key.getKeyCode() == juce::KeyPress::spaceKey
+        && ! key.getModifiers().isAnyModifierKeyDown())
+    {
+        if (transportActive() && ! transportMachine.stopping())
+            stopPlayback();
+        else
+            startPlayback();
+        return true;
+    }
+
+    return false;
 }
 
 // v1.32: the discrete frequency space - the UPIC's "discrete/non-discrete"

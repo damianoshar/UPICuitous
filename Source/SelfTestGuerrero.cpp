@@ -3010,6 +3010,14 @@ void upic::runGuerreroScheduleChecks (SelfTest& t)
 
         t.check (audio.getMagnitude (0, 0, 256) > 0.0f,
                  "Guerrero renderer: the host audio block plays the schedule");
+
+        // P3: Space is the play/stop shortcut.
+        t.check (mc.keyPressed (juce::KeyPress (juce::KeyPress::spaceKey))
+                     && mc.transportStoppingForTest(),
+                 "Transport: Space stops the play");
+        t.check (mc.keyPressed (juce::KeyPress (juce::KeyPress::spaceKey))
+                     && mc.isPlayingForTest() && ! mc.transportStoppingForTest(),
+                 "Transport: Space resumes the play");
     }
 #else
     juce::ignoreUnused (t);
