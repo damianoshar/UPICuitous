@@ -1,6 +1,6 @@
 # The Guerrero workbench
 
-**Status:** M1–M5, the polish, the event editor + A/B/C material assignment, the technique slots (articulation/flags) and the event notation canvas are implemented. Remaining: the P3 real-window acceptance pass (see `p3-acceptance.md`).
+**Status:** M1–M5, the polish, the event editor + A/B/C material assignment, the technique slots (articulation/flags) and the event notation canvas are implemented. Remaining: the P3 real-window pass is partial; the workbench items passed on `c50aa21` (see `p3-window-record.md` and `p3-acceptance.md`).
 
 The implementation plan for H9, the A3–A6 editing surface. It is a plan, not a
 claim that the surface exists: nothing here is implemented yet except the
