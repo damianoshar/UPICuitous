@@ -9,12 +9,17 @@ later entry records it against a build id and a date. A headless self-test run
 supports the headless line only; it is not evidence for a real window, a device
 or a plugin host.
 
-> **Status (2026-12-03).** The headless gate is green on the current tree:
-> engine 86/86, CTest 2/2, both oracles; host 4,731 PASS / 0 FAIL; the boundary
+> **Status (2026-12-05).** The headless gate is green on the current tree:
+> engine 86/86, CTest 2/2, both oracles; host 4,742 PASS / 0 FAIL; the boundary
 > gate 6 rules / 0 violations. The test-hook flag is implemented and the
-> hooks-off configuration builds and links (section 8). Nothing else here has
-> been run: no sanitizer pass, no real window, no device, no plugin host and no
-> profiling record.
+> hooks-off configuration builds and links (section 8).
+>
+> A **partial real-window pass** ran on `c50aa21` (Windows stand-alone) and is
+> recorded in `p3-window-record.md`: the launch/layout (current scaling, 150 %
+> and 200 %, and the minimum size), audio, the document flow, the workbench, the
+> files and the keyboard/focus items pass; the exports are partial (produced and
+> structurally verified, not opened in a named application). The sanitizer pass,
+> the device, the plugin host and the profiling records remain **not run**.
 
 ## 1. Evidence classes
 
@@ -83,6 +88,12 @@ Run on a named build and record each line.
    previous state alone.
 7. **Keyboard and focus** — the shortcut map still works; the workbench and the
    overlays take and release focus cleanly; no typing leaks into the canvas.
+
+**Result (2026-12-05), build `c50aa21`.** Items 1-4, 6 and 7 pass (item 1
+includes the 150 % and 200 % sweep and the minimum size). Item 5 is partial: the
+MIDI and MusicXML were produced and structurally verified but not opened in a
+named DAW or notation application. The observations and the defects fixed on the
+way are in `p3-window-record.md`.
 
 ## 5. Device checklist (Android, low RAM)
 
