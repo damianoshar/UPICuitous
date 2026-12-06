@@ -10,16 +10,19 @@ supports the headless line only; it is not evidence for a real window, a device
 or a plugin host.
 
 > **Status (2026-12-05).** The headless gate is green on the current tree:
-> engine 86/86, CTest 2/2, both oracles; host 4,742 PASS / 0 FAIL; the boundary
+> engine 86/86, CTest 2/2, both oracles; host 4,766 PASS / 0 FAIL; the boundary
 > gate 6 rules / 0 violations. The test-hook flag is implemented and the
 > hooks-off configuration builds and links (section 8).
 >
-> A **partial real-window pass** ran on `c50aa21` (Windows stand-alone) and is
+> A **partial real-window pass** ran on `0856389` (Windows stand-alone) and is
 > recorded in `p3-window-record.md`: the launch/layout (current scaling, 150 %
 > and 200 %, and the minimum size), audio, the document flow, the workbench, the
 > files and the keyboard/focus items pass; the exports are partial (produced and
 > structurally verified, not opened in a named application). The sanitizer pass,
 > the device, the plugin host and the profiling records remain **not run**.
+>
+> The branch was rebased onto `origin/main` (`88f8bb1`) on 2026-12-06; the
+> rebased tree re-passes the headless gate at 4,766 checks.
 
 ## 1. Evidence classes
 
@@ -89,7 +92,7 @@ Run on a named build and record each line.
 7. **Keyboard and focus** — the shortcut map still works; the workbench and the
    overlays take and release focus cleanly; no typing leaks into the canvas.
 
-**Result (2026-12-05), build `d9942aa`.** Items 1-4, 6 and 7 pass (item 1
+**Result (2026-12-05), build `0856389`.** Items 1-4, 6 and 7 pass (item 1
 includes the 150 % and 200 % sweep and the minimum size). Item 5 is partial: the
 MIDI and MusicXML were produced and structurally verified but not opened in a
 named DAW or notation application. The observations and the defects fixed on the
@@ -166,7 +169,7 @@ rollout; the flag is the mechanism and the Guerrero group is the first set.
 `cmake -S . -B out/verify-ship -DUPIC_ALLOW_TEST_HOOKS=OFF`, then
 `cmake --build out/verify-ship --config Release --target UPICuitous` ? exit 0,
 and the executable is produced (10,041,856 bytes). The flag-on build is
-unchanged at 4,731 PASS / 0 FAIL. In the hooks-off configuration the self-test
+unchanged at 4,766 PASS / 0 FAIL. In the hooks-off configuration the self-test
 translation units are **not compiled at all** (removed from the target), which is
 a stronger guarantee than a post-build symbol search; that build has no
 self-test to run.
