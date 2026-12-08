@@ -11,6 +11,7 @@
 
 #include <JuceHeader.h>
 #include "SelfTest.h"
+#include "SelfTestPageAccess.h"
 #include "../MainComponent.h"
 #include "../AllocCounter.h"
 #include "../LibraryRepository.h"
@@ -266,7 +267,7 @@ void upic::runGroupChecks (upic::SelfTest& t)
         mc.groupAddSelForTest();
         check ((int) mc.pageForTest().groups[(size_t) (0)].arcIds.size() == 2,
                "groups: the selection joins the group");
-        check (mc.arcGroupIdForTest (1) == mc.pageForTest().groups[(size_t) (0)].id,
+        check (upic::selftest::arcGroupId (mc, 1) == mc.pageForTest().groups[(size_t) (0)].id,
                "groups: membership is visible from the arc");
 
         mc.groupRenameForTest ("Wood");
@@ -299,8 +300,8 @@ void upic::runGroupChecks (upic::SelfTest& t)
         mc.selectArcsForTest ({ 1 });
         mc.groupAddSelForTest();
         check ((int) mc.pageForTest().groups[(size_t) (0)].arcIds.size() == 1 && (int) mc.pageForTest().groups[(size_t) (1)].arcIds.size() == 1
-               && mc.arcGroupIdForTest (1) == mc.pageForTest().groups[(size_t) (1)].id
-               && mc.arcGroupIdForTest (2) == mc.pageForTest().groups[(size_t) (0)].id,
+               && upic::selftest::arcGroupId (mc, 1) == mc.pageForTest().groups[(size_t) (1)].id
+               && upic::selftest::arcGroupId (mc, 2) == mc.pageForTest().groups[(size_t) (0)].id,
                "groups: an arc belongs to one group at a time",
                "g0=" + juce::String ((int) mc.pageForTest().groups[(size_t) (0)].arcIds.size())
                  + " g1=" + juce::String ((int) mc.pageForTest().groups[(size_t) (1)].arcIds.size()));

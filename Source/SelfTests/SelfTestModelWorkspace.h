@@ -11,6 +11,7 @@
 
 #include <JuceHeader.h>
 #include "SelfTest.h"
+#include "SelfTestPageAccess.h"
 #include "../MainComponent.h"
 #include "../AllocCounter.h"
 #include "../LibraryRepository.h"
@@ -289,7 +290,7 @@ void upic::runWP9ConvertChecks (upic::SelfTest& t)
            "WP9 the piece with two arcs loads");
 
     mc.selectArcsAndSyncForTest ({ 1 });
-    const auto arcBefore = mc.arcPointsForTest (1);
+    const auto arcBefore = upic::selftest::arcPoints (mc, 1);
 
     // --- the selection as a wavetable -------------------------------------------
     {
@@ -304,7 +305,7 @@ void upic::runWP9ConvertChecks (upic::SelfTest& t)
                juce::String (mc.waveformCountForTest() - wavesBefore));
         check (mc.envelopeCountForTest() == envsBefore,
                "WP9 the conversion leaves the envelope bank alone");
-        check (mc.arcPointsForTest (1) == arcBefore,
+        check (upic::selftest::arcPoints (mc, 1) == arcBefore,
                "WP9 the arc stays the arc");
 
         // the new wavetable's shape is the selection's shape (the arc rises)
@@ -339,7 +340,7 @@ void upic::runWP9ConvertChecks (upic::SelfTest& t)
         check (mc.envelopeCountForTest() == envsBefore + 1,
                "WP9 the conversion makes a NEW envelope",
                juce::String (mc.envelopeCountForTest() - envsBefore));
-        check (mc.arcPointsForTest (1) == arcBefore,
+        check (upic::selftest::arcPoints (mc, 1) == arcBefore,
                "WP9 the arc stays the arc");
 
         const auto pts = mc.envelopePointsForTest (mc.envelopeCountForTest() - 1);
@@ -374,7 +375,7 @@ void upic::runWP9ConvertChecks (upic::SelfTest& t)
         check (mc.pageForTest().spaceDefs[(size_t) (0)].editable,
                "WP9 the space's table is drawn now");
 
-        const auto table = mc.spaceTableForTest (0);
+        const auto table = upic::selftest::spaceTable (mc, 0);
         check (table.size() == 2,
                "WP9 the table has the selection's points",
                juce::String (table.size()));
@@ -386,7 +387,7 @@ void upic::runWP9ConvertChecks (upic::SelfTest& t)
         check (follows,
                "WP9 the table follows the drawing",
                juce::String (table.size()) + " points");
-        check (mc.arcPointsForTest (1) == arcBefore,
+        check (upic::selftest::arcPoints (mc, 1) == arcBefore,
                "WP9 the arc stays the arc");
 
         check (mc.undoDepth() == depthBefore + 1,

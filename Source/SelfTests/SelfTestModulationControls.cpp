@@ -1,5 +1,6 @@
 #include <JuceHeader.h>
 #include "SelfTest.h"
+#include "SelfTestPageAccess.h"
 #include "../MainComponent.h"
 #include "../ModulationControls.h"
 
@@ -337,36 +338,36 @@ void upic::runModulationControlsChecks (upic::SelfTest& t)
 
     const int undoBefore = mc.undoDepth();
     modBox->setSelectedId (2, juce::sendNotificationSync);   // arc 1 bends arc 2
-    check (mc.arcModulatorForTest (2) == 1,
+    check (upic::selftest::arcModulator (mc, 2) == 1,
            "R5.9 picking a modulator assigns it",
-           juce::String (mc.arcModulatorForTest (2)));
+           juce::String (upic::selftest::arcModulator (mc, 2)));
     check (mc.undoDepth() == undoBefore + 1,
            "R5.9 the assignment is one undo step",
            juce::String (undoBefore) + " -> " + juce::String (mc.undoDepth()));
 
     const int undoAfterAssign = mc.undoDepth();
     tgtBox->setSelectedId (2, juce::sendNotificationSync);   // Amp
-    check (mc.arcModTargetForTest (2) == 1,
+    check (upic::selftest::arcModTarget (mc, 2) == 1,
            "R5.9 picking Amp writes the target",
-           juce::String (mc.arcModTargetForTest (2)));
+           juce::String (upic::selftest::arcModTarget (mc, 2)));
     check (mc.undoDepth() == undoAfterAssign + 1,
            "R5.9 the target is one undo step",
            juce::String (undoAfterAssign) + " -> " + juce::String (mc.undoDepth()));
 
     const int undoAfterTarget = mc.undoDepth();
     depSl->setValue (0.75, juce::sendNotificationSync);
-    check (std::abs (mc.arcModDepthForTest (2) - 0.75) < 1e-9,
+    check (std::abs (upic::selftest::arcModDepth (mc, 2) - 0.75) < 1e-9,
            "R5.9 the depth slider writes the depth",
-           juce::String (mc.arcModDepthForTest (2), 3));
+           juce::String (upic::selftest::arcModDepth (mc, 2), 3));
     check (mc.undoDepth() == undoAfterTarget + 1,
            "R5.9 the depth is one undo step",
            juce::String (undoAfterTarget) + " -> " + juce::String (mc.undoDepth()));
 
     const int undoAfterDepth = mc.undoDepth();
     modBox->setSelectedId (1, juce::sendNotificationSync);   // None
-    check (mc.arcModulatorForTest (2) == -1,
+    check (upic::selftest::arcModulator (mc, 2) == -1,
            "R5.9 picking None clears the modulator",
-           juce::String (mc.arcModulatorForTest (2)));
+           juce::String (upic::selftest::arcModulator (mc, 2)));
     check (mc.undoDepth() == undoAfterDepth + 1,
            "R5.9 the clear is one undo step",
            juce::String (undoAfterDepth) + " -> " + juce::String (mc.undoDepth()));
@@ -379,7 +380,7 @@ void upic::runModulationControlsChecks (upic::SelfTest& t)
            juce::String (modBox->getSelectedId()));
 
     modBox->setSelectedId (2, juce::sendNotificationSync);   // arc 1 bends arc 3
-    check (mc.arcModulatorForTest (3) == -1,
+    check (upic::selftest::arcModulator (mc, 3) == -1,
            "R5.9 the card refuses a cycle",
-           juce::String (mc.arcModulatorForTest (3)));
+           juce::String (upic::selftest::arcModulator (mc, 3)));
 }

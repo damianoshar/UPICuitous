@@ -12,6 +12,7 @@
 #include <JuceHeader.h>
 #include "../MainComponent.h"
 #include "SelfTest.h"
+#include "SelfTestPageAccess.h"
 #include <cstdint>
 #include <cstring>
 #include "../AllocCounter.h"
@@ -489,10 +490,10 @@ void upic::runChannelRoutingChecks (upic::SelfTest& t)
             "\"points\":[{\"t\":0,\"f\":220},{\"t\":3,\"f\":220}]}]}]}";
         check (mc.loadFromVar (juce::JSON::parse (json)),
                "live mixer: the piece with a channel loads");
-        check (mc.channelCountForTest () == 1 && mc.arcChannelForTest (1) == 1,
+        check (mc.channelCountForTest () == 1 && upic::selftest::arcChannel (mc, 1) == 1,
                "live mixer: the bank and the arc's routing load",
                juce::String (mc.channelCountForTest()) + " channels, arc on "
-                   + juce::String (mc.arcChannelForTest (1)));
+                   + juce::String (upic::selftest::arcChannel (mc, 1)));
 
         bool clicked = false;
         for (auto* c : mc.getChildren())

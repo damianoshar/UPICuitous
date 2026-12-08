@@ -548,11 +548,7 @@ public:
     { return (i >= 0 && i < (int) ampTables.size()) ? ampTables[(size_t) i].id : -1; }
     float ampTableValueForTest (int i, float x) const
     { return (i >= 0 && i < (int) ampTables.size()) ? ampTables[(size_t) i].valueAt (x) : x; }
-    int arcAmpTableIdForTest (int arcId) const
-    {
-        for (auto& a : curPage().arcs) if (a.id == arcId) return a.amplitudeTableId;
-        return -2;
-    }
+
     bool ampTableEditorOpenForTest() const { return ampTableEd.isVisible(); }
     void openAmpTableEditorForTest() { showAmpTableEditor(); }
     void ampTableDrawForTest (const std::vector<upic::EnvPoint>& pts)
@@ -592,23 +588,14 @@ public:
     void channelListScrollForTest (int row)
     { if (channelPanel != nullptr) channelPanel->scrollListToForTest (row); }
     // --- end WP6.4 ---
-    int arcChannelForTest (int arcId) const
-    {
-        for (auto& a : curPage().arcs) if (a.id == arcId) return a.channelId;
-        return -2;
-    }
+
     // The toolbar's combo boxes, so the selftest can check that they follow
     // the selected arc.
     int channelBoxSelectionForTest() const { return channelBox.getSelectedId(); }
     int ampTableBoxSelectionForTest() const { return ampTableBox.getSelectedId(); }
     int arcModBoxSelectionForTest() const { return arcModBox.getSelectedId(); }
     int arcModTargetSelectionForTest() const { return arcModTgtBox.getSelectedId(); }
-    int arcGroupIdForTest (int arcId) const
-    {
-        for (auto& g : curPage().groups)
-            for (int aid : g.arcIds) if (aid == arcId) return g.id;
-        return -1;
-    }
+
     bool groupPanelOpenForTest() const { return groupPanel.isVisible(); }
     void openGroupPanelForTest() { showGroupPanel(); }
     void groupNewForTest() { groupPanel.newForTest(); }
@@ -676,21 +663,9 @@ public:
     bool scrubAuditionForTest() const { return scrubAudition; }
     bool loopPageForTest() const { return loopPage; }
     int currentPageForTest() const { return currentPage; }
-    int arcModulatorForTest (int arcId) const
-    {
-        for (auto& a : curPage().arcs) if (a.id == arcId) return a.modulatorArcId;
-        return -2;
-    }
-    int arcModTargetForTest (int arcId) const
-    {
-        for (auto& a : curPage().arcs) if (a.id == arcId) return a.modTarget;
-        return -1;
-    }
-    double arcModDepthForTest (int arcId) const
-    {
-        for (auto& a : curPage().arcs) if (a.id == arcId) return a.modArcDepth;
-        return -1.0;
-    }
+
+
+
     void modApplyForTest (int modId, int target, double depth)
     { setModOnSelection (modId, target, depth); }
     ScoreEditor& scoreEditorForTest() { return score; }
@@ -1106,39 +1081,12 @@ public:
     }
     void sampleExtractFreezeStopAtForTest (double stopAtMs)
     { previewRouter.updateFreezeStop (stopAtMs); }
-    int arcWaveformIdForTest (int arcId) const
-    {
-        for (const auto& a : curPage().arcs) if (a.id == arcId) return a.waveformId;
-        return -1;
-    }
-    int arcEnvelopeIdForTest (int arcId) const
-    {
-        for (const auto& a : curPage().arcs) if (a.id == arcId) return a.envelopeId;
-        return -1;
-    }
-    int arcPmIndexEnvForTest (int arcId) const
-    {
-        for (const auto& a : curPage().arcs) if (a.id == arcId) return a.pmIndexEnv;
-        return -1;
-    }
-    int pageArcWaveformIdForTest (int page, int arcId) const
-    {
-        if (page < 0 || page >= (int) pages.size()) return -1;
-        for (const auto& a : pages[(size_t) page].arcs) if (a.id == arcId) return a.waveformId;
-        return -1;
-    }
-    int pageArcEnvelopeIdForTest (int page, int arcId) const
-    {
-        if (page < 0 || page >= (int) pages.size()) return -1;
-        for (const auto& a : pages[(size_t) page].arcs) if (a.id == arcId) return a.envelopeId;
-        return -1;
-    }
-    int pageArcPmIndexEnvForTest (int page, int arcId) const
-    {
-        if (page < 0 || page >= (int) pages.size()) return -1;
-        for (const auto& a : pages[(size_t) page].arcs) if (a.id == arcId) return a.pmIndexEnv;
-        return -1;
-    }
+
+
+
+
+
+
     void selectArcsForTest (const std::vector<int>& ids) { score.setSelectedArcs (ids); }
     // The same selection, but the toolbar's combos are brought in line with
     // it - the selection callback the score editor fires when the user
@@ -1174,27 +1122,8 @@ public:
         if (index < 0 || index >= (int) envelopes.size()) return {};
         return envelopes[(size_t) index].points;
     }
-    // The drawn table of a space (the x and the log2 Hz), so a check can
-    // compare it.
-    std::vector<upic::TablePoint> spaceTableForTest (int space) const
-    {
-        const juce::ScopedLock l (dataLock);
-        const auto& def = curPage().spaceDefs[(size_t) juce::jlimit (0, 3, space)];
-        return def.points;
-    }
-    // The points of an arc (the times and the pitches, in pairs), so a check
-    // can compare them exactly.
-    std::vector<double> arcPointsForTest (int arcId) const
-    {
-        std::vector<double> out;
-        for (const auto& a : curPage().arcs)
-        {
-            if (a.id != arcId) continue;
-            for (const auto& p : a.points) { out.push_back (p.t); out.push_back (p.freq); }
-            break;
-        }
-        return out;
-    }
+
+
 
     // --- WP9: the multi-page workspace ---
     // Opens or closes the workspace. The workspace needs two pages to show

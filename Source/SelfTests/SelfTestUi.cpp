@@ -1,6 +1,7 @@
 #include <JuceHeader.h>
 #include "../MainComponent.h"
 #include "SelfTest.h"
+#include "SelfTestPageAccess.h"
 #include "../AllocCounter.h"
 
 //==============================================================================
@@ -1251,11 +1252,11 @@ void upic::runLibraryUiChecks (upic::SelfTest& t)
                && mc.waveformCountForTest() == count0 - 1
                && mc.undoDepth() == depth0 + 1,
                "library UI: the replacement delete is one undo step");
-        check (mc.arcWaveformIdForTest (1) == 11
-               && mc.arcWaveformIdForTest (2) == 11
+        check (upic::selftest::arcWaveformId (mc, 1) == 11
+               && upic::selftest::arcWaveformId (mc, 2) == 11
                && mc.documentForTest().selection().wave == 11,
                "library UI: the arcs and the selection follow the replacement",
-               juce::String (mc.arcWaveformIdForTest (1)) + "/"
+               juce::String (upic::selftest::arcWaveformId (mc, 1)) + "/"
                + juce::String (mc.documentForTest().selection().wave));
         check (waveBox->getText().startsWith ("11:")
                && waveBox->getText().contains ("(2 uses)"),
@@ -1317,9 +1318,9 @@ void upic::runLibraryUiChecks (upic::SelfTest& t)
                && mc.envelopeCountForTest() == count1 - 1
                && mc.undoDepth() == depth1 + 1,
                "library UI: the envelope replacement delete is one undo step");
-        check (mc.arcEnvelopeIdForTest (1) == 22
-               && mc.arcEnvelopeIdForTest (2) == 22
-               && mc.arcPmIndexEnvForTest (1) == 21,
+        check (upic::selftest::arcEnvelopeId (mc, 1) == 22
+               && upic::selftest::arcEnvelopeId (mc, 2) == 22
+               && upic::selftest::arcPmIndexEnv (mc, 1) == 21,
                "library UI: the amp references move and the PM reference stays");
         check (mc.documentForTest().selection().envelope == 22
                && envBox->getText().startsWith ("22:"),

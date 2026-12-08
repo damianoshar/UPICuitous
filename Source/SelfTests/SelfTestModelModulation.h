@@ -11,6 +11,7 @@
 
 #include <JuceHeader.h>
 #include "SelfTest.h"
+#include "SelfTestPageAccess.h"
 #include "../MainComponent.h"
 #include "../AllocCounter.h"
 #include "../LibraryRepository.h"
@@ -157,41 +158,41 @@ void upic::runModulationChecks (upic::SelfTest& t)
         auto& mc = *mcHolder;
         const juce::String json = R"({"currentPage":0,"pages":[{"duration":2.0,"arcs":[{"id":1,"waveformId":0,"envelopeId":0,"mod":2,"modArcDepth":0.25,"points":[{"t":0,"f":440},{"t":2,"f":440}]},{"id":2,"waveformId":0,"envelopeId":0,"points":[{"t":0,"f":220},{"t":2,"f":880}]}]}]})";
         check (mc.loadFromVar (juce::JSON::parse (json)), "modulation: the test piece loads");
-        check (mc.arcModulatorForTest (1) == 2 && std::abs (mc.arcModDepthForTest (1) - 0.25) < 1e-9,
+        check (upic::selftest::arcModulator (mc, 1) == 2 && std::abs (upic::selftest::arcModDepth (mc, 1) - 0.25) < 1e-9,
                "modulation: the relationship survives the load");
 
         // the UI path: assign, undo, refuse a cycle
         mc.selectArcsForTest ({ 1 });
         mc.modApplyForTest (2, 0, 0.5);
-        check (mc.arcModulatorForTest (1) == 2 && mc.arcModTargetForTest (1) == 0
-               && std::abs (mc.arcModDepthForTest (1) - 0.5) < 1e-9,
+        check (upic::selftest::arcModulator (mc, 1) == 2 && upic::selftest::arcModTarget (mc, 1) == 0
+               && std::abs (upic::selftest::arcModDepth (mc, 1) - 0.5) < 1e-9,
                "modulation: the panel assigns the modulator");
         mc.undo();
-        check (mc.arcModulatorForTest (1) == 2,
+        check (upic::selftest::arcModulator (mc, 1) == 2,
                "modulation: the assignment is one undo step (back to the loaded value)");
 
         mc.selectArcsForTest ({ 2 });
         mc.modApplyForTest (1, 0, 0.5);   // 1 -> 2 -> 1 would be a cycle
-        check (mc.arcModulatorForTest (2) == -1,
+        check (upic::selftest::arcModulator (mc, 2) == -1,
                "modulation: the panel refuses a cycle");
 
         mc.selectArcsForTest ({ 1 });
         mc.modApplyForTest (1, 0, 0.5);   // self
-        check (mc.arcModulatorForTest (1) == 2,
+        check (upic::selftest::arcModulator (mc, 1) == 2,
                "modulation: the panel refuses self-modulation");
 
         const juce::String cycJson = R"({"currentPage":0,"pages":[{"duration":2.0,"arcs":[{"id":1,"waveformId":0,"envelopeId":0,"mod":2,"points":[{"t":0,"f":440},{"t":2,"f":440}]},{"id":2,"waveformId":0,"envelopeId":0,"mod":1,"points":[{"t":0,"f":220},{"t":2,"f":880}]}]}]})";
         auto mc2Holder = std::make_unique<MainComponent> (true);
         auto& mc2 = *mc2Holder;
         check (mc2.loadFromVar (juce::JSON::parse (cycJson))
-               && mc2.arcModulatorForTest (1) == -1 && mc2.arcModulatorForTest (2) == -1,
+               && upic::selftest::arcModulator (mc2, 1) == -1 && upic::selftest::arcModulator (mc2, 2) == -1,
                "modulation: a cyclic file is repaired on load");
 
         const juce::String missJson = R"({"currentPage":0,"pages":[{"duration":2.0,"arcs":[{"id":1,"waveformId":0,"envelopeId":0,"mod":99,"points":[{"t":0,"f":440},{"t":2,"f":440}]}]}]})";
         auto mc3Holder = std::make_unique<MainComponent> (true);
         auto& mc3 = *mc3Holder;
         check (mc3.loadFromVar (juce::JSON::parse (missJson))
-               && mc3.arcModulatorForTest (1) == -1,
+               && upic::selftest::arcModulator (mc3, 1) == -1,
                "modulation: a missing modulator is dropped on load");
     }
 }
@@ -351,14 +352,14 @@ void upic::runChannelModelChecks (upic::SelfTest& t)
                && std::abs (mc.channelGainAtForTest (0) - 0.5f) < 1e-6f
                && mc.channelEnvelopePointsAtForTest (0) == 2,
                "channels: the bank and its curve survive the load");
-        check (mc.arcChannelForTest (1) == 2, "channels: the arc keeps its channel");
+        check (upic::selftest::arcChannel (mc, 1) == 2, "channels: the arc keeps its channel");
 
         const auto saved = mc.pieceToVar();
         check (saved.hasProperty ("channels"), "channels: the bank travels with the piece");
         auto mc2Holder = std::make_unique<MainComponent> (true);
         auto& mc2 = *mc2Holder;
         check (mc2.loadFromVar (saved) && mc2.channelCountForTest() == 2
-               && mc2.arcChannelForTest (1) == 2,
+               && upic::selftest::arcChannel (mc2, 1) == 2,
                "channels: the bank survives a round trip");
 
         check (! mc.pieceToVar().hasProperty ("channels") == false,
@@ -385,13 +386,13 @@ void upic::runChannelModelChecks (upic::SelfTest& t)
         mc.channelMuteForTest (false);
         mc.selectArcsForTest ({ 1, 2 });
         mc.channelAssignForTest (id);
-        check (mc.arcChannelForTest (1) == id && mc.arcChannelForTest (2) == id,
+        check (upic::selftest::arcChannel (mc, 1) == id && upic::selftest::arcChannel (mc, 2) == id,
                "channels: the panel routes the selection");
         mc.channelDeleteForTest();
-        check (mc.channelCountForTest() == 0 && mc.arcChannelForTest (1) == 0,
+        check (mc.channelCountForTest() == 0 && upic::selftest::arcChannel (mc, 1) == 0,
                "channels: deleting the channel returns its arcs to Main");
         mc.undo();
-        check (mc.channelCountForTest() == 1 && mc.arcChannelForTest (1) == id,
+        check (mc.channelCountForTest() == 1 && upic::selftest::arcChannel (mc, 1) == id,
                "channels: the delete is one undo step");
         mc.closeChannelPanelForTest();
         check (! mc.channelPanelOpenForTest(), "channels: the mixer closes");
@@ -402,7 +403,7 @@ void upic::runChannelModelChecks (upic::SelfTest& t)
         auto& mc = *mcHolder;
         const juce::String oldJson = R"({"currentPage":0,"pages":[{"duration":2.0,"arcs":[{"id":1,"waveformId":0,"envelopeId":0,"points":[{"t":0,"f":220},{"t":2,"f":440}]}]}]})";
         check (mc.loadFromVar (juce::JSON::parse (oldJson))
-               && mc.channelCountForTest() == 0 && mc.arcChannelForTest (1) == 0,
+               && mc.channelCountForTest() == 0 && upic::selftest::arcChannel (mc, 1) == 0,
                "channels: an old piece has no channels");
         check (! mc.pieceToVar().hasProperty ("channels"),
                "channels: a piece without channels writes no key");
@@ -414,7 +415,7 @@ void upic::runChannelModelChecks (upic::SelfTest& t)
         auto& mc = *mcHolder;
         const juce::String json = R"({"currentPage":0,"channels":[{"id":1,"name":"A"}],"pages":[{"duration":2.0,"arcs":[{"id":1,"waveformId":0,"envelopeId":0,"ch":99,"points":[{"t":0,"f":440},{"t":2,"f":440}]}]}]})";
         check (mc.loadFromVar (juce::JSON::parse (json))
-               && mc.arcChannelForTest (1) == 0,
+               && upic::selftest::arcChannel (mc, 1) == 0,
                "channels: a missing channel returns the arc to Main");
 
         juce::String big = "{\"currentPage\":0,\"channels\":[";
@@ -506,14 +507,14 @@ void upic::runChannelUiChecks (upic::SelfTest& t)
 
     mc.selectArcsForTest ({ 1, 2 });
     mc.channelAssignForTest (id);
-    check (mc.arcChannelForTest (1) == id && mc.arcChannelForTest (2) == id,
+    check (upic::selftest::arcChannel (mc, 1) == id && upic::selftest::arcChannel (mc, 2) == id,
            "mixer ui: the panel routes the selection");
 
     mc.channelDeleteForTest();
-    check (mc.channelCountForTest() == 0 && mc.arcChannelForTest (1) == 0,
+    check (mc.channelCountForTest() == 0 && upic::selftest::arcChannel (mc, 1) == 0,
            "mixer ui: deleting the channel returns its arcs to Main");
     mc.undo();
-    check (mc.channelCountForTest() == 1 && mc.arcChannelForTest (1) == id,
+    check (mc.channelCountForTest() == 1 && upic::selftest::arcChannel (mc, 1) == id,
            "mixer ui: the delete is one undo step");
 
     mc.closeChannelPanelForTest();

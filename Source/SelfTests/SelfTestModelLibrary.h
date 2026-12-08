@@ -11,6 +11,7 @@
 
 #include <JuceHeader.h>
 #include "SelfTest.h"
+#include "SelfTestPageAccess.h"
 #include "../MainComponent.h"
 #include "../AllocCounter.h"
 #include "../LibraryRepository.h"
@@ -161,21 +162,21 @@ void upic::runLibraryModelChecks (upic::SelfTest& t)
                "library: only the selected arcs move to the fork",
                juce::String (mc.waveformUseCountForTest (fresh)) + "/"
                + juce::String (mc.waveformUseCountForTest (10)));
-        check (mc.arcWaveformIdForTest (1) == fresh
-               && mc.arcWaveformIdForTest (2) == 10
-               && mc.pageArcWaveformIdForTest (1, 1) == 10,
+        check (upic::selftest::arcWaveformId (mc, 1) == fresh
+               && upic::selftest::arcWaveformId (mc, 2) == 10
+               && upic::selftest::pageArcWaveformId (mc, 1, 1) == 10,
                "library: the fork rewrites only the current page's selection");
         check (mc.undoDepth() == depth0 + 1,
                "library: Make unique is one undo step",
                juce::String (mc.undoDepth()) + " vs " + juce::String (depth0 + 1));
         mc.undo();
         check (mc.waveformCountForTest() == before
-               && mc.arcWaveformIdForTest (1) == 10
+               && upic::selftest::arcWaveformId (mc, 1) == 10
                && mc.waveformUseCountForTest (10) == 4,
                "library: undo restores the shared wavetable");
         mc.redo();
         check (mc.waveformCountForTest() == before + 1
-               && mc.arcWaveformIdForTest (1) == fresh,
+               && upic::selftest::arcWaveformId (mc, 1) == fresh,
                "library: redo restores the fork");
     }
 
@@ -251,10 +252,10 @@ void upic::runLibraryModelChecks (upic::SelfTest& t)
                "library: Delete removes the wavetable and selects the replacement",
                juce::String (mc.waveformCountForTest()) + "/"
                + juce::String (mc.documentForTest().selection().wave));
-        check (mc.arcWaveformIdForTest (1) == 11
-               && mc.arcWaveformIdForTest (2) == 11
-               && mc.pageArcWaveformIdForTest (1, 1) == 11
-               && mc.pageArcWaveformIdForTest (1, 2) == 11,
+        check (upic::selftest::arcWaveformId (mc, 1) == 11
+               && upic::selftest::arcWaveformId (mc, 2) == 11
+               && upic::selftest::pageArcWaveformId (mc, 1, 1) == 11
+               && upic::selftest::pageArcWaveformId (mc, 1, 2) == 11,
                "library: the replacement is rewritten on every page");
         check (mc.waveformUseCountForTest (11) == 4
                && mc.waveformUseCountForTest (12) == 0,
@@ -264,12 +265,12 @@ void upic::runLibraryModelChecks (upic::SelfTest& t)
                "library: Delete is one undo step");
         mc.undo();
         check (mc.waveformCountForTest() == 3
-               && mc.arcWaveformIdForTest (1) == 10
-               && mc.pageArcWaveformIdForTest (1, 1) == 10,
+               && upic::selftest::arcWaveformId (mc, 1) == 10
+               && upic::selftest::pageArcWaveformId (mc, 1, 1) == 10,
                "library: undo restores the deleted wavetable and its references");
         mc.redo();
         check (mc.waveformCountForTest() == 2
-               && mc.arcWaveformIdForTest (1) == 11,
+               && upic::selftest::arcWaveformId (mc, 1) == 11,
                "library: redo restores the replacement");
     }
 
@@ -321,14 +322,14 @@ void upic::runLibraryModelChecks (upic::SelfTest& t)
                "library: Delete removes the envelope and selects the replacement",
                juce::String (mc.envelopeCountForTest()) + "/"
                + juce::String (mc.documentForTest().selection().envelope));
-        check (mc.arcEnvelopeIdForTest (1) == 22
-               && mc.arcEnvelopeIdForTest (2) == 22
-               && mc.pageArcEnvelopeIdForTest (1, 1) == 22
-               && mc.pageArcEnvelopeIdForTest (1, 2) == 22,
+        check (upic::selftest::arcEnvelopeId (mc, 1) == 22
+               && upic::selftest::arcEnvelopeId (mc, 2) == 22
+               && upic::selftest::pageArcEnvelopeId (mc, 1, 1) == 22
+               && upic::selftest::pageArcEnvelopeId (mc, 1, 2) == 22,
                "library: the envelope replacement is rewritten on every page");
-        check (mc.arcPmIndexEnvForTest (1) == 21,
+        check (upic::selftest::arcPmIndexEnv (mc, 1) == 21,
                "library: deleting the amp envelope leaves the PM slot alone",
-               juce::String (mc.arcPmIndexEnvForTest (1)));
+               juce::String (upic::selftest::arcPmIndexEnv (mc, 1)));
         check (mc.envelopeUseCountForTest (22) == 4
                && mc.envelopeUseCountForTest (21) == 1,
                "library: the envelope replacement inherits the amp uses");
@@ -336,8 +337,8 @@ void upic::runLibraryModelChecks (upic::SelfTest& t)
                "library: envelope Delete is one undo step");
         mc.undo();
         check (mc.envelopeCountForTest() == 3
-               && mc.arcEnvelopeIdForTest (1) == 20
-               && mc.pageArcEnvelopeIdForTest (1, 1) == 20,
+               && upic::selftest::arcEnvelopeId (mc, 1) == 20
+               && upic::selftest::pageArcEnvelopeId (mc, 1, 1) == 20,
                "library: undo restores the deleted envelope");
     }
 
@@ -347,12 +348,12 @@ void upic::runLibraryModelChecks (upic::SelfTest& t)
         const bool ok = edit ("Delete the envelope",
                               [&mc]{ return mc.libraryDeleteEnvelope (22); });
         check (ok && mc.envelopeCountForTest() == 2
-               && mc.arcPmIndexEnvForTest (1) == 22
-               && mc.pageArcPmIndexEnvForTest (0, 1) == 22
-               && mc.pageArcPmIndexEnvForTest (1, 1) == 0,
+               && upic::selftest::arcPmIndexEnv (mc, 1) == 22
+               && upic::selftest::pageArcPmIndexEnv (mc, 0, 1) == 22
+               && upic::selftest::pageArcPmIndexEnv (mc, 1, 1) == 0,
                "library: deleting a PM envelope rewrites the PM slot on every page",
-               juce::String (mc.arcPmIndexEnvForTest (1)));
-        check (mc.arcEnvelopeIdForTest (1) == 20,
+               juce::String (upic::selftest::arcPmIndexEnv (mc, 1)));
+        check (upic::selftest::arcEnvelopeId (mc, 1) == 20,
                "library: deleting the PM envelope leaves the amp slot alone");
     }
 
@@ -463,9 +464,9 @@ void upic::runLibraryModelChecks (upic::SelfTest& t)
         check (started && mc.envelopeCountForTest() == before + 1 && fresh != 20,
                "library: editing a shared envelope forks it",
                juce::String (mc.envelopeCountForTest()) + "/" + juce::String (fresh));
-        check (mc.arcEnvelopeIdForTest (1) == fresh
-               && mc.arcEnvelopeIdForTest (2) == 20
-               && mc.pageArcEnvelopeIdForTest (1, 1) == 20,
+        check (upic::selftest::arcEnvelopeId (mc, 1) == fresh
+               && upic::selftest::arcEnvelopeId (mc, 2) == 20
+               && upic::selftest::pageArcEnvelopeId (mc, 1, 1) == 20,
                "library: only the selected arc moves to the envelope fork");
         const int points0 = envEd != nullptr ? envEd->pointCount() : -1;
         const bool added = envEd != nullptr && envEd->addPoint();
@@ -479,7 +480,7 @@ void upic::runLibraryModelChecks (upic::SelfTest& t)
                juce::String (mc.undoDepth()) + " vs " + juce::String (depth0 + 1));
         mc.undo();
         check (mc.envelopeCountForTest() == before
-               && mc.arcEnvelopeIdForTest (1) == 20
+               && upic::selftest::arcEnvelopeId (mc, 1) == 20
                && mc.documentForTest().selection().envelope == 20,
                "library: undo removes the fork and its edit");
     }
@@ -819,7 +820,7 @@ void upic::runAmpTableChecks (upic::SelfTest& t)
 
         mc.selectArcsForTest ({ 1 });
         mc.ampTableAssignForTest (1);
-        check (mc.arcAmpTableIdForTest (1) == 1,
+        check (upic::selftest::arcAmpTableId (mc, 1) == 1,
                "amp tables: the assignment reaches the arc");
 
         mc.openAmpTableEditorForTest();
@@ -847,7 +848,7 @@ void upic::runAmpTableChecks (upic::SelfTest& t)
         check (mc2.loadFromVar (saved) && mc2.ampTableCountForTest() == 1,
                "amp tables: the piece loads with its bank");
         check (std::abs (mc2.ampTableValueForTest (0, 0.5f) - 0.25f) < 1e-5f
-               && mc2.arcAmpTableIdForTest (1) == 1,
+               && upic::selftest::arcAmpTableId (mc2, 1) == 1,
                "amp tables: the table and the arc's reference survive a round trip");
 
         mc.ampTableNewForTest();
@@ -862,7 +863,7 @@ void upic::runAmpTableChecks (upic::SelfTest& t)
         auto& mc = *mcHolder;
         const juce::String oldJson = R"({"currentPage":0,"pages":[{"duration":2.0,"arcs":[{"id":1,"waveformId":0,"envelopeId":0,"points":[{"t":0,"f":220},{"t":2,"f":440}]}]}]})";
         check (mc.loadFromVar (juce::JSON::parse (oldJson)), "amp tables: an old piece loads");
-        check (mc.ampTableCountForTest() == 0 && mc.arcAmpTableIdForTest (1) == -1,
+        check (mc.ampTableCountForTest() == 0 && upic::selftest::arcAmpTableId (mc, 1) == -1,
                "amp tables: an old piece has no tables and no references");
     }
 }

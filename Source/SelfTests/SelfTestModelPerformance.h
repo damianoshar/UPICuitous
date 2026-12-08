@@ -11,6 +11,7 @@
 
 #include <JuceHeader.h>
 #include "SelfTest.h"
+#include "SelfTestPageAccess.h"
 #include "../MainComponent.h"
 #include "../AllocCounter.h"
 #include "../LibraryRepository.h"
@@ -262,18 +263,18 @@ void upic::runWP8CommandChecks (upic::SelfTest& t)
     check (mc.loadFromVar (juce::JSON::parse (json)),
            "WP8 the piece with two groups loads");
 
-    const auto before1 = mc.arcPointsForTest (1);
-    const auto before2 = mc.arcPointsForTest (2);
-    const auto before3 = mc.arcPointsForTest (3);
+    const auto before1 = upic::selftest::arcPoints (mc, 1);
+    const auto before2 = upic::selftest::arcPoints (mc, 2);
+    const auto before3 = upic::selftest::arcPoints (mc, 3);
 
     // --- the scope is the group -----------------------------------------
     mc.setTransformScopeForTest (1, 1);   // the group G1
     const int depthBefore = mc.undoDepth();
     check (mc.transformArcsForTest (MainComponent::transformRotateLeft),
            "WP8 the transform command runs");
-    check (mc.arcPointsForTest (1) != before1,
+    check (upic::selftest::arcPoints (mc, 1) != before1,
            "WP8 the group's arc is transformed");
-    check (mc.arcPointsForTest (2) == before2 && mc.arcPointsForTest (3) == before3,
+    check (upic::selftest::arcPoints (mc, 2) == before2 && upic::selftest::arcPoints (mc, 3) == before3,
            "WP8 the transform respects the group's membership");
 
     // --- one command, one undo step -------------------------------------
@@ -283,7 +284,7 @@ void upic::runWP8CommandChecks (upic::SelfTest& t)
 
     // --- the undo gives the points back exactly -------------------------
     mc.undo();
-    check (mc.arcPointsForTest (1) == before1,
+    check (upic::selftest::arcPoints (mc, 1) == before1,
            "WP8 the undo restores the exact points");
     check (mc.undoDepth() == depthBefore,
            "WP8 the undo takes the step back");
@@ -296,7 +297,7 @@ void upic::runWP8CommandChecks (upic::SelfTest& t)
            "WP8 the command refuses when nothing is selected");
     check (mc.undoDepth() == depthNow,
            "WP8 a refused command adds no undo step");
-    check (mc.arcPointsForTest (1) == before1,
+    check (upic::selftest::arcPoints (mc, 1) == before1,
            "WP8 a refused command changes nothing");
 
     // --- the repeat adds copies with their own ids -----------------------

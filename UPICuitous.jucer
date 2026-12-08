@@ -92,6 +92,7 @@
         <FILE id="sR8m07" name="SelfTestModelModulation.h" compile="0" resource="0" file="Source/SelfTests/SelfTestModelModulation.h"/>
         <FILE id="sR8f08" name="SelfTestModelPerformance.h" compile="0" resource="0" file="Source/SelfTests/SelfTestModelPerformance.h"/>
         <FILE id="sR8w09" name="SelfTestModelWorkspace.h" compile="0" resource="0" file="Source/SelfTests/SelfTestModelWorkspace.h"/>
+        <FILE id="sP9a01" name="SelfTestPageAccess.h" compile="0" resource="0" file="Source/SelfTests/SelfTestPageAccess.h"/>
         <FILE id="sR8g10" name="SelfTestModelFormat.h" compile="0" resource="0" file="Source/SelfTests/SelfTestModelFormat.h"/>
         <FILE id="sTs15" name="SelfTestSnapshot.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestSnapshot.cpp"/>
         <FILE id="sTu16" name="SelfTestUi.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestUi.cpp"/>

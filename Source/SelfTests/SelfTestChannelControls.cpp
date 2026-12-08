@@ -1,5 +1,6 @@
 #include <JuceHeader.h>
 #include "SelfTest.h"
+#include "SelfTestPageAccess.h"
 #include "../MainComponent.h"
 #include "../ChannelControls.h"
 
@@ -261,9 +262,9 @@ void upic::runChannelControlsChecks (upic::SelfTest& t)
     const int undoBefore = mc.undoDepth();
 
     chBox->setSelectedId (2, juce::sendNotificationSync);
-    check (mc.arcChannelForTest (1) == channelId,
+    check (upic::selftest::arcChannel (mc, 1) == channelId,
            "R5.9 picking a channel routes the arcs",
-           juce::String (mc.arcChannelForTest (1)));
+           juce::String (upic::selftest::arcChannel (mc, 1)));
     check (mc.undoDepth() == undoBefore + 1,
            "R5.9 the routing is one undo step",
            juce::String (undoBefore) + " -> " + juce::String (mc.undoDepth()));
@@ -273,9 +274,9 @@ void upic::runChannelControlsChecks (upic::SelfTest& t)
 
     const int undoAfterRoute = mc.undoDepth();
     chBox->setSelectedId (1, juce::sendNotificationSync);
-    check (mc.arcChannelForTest (1) == 0,
+    check (upic::selftest::arcChannel (mc, 1) == 0,
            "R5.9 picking Main brings the arcs back",
-           juce::String (mc.arcChannelForTest (1)));
+           juce::String (upic::selftest::arcChannel (mc, 1)));
     check (mc.undoDepth() == undoAfterRoute + 1,
            "R5.9 the route back is one undo step",
            juce::String (undoAfterRoute) + " -> " + juce::String (mc.undoDepth()));
@@ -285,7 +286,7 @@ void upic::runChannelControlsChecks (upic::SelfTest& t)
 
     // one undo takes the arcs back to the channel they came from
     mc.undo();
-    check (mc.arcChannelForTest (1) == channelId,
+    check (upic::selftest::arcChannel (mc, 1) == channelId,
            "R5.9 one undo takes the arcs back to the channel",
-           juce::String (mc.arcChannelForTest (1)));
+           juce::String (upic::selftest::arcChannel (mc, 1)));
 }
