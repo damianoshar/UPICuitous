@@ -110,9 +110,12 @@ the shell work and route the write through `documentForTest()`.
    sites read the page itself. The 14 id lookups (`arcChannelForTest`,
    `arcWaveformIdForTest`, ...) went next, into `SelfTestPageAccess.h` under
    `Source/SelfTests/`: they walk `pageForTest()` and keep the hooks' -1 / -2
-   fallbacks, so the shell's header names none of them. The banks
-   (`channels`, `waveforms`, `sequences`, `envelopes`, `ampTables`) are what
-   is left of this cohort.
+   fallbacks, so the shell's header names none of them. The banks went last:
+   five doors (`waveformsForTest()`, `envelopesForTest()`,
+   `channelsForTest()`, `sequencesForTest()`, `ampTablesForTest()`) return
+   the real vectors, and 278 call sites read their rows. What remains of this
+   cohort reads UI state rather than the model: the panels' open flags, the
+   combo boxes' selection and the editors' fields.
 3. **The 45 `control_setter` + 44 `callback_driver` hooks.** These are the
    genuine UI seam: they click a button, drag a slider, fire a callback. They
    are the hardest to remove without a test target, and the best candidates

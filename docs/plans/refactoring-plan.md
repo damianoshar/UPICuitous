@@ -9886,4 +9886,33 @@ unchanged.
 unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS,
 boundaries 37/37 checker tests and 7 rules / 0 violations (90 source files).
 
+### The bank record (2026-12-08)
+
+**The problem.** The member-read cohort's model half was the banks: 23 hooks
+that aped a field of `waveforms`, `envelopes`, `channels`, `sequences` or
+`ampTables` - their counts, ids, names, gain, mute, loop, the envelope's
+point count, the sequence points' time, page and position, the amplitude
+table's value - and 278 call sites. `channelSoloAtForTest` had no caller
+left, so 22 remained to rewrite.
+
+**The doors.** One per bank: `waveformsForTest()`, `envelopesForTest()`,
+`channelsForTest()`, `sequencesForTest()` and `ampTablesForTest()`, each
+returning the real `const std::vector<T>&`. Five doors replace 22 hooks.
+
+**The rewrite.** 278 call sites in 12 suite files read the bank rows
+directly - e.g. `mc.waveformCountForTest()` became
+`(int) mc.waveformsForTest().size()` and
+`mc.seqPointTAtForTest (0, 1)` became
+`mc.sequencesForTest()[0].points[1].t`. The index guards the hooks carried
+are gone: every site indexes a row it has just counted or asserted. The
+check bodies, their names and their order are unchanged.
+
+**What remains of the cohort.** UI state, not the model: the panels' open
+flags, the combo boxes' selection, the editors' fields, the library managers
+and the runtime's counters.
+
+**The gate.** App selftest 4,305/4,305, legacy fixture `8BF28ABA7975`
+unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS,
+boundaries 37/37 checker tests and 7 rules / 0 violations (90 source files).
+
 
