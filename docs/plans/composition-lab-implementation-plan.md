@@ -448,6 +448,38 @@ Goal: a coherent workflow across the two apps.
 - Acceptance: round-trip CompositionLab -> host -> export; the loss inspector
   reports what the formats cannot say.
 
+Status: the shared offline renderer and the export/handoff path are in place.
+
+- `core/OfflineRender` renders composition events with the tempo map,
+  quarter-tone pitches, chord tones, dynamics and a simple attack/release
+  envelope, at a configurable sample rate (mono or stereo) and with a tail.
+  `writeWavPcm16` writes a RIFF/WAVE file. This is the only renderer: the lab
+  does not start a second audio engine. The audition artifact is the WAV; live
+  playback remains the host's job (the host plays the same V8 document).
+- `upic/MidiExport` writes a format-0 SMF at 960 ticks per quarter: tempo
+  markers from the tempo map, time signatures from the meter map, one note per
+  pitch (chords become simultaneous notes), a channel per voice (voices above 16
+  fold) and velocity from dynamics. The loss report counts quarter-tone
+  roundings, clamped pitches and folded voices, and records the non-representable
+  items (phrases, tuplet provenance, segments/reduction records).
+- The MusicXML result now carries a loss list: quantised durations, phrases,
+  segments, reduction records, tuplet notation, and articulations/techniques.
+- Export tab: Render WAV, Export MIDI and Export MusicXML write the files and
+  show the loss report; Save handoff writes the current V8 document to
+  `guerrero-handoff.json` in the temp folder, with Reveal and Copy path. The
+  host opens the handoff in its workbench. The 3D station file export is the
+  Phase 6 path.
+- `--export-check` renders, writes the WAV, exports MIDI/MusicXML and
+  round-trips the document headlessly.
+
+Recorded design decisions: offline rendering only in the lab (real-time audio
+would link the audio device modules and duplicate the host's engine); MIDI is
+semitone-quantised with an explicit loss count; the handoff is a file rather
+than a live process handshake, because the shared V8 document is the contract.
+
+Deferred: real-time lab playback and scrubbing, a graphical loss diff, MIDI
+import, and recent-file lists beyond the single handoff path.
+
 ### Phase 9 - acceptance and hardening (ongoing)
 
 - Real-window pass for the new views (CompositionLab and the host workbench).

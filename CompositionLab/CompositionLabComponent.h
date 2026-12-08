@@ -3,6 +3,7 @@
 #include <JuceHeader.h>
 
 #include "CompositionLabDocument.h"
+#include "ExportPanel.h"
 #include "GeneratorLabPanel.h"
 #include "ModulationPanel.h"
 #include "ReductionPanel.h"
@@ -73,6 +74,7 @@ private:
     ModulationPanel modulationPanel;
     ReductionPanel reductionPanel;
     Station3DPanel stationPanel;
+    ExportPanel exportPanel;
     juce::TabbedComponent tabs { juce::TabbedButtonBar::TabsAtTop };
 
     guerrero::Composition composition;

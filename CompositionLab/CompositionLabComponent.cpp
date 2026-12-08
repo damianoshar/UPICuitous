@@ -92,6 +92,7 @@ CompositionLabComponent::CompositionLabComponent()
     tabs.addTab ("Modulate", juce::Colour (0xff23252e), &modulationPanel, false);
     tabs.addTab ("Reduce", juce::Colour (0xff23252e), &reductionPanel, false);
     tabs.addTab ("3D", juce::Colour (0xff23252e), &stationPanel, false);
+    tabs.addTab ("Export", juce::Colour (0xff23252e), &exportPanel, false);
     addAndMakeVisible (tabs);
 
     generatorPanel.onPreviewChanged = [this]
@@ -259,6 +260,7 @@ void CompositionLabComponent::loadDocument (const juce::File& file)
     modulationPanel.setComposition (&composition);
     reductionPanel.setComposition (&composition);
     stationPanel.setComposition (&composition);
+    exportPanel.setComposition (&composition);
     scoreView.setComposition (&composition);
     refreshVoiceFilter();
     refreshMeasureBoxes();

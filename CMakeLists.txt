@@ -138,6 +138,7 @@ if (GUERRERO_AVAILABLE)
         "${GUERRERO_SOURCE_DIR}/guerrero/core/Segmentation.cpp"
         "${GUERRERO_SOURCE_DIR}/guerrero/core/Modulation.cpp"
         "${GUERRERO_SOURCE_DIR}/guerrero/core/EventHash.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/core/OfflineRender.cpp"
         "${GUERRERO_SOURCE_DIR}/guerrero/core/FormalPlan.cpp"
         "${GUERRERO_SOURCE_DIR}/guerrero/core/FormalSection.cpp"
         "${GUERRERO_SOURCE_DIR}/guerrero/generator/Generator.cpp"
@@ -145,7 +146,8 @@ if (GUERRERO_AVAILABLE)
         "${GUERRERO_SOURCE_DIR}/guerrero/geometry/Station3D.cpp"
         "${GUERRERO_SOURCE_DIR}/guerrero/reduction/Reduction.cpp"
         "${GUERRERO_SOURCE_DIR}/guerrero/upic/GuerreroUpicPlan.cpp"
-        "${GUERRERO_SOURCE_DIR}/guerrero/upic/CompositionMusicXml.cpp")
+        "${GUERRERO_SOURCE_DIR}/guerrero/upic/CompositionMusicXml.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/upic/MidiExport.cpp")
     target_sources(UPICuitous PRIVATE ${GUERRERO_ENGINE_SOURCES})
 endif()
 

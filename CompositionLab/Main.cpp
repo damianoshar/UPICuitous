@@ -4,10 +4,13 @@
 #include "CompositionLabDocument.h"
 #include "guerrero/core/CompositionIO.h"
 #include "guerrero/core/Modulation.h"
+#include "guerrero/core/OfflineRender.h"
 #include "guerrero/core/Segmentation.h"
 #include "guerrero/geometry/Station3D.h"
 #include "guerrero/reduction/Reduction.h"
 #include "guerrero/generator/Generator.h"
+#include "guerrero/upic/CompositionMusicXml.h"
+#include "guerrero/upic/MidiExport.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -685,6 +688,69 @@ public:
                           << ", dropped " << projected.dropped
                           << "; object " << objectEvents.events.size()
                           << " events; file reloaded\n";
+            }
+            quit();
+            return;
+        }
+
+        const int exportCheck = args.indexOf ("--export-check");
+        if (exportCheck >= 0 && exportCheck + 1 < args.size())
+        {
+            guerrero::Composition composition;
+            juce::String error;
+            if (! loadDocumentFile (juce::File (args[exportCheck + 1]),
+                                    composition, error))
+            {
+                std::cout << "FAIL " << error << '\n';
+                setApplicationReturnValue (1);
+                quit();
+                return;
+            }
+
+            guerrero::OfflineRenderOptions options;
+            options.sampleRate = 8000.0;
+            options.tailSeconds = 0.1;
+            const auto rendered =
+                guerrero::renderComposition (composition, options);
+            std::vector<std::uint8_t> wav;
+            std::string wavError;
+            bool ok = rendered.success
+                && guerrero::writeWavPcm16 (rendered.samples, options.channels,
+                                            options.sampleRate, wav, wavError)
+                && wav.size()
+                       == 44u + rendered.frames
+                                    * (std::uint64_t) options.channels * 2u;
+
+            const auto midi = guerrero::exportCompositionMidi (composition);
+            ok = ok && midi.success && midi.notes > 0 && ! midi.bytes.empty();
+
+            const auto xml = guerrero::exportCompositionMusicXml (composition);
+            ok = ok && xml.success
+                && xml.text.find ("score-partwise") != std::string::npos;
+
+            const auto saved = guerrero::saveComposition (composition);
+            const auto reloaded = saved.success
+                ? guerrero::loadComposition (saved.text)
+                : guerrero::CompositionLoadResult{};
+            ok = ok && saved.success && reloaded.success
+                && reloaded.composition.events.size()
+                       == composition.events.size();
+
+            if (! ok)
+            {
+                std::cout << "FAIL the export check failed: " << rendered.error
+                          << wavError << midi.error << xml.error
+                          << saved.error << reloaded.error << '\n';
+                setApplicationReturnValue (1);
+            }
+            else
+            {
+                std::cout << "render " << rendered.frames << " frames, wav "
+                          << wav.size() << " bytes; midi " << midi.notes
+                          << " notes (" << midi.losses.size() << " losses); musicxml "
+                          << xml.text.size() << " chars ("
+                          << xml.losses.size() << " losses); handoff "
+                          << reloaded.composition.events.size() << " events\n";
             }
             quit();
             return;
