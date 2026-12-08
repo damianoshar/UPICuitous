@@ -126,6 +126,11 @@ void ScoreView::computeExtents()
         addTime (mass.startTime.toDouble() + mass.duration.toDouble());
     for (const auto& section : composition->sections)
         addTime (section.startTime.toDouble() + section.duration.toDouble());
+    for (const auto& segment : composition->segmentations)
+    {
+        addTime (segment.sourceStart.toDouble() + segment.sourceDuration.toDouble());
+        addTime (segment.destinationStart.toDouble() + (double) segment.slotCount);
+    }
 
     if (! havePitch)
     {
