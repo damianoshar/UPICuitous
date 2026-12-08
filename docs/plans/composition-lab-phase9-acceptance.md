@@ -34,6 +34,7 @@ Evidence tags: **[R]** reproduced in this workspace; **[C]** code-inspected;
 | Score | `--score-check docs/fixtures/compositionlab-alignment.json` | events/voices/meters/phrases/segments/layer/grid counts [R] |
 | Segmentation | `--segmentation-check docs/fixtures/compositionlab-alignment.json` | proportional 2/2 exact, equal mesh quantised, exit 0 [R] |
 | Second layer | `--second-layer-check docs/fixtures/compositionlab-alignment.json` | poured 2, reloaded 3 events [R] |
+| Parameter controls | `--control-check` | all nine generators' sliders have positive IncDec steps [R] |
 
 The generator check prints the nine golden hashes; the modulation check reports
 the transposition/retrograde/fractal invariants; the reduction check reports the
@@ -128,6 +129,7 @@ $lab    = 'UPICuitous/build-pinned/CompositionLab_artefacts/Release/CompositionL
 ctest --test-dir guerrero/out/verify -C Release
 & 'UPICuitous/build-pinned/UPICuitous_artefacts/Release/UPICuitous.exe' --selftest
 & $lab --generator-check
+& $lab --control-check
 & $lab --modulation-check   UPICuitous/docs/fixtures/compositionlab-two-voices.json
 & $lab --reduction-check    UPICuitous/docs/fixtures/compositionlab-two-voices.json
 & $lab --station-check      UPICuitous/docs/fixtures/compositionlab-two-voices.json
@@ -163,6 +165,12 @@ aesthetic verdict.
   "3D station"; shortened the modulation labels and the panel status defaults;
   enabled shrink-to-fit on the status labels; brightened the measure and
   note-name labels. The screenshots were regenerated after these fixes.
+- The pass also caught a functional UI bug: the numeric parameter sliders
+  were configured with a zero IncDec interval, so their +/- buttons moved by
+  zero. The step is now chosen from each parameter's magnitude and range
+  (0.1 for the matrix entries and durationBeats, 0.01 for dynamics, 1 for
+  angles, 10 for Hz ranges, and so on). `--control-check` walks every generator
+  and fails if any slider has a non-positive interval.
 - Remaining: the human aesthetic verdict (spacing, colour, score legibility,
   viewport feel) and the device/plugin passes.
 

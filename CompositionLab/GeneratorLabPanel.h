@@ -22,6 +22,10 @@ public:
 
     void setComposition (guerrero::Composition* composition);
 
+    // Regression check: every numeric parameter slider must have a positive
+    // IncDec step, otherwise its +/- buttons move by zero.
+    std::vector<std::string> sliderStepProblems();
+
     const guerrero::generator::GeneratedMaterial* preview() const;
     const std::vector<guerrero::MusicalEvent>* previewEvents() const;
 

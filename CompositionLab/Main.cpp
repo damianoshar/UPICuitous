@@ -758,10 +758,31 @@ public:
             return;
         }
 
+        const int controlCheck = args.indexOf ("--control-check");
+    if (controlCheck >= 0)
+    {
+        GeneratorLabPanel panel;
+        const auto problems = panel.sliderStepProblems();
+        if (! problems.empty())
+        {
+            std::cout << "FAIL zero or invalid slider steps:" << std::flush;
+            for (const auto& problem : problems)
+                std::cout << ' ' << problem;
+            std::cout << '\n' << std::flush;
+            setApplicationReturnValue (1);
+        }
+        else
+        {
+            std::cout << "all generator sliders have positive steps" << std::endl;
+        }
+        quit();
+        return;
+    }
+
         const int screenshot = args.indexOf ("--screenshot");
         if (screenshot >= 0 && screenshot + 1 < args.size())
         {
-            mainWindow = std::make_unique<MainWindow> (getApplicationName());
+        mainWindow = std::make_unique<MainWindow> (getApplicationName());
             mainWindow->setVisible (true);
 
             const int document = args.indexOf ("--document");

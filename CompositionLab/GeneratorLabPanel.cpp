@@ -61,6 +61,28 @@ void GeneratorLabPanel::setComposition (guerrero::Composition* newComposition)
     composition = newComposition;
 }
 
+std::vector<std::string> GeneratorLabPanel::sliderStepProblems()
+{
+    std::vector<std::string> problems;
+    const int previous = generatorBox.getSelectedId();
+    for (int i = 1; i <= generatorBox.getNumItems(); ++i)
+    {
+        generatorBox.setSelectedId (i, juce::dontSendNotification);
+        rebuildForGenerator();
+        for (const auto& row : rows)
+            if (row.slider != nullptr)
+            {
+                const double interval = row.slider->getInterval();
+                if (! (interval > 0.0) || ! std::isfinite (interval))
+                    problems.push_back (generatorBox.getText().toStdString()
+                                        + "/" + row.key);
+            }
+    }
+    generatorBox.setSelectedId (previous, juce::dontSendNotification);
+    rebuildForGenerator();
+    return problems;
+}
+
 const guerrero::generator::GeneratedMaterial* GeneratorLabPanel::preview() const
 {
     return hasPreview ? &previewResult.material : nullptr;
@@ -136,8 +158,24 @@ void GeneratorLabPanel::rebuildForGenerator()
             row.slider->setSliderStyle (juce::Slider::IncDecButtons);
             row.slider->setTextBoxStyle (juce::Slider::TextBoxLeft, false,
                                          72, 20);
-            row.slider->setRange (spec.minimum, spec.maximum,
-                                  row.isInteger ? 1.0 : 0.0);
+            // A zero interval makes the IncDec buttons move by zero; choose a
+            // step from the parameter's magnitude and range instead.
+            double interval = 1.0;
+            if (! row.isInteger)
+            {
+                const double magnitude =
+                    std::max (std::abs (spec.defaultValue), 0.001);
+                interval = spec.defaultValue == 0.0
+                               ? 0.1
+                               : std::pow (10.0,
+                                           std::floor (std::log10 (magnitude)) - 1.0);
+                interval = std::clamp (interval, 0.001, 100.0);
+                const double span = spec.maximum - spec.minimum;
+                if (span > 0.0)
+                    interval = std::min (interval,
+                                         std::max (0.001, span / 10.0));
+            }
+            row.slider->setRange (spec.minimum, spec.maximum, interval);
             row.slider->setValue (spec.defaultValue, juce::dontSendNotification);
             row.slider->setTooltip (juce::String (spec.description));
             content.addAndMakeVisible (*row.slider);
