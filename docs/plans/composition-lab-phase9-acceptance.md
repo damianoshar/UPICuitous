@@ -1,0 +1,139 @@
+# Composition lab - Phase 9 acceptance record
+
+Date: 2026-12-09. This record covers the headless acceptance of the
+CompositionLab programme (Phases 0-9) and the hardening pass. The real-window
+visual verdict and the host's audio-device/plugin passes remain user-driven.
+
+Evidence tags: **[R]** reproduced in this workspace; **[C]** code-inspected;
+**[U]** user-driven, not yet done here.
+
+## 1. Environment
+
+- Windows, MSVC 14.52 (Visual Studio 18 2026), CMake with the Visual Studio
+  generator, x64.
+- Engine build: `gurrero/out/verify` (Release), `gurrero/out/debug` (Debug),
+  `gurrero/out/asan` (Release + `/fsanitize=address`).
+- Lab build: `UPICuitous/build-pinned` (Release).
+- Fixtures: `docs/fixtures/compositionlab-two-voices.json` (two voices, four
+  pitched events) and `docs/fixtures/compositionlab-alignment.json` (meters,
+  phrases, rhythm grid, two segmentations, one second-layer event, one chord).
+
+## 2. Automated gates
+
+| Gate | Command | Result |
+|---|---|---|
+| Engine self-test | `guerrero/out/verify/Release/guerrero_test.exe` | **98/98 [R]** |
+| Engine CTest | `ctest --test-dir guerrero/out/verify -C Release` | **3/3 [R]** |
+| Host self-test | `UPICuitous.exe --selftest` | **4,769 / 0 [R]** |
+| Boundary gate | `UPICuitous/scripts/check-boundaries.ps1` | **6 rules / 0 violations [R]** |
+| Generators | `CompositionLab.exe --generator-check` | **9 generators, deterministic, documents reload [R]** |
+| Modulation | `--modulation-check docs/fixtures/compositionlab-two-voices.json` | transpose/restore, retrograde involution, fractal 4 -> 8, document reload [R] |
+| Reductions | `--reduction-check docs/fixtures/compositionlab-two-voices.json` | condense 4 -> 2 voices, compress 3, basins 4 -> 4, migrate 2, record reload [R] |
+| 3D station | `--station-check docs/fixtures/compositionlab-two-voices.json` | 4 points, 4 projected, 0 dropped, object mapping, file reload [R] |
+| Export | `--export-check docs/fixtures/compositionlab-two-voices.json` | render 11,800 frames, WAV 47,244 bytes, MIDI 4 notes / 1 loss, MusicXML 0 losses, handoff 4 events [R] |
+| Score | `--score-check docs/fixtures/compositionlab-alignment.json` | events/voices/meters/phrases/segments/layer/grid counts [R] |
+| Segmentation | `--segmentation-check docs/fixtures/compositionlab-alignment.json` | proportional 2/2 exact, equal mesh quantised, exit 0 [R] |
+| Second layer | `--second-layer-check docs/fixtures/compositionlab-alignment.json` | poured 2, reloaded 3 events [R] |
+
+The generator check prints the nine golden hashes; the modulation check reports
+the transposition/retrograde/fractal invariants; the reduction check reports the
+condensation/compression/basins/migration counts.
+
+## 3. Phase acceptance
+
+| Phase | Evidence | Status |
+|---|---|---|
+| 0 foundations | engine seams, CMake target, V8 skeleton | Done [R]/[C] |
+| 1 rhythmic mesh | 4-32 grid, policies, addressing, tests | Done [R] |
+| 2 meters, phrases, score | meter-aware realization, 12 score layers, staff, phrases, composition MusicXML | Done [R] |
+| 3 second layer | destination region, proportional/equal mesh, ordered voices, dump/undo, 16/32 limits | Done [R] |
+| 4 generators | Cantor, Bezier+matrix, chaos, L-system, random, spectra, fractal scape, image grid, flower; goldens | Done [R] |
+| 4b modulation | transpose, invert, retrograde, scale, offset, dynamics, material, fractalize | Done [R] |
+| 5 reductions | interval-partition condensation, region compression, basins, migration, persisted records | Done [R] |
+| 6 3D station | export/transform/centre, projection compress/drop, station file, object mapping, viewport | Done [R]; visual [U] |
+| 7 remaining survey | spectra, fractal, image grid, flower, fractalize; 3D curves via the station | Done [R] |
+| 8 export/interop | offline render to WAV, MIDI/MusicXML loss matrices, document handoff tab | Done [R]; live audition [U] |
+| 9 acceptance | this record, screenshots, Debug/ASan passes, timing | Headless done [R]; visual/device [U] |
+
+## 4. Screenshots
+
+Generated with `--screenshot <file> --tab N --document docs/fixtures/compositionlab-two-voices.json`
+at 1440x860:
+
+- `docs/screenshots/compositionlab-generate.png` (Generate tab)
+- `docs/screenshots/compositionlab-modulate.png` (Modulate tab)
+- `docs/screenshots/compositionlab-reduce.png` (Reduce tab)
+- `docs/screenshots/compositionlab-3d.png` (3D tab)
+- `docs/screenshots/compositionlab-export.png` (Export tab)
+
+These are artifacts for the user's visual pass; they are not a claim that the
+layout or the score rendering is visually accepted.
+
+## 5. Performance (Release unless noted)
+
+| Path | Time |
+|---|---:|
+| Engine self-test (98 tests) | 18.3 s |
+| CTest (3 executables) | 18.3 s |
+| Host self-test (4,769 checks) | 115.7 s |
+| Generator check (9 generators, 2,650 events) | 1.0 s |
+| Export check (render 8 kHz + WAV + MIDI + MusicXML + handoff) | 1.0 s |
+| Screenshot (cold start + layout + PNG) | 1.0 s |
+| Debug engine build | 43.8 s |
+| Debug engine self-test | 395.2 s |
+| ASan engine build | 60.2 s |
+| ASan engine self-test | 639.3 s |
+
+## 6. Hardening
+
+- **Debug**: the engine self-test passes 98/98 with iterator debugging and
+  runtime checks.
+- **AddressSanitizer**: the engine self-test passes 98/98 with no ASan report.
+  The ASan runtime DLL lives beside the MSVC toolchain; run with that directory
+  on `PATH` (e.g. `.../VC/Tools/MSVC/<version>/bin/Hostx64/x64`).
+- **Boundary gate**: 6 rules, 0 violations, 28/28 rule self-tests.
+- The host was not sanitized in this pass; its 4,769-check self-test and the
+  boundary gate are the current host evidence.
+
+## 7. User-driven acceptance (not yet done)
+
+- **Visual pass**: open the five screenshots and the live window; judge layout,
+  score legibility, staff rendering, the 3D viewport and the export report.
+- **Audio device/plugin pass**: run the host with a real audio device and in the
+  plugin hosts; the lab's audition is an offline WAV, so live playback is the
+  host's path.
+- **Long-session profiling**: minutes-long documents, repeated exports and
+  undo/redo chains.
+- **Host round-trip**: open the handoff document in the host workbench, verify
+  the arcs/projection and export from there.
+
+## 8. Non-claims
+
+- No claim of fidelity to the reference beyond the recorded design decisions
+  (max-overlap condensation, proportional compression with clipping,
+  non-destructive migration, grid basins, offline-only audition).
+- No real-window visual verdict, no device/plugin pass, no host sanitizer.
+- MIDI cannot express quarter tones, tuplets or phrases; MusicXML does not
+  notate phrases/tuplets/dynamics/articulations; both report the losses.
+- Binary image decoding, L-system grafts and toroidal/golden/plastic 3D
+  transforms are not implemented.
+
+## 9. Reproduce
+
+```powershell
+$engine = 'guerrero/out/verify/Release/guerrero_test.exe'
+$ctest  = 'ctest --test-dir guerrero/out/verify -C Release'
+$lab    = 'UPICuitous/build-pinned/CompositionLab_artefacts/Release/CompositionLab.exe'
+& $engine
+ctest --test-dir guerrero/out/verify -C Release
+& 'UPICuitous/build-pinned/UPICuitous_artefacts/Release/UPICuitous.exe' --selftest
+& $lab --generator-check
+& $lab --modulation-check   UPICuitous/docs/fixtures/compositionlab-two-voices.json
+& $lab --reduction-check    UPICuitous/docs/fixtures/compositionlab-two-voices.json
+& $lab --station-check      UPICuitous/docs/fixtures/compositionlab-two-voices.json
+& $lab --export-check       UPICuitous/docs/fixtures/compositionlab-two-voices.json
+& $lab --score-check        UPICuitous/docs/fixtures/compositionlab-alignment.json
+& $lab --segmentation-check UPICuitous/docs/fixtures/compositionlab-alignment.json
+& $lab --second-layer-check UPICuitous/docs/fixtures/compositionlab-alignment.json
+& $lab --screenshot UPICuitous/docs/screenshots/compositionlab-generate.png --tab 1 --document UPICuitous/docs/fixtures/compositionlab-two-voices.json
+```

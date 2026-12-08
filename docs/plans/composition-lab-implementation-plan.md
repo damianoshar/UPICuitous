@@ -487,6 +487,15 @@ import, and recent-file lists beyond the single handoff path.
 - Documentation: update `PRODUCT_GAP_ANALYSIS.md`, the plans and the
   comparison; keep the evidence classes.
 
+Status: the headless acceptance and hardening pass is recorded in
+`composition-lab-phase9-acceptance.md`: engine 98/98, CTest 3/3, host 4,769/0,
+boundary 6/0, all lab headless checks, five 1440x860 tab screenshots, a Debug
+engine pass (98/98), an MSVC AddressSanitizer engine pass (98/98, no reports)
+and timing records. The host's device/plugin pass, a live audition and the
+human visual verdict remain user-driven; the screenshots and the `--screenshot`
+mode support that pass. `PRODUCT_GAP_ANALYSIS.md` carries a dated addendum with
+the CompositionLab state and the revised estimates.
+
 ## 4. Effort and sequencing summary
 
 | Phase | Theme | Estimate | Depends on |

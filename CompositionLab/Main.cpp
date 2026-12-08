@@ -29,6 +29,8 @@ public:
     {
         juce::StringArray args;
         args.addTokens (commandLine, true);
+        for (int i = 0; i < args.size(); ++i)
+            args.set (i, args[i].unquoted());
 
         // Headless acceptance: load a document, print its counts, exit.
         const int check = args.indexOf ("--check");
@@ -756,11 +758,60 @@ public:
             return;
         }
 
+        const int screenshot = args.indexOf ("--screenshot");
+        if (screenshot >= 0 && screenshot + 1 < args.size())
+        {
+            mainWindow = std::make_unique<MainWindow> (getApplicationName());
+            mainWindow->setVisible (true);
+
+            const int document = args.indexOf ("--document");
+            if (document >= 0 && document + 1 < args.size())
+                mainWindow->getLabComponent().loadDocument (
+                    juce::File (args[document + 1].unquoted()));
+
+            const int tab = args.indexOf ("--tab");
+            int tabIndex = 0;
+            if (tab >= 0 && tab + 1 < args.size())
+                tabIndex = juce::jmax (0, args[tab + 1].getIntValue() - 1);
+            mainWindow->getLabComponent().selectTab (tabIndex);
+            mainWindow->resized();
+
+            auto* content = mainWindow->getContentComponent();
+            if (content == nullptr)
+            {
+                std::cout << "FAIL no content component\n";
+                setApplicationReturnValue (1);
+                quit();
+                return;
+            }
+
+            const auto image = content->createComponentSnapshot (
+                content->getLocalBounds(), true);
+            juce::File file (args[screenshot + 1].unquoted());
+            file.deleteFile();
+            juce::FileOutputStream stream (file);
+            if (! stream.openedOk()
+                || ! juce::PNGImageFormat().writeImageToStream (image, stream))
+            {
+                std::cout << "FAIL could not write "
+                          << file.getFullPathName() << '\n';
+                setApplicationReturnValue (1);
+            }
+            else
+            {
+                std::cout << "screenshot " << image.getWidth() << "x"
+                          << image.getHeight() << " "
+                          << file.getFullPathName() << '\n';
+            }
+            quit();
+            return;
+        }
+
         mainWindow = std::make_unique<MainWindow> (getApplicationName());
 
         const int document = args.indexOf ("--document");
         if (document >= 0 && document + 1 < args.size())
-            mainWindow->getLabComponent().loadDocument (juce::File (args[document + 1]));
+            mainWindow->getLabComponent().loadDocument (juce::File (args[document + 1].unquoted()));
     }
 
     void shutdown() override { mainWindow.reset(); }

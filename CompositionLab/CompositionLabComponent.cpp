@@ -241,6 +241,14 @@ CompositionLabComponent::CompositionLabComponent()
     removeSegmentButton.onClick = [this] { removeSelectedSegment(); };
 }
 
+void CompositionLabComponent::selectTab (int index)
+{
+    tabs.setCurrentTabIndex (
+        juce::jlimit (0, juce::jmax (0, tabs.getNumTabs() - 1), index));
+    tabs.repaint();
+    scoreView.repaint();
+}
+
 void CompositionLabComponent::loadDocument (const juce::File& file)
 {
     guerrero::Composition loaded;

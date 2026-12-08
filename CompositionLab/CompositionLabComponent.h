@@ -21,6 +21,7 @@ public:
     CompositionLabComponent();
 
     void loadDocument (const juce::File& file);
+    void selectTab (int index);
 
     void resized() override;
     void paint (juce::Graphics& g) override;
