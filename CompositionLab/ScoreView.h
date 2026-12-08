@@ -25,6 +25,7 @@ public:
     void setShowMasses (bool on)     { showMasses = on; repaint(); }
     void setShowSections (bool on)   { showSections = on; repaint(); }
     void setShowDensity (bool on)    { showDensity = on; repaint(); }
+    void setShowPhrases (bool on)    { showPhrases = on; repaint(); }
 
     // -1 = all voices.
     void setVoiceFilter (int voice)  { voiceFilter = voice; repaint(); }
@@ -52,6 +53,7 @@ private:
     bool showMasses = true;
     bool showSections = true;
     bool showDensity = false;
+    bool showPhrases = true;
 
     int voiceFilter = -1;
     int hoveredEvent = -1;

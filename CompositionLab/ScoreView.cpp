@@ -229,6 +229,33 @@ void ScoreView::paint (juce::Graphics& g)
         }
     }
 
+    if (showPhrases)
+    {
+        for (const auto& phrase : composition->phrases)
+        {
+            const double start = phrase.startMeasure < measureStarts.size()
+                                     ? measureStarts[phrase.startMeasure] : timeEnd;
+            const double end = phrase.endMeasure < measureStarts.size()
+                                   ? measureStarts[phrase.endMeasure] : timeEnd;
+            const float x0 = xForTime (start);
+            const float x1 = xForTime (end);
+            const bool architectural =
+                phrase.kind == guerrero::PhraseKind::Architectural;
+            const float h = architectural ? 6.0f : 4.0f;
+            const float y = plot.getBottom() - (architectural ? 21.0f : 13.0f);
+            g.setColour (juce::Colour (architectural ? 0x66ffd080 : 0x6680d0ff));
+            g.fillRect (x0, y, juce::jmax (1.0f, x1 - x0), h);
+            if (! phrase.name.empty())
+            {
+                g.setColour (juce::Colour (0xffe0e0e6));
+                g.setFont (juce::Font (juce::FontOptions (11.0f)));
+                g.drawText (juce::String (phrase.name),
+                            (int) x0 + 2, (int) y, 90, (int) h,
+                            juce::Justification::centredLeft, true);
+            }
+        }
+    }
+
     if (showDensity)
     {
         std::vector<size_t> counts (measureStarts.size(), 0);

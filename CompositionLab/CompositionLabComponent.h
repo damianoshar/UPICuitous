@@ -24,6 +24,7 @@ private:
     juce::Label title;
     juce::TextButton loadButton {"Load document..."};
     juce::TextButton scaffoldButton {"Run scaffold generator"};
+    juce::TextButton exportButton {"Export MusicXML..."};
     juce::ToggleButton pitchBtn {"Pitch"};
     juce::ToggleButton dynamicsBtn {"Dynamics"};
     juce::ToggleButton materialsBtn {"Materials"};
@@ -31,6 +32,7 @@ private:
     juce::ToggleButton massesBtn {"Masses"};
     juce::ToggleButton sectionsBtn {"Sections"};
     juce::ToggleButton densityBtn {"Density"};
+    juce::ToggleButton phrasesBtn {"Phrases"};
     juce::ComboBox voiceFilterBox;
     juce::Label status;
     ScoreView scoreView;
@@ -39,6 +41,7 @@ private:
     bool hasComposition = false;
     std::vector<int> filterVoices;
     std::unique_ptr<juce::FileChooser> fileChooser;
+    std::unique_ptr<juce::FileChooser> exportChooser;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (CompositionLabComponent)
 };

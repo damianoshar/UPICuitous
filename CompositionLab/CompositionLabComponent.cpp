@@ -1,6 +1,7 @@
 #include "CompositionLabComponent.h"
 
 #include "guerrero/generator/Generator.h"
+#include "guerrero/upic/CompositionMusicXml.h"
 
 #include <algorithm>
 #include <set>
@@ -14,9 +15,10 @@ CompositionLabComponent::CompositionLabComponent()
 
     addAndMakeVisible (loadButton);
     addAndMakeVisible (scaffoldButton);
+    addAndMakeVisible (exportButton);
 
     for (auto* button : { &pitchBtn, &dynamicsBtn, &materialsBtn, &measuresBtn,
-                          &massesBtn, &sectionsBtn, &densityBtn })
+                          &massesBtn, &sectionsBtn, &densityBtn, &phrasesBtn })
     {
         button->setClickingTogglesState (true);
         addAndMakeVisible (*button);
@@ -28,6 +30,7 @@ CompositionLabComponent::CompositionLabComponent()
     massesBtn.setToggleState (true, juce::dontSendNotification);
     sectionsBtn.setToggleState (true, juce::dontSendNotification);
     densityBtn.setToggleState (false, juce::dontSendNotification);
+    phrasesBtn.setToggleState (true, juce::dontSendNotification);
 
     pitchBtn.onClick = [this] { scoreView.setShowPitch (pitchBtn.getToggleState()); };
     dynamicsBtn.onClick = [this] { scoreView.setShowDynamics (dynamicsBtn.getToggleState()); };
@@ -36,6 +39,7 @@ CompositionLabComponent::CompositionLabComponent()
     massesBtn.onClick = [this] { scoreView.setShowMasses (massesBtn.getToggleState()); };
     sectionsBtn.onClick = [this] { scoreView.setShowSections (sectionsBtn.getToggleState()); };
     densityBtn.onClick = [this] { scoreView.setShowDensity (densityBtn.getToggleState()); };
+    phrasesBtn.onClick = [this] { scoreView.setShowPhrases (phrasesBtn.getToggleState()); };
 
     voiceFilterBox.addItem ("All voices", 1);
     voiceFilterBox.setSelectedId (1, juce::dontSendNotification);
@@ -72,6 +76,45 @@ CompositionLabComponent::CompositionLabComponent()
     };
 
     scaffoldButton.onClick = [this] { runScaffold(); };
+
+    exportButton.onClick = [this]
+    {
+        if (! hasComposition)
+        {
+            status.setText ("Load a composition first.", juce::dontSendNotification);
+            return;
+        }
+        exportChooser = std::make_unique<juce::FileChooser> (
+            "Export the composition as MusicXML", juce::File(), "*.musicxml");
+        exportChooser->launchAsync (
+            juce::FileBrowserComponent::saveMode
+                | juce::FileBrowserComponent::canSelectFiles
+                | juce::FileBrowserComponent::warnAboutOverwriting,
+            [this] (const juce::FileChooser& chooser)
+            {
+                const auto file = chooser.getResult();
+                if (file == juce::File())
+                    return;
+                const auto exported = guerrero::exportCompositionMusicXml (composition);
+                if (! exported.success)
+                {
+                    status.setText ("Export failed: " + juce::String (exported.error),
+                                    juce::dontSendNotification);
+                    return;
+                }
+                const auto text = juce::String::fromUTF8 (
+                    exported.text.data(), (int) exported.text.size());
+                if (! file.replaceWithText (text))
+                {
+                    status.setText ("Could not write " + file.getFullPathName(),
+                                    juce::dontSendNotification);
+                    return;
+                }
+                status.setText ("Exported " + file.getFileName()
+                                    + (exported.lossy ? " (lossy)" : ""),
+                                juce::dontSendNotification);
+            });
+    };
 }
 
 void CompositionLabComponent::loadDocument (const juce::File& file)
@@ -150,11 +193,13 @@ void CompositionLabComponent::resized()
     area.removeFromTop (4);
 
     auto top = area.removeFromTop (28);
-    loadButton.setBounds (top.removeFromLeft (160).reduced (0, 1));
+    loadButton.setBounds (top.removeFromLeft (150).reduced (0, 1));
     top.removeFromLeft (6);
-    scaffoldButton.setBounds (top.removeFromLeft (190).reduced (0, 1));
-    top.removeFromLeft (10);
-    voiceFilterBox.setBounds (top.removeFromLeft (140).reduced (0, 1));
+    scaffoldButton.setBounds (top.removeFromLeft (180).reduced (0, 1));
+    top.removeFromLeft (6);
+    exportButton.setBounds (top.removeFromLeft (150).reduced (0, 1));
+    top.removeFromLeft (6);
+    voiceFilterBox.setBounds (top.removeFromLeft (130).reduced (0, 1));
     top.removeFromLeft (8);
     status.setBounds (top);
 
@@ -167,6 +212,7 @@ void CompositionLabComponent::resized()
     massesBtn.setBounds (layers.removeFromLeft (72));
     sectionsBtn.setBounds (layers.removeFromLeft (76));
     densityBtn.setBounds (layers.removeFromLeft (72));
+    phrasesBtn.setBounds (layers.removeFromLeft (72));
 
     area.removeFromTop (6);
     scoreView.setBounds (area);
