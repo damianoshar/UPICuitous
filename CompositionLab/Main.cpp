@@ -2,7 +2,9 @@
 
 #include "CompositionLabComponent.h"
 #include "CompositionLabDocument.h"
+#include "guerrero/core/Segmentation.h"
 
+#include <algorithm>
 #include <iostream>
 
 // Phase 0: the composition laboratory shell. A separate JUCE app that links
@@ -51,6 +53,68 @@ public:
             else
             {
                 std::cout << describeScore (composition) << '\n';
+            }
+            quit();
+            return;
+        }
+
+        const int segmentationCheck = args.indexOf ("--segmentation-check");
+        if (segmentationCheck >= 0 && segmentationCheck + 1 < args.size())
+        {
+            guerrero::Composition composition;
+            juce::String error;
+            if (! loadDocumentFile (juce::File (args[segmentationCheck + 1]),
+                                    composition, error))
+            {
+                std::cout << "FAIL " << error << '\n';
+                setApplicationReturnValue (1);
+            }
+            else if (composition.segmentations.empty())
+            {
+                std::cout << "FAIL no segmentations in the document\n";
+                setApplicationReturnValue (1);
+            }
+            else
+            {
+                int exact = 0;
+                int total = 0;
+                for (const auto& segment : composition.segmentations)
+                {
+                    const auto embedded =
+                        guerrero::embedSegmentation (composition, segment);
+                    const auto expanded = embedded.success
+                        ? guerrero::expandSegmentation (segment, embedded.events)
+                        : guerrero::SegmentationResult{};
+                    if (! embedded.success || ! expanded.success)
+                    {
+                        std::cout << "FAIL "
+                                  << (embedded.success ? expanded.error : embedded.error)
+                                  << '\n';
+                        setApplicationReturnValue (1);
+                        continue;
+                    }
+                    for (const auto& mapped : expanded.events)
+                    {
+                        const auto it = std::find_if (
+                            composition.events.begin(), composition.events.end(),
+                            [&mapped] (const guerrero::MusicalEvent& original)
+                            {
+                                return original.id == mapped.id;
+                            });
+                        if (it == composition.events.end())
+                            continue;
+                        ++total;
+                        if (it->startTime == mapped.startTime
+                            && it->duration == mapped.duration)
+                            ++exact;
+                    }
+                    std::cout << "segment " << segment.id << ": embedded "
+                              << embedded.events.size() << ", slots "
+                              << segment.slotCount << '\n';
+                }
+                std::cout << "exact " << exact << "/" << total << '\n';
+                if (exact != total)
+                    setApplicationReturnValue (1);
             }
             quit();
             return;

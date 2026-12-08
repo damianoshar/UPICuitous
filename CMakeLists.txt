@@ -135,6 +135,7 @@ if (GUERRERO_AVAILABLE)
         "${GUERRERO_SOURCE_DIR}/guerrero/core/SoundMassRealization.cpp"
         "${GUERRERO_SOURCE_DIR}/guerrero/core/RhythmicRealization.cpp"
         "${GUERRERO_SOURCE_DIR}/guerrero/core/GenerationProvenance.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/core/Segmentation.cpp"
         "${GUERRERO_SOURCE_DIR}/guerrero/core/FormalPlan.cpp"
         "${GUERRERO_SOURCE_DIR}/guerrero/core/FormalSection.cpp"
         "${GUERRERO_SOURCE_DIR}/guerrero/generator/Generator.cpp"
