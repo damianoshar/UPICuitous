@@ -9835,17 +9835,18 @@ boundaries 37/37 checker tests and 7 rules / 0 violations (90 source files).
 ### The page-mirror record (2026-12-08)
 
 **The problem.** The first slice of the member-read cohort was the page's
-field mirrors: 18 hooks that aped a field of `upic::Page` - the duration, the
+field mirrors: 20 hooks that aped a field of `upic::Page` - the duration, the
 four spaces, the space definitions' editable flag and point count, the
-group's id, member count, mute, solo, gain and transpose, the tempo, the
-warp, the arc and zone counts and the next arc id. Each paid a public
-`*ForTest` name in the shell's header for one field read.
+group's id, member count, mute, solo, gain, transpose and channel override,
+the tempo, the warp, the arc and zone counts, the next arc id and the arc's
+space. Each paid a public `*ForTest` name in the shell's header for one
+field read. `arcSpaceForTest` had no caller left, so it went with them.
 
 **The door.** `pageForTest (int index = -1)` returns the real page: index -1
 is `curPage()`, any other index is `pages[index]`. It is the page counterpart
 of `documentForTest()`, and the suites read the page the shell really holds.
 
-**The rewrite.** 124 call sites in 15 suite files read the page directly.
+**The rewrite.** 131 call sites in 15 suite files read the page directly.
 The check bodies, the names and their order are unchanged; only the route
 moved. The offscreen screenshot harness in `Source/Main.cpp` reads the door
 for the playhead's clamp (`pageForTest().durationSec`) instead of a hook of
