@@ -54,7 +54,7 @@ is not captured.
 
 | Build | Where | State |
 |---|---|---|
-| JUCE C++ (desktop + Android + VST3) | `Source/`, `Plugin/`, `Builds/Android/` | The main build. v0.38.0 |
+| JUCE C++ (desktop + Android + VST3) | `Source/`, `Plugin/`, `Builds/Android/` | The main build. v0.38.1 |
 
 The Python (tkinter + numpy) and the WebAudio prototypes are not part of
 this repository any more: they were untracked in `24a6830` and are kept
@@ -70,10 +70,10 @@ outside it. They read and wrote the same `.upic.json` piece format.
 .\Builds\VisualStudio2026\x64\Debug\App\UPICuitous.exe
 
 # VST3 (built by the script; the install asks for admin rights)
-.\scripts\install_plugin.ps1 -Version 0.38.0
+.\scripts\install_plugin.ps1 -Version 0.38.1
 ```
 
-`scripts/build.ps1 -Version 0.38.0` bumps the version everywhere it is
+`scripts/build.ps1 -Version 0.38.1` bumps the version everywhere it is
 written - the app, the plugin, the root CMake project, the Android manifest
 and the generated exporters - from one number in `UPICuitous.jucer`. Every
 build checks that the others still agree with it. `-SkipApp` or `-SkipPlugin`

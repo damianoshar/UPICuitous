@@ -29,6 +29,7 @@
 [CmdletBinding()]
 param(
     [string] $Readme = "",
+    [string] $LandingPage = "",
     [string] $Progress = "",
     [string] $SelftestLog = "",
     [string] $SmokeLog = "",
@@ -221,6 +222,33 @@ if ($text -ne $readmeText) {
 } else {
     Write-Host "the README's numbers are correct" -ForegroundColor Green
 }
+# ---------------------------------------------------------- the landing page ---
+
+# The public landing page (docs/index.html, served by GitHub Pages) carries
+# the version too - in the tag, in the download links and in the note at the
+# bottom.  It pointed at v0.29.0 for ten releases, so the links on the
+# project's front page downloaded an old build.
+if (-not $LandingPage) { $LandingPage = Join-Path $root "docs\index.html" }
+if (Test-Path $LandingPage) {
+    $pageText = Read-Utf8 $LandingPage
+    $newPage = $pageText
+    $newPage = Set-Number $newPage '(?<=Version )\d+\.\d+\.\d+' $version "the version in the landing page's tag"
+    $newPage = Set-Number $newPage '(?<=UPICuitous )\d+\.\d+\.\d+' $version "the version in the landing page's text"
+    # the "v" versions are the release links - a JUCE version (if the page
+    # ever carries one) is left alone
+    $newPage = Set-Number $newPage '(?<!JUCE )v\d+\.\d+\.\d+' ("v" + $version) "the version in the landing page's links"
+    if ($newPage -ne $pageText) {
+        if ($Check) {
+            Write-Host "the landing page's numbers have drifted" -ForegroundColor Yellow
+        } else {
+            Write-Utf8 $LandingPage $newPage
+            Write-Host "the landing page's numbers are written" -ForegroundColor Green
+        }
+    } else {
+        Write-Host "the landing page's numbers are correct" -ForegroundColor Green
+    }
+}
+
 # --------------------------------------------------------------- the log ---
 
 if ($Progress) {
