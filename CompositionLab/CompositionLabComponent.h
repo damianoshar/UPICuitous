@@ -5,6 +5,7 @@
 #include "CompositionLabDocument.h"
 #include "GeneratorLabPanel.h"
 #include "ModulationPanel.h"
+#include "ReductionPanel.h"
 #include "ScoreView.h"
 
 #include <utility>
@@ -69,6 +70,7 @@ private:
     ScoreView scoreView;
     GeneratorLabPanel generatorPanel;
     ModulationPanel modulationPanel;
+    ReductionPanel reductionPanel;
     juce::TabbedComponent tabs { juce::TabbedButtonBar::TabsAtTop };
 
     guerrero::Composition composition;

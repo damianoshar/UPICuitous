@@ -11,8 +11,6 @@
 
 #include <vector>
 
-namespace guerrero { namespace generator { struct GeneratedMaterial; } }
-
 class ScoreView : public juce::Component
 {
 public:
@@ -20,9 +18,9 @@ public:
 
     void setComposition (const guerrero::Composition* newComposition);
 
-    // A generator preview drawn over the score in a distinct colour. Ownership
-    // stays with the caller; nullptr clears it.
-    void setPreviewMaterial (const guerrero::generator::GeneratedMaterial* material);
+    // A preview (generator or reduction) drawn over the score in a distinct
+    // colour. Ownership stays with the caller; nullptr clears it.
+    void setPreviewEvents (const std::vector<guerrero::MusicalEvent>* events);
 
     void setShowPitch (bool on)       { showPitch = on; repaint(); }
     void setShowDynamics (bool on)    { showDynamics = on; repaint(); }
@@ -63,7 +61,7 @@ private:
     void drawStaff (juce::Graphics& g) const;
 
     const guerrero::Composition* composition = nullptr;
-    const guerrero::generator::GeneratedMaterial* previewMaterial = nullptr;
+    const std::vector<guerrero::MusicalEvent>* previewEvents = nullptr;
 
     bool showPitch = true;
     bool showDynamics = true;

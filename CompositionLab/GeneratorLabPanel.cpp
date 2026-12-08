@@ -65,6 +65,11 @@ const guerrero::generator::GeneratedMaterial* GeneratorLabPanel::preview() const
     return hasPreview ? &previewResult.material : nullptr;
 }
 
+const std::vector<guerrero::MusicalEvent>* GeneratorLabPanel::previewEvents() const
+{
+    return hasPreview ? &previewResult.material.events : nullptr;
+}
+
 std::string GeneratorLabPanel::selectedId() const
 {
     return generatorBox.getText().toStdString();

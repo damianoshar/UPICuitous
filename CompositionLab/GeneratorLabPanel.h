@@ -23,6 +23,7 @@ public:
     void setComposition (guerrero::Composition* composition);
 
     const guerrero::generator::GeneratedMaterial* preview() const;
+    const std::vector<guerrero::MusicalEvent>* previewEvents() const;
 
     std::function<void()> onPreviewChanged;
     std::function<void()> onDocumentChanged;

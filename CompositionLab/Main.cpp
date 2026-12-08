@@ -5,6 +5,7 @@
 #include "guerrero/core/CompositionIO.h"
 #include "guerrero/core/Modulation.h"
 #include "guerrero/core/Segmentation.h"
+#include "guerrero/reduction/Reduction.h"
 #include "guerrero/generator/Generator.h"
 
 #include <algorithm>
@@ -421,6 +422,152 @@ public:
                                      "involution ok; hash "
                                   << raised.provenance.outputHash << '\n';
                     }
+                }
+            }
+            quit();
+            return;
+        }
+
+        const int reductionCheck = args.indexOf ("--reduction-check");
+        if (reductionCheck >= 0 && reductionCheck + 1 < args.size())
+        {
+            guerrero::Composition composition;
+            juce::String error;
+            if (! loadDocumentFile (juce::File (args[reductionCheck + 1]),
+                                    composition, error))
+            {
+                std::cout << "FAIL " << error << '\n';
+                setApplicationReturnValue (1);
+                quit();
+                return;
+            }
+
+            guerrero::reduction::CondenseVoicesOptions condense;
+            condense.targetVoices = 2;
+            const auto condensed =
+                guerrero::reduction::reduceVoices (composition.events, condense);
+
+            guerrero::reduction::CompressRegionOptions region;
+            region.sourceStart = guerrero::RationalBeatTime (0, 1);
+            region.sourceEnd = guerrero::RationalBeatTime (2, 1);
+            region.destinationStart = guerrero::RationalBeatTime (8, 1);
+            region.destinationDuration = guerrero::RationalBeatTime (2, 1);
+            const auto compressed =
+                guerrero::reduction::compressToRegion (composition.events, region);
+
+            guerrero::reduction::BasinsOptions coarse;
+            coarse.factor = 0.5;
+            guerrero::reduction::BasinsOptions fine;
+            fine.factor = 0.1;
+            const auto coarseResult =
+                guerrero::reduction::reduceBasins (composition.events, coarse);
+            const auto fineResult =
+                guerrero::reduction::reduceBasins (composition.events, fine);
+
+            guerrero::reduction::MigrateOptions migrate;
+            migrate.sourceStart = guerrero::RationalBeatTime (0, 1);
+            migrate.sourceDuration = guerrero::RationalBeatTime (1, 1);
+            migrate.destinationStart = guerrero::RationalBeatTime (20, 1);
+            const auto migrated =
+                guerrero::reduction::migrateEvents (composition.events, migrate);
+
+            bool ok = condensed.success && compressed.success
+                      && coarseResult.success && fineResult.success
+                      && migrated.success;
+            if (ok)
+            {
+                if (condensed.events.size() != composition.events.size())
+                    ok = false;
+                std::vector<const guerrero::MusicalEvent*> ordered;
+                for (const auto& event : condensed.events)
+                    ordered.push_back (&event);
+                std::sort (ordered.begin(), ordered.end(),
+                           [] (const guerrero::MusicalEvent* a,
+                               const guerrero::MusicalEvent* b)
+                           {
+                               if (a->startTime != b->startTime)
+                                   return a->startTime < b->startTime;
+                               return a->id < b->id;
+                           });
+                std::vector<guerrero::RationalBeatTime> ends (130);
+                std::vector<bool> have (130, false);
+                for (const auto* event : ordered)
+                {
+                    const auto voice = (size_t) event->voiceId;
+                    if (voice < 1 || voice > 2)
+                    {
+                        ok = false;
+                        break;
+                    }
+                    if (have[voice] && event->startTime < ends[voice])
+                    {
+                        ok = false;
+                        break;
+                    }
+                    ends[voice] = (event->startTime + event->duration).canonical();
+                    have[voice] = true;
+                }
+            }
+            if (ok)
+                for (const auto& event : compressed.events)
+                    if (event.startTime < guerrero::RationalBeatTime (8, 1)
+                        || ! (event.startTime < guerrero::RationalBeatTime (10, 1))
+                        || ! (guerrero::RationalBeatTime (0, 1) < event.duration))
+                        ok = false;
+            if (ok && fineResult.events.size() < coarseResult.events.size())
+                ok = false;
+            if (ok && migrated.events.size() < composition.events.size())
+                ok = false;
+
+            if (! ok)
+            {
+                std::cout << "FAIL a reduction did not satisfy its bounds: "
+                          << condensed.error << compressed.error
+                          << coarseResult.error << fineResult.error
+                          << migrated.error << '\n';
+                setApplicationReturnValue (1);
+            }
+            else
+            {
+                guerrero::Composition document = composition;
+                guerrero::ReductionRecord record;
+                record.id = 1;
+                record.name = "headless condense";
+                record.kind = guerrero::ReductionKind::VoiceCondensation;
+                record.sourceEvents = condensed.provenance.sourceEvents;
+                record.resultEvents = condensed.provenance.resultEvents;
+                record.targetVoices = condense.targetVoices;
+                record.factor = 1.0;
+                record.voices = {};
+                record.materials = {};
+                record.outputHash = condensed.provenance.outputHash;
+                document.reductions = {record};
+
+                const auto saved = guerrero::saveComposition (document);
+                const auto reloaded = saved.success
+                    ? guerrero::loadComposition (saved.text)
+                    : guerrero::CompositionLoadResult{};
+                if (! saved.success || ! reloaded.success
+                    || reloaded.composition.reductions.size() != 1
+                    || reloaded.composition.reductions[0].outputHash
+                           != record.outputHash)
+                {
+                    std::cout << "FAIL the reduction document did not reload: "
+                              << saved.error << reloaded.error << '\n';
+                    setApplicationReturnValue (1);
+                }
+                else
+                {
+                    std::cout << "condensed " << condensed.events.size()
+                              << " events to " << condensed.provenance.usedVoices
+                              << " voices; compressed "
+                              << compressed.provenance.sourceEvents
+                              << " events; basins "
+                              << coarseResult.events.size() << "->"
+                              << fineResult.events.size()
+                              << "; migrated "
+                              << migrated.provenance.sourceEvents
+                              << "; record ok\n";
                 }
             }
             quit();

@@ -105,7 +105,7 @@ byte-compatibility discipline continues).
 | `RhythmGrid` (persisted) | Per-voice underlying mesh | One subdivision count per beat; drives addressing and the mesh overlay |
 | `secondLayer` | Dumped second-layer events | Structural copies with no rhythmic provenance |
 | Event chord | Additional pitches above the primary | Ascending, at most 16; a rest has none |
-| `CondensationProvenance` | Operation, factor, source/target | Reproducible reductions |
+| `CondensationProvenance` | Operation, factor, source/target | Reproducible reductions; persisted as `reductions` |
 | `Geometry3D` | Source object/transform/mapping | 3D station |
 | `MaterialColor`/`InstrumentColor`/`FlavourColor` | Optional document metadata | Only if colours must travel |
 
@@ -297,6 +297,49 @@ Goal: the organisers that make generated material usable.
 - Acceptance: the documented 3-voice condensation and the factor-dependent
   reduction behaviour are reproduced (as far as the reference defines them;
   the rest is an explicit design decision and must be recorded).
+
+Status: the reduction seam now carries the real operations and provenance.
+
+- Voice condensation partitions the selection into the fewest voices that
+  respect temporal overlap (greedy by start with the earliest-free voice). The
+  target is a cap: if the material needs more voices the operation is refused
+  with the required count, because dropping or merging events would lose
+  material. Every event survives.
+- Region compression maps the selected events (voice/material filters, onset
+  inside the source region) proportionally onto a destination region with exact
+  rational scaling, clipping an event that runs past the destination end.
+  Unselected events are unchanged.
+- Basins reduces (time, pitch) cells scaled by the resolution factor; smaller
+  factors keep more points, the representative is the earliest event in the
+  cell and the result is deterministic.
+- Migration copies the selected material into a destination region, optionally
+  removes the source, and remaps the source voices to 1..N in the selected
+  voice order (or first-appearance order when the selection is empty). Fresh
+  event ids keep the copy distinct.
+- Every operation reports operation, source/result counts, target/used voices,
+  factor and an output hash. CompositionLab appends a `ReductionRecord` to the
+  persisted V8 `reductions` list (kind, counts, target voices, factor,
+  destination region, voices, materials, hash); records are written only when
+  non-empty and validated on load.
+
+The Reduce tab offers the four operations, the selection (voices, materials,
+source region), the parameters (target voices, destination region, basins
+factor, remove-source and remap toggles), a score preview, Apply and a session
+Undo that restores both the events and the record list. `--reduction-check`
+runs the four operations headlessly, checks the condensation invariants, the
+destination bounds, the factor ordering and the record round-trip.
+
+Recorded design decisions: voice condensation is the max-overlap partition (the
+reference does not define its allocation beyond "the fewest lines"); region
+compression is proportional with end clipping (the reference's exact quantise
+rule is not documented); migration is a non-destructive copy by default (the
+reference does not establish whether emigration removes the source); basins uses
+a deterministic time/pitch grid representative (the reference's attraction
+formula is not documented).
+
+Deferred: spline interpolation, attraction forces beyond the grid cell,
+cross-voice polyphony constraints in the condensation, and persisted selection
+ranges inside the reduction record.
 
 ### Phase 6 - 3D station (5-8 weeks)
 

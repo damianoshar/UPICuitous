@@ -1,7 +1,5 @@
 #include "ScoreView.h"
 
-#include "guerrero/generator/Generator.h"
-
 #include <algorithm>
 #include <cmath>
 #include <set>
@@ -88,10 +86,10 @@ void ScoreView::setComposition (const guerrero::Composition* newComposition)
     repaint();
 }
 
-void ScoreView::setPreviewMaterial (
-    const guerrero::generator::GeneratedMaterial* material)
+void ScoreView::setPreviewEvents (
+    const std::vector<guerrero::MusicalEvent>* events)
 {
-    previewMaterial = material;
+    previewEvents = events;
     computeExtents();
     repaint();
 }
@@ -166,9 +164,9 @@ void ScoreView::computeExtents()
             }
         }
     }
-    if (previewMaterial != nullptr)
+    if (previewEvents != nullptr)
     {
-        for (const auto& event : previewMaterial->events)
+        for (const auto& event : *previewEvents)
         {
             addTime (event.startTime.toDouble() + event.duration.toDouble());
             if (event.pitch.has_value())
@@ -217,8 +215,8 @@ void ScoreView::computeExtents()
         seen.push_back (static_cast<int> (event.voiceId));
     for (const auto& event : composition->secondLayer)
         seen.push_back (static_cast<int> (event.voiceId));
-    if (previewMaterial != nullptr)
-        for (const auto& event : previewMaterial->events)
+    if (previewEvents != nullptr)
+        for (const auto& event : *previewEvents)
             seen.push_back (static_cast<int> (event.voiceId));
     std::sort (seen.begin(), seen.end());
     seen.erase (std::unique (seen.begin(), seen.end()), seen.end());
@@ -868,10 +866,10 @@ void ScoreView::paint (juce::Graphics& g)
         }
     }
 
-    if (previewMaterial != nullptr)
+    if (previewEvents != nullptr)
     {
         const juce::Colour previewColour (0xffff78c8);
-        for (const auto& event : previewMaterial->events)
+        for (const auto& event : *previewEvents)
         {
             if (voiceFilter >= 0 && (int) event.voiceId != voiceFilter)
                 continue;
@@ -918,8 +916,8 @@ void ScoreView::paint (juce::Graphics& g)
         text = "Move over a note.  "
                + juce::String ((int) composition->events.size()) + " events, "
                + juce::String ((int) composition->secondLayer.size()) + " in the 2nd layer, "
-               + (previewMaterial != nullptr
-                      ? juce::String ((int) previewMaterial->events.size())
+               + (previewEvents != nullptr
+                      ? juce::String ((int) previewEvents->size())
                             + " previewed, "
                       : juce::String())
                + juce::String ((int) voices.size()) + " voices, "
