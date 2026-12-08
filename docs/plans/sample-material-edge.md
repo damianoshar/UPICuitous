@@ -159,7 +159,7 @@ sampleBox.addItem (..., upic::sample_material::itemIdForSlotIndex ((int) i));
 
 ## The suite
 
-`Source/SelfTestSampleMaterial.cpp` is the panel's contract: 18 checks were
+`Source/SelfTests/SelfTestSampleMaterial.cpp` is the panel's contract: 18 checks were
 written against the old code and 26 came with the move. They drive the real
 component - they pick from the dropdowns the user picks from and read the
 app's engine.

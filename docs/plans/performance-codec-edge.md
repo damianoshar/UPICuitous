@@ -77,7 +77,7 @@ for it itself - a fix the phase's suite found.
 
 ## The suite
 
-`Source/SelfTestPerformanceCodec.cpp` is the performance sequence's own
+`Source/SelfTests/SelfTestPerformanceCodec.cpp` is the performance sequence's own
 contract: 48 checks that reach the sequence through the domain's headers
 alone - no `MainComponent`, no window, no component tree. It pins:
 

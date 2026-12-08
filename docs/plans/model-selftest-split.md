@@ -9,7 +9,7 @@ The architecture note for R8.2. It describes the split of
 
 ## Why header-only
 
-The Android CMake list names `Source/SelfTestModel.cpp` as the one model-test
+The Android CMake list names `Source/SelfTests/SelfTestModel.cpp` as the one model-test
 translation unit and cannot be edited in this wave. A new `Source/*.cpp`
 would be invisible to that build, so the split is header-only:
 `SelfTestModel.cpp` includes the eight headers and remains the one
@@ -60,8 +60,8 @@ before.
 
 ## Files
 
-- `Source/SelfTestModel.cpp` - the 16-line aggregator.
-- `Source/SelfTestModelPitch.h`, `SelfTestModelTuning.h`,
+- `Source/SelfTests/SelfTestModel.cpp` - the 16-line aggregator.
+- `Source/SelfTests/SelfTestModelPitch.h`, `SelfTestModelTuning.h`,
   `SelfTestModelLibrary.h`, `SelfTestModelStructure.h`,
   `SelfTestModelModulation.h`, `SelfTestModelPerformance.h`,
   `SelfTestModelWorkspace.h`, `SelfTestModelFormat.h` - the eight subsystem

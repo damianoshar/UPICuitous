@@ -73,7 +73,7 @@ zone's behaviour, not its file format.
 
 ## The suite
 
-`Source/SelfTestSieveCodec.cpp` is the sieve zone's own contract: 65 checks
+`Source/SelfTests/SelfTestSieveCodec.cpp` is the sieve zone's own contract: 65 checks
 that reach the zone through the domain's headers alone - no `MainComponent`,
 no window, no component tree. It pins:
 

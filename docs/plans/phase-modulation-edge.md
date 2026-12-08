@@ -181,7 +181,7 @@ const auto* preset = pm::presetForItemId (sel);
 
 ## The suite
 
-`Source/SelfTestPhaseModulation.cpp` is the panel's contract: 17 checks were
+`Source/SelfTests/SelfTestPhaseModulation.cpp` is the panel's contract: 17 checks were
 written against the old code and 26 came with the move. They drive the real
 component - they pick from the dropdowns the user picks from and read the
 app's piece.

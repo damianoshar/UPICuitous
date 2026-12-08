@@ -73,7 +73,7 @@ is plain integers and floats, so R8 can test the engine headless.
 
 ## The gate
 
-`Source/SelfTestBottomLayout.cpp` has 71 structural checks at seven
+`Source/SelfTests/SelfTestBottomLayout.cpp` has 71 structural checks at seven
 viewports: the five R0 viewports (1600×1000, 1280×800, 1024×700, 800×600,
 460×360) plus 700×900 (a wide portrait window where the editors still fit
 side by side) and 460×1400 (a tall portrait window where they stack). The

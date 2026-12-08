@@ -114,7 +114,7 @@ suite pins the header instead.
 
 ## The suite
 
-The arc list's own suite (`Source/SelfTestArcListTheme.cpp`) grew by 18
+The arc list's own suite (`Source/SelfTests/SelfTestArcListTheme.cpp`) grew by 18
 checks at the characterization and one with the move, from 0 checks to 19.
 
 It paints the panel off-screen and reads the palette by its pixels. The

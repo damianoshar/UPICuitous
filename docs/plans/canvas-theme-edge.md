@@ -122,7 +122,7 @@ g.setColour(juce::Colour(upic::canvas_theme::kInspector.border)); g.drawRect(plo
 
 ## The suite
 
-`Source/SelfTestCanvasTheme.cpp` is the look's contract: 18 checks were
+`Source/SelfTests/SelfTestCanvasTheme.cpp` is the look's contract: 18 checks were
 written against the old code; 10 more came with the move, for 28.
 
 It paints each surface off-screen and reads the pixels - no window, no device

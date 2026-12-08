@@ -85,7 +85,7 @@ own.
 
 ## The suite
 
-`Source/SelfTestEnvelopeCodec.cpp` is the envelope's own contract: 31
+`Source/SelfTests/SelfTestEnvelopeCodec.cpp` is the envelope's own contract: 31
 checks that reach the envelope through the domain's headers alone - no
 `MainComponent`, no window, no component tree. It pins:
 

@@ -76,7 +76,7 @@ stands on its own. No behaviour changes.
 
 ## The suite
 
-`Source/SelfTestChannelCodec.cpp` is the channel's own contract: 54 checks
+`Source/SelfTests/SelfTestChannelCodec.cpp` is the channel's own contract: 54 checks
 that reach the channel through the domain's headers alone - no
 `MainComponent`, no window, no component tree. It pins:
 

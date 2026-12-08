@@ -111,7 +111,7 @@ render and the v0.29 fixture do not move.
 
 ## The suite
 
-`Source/SelfTestPieceCodec.cpp` is the edge's own contract: 82 checks that
+`Source/SelfTests/SelfTestPieceCodec.cpp` is the edge's own contract: 82 checks that
 reach the document's format through the codec alone - no `MainComponent`,
 no window, no component tree. It pins:
 
@@ -150,7 +150,7 @@ suite reaches the codec through one door (the `load` helper at the top of
 the file), so the move touched the suite in one place.
 
 The component-level check that a rejected document leaves the *active*
-piece alone stays in `Source/SelfTestDocument.cpp` - that one needs the
+piece alone stays in `Source/SelfTests/SelfTestDocument.cpp` - that one needs the
 shell.
 
 ## What the suite found

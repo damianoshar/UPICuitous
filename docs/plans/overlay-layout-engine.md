@@ -57,7 +57,7 @@ the three of them cannot drift apart.
 
 ## The gate
 
-`Source/SelfTestOverlayLayout.cpp` has 76 structural checks at four
+`Source/SelfTests/SelfTestOverlayLayout.cpp` has 76 structural checks at four
 viewports (1280×800, 800×600, 640×480, 460×360). The suite opens the
 overlays the way the user opens them - the same methods the buttons call -
 and checks the relations that hold: the card's buttons share the bottom row

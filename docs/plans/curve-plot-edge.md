@@ -170,7 +170,7 @@ if (dragPts.empty()
 
 ## The suite
 
-`Source/SelfTestCurvePlot.cpp` is the mapping's contract: 18 checks were
+`Source/SelfTests/SelfTestCurvePlot.cpp` is the mapping's contract: 18 checks were
 written against the old code and 24 came with the move.
 
 It paints each editor off-screen and reads the pixels - no window, no device

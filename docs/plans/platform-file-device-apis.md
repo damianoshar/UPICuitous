@@ -78,7 +78,7 @@ never opens a dialog. Production code never calls the seam.
 
 ## The suite
 
-`Source/SelfTestPlatformAdapters.cpp` grew from 0 to 9 checks at the
+`Source/SelfTests/SelfTestPlatformAdapters.cpp` grew from 0 to 9 checks at the
 characterization and to 22 with the move (4,245 -> 4,254 -> 4,267).
 
 The characterization wrote the old edges down: the recovery folder, the
@@ -117,4 +117,4 @@ branch, and the Android project is frozen/stale.
 
 - `Source/ApplicationPaths.h` - the folders.
 - `Source/FilePickerService.h` - the chooser.
-- `Source/SelfTestPlatformAdapters.cpp` - the suite.
+- `Source/SelfTests/SelfTestPlatformAdapters.cpp` - the suite.

@@ -180,7 +180,7 @@ children's bounds are untouched.
 
 ## The suite
 
-`Source/SelfTestOverlayCard.cpp` is the shell's contract: 23 checks were
+`Source/SelfTests/SelfTestOverlayCard.cpp` is the shell's contract: 23 checks were
 written against the old code and 38 came with the move.
 
 They pin:

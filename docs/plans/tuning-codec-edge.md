@@ -75,7 +75,7 @@ same way the sample's file reading is - and it is not this one.
 
 ## The suite
 
-`Source/SelfTestTuningCodec.cpp` is the tuning's own contract: 46 checks
+`Source/SelfTests/SelfTestTuningCodec.cpp` is the tuning's own contract: 46 checks
 that reach the tuning through the domain's headers alone - no
 `MainComponent`, no window, no component tree. It pins:
 

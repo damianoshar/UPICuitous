@@ -532,7 +532,7 @@ Source/              JUCE app + shared engine/UI
   JobRunner.h        the long jobs (the worker thread, the report)
   AndroidBars.h      Android status/nav bar helpers
   Main.cpp           the app entry point
-  SelfTest.*         the headless checks (--selftest): the runner
+  SelfTests/         the headless checks (--selftest): the runner
                      (SelfTest.cpp / .h) and the checks by area - 69 check
                      files (SelfTest*.cpp) and 26 headers, in the areas
                      Arc / Audio / Codec / Document / Engine / Files /
@@ -565,6 +565,10 @@ repository.
   `BUILDING.md` in the private `UPICuitous-docs` repository).
 
 ## Tests
+
+The checks live in `Source/SelfTests/` - the runner (`SelfTest.cpp`) and
+the checks by area. `--selftest` is still a mode of the app, so the
+standalone build links them; the VST3 target does not.
 
 `UPICuitous.exe --selftest` runs 4,305 headless checks (DSP, pitch math,
 all seven pitch modes, click guard, JSON round-trip, UI layout sweep,

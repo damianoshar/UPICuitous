@@ -132,7 +132,7 @@ the app's public API growing.
 
 ## The suite
 
-`Source/SelfTestEditingTools.cpp` is the tools' own contract: 45 checks that
+`Source/SelfTests/SelfTestEditingTools.cpp` is the tools' own contract: 45 checks that
 pin what each drawing mode does.
 
 - the freehand stroke: one arc per drag, the points sorted by time, the

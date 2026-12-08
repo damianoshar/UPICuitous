@@ -171,7 +171,7 @@ const juce::String devId = (ms::isNoneItem (id)
 
 ## The suite
 
-`Source/SelfTestMidiSettings.cpp` is the section's contract: 23 checks were
+`Source/SelfTests/SelfTestMidiSettings.cpp` is the section's contract: 23 checks were
 written against the old code and 28 came with the move. They drive the real
 component - they press the Learn buttons, inject the hub's messages and read
 the labels the user reads.

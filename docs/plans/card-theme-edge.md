@@ -146,7 +146,7 @@ anyway.
 
 ## The suite
 
-`Source/SelfTestCardTheme.cpp` is the frame's contract: 17 checks were written
+`Source/SelfTests/SelfTestCardTheme.cpp` is the frame's contract: 17 checks were written
 against the old code and 26 came with the move.
 
 They pin:

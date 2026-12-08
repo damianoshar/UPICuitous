@@ -101,7 +101,7 @@ overlay.push_back({ lab, 10.0f, juce::Colour (upic::score_zone_theme::kLabel), .
 
 ## The suite
 
-The score render's own suite (`Source/SelfTestScoreRender.cpp`) is the zones'
+The score render's own suite (`Source/SelfTests/SelfTestScoreRender.cpp`) is the zones'
 contract: it grew by four checks at the characterization and six with the
 move, from 28 checks to 38.
 

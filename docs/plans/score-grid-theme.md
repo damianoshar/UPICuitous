@@ -112,7 +112,7 @@ role is.
 
 ## The suite
 
-The score render's own suite (`Source/SelfTestScoreRender.cpp`) is the grid's
+The score render's own suite (`Source/SelfTests/SelfTestScoreRender.cpp`) is the grid's
 contract: it grew by three checks at the characterization and seven with the
 move, from 18 checks to 28.
 

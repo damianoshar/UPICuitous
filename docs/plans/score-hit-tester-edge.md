@@ -95,7 +95,7 @@ The hit tester answers; the editor decides what to do about it.
 
 ## The suite
 
-`Source/SelfTestScoreHitTest.cpp` is the hit tester's own contract: 34
+`Source/SelfTests/SelfTestScoreHitTest.cpp` is the hit tester's own contract: 34
 checks that pin what the canvas answers.
 
 - the arcs near a point, nearest first, and the nearest arc alone;

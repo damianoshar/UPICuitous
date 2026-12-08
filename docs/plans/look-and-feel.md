@@ -136,7 +136,7 @@ alone.
 
 ## The suite
 
-The look and feel's own suite (`Source/SelfTestLookAndFeel.cpp`) grew by
+The look and feel's own suite (`Source/SelfTests/SelfTestLookAndFeel.cpp`) grew by
 twelve checks at the characterization and one with the move, from 0 checks to
 13.
 

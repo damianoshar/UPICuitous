@@ -145,7 +145,7 @@ changes the pixels.
 
 ## The suite
 
-The registry's own suite (`Source/SelfTestThemeRegistry.cpp`) is the palette's
+The registry's own suite (`Source/SelfTests/SelfTestThemeRegistry.cpp`) is the palette's
 contract: it grew by nineteen checks at the characterization and four with the
 move, from 0 checks to 23.
 
@@ -160,9 +160,9 @@ theme is the modern one, the active theme *is* the modern theme's table, the
 lookup gives the modern theme, and the eight doors read the registry's theme
 rather than a copy of it.
 
-The eight surfaces' own suites (`Source/SelfTestCardTheme.cpp`,
-`Source/SelfTestCanvasTheme.cpp`, `Source/SelfTestListTheme.cpp` and the
-score's `Source/SelfTestScoreRender.cpp`) keep their pixel checks. They now
+The eight surfaces' own suites (`Source/SelfTests/SelfTestCardTheme.cpp`,
+`Source/SelfTests/SelfTestCanvasTheme.cpp`, `Source/SelfTests/SelfTestListTheme.cpp` and the
+score's `Source/SelfTests/SelfTestScoreRender.cpp`) keep their pixel checks. They now
 read their expectations through the registry, so those checks are the
 registry's edge against the app as well.
 
