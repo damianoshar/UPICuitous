@@ -136,6 +136,12 @@ jobs:
   # ---------------------------------------------------------------------
   sign-android:
     needs: build-android
+    # The key is only reachable through an approved release tag: the
+    # environment's deployment policy accepts the tag v* and nothing else,
+    # and a reviewer has to approve the job before it runs. A manual run of
+    # this workflow on a branch therefore stops here instead of asking for
+    # the keystore (H5).
+    if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     environment: android-signing
     permissions:

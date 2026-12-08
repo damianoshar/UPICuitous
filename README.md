@@ -533,10 +533,11 @@ Source/              JUCE app + shared engine/UI
   AndroidBars.h      Android status/nav bar helpers
   Main.cpp           the app entry point
   SelfTest.*         the headless checks (--selftest): the runner
-                     (SelfTest.cpp / .h) and the checks by area (Arc /
-                     Audio / Codec / Document / Engine / Files / Layout /
-                     Material / Midi / Model / Platform / Theme /
-                     Transport / Ui / WP7)
+                     (SelfTest.cpp / .h) and the checks by area - 69 check
+                     files (SelfTest*.cpp) and 26 headers, in the areas
+                     Arc / Audio / Codec / Document / Engine / Files /
+                     Layout / Material / Midi / Model / Platform / Theme /
+                     Transport / Ui / WP7
   AllocCounter.h     the allocation counter (the selftest's instrument)
 Plugin/              VST3 wrapper (CMake): processor, editor, smoke test
 scripts/             build.ps1, check-boundaries.ps1, install_plugin.ps1,
