@@ -3,10 +3,11 @@
 
     The README quotes four numbers: the version, the number of the headless
     checks, the number of the plugin's smoke checks and the size of the
-    selftest's own file set. Every one of them was a snapshot that was
-    written by hand, so the documents drifted away from the tree - the
-    README said 730 checks ten releases ago, the progress log said 1,618,
-    and a reader could not tell a snapshot from the current state.
+    selftest's own file set. The landing page carries the version too.
+    Every one of them was a snapshot that was written by hand, so the
+    documents drifted away from the tree - the README said 730 checks ten
+    releases ago, the progress log said 1,618, and the front page still
+    offered v0.29.0 for download.
 
     This script writes those numbers from the tree itself, so they cannot
     drift again:
@@ -16,9 +17,9 @@
       the smoke checks   the plugin smoke test's own output
       the file set       the files in Source/
 
-    It rewrites the README (and, optionally, the progress log in the docs
-    repository), and with -Check it only reports the drift and changes
-    nothing - which is what the CI job runs.
+    It rewrites the README, the public landing page (docs/index.html) and,
+    optionally, the progress log in the docs repository; with -Check it only
+    reports the drift and changes nothing - which is what the CI job runs.
 
     Usage:
         .\scripts\update_release_numbers.ps1
