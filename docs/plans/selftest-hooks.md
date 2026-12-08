@@ -1,0 +1,144 @@
+# The self-test hooks
+
+The architecture note for separating the **test hooks that live inside
+production classes** - the `*ForTest` members - from the production code.
+It is the companion to `selftest-tree.md`, which moved the test *translation
+units*: that phase changed where the tests live, this one changes what the
+production classes expose for them.
+
+> The move put the 95 `SelfTest*` files in `Source/SelfTests/`. It did not
+> touch the ~500 `*ForTest` members inside the production headers. Those are
+> the other half of "keep the tests apart from the code", and this note is
+> the inventory and the first phase of removing them.
+
+## The two axes
+
+| Axis | What it is | Where it stands |
+|---|---|---|
+| Files | the `SelfTest*.cpp/.h` translation units | moved to `Source/SelfTests/` (`selftest-tree.md`) |
+| Hooks | the `*ForTest` members of production classes | this note; one cohort removed so far |
+
+## The problem
+
+- **638** `ForTest` matches in the production `Source/` tree, excluding
+  `Source/SelfTests/`.
+- A brace-aware parse finds **522** declarations or definitions with a body,
+  across **21** files; **392** of them are in `MainComponent.h`.
+- They are **public** and **unguarded**: no `#if JUCE_DEBUG`, no
+  `UPIC_SELFTEST`, no friend - every consumer of the header, and the shipped
+  binary, carries them.
+- The plan already states the rule - `docs/plans/refactoring-plan.md:104`,
+  "No production code calls a `*ForTest` accessor" - but **no script
+  enforces it**. It is a convention, not a gate.
+
+So the production header is, in part, a test surface: a mirror of the model,
+the selection, the history, the panels and their controls.
+
+## The inventory
+
+The parse classifies each hook by what its body does:
+
+| Category | Count | Example | What it is |
+|---|---:|---|---|
+| `document_forward` | 18 | `modelRevisionForTest()` | a mirror of an owned `DocumentSession` call |
+| `member_read` | 157 | `channelGainAtForTest (i)` | reads a private member or `curPage()` |
+| `control_setter` | 45 | `muteForTest (on)` | drives a JUCE control (`setToggleState`, `setValue`) |
+| `callback_driver` | 44 | `newForTest()` | fires an `onNew` / `onDelete` style callback |
+| `member_write` | 6 | `setSourceForTest` | writes a private member |
+| delegation / other | 252 | `channelPanel->newForTest()` | re-exports a sub-component's hook, or a small accessor |
+
+The last row is the hidden cost: many `MainComponent` hooks only forward to a
+panel's own `*ForTest` hook, so the same seam exists twice - once on the panel
+and once on the shell that owns it.
+
+## The pilot: the document forwarders
+
+The cleanest cohort is the 18 hooks that reach the shell's `DocumentSession`.
+Four of them also do shell work (they re-bind an editor, refresh a box); the
+other fourteen are pure mirrors:
+
+```
+modelRevisionForTest   modelEpochForTest      commandOpenForTest
+setUndoLimitsForTest   undoStepBytesForTest
+selectedGroupIdForTest selectedAmpTableIdForTest selectedSampleSlotForTest
+selectedChannelIdForTest selectedArcIdForTest selectedArcIdsCountForTest
+selectedSeqIdForTest   selectedWaveformIdForTest selectedEnvelopeIdForTest
+```
+
+Every one of them duplicates an API `DocumentSession` already publishes:
+`revision()`, `epoch()`, `isCommandOpen()`, `setLimits()`, `undoStepBytes()`
+and `selection()` (whose `SelectionModel` is plain public data). The mirror
+added nothing except a second name to keep in step.
+
+The pilot replaces the fourteen with **one** accessor:
+
+```cpp
+// MainComponent.h
+const upic::DocumentSession& documentForTest() const noexcept { return document; }
+upic::DocumentSession&       documentForTest()       noexcept { return document; }
+```
+
+and rewrites the **120** call sites in 13 test files to read the session:
+
+```cpp
+mc.documentForTest().revision()
+mc.documentForTest().selection().wave
+mc.documentForTest().setLimits ({ 50, stepBytes * 2 })
+```
+
+The property that makes this a good pilot is the same one that makes it safe:
+the test now reaches the **real owner** of the state, not a copy of its
+interface. When `DocumentSession` grows a method, the suite sees it without a
+new `*ForTest` hook.
+
+The four remaining document-touching hooks (`selectWaveformForTest`,
+`selectEnvelopeForTest`, `selectArcsAndSyncForTest`, `setSampleSlotForTest`)
+are **not** mirrors - they also re-bind an editor and refresh the shell - so
+they stay as drivers for now. A later phase can split the document write from
+the shell work and route the write through `documentForTest()`.
+
+## The remaining cohorts
+
+1. **Snapshot publisher.** `snapshotPublisherForTest()` returns an object the
+   shell already owns; the suite can read it directly, as the document pilot
+   does. Small and safe.
+2. **The 157 `member_read` hooks.** These read `curPage()`, `channels`,
+   `waveforms`, `sequences` and so on. Either the page/bank gets a const
+   accessor the shell uses for real, or they move behind one test-access door
+   (below).
+3. **The 45 `control_setter` + 44 `callback_driver` hooks.** These are the
+   genuine UI seam: they click a button, drag a slider, fire a callback. They
+   are the hardest to remove without a test target, and the best candidates
+   for a single friend `SelfTestAccess` whose definition lives in
+   `Source/SelfTests/` so the production header names nothing test-only.
+4. **The 252 delegation bridges.** Once the panels' own hooks are handled,
+   the shell's re-exports can go; the suite holds the panel or the shell's
+   accessor, not a third copy of the name.
+
+## The guardrails
+
+- **Rule 7** stays: production code never calls a `*ForTest` accessor. It is
+  what keeps the remaining seam honest while it shrinks.
+- A later phase should add the mechanical check the rule lacks: a boundary
+  rule that fails the gate when a production translation unit calls a
+  `*ForTest` name, or when a `*ForTest` declaration appears outside the
+  designated test-access header.
+- Every cohort is a gated phase: the app selftest, the legacy fixture, the
+  plugin, the smoke test and pluginval must stay green, and no check may
+  change its meaning.
+
+## What did not change
+
+- The 4,305 checks, their names and their order.
+- The values the checks read: the pilot swapped the route, not the data.
+- `--selftest`, the app and plugin targets, `.upic.json` compatibility, the
+  golden render and the legacy fixture.
+- The production behaviour: this is an interface cleanup, not a feature.
+
+## The gate (pilot)
+
+- App selftest: 4,305 / 4,305.
+- Legacy v0.29 fixture: `8BF28ABA7975`.
+- Plugin: 0.38.0. Smoke: 39 / 39. pluginval, strictness 5: SUCCESS.
+- Dependency boundaries: 31 / 31 checker self-tests, 6 rules / 0 violations,
+  90 source files.

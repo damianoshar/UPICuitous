@@ -9774,4 +9774,35 @@ files). The Windows gate builds the Projucer-generated project; the local
 project was brought to the `.jucer`'s new paths for the run, and a resave
 reproduces them.
 
+### The self-test hooks record (2026-12-08)
+
+**The problem.** The move put the test translation units in
+`Source/SelfTests/`, but the test *hooks* stayed inside production classes:
+638 `ForTest` matches in the production tree, 522 with a body across 21
+files, 392 of them in `MainComponent.h`. They are public and unguarded, so
+the production header is also a test surface - a mirror of the model, the
+selection, the history and the panels. Rule 7 ("no production code calls a
+`*ForTest` accessor") was documented but had no mechanical check.
+
+**The inventory.** A brace-aware parse classified the bodies: 18 document
+forwards, 157 member reads, 45 control setters, 44 callback drivers, 6 member
+writes, and 252 delegation bridges or small accessors.
+
+**The pilot.** The fourteen pure `DocumentSession` mirrors - the revision,
+the epoch, the command state, the undo limits and nine selection fields -
+collapsed into one `documentForTest()` accessor, const and mutable. The 120
+call sites in 13 test files now read the session itself, so a method the
+session grows is visible without a new hook. The four document hooks that
+also re-bind an editor stay as drivers; a later phase can split the write
+from the shell work. No check changed - the suite reads the same values
+through the real owner.
+
+**The next cohorts.** The snapshot publisher, then the member reads, then the
+UI drivers and the delegation bridges. Rule 7 stays; a later phase should add
+the boundary check that enforces it.
+
+**The gate.** App selftest 4,305/4,305, legacy fixture `8BF28ABA7975`
+unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS,
+boundaries 31/31 checker tests and 6 rules / 0 violations.
+
 
