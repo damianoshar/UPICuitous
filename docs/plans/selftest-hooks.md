@@ -107,12 +107,12 @@ the shell work and route the write through `documentForTest()`.
    duration, the spaces, the space definitions, the group fields, the group
    override and the arc/zone counts, 20 hooks - are gone:
    `pageForTest (index = -1)` is one door to the real page, and the 131 call
-   sites read the page itself. What
-   keeps a hook are the id lookups (`arcChannelForTest`,
-   `arcWaveformIdForTest`, ...): they search the page for an arc, and until
-   the page grows a query the shell uses for real, a mirror is the readable
-   route. The banks (`channels`, `waveforms`, `sequences`) are the rest of
-   this cohort.
+   sites read the page itself. The 14 id lookups (`arcChannelForTest`,
+   `arcWaveformIdForTest`, ...) went next, into `SelfTestPageAccess.h` under
+   `Source/SelfTests/`: they walk `pageForTest()` and keep the hooks' -1 / -2
+   fallbacks, so the shell's header names none of them. The banks
+   (`channels`, `waveforms`, `sequences`, `envelopes`, `ampTables`) are what
+   is left of this cohort.
 3. **The 45 `control_setter` + 44 `callback_driver` hooks.** These are the
    genuine UI seam: they click a button, drag a slider, fire a callback. They
    are the hardest to remove without a test target, and the best candidates

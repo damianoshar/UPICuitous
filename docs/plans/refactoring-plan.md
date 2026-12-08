@@ -9852,11 +9852,35 @@ moved. The offscreen screenshot harness in `Source/Main.cpp` reads the door
 for the playhead's clamp (`pageForTest().durationSec`) instead of a hook of
 its own.
 
-**What stays a hook.** The id lookups (`arcChannelForTest`,
-`arcWaveformIdForTest`, the `pageArc*` variants, ...) search the page for an
-arc; until the page grows a query the shell itself uses, they stay. So do
-`currentPageForTest` and `pageCountForTest`: they read the shell's page list
-and index, which the page door does not carry.
+**What stays a hook.** `currentPageForTest` and `pageCountForTest` stay: they
+read the shell's page list and index, which the page door does not carry. The
+id lookups left the header in the next record.
+
+**The gate.** App selftest 4,305/4,305, legacy fixture `8BF28ABA7975`
+unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS,
+boundaries 37/37 checker tests and 7 rules / 0 violations (90 source files).
+
+### The page-lookup record (2026-12-08)
+
+**The problem.** The page's field mirrors were gone, but 14 hooks still
+searched the page for an arc: `arcChannelForTest`, `arcWaveformIdForTest`,
+the three `pageArc*` variants, `arcPointsForTest`, `spaceTableForTest`,
+`arcAmpTableIdForTest`, `arcGroupIdForTest` and the modulation trio - 95
+call sites. They are queries, not fields: a direct read needs a loop, and
+each returned a fallback (-1, -2, an empty vector) when the arc was missing.
+
+**Where the loop went.** Into the suite.
+`Source/SelfTests/SelfTestPageAccess.h` names a small `upic::selftest` set -
+`arcById`, the per-field wrappers, the flattened points and the space table -
+built on `pageForTest()`. The shell's header keeps no name for a query, the
+fallbacks stay exactly as they were, and a missing arc still fails a check
+with the hook's own value instead of crashing the suite.
+
+**The rewrite.** 95 call sites in 9 suite files, e.g.
+`mc.arcWaveformIdForTest (1)` became
+`upic::selftest::arcWaveformId (mc, 1)`. The `.jucer` gained the header in
+the `SelfTests` group; the check bodies, their names and their order are
+unchanged.
 
 **The gate.** App selftest 4,305/4,305, legacy fixture `8BF28ABA7975`
 unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS,
