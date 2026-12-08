@@ -19,17 +19,22 @@ CompositionLabComponent::CompositionLabComponent()
     addAndMakeVisible (scaffoldButton);
     addAndMakeVisible (exportButton);
     addAndMakeVisible (saveButton);
-    addAndMakeVisible (addSegmentButton);
-    addAndMakeVisible (embedSegmentButton);
+    addAndMakeVisible (takeSampleButton);
+    addAndMakeVisible (dumpButton);
+    addAndMakeVisible (undoPouredButton);
+    addAndMakeVisible (previewButton);
     addAndMakeVisible (removeSegmentButton);
     addAndMakeVisible (startMeasureBox);
     addAndMakeVisible (endMeasureBox);
     addAndMakeVisible (slotBox);
+    addAndMakeVisible (relationshipBox);
+    addAndMakeVisible (sampleVoicesEditor);
     addAndMakeVisible (segmentsBox);
 
     for (auto* button : { &pitchBtn, &dynamicsBtn, &materialsBtn, &measuresBtn,
                           &massesBtn, &sectionsBtn, &densityBtn, &phrasesBtn,
-                          &noteNamesBtn, &techniquesBtn, &tupletsBtn, &staffBtn })
+                          &noteNamesBtn, &techniquesBtn, &tupletsBtn, &staffBtn,
+                          &secondLayerBtn })
     {
         button->setClickingTogglesState (true);
         addAndMakeVisible (*button);
@@ -46,6 +51,7 @@ CompositionLabComponent::CompositionLabComponent()
     techniquesBtn.setToggleState (true, juce::dontSendNotification);
     tupletsBtn.setToggleState (false, juce::dontSendNotification);
     staffBtn.setToggleState (false, juce::dontSendNotification);
+    secondLayerBtn.setToggleState (true, juce::dontSendNotification);
 
     pitchBtn.onClick = [this] { scoreView.setShowPitch (pitchBtn.getToggleState()); };
     dynamicsBtn.onClick = [this] { scoreView.setShowDynamics (dynamicsBtn.getToggleState()); };
@@ -59,6 +65,10 @@ CompositionLabComponent::CompositionLabComponent()
     techniquesBtn.onClick = [this] { scoreView.setShowTechniques (techniquesBtn.getToggleState()); };
     tupletsBtn.onClick = [this] { scoreView.setShowTuplets (tupletsBtn.getToggleState()); };
     staffBtn.onClick = [this] { scoreView.setShowStaff (staffBtn.getToggleState()); };
+    secondLayerBtn.onClick = [this]
+    {
+        scoreView.setShowSecondLayer (secondLayerBtn.getToggleState());
+    };
 
     voiceFilterBox.addItem ("All voices", 1);
     voiceFilterBox.setSelectedId (1, juce::dontSendNotification);
@@ -173,26 +183,27 @@ CompositionLabComponent::CompositionLabComponent()
     };
 
     slotBox.addItem ("8 slots", 8);
-    slotBox.addItem ("16 slots", 16);
-    slotBox.addItem ("32 slots", 32);
+    slotBox.addItem ("16 slots (working)", 16);
+    slotBox.addItem ("32 slots (extension)", 32);
     slotBox.setSelectedId (16, juce::dontSendNotification);
 
-    addSegmentButton.onClick = [this] { addSegmentFromSelection(); };
-    embedSegmentButton.onClick = [this] { checkSelectedSegment(); };
+    relationshipBox.addItem ("Proportional", 1);
+    relationshipBox.addItem ("Equal mesh", 2);
+    relationshipBox.setSelectedId (1, juce::dontSendNotification);
 
-    removeSegmentButton.onClick = [this]
-    {
-        const int index = selectedSegmentIndex();
-        if (index < 0)
-        {
-            status.setText ("Select a segment first.", juce::dontSendNotification);
-            return;
-        }
-        composition.segmentations.erase (composition.segmentations.begin() + index);
-        refreshSegments();
-        status.setText ("Removed segment " + juce::String (index + 1),
-                        juce::dontSendNotification);
-    };
+    sampleVoicesEditor.setText ("all", juce::dontSendNotification);
+    sampleVoicesEditor.setTooltip (
+        "Source voices in click order (for example 1, 3, 5); 'all' samples every voice.");
+    sampleVoicesEditor.setMultiLine (false);
+    sampleVoicesEditor.setReturnKeyStartsNewLine (false);
+    sampleVoicesEditor.setInputRestrictions (48, "0123456789, ");
+    sampleVoicesEditor.setFont (juce::Font (juce::FontOptions (13.0f)));
+
+    takeSampleButton.onClick = [this] { takeSample(); };
+    dumpButton.onClick = [this] { dumpSample(); };
+    undoPouredButton.onClick = [this] { undoPoured(); };
+    previewButton.onClick = [this] { previewSample(); };
+    removeSegmentButton.onClick = [this] { removeSelectedSegment(); };
 }
 
 void CompositionLabComponent::loadDocument (const juce::File& file)
@@ -208,6 +219,8 @@ void CompositionLabComponent::loadDocument (const juce::File& file)
 
     composition = std::move (loaded);
     hasComposition = true;
+    hasSample = false;
+    pouredBatches.clear();
     scoreView.setComposition (&composition);
     refreshVoiceFilter();
     refreshMeasureBoxes();
@@ -215,7 +228,11 @@ void CompositionLabComponent::loadDocument (const juce::File& file)
     status.setText ("Loaded " + file.getFileName() + ": "
                         + juce::String ((int) composition.events.size()) + " events, "
                         + juce::String ((int) composition.masses.size()) + " masses, "
-                        + juce::String ((int) composition.sections.size()) + " sections",
+                        + juce::String ((int) composition.sections.size()) + " sections"
+                        + (composition.secondLayer.empty()
+                               ? juce::String()
+                               : ", " + juce::String ((int) composition.secondLayer.size())
+                                     + " second-layer events"),
                     juce::dontSendNotification);
 }
 
@@ -282,13 +299,18 @@ void CompositionLabComponent::refreshSegments()
     for (size_t i = 0; i < composition.segmentations.size(); ++i)
     {
         const auto& segment = composition.segmentations[i];
+        const bool equalMesh =
+            segment.relationship == guerrero::SegmentationRelationship::EqualMesh;
         segmentsBox.addItem (juce::String ((int) i + 1) + ". "
                                  + juce::String (segment.name) + " ("
-                                 + juce::String (segment.slotCount) + " slots)",
+                                 + juce::String (segment.slotCount) + " slots, "
+                                 + (equalMesh ? "equal mesh" : "proportional")
+                                 + ")",
                              1 + (int) i);
     }
     if (! composition.segmentations.empty())
-        segmentsBox.setSelectedId (1, juce::dontSendNotification);
+        segmentsBox.setSelectedId ((int) composition.segmentations.size(),
+                                   juce::dontSendNotification);
     scoreView.repaint();
 }
 
@@ -300,12 +322,12 @@ int CompositionLabComponent::selectedSegmentIndex() const
     return id - 1;
 }
 
-void CompositionLabComponent::addSegmentFromSelection()
+bool CompositionLabComponent::makeSample (guerrero::Segmentation& sample)
 {
     if (! hasComposition || measureBeatStarts.size() < 2)
     {
         status.setText ("Load a composition first.", juce::dontSendNotification);
-        return;
+        return false;
     }
 
     const int count = (int) measureBeatStarts.size() - 1;
@@ -316,50 +338,177 @@ void CompositionLabComponent::addSegmentFromSelection()
     {
         status.setText ("Choose a measure range whose end is at or after its start.",
                         juce::dontSendNotification);
-        return;
+        return false;
     }
 
-    guerrero::Segmentation segment;
-    segment.id = 1;
+    sample = guerrero::Segmentation{};
+    sample.id = 1;
     for (const auto& existing : composition.segmentations)
-        segment.id = std::max (segment.id, existing.id + 1);
-    segment.name = "segment " + std::to_string (segment.id);
-    segment.sourceStart = measureBeatStarts[(size_t) (startId - 1)];
-    segment.sourceDuration = measureBeatStarts[(size_t) endId] - segment.sourceStart;
-    segment.destinationStart = measureBeatStarts.back();
-    segment.slotCount = (std::uint32_t) juce::jmax (1, slotBox.getSelectedId());
+        sample.id = std::max (sample.id, existing.id + 1);
+    sample.name = "segment " + std::to_string (sample.id);
+    sample.sourceStart = measureBeatStarts[(size_t) (startId - 1)];
+    sample.sourceDuration = measureBeatStarts[(size_t) endId] - sample.sourceStart;
+    sample.destinationStart = measureBeatStarts.back();
 
-    composition.segmentations.push_back (segment);
-    refreshSegments();
-    segmentsBox.setSelectedId ((int) composition.segmentations.size(),
-                               juce::dontSendNotification);
-    checkSelectedSegment();
+    const int slots = juce::jlimit (1, 32, slotBox.getSelectedId());
+    sample.slotCount = (std::uint32_t) slots;
+    // The destination region is the mesh itself at one slot per quarter beat,
+    // matching the band the score draws for a segment.
+    sample.destinationDuration = guerrero::RationalBeatTime (slots, 1);
+    sample.relationship = relationshipBox.getSelectedId() == 2
+        ? guerrero::SegmentationRelationship::EqualMesh
+        : guerrero::SegmentationRelationship::Proportional;
+
+    sample.sourceVoices.clear();
+    const auto text = sampleVoicesEditor.getText().trim();
+    if (! text.equalsIgnoreCase ("all") && text.isNotEmpty())
+    {
+        juce::StringArray parts;
+        parts.addTokens (text, ",", "");
+        for (const auto& part : parts)
+        {
+            const auto trimmed = part.trim();
+            if (trimmed.isEmpty())
+                continue;
+            const int voice = trimmed.getIntValue();
+            if (voice <= 0)
+            {
+                status.setText ("Voices must be positive numbers, for example 1, 3.",
+                                juce::dontSendNotification);
+                return false;
+            }
+            sample.sourceVoices.push_back ((guerrero::VoiceId) voice);
+        }
+    }
+    return true;
 }
 
-void CompositionLabComponent::checkSelectedSegment()
+void CompositionLabComponent::takeSample()
 {
-    const int index = selectedSegmentIndex();
-    if (index < 0)
-    {
-        status.setText ("Select a segment first.", juce::dontSendNotification);
+    if (! makeSample (pendingSample))
         return;
-    }
 
-    const auto& segment = composition.segmentations[(size_t) index];
-    const auto embedded = guerrero::embedSegmentation (composition, segment);
+    const auto embedded = guerrero::embedSegmentation (composition, pendingSample);
     if (! embedded.success)
     {
-        status.setText ("Segment " + juce::String (index + 1) + ": "
-                            + juce::String (embedded.error),
+        hasSample = false;
+        status.setText ("Take sample: " + juce::String (embedded.error),
                         juce::dontSendNotification);
         return;
     }
 
-    const auto expanded = guerrero::expandSegmentation (segment, embedded.events);
+    hasSample = true;
+    status.setText ("Sample " + juce::String ((int) pendingSample.id) + ": "
+                        + juce::String ((int) embedded.events.size())
+                        + " events, " + juce::String (pendingSample.slotCount)
+                        + " slots, "
+                        + (pendingSample.relationship
+                                   == guerrero::SegmentationRelationship::EqualMesh
+                               ? "equal mesh" : "proportional")
+                        + (embedded.exact ? ", exact" : ", quantised"),
+                    juce::dontSendNotification);
+}
+
+void CompositionLabComponent::dumpSample()
+{
+    if (! hasSample)
+    {
+        status.setText ("Take a sample first.", juce::dontSendNotification);
+        return;
+    }
+
+    const auto embedded = guerrero::embedSegmentation (composition, pendingSample);
+    if (! embedded.success)
+    {
+        status.setText ("Dump: " + juce::String (embedded.error),
+                        juce::dontSendNotification);
+        return;
+    }
+
+    guerrero::EventId nextId = 1;
+    for (const auto& event : composition.events)
+        nextId = std::max (nextId, event.id + 1);
+    for (const auto& event : composition.secondLayer)
+        nextId = std::max (nextId, event.id + 1);
+
+    std::vector<guerrero::EventId> ids;
+    ids.reserve (embedded.events.size());
+    for (auto mapped : embedded.events)
+    {
+        mapped.id = nextId++;
+        composition.secondLayer.push_back (mapped);
+        ids.push_back (mapped.id);
+    }
+
+    composition.segmentations.push_back (pendingSample);
+    pouredBatches.emplace_back (pendingSample.id, std::move (ids));
+    hasSample = false;
+    refreshSegments();
+    status.setText ("Poured " + juce::String ((int) ids.size())
+                        + " events into the second layer.",
+                    juce::dontSendNotification);
+}
+
+void CompositionLabComponent::undoPoured()
+{
+    if (pouredBatches.empty())
+    {
+        status.setText ("There is no pour to undo.", juce::dontSendNotification);
+        return;
+    }
+
+    auto batch = std::move (pouredBatches.back());
+    pouredBatches.pop_back();
+
+    composition.secondLayer.erase (
+        std::remove_if (composition.secondLayer.begin(),
+                        composition.secondLayer.end(),
+                        [&batch] (const guerrero::MusicalEvent& event)
+                        {
+                            return std::find (batch.second.begin(),
+                                              batch.second.end(), event.id)
+                                   != batch.second.end();
+                        }),
+        composition.secondLayer.end());
+    composition.segmentations.erase (
+        std::remove_if (composition.segmentations.begin(),
+                        composition.segmentations.end(),
+                        [&batch] (const guerrero::Segmentation& segment)
+                        { return segment.id == batch.first; }),
+        composition.segmentations.end());
+
+    refreshSegments();
+    status.setText ("Undid the last pour.", juce::dontSendNotification);
+}
+
+void CompositionLabComponent::previewSample()
+{
+    guerrero::Segmentation sample;
+    if (hasSample)
+        sample = pendingSample;
+    else
+    {
+        const int index = selectedSegmentIndex();
+        if (index < 0)
+        {
+            status.setText ("Take a sample or select a segment first.",
+                            juce::dontSendNotification);
+            return;
+        }
+        sample = composition.segmentations[(size_t) index];
+    }
+
+    const auto embedded = guerrero::embedSegmentation (composition, sample);
+    if (! embedded.success)
+    {
+        status.setText ("Preview: " + juce::String (embedded.error),
+                        juce::dontSendNotification);
+        return;
+    }
+    const auto expanded = guerrero::expandSegmentation (sample, embedded.events);
     if (! expanded.success)
     {
-        status.setText ("Segment " + juce::String (index + 1) + ": "
-                            + juce::String (expanded.error),
+        status.setText ("Preview: " + juce::String (expanded.error),
                         juce::dontSendNotification);
         return;
     }
@@ -376,11 +525,46 @@ void CompositionLabComponent::checkSelectedSegment()
             ++exact;
     }
 
-    status.setText ("Segment " + juce::String (index + 1) + ": "
-                        + juce::String ((int) embedded.events.size())
-                        + " events, " + juce::String (segment.slotCount)
-                        + " slots, exact " + juce::String (exact) + "/"
+    status.setText ("Preview: " + juce::String ((int) embedded.events.size())
+                        + " events, " + juce::String (sample.slotCount)
+                        + " slots, "
+                        + (sample.relationship
+                                   == guerrero::SegmentationRelationship::EqualMesh
+                               ? "equal mesh" : "proportional")
+                        + ", round-trip exact " + juce::String (exact) + "/"
                         + juce::String ((int) expanded.events.size()),
+                    juce::dontSendNotification);
+}
+
+void CompositionLabComponent::removeSelectedSegment()
+{
+    const int index = selectedSegmentIndex();
+    if (index < 0)
+    {
+        status.setText ("Select a segment first.", juce::dontSendNotification);
+        return;
+    }
+
+    const auto id = composition.segmentations[(size_t) index].id;
+    for (auto it = pouredBatches.begin(); it != pouredBatches.end(); ++it)
+    {
+        if (it->first != id)
+            continue;
+        const auto ids = it->second;
+        composition.secondLayer.erase (
+            std::remove_if (composition.secondLayer.begin(),
+                            composition.secondLayer.end(),
+                            [&ids] (const guerrero::MusicalEvent& event)
+                            { return std::find (ids.begin(), ids.end(), event.id)
+                                     != ids.end(); }),
+            composition.secondLayer.end());
+        pouredBatches.erase (it);
+        break;
+    }
+
+    composition.segmentations.erase (composition.segmentations.begin() + index);
+    refreshSegments();
+    status.setText ("Removed segment " + juce::String (index + 1),
                     juce::dontSendNotification);
 }
 
@@ -447,22 +631,33 @@ void CompositionLabComponent::resized()
     techniquesBtn.setBounds (layers2.removeFromLeft (90));
     tupletsBtn.setBounds (layers2.removeFromLeft (72));
     staffBtn.setBounds (layers2.removeFromLeft (60));
+    secondLayerBtn.setBounds (layers2.removeFromLeft (80));
 
     area.removeFromTop (2);
-    auto segments = area.removeFromTop (24);
-    startMeasureBox.setBounds (segments.removeFromLeft (64));
-    segments.removeFromLeft (4);
-    endMeasureBox.setBounds (segments.removeFromLeft (64));
-    segments.removeFromLeft (4);
-    slotBox.setBounds (segments.removeFromLeft (96));
-    segments.removeFromLeft (6);
-    addSegmentButton.setBounds (segments.removeFromLeft (100).reduced (0, 1));
-    segments.removeFromLeft (4);
-    embedSegmentButton.setBounds (segments.removeFromLeft (110).reduced (0, 1));
-    segments.removeFromLeft (4);
-    removeSegmentButton.setBounds (segments.removeFromLeft (80).reduced (0, 1));
-    segments.removeFromLeft (4);
-    segmentsBox.setBounds (segments.removeFromLeft (200));
+    auto source = area.removeFromTop (24);
+    startMeasureBox.setBounds (source.removeFromLeft (64).reduced (0, 1));
+    source.removeFromLeft (4);
+    endMeasureBox.setBounds (source.removeFromLeft (64).reduced (0, 1));
+    source.removeFromLeft (6);
+    slotBox.setBounds (source.removeFromLeft (130).reduced (0, 1));
+    source.removeFromLeft (4);
+    relationshipBox.setBounds (source.removeFromLeft (130).reduced (0, 1));
+    source.removeFromLeft (6);
+    sampleVoicesEditor.setBounds (source.removeFromLeft (200).reduced (0, 1));
+
+    area.removeFromTop (2);
+    auto actions = area.removeFromTop (24);
+    takeSampleButton.setBounds (actions.removeFromLeft (110).reduced (0, 1));
+    actions.removeFromLeft (4);
+    dumpButton.setBounds (actions.removeFromLeft (160).reduced (0, 1));
+    actions.removeFromLeft (4);
+    undoPouredButton.setBounds (actions.removeFromLeft (110).reduced (0, 1));
+    actions.removeFromLeft (4);
+    previewButton.setBounds (actions.removeFromLeft (90).reduced (0, 1));
+    actions.removeFromLeft (4);
+    removeSegmentButton.setBounds (actions.removeFromLeft (80).reduced (0, 1));
+    actions.removeFromLeft (6);
+    segmentsBox.setBounds (actions.removeFromLeft (200));
 
     area.removeFromTop (6);
     scoreView.setBounds (area);

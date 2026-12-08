@@ -2,6 +2,7 @@
 
 #include "CompositionLabComponent.h"
 #include "CompositionLabDocument.h"
+#include "guerrero/core/CompositionIO.h"
 #include "guerrero/core/Segmentation.h"
 
 #include <algorithm>
@@ -78,6 +79,7 @@ public:
             {
                 int exact = 0;
                 int total = 0;
+                bool proportionalAllExact = true;
                 for (const auto& segment : composition.segmentations)
                 {
                     const auto embedded =
@@ -93,6 +95,8 @@ public:
                         setApplicationReturnValue (1);
                         continue;
                     }
+                    int segmentExact = 0;
+                    int segmentTotal = 0;
                     for (const auto& mapped : expanded.events)
                     {
                         const auto it = std::find_if (
@@ -104,17 +108,109 @@ public:
                         if (it == composition.events.end())
                             continue;
                         ++total;
+                        ++segmentTotal;
                         if (it->startTime == mapped.startTime
                             && it->duration == mapped.duration)
+                        {
                             ++exact;
+                            ++segmentExact;
+                        }
                     }
+                    const bool proportional =
+                        segment.relationship
+                        != guerrero::SegmentationRelationship::EqualMesh;
+                    if (proportional && segmentExact != segmentTotal)
+                        proportionalAllExact = false;
                     std::cout << "segment " << segment.id << ": embedded "
                               << embedded.events.size() << ", slots "
-                              << segment.slotCount << '\n';
+                              << segment.slotCount << ", "
+                              << (proportional ? "proportional" : "equal mesh")
+                              << (embedded.exact ? ", exact" : ", quantised")
+                              << ", return " << segmentExact << "/"
+                              << segmentTotal << '\n';
                 }
                 std::cout << "exact " << exact << "/" << total << '\n';
-                if (exact != total)
+                if (! proportionalAllExact)
                     setApplicationReturnValue (1);
+            }
+            quit();
+            return;
+        }
+
+        const int secondLayerCheck = args.indexOf ("--second-layer-check");
+        if (secondLayerCheck >= 0 && secondLayerCheck + 1 < args.size())
+        {
+            guerrero::Composition composition;
+            juce::String error;
+            if (! loadDocumentFile (juce::File (args[secondLayerCheck + 1]),
+                                    composition, error))
+            {
+                std::cout << "FAIL " << error << '\n';
+                setApplicationReturnValue (1);
+            }
+            else if (composition.segmentations.empty())
+            {
+                std::cout << "FAIL no segmentations to pour\n";
+                setApplicationReturnValue (1);
+            }
+            else
+            {
+                const auto& sample = composition.segmentations.front();
+                const auto embedded =
+                    guerrero::embedSegmentation (composition, sample);
+                if (! embedded.success)
+                {
+                    std::cout << "FAIL " << embedded.error << '\n';
+                    setApplicationReturnValue (1);
+                }
+                else
+                {
+                    guerrero::EventId nextId = 1;
+                    for (const auto& event : composition.events)
+                        nextId = std::max (nextId, event.id + 1);
+                    for (const auto& event : composition.secondLayer)
+                        nextId = std::max (nextId, event.id + 1);
+                    for (auto mapped : embedded.events)
+                    {
+                        mapped.id = nextId++;
+                        composition.secondLayer.push_back (mapped);
+                    }
+
+                    const auto saved = guerrero::saveComposition (composition);
+                    const auto reloaded = saved.success
+                        ? guerrero::loadComposition (saved.text)
+                        : guerrero::CompositionLoadResult{};
+                    if (! saved.success || ! reloaded.success
+                        || reloaded.composition.secondLayer.size()
+                               != composition.secondLayer.size()
+                        || reloaded.composition.segmentations.size()
+                               != composition.segmentations.size())
+                    {
+                        std::cout << "FAIL the pour did not round-trip: saved="
+                                  << (int) saved.success << " loaded="
+                                  << (int) reloaded.success << " layer "
+                                  << (int) composition.secondLayer.size() << "->"
+                                  << (int) reloaded.composition.secondLayer.size()
+                                  << " segs "
+                                  << (int) composition.segmentations.size() << "->"
+                                  << (int) reloaded.composition.segmentations.size()
+                                  << " '" << saved.error << "' '"
+                                  << reloaded.error << "'\n";
+                        setApplicationReturnValue (1);
+                    }
+                    else
+                    {
+                        std::cout << "poured " << embedded.events.size()
+                                  << " events from segment " << sample.id
+                                  << " ("
+                                  << (sample.relationship
+                                              == guerrero::SegmentationRelationship::EqualMesh
+                                          ? "equal mesh" : "proportional")
+                                  << "), reloaded "
+                                  << reloaded.composition.secondLayer.size()
+                                  << '\n';
+                    }
+                }
             }
             quit();
             return;
@@ -139,7 +235,7 @@ public:
         {
             setUsingNativeTitleBar (true);
             setContentOwned (new CompositionLabComponent(), true);
-            centreWithSize (900, 620);
+            centreWithSize (980, 680);
             setVisible (true);
         }
 

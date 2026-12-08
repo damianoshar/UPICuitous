@@ -108,6 +108,27 @@ void ScoreView::computeExtents()
     for (const auto& event : composition->events)
     {
         addTime (event.startTime.toDouble() + event.duration.toDouble());
+        auto includePitch = [&] (int value)
+        {
+            if (! havePitch)
+            {
+                pitchLo = pitchHi = value;
+                havePitch = true;
+            }
+            else
+            {
+                pitchLo = std::min (pitchLo, value);
+                pitchHi = std::max (pitchHi, value);
+            }
+        };
+        if (event.pitch.has_value())
+            includePitch (event.pitch->value);
+        for (const auto& chordPitch : event.chord)
+            includePitch (chordPitch.value);
+    }
+    for (const auto& event : composition->secondLayer)
+    {
+        addTime (event.startTime.toDouble() + event.duration.toDouble());
         if (event.pitch.has_value())
         {
             if (! havePitch)
@@ -121,6 +142,19 @@ void ScoreView::computeExtents()
                 pitchHi = std::max (pitchHi, event.pitch->value);
             }
         }
+        for (const auto& chordPitch : event.chord)
+        {
+            if (! havePitch)
+            {
+                pitchLo = pitchHi = chordPitch.value;
+                havePitch = true;
+            }
+            else
+            {
+                pitchLo = std::min (pitchLo, chordPitch.value);
+                pitchHi = std::max (pitchHi, chordPitch.value);
+            }
+        }
     }
     for (const auto& mass : composition->masses)
         addTime (mass.startTime.toDouble() + mass.duration.toDouble());
@@ -129,7 +163,8 @@ void ScoreView::computeExtents()
     for (const auto& segment : composition->segmentations)
     {
         addTime (segment.sourceStart.toDouble() + segment.sourceDuration.toDouble());
-        addTime (segment.destinationStart.toDouble() + (double) segment.slotCount);
+        addTime (segment.destinationStart.toDouble()
+                 + guerrero::resolvedDestinationDuration (segment).toDouble());
     }
 
     if (! havePitch)
@@ -144,6 +179,8 @@ void ScoreView::computeExtents()
 
     std::vector<int> seen;
     for (const auto& event : composition->events)
+        seen.push_back (static_cast<int> (event.voiceId));
+    for (const auto& event : composition->secondLayer)
         seen.push_back (static_cast<int> (event.voiceId));
     std::sort (seen.begin(), seen.end());
     seen.erase (std::unique (seen.begin(), seen.end()), seen.end());
@@ -263,7 +300,13 @@ juce::String ScoreView::eventText (const guerrero::MusicalEvent& event) const
     juce::String s;
     s << "v" << static_cast<int> (event.voiceId) << "  ";
     if (event.pitch.has_value())
-        s << noteName (event.pitch->value) << " (" << (int) event.pitch->value << ")  ";
+    {
+        s << noteName (event.pitch->value) << " (" << (int) event.pitch->value << ")";
+        for (const auto& chordPitch : event.chord)
+            s << " + " << noteName (chordPitch.value)
+              << " (" << (int) chordPitch.value << ")";
+        s << "  ";
+    }
     else
         s << "rest  ";
     s << "start " << juce::String (event.startTime.toDouble(), 3)
@@ -272,12 +315,76 @@ juce::String ScoreView::eventText (const guerrero::MusicalEvent& event) const
       << "  mat " << (int) event.materialId;
     if (event.articulation != 0 || event.flags != 0)
         s << "  art " << (int) event.articulation << " flags " << (int) event.flags;
-    if (event.rhythmicProvenance.has_value()
-        && ! event.rhythmicProvenance->components.empty())
+
+    // The rhythmic address: measure, beat, the beat's subdivision count, the
+    // position inside it, and the mesh-wide slot. The mesh comes from the
+    // voice's persisted rhythm grid; without one a 4-per-beat mesh is assumed.
+    if (! measureStarts.empty() && event.startTime.isValid())
     {
-        const auto& c = event.rhythmicProvenance->components.front();
-        s << "  m" << (int) c.measure << " b" << (int) c.beat
-          << " t" << (int) c.subdivisionCount << " p" << (int) c.firstSubdivision;
+        const double start = event.startTime.toDouble();
+        size_t measure = 0;
+        while (measure + 1 < measureStarts.size()
+               && measureStarts[measure + 1] <= start + 1.0e-9)
+            ++measure;
+
+        const auto meter = composition->meterForMeasure ((uint32_t) measure);
+        const double beatLength = 4.0 / (double) meter.denominator;
+        const double intoMeasure = start - measureStarts[measure];
+        int beat = (int) std::floor (intoMeasure / beatLength);
+        beat = juce::jlimit (0, (int) meter.numerator - 1, beat);
+        const double intoBeat = intoMeasure - (double) beat * beatLength;
+
+        const guerrero::RhythmGrid* grid = nullptr;
+        for (const auto& candidate : composition->rhythmGrids)
+            if (candidate.voiceId == event.voiceId)
+                grid = &candidate;
+
+        std::vector<int> counts ((size_t) meter.numerator, 4);
+        if (grid != nullptr)
+        {
+            for (const auto& measureGrid : grid->measures)
+                if (measureGrid.measure == (uint32_t) measure)
+                    for (size_t i = 0;
+                         i < counts.size() && i < measureGrid.subdivisions.size();
+                         ++i)
+                        counts[i] = (int) measureGrid.subdivisions[i];
+        }
+        else if (event.rhythmicProvenance.has_value())
+        {
+            for (const auto& component : event.rhythmicProvenance->components)
+                if (component.measure == (uint32_t) measure
+                    && component.beat < counts.size())
+                    counts[component.beat] = (int) component.subdivisionCount;
+        }
+
+        const int count = counts[(size_t) beat];
+        int subdivision = (int) std::floor (intoBeat / beatLength * count);
+        subdivision = juce::jlimit (0, count - 1, subdivision);
+
+        int accumulated = 0;
+        for (size_t m = 0; m < measure; ++m)
+        {
+            int total = 0;
+            bool haveTotal = false;
+            if (grid != nullptr)
+                for (const auto& measureGrid : grid->measures)
+                    if (measureGrid.measure == (uint32_t) m)
+                    {
+                        for (const uint32_t value : measureGrid.subdivisions)
+                            total += (int) value;
+                        haveTotal = true;
+                    }
+            if (! haveTotal)
+                total = (int) composition->meterForMeasure ((uint32_t) m).numerator * 4;
+            accumulated += total;
+        }
+        for (int b = 0; b < beat; ++b)
+            accumulated += counts[(size_t) b];
+
+        s << "  m" << (int) measure << " b" << beat << " figu " << count
+          << " pos " << (subdivision + 1) << "  slot " << (subdivision + 1)
+          << "/" << count << "  acc " << accumulated
+          << "  gral " << (accumulated + 1);
     }
     return s;
 }
@@ -340,33 +447,52 @@ void ScoreView::drawStaff (juce::Graphics& g) const
             const int diatonic = d.octave * 7 + d.step;
             const float y = bottom - static_cast<float> (diatonic - 30) * (gap * 0.5f);
 
-            if (diatonic < 30)
-                for (int l = 28; l >= diatonic; l -= 2)
-                    g.drawHorizontalLine ((int) (bottom - (float) (l - 30) * gap * 0.5f),
-                                          x - 8.0f, x + 8.0f);
-            if (diatonic > 38)
-                for (int l = 40; l <= diatonic; l += 2)
-                    g.drawHorizontalLine ((int) (bottom - (float) (l - 30) * gap * 0.5f),
-                                          x - 8.0f, x + 8.0f);
-
             juce::Colour colour = showMaterials
                                       ? materialColour ((int) event.materialId)
                                       : juce::Colour (0xffd0d4de);
             if (showDynamics)
                 colour = colour.withMultipliedBrightness (
                     0.5f + 0.5f * (float) juce::jlimit (0.0, 1.0, event.dynamics));
-            g.setColour (colour);
-            g.fillEllipse (x - 4.0f, y - 2.5f, 9.0f, 5.0f);
-            g.drawLine (x + 4.0f, y, x + 4.0f, y - gap * 2.6f, 1.2f);
 
-            if (d.alter > 0.0)
+            auto drawHead = [&] (int quarterTone, bool chordNote)
             {
-                const juce::String accidental = d.alter >= 1.5 ? "#+"
-                                                 : d.alter >= 1.0 ? "#" : "+";
-                g.setFont (juce::Font (juce::FontOptions (11.0f)));
-                g.drawText (accidental, (int) x - 16, (int) y - 7, 12, 14,
-                            juce::Justification::centredLeft, false);
-            }
+                const Diatonic note = diatonicOf (quarterTone);
+                const int line = note.octave * 7 + note.step;
+                const float headY =
+                    bottom - static_cast<float> (line - 30) * (gap * 0.5f);
+
+                if (line < 30)
+                    for (int l = 28; l >= line; l -= 2)
+                        g.drawHorizontalLine (
+                            (int) (bottom - (float) (l - 30) * gap * 0.5f),
+                            x - 8.0f, x + 8.0f);
+                if (line > 38)
+                    for (int l = 40; l <= line; l += 2)
+                        g.drawHorizontalLine (
+                            (int) (bottom - (float) (l - 30) * gap * 0.5f),
+                            x - 8.0f, x + 8.0f);
+
+                g.setColour (colour);
+                g.fillEllipse (x - 4.0f, headY - 2.5f, 9.0f, 5.0f);
+                if (! chordNote)
+                    g.drawLine (x + 4.0f, headY, x + 4.0f,
+                                headY - gap * 2.6f, 1.2f);
+
+                if (note.alter > 0.0)
+                {
+                    const juce::String accidental =
+                        note.alter >= 1.5 ? "#+"
+                        : note.alter >= 1.0 ? "#" : "+";
+                    g.setFont (juce::Font (juce::FontOptions (11.0f)));
+                    g.drawText (accidental, (int) x - 16, (int) headY - 7,
+                                12, 14, juce::Justification::centredLeft, false);
+                }
+            };
+
+            drawHead (event.pitch->value, false);
+            for (const auto& chordPitch : event.chord)
+                drawHead (chordPitch.value, true);
+
             if (showTechniques && (event.articulation != 0 || event.flags != 0))
             {
                 g.setColour (juce::Colour (0xffd0b080));
@@ -439,31 +565,49 @@ void ScoreView::paint (juce::Graphics& g)
     if (showTuplets && ! showStaff)
     {
         std::set<std::pair<uint32_t, uint32_t>> drawn;
+        auto drawBeat = [&] (uint32_t measure, uint32_t beat, uint32_t count)
+        {
+            if (count < 2 || measure >= measureStarts.size())
+                return;
+            if (! drawn.insert ({measure, beat}).second)
+                return;
+            const auto meter = composition->meterForMeasure (measure);
+            if (beat >= meter.numerator)
+                return;
+            const double beatLength = 4.0 / static_cast<double> (meter.denominator);
+            const double beatStart =
+                measureStarts[measure]
+                + static_cast<double> (beat) * beatLength;
+            for (uint32_t s = 1; s < count; ++s)
+            {
+                const double t = beatStart
+                    + static_cast<double> (s) / (double) count * beatLength;
+                g.setColour (juce::Colour (0x44ffffff));
+                g.drawVerticalLine ((int) xForTime (t),
+                                    plot.getBottom() - 14.0f,
+                                    plot.getBottom() - 2.0f);
+            }
+            g.setColour (juce::Colour (0x88d8dbe4));
+            g.setFont (juce::Font (juce::FontOptions (10.0f)));
+            g.drawText (juce::String ((int) count),
+                        (int) xForTime (beatStart) + 2,
+                        (int) plot.getY() + 22, 24, 11,
+                        juce::Justification::centredLeft, false);
+        };
+
+        for (const auto& grid : composition->rhythmGrids)
+            for (const auto& measureGrid : grid.measures)
+                for (size_t beat = 0; beat < measureGrid.subdivisions.size(); ++beat)
+                    drawBeat (measureGrid.measure, (uint32_t) beat,
+                              measureGrid.subdivisions[beat]);
+
         for (const auto& event : composition->events)
         {
             if (! event.rhythmicProvenance.has_value())
                 continue;
             for (const auto& component : event.rhythmicProvenance->components)
-            {
-                if (! drawn.insert ({component.measure, component.beat}).second)
-                    continue;
-                const auto meter = composition->meterForMeasure (component.measure);
-                const double beatLength = 4.0 / static_cast<double> (meter.denominator);
-                const double beatStart =
-                    (component.measure < measureStarts.size()
-                         ? measureStarts[component.measure] : timeEnd)
-                    + static_cast<double> (component.beat) * beatLength;
-                for (uint32_t s = 1; s < component.subdivisionCount; ++s)
-                {
-                    const double t = beatStart
-                        + static_cast<double> (s) / (double) component.subdivisionCount
-                          * beatLength;
-                    g.setColour (juce::Colour (0x44ffffff));
-                    g.drawVerticalLine ((int) xForTime (t),
-                                        plot.getBottom() - 14.0f,
-                                        plot.getBottom() - 2.0f);
-                }
-            }
+                drawBeat (component.measure, component.beat,
+                          component.subdivisionCount);
         }
     }
 
@@ -505,8 +649,9 @@ void ScoreView::paint (juce::Graphics& g)
             const float sourceX1 = xForTime (segment.sourceStart.toDouble()
                                              + segment.sourceDuration.toDouble());
             const float destX0 = xForTime (segment.destinationStart.toDouble());
-            const float destX1 = xForTime (segment.destinationStart.toDouble()
-                                           + (double) segment.slotCount);
+            const float destX1 = xForTime (
+                segment.destinationStart.toDouble()
+                + guerrero::resolvedDestinationDuration (segment).toDouble());
 
             g.setColour (juce::Colour (0x99ff9060));
             g.fillRect (sourceX0, plot.getY() + 2.0f,
@@ -618,6 +763,16 @@ void ScoreView::paint (juce::Graphics& g)
             {
                 g.setColour (colour.darker (0.6f));
                 g.drawRect (r, 0.5f);
+                for (const auto& chordPitch : event.chord)
+                {
+                    const juce::Rectangle<float> chordRect (
+                        r.getX(), yForPitch (chordPitch.value) - 3.0f,
+                        r.getWidth(), 6.0f);
+                    g.setColour (colour);
+                    g.fillRect (chordRect);
+                    g.setColour (colour.darker (0.6f));
+                    g.drawRect (chordRect, 0.5f);
+                }
             }
             if (showTechniques && (event.articulation != 0 || event.flags != 0))
             {
@@ -629,6 +784,49 @@ void ScoreView::paint (juce::Graphics& g)
                 g.setColour (juce::Colours::white);
                 g.drawRect (r.expanded (2.0f), 1.5f);
             }
+        }
+    }
+
+    if (showSecondLayer)
+    {
+        const juce::Colour layerColour (0xff7fd8e8);
+        for (const auto& event : composition->secondLayer)
+        {
+            if (voiceFilter >= 0 && (int) event.voiceId != voiceFilter)
+                continue;
+
+            if (showStaff)
+            {
+                const float x = xForTime (event.startTime.toDouble());
+                if (x < plot.getX() - 10.0f || x > plot.getRight() + 10.0f)
+                    continue;
+                const int voice = (int) event.voiceId;
+                if (event.pitch.has_value())
+                {
+                    const float y = staffY (event.pitch->value, voice);
+                    g.setColour (layerColour);
+                    g.drawEllipse (x - 4.5f, y - 3.0f, 10.0f, 6.0f, 1.4f);
+                }
+                else
+                {
+                    const float middle = staffBottomLine (voice) - 2.0f * staffLineGap();
+                    g.setColour (layerColour);
+                    g.drawRect (x - 4.0f, middle - 2.0f, 8.0f, 4.0f, 1.2f);
+                }
+                continue;
+            }
+
+            const auto r = eventRect (event);
+            if (r.isEmpty())
+                continue;
+            g.setColour (layerColour);
+            g.drawRect (r, 1.5f);
+            if (event.pitch.has_value())
+                for (const auto& chordPitch : event.chord)
+                    g.drawRect (juce::Rectangle<float> (
+                                    r.getX(), yForPitch (chordPitch.value) - 3.0f,
+                                    r.getWidth(), 6.0f),
+                                1.0f);
         }
     }
 
@@ -644,6 +842,7 @@ void ScoreView::paint (juce::Graphics& g)
     else
         text = "Move over a note.  "
                + juce::String ((int) composition->events.size()) + " events, "
+               + juce::String ((int) composition->secondLayer.size()) + " in the 2nd layer, "
                + juce::String ((int) voices.size()) + " voices, "
                + juce::String ((int) measureStarts.size()) + " measures";
     g.drawText (text, readout.reduced (4.0f, 0.0f).toNearestInt(),

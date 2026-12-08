@@ -31,6 +31,7 @@ public:
     void setShowTuplets (bool on)     { showTuplets = on; repaint(); }
     void setShowStaff (bool on)       { showStaff = on; repaint(); }
     void setShowSegments (bool on)    { showSegments = on; repaint(); }
+    void setShowSecondLayer (bool on) { showSecondLayer = on; repaint(); }
 
     // -1 = all voices.
     void setVoiceFilter (int voice)   { voiceFilter = voice; repaint(); }
@@ -70,6 +71,7 @@ private:
     bool showTuplets = false;
     bool showStaff = false;
     bool showSegments = true;
+    bool showSecondLayer = true;
 
     int voiceFilter = -1;
     int hoveredEvent = -1;

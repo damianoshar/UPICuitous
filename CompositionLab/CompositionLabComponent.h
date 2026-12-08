@@ -5,8 +5,11 @@
 #include "CompositionLabDocument.h"
 #include "ScoreView.h"
 
+#include <utility>
+#include <vector>
+
 // The composition laboratory shell: load a document, show the multi-layer
-// score, and run the scaffold generator.
+// score, and run the second-layer workstation and the scaffold generator.
 class CompositionLabComponent : public juce::Component
 {
 public:
@@ -23,20 +26,28 @@ private:
     void refreshMeasureBoxes();
     void refreshSegments();
     int selectedSegmentIndex() const;
-    void addSegmentFromSelection();
-    void checkSelectedSegment();
+    void takeSample();
+    void dumpSample();
+    void undoPoured();
+    void previewSample();
+    void removeSelectedSegment();
+    bool makeSample (guerrero::Segmentation& sample);
 
     juce::Label title;
     juce::TextButton loadButton {"Load document..."};
     juce::TextButton scaffoldButton {"Run scaffold generator"};
     juce::TextButton exportButton {"Export MusicXML..."};
     juce::TextButton saveButton {"Save document..."};
-    juce::TextButton addSegmentButton {"Add segment"};
-    juce::TextButton embedSegmentButton {"Embed / expand"};
+    juce::TextButton takeSampleButton {"Take sample"};
+    juce::TextButton dumpButton {"Dump to second layer"};
+    juce::TextButton undoPouredButton {"Undo poured"};
+    juce::TextButton previewButton {"Preview"};
     juce::TextButton removeSegmentButton {"Remove"};
     juce::ComboBox startMeasureBox;
     juce::ComboBox endMeasureBox;
     juce::ComboBox slotBox;
+    juce::ComboBox relationshipBox;
+    juce::TextEditor sampleVoicesEditor;
     juce::ComboBox segmentsBox;
     juce::ToggleButton pitchBtn {"Pitch"};
     juce::ToggleButton dynamicsBtn {"Dynamics"};
@@ -50,6 +61,7 @@ private:
     juce::ToggleButton techniquesBtn {"Techniques"};
     juce::ToggleButton tupletsBtn {"Tuplets"};
     juce::ToggleButton staffBtn {"Staff"};
+    juce::ToggleButton secondLayerBtn {"2nd layer"};
     juce::ComboBox voiceFilterBox;
     juce::Label status;
     ScoreView scoreView;
@@ -58,6 +70,11 @@ private:
     bool hasComposition = false;
     std::vector<int> filterVoices;
     std::vector<guerrero::RationalBeatTime> measureBeatStarts;
+    guerrero::Segmentation pendingSample;
+    bool hasSample = false;
+    // The ids added by each dump, newest last, so "Undo poured" can remove the
+    // last batch and its segmentation record together.
+    std::vector<std::pair<uint32_t, std::vector<guerrero::EventId>>> pouredBatches;
     std::unique_ptr<juce::FileChooser> fileChooser;
     std::unique_ptr<juce::FileChooser> exportChooser;
     std::unique_ptr<juce::FileChooser> saveChooser;

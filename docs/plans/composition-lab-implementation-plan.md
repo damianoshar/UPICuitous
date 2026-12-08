@@ -101,7 +101,10 @@ byte-compatibility discipline continues).
 | `Phrase` | Architectural/articulation phrases | Score metadata |
 | `DensityMap` | Density/regulator layer | Score metadata |
 | `GeneratorProvenance` | Generator id, version, params, seed, output refs | Deterministic regeneration |
-| `Segmentation` | Second-layer embed/encapsulate records | Source and target structure |
+| `Segmentation` | Second-layer embed/encapsulate records | Source and target structure; destination region, relationship, ordered voices |
+| `RhythmGrid` (persisted) | Per-voice underlying mesh | One subdivision count per beat; drives addressing and the mesh overlay |
+| `secondLayer` | Dumped second-layer events | Structural copies with no rhythmic provenance |
+| Event chord | Additional pitches above the primary | Ascending, at most 16; a rest has none |
 | `CondensationProvenance` | Operation, factor, source/target | Reproducible reductions |
 | `Geometry3D` | Source object/transform/mapping | 3D station |
 | `MaterialColor`/`InstrumentColor`/`FlavourColor` | Optional document metadata | Only if colours must travel |
@@ -173,27 +176,37 @@ Goal: embed, encapsulate and convert structures into compact rhythmic objects.
   round-trips; the host projection still works.
 
 Status: the record and the two operations are in the engine
-(`core/Segmentation.h`): `embedSegmentation` maps the events of a source span
-onto a destination slot mesh and `expandSegmentation` inverts it. The mapping
-is proportional in exact rationals, so the round-trip is exact by construction.
-A record stores the source start and duration in beats, the destination start,
-and the slot count.
+(`core/Segmentation.h`): a sample is taken from a source span (optionally
+restricted to an ordered voice list) and mapped onto a destination region with
+an explicit length and a slot mesh. `embedSegmentation` performs the mapping and
+`expandSegmentation` inverts it. Two relationships are defined:
+**proportional** (the source span scales exactly onto the destination region, so
+embed -> expand is exact) and **equal mesh** (onsets are quantised onto the
+destination slots; deterministic but lossy). A record stores the source start
+and duration, the destination start and duration, the mesh size, the
+relationship and the ordered source voices.
 
-Slot mesh limits: 1..32 slots, with 16 and 32 as the working meshes the
-workstation offers (an 8-slot mesh is available for coarse material). One slot
-is one quarter beat, so a mesh always spans `slotCount` quarter beats at the
-destination: a 16-slot mesh compresses a 12-beat source span to 16 beats, and a
-32-slot mesh is the finest working mesh. The record is validated (positive
-source duration, non-negative starts, 1..32 slots, unique ids) and written only
-when the list is non-empty.
+Slot mesh limits: 1..32 slots. The reference's working encapsulation mesh is
+16; 32 is the documented extension the model already accepts and the UI offers
+as "32 slots (extension)". The tuplet editor's 4..32 range is a separate
+capacity from the encapsulation mesh and remains the rhythmic grid's domain.
 
-The CompositionLab workstation builds a record from a measure range (start and
-last included measure), a slot mesh and the piece end as the destination, and
-shows the source and destination bands plus the destination slot ticks in the
-score. "Embed / expand" reports how many events the span contains and whether
-every one returned to its exact start and duration; "Save document..." writes
-the updated V8 document. `--segmentation-check <file>` runs the same check
-headlessly.
+The CompositionLab workstation follows the reference vocabulary: **Take
+sample** (measure range, mesh, relationship, ordered source voices), **Preview**
+(embed + expand, reporting the exact round-trip when proportional), **Dump to
+second layer** (append mapped events to the document's second layer and keep the
+record) and **Undo poured** (remove the last dump and its record). The score
+draws the source and destination bands, the destination slot ticks, hollow
+second-layer events, tuplet numerals from the persisted rhythmic grid, and the
+hover readout shows the rhythmic address (`measure`, `beat`, `figu`, `pos`,
+`slot`, `acc`, `gral`). `--segmentation-check <file>` and
+`--second-layer-check <file>` run the same checks headlessly.
+
+Chords: an event may carry a chord as a primary pitch plus additional pitches
+(`MusicalEvent::chord`, ascending, at most 16). A rest cannot carry a chord.
+This is the deliberate model decision: it preserves the existing single-pitch
+semantics and every consumer, while covering the reference's multi-pitch events.
+The MusicXML exporter writes the additional tones as `<chord/>` notes.
 
 ### Phase 4 - generator framework and first wave (6-8 weeks)
 
