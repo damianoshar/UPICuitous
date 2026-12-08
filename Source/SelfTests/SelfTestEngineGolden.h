@@ -490,9 +490,9 @@ void upic::runChannelRoutingChecks (upic::SelfTest& t)
             "\"points\":[{\"t\":0,\"f\":220},{\"t\":3,\"f\":220}]}]}]}";
         check (mc.loadFromVar (juce::JSON::parse (json)),
                "live mixer: the piece with a channel loads");
-        check (mc.channelCountForTest () == 1 && upic::selftest::arcChannel (mc, 1) == 1,
+        check ((int) mc.channelsForTest().size() == 1 && upic::selftest::arcChannel (mc, 1) == 1,
                "live mixer: the bank and the arc's routing load",
-               juce::String (mc.channelCountForTest()) + " channels, arc on "
+               juce::String ((int) mc.channelsForTest().size()) + " channels, arc on "
                    + juce::String (upic::selftest::arcChannel (mc, 1)));
 
         bool clicked = false;
@@ -540,7 +540,7 @@ void upic::runChannelRoutingChecks (upic::SelfTest& t)
         mc.openChannelPanelForTest();
         mc.channelSelectForTest (0);
         mc.channelMuteForTest (true);
-        check (mc.channelMutedAtForTest (0),
+        check (mc.channelsForTest()[(size_t) (0)].muted,
                "live mixer: the mixer's mute reaches the model");
         const float muted = renderSome (2, 2);
         check (muted < 0.001f,

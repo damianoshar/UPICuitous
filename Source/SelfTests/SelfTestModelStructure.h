@@ -430,7 +430,7 @@ void upic::runSequenceChecks (upic::SelfTest& t)
         auto& mc = *mcHolder;
         const juce::String json = R"({"currentPage":0,"pages":[{"duration":2.0,"arcs":[]},{"duration":3.0,"arcs":[]}]})";
         check (mc.loadFromVar (juce::JSON::parse (json)), "sequences: the two-page piece loads");
-        check (mc.seqCountForTest() == 0, "sequences: a new piece has no sequence");
+        check ((int) mc.sequencesForTest().size() == 0, "sequences: a new piece has no sequence");
         check (! mc.pieceToVar().hasProperty ("sequences"),
                "sequences: a piece without sequences writes no key");
 
@@ -438,9 +438,9 @@ void upic::runSequenceChecks (upic::SelfTest& t)
         check (mc.seqPanelOpenForTest(), "sequences: the panel opens");
 
         mc.seqRecordToggleForTest();
-        check (mc.seqRecordingForTest() && mc.seqCountForTest() == 1,
+        check (mc.seqRecordingForTest() && (int) mc.sequencesForTest().size() == 1,
                "sequences: Record starts a sequence");
-        check (mc.seqPointCountAtForTest (0) == 1,
+        check ((int) mc.sequencesForTest()[(size_t) (0)].points.size() == 1,
                "sequences: recording starts with the current position");
 
         mc.seqAppendForTest (0.5, 0, 0.5);
@@ -449,16 +449,16 @@ void upic::runSequenceChecks (upic::SelfTest& t)
         mc.seqAppendForTest (1.5, 1, 0.2);
         mc.seqRecordToggleForTest();
         check (! mc.seqRecordingForTest(), "sequences: Stop ends the recording");
-        check (mc.seqPointCountAtForTest (0) == 4,
+        check ((int) mc.sequencesForTest()[(size_t) (0)].points.size() == 4,
                "sequences: the recorded points are kept",
-               juce::String (mc.seqPointCountAtForTest (0)) + " points");
-        check (mc.seqPointTAtForTest (0, 1) <= mc.seqPointTAtForTest (0, 2)
-               && mc.seqPointPageAtForTest (0, 3) == 1,
+               juce::String ((int) mc.sequencesForTest()[(size_t) (0)].points.size()) + " points");
+        check (mc.sequencesForTest()[(size_t) (0)].points[(size_t) (1)].t <= mc.sequencesForTest()[(size_t) (0)].points[(size_t) (2)].t
+               && mc.sequencesForTest()[(size_t) (0)].points[(size_t) (3)].page == 1,
                "sequences: the points stay ordered and keep their pages");
 
-        check (mc.seqLoopAtForTest (0), "sequences: a new sequence loops");
+        check (mc.sequencesForTest()[(size_t) (0)].loop, "sequences: a new sequence loops");
         mc.seqLoopToggleForTest();
-        check (! mc.seqLoopAtForTest (0), "sequences: the loop toggle reaches the model");
+        check (! mc.sequencesForTest()[(size_t) (0)].loop, "sequences: the loop toggle reaches the model");
 
         mc.seqPlayToggleForTest();
         check (mc.seqPlayActiveForTest(), "sequences: Play arms the sequence transport");
@@ -472,12 +472,12 @@ void upic::runSequenceChecks (upic::SelfTest& t)
         check (saved.hasProperty ("sequences"), "sequences: the bank travels with the piece");
         auto mc2Holder = std::make_unique<MainComponent> (true);
         auto& mc2 = *mc2Holder;
-        check (mc2.loadFromVar (saved) && mc2.seqCountForTest() == 1
-               && mc2.seqPointCountAtForTest (0) == 4,
+        check (mc2.loadFromVar (saved) && (int) mc2.sequencesForTest().size() == 1
+               && (int) mc2.sequencesForTest()[(size_t) (0)].points.size() == 4,
                "sequences: the points survive a piece round trip");
 
         mc.seqClearForTest();
-        check (mc.seqPointCountAtForTest (0) == 0, "sequences: Clear erases the points");
+        check ((int) mc.sequencesForTest()[(size_t) (0)].points.size() == 0, "sequences: Clear erases the points");
     }
 
     // WP4-c2: the panel edits a recording (drag, Trim, Replace-tail) and the
@@ -495,32 +495,32 @@ void upic::runSequenceChecks (upic::SelfTest& t)
         mc.seqAppendForTest (1.0, 0, 1.0);
         mc.seqAppendForTest (1.5, 0, 1.5);
         mc.seqRecordToggleForTest();
-        check (mc.seqPointCountAtForTest (0) == 4, "sequences: the take is recorded");
+        check ((int) mc.sequencesForTest()[(size_t) (0)].points.size() == 4, "sequences: the take is recorded");
 
         // the whole take is one undo step
         mc.undo();
-        check (mc.seqPointCountAtForTest (0) == 0,
+        check ((int) mc.sequencesForTest()[(size_t) (0)].points.size() == 0,
                "sequences: the take is one undo transaction",
-               juce::String (mc.seqPointCountAtForTest (0)) + " points");
+               juce::String ((int) mc.sequencesForTest()[(size_t) (0)].points.size()) + " points");
         mc.redo();
 
         // drag point 1 (t = 0.5) to 0.25
         mc.seqDragPointForTest (1, 0.25, 0, 0.25);
-        check (std::abs (mc.seqPointTAtForTest (0, 1) - 0.25) < 1e-9,
+        check (std::abs (mc.sequencesForTest()[(size_t) (0)].points[(size_t) (1)].t - 0.25) < 1e-9,
                "sequences: a dragged point reaches the model",
-               juce::String (mc.seqPointTAtForTest (0, 1), 3));
+               juce::String (mc.sequencesForTest()[(size_t) (0)].points[(size_t) (1)].t, 3));
         mc.undo();
-        check (std::abs (mc.seqPointTAtForTest (0, 1) - 0.5) < 1e-9,
+        check (std::abs (mc.sequencesForTest()[(size_t) (0)].points[(size_t) (1)].t - 0.5) < 1e-9,
                "sequences: the drag is one undo step");
 
         // Trim keeps the points up to the selected one
         mc.seqSelectPointForTest (2);
         mc.seqTrimForTest();
-        check (mc.seqPointCountAtForTest (0) == 3,
+        check ((int) mc.sequencesForTest()[(size_t) (0)].points.size() == 3,
                "sequences: Trim drops the points after the selection",
-               juce::String (mc.seqPointCountAtForTest (0)) + " points");
+               juce::String ((int) mc.sequencesForTest()[(size_t) (0)].points.size()) + " points");
         mc.undo();
-        check (mc.seqPointCountAtForTest (0) == 4, "sequences: Trim is one undo step");
+        check ((int) mc.sequencesForTest()[(size_t) (0)].points.size() == 4, "sequences: Trim is one undo step");
 
         // Replace re-records from the selected point, keeping what came before
         mc.seqSelectPointForTest (2);   // t = 1.0
@@ -528,19 +528,19 @@ void upic::runSequenceChecks (upic::SelfTest& t)
         check (mc.seqRecordingForTest(), "sequences: Replace arms the recorder");
         mc.seqAppendForTest (1.2, 0, 1.2);
         mc.seqRecordToggleForTest();
-        check (mc.seqPointCountAtForTest (0) == 4
-               && std::abs (mc.seqPointTAtForTest (0, 3) - 1.2) < 1e-9,
+        check ((int) mc.sequencesForTest()[(size_t) (0)].points.size() == 4
+               && std::abs (mc.sequencesForTest()[(size_t) (0)].points[(size_t) (3)].t - 1.2) < 1e-9,
                "sequences: Replace keeps the head and re-records the tail",
-               juce::String (mc.seqPointCountAtForTest (0)) + " points: "
-               + juce::String (mc.seqPointTAtForTest (0, 0)) + ","
-               + juce::String (mc.seqPointTAtForTest (0, 1)) + ","
-               + juce::String (mc.seqPointTAtForTest (0, 2)) + ","
-               + juce::String (mc.seqPointTAtForTest (0, 3)));
+               juce::String ((int) mc.sequencesForTest()[(size_t) (0)].points.size()) + " points: "
+               + juce::String (mc.sequencesForTest()[(size_t) (0)].points[(size_t) (0)].t) + ","
+               + juce::String (mc.sequencesForTest()[(size_t) (0)].points[(size_t) (1)].t) + ","
+               + juce::String (mc.sequencesForTest()[(size_t) (0)].points[(size_t) (2)].t) + ","
+               + juce::String (mc.sequencesForTest()[(size_t) (0)].points[(size_t) (3)].t));
 
         // overwriting an existing take asks twice
-        const int before = mc.seqPointCountAtForTest (0);
+        const int before = (int) mc.sequencesForTest()[(size_t) (0)].points.size();
         mc.seqRecordToggleForTest();
-        check (! mc.seqRecordingForTest() && mc.seqPointCountAtForTest (0) == before,
+        check (! mc.seqRecordingForTest() && (int) mc.sequencesForTest()[(size_t) (0)].points.size() == before,
                "sequences: the first Record press only asks");
         mc.seqRecordToggleForTest();
         check (mc.seqRecordingForTest(), "sequences: the second press overwrites");
@@ -562,12 +562,12 @@ void upic::runSequenceChecks (upic::SelfTest& t)
         auto& mc = *mcHolder;
         const juce::String json = R"({"currentPage":0,"pages":[{"duration":2.0,"arcs":[]}],"sequences":[{"id":1,"name":"Hostile","points":[{"t":1.0,"page":9,"pos":99.0},{"t":0.5,"page":0,"pos":0.5},{"t":0.5,"page":0,"pos":0.6}]},{"id":2,"name":"Second","points":[{"t":0,"page":0,"pos":0},{"t":1,"page":0,"pos":1}]},{"id":3,"name":"Third","points":[{"t":0,"page":0,"pos":0}]}]})";
         check (mc.loadFromVar (juce::JSON::parse (json)), "sequences: the hostile piece loads");
-        check (mc.seqCountForTest() == 2, "sequences: the sequence bank is capped",
-               juce::String (mc.seqCountForTest()) + " sequences");
-        check (mc.seqPointPageAtForTest (0, 1) == 0
-               && mc.seqPointPosAtForTest (0, 1) <= 2.0,
+        check ((int) mc.sequencesForTest().size() == 2, "sequences: the sequence bank is capped",
+               juce::String ((int) mc.sequencesForTest().size()) + " sequences");
+        check (mc.sequencesForTest()[(size_t) (0)].points[(size_t) (1)].page == 0
+               && mc.sequencesForTest()[(size_t) (0)].points[(size_t) (1)].pos <= 2.0,
                "sequences: the pages and positions are clamped to the piece");
-        check (mc.seqPointTAtForTest (0, 0) <= mc.seqPointTAtForTest (0, 1),
+        check (mc.sequencesForTest()[(size_t) (0)].points[(size_t) (0)].t <= mc.sequencesForTest()[(size_t) (0)].points[(size_t) (1)].t,
                "sequences: the points are sorted and deduplicated in time");
     }
 
@@ -578,7 +578,7 @@ void upic::runSequenceChecks (upic::SelfTest& t)
         auto mcHolder = std::make_unique<MainComponent> (true);
         auto& mc = *mcHolder;
         const juce::String oldJson = R"({"currentPage":0,"pages":[{"duration":2.0,"arcs":[]}]})";
-        check (mc.loadFromVar (juce::JSON::parse (oldJson)) && mc.seqCountForTest() == 0,
+        check (mc.loadFromVar (juce::JSON::parse (oldJson)) && (int) mc.sequencesForTest().size() == 0,
                "sequences: an old piece has no sequences");
     }
 }

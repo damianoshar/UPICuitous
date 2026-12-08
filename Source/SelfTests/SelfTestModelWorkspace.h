@@ -294,16 +294,16 @@ void upic::runWP9ConvertChecks (upic::SelfTest& t)
 
     // --- the selection as a wavetable -------------------------------------------
     {
-        const int wavesBefore = mc.waveformCountForTest();
-        const int envsBefore = mc.envelopeCountForTest();
+        const int wavesBefore = (int) mc.waveformsForTest().size();
+        const int envsBefore = (int) mc.envelopesForTest().size();
         const int depthBefore = mc.undoDepth();
 
         check (mc.convertAsForTest (MainComponent::convertSelectionAsWaveform),
                "WP9 the selection becomes a wavetable");
-        check (mc.waveformCountForTest() == wavesBefore + 1,
+        check ((int) mc.waveformsForTest().size() == wavesBefore + 1,
                "WP9 the conversion makes a NEW wavetable",
-               juce::String (mc.waveformCountForTest() - wavesBefore));
-        check (mc.envelopeCountForTest() == envsBefore,
+               juce::String ((int) mc.waveformsForTest().size() - wavesBefore));
+        check ((int) mc.envelopesForTest().size() == envsBefore,
                "WP9 the conversion leaves the envelope bank alone");
         check (upic::selftest::arcPoints (mc, 1) == arcBefore,
                "WP9 the arc stays the arc");
@@ -321,7 +321,7 @@ void upic::runWP9ConvertChecks (upic::SelfTest& t)
                juce::String (mc.undoDepth() - depthBefore));
 
         mc.undo();
-        check (mc.waveformCountForTest() == wavesBefore,
+        check ((int) mc.waveformsForTest().size() == wavesBefore,
                "WP9 the undo takes the new wavetable away");
         check (mc.undoDepth() == depthBefore,
                "WP9 the undo takes the step back");
@@ -332,18 +332,18 @@ void upic::runWP9ConvertChecks (upic::SelfTest& t)
         // the undo above took the selection with it (the selection is not
         // part of the piece), so the arc is selected again
         mc.selectArcsAndSyncForTest ({ 1 });
-        const int envsBefore = mc.envelopeCountForTest();
+        const int envsBefore = (int) mc.envelopesForTest().size();
         const int depthBefore = mc.undoDepth();
 
         check (mc.convertAsForTest (MainComponent::convertSelectionAsEnvelope),
                "WP9 the selection becomes an envelope");
-        check (mc.envelopeCountForTest() == envsBefore + 1,
+        check ((int) mc.envelopesForTest().size() == envsBefore + 1,
                "WP9 the conversion makes a NEW envelope",
-               juce::String (mc.envelopeCountForTest() - envsBefore));
+               juce::String ((int) mc.envelopesForTest().size() - envsBefore));
         check (upic::selftest::arcPoints (mc, 1) == arcBefore,
                "WP9 the arc stays the arc");
 
-        const auto pts = mc.envelopePointsForTest (mc.envelopeCountForTest() - 1);
+        const auto pts = mc.envelopePointsForTest ((int) mc.envelopesForTest().size() - 1);
         check (pts.size() >= 2 && pts.front().x <= 1.0e-6f
                && pts.back().x >= 1.0f - 1.0e-6f,
                "WP9 the new envelope covers the unit axis",
@@ -359,7 +359,7 @@ void upic::runWP9ConvertChecks (upic::SelfTest& t)
                "WP9 the envelope conversion is one undo step",
                juce::String (mc.undoDepth() - depthBefore));
         mc.undo();
-        check (mc.envelopeCountForTest() == envsBefore,
+        check ((int) mc.envelopesForTest().size() == envsBefore,
                "WP9 the undo takes the new envelope away");
     }
 
@@ -402,15 +402,15 @@ void upic::runWP9ConvertChecks (upic::SelfTest& t)
     {
         mc.selectWaveformForTest (0);       // the sine wave
         const float sampleBefore = mc.waveformSampleForTest (0, 10);
-        const int wavesBefore = mc.waveformCountForTest();
-        const int envsBefore = mc.envelopeCountForTest();
+        const int wavesBefore = (int) mc.waveformsForTest().size();
+        const int envsBefore = (int) mc.envelopesForTest().size();
 
         check (mc.convertAsForTest (MainComponent::convertWaveAsEnvelope),
                "WP9 the wavetable becomes an envelope");
-        check (mc.envelopeCountForTest() == envsBefore + 1,
+        check ((int) mc.envelopesForTest().size() == envsBefore + 1,
                "WP9 the conversion makes a NEW envelope",
-               juce::String (mc.envelopeCountForTest() - envsBefore));
-        check (mc.waveformCountForTest() == wavesBefore,
+               juce::String ((int) mc.envelopesForTest().size() - envsBefore));
+        check ((int) mc.waveformsForTest().size() == wavesBefore,
                "WP9 the conversion leaves the wavetable bank alone");
         check (mc.waveformSampleForTest (0, 10) == sampleBefore,
                "WP9 the wavetable stays the wavetable");
@@ -420,15 +420,15 @@ void upic::runWP9ConvertChecks (upic::SelfTest& t)
     {
         mc.selectEnvelopeForTest (0);       // the flat envelope
         const auto ptsBefore = mc.envelopePointsForTest (0);
-        const int wavesBefore = mc.waveformCountForTest();
-        const int envsBefore = mc.envelopeCountForTest();
+        const int wavesBefore = (int) mc.waveformsForTest().size();
+        const int envsBefore = (int) mc.envelopesForTest().size();
 
         check (mc.convertAsForTest (MainComponent::convertEnvAsWaveform),
                "WP9 the envelope becomes a wavetable");
-        check (mc.waveformCountForTest() == wavesBefore + 1,
+        check ((int) mc.waveformsForTest().size() == wavesBefore + 1,
                "WP9 the conversion makes a NEW wavetable",
-               juce::String (mc.waveformCountForTest() - wavesBefore));
-        check (mc.envelopeCountForTest() == envsBefore,
+               juce::String ((int) mc.waveformsForTest().size() - wavesBefore));
+        check ((int) mc.envelopesForTest().size() == envsBefore,
                "WP9 the conversion leaves the envelope bank alone");
 
         // the envelope's own points are untouched
@@ -442,8 +442,8 @@ void upic::runWP9ConvertChecks (upic::SelfTest& t)
     // --- a refusal ------------------------------------------------------------------
     {
         mc.selectArcsAndSyncForTest ({});
-        const int wavesBefore = mc.waveformCountForTest();
-        const int envsBefore = mc.envelopeCountForTest();
+        const int wavesBefore = (int) mc.waveformsForTest().size();
+        const int envsBefore = (int) mc.envelopesForTest().size();
         const int depthBefore = mc.undoDepth();
 
         check (! mc.convertAsForTest (MainComponent::convertSelectionAsWaveform),
@@ -451,8 +451,8 @@ void upic::runWP9ConvertChecks (upic::SelfTest& t)
         check (mc.flashMessageForTest().contains ("select an arc"),
                "WP9 the refusal says what to do",
                mc.flashMessageForTest());
-        check (mc.waveformCountForTest() == wavesBefore
-               && mc.envelopeCountForTest() == envsBefore,
+        check ((int) mc.waveformsForTest().size() == wavesBefore
+               && (int) mc.envelopesForTest().size() == envsBefore,
                "WP9 a refused command changes nothing");
         check (mc.undoDepth() == depthBefore,
                "WP9 a refused command adds no undo step");

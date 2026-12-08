@@ -1137,10 +1137,10 @@ void upic::runLibraryUiChecks (upic::SelfTest& t)
         const int depth0 = mc.undoDepth();
         waveNew->onClick();
         const int fresh = mc.documentForTest().selection().wave;
-        check (mc.waveformCountForTest() == 4 && fresh == 0
-               && mc.waveformIdForTest (3) == 0,
+        check ((int) mc.waveformsForTest().size() == 4 && fresh == 0
+               && mc.waveformsForTest()[(size_t) (3)].id == 0,
                "library UI: New adds a wavetable and selects it",
-               juce::String (mc.waveformCountForTest()) + "/" + juce::String (fresh));
+               juce::String ((int) mc.waveformsForTest().size()) + "/" + juce::String (fresh));
         check (mc.undoDepth() == depth0 + 1,
                "library UI: New is one undo step");
         check (waveBox->getNumItems() == 4
@@ -1154,10 +1154,10 @@ void upic::runLibraryUiChecks (upic::SelfTest& t)
         const int depth1 = mc.undoDepth();
         waveDup->onClick();
         const int dup = mc.documentForTest().selection().wave;
-        check (mc.waveformCountForTest() == 5 && dup != fresh
+        check ((int) mc.waveformsForTest().size() == 5 && dup != fresh
                && mc.undoDepth() == depth1 + 1,
                "library UI: Duplicate adds one wavetable in one undo step",
-               juce::String (mc.waveformCountForTest()) + "/" + juce::String (dup));
+               juce::String ((int) mc.waveformsForTest().size()) + "/" + juce::String (dup));
         check (waveBox->getText().contains ("copy"),
                "library UI: the duplicate's name says it is a copy",
                waveBox->getText());
@@ -1171,12 +1171,12 @@ void upic::runLibraryUiChecks (upic::SelfTest& t)
                && ! waveBox->isVisible() && ! waveNew->isVisible(),
                "library UI: Rename switches the row to the name editor");
         const int depth0 = mc.undoDepth();
-        const int count0 = mc.waveformCountForTest();
+        const int count0 = (int) mc.waveformsForTest().size();
 
         waveNameEd->setText ("   ", false);
         waveNameOk->onClick();
         check (mc.waveLibraryRenameModeForTest()
-               && mc.waveformCountForTest() == count0
+               && (int) mc.waveformsForTest().size() == count0
                && mc.undoDepth() == depth0
                && mc.flashMessageForTest().isNotEmpty(),
                "library UI: an empty name keeps the editor open and explains",
@@ -1197,8 +1197,8 @@ void upic::runLibraryUiChecks (upic::SelfTest& t)
                && mc.undoDepth() == depth0 + 1,
                "library UI: a valid rename ends the mode in one undo step");
         bool namedLead = false;
-        for (int i = 0; i < mc.waveformCountForTest(); ++i)
-            if (mc.waveformNameForTest (i) == "Lead") namedLead = true;
+        for (int i = 0; i < (int) mc.waveformsForTest().size(); ++i)
+            if (mc.waveformsForTest()[(size_t) (i)].name == "Lead") namedLead = true;
         check (namedLead, "library UI: the new name reaches the model");
 
         waveRename->onClick();
@@ -1212,14 +1212,14 @@ void upic::runLibraryUiChecks (upic::SelfTest& t)
 
     // --- Delete an unused wavetable: no replacement asked -----------------
     {
-        const int count0 = mc.waveformCountForTest();
+        const int count0 = (int) mc.waveformsForTest().size();
         const int depth0 = mc.undoDepth();
         waveDel->onClick();
         check (! mc.waveLibraryDeleteModeForTest()
-               && mc.waveformCountForTest() == count0 - 1
+               && (int) mc.waveformsForTest().size() == count0 - 1
                && mc.undoDepth() == depth0 + 1,
                "library UI: Delete of an unused wavetable needs no replacement",
-               juce::String (mc.waveformCountForTest()) + "/"
+               juce::String ((int) mc.waveformsForTest().size()) + "/"
                + juce::String (mc.undoDepth()));
     }
 
@@ -1234,7 +1234,7 @@ void upic::runLibraryUiChecks (upic::SelfTest& t)
                + juce::String (mc.selectedLibraryWaveForTest()));
 
         const int depth0 = mc.undoDepth();
-        const int count0 = mc.waveformCountForTest();
+        const int count0 = (int) mc.waveformsForTest().size();
         waveDel->onClick();
         check (mc.waveLibraryDeleteModeForTest()
                && waveReplace->isVisible() && waveDelOk->isVisible()
@@ -1249,7 +1249,7 @@ void upic::runLibraryUiChecks (upic::SelfTest& t)
 
         waveDelOk->onClick();
         check (! mc.waveLibraryDeleteModeForTest()
-               && mc.waveformCountForTest() == count0 - 1
+               && (int) mc.waveformsForTest().size() == count0 - 1
                && mc.undoDepth() == depth0 + 1,
                "library UI: the replacement delete is one undo step");
         check (upic::selftest::arcWaveformId (mc, 1) == 11
@@ -1266,14 +1266,14 @@ void upic::runLibraryUiChecks (upic::SelfTest& t)
 
     // --- Cancel a delete --------------------------------------------------
     {
-        const int count0 = mc.waveformCountForTest();
+        const int count0 = (int) mc.waveformsForTest().size();
         const int depth0 = mc.undoDepth();
         waveDel->onClick();
         check (mc.waveLibraryDeleteModeForTest(),
                "library UI: the delete mode is open before the cancel");
         waveDelNo->onClick();
         check (! mc.waveLibraryDeleteModeForTest()
-               && mc.waveformCountForTest() == count0
+               && (int) mc.waveformsForTest().size() == count0
                && mc.undoDepth() == depth0,
                "library UI: Cancel leaves the bank and the undo stack alone");
     }
@@ -1283,10 +1283,10 @@ void upic::runLibraryUiChecks (upic::SelfTest& t)
         const int depth0 = mc.undoDepth();
         envNew->onClick();
         const int fresh = mc.documentForTest().selection().envelope;
-        check (mc.envelopeCountForTest() == 4 && fresh == 0
+        check ((int) mc.envelopesForTest().size() == 4 && fresh == 0
                && mc.undoDepth() == depth0 + 1,
                "library UI: New adds an envelope and selects it",
-               juce::String (mc.envelopeCountForTest()) + "/" + juce::String (fresh));
+               juce::String ((int) mc.envelopesForTest().size()) + "/" + juce::String (fresh));
         check (envBox->getText().startsWith ("0:")
                && envBox->getText().contains ("(0 uses)")
                && ! envUnique->isEnabled(),
@@ -1297,8 +1297,8 @@ void upic::runLibraryUiChecks (upic::SelfTest& t)
         envNameEd->setText ("Shape", false);
         envNameOk->onClick();
         bool named = false;
-        for (int i = 0; i < mc.envelopeCountForTest(); ++i)
-            if (mc.envelopeNameForTest (i) == "Shape") named = true;
+        for (int i = 0; i < (int) mc.envelopesForTest().size(); ++i)
+            if (mc.envelopesForTest()[(size_t) (i)].name == "Shape") named = true;
         check (! mc.envLibraryRenameModeForTest() && named,
                "library UI: the envelope rename reaches the model");
         check (envNameNo->isVisible() == false,
@@ -1307,7 +1307,7 @@ void upic::runLibraryUiChecks (upic::SelfTest& t)
         check (selectItem (*envBox, "20:"),
                "library UI: the used envelope is selectable");
         const int depth1 = mc.undoDepth();
-        const int count1 = mc.envelopeCountForTest();
+        const int count1 = (int) mc.envelopesForTest().size();
         envDel->onClick();
         check (mc.envLibraryDeleteModeForTest() && envReplace->isVisible(),
                "library UI: Delete of a used envelope asks for a replacement");
@@ -1315,7 +1315,7 @@ void upic::runLibraryUiChecks (upic::SelfTest& t)
                "library UI: an envelope replacement can be chosen");
         envDelOk->onClick();
         check (! mc.envLibraryDeleteModeForTest()
-               && mc.envelopeCountForTest() == count1 - 1
+               && (int) mc.envelopesForTest().size() == count1 - 1
                && mc.undoDepth() == depth1 + 1,
                "library UI: the envelope replacement delete is one undo step");
         check (upic::selftest::arcEnvelopeId (mc, 1) == 22
@@ -1331,15 +1331,15 @@ void upic::runLibraryUiChecks (upic::SelfTest& t)
     // --- the last asset: Delete is disabled ------------------------------
     {
         const bool oneLoaded = mc.loadFromVar (makePiece (1, 1));
-        check (oneLoaded && mc.waveformCountForTest() == 1
-               && mc.envelopeCountForTest() == 1,
+        check (oneLoaded && (int) mc.waveformsForTest().size() == 1
+               && (int) mc.envelopesForTest().size() == 1,
                "library UI: the one-asset piece loads");
         check (! waveDel->isEnabled() && ! envDel->isEnabled(),
                "library UI: the last wavetable and envelope cannot be deleted");
         const int depth0 = mc.undoDepth();
         waveDel->onClick();
         envDel->onClick();
-        check (mc.waveformCountForTest() == 1 && mc.envelopeCountForTest() == 1
+        check ((int) mc.waveformsForTest().size() == 1 && (int) mc.envelopesForTest().size() == 1
                && mc.undoDepth() == depth0,
                "library UI: the disabled delete buttons do nothing");
     }
@@ -1351,11 +1351,11 @@ void upic::runLibraryUiChecks (upic::SelfTest& t)
                "library UI: the three-asset piece reloads");
         const int depth0 = mc.undoDepth();
         waveNew->onClick();
-        check (mc.waveformCountForTest() == 4
+        check ((int) mc.waveformsForTest().size() == 4
                && waveBox->getNumItems() == 4,
                "library UI: New grows the row");
         mc.undo();
-        check (mc.waveformCountForTest() == 3
+        check ((int) mc.waveformsForTest().size() == 3
                && waveBox->getNumItems() == 3
                && mc.documentForTest().selection().wave == 10,
                "library UI: undo rebuilds the row and its selection",

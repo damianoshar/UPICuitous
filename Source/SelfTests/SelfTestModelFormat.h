@@ -81,18 +81,18 @@ void upic::runWP10EnvelopeChecks (upic::SelfTest& t)
         mc.setSize (1280, 800);
         check (mc.loadFromVar (upic::pieceToVar (makePiece (upic::limits::kMaxEnvelopes))),
                "WP10 the piece with 128 envelopes loads");
-        check (mc.envelopeCountForTest() == upic::limits::kMaxEnvelopes,
+        check ((int) mc.envelopesForTest().size() == upic::limits::kMaxEnvelopes,
                "WP10 the whole bank is kept",
-               juce::String (mc.envelopeCountForTest()));
+               juce::String ((int) mc.envelopesForTest().size()));
         check (mc.libraryEnvelopeItemCountForTest() == upic::limits::kMaxEnvelopes,
                "WP10 the library lists the whole bank",
                juce::String (mc.libraryEnvelopeItemCountForTest()));
-        check (mc.envelopeIdForTest (upic::limits::kMaxEnvelopes - 1)
+        check (mc.envelopesForTest()[(size_t) (upic::limits::kMaxEnvelopes - 1)].id
                    == upic::limits::kMaxEnvelopes - 1
-               && mc.envelopeNameForTest (upic::limits::kMaxEnvelopes - 1)
+               && mc.envelopesForTest()[(size_t) (upic::limits::kMaxEnvelopes - 1)].name
                    == "Env " + juce::String (upic::limits::kMaxEnvelopes - 1),
                "WP10 the last envelope of the bank is the last one",
-               mc.envelopeNameForTest (upic::limits::kMaxEnvelopes - 1));
+               mc.envelopesForTest()[(size_t) (upic::limits::kMaxEnvelopes - 1)].name);
 
         // --- the list and the layout ----------------------------------------
         // The bank is shown in the envelope editor's selector, which is the
@@ -126,9 +126,9 @@ void upic::runWP10EnvelopeChecks (upic::SelfTest& t)
         mc.beginEdit ("New envelope");
         const bool added = mc.libraryNewEnvelope();
         mc.endEdit();
-        check (! added && mc.envelopeCountForTest() == upic::limits::kMaxEnvelopes,
+        check (! added && (int) mc.envelopesForTest().size() == upic::limits::kMaxEnvelopes,
                "WP10 the 129th envelope is refused",
-               juce::String (mc.envelopeCountForTest()));
+               juce::String ((int) mc.envelopesForTest().size()));
         check (mc.flashMessageForTest().contains (juce::String (upic::limits::kMaxEnvelopes)),
                "WP10 the refusal names the cap",
                mc.flashMessageForTest());
@@ -142,9 +142,9 @@ void upic::runWP10EnvelopeChecks (upic::SelfTest& t)
         mc2.setSize (1280, 800);
         check (mc2.loadFromVar (upic::pieceToVar (makePiece (upic::limits::kMaxEnvelopes + 1))),
                "WP10 the piece with 129 envelopes loads");
-        check (mc2.envelopeCountForTest() == upic::limits::kMaxEnvelopes,
+        check ((int) mc2.envelopesForTest().size() == upic::limits::kMaxEnvelopes,
                "WP10 the 129th envelope is dropped",
-               juce::String (mc2.envelopeCountForTest()));
+               juce::String ((int) mc2.envelopesForTest().size()));
         check (mc2.flashMessageForTest().contains ("1 envelope"),
                "WP10 the dropped envelope is reported",
                mc2.flashMessageForTest());
@@ -177,9 +177,9 @@ void upic::runWP10EnvelopeChecks (upic::SelfTest& t)
         mc.setSize (1280, 800);
         check (mc.loadFromVar (upic::pieceToVar (m)),
                "WP10 the worst-case bank loads");
-        check (mc.envelopeCountForTest() == upic::limits::kMaxEnvelopes,
+        check ((int) mc.envelopesForTest().size() == upic::limits::kMaxEnvelopes,
                "WP10 the worst-case bank keeps every envelope",
-               juce::String (mc.envelopeCountForTest()));
+               juce::String ((int) mc.envelopesForTest().size()));
         const auto first = mc.envelopePointsForTest (0);
         const auto last = mc.envelopePointsForTest (upic::limits::kMaxEnvelopes - 1);
         check ((int) first.size() == upic::limits::kMaxPointsPerEnvelope
@@ -395,7 +395,7 @@ void upic::runWP10WaveChecks (upic::SelfTest& t)
         mc.setSize (1280, 800);
         check (mc.loadFromVar (upic::pieceToVar (m)),
                "WP10 the piece with a 4096-sample wave loads");
-        check (mc.waveformCountForTest() == 7
+        check ((int) mc.waveformsForTest().size() == 7
                && mc.waveformSampleForTest (6, 0) == 0.0f
                && std::abs (mc.waveformSampleForTest (6, 2048) - 2048.0f / 4095.0f) < 2.0e-3f
                && std::abs (mc.waveformSampleForTest (6, upic::kMaxWaveSize - 1) - 1.0f) < 1.0e-6f,

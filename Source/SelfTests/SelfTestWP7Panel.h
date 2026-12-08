@@ -133,32 +133,32 @@ inline void runWP7PanelChecks (SelfTest& t)
 
             // Saving the cycle and the contour: each is one undo transaction.
             mc.openSampleExtractForTest();
-            const int waves0 = mc.waveformCountForTest();
+            const int waves0 = (int) mc.waveformsForTest().size();
             const int depth0 = mc.undoDepth();
             check (mc.saveSampleCycleToWave(),
                    "wp7 panel: the cycle saves as a wavetable");
             check (mc.sampleExtractPreviewMatchesWaveForTest (
                        mc.documentForTest().selection().wave),
                    "wp7 panel: the saved wavetable is bit-identical to the A/B preview");
-            check (mc.waveformCountForTest() == waves0 + 1
+            check ((int) mc.waveformsForTest().size() == waves0 + 1
                    && mc.undoDepth() == depth0 + 1,
                    "wp7 panel: saving the cycle is one undo step",
-                   juce::String (mc.waveformCountForTest()) + " waves, "
+                   juce::String ((int) mc.waveformsForTest().size()) + " waves, "
                    + juce::String (mc.undoDepth()) + " steps");
             mc.undo();
-            check (mc.waveformCountForTest() == waves0,
+            check ((int) mc.waveformsForTest().size() == waves0,
                    "wp7 panel: undo removes the extracted wavetable");
 
             mc.openSampleExtractForTest();
-            const int envs0 = mc.envelopeCountForTest();
+            const int envs0 = (int) mc.envelopesForTest().size();
             const int depth1 = mc.undoDepth();
             check (mc.saveSampleEnvelope(),
                    "wp7 panel: the contour saves as an envelope");
-            check (mc.envelopeCountForTest() == envs0 + 1
+            check ((int) mc.envelopesForTest().size() == envs0 + 1
                    && mc.undoDepth() == depth1 + 1,
                    "wp7 panel: saving the contour is one undo step");
             mc.undo();
-            check (mc.envelopeCountForTest() == envs0,
+            check ((int) mc.envelopesForTest().size() == envs0,
                    "wp7 panel: undo removes the extracted envelope");
 
             // The panel analyses each channel independently: a signal that
@@ -267,9 +267,9 @@ inline void runWP7PanelChecks (SelfTest& t)
                        "wp7 channels: the original preview uses the selected left channel");
 
                 selected.sampleExtractPreviewForTest();
-                const int waves0 = selected.waveformCountForTest();
+                const int waves0 = (int) selected.waveformsForTest().size();
                 check (selected.saveSampleCycleToWave()
-                       && selected.waveformCountForTest() == waves0 + 1
+                       && (int) selected.waveformsForTest().size() == waves0 + 1
                        && selected.sampleExtractPreviewMatchesWaveForTest (
                               selected.documentForTest().selection().wave),
                        "wp7 channels: the saved wave uses the selected channel's cycle");
@@ -291,27 +291,27 @@ inline void runWP7PanelChecks (SelfTest& t)
                 auto& zero = *zeroHolder;
                 check (zero.loadFromVar (testPiece (false, false)),
                        "wp7 ids: the bank-without-zero piece loads");
-                check (! zero.waveformIdForTest (0) == false
-                       || zero.waveformCountForTest() == 2,
+                check (! zero.waveformsForTest()[(size_t) (0)].id == false
+                       || (int) zero.waveformsForTest().size() == 2,
                        "wp7 ids: the wave bank has the two loaded waves");
                 check (zero.setSampleSlotForTest (0, sine, sr),
                        "wp7 ids: the material is installed");
 
                 zero.openSampleExtractForTest();
-                const int waveCount = zero.waveformCountForTest();
+                const int waveCount = (int) zero.waveformsForTest().size();
                 check (zero.saveSampleCycleToWave(),
                        "wp7 ids: a cycle can mint id 0 in a wave bank");
-                check (zero.waveformCountForTest() == waveCount + 1
+                check ((int) zero.waveformsForTest().size() == waveCount + 1
                        && zero.documentForTest().selection().wave == 0,
                        "wp7 ids: the extracted wavetable got the free id 0",
                        juce::String (zero.documentForTest().selection().wave));
                 zero.undo();
 
                 zero.openSampleExtractForTest();
-                const int envCount = zero.envelopeCountForTest();
+                const int envCount = (int) zero.envelopesForTest().size();
                 check (zero.saveSampleEnvelope(),
                        "wp7 ids: a contour can mint id 0 in an envelope bank");
-                check (zero.envelopeCountForTest() == envCount + 1
+                check ((int) zero.envelopesForTest().size() == envCount + 1
                        && zero.documentForTest().selection().envelope == 0,
                        "wp7 ids: the extracted envelope got the free id 0",
                        juce::String (zero.documentForTest().selection().envelope));
@@ -493,11 +493,11 @@ inline void runWP7PanelChecks (SelfTest& t)
                 check (mc.setSampleSlotForTest (0, sineBuffer (220.0, 8192, 44100.0), 44100.0),
                        "wp7 slot-to-wave: the source material is installed");
 
-                const int waves0 = mc.waveformCountForTest();
+                const int waves0 = (int) mc.waveformsForTest().size();
                 const int depth0 = mc.undoDepth();
                 check (mc.waveFromSelectedSlotForTest(),
                        "wp7 slot-to-wave: the material digitises into a wavetable");
-                check (mc.waveformCountForTest() == waves0 + 1
+                check ((int) mc.waveformsForTest().size() == waves0 + 1
                        && mc.documentForTest().selection().wave == 0,
                        "wp7 slot-to-wave: the new wavetable gets the first free id",
                        juce::String (mc.documentForTest().selection().wave));
@@ -506,7 +506,7 @@ inline void runWP7PanelChecks (SelfTest& t)
                        "wp7 slot-to-wave: success is one labelled undo step",
                        mc.undoLabel());
                 mc.undo();
-                check (mc.waveformCountForTest() == waves0,
+                check ((int) mc.waveformsForTest().size() == waves0,
                        "wp7 slot-to-wave: undo removes the digitised wavetable");
 
                 auto emptyHolder = std::make_unique<MainComponent> (true);
@@ -522,10 +522,10 @@ inline void runWP7PanelChecks (SelfTest& t)
                        "wp7 slot-to-wave: the full-bank fixture loads");
                 check (full.setSampleSlotForTest (0, sineBuffer (220.0, 8192, 44100.0), 44100.0),
                        "wp7 slot-to-wave: the full-bank material is installed");
-                const int fullWaves = full.waveformCountForTest();
+                const int fullWaves = (int) full.waveformsForTest().size();
                 const int fullDepth = full.undoDepth();
                 check (! full.waveFromSelectedSlotForTest()
-                       && full.waveformCountForTest() == fullWaves
+                       && (int) full.waveformsForTest().size() == fullWaves
                        && full.undoDepth() == fullDepth,
                        "wp7 slot-to-wave: a full bank is refused without an undo step");
             }

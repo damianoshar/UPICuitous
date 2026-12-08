@@ -288,9 +288,9 @@ void upic::runSequenceTransportChecks (upic::SelfTest& t)
 
     // --- one recorder: the card starts it, the panel stops it ---------------
     seqRecBtn->onClick();
-    check (mc.seqRecordingForTest() && mc.seqCountForTest() == 1,
+    check (mc.seqRecordingForTest() && (int) mc.sequencesForTest().size() == 1,
            "R5.8 the card's Record starts the recorder",
-           juce::String (mc.seqCountForTest()) + " sequences");
+           juce::String ((int) mc.sequencesForTest().size()) + " sequences");
     check (seqRecBtn->getButtonText() == st::recordButtonText (true)
            && sqRecBtn->getButtonText() == st::recordButtonText (true),
            "R5.8 Record becomes Stop on the card and in the panel",
@@ -325,23 +325,23 @@ void upic::runSequenceTransportChecks (upic::SelfTest& t)
            seqPlayBtn->getButtonText() + " / " + sqPlayBtn->getButtonText());
 
     // --- the loop is the model's flag --------------------------------------
-    const bool loopBefore = mc.seqLoopAtForTest (0);
+    const bool loopBefore = mc.sequencesForTest()[(size_t) (0)].loop;
     seqLoopBtn->onClick();
-    check (mc.seqLoopAtForTest (0) != loopBefore
-           && seqLoopBtn->getToggleState() == mc.seqLoopAtForTest (0),
+    check (mc.sequencesForTest()[(size_t) (0)].loop != loopBefore
+           && seqLoopBtn->getToggleState() == mc.sequencesForTest()[(size_t) (0)].loop,
            "R5.8 the card's Loop writes the model's flag",
-           mc.seqLoopAtForTest (0) ? "on" : "off");
+           mc.sequencesForTest()[(size_t) (0)].loop ? "on" : "off");
 
     sqLoopBtn->onClick();
-    check (mc.seqLoopAtForTest (0) == loopBefore,
+    check (mc.sequencesForTest()[(size_t) (0)].loop == loopBefore,
            "R5.8 the panel's Loop writes the model's flag",
-           mc.seqLoopAtForTest (0) ? "on" : "off");
+           mc.sequencesForTest()[(size_t) (0)].loop ? "on" : "off");
 
     // --- the panel's Clear is one command -----------------------------------
     sqClearBtn->onClick();
-    check (mc.seqPointCountAtForTest (0) == 0,
+    check ((int) mc.sequencesForTest()[(size_t) (0)].points.size() == 0,
            "R5.8 the panel's Clear erases the take",
-           juce::String (mc.seqPointCountAtForTest (0)) + " points");
+           juce::String ((int) mc.sequencesForTest()[(size_t) (0)].points.size()) + " points");
 
     // --- the performance view ----------------------------------------------
     auto* perfBtn = dynamic_cast<juce::TextButton*> (findByName (mc, "perfBtn"));
@@ -395,11 +395,11 @@ void upic::runSequenceTransportChecks (upic::SelfTest& t)
            "R5.8 the card's Stop ends what the view started");
 
     // --- the view's loop is the model's flag too ----------------------------
-    const bool viewLoopBefore = mc.seqLoopAtForTest (0);
+    const bool viewLoopBefore = mc.sequencesForTest()[(size_t) (0)].loop;
     perfLoopBtn->onClick();
-    check (mc.seqLoopAtForTest (0) != viewLoopBefore,
+    check (mc.sequencesForTest()[(size_t) (0)].loop != viewLoopBefore,
            "R5.8 the view's Loop writes the model's flag",
-           mc.seqLoopAtForTest (0) ? "on" : "off");
+           mc.sequencesForTest()[(size_t) (0)].loop ? "on" : "off");
 
     // --- the view's tempo is the page's tempo ------------------------------
     check (std::abs (perfTempo->getMinimum() - st::kMinTempoBpm) < 1e-9

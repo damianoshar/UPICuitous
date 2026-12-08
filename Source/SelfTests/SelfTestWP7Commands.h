@@ -39,7 +39,7 @@ inline void runWP7CommandsChecks (SelfTest& t)
 
                 const auto before = juce::JSON::toString (mc.pieceToVar(), false);
                 const int depth0 = mc.undoDepth();
-                const int waves0 = mc.waveformCountForTest();
+                const int waves0 = (int) mc.waveformsForTest().size();
 
                 check (mc.libraryPublishWaveForTest(),
                        "wp7 publish: the wavetable publishes");
@@ -59,24 +59,24 @@ inline void runWP7CommandsChecks (SelfTest& t)
 
                 check (mc.libraryImportWaveTransactionForTest(),
                        "wp7 import: the wavetable imports");
-                check (mc.waveformCountForTest() == waves0 + 1
+                check ((int) mc.waveformsForTest().size() == waves0 + 1
                        && mc.undoDepth() == depth0 + 1,
                        "wp7 import: a wavetable import is one undo step",
-                       juce::String (mc.waveformCountForTest()) + " waves, "
+                       juce::String ((int) mc.waveformsForTest().size()) + " waves, "
                        + juce::String (mc.undoDepth()) + " steps");
 
                 bool id0 = false, id5Reused = false;
-                for (int i = 0; i < mc.waveformCountForTest(); ++i)
+                for (int i = 0; i < (int) mc.waveformsForTest().size(); ++i)
                 {
-                    const int id = mc.waveformIdForTest (i);
+                    const int id = mc.waveformsForTest()[(size_t) (i)].id;
                     if (id == 0) id0 = true;
-                    if (i == mc.waveformCountForTest() - 1 && id == 5) id5Reused = true;
+                    if (i == (int) mc.waveformsForTest().size() - 1 && id == 5) id5Reused = true;
                 }
                 check (id0 && ! id5Reused,
                        "wp7 import: the library id never becomes the local id");
 
                 mc.undo();
-                check (mc.waveformCountForTest() == waves0,
+                check ((int) mc.waveformsForTest().size() == waves0,
                        "wp7 import: undo restores the wavetable bank");
 
                 // Importing the same asset twice gives two distinct names.
@@ -95,8 +95,8 @@ inline void runWP7CommandsChecks (SelfTest& t)
                 check (mc.libraryImportWaveTransactionForTest(),
                        "wp7 import: the second copy imports");
                 int sameNameCount = 0;
-                for (int i = 0; i < mc.waveformCountForTest(); ++i)
-                    if (mc.waveformNameForTest (i).startsWith ("Wave 5")) ++sameNameCount;
+                for (int i = 0; i < (int) mc.waveformsForTest().size(); ++i)
+                    if (mc.waveformsForTest()[(size_t) (i)].name.startsWith ("Wave 5")) ++sameNameCount;
                 check (sameNameCount >= 3,
                        "wp7 import: a duplicate name is made unique",
                        juce::String (sameNameCount) + " names");
@@ -118,7 +118,7 @@ inline void runWP7CommandsChecks (SelfTest& t)
                 mc.selectEnvelopeForTest (7);
 
                 const int depth0 = mc.undoDepth();
-                const int envs0 = mc.envelopeCountForTest();
+                const int envs0 = (int) mc.envelopesForTest().size();
                 check (mc.libraryPublishEnvelopeForTest(),
                        "wp7 publish: the envelope publishes");
                 check (mc.undoDepth() == depth0,
@@ -132,14 +132,14 @@ inline void runWP7CommandsChecks (SelfTest& t)
                        "wp7 import: the published envelope can be selected");
                 check (mc.libraryImportEnvelopeTransactionForTest(),
                        "wp7 import: the envelope imports");
-                check (mc.envelopeCountForTest() == envs0 + 1
+                check ((int) mc.envelopesForTest().size() == envs0 + 1
                        && mc.undoDepth() == depth0 + 1,
                        "wp7 import: an envelope import is one undo step");
                 check (mc.documentForTest().selection().envelope == 0,
                        "wp7 import: the envelope got the free id 0",
                        juce::String (mc.documentForTest().selection().envelope));
                 mc.undo();
-                check (mc.envelopeCountForTest() == envs0,
+                check ((int) mc.envelopesForTest().size() == envs0,
                        "wp7 import: undo restores the envelope bank");
             }
 
@@ -153,7 +153,7 @@ inline void runWP7CommandsChecks (SelfTest& t)
                 mc.ampTableSelectForTest (0);
 
                 const int depth0 = mc.undoDepth();
-                const int count0 = mc.ampTableCountForTest();
+                const int count0 = (int) mc.ampTablesForTest().size();
                 check (mc.libraryPublishAmpTableForTest(),
                        "wp7 publish: the amplitude table publishes");
                 check (mc.undoDepth() == depth0,
@@ -167,14 +167,14 @@ inline void runWP7CommandsChecks (SelfTest& t)
                        "wp7 import: the published table can be selected");
                 check (mc.libraryImportAmpTableTransactionForTest(),
                        "wp7 import: the amplitude table imports");
-                check (mc.ampTableCountForTest() == count0 + 1
+                check ((int) mc.ampTablesForTest().size() == count0 + 1
                        && mc.undoDepth() == depth0 + 1,
                        "wp7 import: a table import is one undo step");
-                check (mc.ampTableIdAtForTest (mc.ampTableCountForTest() - 1) == 1,
+                check (mc.ampTablesForTest()[(size_t) ((int) mc.ampTablesForTest().size() - 1)].id == 1,
                        "wp7 import: the table got the first free id",
-                       juce::String (mc.ampTableIdAtForTest (mc.ampTableCountForTest() - 1)));
+                       juce::String (mc.ampTablesForTest()[(size_t) ((int) mc.ampTablesForTest().size() - 1)].id));
                 mc.undo();
-                check (mc.ampTableCountForTest() == count0,
+                check ((int) mc.ampTablesForTest().size() == count0,
                        "wp7 import: undo restores the table bank");
             }
 
@@ -352,11 +352,11 @@ inline void runWP7CommandsChecks (SelfTest& t)
             auto& mc = *mcHolder;
                 check (mc.loadFromVar (testPiece (false, true)),
                        "wp7 import: the sequence piece loads");
-                check (mc.seqCountForTest() == 1 && mc.documentForTest().selection().sequence == 5,
+                check ((int) mc.sequencesForTest().size() == 1 && mc.documentForTest().selection().sequence == 5,
                        "wp7 import: the loaded sequence is selected");
 
                 const int depth0 = mc.undoDepth();
-                const int count0 = mc.seqCountForTest();
+                const int count0 = (int) mc.sequencesForTest().size();
                 check (mc.libraryPublishSequenceForTest(),
                        "wp7 publish: the sequence publishes");
                 check (mc.undoDepth() == depth0,
@@ -370,14 +370,14 @@ inline void runWP7CommandsChecks (SelfTest& t)
                        "wp7 import: the published sequence can be selected");
                 check (mc.libraryImportSequenceTransactionForTest(),
                        "wp7 import: the sequence imports");
-                check (mc.seqCountForTest() == count0 + 1
+                check ((int) mc.sequencesForTest().size() == count0 + 1
                        && mc.undoDepth() == depth0 + 1,
                        "wp7 import: a sequence import is one undo step");
-                check (mc.seqIdAtForTest (1) == 1,
+                check (mc.sequencesForTest()[(size_t) (1)].id == 1,
                        "wp7 import: the sequence got the first free id",
-                       juce::String (mc.seqIdAtForTest (1)));
+                       juce::String (mc.sequencesForTest()[(size_t) (1)].id));
                 mc.undo();
-                check (mc.seqCountForTest() == count0,
+                check ((int) mc.sequencesForTest().size() == count0,
                        "wp7 import: undo restores the sequence bank");
 
                 // An empty sequence is a valid model state and must survive
@@ -401,13 +401,13 @@ inline void runWP7CommandsChecks (SelfTest& t)
                     const int emptyDepth = mc.undoDepth();
                     check (mc.libraryImportSequenceTransactionForTest(),
                            "wp7 import: the empty sequence imports", error);
-                    const int importedIndex = mc.seqCountForTest() - 1;
-                    check (mc.seqCountForTest() == count0 + 1
-                           && mc.seqPointCountAtForTest (importedIndex) == 0
-                           && mc.seqNameAtForTest (importedIndex) == "Empty Import"
+                    const int importedIndex = (int) mc.sequencesForTest().size() - 1;
+                    check ((int) mc.sequencesForTest().size() == count0 + 1
+                           && (int) mc.sequencesForTest()[(size_t) (importedIndex)].points.size() == 0
+                           && mc.sequencesForTest()[(size_t) (importedIndex)].name == "Empty Import"
                            && mc.undoDepth() == emptyDepth + 1,
                            "wp7 import: the empty sequence round-trips without repair",
-                           mc.seqNameAtForTest (importedIndex));
+                           mc.sequencesForTest()[(size_t) (importedIndex)].name);
                     mc.undo();
                 }
             }
@@ -440,7 +440,7 @@ inline void runWP7CommandsChecks (SelfTest& t)
                 auto& mc = *mcHolder;
                 check (mc.loadFromVar (minimalPiece()),
                        "wp7 import: the one-page destination loads");
-                const int count0 = mc.seqCountForTest();
+                const int count0 = (int) mc.sequencesForTest().size();
                 const int depth0 = mc.undoDepth();
 
                 mc.librarySequenceSourceForTest (true);
@@ -450,7 +450,7 @@ inline void runWP7CommandsChecks (SelfTest& t)
                                    "Bad Page"),
                        "wp7 import: the missing-page sequence can be selected");
                 check (! mc.libraryImportSequenceTransactionForTest()
-                       && mc.seqCountForTest() == count0
+                       && (int) mc.sequencesForTest().size() == count0
                        && mc.undoDepth() == depth0,
                        "wp7 import: a sequence naming a missing page is refused");
 
@@ -461,7 +461,7 @@ inline void runWP7CommandsChecks (SelfTest& t)
                                    "Bad Position"),
                        "wp7 import: the invalid-position sequence can be selected");
                 check (! mc.libraryImportSequenceTransactionForTest()
-                       && mc.seqCountForTest() == count0
+                       && (int) mc.sequencesForTest().size() == count0
                        && mc.undoDepth() == depth0,
                        "wp7 import: a sequence pointing past its destination page is refused");
             }
@@ -490,7 +490,7 @@ inline void runWP7CommandsChecks (SelfTest& t)
                 }
                 check (mc.loadFromVar (piece),
                        "wp7 caps: the full sequence piece loads");
-                check (mc.seqCountForTest() == upic::limits::kMaxSequences,
+                check ((int) mc.sequencesForTest().size() == upic::limits::kMaxSequences,
                        "wp7 caps: the sequence bank is full");
                 mc.openSeqPanelForTest();
                 const int depth0 = mc.undoDepth();

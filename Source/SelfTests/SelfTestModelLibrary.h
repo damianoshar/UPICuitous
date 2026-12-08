@@ -100,24 +100,24 @@ void upic::runLibraryModelChecks (upic::SelfTest& t)
     };
     auto waveIndex = [&mc] (int id)
     {
-        for (int i = 0; i < mc.waveformCountForTest(); ++i)
-            if (mc.waveformIdForTest (i) == id) return i;
+        for (int i = 0; i < (int) mc.waveformsForTest().size(); ++i)
+            if (mc.waveformsForTest()[(size_t) (i)].id == id) return i;
         return -1;
     };
     auto envIndex = [&mc] (int id)
     {
-        for (int i = 0; i < mc.envelopeCountForTest(); ++i)
-            if (mc.envelopeIdForTest (i) == id) return i;
+        for (int i = 0; i < (int) mc.envelopesForTest().size(); ++i)
+            if (mc.envelopesForTest()[(size_t) (i)].id == id) return i;
         return -1;
     };
 
     // --- the bank and its use counts -------------------------------------
     {
         load (3, 3, 2, true);
-        check (mc.waveformCountForTest() == 3 && mc.envelopeCountForTest() == 3,
+        check ((int) mc.waveformsForTest().size() == 3 && (int) mc.envelopesForTest().size() == 3,
                "library: the loaded bank has the piece's assets",
-               juce::String (mc.waveformCountForTest()) + "/"
-               + juce::String (mc.envelopeCountForTest()));
+               juce::String ((int) mc.waveformsForTest().size()) + "/"
+               + juce::String ((int) mc.envelopesForTest().size()));
         check (mc.libraryWaveItemCountForTest() == 3
                && mc.libraryEnvelopeItemCountForTest() == 3,
                "library: the managers list every asset",
@@ -149,12 +149,12 @@ void upic::runLibraryModelChecks (upic::SelfTest& t)
         load (3, 3, 2, true);
         mc.selectWaveformForTest (10);
         mc.selectArcsForTest ({ 1 });
-        const int before = mc.waveformCountForTest();
+        const int before = (int) mc.waveformsForTest().size();
         const int depth0 = mc.undoDepth();
         const bool ok = edit ("Make the wavetable unique",
                               [&mc]{ return mc.libraryMakeWaveUnique(); });
         const int fresh = mc.documentForTest().selection().wave;
-        check (ok && mc.waveformCountForTest() == before + 1 && fresh != 10,
+        check (ok && (int) mc.waveformsForTest().size() == before + 1 && fresh != 10,
                "library: Make unique gives the selection a private wavetable",
                juce::String (fresh));
         check (mc.waveformUseCountForTest (fresh) == 1
@@ -170,12 +170,12 @@ void upic::runLibraryModelChecks (upic::SelfTest& t)
                "library: Make unique is one undo step",
                juce::String (mc.undoDepth()) + " vs " + juce::String (depth0 + 1));
         mc.undo();
-        check (mc.waveformCountForTest() == before
+        check ((int) mc.waveformsForTest().size() == before
                && upic::selftest::arcWaveformId (mc, 1) == 10
                && mc.waveformUseCountForTest (10) == 4,
                "library: undo restores the shared wavetable");
         mc.redo();
-        check (mc.waveformCountForTest() == before + 1
+        check ((int) mc.waveformsForTest().size() == before + 1
                && upic::selftest::arcWaveformId (mc, 1) == fresh,
                "library: redo restores the fork");
     }
@@ -190,12 +190,12 @@ void upic::runLibraryModelChecks (upic::SelfTest& t)
                               [&mc]{ return mc.libraryDuplicateWave(); });
         const int dup = mc.documentForTest().selection().wave;
         const int idx = waveIndex (dup);
-        check (ok && mc.waveformCountForTest() == 4 && dup != 11,
+        check (ok && (int) mc.waveformsForTest().size() == 4 && dup != 11,
                "library: Duplicate adds a wavetable and selects it",
                juce::String (dup));
-        check (idx >= 0 && mc.waveformNameForTest (idx) == "Wave 11 copy",
+        check (idx >= 0 && mc.waveformsForTest()[(size_t) (idx)].name == "Wave 11 copy",
                "library: the duplicate is named after its source",
-               idx >= 0 ? mc.waveformNameForTest (idx) : juce::String ("missing"));
+               idx >= 0 ? mc.waveformsForTest()[(size_t) (idx)].name : juce::String ("missing"));
         check (std::abs (mc.waveformSampleForTest (dup, 256) - src) < 1e-6f,
                "library: the duplicate copies the shape");
         check (mc.waveformUseCountForTest (dup) == 0,
@@ -211,9 +211,9 @@ void upic::runLibraryModelChecks (upic::SelfTest& t)
         const int depth0 = mc.undoDepth();
         const bool ok = edit ("Rename the wavetable",
                               [&mc]{ return mc.libraryRenameWave ("  Lead  "); });
-        check (ok && mc.waveformNameForTest (waveIndex (10)) == "Lead",
+        check (ok && mc.waveformsForTest()[(size_t) (waveIndex (10))].name == "Lead",
                "library: Rename trims the name",
-               mc.waveformNameForTest (waveIndex (10)));
+               mc.waveformsForTest()[(size_t) (waveIndex (10))].name);
         check (mc.undoDepth() == depth0 + 1,
                "library: Rename is one undo step");
 
@@ -221,7 +221,7 @@ void upic::runLibraryModelChecks (upic::SelfTest& t)
         const bool empty = edit ("Rename the wavetable",
                                  [&mc]{ return mc.libraryRenameWave ("   "); });
         check (! empty && mc.undoDepth() == depth1
-               && mc.waveformNameForTest (waveIndex (10)) == "Lead"
+               && mc.waveformsForTest()[(size_t) (waveIndex (10))].name == "Lead"
                && mc.flashMessageForTest().isNotEmpty(),
                "library: an empty name is refused and explained",
                mc.flashMessageForTest());
@@ -230,12 +230,12 @@ void upic::runLibraryModelChecks (upic::SelfTest& t)
         const bool dup = edit ("Rename the wavetable",
                                [&mc]{ return mc.libraryRenameWave ("lead"); });
         check (! dup && mc.undoDepth() == depth1
-               && mc.waveformNameForTest (waveIndex (11)) == "Wave 11",
+               && mc.waveformsForTest()[(size_t) (waveIndex (11))].name == "Wave 11",
                "library: a duplicate name is refused (case-insensitive)",
                mc.flashMessageForTest());
         const bool unique = edit ("Rename the wavetable",
                                   [&mc]{ return mc.libraryRenameWave ("Bass"); });
-        check (unique && mc.waveformNameForTest (waveIndex (11)) == "Bass"
+        check (unique && mc.waveformsForTest()[(size_t) (waveIndex (11))].name == "Bass"
                && mc.undoDepth() == depth1 + 1,
                "library: a unique name is accepted");
     }
@@ -247,10 +247,10 @@ void upic::runLibraryModelChecks (upic::SelfTest& t)
         const int depth0 = mc.undoDepth();
         const bool ok = edit ("Delete the wavetable",
                               [&mc]{ return mc.libraryDeleteWave (11); });
-        check (ok && mc.waveformCountForTest() == 2
+        check (ok && (int) mc.waveformsForTest().size() == 2
                && waveIndex (10) < 0 && mc.documentForTest().selection().wave == 11,
                "library: Delete removes the wavetable and selects the replacement",
-               juce::String (mc.waveformCountForTest()) + "/"
+               juce::String ((int) mc.waveformsForTest().size()) + "/"
                + juce::String (mc.documentForTest().selection().wave));
         check (upic::selftest::arcWaveformId (mc, 1) == 11
                && upic::selftest::arcWaveformId (mc, 2) == 11
@@ -264,12 +264,12 @@ void upic::runLibraryModelChecks (upic::SelfTest& t)
         check (mc.undoDepth() == depth0 + 1,
                "library: Delete is one undo step");
         mc.undo();
-        check (mc.waveformCountForTest() == 3
+        check ((int) mc.waveformsForTest().size() == 3
                && upic::selftest::arcWaveformId (mc, 1) == 10
                && upic::selftest::pageArcWaveformId (mc, 1, 1) == 10,
                "library: undo restores the deleted wavetable and its references");
         mc.redo();
-        check (mc.waveformCountForTest() == 2
+        check ((int) mc.waveformsForTest().size() == 2
                && upic::selftest::arcWaveformId (mc, 1) == 11,
                "library: redo restores the replacement");
     }
@@ -280,19 +280,19 @@ void upic::runLibraryModelChecks (upic::SelfTest& t)
         mc.selectWaveformForTest (10);
         const bool bad = edit ("Delete the wavetable",
                                [&mc]{ return mc.libraryDeleteWave (999); });
-        check (! bad && mc.waveformCountForTest() == 3
+        check (! bad && (int) mc.waveformsForTest().size() == 3
                && mc.flashMessageForTest().isNotEmpty(),
                "library: a missing replacement is refused and explained",
                mc.flashMessageForTest());
         const bool self = edit ("Delete the wavetable",
                                 [&mc]{ return mc.libraryDeleteWave (10); });
-        check (! self && mc.waveformCountForTest() == 3,
+        check (! self && (int) mc.waveformsForTest().size() == 3,
                "library: a wavetable cannot replace itself");
 
         mc.selectWaveformForTest (12);
         const bool unused = edit ("Delete the wavetable",
                                   [&mc]{ return mc.libraryDeleteWave (-1); });
-        check (unused && mc.waveformCountForTest() == 2 && waveIndex (12) < 0,
+        check (unused && (int) mc.waveformsForTest().size() == 2 && waveIndex (12) < 0,
                "library: an unused wavetable deletes without a replacement");
         check (mc.documentForTest().selection().wave == 10,
                "library: the selection falls back after an unused delete",
@@ -304,7 +304,7 @@ void upic::runLibraryModelChecks (upic::SelfTest& t)
         mc.selectWaveformForTest (10);
         const bool last = edit ("Delete the wavetable",
                                 [&mc]{ return mc.libraryDeleteWave (-1); });
-        check (! last && mc.waveformCountForTest() == 1
+        check (! last && (int) mc.waveformsForTest().size() == 1
                && mc.flashMessageForTest().containsIgnoreCase ("last"),
                "library: the last wavetable cannot be deleted",
                mc.flashMessageForTest());
@@ -317,10 +317,10 @@ void upic::runLibraryModelChecks (upic::SelfTest& t)
         const int depth0 = mc.undoDepth();
         const bool ok = edit ("Delete the envelope",
                               [&mc]{ return mc.libraryDeleteEnvelope (22); });
-        check (ok && mc.envelopeCountForTest() == 2
+        check (ok && (int) mc.envelopesForTest().size() == 2
                && envIndex (20) < 0 && mc.documentForTest().selection().envelope == 22,
                "library: Delete removes the envelope and selects the replacement",
-               juce::String (mc.envelopeCountForTest()) + "/"
+               juce::String ((int) mc.envelopesForTest().size()) + "/"
                + juce::String (mc.documentForTest().selection().envelope));
         check (upic::selftest::arcEnvelopeId (mc, 1) == 22
                && upic::selftest::arcEnvelopeId (mc, 2) == 22
@@ -336,7 +336,7 @@ void upic::runLibraryModelChecks (upic::SelfTest& t)
         check (mc.undoDepth() == depth0 + 1,
                "library: envelope Delete is one undo step");
         mc.undo();
-        check (mc.envelopeCountForTest() == 3
+        check ((int) mc.envelopesForTest().size() == 3
                && upic::selftest::arcEnvelopeId (mc, 1) == 20
                && upic::selftest::pageArcEnvelopeId (mc, 1, 1) == 20,
                "library: undo restores the deleted envelope");
@@ -347,7 +347,7 @@ void upic::runLibraryModelChecks (upic::SelfTest& t)
         mc.selectEnvelopeForTest (21);
         const bool ok = edit ("Delete the envelope",
                               [&mc]{ return mc.libraryDeleteEnvelope (22); });
-        check (ok && mc.envelopeCountForTest() == 2
+        check (ok && (int) mc.envelopesForTest().size() == 2
                && upic::selftest::arcPmIndexEnv (mc, 1) == 22
                && upic::selftest::pageArcPmIndexEnv (mc, 0, 1) == 22
                && upic::selftest::pageArcPmIndexEnv (mc, 1, 1) == 0,
@@ -362,7 +362,7 @@ void upic::runLibraryModelChecks (upic::SelfTest& t)
         mc.selectEnvelopeForTest (20);
         const bool last = edit ("Delete the envelope",
                                 [&mc]{ return mc.libraryDeleteEnvelope (-1); });
-        check (! last && mc.envelopeCountForTest() == 1
+        check (! last && (int) mc.envelopesForTest().size() == 1
                && mc.flashMessageForTest().containsIgnoreCase ("last"),
                "library: the last envelope cannot be deleted",
                mc.flashMessageForTest());
@@ -371,34 +371,34 @@ void upic::runLibraryModelChecks (upic::SelfTest& t)
     // --- the caps ---------------------------------------------------------
     {
         load (upic::limits::kMaxWaveforms, upic::limits::kMaxEnvelopes, 1, true);
-        check (mc.waveformCountForTest() == upic::limits::kMaxWaveforms
-               && mc.envelopeCountForTest() == upic::limits::kMaxEnvelopes,
+        check ((int) mc.waveformsForTest().size() == upic::limits::kMaxWaveforms
+               && (int) mc.envelopesForTest().size() == upic::limits::kMaxEnvelopes,
                "library: a piece at the caps loads",
-               juce::String (mc.waveformCountForTest()) + "/"
-               + juce::String (mc.envelopeCountForTest()));
+               juce::String ((int) mc.waveformsForTest().size()) + "/"
+               + juce::String ((int) mc.envelopesForTest().size()));
 
         const int depth0 = mc.undoDepth();
         const bool newWave = edit ("New wavetable",
                                    [&mc]{ return mc.libraryNewWave(); });
-        check (! newWave && mc.waveformCountForTest() == upic::limits::kMaxWaveforms
+        check (! newWave && (int) mc.waveformsForTest().size() == upic::limits::kMaxWaveforms
                && mc.undoDepth() == depth0
                && mc.flashMessageForTest().contains ("200"),
                "library: New refuses at the wavetable cap and explains",
                mc.flashMessageForTest());
         const bool dupWave = edit ("Duplicate the wavetable",
                                    [&mc]{ return mc.libraryDuplicateWave(); });
-        check (! dupWave && mc.waveformCountForTest() == upic::limits::kMaxWaveforms,
+        check (! dupWave && (int) mc.waveformsForTest().size() == upic::limits::kMaxWaveforms,
                "library: Duplicate refuses at the wavetable cap");
 
         const bool newEnv = edit ("New envelope",
                                   [&mc]{ return mc.libraryNewEnvelope(); });
-        check (! newEnv && mc.envelopeCountForTest() == upic::limits::kMaxEnvelopes
+        check (! newEnv && (int) mc.envelopesForTest().size() == upic::limits::kMaxEnvelopes
                && mc.flashMessageForTest().contains (juce::String (upic::limits::kMaxEnvelopes)),
                "library: New refuses at the envelope cap and explains",
                mc.flashMessageForTest());
         const bool dupEnv = edit ("Duplicate the envelope",
                                   [&mc]{ return mc.libraryDuplicateEnvelope(); });
-        check (! dupEnv && mc.envelopeCountForTest() == upic::limits::kMaxEnvelopes,
+        check (! dupEnv && (int) mc.envelopesForTest().size() == upic::limits::kMaxEnvelopes,
                "library: Duplicate refuses at the envelope cap");
 
         // The fork is a creation too: Make unique must obey the cap.
@@ -406,7 +406,7 @@ void upic::runLibraryModelChecks (upic::SelfTest& t)
         mc.selectWaveformForTest (10);
         const bool uniqueWave = edit ("Make the wavetable unique",
                                       [&mc]{ return mc.libraryMakeWaveUnique(); });
-        check (! uniqueWave && mc.waveformCountForTest() == upic::limits::kMaxWaveforms
+        check (! uniqueWave && (int) mc.waveformsForTest().size() == upic::limits::kMaxWaveforms
                && mc.flashMessageForTest().contains ("200"),
                "library: Make unique refuses at the wavetable cap",
                mc.flashMessageForTest());
@@ -414,7 +414,7 @@ void upic::runLibraryModelChecks (upic::SelfTest& t)
         mc.selectEnvelopeForTest (20);
         const bool uniqueEnv = edit ("Make the envelope unique",
                                      [&mc]{ return mc.libraryMakeEnvelopeUnique(); });
-        check (! uniqueEnv && mc.envelopeCountForTest() == upic::limits::kMaxEnvelopes
+        check (! uniqueEnv && (int) mc.envelopesForTest().size() == upic::limits::kMaxEnvelopes
                && mc.flashMessageForTest().contains (juce::String (upic::limits::kMaxEnvelopes)),
                "library: Make unique refuses at the envelope cap",
                mc.flashMessageForTest());
@@ -435,7 +435,7 @@ void upic::runLibraryModelChecks (upic::SelfTest& t)
                "library: the wavetable editor cancels a fork at the cap");
         check (envEd != nullptr && ! envEd->beginEdit(),
                "library: the envelope editor cancels a fork at the cap",
-               juce::String (mc.envelopeCountForTest()) + "/"
+               juce::String ((int) mc.envelopesForTest().size()) + "/"
                + juce::String (mc.documentForTest().selection().envelope) + "/"
                + juce::String (mc.envelopeUseCountForTest (20)) + "/"
                + juce::String (mc.selectedArcCountForTest()));
@@ -457,13 +457,13 @@ void upic::runLibraryModelChecks (upic::SelfTest& t)
                 return nullptr;
             };
         auto* envEd = dynamic_cast<EnvelopeEditor*> (findByName (mc, "envEd"));
-        const int before = mc.envelopeCountForTest();
+        const int before = (int) mc.envelopesForTest().size();
         const int depth0 = mc.undoDepth();
         const bool started = envEd != nullptr && envEd->beginEdit();
         const int fresh = mc.documentForTest().selection().envelope;
-        check (started && mc.envelopeCountForTest() == before + 1 && fresh != 20,
+        check (started && (int) mc.envelopesForTest().size() == before + 1 && fresh != 20,
                "library: editing a shared envelope forks it",
-               juce::String (mc.envelopeCountForTest()) + "/" + juce::String (fresh));
+               juce::String ((int) mc.envelopesForTest().size()) + "/" + juce::String (fresh));
         check (upic::selftest::arcEnvelopeId (mc, 1) == fresh
                && upic::selftest::arcEnvelopeId (mc, 2) == 20
                && upic::selftest::pageArcEnvelopeId (mc, 1, 1) == 20,
@@ -479,7 +479,7 @@ void upic::runLibraryModelChecks (upic::SelfTest& t)
                "library: the envelope fork and its edit are one undo step",
                juce::String (mc.undoDepth()) + " vs " + juce::String (depth0 + 1));
         mc.undo();
-        check (mc.envelopeCountForTest() == before
+        check ((int) mc.envelopesForTest().size() == before
                && upic::selftest::arcEnvelopeId (mc, 1) == 20
                && mc.documentForTest().selection().envelope == 20,
                "library: undo removes the fork and its edit");
@@ -509,29 +509,29 @@ void upic::runLibraryModelChecks (upic::SelfTest& t)
         const bool loaded = mc2.loadFromVar (saved);
         auto waveIndex2 = [&mc2] (int id)
         {
-            for (int i = 0; i < mc2.waveformCountForTest(); ++i)
-                if (mc2.waveformIdForTest (i) == id) return i;
+            for (int i = 0; i < (int) mc2.waveformsForTest().size(); ++i)
+                if (mc2.waveformsForTest()[(size_t) (i)].id == id) return i;
             return -1;
         };
         auto envIndex2 = [&mc2] (int id)
         {
-            for (int i = 0; i < mc2.envelopeCountForTest(); ++i)
-                if (mc2.envelopeIdForTest (i) == id) return i;
+            for (int i = 0; i < (int) mc2.envelopesForTest().size(); ++i)
+                if (mc2.envelopesForTest()[(size_t) (i)].id == id) return i;
             return -1;
         };
-        check (loaded && mc2.waveformCountForTest() == 4
-               && mc2.envelopeCountForTest() == 4,
+        check (loaded && (int) mc2.waveformsForTest().size() == 4
+               && (int) mc2.envelopesForTest().size() == 4,
                "library: the bank survives a JSON round trip",
-               juce::String (mc2.waveformCountForTest()) + "/"
-               + juce::String (mc2.envelopeCountForTest()));
-        check (mc2.waveformNameForTest (waveIndex2 (10)) == "Lead"
-               && mc2.waveformNameForTest (waveIndex2 (freshWave)).startsWith ("Wave "),
+               juce::String ((int) mc2.waveformsForTest().size()) + "/"
+               + juce::String ((int) mc2.envelopesForTest().size()));
+        check (mc2.waveformsForTest()[(size_t) (waveIndex2 (10))].name == "Lead"
+               && mc2.waveformsForTest()[(size_t) (waveIndex2 (freshWave))].name.startsWith ("Wave "),
                "library: the renamed and new wavetables survive the round trip",
-               mc2.waveformNameForTest (waveIndex2 (10)));
-        check (mc2.envelopeNameForTest (envIndex2 (20)) == "Shape"
-               && mc2.envelopeIdForTest (envIndex2 (freshEnv)) == freshEnv,
+               mc2.waveformsForTest()[(size_t) (waveIndex2 (10))].name);
+        check (mc2.envelopesForTest()[(size_t) (envIndex2 (20))].name == "Shape"
+               && mc2.envelopesForTest()[(size_t) (envIndex2 (freshEnv))].id == freshEnv,
                "library: the renamed and new envelopes survive the round trip",
-               mc2.envelopeNameForTest (envIndex2 (20)));
+               mc2.envelopesForTest()[(size_t) (envIndex2 (20))].name);
         check (mc2.waveformUseCountForTest (10) == 4
                && mc2.waveformUseCountForTest (freshWave) == 0
                && mc2.envelopeUseCountForTest (20) == 4
@@ -827,17 +827,17 @@ void upic::runAmpTableChecks (upic::SelfTest& t)
         check (mc.ampTableEditorOpenForTest(), "amp tables: the bank editor opens");
 
         mc.ampTableDrawForTest ({ { 0.0f, 0.0f }, { 0.5f, 0.25f }, { 1.0f, 1.0f } });
-        check (std::abs (mc.ampTableValueForTest (0, 0.5f) - 0.25f) < 1e-5f,
+        check (std::abs (mc.ampTablesForTest()[(size_t) (0)].valueAt (0.5f) - 0.25f) < 1e-5f,
                "amp tables: the drawn curve reaches the bank",
-               juce::String (mc.ampTableValueForTest (0, 0.5f), 4));
+               juce::String (mc.ampTablesForTest()[(size_t) (0)].valueAt (0.5f), 4));
         check (mc.canUndo(), "amp tables: the draw is one undo step");
         mc.undo();
-        check (std::abs (mc.ampTableValueForTest (0, 0.5f) - 0.5f) < 1e-5f,
+        check (std::abs (mc.ampTablesForTest()[(size_t) (0)].valueAt (0.5f) - 0.5f) < 1e-5f,
                "amp tables: undo restores the identity");
 
-        const int beforeDelete = mc.ampTableCountForTest();
+        const int beforeDelete = (int) mc.ampTablesForTest().size();
         mc.ampTableDeleteForTest();
-        check (mc.ampTableCountForTest() == beforeDelete,
+        check ((int) mc.ampTablesForTest().size() == beforeDelete,
                "amp tables: a table in use cannot be deleted");
 
         mc.ampTableDrawForTest ({ { 0.0f, 0.0f }, { 0.5f, 0.25f }, { 1.0f, 1.0f } });
@@ -845,16 +845,16 @@ void upic::runAmpTableChecks (upic::SelfTest& t)
         check (saved.hasProperty ("ampTables"), "amp tables: the bank travels with the piece");
         auto mc2Holder = std::make_unique<MainComponent> (true);
         auto& mc2 = *mc2Holder;
-        check (mc2.loadFromVar (saved) && mc2.ampTableCountForTest() == 1,
+        check (mc2.loadFromVar (saved) && (int) mc2.ampTablesForTest().size() == 1,
                "amp tables: the piece loads with its bank");
-        check (std::abs (mc2.ampTableValueForTest (0, 0.5f) - 0.25f) < 1e-5f
+        check (std::abs (mc2.ampTablesForTest()[(size_t) (0)].valueAt (0.5f) - 0.25f) < 1e-5f
                && upic::selftest::arcAmpTableId (mc2, 1) == 1,
                "amp tables: the table and the arc's reference survive a round trip");
 
         mc.ampTableNewForTest();
-        check (mc.ampTableCountForTest() == 2, "amp tables: a new table joins the bank");
+        check ((int) mc.ampTablesForTest().size() == 2, "amp tables: a new table joins the bank");
         mc.ampTableDuplicateForTest();
-        check (mc.ampTableCountForTest() == 3, "amp tables: a duplicate joins the bank");
+        check ((int) mc.ampTablesForTest().size() == 3, "amp tables: a duplicate joins the bank");
     }
 
     // WP2-e: an old piece (no new keys) loads with no table and no reference.
@@ -863,7 +863,7 @@ void upic::runAmpTableChecks (upic::SelfTest& t)
         auto& mc = *mcHolder;
         const juce::String oldJson = R"({"currentPage":0,"pages":[{"duration":2.0,"arcs":[{"id":1,"waveformId":0,"envelopeId":0,"points":[{"t":0,"f":220},{"t":2,"f":440}]}]}]})";
         check (mc.loadFromVar (juce::JSON::parse (oldJson)), "amp tables: an old piece loads");
-        check (mc.ampTableCountForTest() == 0 && upic::selftest::arcAmpTableId (mc, 1) == -1,
+        check ((int) mc.ampTablesForTest().size() == 0 && upic::selftest::arcAmpTableId (mc, 1) == -1,
                "amp tables: an old piece has no tables and no references");
     }
 }

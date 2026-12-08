@@ -180,6 +180,17 @@ public:
         return index < 0 ? curPage() : pages[(size_t) index];
     }
 
+    // The banks are the shell's other white-box doors: the wavetables, the
+    // envelopes, the mixer channels, the performance sequences and the
+    // amplitude tables. The suites read the bank itself - its count and the
+    // fields of each row - instead of a mirror of each field. The production
+    // code never calls these: it reads the member directly.
+    const std::vector<upic::Waveform>& waveformsForTest() const { return waveforms; }
+    const std::vector<upic::Envelope>& envelopesForTest() const { return envelopes; }
+    const std::vector<upic::Channel>& channelsForTest() const { return channels; }
+    const std::vector<upic::PerformanceSequence>& sequencesForTest() const { return sequences; }
+    const std::vector<upic::AmplitudeTable>& ampTablesForTest() const { return ampTables; }
+
     // --- v1.33.4 (H3): the host transport follow ---
     //
     // The review: "the DAW's transport does not drive the app, so the plugin
@@ -542,13 +553,6 @@ public:
     void commitFreqTableCurveForTest (const std::vector<upic::TablePoint>& pts)
     { freqTableEd.commitCurveForTest (pts); }
     void commitFreqTableFlagsForTest() { freqTableEd.commitFlagsForTest(); }
-    // WP2: the amplitude table bank, through the paths the UI uses.
-    int ampTableCountForTest() const { return (int) ampTables.size(); }
-    int ampTableIdAtForTest (int i) const
-    { return (i >= 0 && i < (int) ampTables.size()) ? ampTables[(size_t) i].id : -1; }
-    float ampTableValueForTest (int i, float x) const
-    { return (i >= 0 && i < (int) ampTables.size()) ? ampTables[(size_t) i].valueAt (x) : x; }
-
     bool ampTableEditorOpenForTest() const { return ampTableEd.isVisible(); }
     void openAmpTableEditorForTest() { showAmpTableEditor(); }
     void ampTableDrawForTest (const std::vector<upic::EnvPoint>& pts)
@@ -559,13 +563,7 @@ public:
     void ampTableDeleteForTest() { ampTableEd.deleteForTest(); }
     void ampTableDuplicateForTest() { ampTableEd.duplicateForTest(); }
     void ampTableRenameForTest (const juce::String& n) { ampTableEd.renameForTest (n); }
-    int channelCountForTest() const { return (int) channels.size(); }
-    int channelIdAtForTest (int i) const { return (i >= 0 && i < (int) channels.size()) ? channels[(size_t) i].id : -1; }
-    float channelGainAtForTest (int i) const { return (i >= 0 && i < (int) channels.size()) ? channels[(size_t) i].gain : -1.0f; }
-    int channelEnvelopePointsAtForTest (int i) const { return (i >= 0 && i < (int) channels.size()) ? (int) channels[(size_t) i].envelope.size() : -1; }
     // --- WP6.4 test accessors ---
-    bool channelMutedAtForTest (int i) const { return i >= 0 && i < (int) channels.size() && channels[(size_t) i].muted; }
-    bool channelSoloAtForTest (int i) const { return i >= 0 && i < (int) channels.size() && channels[(size_t) i].solo; }
     bool channelPanelOpenForTest() const { return channelPanel != nullptr && channelPanel->isVisible(); }
     void openChannelPanelForTest() { showChannelPanel(); }
     void closeChannelPanelForTest() { closeChannelPanel(); }
@@ -610,15 +608,6 @@ public:
     void groupOverrideForTest (int kind, int id) { groupPanel.setOverrideForTest (kind, id); }
     void groupRenameForTest (const juce::String& n) { groupPanel.renameForTest (n); }
     // WP4: the sequences.
-    int seqCountForTest() const { return (int) sequences.size(); }
-    int seqIdAtForTest (int i) const
-    { return (i >= 0 && i < (int) sequences.size()) ? sequences[(size_t) i].id : -1; }
-    int seqPointCountAtForTest (int i) const
-    { return (i >= 0 && i < (int) sequences.size()) ? (int) sequences[(size_t) i].points.size() : -1; }
-    juce::String seqNameAtForTest (int i) const
-    { return (i >= 0 && i < (int) sequences.size()) ? sequences[(size_t) i].name : juce::String(); }
-    bool seqLoopAtForTest (int i) const
-    { return i >= 0 && i < (int) sequences.size() && sequences[(size_t) i].loop; }
     bool seqRecordingForTest() const { return seqRecording; }
     bool seqPlayActiveForTest() const { return seqPlayActive.load(); }
     bool seqPanelOpenForTest() const { return seqPanel.isVisible(); }
@@ -634,12 +623,6 @@ public:
     { seqPanel.dragPointForTest (i, t, page, pos); }
     void seqAppendForTest (double t, int page, double pos)
     { sequenceAppendRecorderPoint (t, page, pos); }
-    double seqPointTAtForTest (int i, int j) const
-    { return (i >= 0 && i < (int) sequences.size() && j >= 0 && j < (int) sequences[(size_t) i].points.size()) ? sequences[(size_t) i].points[(size_t) j].t : -1.0; }
-    int seqPointPageAtForTest (int i, int j) const
-    { return (i >= 0 && i < (int) sequences.size() && j >= 0 && j < (int) sequences[(size_t) i].points.size()) ? sequences[(size_t) i].points[(size_t) j].page : -1; }
-    double seqPointPosAtForTest (int i, int j) const
-    { return (i >= 0 && i < (int) sequences.size() && j >= 0 && j < (int) sequences[(size_t) i].points.size()) ? sequences[(size_t) i].points[(size_t) j].pos : -1.0; }
     // --- WP8: the performance view ---
     bool perfViewOpenForTest() const { return perfView.isVisible(); }
     void openPerfViewForTest() { showPerformanceView(); }
@@ -673,24 +656,6 @@ public:
     int pageCountForTest() const { return (int) pages.size(); }
     juce::String flashMessageForTest() const { return flashMsg; }
     // --- F2/F3: the wavetable and envelope libraries ---
-    int waveformCountForTest() const { return (int) waveforms.size(); }
-    int envelopeCountForTest() const { return (int) envelopes.size(); }
-    int waveformIdForTest (int i) const
-    {
-        return i >= 0 && i < (int) waveforms.size() ? waveforms[(size_t) i].id : -1;
-    }
-    int envelopeIdForTest (int i) const
-    {
-        return i >= 0 && i < (int) envelopes.size() ? envelopes[(size_t) i].id : -1;
-    }
-    juce::String waveformNameForTest (int i) const
-    {
-        return i >= 0 && i < (int) waveforms.size() ? waveforms[(size_t) i].name : juce::String();
-    }
-    juce::String envelopeNameForTest (int i) const
-    {
-        return i >= 0 && i < (int) envelopes.size() ? envelopes[(size_t) i].name : juce::String();
-    }
     float waveformSampleForTest (int id, int i) const
     {
         for (const auto& w : waveforms)

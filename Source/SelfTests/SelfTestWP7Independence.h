@@ -39,14 +39,14 @@ inline void runWP7IndependenceChecks (SelfTest& t)
                    "wp7 independence: the envelope publishes");
 
             const auto before = juce::JSON::toString (mc.pieceToVar(), false);
-            const int waves = mc.waveformCountForTest();
-            const int envs = mc.envelopeCountForTest();
+            const int waves = (int) mc.waveformsForTest().size();
+            const int envs = (int) mc.envelopesForTest().size();
 
             upic::library_repository::rootFolder().deleteRecursively();
 
             check (juce::JSON::toString (mc.pieceToVar(), false) == before
-                   && mc.waveformCountForTest() == waves
-                   && mc.envelopeCountForTest() == envs,
+                   && (int) mc.waveformsForTest().size() == waves
+                   && (int) mc.envelopesForTest().size() == envs,
                    "wp7 independence: deleting the library does not change the piece");
         }
 
