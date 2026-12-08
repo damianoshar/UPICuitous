@@ -62,6 +62,7 @@ ModulationPanel::ModulationPanel()
     operationBox.addItem ("Dynamic transpose", (int) guerrero::ModulationKind::DynamicTranspose + 1);
     operationBox.addItem ("Dynamic scale", (int) guerrero::ModulationKind::DynamicScale + 1);
     operationBox.addItem ("Set material", (int) guerrero::ModulationKind::ReassignMaterial + 1);
+    operationBox.addItem ("Fractalize (Cantor)", (int) guerrero::ModulationKind::Fractalize + 1);
     operationBox.setSelectedId (1, juce::dontSendNotification);
     operationBox.onChange = [this] { updateFields(); };
     addAndMakeVisible (operationBox);
@@ -131,7 +132,8 @@ void ModulationPanel::updateFields()
                             || kind == guerrero::ModulationKind::ScaleDurations
                             || kind == guerrero::ModulationKind::OffsetTime
                             || kind == guerrero::ModulationKind::DynamicTranspose
-                            || kind == guerrero::ModulationKind::DynamicScale;
+                            || kind == guerrero::ModulationKind::DynamicScale
+                            || kind == guerrero::ModulationKind::Fractalize;
     amountLabel.setEnabled (usesAmount);
     amountEditor.setEnabled (usesAmount);
     centreLabel.setEnabled (kind == guerrero::ModulationKind::InvertPitch);
@@ -213,7 +215,8 @@ void ModulationPanel::apply()
 
     status.setText ("Changed " + juce::String ((int) result.provenance.changedEvents)
                         + " events (" + juce::String (result.provenance.operation)
-                        + "), hash "
+                        + "), " + juce::String ((int) result.provenance.resultEvents)
+                        + " total, hash "
                         + juce::String (static_cast<juce::int64> (
                               result.provenance.outputHash)),
                     juce::dontSendNotification);

@@ -400,6 +400,42 @@ Goal: close the generator survey.
 - Acceptance: each is deterministic, bounded and documented; the whole survey
   in `COMPOSITION-REFERENCE-COMPARISON.md` is covered or explicitly deferred.
 
+Status: the survey is closed in the generator framework, and the lab shows the
+new generators automatically from their descriptors.
+
+- `spectra-to-pitch` folds chemical spectral lines (illustrative built-in line
+  tables for hydrogen, helium, carbon, oxygen, sodium and iron, or an explicit
+  nm list) by octaves into the pitch range, optionally dropping repeated
+  pitches. The optical frequencies are folded 24 quarter tones at a time; a
+  range narrower than an octave clamps the line.
+- `fractal-scape` samples a Mandelbrot or Julia escape-time grid, keeps cells
+  whose escape-iteration class matches `iteration % modulo == remainder`, maps
+  columns to time and rows to pitch, and drops interior cells. The default
+  Mandelbrot window keeps 326 of 384 cells.
+- `image-biomorph` reads a luminance grid (rows separated by `;` or newlines;
+  digits and letters are brightness), keeps cells at or above a threshold and
+  maps column to time, brightness to pitch and dynamics. It is a text-image
+  input: binary image decoding is a host concern, not an engine one.
+- `inflorescence` builds a recursive toroidal flower (petals per level, depth,
+  angle, radius, torus radius), maps x to time, y to pitch and z to a dynamics
+  shading.
+- `ModulationKind::Fractalize` extends the modulation operation set: a selected
+  event is replaced by the Cantor thirds of its span, `2^depth` copies with
+  fresh ids and the same pitch/voice/material/dynamics, up to depth 5 and the
+  event cap. The Modulate tab exposes it as "Fractalize (Cantor)".
+- 3D curve transforms are covered by the Phase 6 station: a passage exported to
+  the station, transformed and projected back is the 3D transform of document
+  material; a second curve-specific path is not needed.
+
+Each generator validates its parameters, bounds every event, refuses malformed
+input and participates in the golden fixtures (`testGenerators`: nine ids,
+counts, hashes, seed sensitivity, bounds, refusals), the probe and
+`--generator-check`. The modulation check also exercises the fractal expansion.
+
+Deferred: binary image decoding and contour extraction (the host's image
+loader would feed the text grid), grafts and iteration colour in the L-system,
+and a dedicated curve-object 3D path beyond the station's points.
+
 ### Phase 8 - audition, export and interop (3-4 weeks)
 
 Goal: a coherent workflow across the two apps.

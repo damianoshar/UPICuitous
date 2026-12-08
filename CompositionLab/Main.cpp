@@ -403,6 +403,22 @@ public:
                 }
                 else
                 {
+                    guerrero::ModulationSpec fractal;
+                    fractal.kind = guerrero::ModulationKind::Fractalize;
+                    fractal.amount = 1;
+                    const auto expanded =
+                        guerrero::modulateEvents (composition.events, all,
+                                                  fractal);
+                    if (! expanded.success
+                        || expanded.events.size()
+                               < composition.events.size())
+                    {
+                        std::cout << "FAIL the fractal expansion failed: "
+                                  << expanded.error << '\n';
+                        setApplicationReturnValue (1);
+                    }
+                    else
+                    {
                     guerrero::Composition document = composition;
                     document.events = raised.events;
                     const auto saved = guerrero::saveComposition (document);
@@ -420,8 +436,11 @@ public:
                         std::cout << "transposed "
                                   << (int) raised.provenance.changedEvents
                                   << " events and restored them; retrograde "
-                                     "involution ok; hash "
+                                     "involution ok; fractal "
+                                  << composition.events.size() << "->"
+                                  << expanded.events.size() << "; hash "
                                   << raised.provenance.outputHash << '\n';
+                    }
                     }
                 }
             }
