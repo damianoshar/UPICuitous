@@ -11,6 +11,7 @@
 
 #include <JuceHeader.h>
 #include "SelfTest.h"
+#include "SelfTestAccess.h"
 #include "SelfTestPageAccess.h"
 #include "../MainComponent.h"
 #include "../AllocCounter.h"
@@ -256,7 +257,7 @@ void upic::runGroupChecks (upic::SelfTest& t)
         check (mc.loadFromVar (juce::JSON::parse (json)), "groups: the test piece loads");
 
         mc.openGroupPanelForTest();
-        check (mc.groupPanelOpenForTest(), "groups: the panel opens");
+        check (SelfTestAccess::groupPanelOpen (mc), "groups: the panel opens");
 
         mc.groupNewForTest();
         check ((int) mc.pageForTest().groups.size() == 1, "groups: New adds a group");
@@ -435,7 +436,7 @@ void upic::runSequenceChecks (upic::SelfTest& t)
                "sequences: a piece without sequences writes no key");
 
         mc.openSeqPanelForTest();
-        check (mc.seqPanelOpenForTest(), "sequences: the panel opens");
+        check (SelfTestAccess::seqPanelOpen (mc), "sequences: the panel opens");
 
         mc.seqRecordToggleForTest();
         check (mc.seqRecordingForTest() && (int) mc.sequencesForTest().size() == 1,

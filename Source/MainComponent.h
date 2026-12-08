@@ -69,6 +69,10 @@ class MainComponent : public juce::Component,
                       public juce::Timer,
                       private OscScrubReceiver::Listener
 {
+    // The suites read the shell's UI state through this friend; its
+    // definition lives with the tests (Source/SelfTests/SelfTestAccess.h).
+    friend struct SelfTestAccess;
+
 public:
     // pluginMode (v1.11): VST3 wrapper - the host drives prepareToPlay /
     // getNextAudioBlock instead of an audio device, and the Live-tab input tap
@@ -522,7 +526,6 @@ public:
     int oscPortForTest() const { return osc.getPort(); }
     int oscMulticastPortForTest() const { return osc.getMulticastPort(); }
     juce::String oscMulticastGroupForTest() const { return osc.getMulticastGroup(); }
-    bool settingsVisibleForTest() const { return settingsOverlay.isVisible(); }
     bool oscEnabledForTest() const { return osc.isEnabled(); }
     // WP7: the host-preparation generation is current only after the
     // message thread has applied the requested rate and block size.
@@ -539,7 +542,6 @@ public:
     { return audioRuntime.requestedGeneration(); }
     // WP1: the drawn tables, through the same paths the Table... button and
     // the editor use.
-    bool freqTableOpenForTest() const { return freqTableEd.isVisible(); }
     int freqTablePageForTest() const { return freqTablePage; }
     int freqTableSpaceForTest() const { return freqTableSpace; }
     // WP7: the frequency table's destination is captured at open time. The
@@ -553,7 +555,6 @@ public:
     void commitFreqTableCurveForTest (const std::vector<upic::TablePoint>& pts)
     { freqTableEd.commitCurveForTest (pts); }
     void commitFreqTableFlagsForTest() { freqTableEd.commitFlagsForTest(); }
-    bool ampTableEditorOpenForTest() const { return ampTableEd.isVisible(); }
     void openAmpTableEditorForTest() { showAmpTableEditor(); }
     void ampTableDrawForTest (const std::vector<upic::EnvPoint>& pts)
     { ampTableEd.drawCurveForTest (pts); }
@@ -564,7 +565,6 @@ public:
     void ampTableDuplicateForTest() { ampTableEd.duplicateForTest(); }
     void ampTableRenameForTest (const juce::String& n) { ampTableEd.renameForTest (n); }
     // --- WP6.4 test accessors ---
-    bool channelPanelOpenForTest() const { return channelPanel != nullptr && channelPanel->isVisible(); }
     void openChannelPanelForTest() { showChannelPanel(); }
     void closeChannelPanelForTest() { closeChannelPanel(); }
     void channelNewForTest() { if (channelPanel != nullptr) channelPanel->newForTest(); }
@@ -587,14 +587,6 @@ public:
     { if (channelPanel != nullptr) channelPanel->scrollListToForTest (row); }
     // --- end WP6.4 ---
 
-    // The toolbar's combo boxes, so the selftest can check that they follow
-    // the selected arc.
-    int channelBoxSelectionForTest() const { return channelBox.getSelectedId(); }
-    int ampTableBoxSelectionForTest() const { return ampTableBox.getSelectedId(); }
-    int arcModBoxSelectionForTest() const { return arcModBox.getSelectedId(); }
-    int arcModTargetSelectionForTest() const { return arcModTgtBox.getSelectedId(); }
-
-    bool groupPanelOpenForTest() const { return groupPanel.isVisible(); }
     void openGroupPanelForTest() { showGroupPanel(); }
     void groupNewForTest() { groupPanel.newForTest(); }
     void groupDeleteForTest() { groupPanel.deleteForTest(); }
@@ -610,7 +602,6 @@ public:
     // WP4: the sequences.
     bool seqRecordingForTest() const { return seqRecording; }
     bool seqPlayActiveForTest() const { return seqPlayActive.load(); }
-    bool seqPanelOpenForTest() const { return seqPanel.isVisible(); }
     void openSeqPanelForTest() { showSequencePanel(); }
     void seqRecordToggleForTest() { seqPanel.recordForTest(); }
     void seqPlayToggleForTest() { seqPanel.playForTest(); }
@@ -624,7 +615,6 @@ public:
     void seqAppendForTest (double t, int page, double pos)
     { sequenceAppendRecorderPoint (t, page, pos); }
     // --- WP8: the performance view ---
-    bool perfViewOpenForTest() const { return perfView.isVisible(); }
     void openPerfViewForTest() { showPerformanceView(); }
     void closePerfViewForTest() { closePerformanceView(); }
     void perfSetPageForTest (int page) { perfView.setPageForTest (page); }
@@ -763,8 +753,6 @@ public:
 
     // WP7: the sample extraction panel and a synthetic material for its
     // checks. The material is installed exactly like a decoded file.
-    bool sampleExtractPanelOpenForTest() const
-    { return sampleExtractPanel != nullptr && sampleExtractPanel->isVisible(); }
     // WP7: the overlay closes with Escape, like the other editors.
     bool sampleExtractEscapeForTest()
     {
@@ -1396,14 +1384,10 @@ public:
     // The bottom half of the window, for the characterization suite that
     // runs before its geometry moves out of resized().
     juce::Rectangle<int> scoreBoundsForTest() const { return score.getBounds(); }
-    bool scoreVisibleForTest() const { return score.isVisible(); }
     float layoutScaleForTest() const { return appLaf.uiScale; }
     juce::Rectangle<int> viewBarBoundsForTest() const { return viewBar.getBounds(); }
-    bool viewBarVisibleForTest() const { return viewBar.isVisible(); }
     juce::Rectangle<int> waveEditorBoundsForTest() const { return waveEd.getBounds(); }
-    bool waveEditorVisibleForTest() const { return waveEd.isVisible(); }
     juce::Rectangle<int> envelopeEditorBoundsForTest() const { return envEd.getBounds(); }
-    bool envelopeEditorVisibleForTest() const { return envEd.isVisible(); }
     juce::Rectangle<int> waveLibraryBoundsForTest() const { return waveLib.getBounds(); }
     juce::Rectangle<int> envelopeLibraryBoundsForTest() const { return envLib.getBounds(); }
     juce::Rectangle<int> voiceLabelBoundsForTest() const { return voiceLab.getBounds(); }
@@ -1420,7 +1404,6 @@ public:
         }
     }
     juce::Rectangle<int> arcListPanelBoundsForTest() const { return arcListPanel.getBounds(); }
-    bool arcListPanelVisibleForTest() const { return arcListPanel.isVisible(); }
     // R3.5: the arc list's per-arc controls (the reverse and the mode).
     // The panel's own callbacks are the doors the rows use.
     void arcListReverseForTest (int page, int arcId, bool reversed)
@@ -1435,7 +1418,6 @@ public:
     }
     juce::Rectangle<int> workspaceBoundsForTest() const { return workspace.getBounds(); }
     juce::Rectangle<int> workspaceSplitterBoundsForTest() const { return workspaceSplitter.getBounds(); }
-    bool workspaceSplitterVisibleForTest() const { return workspaceSplitter.isVisible(); }
     void setEditorsVisibleForTest (bool wave, bool env)
     {
         showWaveEd = wave;

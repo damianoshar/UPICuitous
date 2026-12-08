@@ -1,5 +1,6 @@
 #include <JuceHeader.h>
 #include "SelfTest.h"
+#include "SelfTestAccess.h"
 #include "../MainComponent.h"
 #include "../Knob.h"
 #include "../FreqSpace.h"
@@ -293,14 +294,14 @@ void upic::runFrequencyInspectorChecks (upic::SelfTest& t)
     // space the arc's combo points at.
     spaceBox->setSelectedId (2, juce::dontSendNotification);
     tableBtn->onClick();
-    check (mc.freqTableOpenForTest() && mc.freqTableSpaceForTest() == 1,
+    check (SelfTestAccess::freqTableOpen (mc) && mc.freqTableSpaceForTest() == 1,
            "R5.7 the table button opens the table of the selected space",
            juce::String (mc.freqTableSpaceForTest()));
 
     // close it again, so the rest of the run sees the same window
     if (auto* ed = dynamic_cast<FreqTableEditor*> (findByName (mc, "freqTableEd")))
         if (ed->onClose) ed->onClose();
-    check (! mc.freqTableOpenForTest(),
+    check (! SelfTestAccess::freqTableOpen (mc),
            "R5.7 the frequency table closes again");
 
     // --- the edge and the app ------------------------------------------------

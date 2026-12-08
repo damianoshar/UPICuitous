@@ -1,6 +1,7 @@
 #include <JuceHeader.h>
 #include "../MainComponent.h"
 #include "SelfTest.h"
+#include "SelfTestAccess.h"
 
 //==============================================================================
 // R1.2: the bottom half of the layout, before its geometry moves.
@@ -83,8 +84,8 @@ void upic::runBottomLayoutCharacterizationChecks (upic::SelfTest& t)
         const auto voice = mc.voiceLabelBoundsForTest();
         const auto waveLib = mc.waveLibraryBoundsForTest();
         const auto envLib = mc.envelopeLibraryBoundsForTest();
-        const bool bothEditors = mc.waveEditorVisibleForTest()
-                              && mc.envelopeEditorVisibleForTest();
+        const bool bothEditors = SelfTestAccess::waveEditorVisible (mc)
+                              && SelfTestAccess::envelopeEditorVisible (mc);
 
         check (! score.isEmpty() && window.contains (score),
                "R1.2 the canvas has room at " + at + " size",
@@ -198,7 +199,7 @@ void upic::runBottomLayoutCharacterizationChecks (upic::SelfTest& t)
         check (noScore.getHeight() > bothScore.getHeight(),
                "R1.2 hiding both editors gives the canvas their height",
                bothScore.toString() + " -> " + noScore.toString());
-        check (! mc.waveEditorVisibleForTest() && ! mc.envelopeEditorVisibleForTest(),
+        check (! SelfTestAccess::waveEditorVisible (mc) && ! SelfTestAccess::envelopeEditorVisible (mc),
                "R1.2 both editors can be hidden on their own");
         check (mc.voiceButtonBoundsForTest (0).getY() >= noScore.getBottom()
                && mc.viewBarBoundsForTest().getY() >= noScore.getBottom(),
@@ -208,7 +209,7 @@ void upic::runBottomLayoutCharacterizationChecks (upic::SelfTest& t)
 
         mc.setEditorsVisibleForTest (true, false);
         const auto oneWave = mc.waveEditorBoundsForTest();
-        check (mc.waveEditorVisibleForTest() && ! mc.envelopeEditorVisibleForTest(),
+        check (SelfTestAccess::waveEditorVisible (mc) && ! SelfTestAccess::envelopeEditorVisible (mc),
                "R1.2 the envelope editor can be hidden on its own");
         check (oneWave.getWidth() > bothWave.getWidth()
                && oneWave.getX() <= bothWave.getX()
@@ -227,21 +228,21 @@ void upic::runBottomLayoutCharacterizationChecks (upic::SelfTest& t)
 
         mc.setFocusedPanel (MainComponent::FocusPanel::score);
         const auto focusScore = mc.scoreBoundsForTest();
-        check (mc.scoreVisibleForTest() && ! focusScore.isEmpty()
+        check (SelfTestAccess::scoreVisible (mc) && ! focusScore.isEmpty()
                && windowOf (mc).contains (focusScore)
                && focusScore.getHeight() > normalScore.getHeight(),
                "R1.2 the score focus gives the canvas the whole area",
                normalScore.toString() + " -> " + focusScore.toString());
-        check (mc.viewBarVisibleForTest()
+        check (SelfTestAccess::viewBarVisible (mc)
                && mc.viewBarBoundsForTest().getY() >= focusScore.getBottom(),
                "R1.2 the score focus keeps the view bar under the canvas",
                mc.viewBarBoundsForTest().toString());
-        check (! mc.waveEditorVisibleForTest() && ! mc.envelopeEditorVisibleForTest(),
+        check (! SelfTestAccess::waveEditorVisible (mc) && ! SelfTestAccess::envelopeEditorVisible (mc),
                "R1.2 the score focus hides the editors");
 
         mc.setFocusedPanel (MainComponent::FocusPanel::wave);
-        check (mc.waveEditorVisibleForTest() && ! mc.scoreVisibleForTest()
-               && ! mc.viewBarVisibleForTest(),
+        check (SelfTestAccess::waveEditorVisible (mc) && ! SelfTestAccess::scoreVisible (mc)
+               && ! SelfTestAccess::viewBarVisible (mc),
                "R1.2 the wave focus shows only the wave editor");
         check (mc.waveEditorBoundsForTest().getHeight() > normalWave.getHeight(),
                "R1.2 the wave focus gives the editor the whole area",
@@ -257,7 +258,7 @@ void upic::runBottomLayoutCharacterizationChecks (upic::SelfTest& t)
         mc.setArcListVisibleForTest (true);
         const auto arc = mc.arcListPanelBoundsForTest();
         const auto score = mc.scoreBoundsForTest();
-        check (mc.arcListPanelVisibleForTest() && ! arc.isEmpty()
+        check (SelfTestAccess::arcListPanelVisible (mc) && ! arc.isEmpty()
                && windowOf (mc).contains (arc),
                "R1.2 the arc list takes the right side of the canvas",
                arc.toString());
@@ -279,7 +280,7 @@ void upic::runBottomLayoutCharacterizationChecks (upic::SelfTest& t)
 
         const auto ws = mc.workspaceBoundsForTest();
         const auto splitter = mc.workspaceSplitterBoundsForTest();
-        check (mc.workspaceSplitterVisibleForTest() && ! ws.isEmpty()
+        check (SelfTestAccess::workspaceSplitterVisible (mc) && ! ws.isEmpty()
                && splitter.getWidth() == 6
                && splitter.getX() == ws.getX()
                     + juce::roundToInt ((double) ws.getWidth()
@@ -317,7 +318,7 @@ void upic::runBottomLayoutCharacterizationChecks (upic::SelfTest& t)
                splitter2.toString());
 
         mc.setWorkspaceOpen (false);
-        check (! mc.workspaceOpenForTest() && ! mc.workspaceSplitterVisibleForTest()
+        check (! mc.workspaceOpenForTest() && ! SelfTestAccess::workspaceSplitterVisible (mc)
                && mc.scoreBoundsForTest().getHeight() > 0,
                "R1.2 closing the workspace restores the canvas");
     }

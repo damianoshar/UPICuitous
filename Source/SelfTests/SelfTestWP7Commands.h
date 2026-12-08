@@ -1,6 +1,7 @@
 #pragma once
 
 #include "SelfTestWP7Shared.h"
+#include "SelfTestAccess.h"
 
 //==============================================================================
 // The WP7 commands checks (R8.4).
@@ -314,7 +315,7 @@ inline void runWP7CommandsChecks (SelfTest& t)
 
                 check (mc.loadFromVar (minimalPiece()),
                        "wp7 freq stale: the replacement piece loads");
-                check (! mc.freqTableOpenForTest()
+                check (! SelfTestAccess::freqTableOpen (mc)
                        && mc.freqTablePageForTest() == -1
                        && mc.freqTableSpaceForTest() == -1,
                        "wp7 freq stale: loading another piece closes the frequency editor");
@@ -328,7 +329,7 @@ inline void runWP7CommandsChecks (SelfTest& t)
                        "wp7 freq stale: a stale commit and import are both refused");
 
                 mc.undo();
-                check (! mc.freqTableOpenForTest()
+                check (! SelfTestAccess::freqTableOpen (mc)
                        && mc.freqTablePageForTest() == -1,
                        "wp7 freq stale: undo does not revive the old destination");
                 mc.commitFreqTableCurveForTest (
@@ -338,7 +339,7 @@ inline void runWP7CommandsChecks (SelfTest& t)
                        "wp7 freq stale: an undo-restored destination still refuses a commit");
 
                 mc.redo();
-                check (! mc.freqTableOpenForTest()
+                check (! SelfTestAccess::freqTableOpen (mc)
                        && mc.freqTablePageForTest() == -1,
                        "wp7 freq stale: redo does not revive the old destination");
                 check (! mc.libraryImportFreqTableTransactionForTest()

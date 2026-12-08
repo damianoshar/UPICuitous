@@ -1,6 +1,7 @@
 #pragma once
 
 #include "SelfTestWP7Shared.h"
+#include "SelfTestAccess.h"
 
 //==============================================================================
 // The WP7 panel checks (R8.4).
@@ -33,7 +34,7 @@ inline void runWP7PanelChecks (SelfTest& t)
             auto mcHolder = std::make_unique<MainComponent> (true);
             auto& mc = *mcHolder;
 
-            check (! mc.sampleExtractPanelOpenForTest(),
+            check (! SelfTestAccess::sampleExtractPanelOpen (mc),
                    "wp7 panel: the panel is not built before it is opened");
             check (! mc.saveSampleCycleToWave() && ! mc.saveSampleEnvelope(),
                    "wp7 panel: saving without material is refused");
@@ -44,7 +45,7 @@ inline void runWP7PanelChecks (SelfTest& t)
                    "wp7 panel: the captured slot is empty before the panel opens");
 
             mc.openSampleExtractForTest();
-            check (mc.sampleExtractPanelOpenForTest(),
+            check (SelfTestAccess::sampleExtractPanelOpen (mc),
                    "wp7 panel: the panel opens");
             check (mc.sampleExtractSourceSlotIdForTest() == 1,
                    "wp7 panel: the panel captures the selected slot",
@@ -108,7 +109,7 @@ inline void runWP7PanelChecks (SelfTest& t)
 
             mc.closeSampleExtractForTest();
             const uint64_t closedGeneration = mc.sampleExtractPreviewGenerationForTest();
-            check (! mc.sampleExtractPanelOpenForTest()
+            check (! SelfTestAccess::sampleExtractPanelOpen (mc)
                    && ! mc.sampleExtractPreviewActiveForTest(),
                    "wp7 panel: closing stops the preview and releases the material");
             check (closedGeneration > originalGeneration,
@@ -120,11 +121,11 @@ inline void runWP7PanelChecks (SelfTest& t)
             // A source replacement closes the panel: an old analysis can
             // never be saved against new audio.
             mc.openSampleExtractForTest();
-            check (mc.sampleExtractPanelOpenForTest(), "wp7 panel: the panel reopens");
+            check (SelfTestAccess::sampleExtractPanelOpen (mc), "wp7 panel: the panel reopens");
             const auto other = sineBuffer (220.0, 44100, sr);
             check (mc.setSampleSlotForTest (0, other, sr),
                    "wp7 panel: the material can be replaced");
-            check (! mc.sampleExtractPanelOpenForTest()
+            check (! SelfTestAccess::sampleExtractPanelOpen (mc)
                    && ! mc.sampleExtractPreviewActiveForTest()
                    && mc.sampleExtractPublishedRouteIsNoneForTest(),
                    "wp7 panel: replacing the material invalidates the captured source");
@@ -358,7 +359,7 @@ inline void runWP7PanelChecks (SelfTest& t)
                 const uint64_t trimGeneration = invalid.sampleExtractPreviewGenerationForTest();
                 check (invalid.sampleTrimForTest (100, 80000),
                        "wp7 panel: the material can be trimmed");
-                check (! invalid.sampleExtractPanelOpenForTest()
+                check (! SelfTestAccess::sampleExtractPanelOpen (invalid)
                        && ! invalid.sampleExtractPreviewActiveForTest()
                        && invalid.sampleExtractPreviewGenerationForTest() > trimGeneration
                        && invalid.sampleExtractPublishedRouteIsNoneForTest()
@@ -369,7 +370,7 @@ inline void runWP7PanelChecks (SelfTest& t)
                 invalid.openSampleExtractForTest();
                 const uint64_t reverseGeneration = invalid.sampleExtractPreviewGenerationForTest();
                 invalid.sampleReverseForTest();
-                check (! invalid.sampleExtractPanelOpenForTest()
+                check (! SelfTestAccess::sampleExtractPanelOpen (invalid)
                        && ! invalid.sampleExtractPreviewActiveForTest()
                        && invalid.sampleExtractPreviewGenerationForTest() > reverseGeneration
                        && invalid.sampleExtractPublishedRouteIsNoneForTest()
@@ -380,7 +381,7 @@ inline void runWP7PanelChecks (SelfTest& t)
                 invalid.openSampleExtractForTest();
                 const uint64_t refGeneration = invalid.sampleExtractPreviewGenerationForTest();
                 invalid.sampleRefForTest (330.0);
-                check (! invalid.sampleExtractPanelOpenForTest()
+                check (! SelfTestAccess::sampleExtractPanelOpen (invalid)
                        && ! invalid.sampleExtractPreviewActiveForTest()
                        && invalid.sampleExtractPreviewGenerationForTest() > refGeneration
                        && invalid.sampleExtractPublishedRouteIsNoneForTest()
@@ -391,7 +392,7 @@ inline void runWP7PanelChecks (SelfTest& t)
                 invalid.openSampleExtractForTest();
                 const uint64_t levelGeneration = invalid.sampleExtractPreviewGenerationForTest();
                 invalid.sampleLevelForTest (0.5);
-                check (! invalid.sampleExtractPanelOpenForTest()
+                check (! SelfTestAccess::sampleExtractPanelOpen (invalid)
                        && ! invalid.sampleExtractPreviewActiveForTest()
                        && invalid.sampleExtractPreviewGenerationForTest() > levelGeneration
                        && invalid.sampleExtractPublishedRouteIsNoneForTest()
@@ -415,11 +416,11 @@ inline void runWP7PanelChecks (SelfTest& t)
                 check (esc.setSampleSlotForTest (0, sine, sr),
                        "M5 the material is installed");
                 esc.openSampleExtractForTest();
-                check (esc.sampleExtractPanelOpenForTest(),
+                check (SelfTestAccess::sampleExtractPanelOpen (esc),
                        "M5 the panel opens");
                 check (esc.sampleExtractEscapeForTest(),
                        "M5 the panel takes the Escape key");
-                check (! esc.sampleExtractPanelOpenForTest(),
+                check (! SelfTestAccess::sampleExtractPanelOpen (esc),
                        "M5 Escape closes the panel");
                 check (! esc.sampleExtractPreviewActiveForTest(),
                        "M5 Escape also stops the preview");

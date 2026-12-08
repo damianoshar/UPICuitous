@@ -1,5 +1,6 @@
 #include <JuceHeader.h>
 #include "SelfTest.h"
+#include "SelfTestAccess.h"
 #include "../MainComponent.h"
 #include "../Knob.h"
 
@@ -260,7 +261,7 @@ void upic::runSequenceTransportChecks (upic::SelfTest& t)
     // --- the sequence panel --------------------------------------------------
     // View opens the panel; the panel's transport is the recorder's too.
     seqEditBtn->onClick();
-    check (mc.seqPanelOpenForTest(), "R5.8 View opens the sequence panel");
+    check (SelfTestAccess::seqPanelOpen (mc), "R5.8 View opens the sequence panel");
 
     auto* sqRecBtn   = dynamic_cast<juce::TextButton*> (findByName (mc, "sqRecBtn"));
     auto* sqPlayBtn  = dynamic_cast<juce::TextButton*> (findByName (mc, "sqPlayBtn"));
@@ -352,7 +353,7 @@ void upic::runSequenceTransportChecks (upic::SelfTest& t)
         return;
 
     perfBtn->onClick();
-    check (mc.perfViewOpenForTest(), "R5.8 the performance entry opens the view");
+    check (SelfTestAccess::perfViewOpen (mc), "R5.8 the performance entry opens the view");
 
     auto* perfRecBtn   = dynamic_cast<juce::TextButton*> (findByName (mc, "perfRecBtn"));
     auto* perfPlayBtn  = dynamic_cast<juce::TextButton*> (findByName (mc, "perfPlayBtn"));
@@ -431,8 +432,8 @@ void upic::runSequenceTransportChecks (upic::SelfTest& t)
 
     // --- the two views close ------------------------------------------------
     perfCloseBtn->onClick();
-    check (! mc.perfViewOpenForTest(), "R5.8 the performance view closes");
+    check (! SelfTestAccess::perfViewOpen (mc), "R5.8 the performance view closes");
 
     sqCloseBtn->onClick();
-    check (! mc.seqPanelOpenForTest(), "R5.8 the sequence panel closes");
+    check (! SelfTestAccess::seqPanelOpen (mc), "R5.8 the sequence panel closes");
 }

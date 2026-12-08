@@ -1,5 +1,6 @@
 #include <JuceHeader.h>
 #include "SelfTest.h"
+#include "SelfTestAccess.h"
 #include "SelfTestPageAccess.h"
 #include "../MainComponent.h"
 #include "../ChannelControls.h"
@@ -220,7 +221,7 @@ void upic::runChannelControlsChecks (upic::SelfTest& t)
 
     // --- the mixer opens from the card --------------------------------------
     chBtn->onClick();
-    check (mc.channelPanelOpenForTest(), "R5.9 the mix button opens the mixer");
+    check (SelfTestAccess::channelPanelOpen (mc), "R5.9 the mix button opens the mixer");
 
     auto* chCloseBtn = dynamic_cast<juce::TextButton*> (findByName (mc, "chCloseBtn"));
     check (chCloseBtn != nullptr, "R5.9 the mixer's own close button is there");
@@ -228,7 +229,7 @@ void upic::runChannelControlsChecks (upic::SelfTest& t)
     if (chCloseBtn != nullptr)
     {
         chCloseBtn->onClick();
-        check (! mc.channelPanelOpenForTest(), "R5.9 the mixer closes");
+        check (! SelfTestAccess::channelPanelOpen (mc), "R5.9 the mixer closes");
     }
 
     // --- the channel list ----------------------------------------------------

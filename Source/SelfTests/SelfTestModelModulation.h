@@ -11,6 +11,7 @@
 
 #include <JuceHeader.h>
 #include "SelfTest.h"
+#include "SelfTestAccess.h"
 #include "SelfTestPageAccess.h"
 #include "../MainComponent.h"
 #include "../AllocCounter.h"
@@ -373,7 +374,7 @@ void upic::runChannelModelChecks (upic::SelfTest& t)
         const juce::String json = R"({"currentPage":0,"pages":[{"duration":2.0,"arcs":[{"id":1,"waveformId":0,"envelopeId":0,"points":[{"t":0,"f":440},{"t":2,"f":440}]},{"id":2,"waveformId":0,"envelopeId":0,"points":[{"t":0,"f":330},{"t":2,"f":330}]}]}]})";
         check (mc.loadFromVar (juce::JSON::parse (json)), "channels: the mixer piece loads");
         mc.openChannelPanelForTest();
-        check (mc.channelPanelOpenForTest(), "channels: the mixer opens");
+        check (SelfTestAccess::channelPanelOpen (mc), "channels: the mixer opens");
         mc.channelNewForTest();
         check ((int) mc.channelsForTest().size() == 1, "channels: New adds a channel");
         const int id = mc.channelsForTest()[(size_t) (0)].id;
@@ -395,7 +396,7 @@ void upic::runChannelModelChecks (upic::SelfTest& t)
         check ((int) mc.channelsForTest().size() == 1 && upic::selftest::arcChannel (mc, 1) == id,
                "channels: the delete is one undo step");
         mc.closeChannelPanelForTest();
-        check (! mc.channelPanelOpenForTest(), "channels: the mixer closes");
+        check (! SelfTestAccess::channelPanelOpen (mc), "channels: the mixer closes");
     }
     // an old piece has no bank and no routing
     {
@@ -443,9 +444,9 @@ void upic::runChannelUiChecks (upic::SelfTest& t)
     MainComponent mc (true);
     const juce::String json = R"({"currentPage":0,"pages":[{"duration":2.0,"arcs":[{"id":1,"waveformId":0,"envelopeId":0,"points":[{"t":0,"f":440},{"t":2,"f":440}]},{"id":2,"waveformId":0,"envelopeId":0,"points":[{"t":0,"f":330},{"t":2,"f":330}]}]}]})";
     check (mc.loadFromVar (juce::JSON::parse (json)), "mixer ui: the piece loads");
-    check (! mc.channelPanelOpenForTest(), "mixer ui: the panel starts closed");
+    check (! SelfTestAccess::channelPanelOpen (mc), "mixer ui: the panel starts closed");
     mc.openChannelPanelForTest();
-    check (mc.channelPanelOpenForTest(), "mixer ui: the panel opens");
+    check (SelfTestAccess::channelPanelOpen (mc), "mixer ui: the panel opens");
 
     mc.channelNewForTest();
     check ((int) mc.channelsForTest().size() == 1, "mixer ui: New adds a channel");
@@ -518,7 +519,7 @@ void upic::runChannelUiChecks (upic::SelfTest& t)
            "mixer ui: the delete is one undo step");
 
     mc.closeChannelPanelForTest();
-    check (! mc.channelPanelOpenForTest(), "mixer ui: the panel closes");
+    check (! SelfTestAccess::channelPanelOpen (mc), "mixer ui: the panel closes");
 
     // --- audit L3: the mixer list scrolls ---------------------------------
     // The list was painted row by row with no scroll bar, so the channels
@@ -537,7 +538,7 @@ void upic::runChannelUiChecks (upic::SelfTest& t)
         check (mc.loadFromVar (juce::JSON::parse (json)),
                "L3 the piece with a full mixer bank loads");
         mc.openChannelPanelForTest();
-        check (mc.channelPanelOpenForTest(), "L3 the mixer opens");
+        check (SelfTestAccess::channelPanelOpen (mc), "L3 the mixer opens");
 
         const int rows = mc.channelListVisibleRowsForTest();
         check (rows > 0 && rows < upic::limits::kMaxChannels,
@@ -583,30 +584,30 @@ void upic::runChannelUiChecks (upic::SelfTest& t)
                "M4 the piece with a channel, a table and a modulator loads");
 
         mc.selectArcsAndSyncForTest ({ 1 });
-        check (mc.channelBoxSelectionForTest() == 2,
+        check (SelfTestAccess::channelBoxSelection (mc) == 2,
                "M4 the channel combo follows the selected arc",
-               juce::String (mc.channelBoxSelectionForTest()));
-        check (mc.ampTableBoxSelectionForTest() == 2,
+               juce::String (SelfTestAccess::channelBoxSelection (mc)));
+        check (SelfTestAccess::ampTableBoxSelection (mc) == 2,
                "M4 the amplitude table combo follows the selected arc",
-               juce::String (mc.ampTableBoxSelectionForTest()));
-        check (mc.arcModBoxSelectionForTest() == 3,
+               juce::String (SelfTestAccess::ampTableBoxSelection (mc)));
+        check (SelfTestAccess::arcModBoxSelection (mc) == 3,
                "M4 the modulator combo follows the selected arc",
-               juce::String (mc.arcModBoxSelectionForTest()));
-        check (mc.arcModTargetSelectionForTest() == 2,
+               juce::String (SelfTestAccess::arcModBoxSelection (mc)));
+        check (SelfTestAccess::arcModTargetSelection (mc) == 2,
                "M4 the modulator's target follows the selected arc",
-               juce::String (mc.arcModTargetSelectionForTest()));
+               juce::String (SelfTestAccess::arcModTargetSelection (mc)));
 
         // the second arc has no channel, no modulator and the other table
         mc.selectArcsAndSyncForTest ({ 2 });
-        check (mc.channelBoxSelectionForTest() == 1,
+        check (SelfTestAccess::channelBoxSelection (mc) == 1,
                "M4 the channel combo follows the new selection",
-               juce::String (mc.channelBoxSelectionForTest()));
-        check (mc.ampTableBoxSelectionForTest() == 3,
+               juce::String (SelfTestAccess::channelBoxSelection (mc)));
+        check (SelfTestAccess::ampTableBoxSelection (mc) == 3,
                "M4 the amplitude table combo follows the new selection",
-               juce::String (mc.ampTableBoxSelectionForTest()));
-        check (mc.arcModBoxSelectionForTest() == 1,
+               juce::String (SelfTestAccess::ampTableBoxSelection (mc)));
+        check (SelfTestAccess::arcModBoxSelection (mc) == 1,
                "M4 the modulator combo shows None for an arc without one",
-               juce::String (mc.arcModBoxSelectionForTest()));
+               juce::String (SelfTestAccess::arcModBoxSelection (mc)));
     }
 }
 

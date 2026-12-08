@@ -11,6 +11,7 @@
 
 #include <JuceHeader.h>
 #include "SelfTest.h"
+#include "SelfTestAccess.h"
 #include "SelfTestPageAccess.h"
 #include "../MainComponent.h"
 #include "../AllocCounter.h"
@@ -700,7 +701,7 @@ void upic::runFreqTableChecks (upic::SelfTest& t)
         auto mcHolder = std::make_unique<MainComponent> (true);
         auto& mc = *mcHolder;
         mc.openFreqTableForTest (2);
-        check (mc.freqTableOpenForTest(), "freq tables: the editor opens");
+        check (SelfTestAccess::freqTableOpen (mc), "freq tables: the editor opens");
 
         const std::vector<upic::TablePoint> pts = { { 0.0f, log2Hz (200.0) },
                                                     { 0.5f, log2Hz (400.0) },
@@ -824,7 +825,7 @@ void upic::runAmpTableChecks (upic::SelfTest& t)
                "amp tables: the assignment reaches the arc");
 
         mc.openAmpTableEditorForTest();
-        check (mc.ampTableEditorOpenForTest(), "amp tables: the bank editor opens");
+        check (SelfTestAccess::ampTableEditorOpen (mc), "amp tables: the bank editor opens");
 
         mc.ampTableDrawForTest ({ { 0.0f, 0.0f }, { 0.5f, 0.25f }, { 1.0f, 1.0f } });
         check (std::abs (mc.ampTablesForTest()[(size_t) (0)].valueAt (0.5f) - 0.25f) < 1e-5f,

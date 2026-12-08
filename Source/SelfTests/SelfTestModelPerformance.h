@@ -11,6 +11,7 @@
 
 #include <JuceHeader.h>
 #include "SelfTest.h"
+#include "SelfTestAccess.h"
 #include "SelfTestPageAccess.h"
 #include "../MainComponent.h"
 #include "../AllocCounter.h"
@@ -350,10 +351,10 @@ void upic::runWP8PerformanceViewChecks (upic::SelfTest& t)
            "WP8 the performance view's fixture loads");
 
     // --- the view opens on the current page ------------------------------
-    check (! mc.perfViewOpenForTest(),
+    check (! SelfTestAccess::perfViewOpen (mc),
            "WP8 the performance view starts closed");
     mc.openPerfViewForTest();
-    check (mc.perfViewOpenForTest(),
+    check (SelfTestAccess::perfViewOpen (mc),
            "WP8 the performance view opens");
     check (mc.perfSelectedPageForTest() == mc.currentPageForTest(),
            "WP8 the performance view shows the current page",
@@ -447,7 +448,7 @@ void upic::runWP8PerformanceViewChecks (upic::SelfTest& t)
 
     // --- the view closes ----------------------------------------------------
     mc.closePerfViewForTest();
-    check (! mc.perfViewOpenForTest(),
+    check (! SelfTestAccess::perfViewOpen (mc),
            "WP8 the performance view closes");
 }
 
