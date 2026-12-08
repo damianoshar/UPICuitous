@@ -1,9 +1,9 @@
 #pragma once
 
 // The multi-layer score view: a read-only coded score over one composition.
-// Layers are switchable: pitch, dynamics, materials, measures, masses,
-// sections and a derived density map. The structural view (pitch off) uses one
-// lane per voice.
+// Layers are switchable: pitch/staff, dynamics, materials, measures, masses,
+// sections, density, phrases, note names, techniques and the tuplet mesh. The
+// structural view (pitch off) uses one lane per voice.
 
 #include "guerrero/core/Types.h"
 
@@ -18,17 +18,21 @@ public:
 
     void setComposition (const guerrero::Composition* newComposition);
 
-    void setShowPitch (bool on)      { showPitch = on; repaint(); }
-    void setShowDynamics (bool on)   { showDynamics = on; repaint(); }
-    void setShowMaterials (bool on)  { showMaterials = on; repaint(); }
-    void setShowMeasures (bool on)   { showMeasures = on; repaint(); }
-    void setShowMasses (bool on)     { showMasses = on; repaint(); }
-    void setShowSections (bool on)   { showSections = on; repaint(); }
-    void setShowDensity (bool on)    { showDensity = on; repaint(); }
-    void setShowPhrases (bool on)    { showPhrases = on; repaint(); }
+    void setShowPitch (bool on)       { showPitch = on; repaint(); }
+    void setShowDynamics (bool on)    { showDynamics = on; repaint(); }
+    void setShowMaterials (bool on)   { showMaterials = on; repaint(); }
+    void setShowMeasures (bool on)    { showMeasures = on; repaint(); }
+    void setShowMasses (bool on)      { showMasses = on; repaint(); }
+    void setShowSections (bool on)    { showSections = on; repaint(); }
+    void setShowDensity (bool on)     { showDensity = on; repaint(); }
+    void setShowPhrases (bool on)     { showPhrases = on; repaint(); }
+    void setShowNoteNames (bool on)   { showNoteNames = on; repaint(); }
+    void setShowTechniques (bool on)  { showTechniques = on; repaint(); }
+    void setShowTuplets (bool on)     { showTuplets = on; repaint(); }
+    void setShowStaff (bool on)       { showStaff = on; repaint(); }
 
     // -1 = all voices.
-    void setVoiceFilter (int voice)  { voiceFilter = voice; repaint(); }
+    void setVoiceFilter (int voice)   { voiceFilter = voice; repaint(); }
 
     void paint (juce::Graphics& g) override;
     void mouseMove (const juce::MouseEvent& e) override;
@@ -44,6 +48,12 @@ private:
     juce::String eventText (const guerrero::MusicalEvent& event) const;
     void computeExtents();
 
+    float staffBandHeight() const;
+    float staffLineGap() const;
+    float staffBottomLine (int voice) const;
+    float staffY (int quarterTone, int voice) const;
+    void drawStaff (juce::Graphics& g) const;
+
     const guerrero::Composition* composition = nullptr;
 
     bool showPitch = true;
@@ -54,6 +64,10 @@ private:
     bool showSections = true;
     bool showDensity = false;
     bool showPhrases = true;
+    bool showNoteNames = true;
+    bool showTechniques = true;
+    bool showTuplets = false;
+    bool showStaff = false;
 
     int voiceFilter = -1;
     int hoveredEvent = -1;

@@ -2,6 +2,81 @@
 
 #include <algorithm>
 #include <cmath>
+#include <set>
+#include <utility>
+
+namespace {
+
+const char* chromaticName (int pitchClass)
+{
+    static const char* names[12] = {"C", "C#", "D", "D#", "E", "F",
+                                    "F#", "G", "G#", "A", "A#", "B"};
+    return names[pitchClass];
+}
+
+int naturalSemitone (int pitchClass)
+{
+    static const int natural[12] = {0, 0, 2, 2, 4, 5, 5, 7, 7, 9, 9, 11};
+    return natural[pitchClass];
+}
+
+int stepForNatural (int natural)
+{
+    switch (natural)
+    {
+        case 0:  return 0;   // C
+        case 2:  return 1;   // D
+        case 4:  return 2;   // E
+        case 5:  return 3;   // F
+        case 7:  return 4;   // G
+        case 9:  return 5;   // A
+        case 11: return 6;   // B
+    }
+    return 0;
+}
+
+int positiveMod (int value, int modulus)
+{
+    const int r = value % modulus;
+    return r < 0 ? r + modulus : r;
+}
+
+juce::String noteName (int quarterTone)
+{
+    const double midi = 60.0 + (quarterTone - 72) / 2.0;
+    const int note = static_cast<int> (std::floor (midi));
+    const double fraction = midi - static_cast<double> (note);
+    juce::String name = chromaticName (positiveMod (note, 12));
+    if (fraction >= 0.25)
+        name << "+";
+    name << juce::String (note / 12 - 1);
+    return name;
+}
+
+struct Diatonic
+{
+    int step = 0;
+    int octave = 4;
+    double alter = 0.0;
+};
+
+Diatonic diatonicOf (int quarterTone)
+{
+    const double midi = 60.0 + (quarterTone - 72) / 2.0;
+    const int note = static_cast<int> (std::floor (midi));
+    const double fraction = midi - static_cast<double> (note);
+    const int pitchClass = positiveMod (note, 12);
+    const int natural = naturalSemitone (pitchClass);
+    const int base = note - (pitchClass - natural);
+
+    Diatonic d;
+    d.step = stepForNatural (natural);
+    d.octave = base / 12 - 1;
+    d.alter = static_cast<double> (pitchClass - natural) + fraction;
+    return d;
+}
+
+} // anonymous namespace
 
 void ScoreView::setComposition (const guerrero::Composition* newComposition)
 {
@@ -64,7 +139,7 @@ void ScoreView::computeExtents()
 
     std::vector<int> seen;
     for (const auto& event : composition->events)
-        seen.push_back ((int) event.voiceId);
+        seen.push_back (static_cast<int> (event.voiceId));
     std::sort (seen.begin(), seen.end());
     seen.erase (std::unique (seen.begin(), seen.end()), seen.end());
     voices = std::move (seen);
@@ -74,7 +149,8 @@ void ScoreView::computeExtents()
     {
         measureStarts.push_back (t);
         const guerrero::ResolvedMeter meter = composition->meterForMeasure (measure);
-        t += 4.0 * (double) meter.numerator / (double) meter.denominator;
+        t += 4.0 * static_cast<double> (meter.numerator)
+             / static_cast<double> (meter.denominator);
         if (measureStarts.size() > 2000)
             break;
     }
@@ -90,20 +166,47 @@ juce::Rectangle<float> ScoreView::plotArea() const
 float ScoreView::xForTime (double beats) const
 {
     const auto plot = plotArea();
-    return plot.getX() + (float) (beats / timeEnd) * plot.getWidth();
+    return plot.getX() + static_cast<float> (beats / timeEnd) * plot.getWidth();
 }
 
 float ScoreView::yForPitch (int quarterTone) const
 {
     const auto plot = plotArea();
-    const float range = (float) (pitchHi - pitchLo);
-    return plot.getBottom() - (float) (quarterTone - pitchLo) / range * plot.getHeight();
+    const float range = static_cast<float> (pitchHi - pitchLo);
+    return plot.getBottom()
+           - static_cast<float> (quarterTone - pitchLo) / range * plot.getHeight();
 }
 
 int ScoreView::voiceIndex (int voice) const
 {
     const auto it = std::find (voices.begin(), voices.end(), voice);
-    return it == voices.end() ? 0 : (int) (it - voices.begin());
+    return it == voices.end() ? 0 : static_cast<int> (it - voices.begin());
+}
+
+float ScoreView::staffBandHeight() const
+{
+    return plotArea().getHeight()
+           / static_cast<float> (juce::jmax (static_cast<size_t> (1), voices.size()));
+}
+
+float ScoreView::staffLineGap() const
+{
+    return juce::jmin (10.0f, staffBandHeight() / 8.0f);
+}
+
+float ScoreView::staffBottomLine (int voice) const
+{
+    const auto plot = plotArea();
+    const float top = plot.getY() + static_cast<float> (voiceIndex (voice)) * staffBandHeight();
+    return top + staffBandHeight() * 0.72f;
+}
+
+float ScoreView::staffY (int quarterTone, int voice) const
+{
+    const Diatonic d = diatonicOf (quarterTone);
+    const int diatonic = d.octave * 7 + d.step;
+    return staffBottomLine (voice)
+           - static_cast<float> (diatonic - 30) * (staffLineGap() * 0.5f);
 }
 
 juce::Rectangle<float> ScoreView::eventRect (const guerrero::MusicalEvent& event) const
@@ -115,6 +218,15 @@ juce::Rectangle<float> ScoreView::eventRect (const guerrero::MusicalEvent& event
     const float x1 = xForTime (end);
     const float width = juce::jmax (2.0f, x1 - x0);
 
+    if (showStaff)
+    {
+        const int voice = static_cast<int> (event.voiceId);
+        const float y = event.pitch.has_value()
+                            ? staffY (event.pitch->value, voice)
+                            : staffBottomLine (voice) - 2.0f * staffLineGap();
+        return { x0 - 5.0f, y - 4.0f, 10.0f, 8.0f };
+    }
+
     if (showPitch)
     {
         if (! event.pitch.has_value())
@@ -123,9 +235,10 @@ juce::Rectangle<float> ScoreView::eventRect (const guerrero::MusicalEvent& event
         return { x0, y - 3.0f, width, 6.0f };
     }
 
-    const int index = voiceIndex ((int) event.voiceId);
-    const float laneHeight = plot.getHeight() / (float) juce::jmax ((size_t) 1, voices.size());
-    const float laneY = plot.getY() + (float) index * laneHeight;
+    const int index = voiceIndex (static_cast<int> (event.voiceId));
+    const float laneHeight = plot.getHeight()
+                             / static_cast<float> (juce::jmax (static_cast<size_t> (1), voices.size()));
+    const float laneY = plot.getY() + static_cast<float> (index) * laneHeight;
     const float height = juce::jmax (3.0f, laneHeight * 0.6f);
     return { x0, laneY + (laneHeight - height) * 0.5f, width, height };
 }
@@ -143,15 +256,17 @@ juce::Colour ScoreView::materialColour (int material) const
 juce::String ScoreView::eventText (const guerrero::MusicalEvent& event) const
 {
     juce::String s;
-    s << "v" << (int) event.voiceId << "  ";
+    s << "v" << static_cast<int> (event.voiceId) << "  ";
     if (event.pitch.has_value())
-        s << "pitch " << (int) event.pitch->value << "  ";
+        s << noteName (event.pitch->value) << " (" << (int) event.pitch->value << ")  ";
     else
         s << "rest  ";
     s << "start " << juce::String (event.startTime.toDouble(), 3)
       << "  dur " << juce::String (event.duration.toDouble(), 3)
       << "  dyn " << juce::String (event.dynamics, 2)
       << "  mat " << (int) event.materialId;
+    if (event.articulation != 0 || event.flags != 0)
+        s << "  art " << (int) event.articulation << " flags " << (int) event.flags;
     if (event.rhythmicProvenance.has_value()
         && ! event.rhythmicProvenance->components.empty())
     {
@@ -160,6 +275,105 @@ juce::String ScoreView::eventText (const guerrero::MusicalEvent& event) const
           << " t" << (int) c.subdivisionCount << " p" << (int) c.firstSubdivision;
     }
     return s;
+}
+
+void ScoreView::drawStaff (juce::Graphics& g) const
+{
+    const auto plot = plotArea();
+    const float gap = staffLineGap();
+
+    for (size_t vi = 0; vi < voices.size(); ++vi)
+    {
+        const int voice = voices[vi];
+        if (voiceFilter >= 0 && voice != voiceFilter)
+            continue;
+
+        const float bottom = staffBottomLine (voice);
+        const float top = bottom - 4.0f * gap;
+
+        g.setColour (juce::Colour (0xff50525e));
+        for (int line = 0; line < 5; ++line)
+            g.drawHorizontalLine ((int) (bottom - (float) line * gap),
+                                  plot.getX(), plot.getRight());
+
+        g.setColour (juce::Colour (0xffd0d4de));
+        g.setFont (juce::Font (juce::FontOptions (gap * 2.4f)));
+        g.drawText ("G", (int) plot.getX() + 2, (int) (top + gap),
+                    16, (int) (gap * 4.0f), juce::Justification::centredLeft, false);
+        g.setFont (juce::Font (juce::FontOptions (11.0f)));
+        g.drawText ("v" + juce::String (voice), (int) plot.getX() + 18,
+                    (int) (top - 14.0f), 50, 12,
+                    juce::Justification::centredLeft, false);
+
+        const auto meter = composition->meterForMeasure (0);
+        g.drawText (juce::String (meter.numerator) + "/"
+                        + juce::String (meter.denominator),
+                    (int) plot.getX() + 34, (int) (top + gap * 1.2f),
+                    44, (int) (gap * 2.0f), juce::Justification::centredLeft, false);
+
+        for (size_t i = 0; i < composition->events.size(); ++i)
+        {
+            const auto& event = composition->events[i];
+            if (static_cast<int> (event.voiceId) != voice)
+                continue;
+            if (voiceFilter >= 0 && voice != voiceFilter)
+                continue;
+
+            const float x = xForTime (event.startTime.toDouble());
+            if (x < plot.getX() - 10.0f || x > plot.getRight() + 10.0f)
+                continue;
+
+            if (! event.pitch.has_value())
+            {
+                const float middle = bottom - 2.0f * gap;
+                g.setColour (juce::Colour (0xffa0a4b0));
+                g.fillRect (x - 3.0f, middle - 1.5f, 6.0f, 3.0f);
+                continue;
+            }
+
+            const Diatonic d = diatonicOf (event.pitch->value);
+            const int diatonic = d.octave * 7 + d.step;
+            const float y = bottom - static_cast<float> (diatonic - 30) * (gap * 0.5f);
+
+            if (diatonic < 30)
+                for (int l = 28; l >= diatonic; l -= 2)
+                    g.drawHorizontalLine ((int) (bottom - (float) (l - 30) * gap * 0.5f),
+                                          x - 8.0f, x + 8.0f);
+            if (diatonic > 38)
+                for (int l = 40; l <= diatonic; l += 2)
+                    g.drawHorizontalLine ((int) (bottom - (float) (l - 30) * gap * 0.5f),
+                                          x - 8.0f, x + 8.0f);
+
+            juce::Colour colour = showMaterials
+                                      ? materialColour ((int) event.materialId)
+                                      : juce::Colour (0xffd0d4de);
+            if (showDynamics)
+                colour = colour.withMultipliedBrightness (
+                    0.5f + 0.5f * (float) juce::jlimit (0.0, 1.0, event.dynamics));
+            g.setColour (colour);
+            g.fillEllipse (x - 4.0f, y - 2.5f, 9.0f, 5.0f);
+            g.drawLine (x + 4.0f, y, x + 4.0f, y - gap * 2.6f, 1.2f);
+
+            if (d.alter > 0.0)
+            {
+                const juce::String accidental = d.alter >= 1.5 ? "#+"
+                                                 : d.alter >= 1.0 ? "#" : "+";
+                g.setFont (juce::Font (juce::FontOptions (11.0f)));
+                g.drawText (accidental, (int) x - 16, (int) y - 7, 12, 14,
+                            juce::Justification::centredLeft, false);
+            }
+            if (showTechniques && (event.articulation != 0 || event.flags != 0))
+            {
+                g.setColour (juce::Colour (0xffd0b080));
+                g.fillEllipse (x - 1.5f, y - 7.0f, 3.0f, 3.0f);
+            }
+            if ((int) i == hoveredEvent)
+            {
+                g.setColour (juce::Colours::white);
+                g.drawEllipse (x - 6.0f, y - 4.5f, 13.0f, 9.0f, 1.2f);
+            }
+        }
+    }
 }
 
 void ScoreView::paint (juce::Graphics& g)
@@ -195,6 +409,55 @@ void ScoreView::paint (juce::Graphics& g)
                 g.drawText ("m" + juce::String ((int) i + 1),
                             (int) x + 2, (int) plot.getY() + 2, 40, 14,
                             juce::Justification::centredLeft, false);
+            }
+        }
+    }
+
+    if (showNoteNames && showPitch && ! showStaff)
+    {
+        for (int q = pitchLo; q <= pitchHi; ++q)
+        {
+            if ((q - 72) % 24 != 0)
+                continue;
+            const int octave = (q - 72) / 24 + 4;
+            const float y = yForPitch (q);
+            g.setColour (juce::Colour (0x22ffffff));
+            g.drawHorizontalLine ((int) y, plot.getX(), plot.getRight());
+            g.setColour (juce::Colour (0xff8a8f9e));
+            g.setFont (juce::Font (juce::FontOptions (11.0f)));
+            g.drawText ("C" + juce::String (octave), (int) plot.getX() + 2,
+                        (int) y - 12, 30, 11,
+                        juce::Justification::centredLeft, false);
+        }
+    }
+
+    if (showTuplets && ! showStaff)
+    {
+        std::set<std::pair<uint32_t, uint32_t>> drawn;
+        for (const auto& event : composition->events)
+        {
+            if (! event.rhythmicProvenance.has_value())
+                continue;
+            for (const auto& component : event.rhythmicProvenance->components)
+            {
+                if (! drawn.insert ({component.measure, component.beat}).second)
+                    continue;
+                const auto meter = composition->meterForMeasure (component.measure);
+                const double beatLength = 4.0 / static_cast<double> (meter.denominator);
+                const double beatStart =
+                    (component.measure < measureStarts.size()
+                         ? measureStarts[component.measure] : timeEnd)
+                    + static_cast<double> (component.beat) * beatLength;
+                for (uint32_t s = 1; s < component.subdivisionCount; ++s)
+                {
+                    const double t = beatStart
+                        + static_cast<double> (s) / (double) component.subdivisionCount
+                          * beatLength;
+                    g.setColour (juce::Colour (0x44ffffff));
+                    g.drawVerticalLine ((int) xForTime (t),
+                                        plot.getBottom() - 14.0f,
+                                        plot.getBottom() - 2.0f);
+                }
             }
         }
     }
@@ -290,34 +553,46 @@ void ScoreView::paint (juce::Graphics& g)
         }
     }
 
-    for (size_t i = 0; i < composition->events.size(); ++i)
+    if (showStaff)
     {
-        const auto& event = composition->events[i];
-        if (voiceFilter >= 0 && (int) event.voiceId != voiceFilter)
-            continue;
-
-        const auto r = eventRect (event);
-        if (r.isEmpty())
-            continue;
-
-        juce::Colour colour = showMaterials
-                                  ? materialColour ((int) event.materialId)
-                                  : juce::Colour (0xff8fd0a0);
-        if (showDynamics)
-            colour = colour.withMultipliedBrightness (
-                0.45f + 0.55f * (float) juce::jlimit (0.0, 1.0, event.dynamics));
-
-        g.setColour (colour);
-        g.fillRect (r);
-        if (event.pitch.has_value())
+        drawStaff (g);
+    }
+    else
+    {
+        for (size_t i = 0; i < composition->events.size(); ++i)
         {
-            g.setColour (colour.darker (0.6f));
-            g.drawRect (r, 0.5f);
-        }
-        if ((int) i == hoveredEvent)
-        {
-            g.setColour (juce::Colours::white);
-            g.drawRect (r.expanded (2.0f), 1.5f);
+            const auto& event = composition->events[i];
+            if (voiceFilter >= 0 && (int) event.voiceId != voiceFilter)
+                continue;
+
+            const auto r = eventRect (event);
+            if (r.isEmpty())
+                continue;
+
+            juce::Colour colour = showMaterials
+                                      ? materialColour ((int) event.materialId)
+                                      : juce::Colour (0xff8fd0a0);
+            if (showDynamics)
+                colour = colour.withMultipliedBrightness (
+                    0.45f + 0.55f * (float) juce::jlimit (0.0, 1.0, event.dynamics));
+
+            g.setColour (colour);
+            g.fillRect (r);
+            if (event.pitch.has_value())
+            {
+                g.setColour (colour.darker (0.6f));
+                g.drawRect (r, 0.5f);
+            }
+            if (showTechniques && (event.articulation != 0 || event.flags != 0))
+            {
+                g.setColour (juce::Colour (0xffd0b080));
+                g.fillRect (r.getX(), r.getBottom() + 1.0f, r.getWidth(), 1.5f);
+            }
+            if ((int) i == hoveredEvent)
+            {
+                g.setColour (juce::Colours::white);
+                g.drawRect (r.expanded (2.0f), 1.5f);
+            }
         }
     }
 

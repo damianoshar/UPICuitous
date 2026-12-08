@@ -33,6 +33,10 @@ private:
     juce::ToggleButton sectionsBtn {"Sections"};
     juce::ToggleButton densityBtn {"Density"};
     juce::ToggleButton phrasesBtn {"Phrases"};
+    juce::ToggleButton noteNamesBtn {"Note names"};
+    juce::ToggleButton techniquesBtn {"Techniques"};
+    juce::ToggleButton tupletsBtn {"Tuplets"};
+    juce::ToggleButton staffBtn {"Staff"};
     juce::ComboBox voiceFilterBox;
     juce::Label status;
     ScoreView scoreView;

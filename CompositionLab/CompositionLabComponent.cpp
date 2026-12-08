@@ -18,7 +18,8 @@ CompositionLabComponent::CompositionLabComponent()
     addAndMakeVisible (exportButton);
 
     for (auto* button : { &pitchBtn, &dynamicsBtn, &materialsBtn, &measuresBtn,
-                          &massesBtn, &sectionsBtn, &densityBtn, &phrasesBtn })
+                          &massesBtn, &sectionsBtn, &densityBtn, &phrasesBtn,
+                          &noteNamesBtn, &techniquesBtn, &tupletsBtn, &staffBtn })
     {
         button->setClickingTogglesState (true);
         addAndMakeVisible (*button);
@@ -31,6 +32,10 @@ CompositionLabComponent::CompositionLabComponent()
     sectionsBtn.setToggleState (true, juce::dontSendNotification);
     densityBtn.setToggleState (false, juce::dontSendNotification);
     phrasesBtn.setToggleState (true, juce::dontSendNotification);
+    noteNamesBtn.setToggleState (true, juce::dontSendNotification);
+    techniquesBtn.setToggleState (true, juce::dontSendNotification);
+    tupletsBtn.setToggleState (false, juce::dontSendNotification);
+    staffBtn.setToggleState (false, juce::dontSendNotification);
 
     pitchBtn.onClick = [this] { scoreView.setShowPitch (pitchBtn.getToggleState()); };
     dynamicsBtn.onClick = [this] { scoreView.setShowDynamics (dynamicsBtn.getToggleState()); };
@@ -40,6 +45,10 @@ CompositionLabComponent::CompositionLabComponent()
     sectionsBtn.onClick = [this] { scoreView.setShowSections (sectionsBtn.getToggleState()); };
     densityBtn.onClick = [this] { scoreView.setShowDensity (densityBtn.getToggleState()); };
     phrasesBtn.onClick = [this] { scoreView.setShowPhrases (phrasesBtn.getToggleState()); };
+    noteNamesBtn.onClick = [this] { scoreView.setShowNoteNames (noteNamesBtn.getToggleState()); };
+    techniquesBtn.onClick = [this] { scoreView.setShowTechniques (techniquesBtn.getToggleState()); };
+    tupletsBtn.onClick = [this] { scoreView.setShowTuplets (tupletsBtn.getToggleState()); };
+    staffBtn.onClick = [this] { scoreView.setShowStaff (staffBtn.getToggleState()); };
 
     voiceFilterBox.addItem ("All voices", 1);
     voiceFilterBox.setSelectedId (1, juce::dontSendNotification);
@@ -204,15 +213,22 @@ void CompositionLabComponent::resized()
     status.setBounds (top);
 
     area.removeFromTop (6);
-    auto layers = area.removeFromTop (24);
+    auto layers = area.removeFromTop (22);
     pitchBtn.setBounds (layers.removeFromLeft (60));
     dynamicsBtn.setBounds (layers.removeFromLeft (82));
     materialsBtn.setBounds (layers.removeFromLeft (82));
     measuresBtn.setBounds (layers.removeFromLeft (82));
     massesBtn.setBounds (layers.removeFromLeft (72));
     sectionsBtn.setBounds (layers.removeFromLeft (76));
-    densityBtn.setBounds (layers.removeFromLeft (72));
-    phrasesBtn.setBounds (layers.removeFromLeft (72));
+
+    area.removeFromTop (2);
+    auto layers2 = area.removeFromTop (22);
+    densityBtn.setBounds (layers2.removeFromLeft (72));
+    phrasesBtn.setBounds (layers2.removeFromLeft (72));
+    noteNamesBtn.setBounds (layers2.removeFromLeft (90));
+    techniquesBtn.setBounds (layers2.removeFromLeft (90));
+    tupletsBtn.setBounds (layers2.removeFromLeft (72));
+    staffBtn.setBounds (layers2.removeFromLeft (60));
 
     area.removeFromTop (6);
     scoreView.setBounds (area);
