@@ -82,9 +82,10 @@ for the manual CMake commands, the Android project and troubleshooting.
 
 The gate starts with `scripts/check-boundaries.ps1`: the layout engines, the
 domain's numeric core, the arc, the arc's geometry and the page stay
-JUCE-free and know only their own group, and every source file is listed in
-the Projucer project and in the plugin's build. A broken boundary stops the
-gate before the build.
+JUCE-free and know only their own group, every source file is listed in the
+Projucer project, the plugin's build and the Android build, and no
+production translation unit calls a `*ForTest` test hook. A broken boundary
+stops the gate before the build.
 
 First run of the standalone: press **Audio** and pick the output device.
 The microphone is opened on demand (Sample tab -> **Mon** / **Capture**, or

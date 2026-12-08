@@ -9798,11 +9798,38 @@ from the shell work. No check changed - the suite reads the same values
 through the real owner.
 
 **The next cohorts.** The snapshot publisher, then the member reads, then the
-UI drivers and the delegation bridges. Rule 7 stays; a later phase should add
-the boundary check that enforces it.
+UI drivers and the delegation bridges. Rule 7 stays, and the record below
+makes it mechanical.
 
 **The gate.** App selftest 4,305/4,305, legacy fixture `8BF28ABA7975`
 unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS,
 boundaries 31/31 checker tests and 6 rules / 0 violations.
+
+### The test-hook boundary record (2026-12-08)
+
+**The rule.** Working rule 7 ("no production code calls a `*ForTest`
+accessor") was a sentence; the pilot left it unenforced. The boundary check
+gained a seventh rule, **B7**: a production translation unit that calls a
+`*ForTest` accessor fails the gate before the build.
+
+**The scan.** B7 reads the production `.cpp` files the manifest lists and
+matches a call - a `.` or `->` access to a name ending in `ForTest`. A
+definition (`Class::name`) and a hook named in a comment are not calls.
+Header bodies are not scanned: while the seam shrinks, a hook that delegates
+to another hook is the seam itself.
+
+**The one entry point.** `Source/Main.cpp` keeps four calls - load a piece,
+read the page duration, seek the playhead, scrub the extract - because the
+offscreen screenshot harness has no message loop and those are the only
+public doors. It is the sanctioned caller; every other production `.cpp` was
+already clean, which the scan confirmed before the rule was switched on.
+
+**The checker's own tests.** Six cases cover B7: a clean file, a call through
+`.` and through `->`, a definition, a comment and the sanctioned file; the
+checker grew from 31 to 37 self-tests.
+
+**The gate.** App selftest 4,305/4,305, legacy fixture `8BF28ABA7975`
+unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS,
+boundaries 37/37 checker tests and 7 rules / 0 violations (90 source files).
 
 

@@ -117,12 +117,16 @@ the shell work and route the write through `documentForTest()`.
 
 ## The guardrails
 
-- **Rule 7** stays: production code never calls a `*ForTest` accessor. It is
-  what keeps the remaining seam honest while it shrinks.
-- A later phase should add the mechanical check the rule lacks: a boundary
-  rule that fails the gate when a production translation unit calls a
-  `*ForTest` name, or when a `*ForTest` declaration appears outside the
-  designated test-access header.
+- **Rule 7** is now mechanical: boundary rule **B7** in
+  `scripts/check-boundaries.ps1` fails the gate when a production translation
+  unit calls a `*ForTest` accessor. The offscreen screenshot harness in
+  `Source/Main.cpp` is the one sanctioned caller - documentation tooling, and
+  the doors it uses are the only public way to load a piece and move the
+  playhead without a message loop.
+- B7 reads the production `.cpp` files the manifest lists, not header bodies:
+  a hook that delegates to another hook is the seam itself, not production
+  behaviour. The rule's other half - a `*ForTest` declaration outside a
+  designated test-access header - waits for the cohorts that need that header.
 - Every cohort is a gated phase: the app selftest, the legacy fixture, the
   plugin, the smoke test and pluginval must stay green, and no check may
   change its meaning.
@@ -135,10 +139,10 @@ the shell work and route the write through `documentForTest()`.
   golden render and the legacy fixture.
 - The production behaviour: this is an interface cleanup, not a feature.
 
-## The gate (pilot)
+## The gate (after the pilot and B7)
 
 - App selftest: 4,305 / 4,305.
 - Legacy v0.29 fixture: `8BF28ABA7975`.
 - Plugin: 0.38.0. Smoke: 39 / 39. pluginval, strictness 5: SUCCESS.
-- Dependency boundaries: 31 / 31 checker self-tests, 6 rules / 0 violations,
+- Dependency boundaries: 37 / 37 checker self-tests, 7 rules / 0 violations,
   90 source files.
