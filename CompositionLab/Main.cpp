@@ -3,6 +3,7 @@
 #include "CompositionLabComponent.h"
 #include "CompositionLabDocument.h"
 #include "guerrero/core/CompositionIO.h"
+#include "guerrero/core/Modulation.h"
 #include "guerrero/core/Segmentation.h"
 #include "guerrero/generator/Generator.h"
 
@@ -314,6 +315,114 @@ public:
             }
             if (failures > 0)
                 setApplicationReturnValue (1);
+            quit();
+            return;
+        }
+
+        const int modulationCheck = args.indexOf ("--modulation-check");
+        if (modulationCheck >= 0 && modulationCheck + 1 < args.size())
+        {
+            guerrero::Composition composition;
+            juce::String error;
+            if (! loadDocumentFile (juce::File (args[modulationCheck + 1]),
+                                    composition, error))
+            {
+                std::cout << "FAIL " << error << '\n';
+                setApplicationReturnValue (1);
+                quit();
+                return;
+            }
+
+            guerrero::EventSelection all;
+            guerrero::ModulationSpec up;
+            up.kind = guerrero::ModulationKind::TransposePitch;
+            up.amount = 1;
+            const auto raised =
+                guerrero::modulateEvents (composition.events, all, up);
+            const auto lowered = raised.success
+                ? guerrero::modulateEvents (raised.events, all,
+                                            guerrero::ModulationSpec{
+                                                guerrero::ModulationKind::TransposePitch,
+                                                -1, 1.0, 0, true})
+                : guerrero::ModulationResult{};
+
+            bool shifted = raised.success && lowered.success;
+            if (shifted)
+                for (size_t i = 0; i < composition.events.size(); ++i)
+                {
+                    const auto& before = composition.events[i];
+                    const auto& after = raised.events[i];
+                    if (before.pitch.has_value())
+                    {
+                        if (! after.pitch.has_value()
+                            || after.pitch->value != before.pitch->value + 1)
+                            shifted = false;
+                    }
+                    else if (after.pitch.has_value())
+                        shifted = false;
+                    if (before.chord.size() != after.chord.size())
+                        shifted = false;
+                    for (size_t j = 0; j < before.chord.size()
+                                        && j < after.chord.size(); ++j)
+                        if (after.chord[j].value != before.chord[j].value + 1)
+                            shifted = false;
+                    if (lowered.events[i].pitch != before.pitch
+                        || lowered.events[i].chord != before.chord)
+                        shifted = false;
+                }
+            if (! shifted)
+            {
+                std::cout << "FAIL the transposition did not shift and restore: "
+                          << raised.error << lowered.error << '\n';
+                setApplicationReturnValue (1);
+            }
+            else
+            {
+                guerrero::ModulationSpec retro;
+                retro.kind = guerrero::ModulationKind::RetrogradeTime;
+                const auto once =
+                    guerrero::modulateEvents (composition.events, all, retro);
+                const auto twice = once.success
+                    ? guerrero::modulateEvents (once.events, all, retro)
+                    : guerrero::ModulationResult{};
+                bool involutive = twice.success;
+                if (involutive)
+                    for (size_t i = 0; i < composition.events.size(); ++i)
+                        if (twice.events[i].startTime
+                                != composition.events[i].startTime
+                            || twice.events[i].duration
+                                != composition.events[i].duration)
+                            involutive = false;
+                if (! involutive)
+                {
+                    std::cout << "FAIL the retrograde is not an involution: "
+                              << once.error << twice.error << '\n';
+                    setApplicationReturnValue (1);
+                }
+                else
+                {
+                    guerrero::Composition document = composition;
+                    document.events = raised.events;
+                    const auto saved = guerrero::saveComposition (document);
+                    const auto reloaded = saved.success
+                        ? guerrero::loadComposition (saved.text)
+                        : guerrero::CompositionLoadResult{};
+                    if (! saved.success || ! reloaded.success)
+                    {
+                        std::cout << "FAIL the modulated document did not reload: "
+                                  << saved.error << reloaded.error << '\n';
+                        setApplicationReturnValue (1);
+                    }
+                    else
+                    {
+                        std::cout << "transposed "
+                                  << (int) raised.provenance.changedEvents
+                                  << " events and restored them; retrograde "
+                                     "involution ok; hash "
+                                  << raised.provenance.outputHash << '\n';
+                    }
+                }
+            }
             quit();
             return;
         }

@@ -4,6 +4,7 @@
 
 #include "CompositionLabDocument.h"
 #include "GeneratorLabPanel.h"
+#include "ModulationPanel.h"
 #include "ScoreView.h"
 
 #include <utility>
@@ -67,6 +68,8 @@ private:
     juce::Label status;
     ScoreView scoreView;
     GeneratorLabPanel generatorPanel;
+    ModulationPanel modulationPanel;
+    juce::TabbedComponent tabs { juce::TabbedButtonBar::TabsAtTop };
 
     guerrero::Composition composition;
     bool hasComposition = false;

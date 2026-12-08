@@ -262,6 +262,28 @@ parameters), standalone matrix-transform operations (the Bezier generator
 carries the matrix), L-system grafts, the Cantor dashboard's extra controls,
 chaos "V to voices", and the spectra/biomorphic generators (Phase 7).
 
+Second wave (modulation over selected material): `core/Modulation.h` extends
+A3 from whole-thread transforms to event selections. An `EventSelection` names
+voices, materials and a half-open beat range (empty lists mean every voice or
+material). The operations are transpose pitch, invert pitch around a centre,
+retrograde time inside the selection span, scale durations, offset time,
+dynamic transpose, dynamic scale and material reassignment. Pitch operations
+cover chords, keep them ascending and refuse values outside 0..127; retrograde
+is an involution; duration factors and offsets are converted to exact rationals
+(1e6 denominator); dynamics are clamped to 0..1; and every result carries a
+provenance record with the changed-event count and an output hash. Operations
+return the whole event list and never mutate the composition.
+
+The lab gains a "Modulate" tab: operation, amount/centre/material, selection
+fields, "Apply to document" and a session undo of the previous event list.
+`--modulation-check <file>` transposes, restores, checks the retrograde
+involution and reloads the modulated document headlessly.
+
+Deferred from the second wave: spline interpolation and "special changes with
+the materials" (they need a curve interpolation layer and a material palette),
+random/weighted modulation, and persisting modulation provenance (it arrives
+with the Phase 5 reduction provenance).
+
 ### Phase 5 - reduction and condensation (4-6 weeks)
 
 Goal: the organisers that make generated material usable.
