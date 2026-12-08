@@ -227,6 +227,41 @@ generators.
 - Acceptance: each generator produces a documented, reproducible result; the
   host can load and project the output.
 
+Status (first wave): the framework now carries a `GeneratorDescriptor` (id,
+version, summary and typed parameter specs with bounds and defaults) and a
+platform-stable SplitMix64 `DeterministicRandom`, so the lab builds its panel
+from the engine declaration. The first wave is:
+
+- `cantor-set` v1 - the existing scaffold, unchanged and still golden.
+- `bezier-contour` v1 - a cubic Bezier with an optional 2x2 matrix on its
+  control points, sampled into one event per step.
+- `chaos-game` v1 - seeded vertices, contractor, rotation and iteration count;
+  the point's x maps into the span and y onto the pitch range.
+- `l-system` v1 - a two-stage rewrite/turtle with F, f, +, -, [, ], a
+  semicolon-separated rule list, an axiom, iteration and angle/step controls;
+  written and branch symbols are validated. Grafts (imported structures inside
+  the grammar) are deferred until the reduction/import layer exists.
+- `random-structures` v1 - seeded pitches, onsets and durations inside the
+  declared bounds.
+
+Each generator validates its own parameters, bounds every event (non-negative
+start, positive duration, pitch 0..127, a voice) and reports a provenance hash
+over the material. The golden fixtures live in `testGenerators` (count, hash,
+seed sensitivity, bounds, refusals) and the `composition_lab_probe` covers the
+algorithm-level expectations. `CompositionLab --generator-check` runs every
+built-in with its descriptor defaults, checks determinism and bounds, and
+saves/reloads each result as a V8 document.
+
+The lab UI lists the generators, builds a parameter panel from the descriptor,
+runs a preview, draws it over the score in a distinct colour, and appends the
+result to the document with fresh ids ("Send to document"). The preview is
+transient; the document stores only the sent events.
+
+Deferred from this wave: modulation tools (they need input material, not just
+parameters), standalone matrix-transform operations (the Bezier generator
+carries the matrix), L-system grafts, the Cantor dashboard's extra controls,
+chaos "V to voices", and the spectra/biomorphic generators (Phase 7).
+
 ### Phase 5 - reduction and condensation (4-6 weeks)
 
 Goal: the organisers that make generated material usable.

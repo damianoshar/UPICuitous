@@ -1,5 +1,7 @@
 #include "ScoreView.h"
 
+#include "guerrero/generator/Generator.h"
+
 #include <algorithm>
 #include <cmath>
 #include <set>
@@ -86,6 +88,14 @@ void ScoreView::setComposition (const guerrero::Composition* newComposition)
     repaint();
 }
 
+void ScoreView::setPreviewMaterial (
+    const guerrero::generator::GeneratedMaterial* material)
+{
+    previewMaterial = material;
+    computeExtents();
+    repaint();
+}
+
 void ScoreView::computeExtents()
 {
     timeEnd = 4.0;
@@ -156,6 +166,31 @@ void ScoreView::computeExtents()
             }
         }
     }
+    if (previewMaterial != nullptr)
+    {
+        for (const auto& event : previewMaterial->events)
+        {
+            addTime (event.startTime.toDouble() + event.duration.toDouble());
+            if (event.pitch.has_value())
+            {
+                if (! havePitch)
+                {
+                    pitchLo = pitchHi = event.pitch->value;
+                    havePitch = true;
+                }
+                else
+                {
+                    pitchLo = std::min (pitchLo, event.pitch->value);
+                    pitchHi = std::max (pitchHi, event.pitch->value);
+                }
+            }
+            for (const auto& chordPitch : event.chord)
+            {
+                pitchLo = std::min (pitchLo, chordPitch.value);
+                pitchHi = std::max (pitchHi, chordPitch.value);
+            }
+        }
+    }
     for (const auto& mass : composition->masses)
         addTime (mass.startTime.toDouble() + mass.duration.toDouble());
     for (const auto& section : composition->sections)
@@ -182,6 +217,9 @@ void ScoreView::computeExtents()
         seen.push_back (static_cast<int> (event.voiceId));
     for (const auto& event : composition->secondLayer)
         seen.push_back (static_cast<int> (event.voiceId));
+    if (previewMaterial != nullptr)
+        for (const auto& event : previewMaterial->events)
+            seen.push_back (static_cast<int> (event.voiceId));
     std::sort (seen.begin(), seen.end());
     seen.erase (std::unique (seen.begin(), seen.end()), seen.end());
     voices = std::move (seen);
@@ -830,6 +868,43 @@ void ScoreView::paint (juce::Graphics& g)
         }
     }
 
+    if (previewMaterial != nullptr)
+    {
+        const juce::Colour previewColour (0xffff78c8);
+        for (const auto& event : previewMaterial->events)
+        {
+            if (voiceFilter >= 0 && (int) event.voiceId != voiceFilter)
+                continue;
+
+            if (showStaff)
+            {
+                const float x = xForTime (event.startTime.toDouble());
+                if (x < plot.getX() - 10.0f || x > plot.getRight() + 10.0f)
+                    continue;
+                if (event.pitch.has_value())
+                {
+                    const float y = staffY (event.pitch->value,
+                                            (int) event.voiceId);
+                    g.setColour (previewColour);
+                    g.drawEllipse (x - 4.5f, y - 3.0f, 10.0f, 6.0f, 1.2f);
+                }
+                continue;
+            }
+
+            const auto r = eventRect (event);
+            if (r.isEmpty())
+                continue;
+            g.setColour (previewColour);
+            g.drawRect (r, 1.0f);
+            if (event.pitch.has_value())
+                for (const auto& chordPitch : event.chord)
+                    g.drawRect (juce::Rectangle<float> (
+                                    r.getX(), yForPitch (chordPitch.value) - 3.0f,
+                                    r.getWidth(), 6.0f),
+                                1.0f);
+        }
+    }
+
     auto readout = getLocalBounds().removeFromBottom (34).reduced (8, 3).toFloat();
     g.setColour (juce::Colour (0xff101014));
     g.fillRect (readout);
@@ -843,6 +918,10 @@ void ScoreView::paint (juce::Graphics& g)
         text = "Move over a note.  "
                + juce::String ((int) composition->events.size()) + " events, "
                + juce::String ((int) composition->secondLayer.size()) + " in the 2nd layer, "
+               + (previewMaterial != nullptr
+                      ? juce::String ((int) previewMaterial->events.size())
+                            + " previewed, "
+                      : juce::String())
                + juce::String ((int) voices.size()) + " voices, "
                + juce::String ((int) measureStarts.size()) + " measures";
     g.drawText (text, readout.reduced (4.0f, 0.0f).toNearestInt(),

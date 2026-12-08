@@ -88,6 +88,24 @@ CompositionLabComponent::CompositionLabComponent()
     addAndMakeVisible (status);
 
     addAndMakeVisible (scoreView);
+    addAndMakeVisible (generatorPanel);
+
+    generatorPanel.onPreviewChanged = [this]
+    {
+        scoreView.setPreviewMaterial (generatorPanel.preview());
+    };
+    generatorPanel.onDocumentChanged = [this]
+    {
+        scoreView.setComposition (&composition);
+        scoreView.setPreviewMaterial (generatorPanel.preview());
+        refreshVoiceFilter();
+        refreshMeasureBoxes();
+        refreshSegments();
+        status.setText ("Generator output added: "
+                            + juce::String ((int) composition.events.size())
+                            + " events.",
+                        juce::dontSendNotification);
+    };
 
     loadButton.onClick = [this]
     {
@@ -221,6 +239,7 @@ void CompositionLabComponent::loadDocument (const juce::File& file)
     hasComposition = true;
     hasSample = false;
     pouredBatches.clear();
+    generatorPanel.setComposition (&composition);
     scoreView.setComposition (&composition);
     refreshVoiceFilter();
     refreshMeasureBoxes();
@@ -660,6 +679,10 @@ void CompositionLabComponent::resized()
     segmentsBox.setBounds (actions.removeFromLeft (200));
 
     area.removeFromTop (6);
-    scoreView.setBounds (area);
+    auto body = area;
+    auto rightPanel = body.removeFromRight (340);
+    body.removeFromRight (8);
+    generatorPanel.setBounds (rightPanel);
+    scoreView.setBounds (body);
     juce::ignoreUnused (hasComposition);
 }

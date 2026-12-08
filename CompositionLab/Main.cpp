@@ -4,8 +4,10 @@
 #include "CompositionLabDocument.h"
 #include "guerrero/core/CompositionIO.h"
 #include "guerrero/core/Segmentation.h"
+#include "guerrero/generator/Generator.h"
 
 #include <algorithm>
+#include <cstdint>
 #include <iostream>
 
 // Phase 0: the composition laboratory shell. A separate JUCE app that links
@@ -216,6 +218,106 @@ public:
             return;
         }
 
+        const int generatorCheck = args.indexOf ("--generator-check");
+        if (generatorCheck >= 0)
+        {
+            auto registry = guerrero::generator::GeneratorRegistry::builtins();
+            int failures = 0;
+            for (const auto& id : registry.ids())
+            {
+                const auto* generator = registry.find (id);
+                if (generator == nullptr)
+                {
+                    std::cout << "FAIL missing " << id << '\n';
+                    ++failures;
+                    continue;
+                }
+                const auto descriptor = generator->describe();
+                guerrero::generator::GeneratorParams params;
+                for (const auto& spec : descriptor.params)
+                {
+                    using Kind = guerrero::generator::GeneratorParam::Kind;
+                    if (spec.kind == Kind::Number)
+                        params[spec.key] =
+                            guerrero::generator::GeneratorParam::makeNumber (spec.defaultValue);
+                    else if (spec.kind == Kind::Integer)
+                        params[spec.key] =
+                            guerrero::generator::GeneratorParam::makeInteger (
+                                (std::int64_t) spec.defaultValue);
+                    else if (spec.kind == Kind::Text)
+                        params[spec.key] =
+                            guerrero::generator::GeneratorParam::makeText (spec.defaultText);
+                    else
+                        params[spec.key] =
+                            guerrero::generator::GeneratorParam::makeBoolean (
+                                spec.defaultBoolean);
+                }
+
+                const auto first = registry.run (id, params, 12345);
+                const auto second = registry.run (id, params, 12345);
+                if (! first.success)
+                {
+                    std::cout << "FAIL " << id << ": " << first.error << '\n';
+                    ++failures;
+                    continue;
+                }
+                if (! second.success
+                    || second.provenance.outputHash != first.provenance.outputHash)
+                {
+                    std::cout << "FAIL " << id << ": not deterministic\n";
+                    ++failures;
+                    continue;
+                }
+
+                bool bounds = true;
+                for (const auto& event : first.material.events)
+                {
+                    if (! event.startTime.isValid()
+                        || event.startTime < guerrero::RationalBeatTime (0, 1)
+                        || ! event.duration.isValid()
+                        || ! (guerrero::RationalBeatTime (0, 1) < event.duration)
+                        || ! event.pitch.has_value()
+                        || event.pitch->value < 0 || event.pitch->value > 127
+                        || event.voiceId == 0)
+                        bounds = false;
+                }
+                if (! bounds)
+                {
+                    std::cout << "FAIL " << id << ": an event is out of bounds\n";
+                    ++failures;
+                    continue;
+                }
+
+                guerrero::Composition document;
+                document.version = guerrero::kCompositionFormatVersion;
+                document.events = first.material.events;
+                const auto saved = guerrero::saveComposition (document);
+                const auto reloaded = saved.success
+                    ? guerrero::loadComposition (saved.text)
+                    : guerrero::CompositionLoadResult{};
+                if (! document.validate() || ! saved.success
+                    || ! reloaded.success
+                    || reloaded.composition.events.size()
+                           != first.material.events.size())
+                {
+                    std::cout << "FAIL " << id
+                              << ": the generated document did not round-trip: "
+                              << saved.error << reloaded.error << '\n';
+                    ++failures;
+                    continue;
+                }
+
+                std::cout << id << " v" << descriptor.version
+                          << ": " << first.material.events.size()
+                          << " events, hash " << first.provenance.outputHash
+                          << ", document ok\n";
+            }
+            if (failures > 0)
+                setApplicationReturnValue (1);
+            quit();
+            return;
+        }
+
         mainWindow = std::make_unique<MainWindow> (getApplicationName());
 
         const int document = args.indexOf ("--document");
@@ -235,7 +337,7 @@ public:
         {
             setUsingNativeTitleBar (true);
             setContentOwned (new CompositionLabComponent(), true);
-            centreWithSize (980, 680);
+            centreWithSize (1280, 760);
             setVisible (true);
         }
 

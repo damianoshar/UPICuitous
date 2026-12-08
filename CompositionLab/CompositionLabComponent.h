@@ -3,6 +3,7 @@
 #include <JuceHeader.h>
 
 #include "CompositionLabDocument.h"
+#include "GeneratorLabPanel.h"
 #include "ScoreView.h"
 
 #include <utility>
@@ -65,6 +66,7 @@ private:
     juce::ComboBox voiceFilterBox;
     juce::Label status;
     ScoreView scoreView;
+    GeneratorLabPanel generatorPanel;
 
     guerrero::Composition composition;
     bool hasComposition = false;

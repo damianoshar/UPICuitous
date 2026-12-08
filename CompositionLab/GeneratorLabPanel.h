@@ -1,0 +1,74 @@
+#pragma once
+
+// The generator lab: choose a generator, edit its declared parameters, preview
+// the material over the score and send it into the document. The panel is
+// built from the engine's GeneratorDescriptor, so a new generator appears
+// without touching the UI.
+
+#include <JuceHeader.h>
+
+#include "guerrero/core/Types.h"
+#include "guerrero/generator/Generator.h"
+
+#include <functional>
+#include <memory>
+#include <string>
+#include <vector>
+
+class GeneratorLabPanel : public juce::Component
+{
+public:
+    GeneratorLabPanel();
+
+    void setComposition (guerrero::Composition* composition);
+
+    const guerrero::generator::GeneratedMaterial* preview() const;
+
+    std::function<void()> onPreviewChanged;
+    std::function<void()> onDocumentChanged;
+
+    void resized() override;
+    void paint (juce::Graphics& g) override;
+
+private:
+    struct ParamRow
+    {
+        std::string key;
+        juce::Rectangle<int> bounds;
+        bool isInteger = false;
+        bool isText = false;
+        bool isBoolean = false;
+        std::unique_ptr<juce::Label> label;
+        std::unique_ptr<juce::Slider> slider;
+        std::unique_ptr<juce::TextEditor> text;
+        std::unique_ptr<juce::ToggleButton> toggle;
+    };
+
+    void rebuildForGenerator();
+    void layoutRows();
+    void runPreview();
+    void sendToDocument();
+    void clearPreview();
+    guerrero::generator::GeneratorParams collectParams() const;
+    std::string selectedId() const;
+
+    guerrero::generator::GeneratorRegistry registry;
+    guerrero::Composition* composition = nullptr;
+    guerrero::generator::GeneratorResult previewResult;
+    bool hasPreview = false;
+
+    juce::Label title;
+    juce::ComboBox generatorBox;
+    juce::Label summary;
+    juce::Label seedLabel;
+    juce::TextEditor seedEditor;
+    juce::Viewport viewport;
+    juce::Component content;
+    std::vector<ParamRow> rows;
+    juce::TextButton runButton {"Run preview"};
+    juce::TextButton sendButton {"Send to document"};
+    juce::TextButton clearButton {"Clear preview"};
+    juce::Label status;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (GeneratorLabPanel)
+};
