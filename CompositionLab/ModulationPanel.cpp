@@ -83,9 +83,9 @@ ModulationPanel::ModulationPanel()
         addAndMakeVisible (editor);
     };
 
-    makeLabel (amountLabel, "Amount / factor / beats");
+    makeLabel (amountLabel, "Amount");
     makeEditor (amountEditor, "2", "-0123456789.");
-    makeLabel (centreLabel, "Inversion centre (quarter tones)");
+    makeLabel (centreLabel, "Invert centre");
     makeEditor (centreEditor, "72", "0123456789");
     makeLabel (materialLabel, "Material");
     makeEditor (materialEditor, "0", "0123456789");
@@ -112,8 +112,9 @@ ModulationPanel::ModulationPanel()
     status.setFont (juce::Font (juce::FontOptions (11.5f)));
     status.setColour (juce::Label::textColourId, juce::Colour (0xffc8ccd6));
     status.setJustificationType (juce::Justification::topLeft);
-    status.setText ("Operations apply to the document immediately; Undo restores the previous events.",
+    status.setText ("Apply; Undo restores the previous events.",
                     juce::dontSendNotification);
+    status.setMinimumHorizontalScale (0.7f);
     addAndMakeVisible (status);
 
     updateFields();

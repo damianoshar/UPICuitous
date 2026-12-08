@@ -14,7 +14,7 @@
 #include <vector>
 
 // The composition laboratory shell: load a document, show the multi-layer
-// score, and run the second-layer workstation and the scaffold generator.
+// score, and run the second-layer workstation and the lab tabs.
 class CompositionLabComponent : public juce::Component
 {
 public:
@@ -22,12 +22,12 @@ public:
 
     void loadDocument (const juce::File& file);
     void selectTab (int index);
+    void importStationPassage();
 
     void resized() override;
     void paint (juce::Graphics& g) override;
 
 private:
-    void runScaffold();
     void refreshVoiceFilter();
     void refreshMeasureBoxes();
     void refreshSegments();
@@ -41,7 +41,6 @@ private:
 
     juce::Label title;
     juce::TextButton loadButton {"Load document..."};
-    juce::TextButton scaffoldButton {"Run scaffold generator"};
     juce::TextButton exportButton {"Export MusicXML..."};
     juce::TextButton saveButton {"Save document..."};
     juce::TextButton takeSampleButton {"Take sample"};

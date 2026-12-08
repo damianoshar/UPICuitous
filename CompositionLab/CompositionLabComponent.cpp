@@ -2,7 +2,6 @@
 
 #include "guerrero/core/CompositionIO.h"
 #include "guerrero/core/Segmentation.h"
-#include "guerrero/generator/Generator.h"
 #include "guerrero/upic/CompositionMusicXml.h"
 
 #include <algorithm>
@@ -16,7 +15,6 @@ CompositionLabComponent::CompositionLabComponent()
     addAndMakeVisible (title);
 
     addAndMakeVisible (loadButton);
-    addAndMakeVisible (scaffoldButton);
     addAndMakeVisible (exportButton);
     addAndMakeVisible (saveButton);
     addAndMakeVisible (takeSampleButton);
@@ -91,7 +89,7 @@ CompositionLabComponent::CompositionLabComponent()
     tabs.addTab ("Generate", juce::Colour (0xff23252e), &generatorPanel, false);
     tabs.addTab ("Modulate", juce::Colour (0xff23252e), &modulationPanel, false);
     tabs.addTab ("Reduce", juce::Colour (0xff23252e), &reductionPanel, false);
-    tabs.addTab ("3D", juce::Colour (0xff23252e), &stationPanel, false);
+    tabs.addTab ("3D station", juce::Colour (0xff23252e), &stationPanel, false);
     tabs.addTab ("Export", juce::Colour (0xff23252e), &exportPanel, false);
     addAndMakeVisible (tabs);
 
@@ -138,8 +136,6 @@ CompositionLabComponent::CompositionLabComponent()
                     loadDocument (file);
             });
     };
-
-    scaffoldButton.onClick = [this] { runScaffold(); };
 
     exportButton.onClick = [this]
     {
@@ -239,6 +235,11 @@ CompositionLabComponent::CompositionLabComponent()
     undoPouredButton.onClick = [this] { undoPoured(); };
     previewButton.onClick = [this] { previewSample(); };
     removeSegmentButton.onClick = [this] { removeSelectedSegment(); };
+}
+
+void CompositionLabComponent::importStationPassage()
+{
+    stationPanel.importCurrentSelection();
 }
 
 void CompositionLabComponent::selectTab (int index)
@@ -616,28 +617,6 @@ void CompositionLabComponent::removeSelectedSegment()
                     juce::dontSendNotification);
 }
 
-void CompositionLabComponent::runScaffold()
-{
-    using namespace guerrero::generator;
-
-    auto registry = GeneratorRegistry::builtins();
-    GeneratorParams params;
-    params["iterations"] = GeneratorParam::makeInteger (4);
-    params["lowHz"] = GeneratorParam::makeNumber (220.0);
-    params["highHz"] = GeneratorParam::makeNumber (440.0);
-
-    const auto result = registry.run ("cantor-set", params, 1);
-    if (result.success)
-        status.setText ("Scaffold generator: "
-                            + juce::String ((int) result.material.events.size())
-                            + " events, hash "
-                            + juce::String ((juce::int64) result.provenance.outputHash),
-                        juce::dontSendNotification);
-    else
-        status.setText ("Scaffold generator failed: " + juce::String (result.error),
-                        juce::dontSendNotification);
-}
-
 void CompositionLabComponent::paint (juce::Graphics& g)
 {
     g.fillAll (juce::Colour (0xff16161a));
@@ -650,11 +629,9 @@ void CompositionLabComponent::resized()
     area.removeFromTop (4);
 
     auto top = area.removeFromTop (28);
-    loadButton.setBounds (top.removeFromLeft (120).reduced (0, 1));
+    loadButton.setBounds (top.removeFromLeft (130).reduced (0, 1));
     top.removeFromLeft (6);
-    scaffoldButton.setBounds (top.removeFromLeft (140).reduced (0, 1));
-    top.removeFromLeft (6);
-    exportButton.setBounds (top.removeFromLeft (120).reduced (0, 1));
+    exportButton.setBounds (top.removeFromLeft (130).reduced (0, 1));
     top.removeFromLeft (6);
     saveButton.setBounds (top.removeFromLeft (120).reduced (0, 1));
     top.removeFromLeft (6);

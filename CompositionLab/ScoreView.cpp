@@ -571,7 +571,7 @@ void ScoreView::paint (juce::Graphics& g)
             g.drawVerticalLine ((int) x, plot.getY(), plot.getBottom());
             if (i % 4 == 0)
             {
-                g.setColour (juce::Colour (0xff8a8f9e));
+                g.setColour (juce::Colour (0xffaeb4c4));
                 g.setFont (juce::Font (juce::FontOptions (12.0f)));
                 g.drawText ("m" + juce::String ((int) i + 1),
                             (int) x + 2, (int) plot.getY() + 2, 40, 14,
@@ -590,7 +590,7 @@ void ScoreView::paint (juce::Graphics& g)
             const float y = yForPitch (q);
             g.setColour (juce::Colour (0x22ffffff));
             g.drawHorizontalLine ((int) y, plot.getX(), plot.getRight());
-            g.setColour (juce::Colour (0xff8a8f9e));
+            g.setColour (juce::Colour (0xffaeb4c4));
             g.setFont (juce::Font (juce::FontOptions (11.0f)));
             g.drawText ("C" + juce::String (octave), (int) plot.getX() + 2,
                         (int) y - 12, 30, 11,

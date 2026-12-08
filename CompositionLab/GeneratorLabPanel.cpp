@@ -50,6 +50,7 @@ GeneratorLabPanel::GeneratorLabPanel()
     status.setJustificationType (juce::Justification::topLeft);
     status.setText ("Run a preview, then send it to the document.",
                     juce::dontSendNotification);
+    status.setMinimumHorizontalScale (0.7f);
     addAndMakeVisible (status);
 
     rebuildForGenerator();

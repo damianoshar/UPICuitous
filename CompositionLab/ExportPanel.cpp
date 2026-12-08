@@ -35,8 +35,9 @@ ExportPanel::ExportPanel()
     status.setFont (juce::Font (juce::FontOptions (11.5f)));
     status.setColour (juce::Label::textColourId, juce::Colour (0xffc8ccd6));
     status.setJustificationType (juce::Justification::topLeft);
-    status.setText ("The audition WAV is the shared offline renderer; the host plays the same document.",
+    status.setText ("Offline WAV audition; the host plays the document.",
                     juce::dontSendNotification);
+    status.setMinimumHorizontalScale (0.7f);
     addAndMakeVisible (status);
 }
 

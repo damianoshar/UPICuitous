@@ -20,6 +20,7 @@ public:
     Station3DPanel();
 
     void setComposition (guerrero::Composition* composition);
+    void importCurrentSelection();
     const std::vector<guerrero::MusicalEvent>* previewEvents() const;
 
     std::function<void()> onPreviewChanged;

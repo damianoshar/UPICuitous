@@ -157,8 +157,9 @@ Station3DPanel::Station3DPanel()
     status.setFont (juce::Font (juce::FontOptions (10.5f)));
     status.setColour (juce::Label::textColourId, juce::Colour (0xffc8ccd6));
     status.setJustificationType (juce::Justification::topLeft);
-    status.setText ("Import a passage, transform it, then project it back.",
+    status.setText ("Import, transform, then project it back.",
                     juce::dontSendNotification);
+    status.setMinimumHorizontalScale (0.7f);
     addAndMakeVisible (status);
 }
 
@@ -166,6 +167,11 @@ void Station3DPanel::setComposition (guerrero::Composition* newComposition)
 {
     composition = newComposition;
     undoStack.clear();
+}
+
+void Station3DPanel::importCurrentSelection()
+{
+    importPassage();
 }
 
 const std::vector<guerrero::MusicalEvent>* Station3DPanel::previewEvents() const

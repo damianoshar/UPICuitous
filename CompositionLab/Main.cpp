@@ -774,6 +774,8 @@ public:
             if (tab >= 0 && tab + 1 < args.size())
                 tabIndex = juce::jmax (0, args[tab + 1].getIntValue() - 1);
             mainWindow->getLabComponent().selectTab (tabIndex);
+            if (args.contains ("--station-demo"))
+                mainWindow->getLabComponent().importStationPassage();
             mainWindow->resized();
 
             auto* content = mainWindow->getContentComponent();

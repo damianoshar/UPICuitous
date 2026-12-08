@@ -137,3 +137,32 @@ ctest --test-dir guerrero/out/verify -C Release
 & $lab --second-layer-check UPICuitous/docs/fixtures/compositionlab-alignment.json
 & $lab --screenshot UPICuitous/docs/screenshots/compositionlab-generate.png --tab 1 --document UPICuitous/docs/fixtures/compositionlab-two-voices.json
 ```
+
+## 10. Automated visual layout checks
+
+The PNGs were checked without human eyes: Windows OCR at native and 2x/3x
+zoom, plus pixel statistics with PIL. This is a layout/text check, not an
+aesthetic verdict.
+
+- All five tabs render at 1440x860. The score region carries 4,297 saturated
+  (note/label) pixels and is identical across the tabs, as expected.
+- The 3D tab was captured with `--station-demo`, so the viewport contains the
+  imported four-point model (16.7% non-background pixels, 113 colours) and the
+  info line reads `points 4 voices 2 / x 0.00..2.00 y 60.0..79.0 z 0.30..0.80`.
+- Zoomed OCR reads every control group: Generate (all 13 parameter labels,
+  default values, summary), Modulate (Amount, Invert centre, Material, the
+  selection fields), Reduce (target voices, destination region, basins factor,
+  toggles, selection), 3D (import, transform, projection, toggles, all buttons,
+  info), Export (the three export buttons, handoff buttons, report text).
+- Status lines initially looked truncated at native OCR; 3x crops confirm the
+  full strings render (e.g. "Apply; Undo restores the previous events.",
+  "Preview, then apply; Undo restores the document.",
+  "Offline WAV audition; the host plays the document.").
+- Fixes made from this pass: removed the redundant top-row "Run scaffold
+  generator" (the generator lab supersedes it); renamed the tab "3D" to
+  "3D station"; shortened the modulation labels and the panel status defaults;
+  enabled shrink-to-fit on the status labels; brightened the measure and
+  note-name labels. The screenshots were regenerated after these fixes.
+- Remaining: the human aesthetic verdict (spacing, colour, score legibility,
+  viewport feel) and the device/plugin passes.
+

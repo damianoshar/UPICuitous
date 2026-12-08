@@ -135,8 +135,9 @@ ReductionPanel::ReductionPanel()
     status.setFont (juce::Font (juce::FontOptions (11.5f)));
     status.setColour (juce::Label::textColourId, juce::Colour (0xffc8ccd6));
     status.setJustificationType (juce::Justification::topLeft);
-    status.setText ("Preview first, then apply; Undo restores the previous document.",
+    status.setText ("Preview, then apply; Undo restores the document.",
                     juce::dontSendNotification);
+    status.setMinimumHorizontalScale (0.7f);
     addAndMakeVisible (status);
 
     updateFields();
