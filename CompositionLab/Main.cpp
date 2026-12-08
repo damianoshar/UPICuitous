@@ -139,7 +139,7 @@ public:
         {
             setUsingNativeTitleBar (true);
             setContentOwned (new CompositionLabComponent(), true);
-            centreWithSize (760, 520);
+            centreWithSize (900, 620);
             setVisible (true);
         }
 

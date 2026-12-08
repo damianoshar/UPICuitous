@@ -1,5 +1,7 @@
 #include "CompositionLabComponent.h"
 
+#include "guerrero/core/CompositionIO.h"
+#include "guerrero/core/Segmentation.h"
 #include "guerrero/generator/Generator.h"
 #include "guerrero/upic/CompositionMusicXml.h"
 
@@ -16,6 +18,14 @@ CompositionLabComponent::CompositionLabComponent()
     addAndMakeVisible (loadButton);
     addAndMakeVisible (scaffoldButton);
     addAndMakeVisible (exportButton);
+    addAndMakeVisible (saveButton);
+    addAndMakeVisible (addSegmentButton);
+    addAndMakeVisible (embedSegmentButton);
+    addAndMakeVisible (removeSegmentButton);
+    addAndMakeVisible (startMeasureBox);
+    addAndMakeVisible (endMeasureBox);
+    addAndMakeVisible (slotBox);
+    addAndMakeVisible (segmentsBox);
 
     for (auto* button : { &pitchBtn, &dynamicsBtn, &materialsBtn, &measuresBtn,
                           &massesBtn, &sectionsBtn, &densityBtn, &phrasesBtn,
@@ -124,6 +134,65 @@ CompositionLabComponent::CompositionLabComponent()
                                 juce::dontSendNotification);
             });
     };
+
+    saveButton.onClick = [this]
+    {
+        if (! hasComposition)
+        {
+            status.setText ("Load a composition first.", juce::dontSendNotification);
+            return;
+        }
+        saveChooser = std::make_unique<juce::FileChooser> (
+            "Save the composition document", juce::File(), "*.json");
+        saveChooser->launchAsync (
+            juce::FileBrowserComponent::saveMode
+                | juce::FileBrowserComponent::canSelectFiles
+                | juce::FileBrowserComponent::warnAboutOverwriting,
+            [this] (const juce::FileChooser& chooser)
+            {
+                const auto file = chooser.getResult();
+                if (file == juce::File())
+                    return;
+                const auto saved = guerrero::saveComposition (composition);
+                if (! saved.success)
+                {
+                    status.setText ("Save failed: " + juce::String (saved.error),
+                                    juce::dontSendNotification);
+                    return;
+                }
+                const auto text = juce::String::fromUTF8 (
+                    saved.text.data(), (int) saved.text.size());
+                if (! file.replaceWithText (text))
+                {
+                    status.setText ("Could not write " + file.getFullPathName(),
+                                    juce::dontSendNotification);
+                    return;
+                }
+                status.setText ("Saved " + file.getFileName(), juce::dontSendNotification);
+            });
+    };
+
+    slotBox.addItem ("8 slots", 8);
+    slotBox.addItem ("16 slots", 16);
+    slotBox.addItem ("32 slots", 32);
+    slotBox.setSelectedId (16, juce::dontSendNotification);
+
+    addSegmentButton.onClick = [this] { addSegmentFromSelection(); };
+    embedSegmentButton.onClick = [this] { checkSelectedSegment(); };
+
+    removeSegmentButton.onClick = [this]
+    {
+        const int index = selectedSegmentIndex();
+        if (index < 0)
+        {
+            status.setText ("Select a segment first.", juce::dontSendNotification);
+            return;
+        }
+        composition.segmentations.erase (composition.segmentations.begin() + index);
+        refreshSegments();
+        status.setText ("Removed segment " + juce::String (index + 1),
+                        juce::dontSendNotification);
+    };
 }
 
 void CompositionLabComponent::loadDocument (const juce::File& file)
@@ -141,6 +210,8 @@ void CompositionLabComponent::loadDocument (const juce::File& file)
     hasComposition = true;
     scoreView.setComposition (&composition);
     refreshVoiceFilter();
+    refreshMeasureBoxes();
+    refreshSegments();
     status.setText ("Loaded " + file.getFileName() + ": "
                         + juce::String ((int) composition.events.size()) + " events, "
                         + juce::String ((int) composition.masses.size()) + " masses, "
@@ -166,6 +237,151 @@ void CompositionLabComponent::refreshVoiceFilter()
 
     voiceFilterBox.setSelectedId (1, juce::dontSendNotification);
     scoreView.setVoiceFilter (-1);
+}
+
+void CompositionLabComponent::refreshMeasureBoxes()
+{
+    measureBeatStarts.clear();
+    startMeasureBox.clear (juce::dontSendNotification);
+    endMeasureBox.clear (juce::dontSendNotification);
+
+    double end = 0.0;
+    for (const auto& event : composition.events)
+        end = std::max (end, event.startTime.toDouble() + event.duration.toDouble());
+    for (const auto& mass : composition.masses)
+        end = std::max (end, mass.startTime.toDouble() + mass.duration.toDouble());
+    for (const auto& section : composition.sections)
+        end = std::max (end, section.startTime.toDouble() + section.duration.toDouble());
+    if (end <= 0.0)
+        end = 4.0;
+
+    guerrero::RationalBeatTime t;
+    measureBeatStarts.push_back (t);
+    while (t.toDouble() < end && measureBeatStarts.size() < 2001)
+    {
+        const auto meter = composition.meterForMeasure (
+            (std::uint32_t) (measureBeatStarts.size() - 1));
+        t = (t + guerrero::RationalBeatTime (
+                 4LL * (std::int64_t) meter.numerator, meter.denominator)).canonical();
+        measureBeatStarts.push_back (t);
+    }
+
+    const int count = juce::jmax (1, (int) measureBeatStarts.size() - 1);
+    for (int i = 1; i <= count; ++i)
+    {
+        startMeasureBox.addItem ("m" + juce::String (i), i);
+        endMeasureBox.addItem ("m" + juce::String (i), i);
+    }
+    startMeasureBox.setSelectedId (1, juce::dontSendNotification);
+    endMeasureBox.setSelectedId (count, juce::dontSendNotification);
+}
+
+void CompositionLabComponent::refreshSegments()
+{
+    segmentsBox.clear (juce::dontSendNotification);
+    for (size_t i = 0; i < composition.segmentations.size(); ++i)
+    {
+        const auto& segment = composition.segmentations[i];
+        segmentsBox.addItem (juce::String ((int) i + 1) + ". "
+                                 + juce::String (segment.name) + " ("
+                                 + juce::String (segment.slotCount) + " slots)",
+                             1 + (int) i);
+    }
+    if (! composition.segmentations.empty())
+        segmentsBox.setSelectedId (1, juce::dontSendNotification);
+    scoreView.repaint();
+}
+
+int CompositionLabComponent::selectedSegmentIndex() const
+{
+    const int id = segmentsBox.getSelectedId();
+    if (id < 1 || id - 1 >= (int) composition.segmentations.size())
+        return -1;
+    return id - 1;
+}
+
+void CompositionLabComponent::addSegmentFromSelection()
+{
+    if (! hasComposition || measureBeatStarts.size() < 2)
+    {
+        status.setText ("Load a composition first.", juce::dontSendNotification);
+        return;
+    }
+
+    const int count = (int) measureBeatStarts.size() - 1;
+    const int startId = startMeasureBox.getSelectedId();
+    const int endId = endMeasureBox.getSelectedId();
+    if (startId < 1 || endId < 1 || startId > count || endId > count
+        || endId < startId)
+    {
+        status.setText ("Choose a measure range whose end is at or after its start.",
+                        juce::dontSendNotification);
+        return;
+    }
+
+    guerrero::Segmentation segment;
+    segment.id = 1;
+    for (const auto& existing : composition.segmentations)
+        segment.id = std::max (segment.id, existing.id + 1);
+    segment.name = "segment " + std::to_string (segment.id);
+    segment.sourceStart = measureBeatStarts[(size_t) (startId - 1)];
+    segment.sourceDuration = measureBeatStarts[(size_t) endId] - segment.sourceStart;
+    segment.destinationStart = measureBeatStarts.back();
+    segment.slotCount = (std::uint32_t) juce::jmax (1, slotBox.getSelectedId());
+
+    composition.segmentations.push_back (segment);
+    refreshSegments();
+    segmentsBox.setSelectedId ((int) composition.segmentations.size(),
+                               juce::dontSendNotification);
+    checkSelectedSegment();
+}
+
+void CompositionLabComponent::checkSelectedSegment()
+{
+    const int index = selectedSegmentIndex();
+    if (index < 0)
+    {
+        status.setText ("Select a segment first.", juce::dontSendNotification);
+        return;
+    }
+
+    const auto& segment = composition.segmentations[(size_t) index];
+    const auto embedded = guerrero::embedSegmentation (composition, segment);
+    if (! embedded.success)
+    {
+        status.setText ("Segment " + juce::String (index + 1) + ": "
+                            + juce::String (embedded.error),
+                        juce::dontSendNotification);
+        return;
+    }
+
+    const auto expanded = guerrero::expandSegmentation (segment, embedded.events);
+    if (! expanded.success)
+    {
+        status.setText ("Segment " + juce::String (index + 1) + ": "
+                            + juce::String (expanded.error),
+                        juce::dontSendNotification);
+        return;
+    }
+
+    int exact = 0;
+    for (const auto& mapped : expanded.events)
+    {
+        const auto it = std::find_if (
+            composition.events.begin(), composition.events.end(),
+            [&mapped] (const guerrero::MusicalEvent& original)
+            { return original.id == mapped.id; });
+        if (it != composition.events.end() && it->startTime == mapped.startTime
+            && it->duration == mapped.duration)
+            ++exact;
+    }
+
+    status.setText ("Segment " + juce::String (index + 1) + ": "
+                        + juce::String ((int) embedded.events.size())
+                        + " events, " + juce::String (segment.slotCount)
+                        + " slots, exact " + juce::String (exact) + "/"
+                        + juce::String ((int) expanded.events.size()),
+                    juce::dontSendNotification);
 }
 
 void CompositionLabComponent::runScaffold()
@@ -202,13 +418,15 @@ void CompositionLabComponent::resized()
     area.removeFromTop (4);
 
     auto top = area.removeFromTop (28);
-    loadButton.setBounds (top.removeFromLeft (150).reduced (0, 1));
+    loadButton.setBounds (top.removeFromLeft (120).reduced (0, 1));
     top.removeFromLeft (6);
-    scaffoldButton.setBounds (top.removeFromLeft (180).reduced (0, 1));
+    scaffoldButton.setBounds (top.removeFromLeft (140).reduced (0, 1));
     top.removeFromLeft (6);
-    exportButton.setBounds (top.removeFromLeft (150).reduced (0, 1));
+    exportButton.setBounds (top.removeFromLeft (120).reduced (0, 1));
     top.removeFromLeft (6);
-    voiceFilterBox.setBounds (top.removeFromLeft (130).reduced (0, 1));
+    saveButton.setBounds (top.removeFromLeft (120).reduced (0, 1));
+    top.removeFromLeft (6);
+    voiceFilterBox.setBounds (top.removeFromLeft (110).reduced (0, 1));
     top.removeFromLeft (8);
     status.setBounds (top);
 
@@ -229,6 +447,22 @@ void CompositionLabComponent::resized()
     techniquesBtn.setBounds (layers2.removeFromLeft (90));
     tupletsBtn.setBounds (layers2.removeFromLeft (72));
     staffBtn.setBounds (layers2.removeFromLeft (60));
+
+    area.removeFromTop (2);
+    auto segments = area.removeFromTop (24);
+    startMeasureBox.setBounds (segments.removeFromLeft (64));
+    segments.removeFromLeft (4);
+    endMeasureBox.setBounds (segments.removeFromLeft (64));
+    segments.removeFromLeft (4);
+    slotBox.setBounds (segments.removeFromLeft (96));
+    segments.removeFromLeft (6);
+    addSegmentButton.setBounds (segments.removeFromLeft (100).reduced (0, 1));
+    segments.removeFromLeft (4);
+    embedSegmentButton.setBounds (segments.removeFromLeft (110).reduced (0, 1));
+    segments.removeFromLeft (4);
+    removeSegmentButton.setBounds (segments.removeFromLeft (80).reduced (0, 1));
+    segments.removeFromLeft (4);
+    segmentsBox.setBounds (segments.removeFromLeft (200));
 
     area.removeFromTop (6);
     scoreView.setBounds (area);

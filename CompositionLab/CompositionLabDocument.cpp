@@ -98,6 +98,8 @@ juce::String describeScore (const guerrero::Composition& composition)
     text << "sections: " << static_cast<int> (composition.sections.size()) << "\n";
     text << "meters: " << static_cast<int> (composition.meters.size()) << "\n";
     text << "phrases: " << static_cast<int> (composition.phrases.size()) << "\n";
+    text << "segmentations: " << static_cast<int> (composition.segmentations.size())
+         << "\n";
     text << "beats: " << juce::String (end, 3) << "\n";
     text << "pitch range: "
          << (havePitch ? juce::String (low) + ".." + juce::String (high)

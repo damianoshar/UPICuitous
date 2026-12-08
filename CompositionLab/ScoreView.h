@@ -30,6 +30,7 @@ public:
     void setShowTechniques (bool on)  { showTechniques = on; repaint(); }
     void setShowTuplets (bool on)     { showTuplets = on; repaint(); }
     void setShowStaff (bool on)       { showStaff = on; repaint(); }
+    void setShowSegments (bool on)    { showSegments = on; repaint(); }
 
     // -1 = all voices.
     void setVoiceFilter (int voice)   { voiceFilter = voice; repaint(); }
@@ -68,6 +69,7 @@ private:
     bool showTechniques = true;
     bool showTuplets = false;
     bool showStaff = false;
+    bool showSegments = true;
 
     int voiceFilter = -1;
     int hoveredEvent = -1;

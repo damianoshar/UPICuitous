@@ -492,6 +492,37 @@ void ScoreView::paint (juce::Graphics& g)
         }
     }
 
+    if (showSegments)
+    {
+        for (const auto& segment : composition->segmentations)
+        {
+            const float sourceX0 = xForTime (segment.sourceStart.toDouble());
+            const float sourceX1 = xForTime (segment.sourceStart.toDouble()
+                                             + segment.sourceDuration.toDouble());
+            const float destX0 = xForTime (segment.destinationStart.toDouble());
+            const float destX1 = xForTime (segment.destinationStart.toDouble()
+                                           + (double) segment.slotCount);
+
+            g.setColour (juce::Colour (0x99ff9060));
+            g.fillRect (sourceX0, plot.getY() + 2.0f,
+                        juce::jmax (1.0f, sourceX1 - sourceX0), 4.0f);
+
+            g.setColour (juce::Colour (0x9980b0ff));
+            g.fillRect (destX0, plot.getY() + 8.0f,
+                        juce::jmax (1.0f, destX1 - destX0), 4.0f);
+
+            const double slot = (destX1 - destX0)
+                                / (double) juce::jmax (1u, segment.slotCount);
+            for (uint32_t s = 0; s < segment.slotCount; ++s)
+            {
+                const float x = destX0 + (float) s * (float) slot;
+                g.setColour (juce::Colour (0x6680b0ff));
+                g.drawVerticalLine ((int) x, plot.getY() + 12.0f,
+                                    plot.getY() + 20.0f);
+            }
+        }
+    }
+
     if (showPhrases)
     {
         for (const auto& phrase : composition->phrases)

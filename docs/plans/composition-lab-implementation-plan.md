@@ -172,6 +172,29 @@ Goal: embed, encapsulate and convert structures into compact rhythmic objects.
 - Acceptance: a passage can be embedded and expanded back; the document
   round-trips; the host projection still works.
 
+Status: the record and the two operations are in the engine
+(`core/Segmentation.h`): `embedSegmentation` maps the events of a source span
+onto a destination slot mesh and `expandSegmentation` inverts it. The mapping
+is proportional in exact rationals, so the round-trip is exact by construction.
+A record stores the source start and duration in beats, the destination start,
+and the slot count.
+
+Slot mesh limits: 1..32 slots, with 16 and 32 as the working meshes the
+workstation offers (an 8-slot mesh is available for coarse material). One slot
+is one quarter beat, so a mesh always spans `slotCount` quarter beats at the
+destination: a 16-slot mesh compresses a 12-beat source span to 16 beats, and a
+32-slot mesh is the finest working mesh. The record is validated (positive
+source duration, non-negative starts, 1..32 slots, unique ids) and written only
+when the list is non-empty.
+
+The CompositionLab workstation builds a record from a measure range (start and
+last included measure), a slot mesh and the piece end as the destination, and
+shows the source and destination bands plus the destination slot ticks in the
+score. "Embed / expand" reports how many events the span contains and whether
+every one returned to its exact start and duration; "Save document..." writes
+the updated V8 document. `--segmentation-check <file>` runs the same check
+headlessly.
+
 ### Phase 4 - generator framework and first wave (6-8 weeks)
 
 Goal: the generator lab, starting with the best-documented, highest-value

@@ -20,11 +20,24 @@ public:
 private:
     void runScaffold();
     void refreshVoiceFilter();
+    void refreshMeasureBoxes();
+    void refreshSegments();
+    int selectedSegmentIndex() const;
+    void addSegmentFromSelection();
+    void checkSelectedSegment();
 
     juce::Label title;
     juce::TextButton loadButton {"Load document..."};
     juce::TextButton scaffoldButton {"Run scaffold generator"};
     juce::TextButton exportButton {"Export MusicXML..."};
+    juce::TextButton saveButton {"Save document..."};
+    juce::TextButton addSegmentButton {"Add segment"};
+    juce::TextButton embedSegmentButton {"Embed / expand"};
+    juce::TextButton removeSegmentButton {"Remove"};
+    juce::ComboBox startMeasureBox;
+    juce::ComboBox endMeasureBox;
+    juce::ComboBox slotBox;
+    juce::ComboBox segmentsBox;
     juce::ToggleButton pitchBtn {"Pitch"};
     juce::ToggleButton dynamicsBtn {"Dynamics"};
     juce::ToggleButton materialsBtn {"Materials"};
@@ -44,8 +57,10 @@ private:
     guerrero::Composition composition;
     bool hasComposition = false;
     std::vector<int> filterVoices;
+    std::vector<guerrero::RationalBeatTime> measureBeatStarts;
     std::unique_ptr<juce::FileChooser> fileChooser;
     std::unique_ptr<juce::FileChooser> exportChooser;
+    std::unique_ptr<juce::FileChooser> saveChooser;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (CompositionLabComponent)
 };
