@@ -358,13 +358,13 @@ namespace upic
         addAndMakeVisible (threadBox);
 
         gridEditor.setMultiLine (false);
-        gridEditor.setText ("5 6 7 8");
-        gridEditor.setTooltip ("Four subdivisions, each 5-8");
+        gridEditor.setText ("6 5 6 4");
+        gridEditor.setTooltip ("Four subdivisions, each 4-32");
         addAndMakeVisible (gridEditor);
 
         yacenteEditor.setMultiLine (false);
         yacenteEditor.setText ("3 2");
-        yacenteEditor.setTooltip ("The yacente counts, e.g. 3 2");
+        yacenteEditor.setTooltip ("Yacente counts: units, or units:weight, e.g. 3 2 or 3:1 2:3");
         addAndMakeVisible (yacenteEditor);
 
         repeatEditor.setMultiLine (false);
@@ -372,13 +372,27 @@ namespace upic
         repeatEditor.setTooltip ("Repeated material: repeats per event (0 = the rhythmic units)");
         addAndMakeVisible (repeatEditor);
 
+        durationPolicyBox.addItem ("Explicit", 1);
+        durationPolicyBox.addItem ("Random", 2);
+        durationPolicyBox.addItem ("Weighted", 3);
+        durationPolicyBox.setSelectedItemIndex (0, juce::dontSendNotification);
+        durationPolicyBox.setTooltip ("Yacente selection policy");
+        addAndMakeVisible (durationPolicyBox);
+
+        durationSeedEditor.setMultiLine (false);
+        durationSeedEditor.setText ("1");
+        durationSeedEditor.setTooltip ("Seed for the Random/Weighted yacente policy");
+        addAndMakeVisible (durationSeedEditor);
+
         previewButton.setButtonText ("Preview");
         previewButton.onClick = [this]
         {
             previewText.setText (previewRhythmAndMaterials (
                                      threadBox.getSelectedItemIndex(),
                                      gridEditor.getText(), yacenteEditor.getText(),
-                                     repeatEditor.getText().getIntValue()),
+                                     repeatEditor.getText().getIntValue(),
+                                     durationPolicyBox.getSelectedItemIndex(),
+                                     durationSeedEditor.getText()),
                                  juce::dontSendNotification);
         };
         addAndMakeVisible (previewButton);
@@ -813,7 +827,9 @@ namespace upic
 
     bool GuerreroWorkbench::buildRealisation (
         int threadIndex, const juce::String& gridText, const juce::String& yacenteText,
-        guerrero::RhythmicRealizationResult& out, juce::String& error) const
+        int policy, const juce::String& seedText,
+        guerrero::RhythmicRealizationResult& out, juce::String& error,
+        guerrero::RhythmicAddress* address) const
     {
         error.clear();
         if (document == nullptr || ! document->hasDocument())
@@ -839,7 +855,7 @@ namespace upic
         gridTokens.removeEmptyStrings();
         if (gridTokens.size() != 4)
         {
-            error = "the grid needs four subdivisions (5-8)";
+            error = "the grid needs four subdivisions (4-32)";
             return false;
         }
 
@@ -850,9 +866,9 @@ namespace upic
         for (const auto& token : gridTokens)
         {
             const int n = token.getIntValue();
-            if (n < 5 || n > 8)
+            if (n < 4 || n > 32)
             {
-                error = "a subdivision is outside 5-8";
+                error = "a subdivision is outside 4-32";
                 return false;
             }
             measure.subdivisions.push_back ((uint32_t) n);
@@ -866,18 +882,44 @@ namespace upic
         sequence.selectionPolicy = guerrero::DurationSelectionPolicy::Explicit;
         for (const auto& token : yacenteTokens)
         {
-            const int units = token.getIntValue();
+            const int colon = token.indexOfChar (':');
+            const int units = (colon >= 0 ? token.substring (0, colon) : token).getIntValue();
             if (units < 1)
             {
                 error = "a yacente count must be at least 1";
                 return false;
             }
-            sequence.durations.push_back ({ (uint32_t) units });
+            double weight = 1.0;
+            if (colon >= 0)
+            {
+                weight = token.substring (colon + 1).getDoubleValue();
+                if (! (weight >= 0.0))
+                {
+                    error = "a yacente weight must be non-negative";
+                    return false;
+                }
+            }
+            sequence.durations.push_back ({ (uint32_t) units, weight });
         }
         if (sequence.durations.empty())
         {
             error = "the yacente sequence is empty";
             return false;
+        }
+
+        if (policy == 1)
+            sequence.selectionPolicy = guerrero::DurationSelectionPolicy::RandomUniform;
+        else if (policy == 2)
+            sequence.selectionPolicy = guerrero::DurationSelectionPolicy::Weighted;
+        if (sequence.selectionPolicy != guerrero::DurationSelectionPolicy::Explicit)
+        {
+            const auto seed = seedText.trim();
+            if (seed.isEmpty())
+            {
+                error = "the random/weighted policy needs a seed";
+                return false;
+            }
+            sequence.selectionSeed = static_cast<std::uint64_t> (seed.getLargeIntValue());
         }
 
         // The realisation validates its generated ids against the events the
@@ -905,16 +947,28 @@ namespace upic
             error = out.error;
             return false;
         }
+
+        if (address != nullptr && ! out.resultant.durations.empty()
+            && ! out.resultant.durations.front().components.empty())
+        {
+            const auto& component = out.resultant.durations.front().components.front();
+            std::string addressError;
+            if (! guerrero::addressOf (grid, component.measure, component.beat,
+                                       component.firstSubdivision, *address, addressError))
+                *address = {};
+        }
         return true;
     }
 
     juce::String GuerreroWorkbench::previewRhythmAndMaterials (
         int threadIndex, const juce::String& gridText, const juce::String& yacenteText,
-        int repeatCount)
+        int repeatCount, int policy, const juce::String& seedText)
     {
         guerrero::RhythmicRealizationResult realised;
         juce::String error;
-        if (! buildRealisation (threadIndex, gridText, yacenteText, realised, error))
+        guerrero::RhythmicAddress address;
+        if (! buildRealisation (threadIndex, gridText, yacenteText, policy, seedText,
+                                realised, error, &address))
             return "Resultant: " + error;
 
         lastPreviewEvents = realised.events;
@@ -945,6 +999,13 @@ namespace upic
              << "held: " << (int) held.events.size() << " event(s)\n"
              << "repeated (x" << juce::String (juce::jmax (0, repeatCount)) << "): "
              << (int) repeated.events.size() << " event(s)";
+        text << "\npolicy: " << (policy == 2 ? "weighted" : policy == 1 ? "random" : "explicit");
+        if (address.tuplet > 0)
+            text << "\naddress: m" << (int) address.measure
+                 << " b" << (int) address.beat
+                 << " t" << (int) address.tuplet
+                 << " p" << (int) address.position
+                 << " slot" << (juce::int64) address.accumulatedSlot;
         resized();
         repaint();
         return text;
@@ -1155,7 +1216,9 @@ namespace upic
         error.clear();
         guerrero::RhythmicRealizationResult realised;
         if (! buildRealisation (threadBox.getSelectedItemIndex(), gridEditor.getText(),
-                                yacenteEditor.getText(), realised, error))
+                                yacenteEditor.getText(),
+                                durationPolicyBox.getSelectedItemIndex(),
+                                durationSeedEditor.getText(), realised, error))
             return false;
 
         std::string failure;
@@ -2217,6 +2280,12 @@ namespace upic
         previewButton.setBounds (top.removeFromLeft (100));
 
         area.removeFromTop (6);
+        auto policyRow = area.removeFromTop (28);
+        durationPolicyBox.setBounds (policyRow.removeFromLeft (130));
+        policyRow.removeFromLeft (6);
+        durationSeedEditor.setBounds (policyRow.removeFromLeft (100));
+
+        area.removeFromTop (6);
         auto eventRow = area.removeFromTop (28);
         eventBox.setBounds (eventRow.removeFromLeft (130));
         eventRow.removeFromLeft (6);
@@ -2405,6 +2474,8 @@ namespace upic
         gridEditor.setVisible (rhythm);
         yacenteEditor.setVisible (rhythm);
         repeatEditor.setVisible (rhythm);
+        durationPolicyBox.setVisible (rhythm);
+        durationSeedEditor.setVisible (rhythm);
         previewButton.setVisible (rhythm);
         previewText.setVisible (rhythm);
         eventBox.setVisible (rhythm);

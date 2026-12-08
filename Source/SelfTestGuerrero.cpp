@@ -3461,6 +3461,18 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
                  "Guerrero workbench: the rhythm canvas has three lanes",
                  juce::String (workbench.rhythmLaneCountForTest()));
 
+        // The widened mesh (4-32) and the hierarchical address.
+        const auto mesh = workbench.previewRhythmAndMaterials (0, "6 5 6 4", "3 2", 1);
+        t.check (mesh.contains ("Resultant:") && mesh.contains ("address: m0 b0 t6 p0 slot0"),
+                 "Guerrero workbench: the rhythmic mesh and its address", mesh);
+        const auto randomA = workbench.previewRhythmAndMaterials (0, "6 5 6 4", "3 2", 1, 1, "7");
+        const auto randomB = workbench.previewRhythmAndMaterials (0, "6 5 6 4", "3 2", 1, 1, "7");
+        t.check (randomA.contains ("policy: random") && randomA == randomB,
+                 "Guerrero workbench: the random yacente policy is deterministic", randomA);
+        t.check (workbench.previewRhythmAndMaterials (0, "6 5 6 4", "3 2", 1, 1, "")
+                     .contains ("needs a seed"),
+                 "Guerrero workbench: a random policy without a seed is refused");
+
         // --- Event editing + material assignment (A4) ----------------------
         juce::String eventError;
         const auto previewBase = document.revision();

@@ -88,7 +88,9 @@ namespace upic
         juce::String previewRhythmAndMaterials (int threadIndex,
                                                 const juce::String& gridText,
                                                 const juce::String& yacenteText,
-                                                int repeatCount);
+                                                int repeatCount,
+                                                int policy = 0,
+                                                const juce::String& seedText = {});
 
         //--------------------------------------------------------------------------
         // M3 doors: Voices + Masses.
@@ -198,8 +200,10 @@ namespace upic
         bool hasCurvePreview() const;
         bool buildRealisation (int threadIndex, const juce::String& gridText,
                                const juce::String& yacenteText,
+                               int policy, const juce::String& seedText,
                                guerrero::RhythmicRealizationResult& out,
-                               juce::String& error) const;
+                               juce::String& error,
+                               guerrero::RhythmicAddress* address = nullptr) const;
         void layoutVoices (juce::Rectangle<int> area);
         void layoutMasses (juce::Rectangle<int> area);
         void layoutForm (juce::Rectangle<int> area);
@@ -255,6 +259,8 @@ namespace upic
         // Rhythm (M2)
         juce::ComboBox threadBox;
         juce::TextEditor gridEditor, yacenteEditor, repeatEditor;
+        juce::ComboBox durationPolicyBox;
+        juce::TextEditor durationSeedEditor;
         juce::TextButton previewButton;
         juce::TextEditor previewText;
 
