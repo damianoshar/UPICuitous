@@ -2,7 +2,7 @@
 #include "MainComponent.h"
 #include "AndroidBars.h"
 #include "RecoveryRepository.h"
-#include "SelfTest.h"
+#include "SelfTests/SelfTest.h"
 
 //==============================================================================
 // The documentation screenshots. The app renders its own window offscreen -

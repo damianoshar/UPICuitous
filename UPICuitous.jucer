@@ -8,94 +8,105 @@
   <MAINGROUP id="mGr001" name="UPICuitous">
     <GROUP id="{9C2A51B4-6E01-4E7C-9D3A-1F0A7B2C4D5E}" name="Source">
       <FILE id="mNcpp1" name="Main.cpp" compile="1" resource="0" file="Source/Main.cpp"/>
-      <FILE id="sTst9" name="SelfTest.cpp" compile="1" resource="0" file="Source/SelfTest.cpp"/>
-      <FILE id="sTstH8" name="SelfTest.h" compile="0" resource="0" file="Source/SelfTest.h"/>
-      <FILE id="sTa10" name="SelfTestAudio.cpp" compile="1" resource="0" file="Source/SelfTestAudio.cpp"/>
-      <FILE id="sR9a11" name="SelfTestAudioThread.h" compile="0" resource="0" file="Source/SelfTestAudioThread.h"/>
-      <FILE id="sR9b12" name="SelfTestAudioLive.h" compile="0" resource="0" file="Source/SelfTestAudioLive.h"/>
-      <FILE id="sR9c13" name="SelfTestAudioRealtime.h" compile="0" resource="0" file="Source/SelfTestAudioRealtime.h"/>
-      <FILE id="sR9d14" name="SelfTestAudioTransport.h" compile="0" resource="0" file="Source/SelfTestAudioTransport.h"/>
-      <FILE id="sR9e15" name="SelfTestAudioMaterial.h" compile="0" resource="0" file="Source/SelfTestAudioMaterial.h"/>
-      <FILE id="sTe11" name="SelfTestEngine.cpp" compile="1" resource="0" file="Source/SelfTestEngine.cpp"/>
-      <FILE id="sR9f16" name="SelfTestEngineShared.h" compile="0" resource="0" file="Source/SelfTestEngineShared.h"/>
-      <FILE id="sR9g17" name="SelfTestEngineDsp.h" compile="0" resource="0" file="Source/SelfTestEngineDsp.h"/>
-      <FILE id="sR9h18" name="SelfTestEngineCursor.h" compile="0" resource="0" file="Source/SelfTestEngineCursor.h"/>
-      <FILE id="sR9i19" name="SelfTestEngineContinuity.h" compile="0" resource="0" file="Source/SelfTestEngineContinuity.h"/>
-      <FILE id="sR9j20" name="SelfTestEngineGolden.h" compile="0" resource="0" file="Source/SelfTestEngineGolden.h"/>
-      <FILE id="sTf12" name="SelfTestFiles.cpp" compile="1" resource="0" file="Source/SelfTestFiles.cpp"/>
-      <FILE id="sTd19" name="SelfTestDocument.cpp" compile="1" resource="0" file="Source/SelfTestDocument.cpp"/>
-      <FILE id="sTl18" name="SelfTestLayout.cpp" compile="1" resource="0" file="Source/SelfTestLayout.cpp"/>
-      <FILE id="sTt20" name="SelfTestTransport.cpp" compile="1" resource="0" file="Source/SelfTestTransport.cpp"/>
-      <FILE id="sTtm93" name="SelfTestTransportMachine.cpp" compile="1" resource="0" file="Source/SelfTestTransportMachine.cpp"/>
-      <FILE id="sSnp94" name="SelfTestSnapshotPublisher.cpp" compile="1" resource="0" file="Source/SelfTestSnapshotPublisher.cpp"/>
-      <FILE id="sTpr96" name="SelfTestPreviewRouter.cpp" compile="1" resource="0" file="Source/SelfTestPreviewRouter.cpp"/>
-      <FILE id="sTar97" name="SelfTestAudioRuntime.cpp" compile="1" resource="0" file="Source/SelfTestAudioRuntime.cpp"/>
-      <FILE id="sHst98" name="SelfTestStandaloneAudio.cpp" compile="1" resource="0" file="Source/SelfTestStandaloneAudio.cpp"/>
-      <FILE id="sPla00" name="SelfTestPlatformAdapters.cpp" compile="1" resource="0" file="Source/SelfTestPlatformAdapters.cpp"/>
-      <FILE id="sTb21" name="SelfTestBottomLayout.cpp" compile="1" resource="0" file="Source/SelfTestBottomLayout.cpp"/>
-      <FILE id="sTo22" name="SelfTestOverlayLayout.cpp" compile="1" resource="0" file="Source/SelfTestOverlayLayout.cpp"/>
-      <FILE id="sTd23" name="SelfTestDomain.cpp" compile="1" resource="0" file="Source/SelfTestDomain.cpp"/>
-      <FILE id="sTa24" name="SelfTestArc.cpp" compile="1" resource="0" file="Source/SelfTestArc.cpp"/>
-      <FILE id="sTg25" name="SelfTestArcGeometry.cpp" compile="1" resource="0" file="Source/SelfTestArcGeometry.cpp"/>
-      <FILE id="sTp26" name="SelfTestPageCodec.cpp" compile="1" resource="0" file="Source/SelfTestPageCodec.cpp"/>
-      <FILE id="sTg27" name="SelfTestArcGroup.cpp" compile="1" resource="0" file="Source/SelfTestArcGroup.cpp"/>
-      <FILE id="sTe28" name="SelfTestEnvelopeCodec.cpp" compile="1" resource="0" file="Source/SelfTestEnvelopeCodec.cpp"/>
-      <FILE id="sTw29" name="SelfTestWaveCodec.cpp" compile="1" resource="0" file="Source/SelfTestWaveCodec.cpp"/>
-      <FILE id="sTc30" name="SelfTestChannelCodec.cpp" compile="1" resource="0" file="Source/SelfTestChannelCodec.cpp"/>
-      <FILE id="sTs31" name="SelfTestSampleCodec.cpp" compile="1" resource="0" file="Source/SelfTestSampleCodec.cpp"/>
-      <FILE id="sTt32" name="SelfTestTuningCodec.cpp" compile="1" resource="0" file="Source/SelfTestTuningCodec.cpp"/>
-      <FILE id="sTs33" name="SelfTestSieveCodec.cpp" compile="1" resource="0" file="Source/SelfTestSieveCodec.cpp"/>
-      <FILE id="sTp34" name="SelfTestPerformanceCodec.cpp" compile="1" resource="0" file="Source/SelfTestPerformanceCodec.cpp"/>
-      <FILE id="sTf35" name="SelfTestFreqSpaceCodec.cpp" compile="1" resource="0" file="Source/SelfTestFreqSpaceCodec.cpp"/>
-      <FILE id="sDs36" name="SelfTestDocumentSession.cpp" compile="1" resource="0" file="Source/SelfTestDocumentSession.cpp"/>
-      <FILE id="sUh37" name="SelfTestUndoHistory.cpp" compile="1" resource="0" file="Source/SelfTestUndoHistory.cpp"/>
-      <FILE id="sSe38" name="SelfTestSelection.cpp" compile="1" resource="0" file="Source/SelfTestSelection.cpp"/>
-      <FILE id="sCm39" name="SelfTestCommands.cpp" compile="1" resource="0" file="Source/SelfTestCommands.cpp"/>
-      <FILE id="sMc40" name="SelfTestModelCommands.cpp" compile="1" resource="0" file="Source/SelfTestModelCommands.cpp"/>
-      <FILE id="sPc41" name="SelfTestPieceCodec.cpp" compile="1" resource="0" file="Source/SelfTestPieceCodec.cpp"/>
-      <FILE id="sDo45" name="SelfTestDocumentIO.cpp" compile="1" resource="0" file="Source/SelfTestDocumentIO.cpp"/>
-      <FILE id="sRr47" name="SelfTestRecoveryRepository.cpp" compile="1" resource="0" file="Source/SelfTestRecoveryRepository.cpp"/>
-      <FILE id="sLr48" name="SelfTestLibraryRepository.cpp" compile="1" resource="0" file="Source/SelfTestLibraryRepository.cpp"/>
-      <FILE id="sSr49" name="SelfTestScoreRender.cpp" compile="1" resource="0" file="Source/SelfTestScoreRender.cpp"/>
-      <FILE id="sCm50" name="SelfTestCoordinateMapper.cpp" compile="1" resource="0" file="Source/SelfTestCoordinateMapper.cpp"/>
-      <FILE id="sSh53" name="SelfTestScoreHitTest.cpp" compile="1" resource="0" file="Source/SelfTestScoreHitTest.cpp"/>
-      <FILE id="sEt55" name="SelfTestEditingTools.cpp" compile="1" resource="0" file="Source/SelfTestEditingTools.cpp"/>
-      <FILE id="sGt56" name="SelfTestGestureTransactions.cpp" compile="1" resource="0" file="Source/SelfTestGestureTransactions.cpp"/>
-      <FILE id="sMi57" name="SelfTestMaterialInspector.cpp" compile="1" resource="0" file="Source/SelfTestMaterialInspector.cpp"/>
-      <FILE id="sSp60" name="SelfTestSievePanel.cpp" compile="1" resource="0" file="Source/SelfTestSievePanel.cpp"/>
-      <FILE id="sFi61" name="SelfTestFrequencyInspector.cpp" compile="1" resource="0" file="Source/SelfTestFrequencyInspector.cpp"/>
-      <FILE id="sSq65" name="SelfTestSequenceTransport.cpp" compile="1" resource="0" file="Source/SelfTestSequenceTransport.cpp"/>
-      <FILE id="sCh67" name="SelfTestChannelControls.cpp" compile="1" resource="0" file="Source/SelfTestChannelControls.cpp"/>
-      <FILE id="sMo68" name="SelfTestModulationControls.cpp" compile="1" resource="0" file="Source/SelfTestModulationControls.cpp"/>
-      <FILE id="sMs69" name="SelfTestMidiSettings.cpp" compile="1" resource="0" file="Source/SelfTestMidiSettings.cpp"/>
-      <FILE id="sSm70" name="SelfTestSampleMaterial.cpp" compile="1" resource="0" file="Source/SelfTestSampleMaterial.cpp"/>
-      <FILE id="sLi71" name="SelfTestLiveInput.cpp" compile="1" resource="0" file="Source/SelfTestLiveInput.cpp"/>
-      <FILE id="sPm72" name="SelfTestPhaseModulation.cpp" compile="1" resource="0" file="Source/SelfTestPhaseModulation.cpp"/>
-      <FILE id="sOc73" name="SelfTestOverlayCard.cpp" compile="1" resource="0" file="Source/SelfTestOverlayCard.cpp"/>
-      <FILE id="sCt74" name="SelfTestCardTheme.cpp" compile="1" resource="0" file="Source/SelfTestCardTheme.cpp"/>
-      <FILE id="sCp75" name="SelfTestCurvePlot.cpp" compile="1" resource="0" file="Source/SelfTestCurvePlot.cpp"/>
-      <FILE id="sCn76" name="SelfTestCanvasTheme.cpp" compile="1" resource="0" file="Source/SelfTestCanvasTheme.cpp"/>
-      <FILE id="sLt77" name="SelfTestListTheme.cpp" compile="1" resource="0" file="Source/SelfTestListTheme.cpp"/>
-      <FILE id="sTr83" name="SelfTestThemeRegistry.cpp" compile="1" resource="0" file="Source/SelfTestThemeRegistry.cpp"/>
-      <FILE id="sLf84" name="SelfTestLookAndFeel.cpp" compile="1" resource="0" file="Source/SelfTestLookAndFeel.cpp"/>
-      <FILE id="sCtl86" name="SelfTestControlTheme.cpp" compile="1" resource="0" file="Source/SelfTestControlTheme.cpp"/>
-      <FILE id="sTxt87" name="SelfTestTextTheme.cpp" compile="1" resource="0" file="Source/SelfTestTextTheme.cpp"/>
-      <FILE id="sArc89" name="SelfTestArcListTheme.cpp" compile="1" resource="0" file="Source/SelfTestArcListTheme.cpp"/>
-      <FILE id="sTy91" name="SelfTestTypeTheme.cpp" compile="1" resource="0" file="Source/SelfTestTypeTheme.cpp"/>
-      <FILE id="sTm13" name="SelfTestMidi.cpp" compile="1" resource="0" file="Source/SelfTestMidi.cpp"/>
-      <FILE id="sTd14" name="SelfTestModel.cpp" compile="1" resource="0" file="Source/SelfTestModel.cpp"/>
-      <FILE id="sR8p03" name="SelfTestModelPitch.h" compile="0" resource="0" file="Source/SelfTestModelPitch.h"/>
-      <FILE id="sR8t04" name="SelfTestModelTuning.h" compile="0" resource="0" file="Source/SelfTestModelTuning.h"/>
-      <FILE id="sR8l05" name="SelfTestModelLibrary.h" compile="0" resource="0" file="Source/SelfTestModelLibrary.h"/>
-      <FILE id="sR8s06" name="SelfTestModelStructure.h" compile="0" resource="0" file="Source/SelfTestModelStructure.h"/>
-      <FILE id="sR8m07" name="SelfTestModelModulation.h" compile="0" resource="0" file="Source/SelfTestModelModulation.h"/>
-      <FILE id="sR8f08" name="SelfTestModelPerformance.h" compile="0" resource="0" file="Source/SelfTestModelPerformance.h"/>
-      <FILE id="sR8w09" name="SelfTestModelWorkspace.h" compile="0" resource="0" file="Source/SelfTestModelWorkspace.h"/>
-      <FILE id="sR8g10" name="SelfTestModelFormat.h" compile="0" resource="0" file="Source/SelfTestModelFormat.h"/>
-      <FILE id="sTs15" name="SelfTestSnapshot.cpp" compile="1" resource="0" file="Source/SelfTestSnapshot.cpp"/>
-      <FILE id="sTu16" name="SelfTestUi.cpp" compile="1" resource="0" file="Source/SelfTestUi.cpp"/>
-      <FILE id="sTk17" name="SelfTestKnob.cpp" compile="1" resource="0"
-            file="Source/SelfTestKnob.cpp"/>
+      <GROUP id="{5F2E7A10-9B3C-4D8E-A1F2-6C7D8E9F0A1B}" name="SelfTests">
+        <FILE id="sTst9" name="SelfTest.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTest.cpp"/>
+        <FILE id="sTstH8" name="SelfTest.h" compile="0" resource="0" file="Source/SelfTests/SelfTest.h"/>
+        <FILE id="sTa10" name="SelfTestAudio.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestAudio.cpp"/>
+        <FILE id="sR9a11" name="SelfTestAudioThread.h" compile="0" resource="0" file="Source/SelfTests/SelfTestAudioThread.h"/>
+        <FILE id="sR9b12" name="SelfTestAudioLive.h" compile="0" resource="0" file="Source/SelfTests/SelfTestAudioLive.h"/>
+        <FILE id="sR9c13" name="SelfTestAudioRealtime.h" compile="0" resource="0" file="Source/SelfTests/SelfTestAudioRealtime.h"/>
+        <FILE id="sR9d14" name="SelfTestAudioTransport.h" compile="0" resource="0" file="Source/SelfTests/SelfTestAudioTransport.h"/>
+        <FILE id="sR9e15" name="SelfTestAudioMaterial.h" compile="0" resource="0" file="Source/SelfTests/SelfTestAudioMaterial.h"/>
+        <FILE id="sTe11" name="SelfTestEngine.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestEngine.cpp"/>
+        <FILE id="sR9f16" name="SelfTestEngineShared.h" compile="0" resource="0" file="Source/SelfTests/SelfTestEngineShared.h"/>
+        <FILE id="sR9g17" name="SelfTestEngineDsp.h" compile="0" resource="0" file="Source/SelfTests/SelfTestEngineDsp.h"/>
+        <FILE id="sR9h18" name="SelfTestEngineCursor.h" compile="0" resource="0" file="Source/SelfTests/SelfTestEngineCursor.h"/>
+        <FILE id="sR9i19" name="SelfTestEngineContinuity.h" compile="0" resource="0" file="Source/SelfTests/SelfTestEngineContinuity.h"/>
+        <FILE id="sR9j20" name="SelfTestEngineGolden.h" compile="0" resource="0" file="Source/SelfTests/SelfTestEngineGolden.h"/>
+        <FILE id="sTf12" name="SelfTestFiles.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestFiles.cpp"/>
+        <FILE id="sTd19" name="SelfTestDocument.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestDocument.cpp"/>
+        <FILE id="sTl18" name="SelfTestLayout.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestLayout.cpp"/>
+        <FILE id="sTt20" name="SelfTestTransport.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestTransport.cpp"/>
+        <FILE id="sTtm93" name="SelfTestTransportMachine.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestTransportMachine.cpp"/>
+        <FILE id="sSnp94" name="SelfTestSnapshotPublisher.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestSnapshotPublisher.cpp"/>
+        <FILE id="sTpr96" name="SelfTestPreviewRouter.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestPreviewRouter.cpp"/>
+        <FILE id="sTar97" name="SelfTestAudioRuntime.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestAudioRuntime.cpp"/>
+        <FILE id="sHst98" name="SelfTestStandaloneAudio.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestStandaloneAudio.cpp"/>
+        <FILE id="sPla00" name="SelfTestPlatformAdapters.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestPlatformAdapters.cpp"/>
+        <FILE id="sTb21" name="SelfTestBottomLayout.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestBottomLayout.cpp"/>
+        <FILE id="sTo22" name="SelfTestOverlayLayout.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestOverlayLayout.cpp"/>
+        <FILE id="sTd23" name="SelfTestDomain.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestDomain.cpp"/>
+        <FILE id="sTa24" name="SelfTestArc.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestArc.cpp"/>
+        <FILE id="sTg25" name="SelfTestArcGeometry.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestArcGeometry.cpp"/>
+        <FILE id="sTp26" name="SelfTestPageCodec.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestPageCodec.cpp"/>
+        <FILE id="sTg27" name="SelfTestArcGroup.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestArcGroup.cpp"/>
+        <FILE id="sTe28" name="SelfTestEnvelopeCodec.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestEnvelopeCodec.cpp"/>
+        <FILE id="sTw29" name="SelfTestWaveCodec.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestWaveCodec.cpp"/>
+        <FILE id="sTc30" name="SelfTestChannelCodec.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestChannelCodec.cpp"/>
+        <FILE id="sTs31" name="SelfTestSampleCodec.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestSampleCodec.cpp"/>
+        <FILE id="sTt32" name="SelfTestTuningCodec.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestTuningCodec.cpp"/>
+        <FILE id="sTs33" name="SelfTestSieveCodec.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestSieveCodec.cpp"/>
+        <FILE id="sTp34" name="SelfTestPerformanceCodec.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestPerformanceCodec.cpp"/>
+        <FILE id="sTf35" name="SelfTestFreqSpaceCodec.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestFreqSpaceCodec.cpp"/>
+        <FILE id="sDs36" name="SelfTestDocumentSession.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestDocumentSession.cpp"/>
+        <FILE id="sUh37" name="SelfTestUndoHistory.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestUndoHistory.cpp"/>
+        <FILE id="sSe38" name="SelfTestSelection.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestSelection.cpp"/>
+        <FILE id="sCm39" name="SelfTestCommands.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestCommands.cpp"/>
+        <FILE id="sMc40" name="SelfTestModelCommands.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestModelCommands.cpp"/>
+        <FILE id="sPc41" name="SelfTestPieceCodec.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestPieceCodec.cpp"/>
+        <FILE id="sDo45" name="SelfTestDocumentIO.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestDocumentIO.cpp"/>
+        <FILE id="sRr47" name="SelfTestRecoveryRepository.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestRecoveryRepository.cpp"/>
+        <FILE id="sLr48" name="SelfTestLibraryRepository.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestLibraryRepository.cpp"/>
+        <FILE id="sSr49" name="SelfTestScoreRender.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestScoreRender.cpp"/>
+        <FILE id="sCm50" name="SelfTestCoordinateMapper.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestCoordinateMapper.cpp"/>
+        <FILE id="sSh53" name="SelfTestScoreHitTest.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestScoreHitTest.cpp"/>
+        <FILE id="sEt55" name="SelfTestEditingTools.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestEditingTools.cpp"/>
+        <FILE id="sGt56" name="SelfTestGestureTransactions.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestGestureTransactions.cpp"/>
+        <FILE id="sMi57" name="SelfTestMaterialInspector.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestMaterialInspector.cpp"/>
+        <FILE id="sSp60" name="SelfTestSievePanel.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestSievePanel.cpp"/>
+        <FILE id="sFi61" name="SelfTestFrequencyInspector.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestFrequencyInspector.cpp"/>
+        <FILE id="sSq65" name="SelfTestSequenceTransport.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestSequenceTransport.cpp"/>
+        <FILE id="sCh67" name="SelfTestChannelControls.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestChannelControls.cpp"/>
+        <FILE id="sMo68" name="SelfTestModulationControls.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestModulationControls.cpp"/>
+        <FILE id="sMs69" name="SelfTestMidiSettings.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestMidiSettings.cpp"/>
+        <FILE id="sSm70" name="SelfTestSampleMaterial.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestSampleMaterial.cpp"/>
+        <FILE id="sLi71" name="SelfTestLiveInput.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestLiveInput.cpp"/>
+        <FILE id="sPm72" name="SelfTestPhaseModulation.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestPhaseModulation.cpp"/>
+        <FILE id="sOc73" name="SelfTestOverlayCard.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestOverlayCard.cpp"/>
+        <FILE id="sCt74" name="SelfTestCardTheme.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestCardTheme.cpp"/>
+        <FILE id="sCp75" name="SelfTestCurvePlot.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestCurvePlot.cpp"/>
+        <FILE id="sCn76" name="SelfTestCanvasTheme.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestCanvasTheme.cpp"/>
+        <FILE id="sLt77" name="SelfTestListTheme.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestListTheme.cpp"/>
+        <FILE id="sTr83" name="SelfTestThemeRegistry.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestThemeRegistry.cpp"/>
+        <FILE id="sLf84" name="SelfTestLookAndFeel.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestLookAndFeel.cpp"/>
+        <FILE id="sCtl86" name="SelfTestControlTheme.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestControlTheme.cpp"/>
+        <FILE id="sTxt87" name="SelfTestTextTheme.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestTextTheme.cpp"/>
+        <FILE id="sArc89" name="SelfTestArcListTheme.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestArcListTheme.cpp"/>
+        <FILE id="sTy91" name="SelfTestTypeTheme.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestTypeTheme.cpp"/>
+        <FILE id="sTm13" name="SelfTestMidi.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestMidi.cpp"/>
+        <FILE id="sTd14" name="SelfTestModel.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestModel.cpp"/>
+        <FILE id="sR8p03" name="SelfTestModelPitch.h" compile="0" resource="0" file="Source/SelfTests/SelfTestModelPitch.h"/>
+        <FILE id="sR8t04" name="SelfTestModelTuning.h" compile="0" resource="0" file="Source/SelfTests/SelfTestModelTuning.h"/>
+        <FILE id="sR8l05" name="SelfTestModelLibrary.h" compile="0" resource="0" file="Source/SelfTests/SelfTestModelLibrary.h"/>
+        <FILE id="sR8s06" name="SelfTestModelStructure.h" compile="0" resource="0" file="Source/SelfTests/SelfTestModelStructure.h"/>
+        <FILE id="sR8m07" name="SelfTestModelModulation.h" compile="0" resource="0" file="Source/SelfTests/SelfTestModelModulation.h"/>
+        <FILE id="sR8f08" name="SelfTestModelPerformance.h" compile="0" resource="0" file="Source/SelfTests/SelfTestModelPerformance.h"/>
+        <FILE id="sR8w09" name="SelfTestModelWorkspace.h" compile="0" resource="0" file="Source/SelfTests/SelfTestModelWorkspace.h"/>
+        <FILE id="sR8g10" name="SelfTestModelFormat.h" compile="0" resource="0" file="Source/SelfTests/SelfTestModelFormat.h"/>
+        <FILE id="sTs15" name="SelfTestSnapshot.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestSnapshot.cpp"/>
+        <FILE id="sTu16" name="SelfTestUi.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestUi.cpp"/>
+        <FILE id="sTk17" name="SelfTestKnob.cpp" compile="1" resource="0"
+              file="Source/SelfTests/SelfTestKnob.cpp"/>
+        <FILE id="wp7Tst05" name="SelfTestWP7.cpp" compile="1" resource="0"
+              file="Source/SelfTests/SelfTestWP7.cpp"/>
+        <FILE id="sW7s01" name="SelfTestWP7Shared.h" compile="0" resource="0" file="Source/SelfTests/SelfTestWP7Shared.h"/>
+        <FILE id="sW7l02" name="SelfTestWP7Library.h" compile="0" resource="0" file="Source/SelfTests/SelfTestWP7Library.h"/>
+        <FILE id="sW7a03" name="SelfTestWP7Analysis.h" compile="0" resource="0" file="Source/SelfTests/SelfTestWP7Analysis.h"/>
+        <FILE id="sW7p04" name="SelfTestWP7Panel.h" compile="0" resource="0" file="Source/SelfTests/SelfTestWP7Panel.h"/>
+        <FILE id="sW7c05" name="SelfTestWP7Commands.h" compile="0" resource="0" file="Source/SelfTests/SelfTestWP7Commands.h"/>
+        <FILE id="sW7i06" name="SelfTestWP7Independence.h" compile="0" resource="0" file="Source/SelfTests/SelfTestWP7Independence.h"/>
+        <FILE id="sW7r07" name="SelfTestWP7Realtime.h" compile="0" resource="0" file="Source/SelfTests/SelfTestWP7Realtime.h"/>
+      </GROUP>
       <FILE id="aCnt17" name="AllocCounter.h" compile="0" resource="0" file="Source/AllocCounter.h"/>
       <FILE id="mCcpp2" name="MainComponent.cpp" compile="1" resource="0"
             file="Source/MainComponent.cpp"/>
@@ -142,15 +153,6 @@
             file="Source/SampleAnalysis.h"/>
       <FILE id="wp7Pnl04" name="SampleExtractPanel.h" compile="0" resource="0"
             file="Source/SampleExtractPanel.h"/>
-      <FILE id="wp7Tst05" name="SelfTestWP7.cpp" compile="1" resource="0"
-            file="Source/SelfTestWP7.cpp"/>
-      <FILE id="sW7s01" name="SelfTestWP7Shared.h" compile="0" resource="0" file="Source/SelfTestWP7Shared.h"/>
-      <FILE id="sW7l02" name="SelfTestWP7Library.h" compile="0" resource="0" file="Source/SelfTestWP7Library.h"/>
-      <FILE id="sW7a03" name="SelfTestWP7Analysis.h" compile="0" resource="0" file="Source/SelfTestWP7Analysis.h"/>
-      <FILE id="sW7p04" name="SelfTestWP7Panel.h" compile="0" resource="0" file="Source/SelfTestWP7Panel.h"/>
-      <FILE id="sW7c05" name="SelfTestWP7Commands.h" compile="0" resource="0" file="Source/SelfTestWP7Commands.h"/>
-      <FILE id="sW7i06" name="SelfTestWP7Independence.h" compile="0" resource="0" file="Source/SelfTestWP7Independence.h"/>
-      <FILE id="sW7r07" name="SelfTestWP7Realtime.h" compile="0" resource="0" file="Source/SelfTestWP7Realtime.h"/>
       <FILE id="mChdr3" name="MainComponent.h" compile="0" resource="0" file="Source/MainComponent.h"/>
       <FILE id="icMap1" name="UpicButtonIcons.h" compile="0" resource="0" file="Source/UpicButtonIcons.h"/>
       <FILE id="icData2" name="UpicButtonIconData.h" compile="0" resource="0" file="Source/UpicButtonIconData.h"/>

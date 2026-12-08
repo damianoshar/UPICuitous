@@ -42,10 +42,13 @@ function Get-UpicJucerSourceEntries([string] $jucerText) {
     try { [xml] $x = $jucerText }
     catch { return $out }
     foreach ($node in $x.SelectNodes("//FILE")) {
-        $f = $node.GetAttribute("file")
+        $f = $node.GetAttribute("file") -replace '\\', '/'
         if ($f -like "Source/*") {
             $out += [pscustomobject]@{
-                Name    = [IO.Path]::GetFileName(($f -replace '\\', '/'))
+                Name    = [IO.Path]::GetFileName($f)
+                # the path under Source/, so a file in a subdirectory (the
+                # selftests live in Source/SelfTests) keeps its directory
+                Path    = $f.Substring("Source/".Length)
                 # only an explicit compile="0" means "not compiled" - the
                 # Projucer writes compile="1" for a translation unit
                 Compile = ($node.GetAttribute("compile") -ne "0")
@@ -130,7 +133,10 @@ function Test-UpicAndroidSourceList([string] $cmakeText) {
 function Get-UpicSourceEntryLines($entries, [string] $indent) {
     $out = @()
     foreach ($e in $entries) {
-        $out += ($indent + '"../../../Source/' + $e.Name + '"')
+        # Path carries the subdirectory (Source/SelfTests/...); synthetic
+        # entries in the checker's own tests may carry only Name.
+        $path = if ($e.PSObject.Properties['Path']) { $e.Path } else { $e.Name }
+        $out += ($indent + '"../../../Source/' + $path + '"')
     }
     return $out
 }

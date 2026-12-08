@@ -218,8 +218,13 @@ function Get-SourceCppFiles([string] $repoRoot) {
     $out = @()
     $dir = Join-Path $repoRoot "Source"
     if (-not (Test-Path $dir)) { return $out }
-    foreach ($f in (Get-ChildItem $dir -File -Filter "*.cpp" | Sort-Object Name)) {
-        $out += "Source/" + $f.Name
+    # Recurse: the selftests live in Source/SelfTests. The .vs directory is
+    # an editor cache, not part of the tree.
+    foreach ($f in (Get-ChildItem $dir -Recurse -File -Filter "*.cpp" |
+                    Where-Object { $_.FullName -notmatch '[\\/]\.' } |
+                    Sort-Object FullName)) {
+        $rel = $f.FullName.Substring($dir.Length + 1) -replace '\\', '/'
+        $out += "Source/" + $rel
     }
     return $out
 }
@@ -265,9 +270,12 @@ function Get-CMakeTargetSources([string] $repoRoot, [string] $target) {
 
 function Get-VisualStudioSourceFilesFromText([string] $text) {
     $out = @()
+    # The generated project may put a source in a subdirectory
+    # (Source\SelfTests\SelfTest.cpp); the manifest compares leaf names.
     foreach ($m in [regex]::Matches($text,
-             'ClCompile Include="\.\.[\\/]\.\.[\\/]Source[\\/]([A-Za-z0-9_]+\.cpp)"')) {
-        $out += $m.Groups[1].Value
+             'ClCompile Include="\.\.[\\/]\.\.[\\/]Source[\\/]([^"]+\.cpp)"')) {
+        $leaf = [IO.Path]::GetFileName(($m.Groups[1].Value -replace '\\', '/'))
+        $out += $leaf
     }
     return @($out | Sort-Object -Unique)
 }
@@ -307,7 +315,11 @@ function Get-TreeManifest([string] $repoRoot) {
         $androidReadable = Test-UpicAndroidSourceList $androidText
         if ($androidReadable) {
             $synced = Sync-UpicAndroidSourceList $androidText $jucerEntries
-            $androidSources = @(Get-UpicAndroidSourceEntries $synced | Where-Object { $_ -like '*.cpp' })
+            # the manifest compares leaf names; a test source may sit in a
+            # subdirectory (Source/SelfTests/...)
+            $androidSources = @(Get-UpicAndroidSourceEntries $synced |
+                                Where-Object { $_ -like '*.cpp' } |
+                                ForEach-Object { [IO.Path]::GetFileName(($_ -replace '\\', '/')) })
         }
     }
 
@@ -561,6 +573,25 @@ set_source_files_properties(
     $results += @{ Name = "the sync is idempotent"
                    Ok = ((Sync-UpicAndroidSourceList $synced $entries) -eq $synced) }
 
+    # a file in a subdirectory (Source/SelfTests) keeps its path in the list
+    $jucerSub = @'
+<JUCERPROJECT name="UPICuitous">
+  <SOURCES>
+    <GROUP>
+      <FILE id="a1" name="SelfTest.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTest.cpp"/>
+      <FILE id="a2" name="UpicModel.h" compile="0" resource="0" file="Source/UpicModel.h"/>
+    </GROUP>
+  </SOURCES>
+</JUCERPROJECT>
+'@
+    $subEntries = @(Get-UpicJucerSourceEntries $jucerSub)
+    $subSynced = Sync-UpicAndroidSourceList $androidText $subEntries
+    $results += @{ Name = "the Android source list keeps a subdirectory path"
+                   Ok = ($subSynced -match '"\.\./\.\./\.\./Source/SelfTests/SelfTest\.cpp"') }
+    $v = @(Get-UpicAndroidSourceEntries $subSynced | Where-Object { $_ -like '*.cpp' })
+    $results += @{ Name = "the Android reader returns the subdirectory path"
+                   Ok = ($v.Count -eq 1 -and $v -contains "SelfTests/SelfTest.cpp") }
+
     $cmakeText = @'
 target_sources(UPICuitousPlugin PRIVATE
     PluginProcessor.cpp
@@ -587,6 +618,15 @@ target_sources(UPICuitousPluginSmokeTest PRIVATE
     $v = @(Get-VisualStudioSourceFilesFromText $vcxText)
     $results += @{ Name = "the Visual Studio reader finds the Source entries"
                    Ok = ($v.Count -eq 2 -and $v -contains "MainComponent.cpp") }
+
+    $vcxSub = @'
+  <ItemGroup>
+    <ClCompile Include="..\..\Source\SelfTests\SelfTest.cpp" />
+  </ItemGroup>
+'@
+    $v = @(Get-VisualStudioSourceFilesFromText $vcxSub)
+    $results += @{ Name = "the Visual Studio reader finds a file in a subdirectory"
+                   Ok = ($v.Count -eq 1 -and $v -contains "SelfTest.cpp") }
 
     $failed = 0
     foreach ($r in $results) {
