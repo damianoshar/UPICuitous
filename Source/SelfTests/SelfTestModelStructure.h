@@ -282,7 +282,7 @@ void upic::runGroupChecks (upic::SelfTest& t)
         mc.groupOverrideForTest (0, 2);
         check (std::abs (mc.pageForTest().groups[(size_t) (0)].transposeSemitones - 7.0) < 1e-9
                && mc.pageForTest().groups[(size_t) (0)].muted
-               && mc.groupOverrideAtForTest (0, 0) == 2,
+               && mc.pageForTest().groups[(size_t) (0)].waveformId == 2,
                "groups: the panel's controls reach the model");
 
         mc.selectArcsForTest ({ 1 });
@@ -354,27 +354,27 @@ void upic::runGroupChecks (upic::SelfTest& t)
 
         // the panel's Ch combo writes the group's channel
         mc.groupOverrideForTest (3, 7);
-        check (mc.groupOverrideAtForTest (0, 3) == 7,
+        check (mc.pageForTest().groups[(size_t) (0)].channelId == 7,
                "M7 the group's channel override reaches the model",
-               juce::String (mc.groupOverrideAtForTest (0, 3)));
+               juce::String (mc.pageForTest().groups[(size_t) (0)].channelId));
 
         // the override travels with the piece
         const auto saved = mc.pieceToVar();
         auto mc2Holder = std::make_unique<MainComponent> (true);
         auto& mc2 = *mc2Holder;
         const bool loaded = mc2.loadFromVar (saved);
-        check (loaded && mc2.groupOverrideAtForTest (0, 3) == 7,
+        check (loaded && mc2.pageForTest().groups[(size_t) (0)].channelId == 7,
                "M7 the group's channel override survives a piece round trip",
-               juce::String (mc2.groupOverrideAtForTest (0, 3)));
+               juce::String (mc2.pageForTest().groups[(size_t) (0)].channelId));
 
         // deleting the channel takes the group's override with it: the
         // group must not keep a reference to a channel that is not there
         mc.openChannelPanelForTest();
         mc.channelSelectForTest (1);          // the channel with the id 7
         mc.channelDeleteForTest();
-        check (mc.groupOverrideAtForTest (0, 3) == -1,
+        check (mc.pageForTest().groups[(size_t) (0)].channelId == -1,
                "M7 deleting the channel clears the group's override",
-               juce::String (mc.groupOverrideAtForTest (0, 3)));
+               juce::String (mc.pageForTest().groups[(size_t) (0)].channelId));
     }
 }
 
