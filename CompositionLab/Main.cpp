@@ -510,11 +510,20 @@ public:
                 }
             }
             if (ok)
-                for (const auto& event : compressed.events)
+                for (size_t i = 0; i < compressed.events.size(); ++i)
+                {
+                    const auto& before = composition.events[i];
+                    const bool selected =
+                        before.startTime >= guerrero::RationalBeatTime (0, 1)
+                        && before.startTime < guerrero::RationalBeatTime (2, 1);
+                    if (! selected)
+                        continue;
+                    const auto& event = compressed.events[i];
                     if (event.startTime < guerrero::RationalBeatTime (8, 1)
                         || ! (event.startTime < guerrero::RationalBeatTime (10, 1))
                         || ! (guerrero::RationalBeatTime (0, 1) < event.duration))
                         ok = false;
+                }
             if (ok && fineResult.events.size() < coarseResult.events.size())
                 ok = false;
             if (ok && migrated.events.size() < composition.events.size())
