@@ -240,7 +240,7 @@ void upic::runDocumentCharacterizationChecks (upic::SelfTest& t)
         };
 
         const auto before = juce::JSON::toString (mc.pieceToVar(), false);
-        const int arcsBefore = mc.arcCountForTest();
+        const int arcsBefore = (int) mc.pageForTest().arcs.size();
         const int undoBefore = mc.undoDepth();
 
         bool allRejected = true;
@@ -259,10 +259,10 @@ void upic::runDocumentCharacterizationChecks (upic::SelfTest& t)
         // and the rejection changed nothing
         const auto after = juce::JSON::toString (mc.pieceToVar(), false);
         check (after == before
-               && mc.arcCountForTest() == arcsBefore
+               && (int) mc.pageForTest().arcs.size() == arcsBefore
                && mc.undoDepth() == undoBefore,
                "R0 a rejected document leaves the piece alone",
-               juce::String (mc.arcCountForTest()) + " arc(s), "
+               juce::String ((int) mc.pageForTest().arcs.size()) + " arc(s), "
                  + juce::String (mc.undoDepth()) + " undo step(s)");
     }
 

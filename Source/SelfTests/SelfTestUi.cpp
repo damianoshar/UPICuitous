@@ -1584,7 +1584,7 @@ void upic::runInterfaceChecks (upic::SelfTest& t)
         if (mc.loadFromVar (upic::pieceToVar (m)))
         {
             mc.selectArcsForTest ({ 1 });
-            const int arcsBefore = mc.arcCountForTest();
+            const int arcsBefore = (int) mc.pageForTest().arcs.size();
             if (sel != nullptr) sel->onClick();
             check (arcsBefore == 2 && mc.selectedArcCountForTest() == arcsBefore,
                    "v1.34.4 the Voice Select all button selects every arc",
@@ -1593,9 +1593,9 @@ void upic::runInterfaceChecks (upic::SelfTest& t)
             // Duplicate copies the selection - one arc selected, one copy
             mc.selectArcsForTest ({ 1 });
             if (dup != nullptr) dup->onClick();
-            check (mc.arcCountForTest() == arcsBefore + 1,
+            check ((int) mc.pageForTest().arcs.size() == arcsBefore + 1,
                    "v1.34.4 the Voice Duplicate button copies the selection",
-                   juce::String (mc.arcCountForTest()) + " vs "
+                   juce::String ((int) mc.pageForTest().arcs.size()) + " vs "
                      + juce::String (arcsBefore));
         }
     }

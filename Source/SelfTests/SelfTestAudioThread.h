@@ -612,9 +612,9 @@ void upic::runThreadValueChecks (upic::SelfTest& t)
                  + ", state " + juce::String ((int) mc.transportStateForTest()));
 
         // the message thread has not adopted the page yet
-        check (std::abs (mc.pageDurationForTest() - 0.05) < 1.0e-6,
+        check (std::abs (mc.pageForTest().durationSec - 0.05) < 1.0e-6,
                "M6 the message thread has not adopted the page yet",
-               juce::String (mc.pageDurationForTest(), 3) + " s");
+               juce::String (mc.pageForTest().durationSec, 3) + " s");
 
         mc.drainAudioMessagesForTest();
         check (mc.drainedAudioMessagesForTest() >= 1,
@@ -623,9 +623,9 @@ void upic::runThreadValueChecks (upic::SelfTest& t)
         check (mc.pendingAudioMessagesForTest() == 0,
                "M6 the mailbox is empty after the drain",
                juce::String (mc.pendingAudioMessagesForTest()) + " pending");
-        check (std::abs (mc.pageDurationForTest() - 2.0) < 1.0e-6,
+        check (std::abs (mc.pageForTest().durationSec - 2.0) < 1.0e-6,
                "M6 the message thread adopted the audio thread's page",
-               juce::String (mc.pageDurationForTest(), 3) + " s");
+               juce::String (mc.pageForTest().durationSec, 3) + " s");
     }
 
     // 6a-10. M6: the input tap's scratch is prepared on the message thread.

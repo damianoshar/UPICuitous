@@ -258,36 +258,36 @@ void upic::runGroupChecks (upic::SelfTest& t)
         check (mc.groupPanelOpenForTest(), "groups: the panel opens");
 
         mc.groupNewForTest();
-        check (mc.groupCountForTest() == 1, "groups: New adds a group");
-        check (mc.documentForTest().selection().group == mc.groupIdAtForTest (0),
+        check ((int) mc.pageForTest().groups.size() == 1, "groups: New adds a group");
+        check (mc.documentForTest().selection().group == mc.pageForTest().groups[(size_t) (0)].id,
                "groups: the new group is selected");
 
         mc.selectArcsForTest ({ 1, 2 });
         mc.groupAddSelForTest();
-        check (mc.groupMemberCountAtForTest (0) == 2,
+        check ((int) mc.pageForTest().groups[(size_t) (0)].arcIds.size() == 2,
                "groups: the selection joins the group");
-        check (mc.arcGroupIdForTest (1) == mc.groupIdAtForTest (0),
+        check (mc.arcGroupIdForTest (1) == mc.pageForTest().groups[(size_t) (0)].id,
                "groups: membership is visible from the arc");
 
         mc.groupRenameForTest ("Wood");
         mc.groupGainForTest (0.5f);
-        check (std::abs (mc.groupGainAtForTest (0) - 0.5f) < 1e-6f,
+        check (std::abs (mc.pageForTest().groups[(size_t) (0)].gain - 0.5f) < 1e-6f,
                "groups: the gain control reaches the model");
         mc.undo();
-        check (std::abs (mc.groupGainAtForTest (0) - 1.0f) < 1e-6f,
+        check (std::abs (mc.pageForTest().groups[(size_t) (0)].gain - 1.0f) < 1e-6f,
                "groups: a level edit is one undo step");
 
         mc.groupTransposeForTest (7.0);
         mc.groupMuteForTest (true);
         mc.groupOverrideForTest (0, 2);
-        check (std::abs (mc.groupTransposeAtForTest (0) - 7.0) < 1e-9
-               && mc.groupMutedAtForTest (0)
+        check (std::abs (mc.pageForTest().groups[(size_t) (0)].transposeSemitones - 7.0) < 1e-9
+               && mc.pageForTest().groups[(size_t) (0)].muted
                && mc.groupOverrideAtForTest (0, 0) == 2,
                "groups: the panel's controls reach the model");
 
         mc.selectArcsForTest ({ 1 });
         mc.groupRemoveSelForTest();
-        check (mc.groupMemberCountAtForTest (0) == 1,
+        check ((int) mc.pageForTest().groups[(size_t) (0)].arcIds.size() == 1,
                "groups: Remove takes the selection out");
         mc.groupSelectMembersForTest();
         check (mc.selectedArcCountForTest() == 1,
@@ -298,27 +298,27 @@ void upic::runGroupChecks (upic::SelfTest& t)
         mc.groupNewForTest();
         mc.selectArcsForTest ({ 1 });
         mc.groupAddSelForTest();
-        check (mc.groupMemberCountAtForTest (0) == 1 && mc.groupMemberCountAtForTest (1) == 1
-               && mc.arcGroupIdForTest (1) == mc.groupIdAtForTest (1)
-               && mc.arcGroupIdForTest (2) == mc.groupIdAtForTest (0),
+        check ((int) mc.pageForTest().groups[(size_t) (0)].arcIds.size() == 1 && (int) mc.pageForTest().groups[(size_t) (1)].arcIds.size() == 1
+               && mc.arcGroupIdForTest (1) == mc.pageForTest().groups[(size_t) (1)].id
+               && mc.arcGroupIdForTest (2) == mc.pageForTest().groups[(size_t) (0)].id,
                "groups: an arc belongs to one group at a time",
-               "g0=" + juce::String (mc.groupMemberCountAtForTest (0))
-                 + " g1=" + juce::String (mc.groupMemberCountAtForTest (1)));
+               "g0=" + juce::String ((int) mc.pageForTest().groups[(size_t) (0)].arcIds.size())
+                 + " g1=" + juce::String ((int) mc.pageForTest().groups[(size_t) (1)].arcIds.size()));
 
         // the piece round trip keeps the groups
         const auto saved = mc.pieceToVar();
-        check (saved.hasProperty ("pages") && mc.groupCountForTest() == 2,
+        check (saved.hasProperty ("pages") && (int) mc.pageForTest().groups.size() == 2,
                "groups: the piece still saves");
         auto mc2Holder = std::make_unique<MainComponent> (true);
         auto& mc2 = *mc2Holder;
-        check (mc2.loadFromVar (saved) && mc2.groupCountForTest() == 2,
+        check (mc2.loadFromVar (saved) && (int) mc2.pageForTest().groups.size() == 2,
                "groups: the groups survive a piece round trip");
 
         // deleting a group leaves the arcs alone
-        const int arcsBefore = mc.arcCountForTest();
+        const int arcsBefore = (int) mc.pageForTest().arcs.size();
         mc.groupDeleteForTest();
-        check (mc.groupCountForTest() == 1, "groups: Delete removes the group");
-        check (mc.arcCountForTest() == arcsBefore,
+        check ((int) mc.pageForTest().groups.size() == 1, "groups: Delete removes the group");
+        check ((int) mc.pageForTest().arcs.size() == arcsBefore,
                "groups: deleting a group leaves the arcs alone");
     }
 
@@ -328,7 +328,7 @@ void upic::runGroupChecks (upic::SelfTest& t)
         auto mcHolder = std::make_unique<MainComponent> (true);
         auto& mc = *mcHolder;
         const juce::String oldJson = R"({"currentPage":0,"pages":[{"duration":2.0,"arcs":[{"id":1,"waveformId":0,"envelopeId":0,"points":[{"t":0,"f":220},{"t":2,"f":440}]}]}]})";
-        check (mc.loadFromVar (juce::JSON::parse (oldJson)) && mc.groupCountForTest() == 0,
+        check (mc.loadFromVar (juce::JSON::parse (oldJson)) && (int) mc.pageForTest().groups.size() == 0,
                "groups: an old piece has no groups");
     }
 
@@ -349,7 +349,7 @@ void upic::runGroupChecks (upic::SelfTest& t)
         mc.groupNewForTest();
         mc.selectArcsForTest ({ 1 });
         mc.groupAddSelForTest();
-        check (mc.groupMemberCountAtForTest (0) == 1,
+        check ((int) mc.pageForTest().groups[(size_t) (0)].arcIds.size() == 1,
                "M7 the arc joins the group");
 
         // the panel's Ch combo writes the group's channel

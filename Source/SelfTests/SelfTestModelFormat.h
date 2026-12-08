@@ -240,9 +240,9 @@ void upic::runWP10ArcChecks (upic::SelfTest& t)
         mc.setSize (1280, 800);
         check (mc.loadFromVar (upic::pieceToVar (m)),
                "WP10 the piece with 4000 arcs loads");
-        check (mc.arcCountForTest() == upic::limits::kMaxArcsPerPage,
+        check ((int) mc.pageForTest().arcs.size() == upic::limits::kMaxArcsPerPage,
                "WP10 the whole page is kept",
-               juce::String (mc.arcCountForTest()));
+               juce::String ((int) mc.pageForTest().arcs.size()));
     }
 
     // --- the voice pools hold a full page ---------------------------------
@@ -584,9 +584,9 @@ void upic::runWP10PageChecks (upic::SelfTest& t)
         mc.setSize (1280, 800);
         check (mc.loadFromVar (upic::pieceToVar (m)),
                "WP10 the piece with an hour-long page loads");
-        check (std::abs (mc.pageDurationForTest() - upic::kMaxPageSeconds) < 1e-9,
+        check (std::abs (mc.pageForTest().durationSec - upic::kMaxPageSeconds) < 1e-9,
                "WP10 the app keeps the long duration",
-               juce::String (mc.pageDurationForTest(), 1) + " s");
+               juce::String (mc.pageForTest().durationSec, 1) + " s");
 
         std::function<juce::Component*(juce::Component&, const juce::String&)> findByName =
             [&findByName](juce::Component& c, const juce::String& n) -> juce::Component* {

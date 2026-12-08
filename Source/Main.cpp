@@ -76,7 +76,7 @@ static int writeScreenshot (const juce::String& commandLine)
 
     if (playhead >= 0.0)
     {
-        const double t = juce::jlimit (0.0, mc->pageDurationForTest(), playhead);
+        const double t = juce::jlimit (0.0, mc->pageForTest().durationSec, playhead);
         mc->seekPlayheadForTest (t);
         // the sample material's time bar follows the scrub position
         mc->sampleExtractScrubForTest (t);

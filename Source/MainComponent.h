@@ -170,6 +170,16 @@ public:
     const upic::DocumentSession& documentForTest() const noexcept { return document; }
     upic::DocumentSession& documentForTest() noexcept { return document; }
 
+    // The page is the shell's other white-box door. The suites that pin the
+    // page's contents - the duration, the spaces, the groups, the arcs, the
+    // zones - read the page itself instead of a mirror of each field. Index
+    // -1 is the current page. The production code never calls this: it reads
+    // `curPage()` (or `pages`) directly.
+    const upic::Page& pageForTest (int index = -1) const
+    {
+        return index < 0 ? curPage() : pages[(size_t) index];
+    }
+
     // --- v1.33.4 (H3): the host transport follow ---
     //
     // The review: "the DAW's transport does not drive the app, so the plugin
@@ -516,16 +526,8 @@ public:
     // what tells a pending preparation from one that was never asked for.
     std::uint64_t audioRequestedPreparationGenerationForTest() const
     { return audioRuntime.requestedGeneration(); }
-    double pageDurationForTest() const { return curPage().durationSec; }
-    // v1.33: the page's four spaces and an arc's space, so the selftest can
-    // check that the controls really reach the model.
-    int pageSpaceForTest (int i) const { return curPage().spaces[(size_t) juce::jlimit (0, 3, i)]; }
     // WP1: the drawn tables, through the same paths the Table... button and
     // the editor use.
-    bool spaceDefEditableForTest (int i) const
-    { return curPage().spaceDefs[(size_t) juce::jlimit (0, 3, i)].editable; }
-    int spaceDefPointCountForTest (int i) const
-    { return (int) curPage().spaceDefs[(size_t) juce::jlimit (0, 3, i)].points.size(); }
     bool freqTableOpenForTest() const { return freqTableEd.isVisible(); }
     int freqTablePageForTest() const { return freqTablePage; }
     int freqTableSpaceForTest() const { return freqTableSpace; }
@@ -535,16 +537,6 @@ public:
     void setCurrentPageForTest (int page)
     {
         currentPage = juce::jlimit (0, juce::jmax (0, (int) pages.size() - 1), page);
-    }
-    bool pageSpaceDefEditableForTest (int page, int space) const
-    {
-        if (page < 0 || page >= (int) pages.size()) return false;
-        return pages[(size_t) page].spaceDefs[(size_t) juce::jlimit (0, 3, space)].editable;
-    }
-    int pageSpaceDefPointCountForTest (int page, int space) const
-    {
-        if (page < 0 || page >= (int) pages.size()) return -1;
-        return (int) pages[(size_t) page].spaceDefs[(size_t) juce::jlimit (0, 3, space)].points.size();
     }
     void openFreqTableForTest (int s) { showFreqTableEditor (s); }
     void commitFreqTableCurveForTest (const std::vector<upic::TablePoint>& pts)
@@ -571,8 +563,6 @@ public:
     void ampTableDeleteForTest() { ampTableEd.deleteForTest(); }
     void ampTableDuplicateForTest() { ampTableEd.duplicateForTest(); }
     void ampTableRenameForTest (const juce::String& n) { ampTableEd.renameForTest (n); }
-    // WP3: the groups, through the panel's commands.
-    int groupCountForTest() const { return (int) curPage().groups.size(); }
     int channelCountForTest() const { return (int) channels.size(); }
     int channelIdAtForTest (int i) const { return (i >= 0 && i < (int) channels.size()) ? channels[(size_t) i].id : -1; }
     float channelGainAtForTest (int i) const { return (i >= 0 && i < (int) channels.size()) ? channels[(size_t) i].gain : -1.0f; }
@@ -613,10 +603,6 @@ public:
     int ampTableBoxSelectionForTest() const { return ampTableBox.getSelectedId(); }
     int arcModBoxSelectionForTest() const { return arcModBox.getSelectedId(); }
     int arcModTargetSelectionForTest() const { return arcModTgtBox.getSelectedId(); }
-    int groupIdAtForTest (int i) const
-    { return (i >= 0 && i < (int) curPage().groups.size()) ? curPage().groups[(size_t) i].id : -1; }
-    int groupMemberCountAtForTest (int i) const
-    { return (i >= 0 && i < (int) curPage().groups.size()) ? (int) curPage().groups[(size_t) i].arcIds.size() : -1; }
     int arcGroupIdForTest (int arcId) const
     {
         for (auto& g : curPage().groups)
@@ -667,14 +653,6 @@ public:
     { return (i >= 0 && i < (int) sequences.size() && j >= 0 && j < (int) sequences[(size_t) i].points.size()) ? sequences[(size_t) i].points[(size_t) j].page : -1; }
     double seqPointPosAtForTest (int i, int j) const
     { return (i >= 0 && i < (int) sequences.size() && j >= 0 && j < (int) sequences[(size_t) i].points.size()) ? sequences[(size_t) i].points[(size_t) j].pos : -1.0; }
-    bool groupMutedAtForTest (int i) const
-    { return i >= 0 && i < (int) curPage().groups.size() && curPage().groups[(size_t) i].muted; }
-    bool groupSoloAtForTest (int i) const
-    { return i >= 0 && i < (int) curPage().groups.size() && curPage().groups[(size_t) i].solo; }
-    float groupGainAtForTest (int i) const
-    { return i >= 0 && i < (int) curPage().groups.size() ? curPage().groups[(size_t) i].gain : -1.0f; }
-    double groupTransposeAtForTest (int i) const
-    { return i >= 0 && i < (int) curPage().groups.size() ? curPage().groups[(size_t) i].transposeSemitones : 0.0; }
     // --- WP8: the performance view ---
     bool perfViewOpenForTest() const { return perfView.isVisible(); }
     void openPerfViewForTest() { showPerformanceView(); }
@@ -697,7 +675,6 @@ public:
     { perfView.addTrajectoryPoint (page, pos, t); }
     bool scrubAuditionForTest() const { return scrubAudition; }
     bool loopPageForTest() const { return loopPage; }
-    double pageTempoForTest() const { return curPage().tempoBpm; }
     int currentPageForTest() const { return currentPage; }
     int arcModulatorForTest (int arcId) const
     {
@@ -728,15 +705,8 @@ public:
         for (auto& a : curPage().arcs) if (a.id == arcId) return a.space;
         return -1;
     }
-    double pageWarpForTest() const { return curPage().warp; }
-    // v1.33.4 (H13): the page's arc count and the last status message, so
-    // the selftest can check that the editor refuses the arc that does not
-    // fit and that the loader says what it had to drop.
-    int arcCountForTest() const { return (int) curPage().arcs.size(); }
-    int nextArcIdForTest() const { return curPage().nextArcId; }
     ScoreEditor& scoreEditorForTest() { return score; }
     bool waveFromSelectedSlotForTest() { return waveFromSelectedSlot(); }
-    int zoneCountForTest() const { return (int) curPage().zones.size(); }
     int pageCountForTest() const { return (int) pages.size(); }
     juce::String flashMessageForTest() const { return flashMsg; }
     // --- F2/F3: the wavetable and envelope libraries ---

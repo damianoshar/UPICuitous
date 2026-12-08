@@ -705,11 +705,11 @@ void upic::runFreqTableChecks (upic::SelfTest& t)
                                                     { 0.5f, log2Hz (400.0) },
                                                     { 1.0f, log2Hz (800.0) } };
         mc.commitFreqTableCurveForTest (pts);
-        check (mc.spaceDefEditableForTest (2) && mc.spaceDefPointCountForTest (2) == 3,
+        check (mc.pageForTest().spaceDefs[(size_t) (2)].editable && (int) mc.pageForTest().spaceDefs[(size_t) (2)].points.size() == 3,
                "freq tables: the drawn curve reaches the page");
         check (mc.canUndo(), "freq tables: the draw is one undo transaction");
         mc.undo();
-        check (! mc.spaceDefEditableForTest (2) && mc.spaceDefPointCountForTest (2) == 0,
+        check (! mc.pageForTest().spaceDefs[(size_t) (2)].editable && (int) mc.pageForTest().spaceDefs[(size_t) (2)].points.size() == 0,
                "freq tables: undo restores the preset space");
 
         mc.openFreqTableForTest (1);

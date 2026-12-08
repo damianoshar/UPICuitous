@@ -195,8 +195,8 @@ inline void runWP7CommandsChecks (SelfTest& t)
                     { { 0.0f, (float) std::log2 (220.0) },
                       { 0.5f, (float) std::log2 (440.0) },
                       { 1.0f, (float) std::log2 (880.0) } });
-                check (mc.spaceDefEditableForTest (1)
-                       && mc.spaceDefPointCountForTest (1) == 3,
+                check (mc.pageForTest().spaceDefs[(size_t) (1)].editable
+                       && (int) mc.pageForTest().spaceDefs[(size_t) (1)].points.size() == 3,
                        "wp7 freq: the drawn curve reaches the model");
 
                 const int depth0 = mc.undoDepth();
@@ -251,18 +251,18 @@ inline void runWP7CommandsChecks (SelfTest& t)
                        "wp7 freq: the table imports into the captured destination");
                 check (mc.undoDepth() == depth1 + 1,
                        "wp7 freq: a frequency-table import is one undo step");
-                check (mc.pageSpaceDefEditableForTest (0, 1)
-                       && mc.pageSpaceDefPointCountForTest (0, 1) == 3,
+                check (mc.pageForTest (0).spaceDefs[(size_t) (1)].editable
+                       && (int) mc.pageForTest (0).spaceDefs[(size_t) (1)].points.size() == 3,
                        "wp7 freq: the import landed on the captured page/space",
-                       juce::String (mc.pageSpaceDefPointCountForTest (0, 1)));
-                check (! mc.pageSpaceDefEditableForTest (1, 0),
+                       juce::String ((int) mc.pageForTest (0).spaceDefs[(size_t) (1)].points.size()));
+                check (! mc.pageForTest (1).spaceDefs[(size_t) (0)].editable,
                        "wp7 freq: the current page was not the destination");
 
                 mc.undo();
-                check (mc.pageSpaceDefEditableForTest (0, 1)
-                       && mc.pageSpaceDefPointCountForTest (0, 1) == 3,
+                check (mc.pageForTest (0).spaceDefs[(size_t) (1)].editable
+                       && (int) mc.pageForTest (0).spaceDefs[(size_t) (1)].points.size() == 3,
                        "wp7 freq: undo restores the destination's previous table",
-                       juce::String (mc.pageSpaceDefPointCountForTest (0, 1)));
+                       juce::String ((int) mc.pageForTest (0).spaceDefs[(size_t) (1)].points.size()));
 
                 // A second destination is filled from the same file, and the
                 // first one is left alone.
@@ -275,11 +275,11 @@ inline void runWP7CommandsChecks (SelfTest& t)
                             "Page 1 space 2");
                 check (mc.libraryImportFreqTableTransactionForTest(),
                        "wp7 freq: a second destination imports");
-                check (mc.pageSpaceDefEditableForTest (1, 2)
-                       && mc.pageSpaceDefPointCountForTest (1, 2) == 3,
+                check (mc.pageForTest (1).spaceDefs[(size_t) (2)].editable
+                       && (int) mc.pageForTest (1).spaceDefs[(size_t) (2)].points.size() == 3,
                        "wp7 freq: the second destination holds the table");
-                check (mc.pageSpaceDefEditableForTest (0, 1)
-                       && mc.pageSpaceDefPointCountForTest (0, 1) == 3,
+                check (mc.pageForTest (0).spaceDefs[(size_t) (1)].editable
+                       && (int) mc.pageForTest (0).spaceDefs[(size_t) (1)].points.size() == 3,
                        "wp7 freq: the first destination is unchanged");
 
                 // A refusal (no user row) is not a transaction.

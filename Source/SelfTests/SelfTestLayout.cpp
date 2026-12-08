@@ -298,20 +298,20 @@ void upic::runLayoutCharacterizationChecks (upic::SelfTest& t)
     // --- the layout does not touch the document -----------------------------
     {
         mc.setSize (1280, 800);
-        const double duration = mc.pageDurationForTest();
-        const int arcs = mc.arcCountForTest();
+        const double duration = mc.pageForTest().durationSec;
+        const int arcs = (int) mc.pageForTest().arcs.size();
         const int undo = mc.undoDepth();
 
         mc.setSize (460, 360);
         mc.setSize (1600, 1000);
         mc.setSize (1280, 800);
 
-        check (std::abs (mc.pageDurationForTest() - duration) < 1e-9
-               && mc.arcCountForTest() == arcs
+        check (std::abs (mc.pageForTest().durationSec - duration) < 1e-9
+               && (int) mc.pageForTest().arcs.size() == arcs
                && mc.undoDepth() == undo,
                "R0 the layout does not change the document",
-               juce::String (mc.pageDurationForTest(), 3) + " s, "
-                 + juce::String (mc.arcCountForTest()) + " arc(s), "
+               juce::String (mc.pageForTest().durationSec, 3) + " s, "
+                 + juce::String ((int) mc.pageForTest().arcs.size()) + " arc(s), "
                  + juce::String (mc.undoDepth()) + " undo step(s)");
     }
 

@@ -540,31 +540,31 @@ inline void runWP7PanelChecks (SelfTest& t)
                        "wp7 gestures: the empty-score fixture loads");
                 auto& editor = mc.scoreEditorForTest();
 
-                const int next0 = mc.nextArcIdForTest();
+                const int next0 = mc.pageForTest().nextArcId;
                 const int depth0 = mc.undoDepth();
                 editor.onEditStart ("Draw");
                 const bool shortStroke = editor.commitStrokeForTest ({ { 100.0f, 200.0f } });
                 editor.onEditEnd();
-                check (! shortStroke && mc.nextArcIdForTest() == next0
-                       && mc.arcCountForTest() == 0 && mc.undoDepth() == depth0,
+                check (! shortStroke && mc.pageForTest().nextArcId == next0
+                       && (int) mc.pageForTest().arcs.size() == 0 && mc.undoDepth() == depth0,
                        "wp7 gestures: a refused stroke advances neither the id nor undo");
 
                 editor.onEditStart ("Draw a line");
                 const bool shortLine = editor.commitLineForTest (
                     { 100.0f, 200.0f }, { 100.0f, 200.0f });
                 editor.onEditEnd();
-                check (! shortLine && mc.nextArcIdForTest() == next0
-                       && mc.arcCountForTest() == 0 && mc.undoDepth() == depth0,
+                check (! shortLine && mc.pageForTest().nextArcId == next0
+                       && (int) mc.pageForTest().arcs.size() == 0 && mc.undoDepth() == depth0,
                        "wp7 gestures: a refused line advances neither the id nor undo");
 
                 editor.onEditStart ("Draw");
                 const bool added = editor.commitStrokeForTest ({
                     { 100.0f, 200.0f }, { 500.0f, 300.0f } });
                 editor.onEditEnd();
-                check (added && mc.nextArcIdForTest() == next0 + 1
-                       && mc.arcCountForTest() == 1 && mc.undoDepth() == depth0 + 1,
+                check (added && mc.pageForTest().nextArcId == next0 + 1
+                       && (int) mc.pageForTest().arcs.size() == 1 && mc.undoDepth() == depth0 + 1,
                        "wp7 gestures: a successful stroke advances the id and undo once",
-                       juce::String (mc.nextArcIdForTest()) + " / "
+                       juce::String (mc.pageForTest().nextArcId) + " / "
                        + juce::String (mc.undoDepth()));
             }
         }

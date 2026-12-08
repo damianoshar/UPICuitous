@@ -371,7 +371,7 @@ void upic::runWP9ConvertChecks (upic::SelfTest& t)
         check (mc.convertedTableSpaceForTest() == 0,
                "WP9 the table went to the space the arc is played in",
                juce::String (mc.convertedTableSpaceForTest()));
-        check (mc.spaceDefEditableForTest (0),
+        check (mc.pageForTest().spaceDefs[(size_t) (0)].editable,
                "WP9 the space's table is drawn now");
 
         const auto table = mc.spaceTableForTest (0);
@@ -393,7 +393,7 @@ void upic::runWP9ConvertChecks (upic::SelfTest& t)
                "WP9 the table conversion is one undo step",
                juce::String (mc.undoDepth() - depthBefore));
         mc.undo();
-        check (! mc.spaceDefEditableForTest (0),
+        check (! mc.pageForTest().spaceDefs[(size_t) (0)].editable,
                "WP9 the undo takes the drawn table away");
     }
 

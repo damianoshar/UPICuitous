@@ -301,16 +301,16 @@ void upic::runWP8CommandChecks (upic::SelfTest& t)
 
     // --- the repeat adds copies with their own ids -----------------------
     mc.setTransformScopeForTest (1, 1);   // the group G1
-    const int arcsBefore = mc.arcCountForTest();
-    const int idBefore = mc.nextArcIdForTest();
+    const int arcsBefore = (int) mc.pageForTest().arcs.size();
+    const int idBefore = mc.pageForTest().nextArcId;
     check (mc.transformArcsForTest (MainComponent::transformRepeatUp),
            "WP8 the repeat adds the copies");
-    check (mc.arcCountForTest() == arcsBefore + 2,
+    check ((int) mc.pageForTest().arcs.size() == arcsBefore + 2,
            "WP8 the repeat adds two copies",
-           juce::String (mc.arcCountForTest() - arcsBefore));
-    check (mc.nextArcIdForTest() == idBefore + 2,
+           juce::String ((int) mc.pageForTest().arcs.size() - arcsBefore));
+    check (mc.pageForTest().nextArcId == idBefore + 2,
            "WP8 the copies get their own ids",
-           juce::String (mc.nextArcIdForTest() - idBefore));
+           juce::String (mc.pageForTest().nextArcId - idBefore));
 
     // --- the menu ---------------------------------------------------------
     // The File menu and the arc context menu show the same items, so both
@@ -389,9 +389,9 @@ void upic::runWP8PerformanceViewChecks (upic::SelfTest& t)
            "WP8 the performance view's loop switch is the app's loop switch",
            juce::String (mc.loopPageForTest() ? "on" : "off"));
     mc.perfSetTempoForTest (90.0);
-    check (std::abs (mc.pageTempoForTest() - 90.0) < 1e-6,
+    check (std::abs (mc.pageForTest().tempoBpm - 90.0) < 1e-6,
            "WP8 the performance view's tempo is the page's tempo",
-           juce::String (mc.pageTempoForTest()));
+           juce::String (mc.pageForTest().tempoBpm));
 
     // --- it is a view, not a second transport -----------------------------
     check (! mc.isPlayingForTest(),
@@ -400,25 +400,25 @@ void upic::runWP8PerformanceViewChecks (upic::SelfTest& t)
     // --- the groups --------------------------------------------------------
     const int depthBefore = mc.undoDepth();
     mc.perfSetGroupMuteForTest (0, true);
-    check (mc.groupMutedAtForTest (0),
+    check (mc.pageForTest().groups[(size_t) (0)].muted,
            "WP8 the performance view mutes a group");
     check (mc.undoDepth() == depthBefore + 1,
            "WP8 the group's mute is one undo step",
            juce::String (mc.undoDepth() - depthBefore));
     mc.undo();
-    check (! mc.groupMutedAtForTest (0),
+    check (! mc.pageForTest().groups[(size_t) (0)].muted,
            "WP8 the undo takes the group's mute back");
 
     mc.perfSetGroupGainForTest (0, 0.5f);
-    check (std::abs (mc.groupGainAtForTest (0) - 0.5f) < 1.0e-5,
+    check (std::abs (mc.pageForTest().groups[(size_t) (0)].gain - 0.5f) < 1.0e-5,
            "WP8 the performance view sets a group's gain",
-           juce::String (mc.groupGainAtForTest (0)));
+           juce::String (mc.pageForTest().groups[(size_t) (0)].gain));
     mc.perfSetGroupTransposeForTest (0, 7.0);
-    check (std::abs (mc.groupTransposeAtForTest (0) - 7.0) < 1.0e-5,
+    check (std::abs (mc.pageForTest().groups[(size_t) (0)].transposeSemitones - 7.0) < 1.0e-5,
            "WP8 the performance view sets a group's transpose",
-           juce::String (mc.groupTransposeAtForTest (0)));
+           juce::String (mc.pageForTest().groups[(size_t) (0)].transposeSemitones));
     mc.perfSetGroupSoloForTest (0, true);
-    check (mc.groupSoloAtForTest (0),
+    check (mc.pageForTest().groups[(size_t) (0)].solo,
            "WP8 the performance view solos a group");
 
     // --- the sequence (the app's own recorder) -----------------------------

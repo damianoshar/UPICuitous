@@ -355,15 +355,15 @@ void upic::runSnapshotChecks (upic::SelfTest& t)
                     s2->setSelectedId (4, juce::dontSendNotification); s2->onChange();
                     s3->setSelectedId (5, juce::dontSendNotification); s3->onChange();
                     s4->setSelectedId (2, juce::dontSendNotification); s4->onChange();
-                    check (mc.pageSpaceForTest (0) == 0
-                        && mc.pageSpaceForTest (1) == 3
-                        && mc.pageSpaceForTest (2) == 4
-                        && mc.pageSpaceForTest (3) == 1,
+                    check (mc.pageForTest().spaces[(size_t) (0)] == 0
+                        && mc.pageForTest().spaces[(size_t) (1)] == 3
+                        && mc.pageForTest().spaces[(size_t) (2)] == 4
+                        && mc.pageForTest().spaces[(size_t) (3)] == 1,
                            "every space dropdown reaches the model",
-                           juce::String (mc.pageSpaceForTest (0)) + ", "
-                           + juce::String (mc.pageSpaceForTest (1)) + ", "
-                           + juce::String (mc.pageSpaceForTest (2)) + ", "
-                           + juce::String (mc.pageSpaceForTest (3)));
+                           juce::String (mc.pageForTest().spaces[(size_t) (0)]) + ", "
+                           + juce::String (mc.pageForTest().spaces[(size_t) (1)]) + ", "
+                           + juce::String (mc.pageForTest().spaces[(size_t) (2)]) + ", "
+                           + juce::String (mc.pageForTest().spaces[(size_t) (3)]));
                     // back to the defaults
                     s2->setSelectedId (1, juce::dontSendNotification); s2->onChange();
                     s3->setSelectedId (1, juce::dontSendNotification); s3->onChange();
@@ -1474,10 +1474,10 @@ void upic::runSnapshotChecks (upic::SelfTest& t)
                     auto& mcCap = *capHolder;
                     mcCap.setSize (1280, 800);
                     mcCap.loadFromVar (juce::JSON::parse (pieceWithArcs (n)));
-                    check (mcCap.arcCountForTest() == n
+                    check ((int) mcCap.pageForTest().arcs.size() == n
                            && ! mcCap.flashMessageForTest().contains ("bigger than"),
                            "a page with " + juce::String (n) + " arcs loads them all",
-                           juce::String (mcCap.arcCountForTest()) + " arcs"
+                           juce::String ((int) mcCap.pageForTest().arcs.size()) + " arcs"
                                + (mcCap.flashMessageForTest().isEmpty() ? juce::String()
                                     : " (" + mcCap.flashMessageForTest() + ")"));
                 }
@@ -1490,11 +1490,11 @@ void upic::runSnapshotChecks (upic::SelfTest& t)
                     mcCap.setSize (1280, 800);
                     mcCap.loadFromVar (juce::JSON::parse (pieceWithArcs (upic::limits::kMaxArcsPerPage + 1)));
                     const auto msg = mcCap.flashMessageForTest();
-                    check (mcCap.arcCountForTest() == upic::limits::kMaxArcsPerPage
+                    check ((int) mcCap.pageForTest().arcs.size() == upic::limits::kMaxArcsPerPage
                            && msg.contains ("1 arc") && msg.contains ("bigger than"),
                            "a page with " + juce::String (upic::limits::kMaxArcsPerPage + 1)
                                + " arcs says which arc did not fit",
-                           juce::String (mcCap.arcCountForTest()) + " arcs - " + msg);
+                           juce::String ((int) mcCap.pageForTest().arcs.size()) + " arcs - " + msg);
                 }
 
                 // the editor refuses the arc that does not fit (and the
@@ -1511,11 +1511,11 @@ void upic::runSnapshotChecks (upic::SelfTest& t)
                     sc->duplicateSelected();
                     const bool fits = n < upic::limits::kMaxArcsPerPage;
                     const auto msg = mcCap.flashMessageForTest();
-                    check (mcCap.arcCountForTest() == (fits ? n + 1 : n)
+                    check ((int) mcCap.pageForTest().arcs.size() == (fits ? n + 1 : n)
                            && (fits || msg.contains (juce::String (upic::limits::kMaxArcsPerPage) + " arcs")),
                            fits ? "the duplicate fits while the page is under the cap"
                                 : "the editor refuses the arc that does not fit",
-                           juce::String (mcCap.arcCountForTest()) + " arcs - " + msg);
+                           juce::String ((int) mcCap.pageForTest().arcs.size()) + " arcs - " + msg);
                 }
 
                 // the generator stops at the cap too
@@ -1530,9 +1530,9 @@ void upic::runSnapshotChecks (upic::SelfTest& t)
                         gen->setSelectedId (1, juce::dontSendNotification);
                         gen->onChange();
                     }
-                    check (mcCap.arcCountForTest() == upic::limits::kMaxArcsPerPage,
+                    check ((int) mcCap.pageForTest().arcs.size() == upic::limits::kMaxArcsPerPage,
                            "the generator stops at the arc cap",
-                           juce::String (mcCap.arcCountForTest()) + " arcs");
+                           juce::String ((int) mcCap.pageForTest().arcs.size()) + " arcs");
                 }
 
                 // the pages are capped too
@@ -1640,11 +1640,11 @@ void upic::runSnapshotChecks (upic::SelfTest& t)
                     auto* sc = dynamic_cast<ScoreEditor*>(findByNameH13 (mcCap, "score"));
                     const int zoneId = sc != nullptr ? sc->addZone (0.0, 1.0, 100.0, 200.0) : -1;
                     const auto msgAfter = mcCap.flashMessageForTest();
-                    check (mcCap.zoneCountForTest() == upic::limits::kMaxSieveZones
+                    check ((int) mcCap.pageForTest().zones.size() == upic::limits::kMaxSieveZones
                            && zoneId < 0 && msgBefore.contains ("sieve zone")
                            && msgAfter.contains ("200 sieve zones"),
                            "the editor refuses the sieve zone that does not fit",
-                           juce::String (mcCap.zoneCountForTest()) + " zones - " + msgAfter);
+                           juce::String ((int) mcCap.pageForTest().zones.size()) + " zones - " + msgAfter);
                 }
             }
 
@@ -1763,28 +1763,28 @@ void upic::runSnapshotChecks (upic::SelfTest& t)
                     "{\"pages\":[{\"duration\":30,\"nextArcId\":2,\"arcs\":["
                     "{\"id\":1,\"mode\":0,\"intensity\":0.8,"
                     "\"points\":[{\"t\":0,\"f\":220},{\"t\":1,\"f\":220}]}]}]}");
-                check (mcM25.loadFromVar (piece) && mcM25.arcCountForTest() == 1,
+                check (mcM25.loadFromVar (piece) && (int) mcM25.pageForTest().arcs.size() == 1,
                        "a piece loads");
-                const int arcsBefore = mcM25.arcCountForTest();
+                const int arcsBefore = (int) mcM25.pageForTest().arcs.size();
                 // a file that is not a piece at all
                 const bool loaded = mcM25.loadFromVar (juce::JSON::parse ("{\"foo\":1}"));
-                check (! loaded && mcM25.arcCountForTest() == arcsBefore
+                check (! loaded && (int) mcM25.pageForTest().arcs.size() == arcsBefore
                        && mcM25.pageCountForTest() == 1,
                        "a file that is not a piece does not wipe the composition",
-                       juce::String (mcM25.arcCountForTest()) + " arcs, "
+                       juce::String ((int) mcM25.pageForTest().arcs.size()) + " arcs, "
                            + juce::String (mcM25.pageCountForTest()) + " pages");
                 // and an empty state
                 const bool loadedVoid = mcM25.loadFromVar (juce::var());
-                check (! loadedVoid && mcM25.arcCountForTest() == arcsBefore
+                check (! loadedVoid && (int) mcM25.pageForTest().arcs.size() == arcsBefore
                        && mcM25.pageCountForTest() == 1,
                        "an empty state does not wipe the composition",
-                       juce::String (mcM25.arcCountForTest()) + " arcs, "
+                       juce::String ((int) mcM25.pageForTest().arcs.size()) + " arcs, "
                            + juce::String (mcM25.pageCountForTest()) + " pages");
                 // a piece with no pages is not a piece either
                 const bool loadedEmpty = mcM25.loadFromVar (juce::JSON::parse ("{\"pages\":[]}"));
-                check (! loadedEmpty && mcM25.arcCountForTest() == arcsBefore,
+                check (! loadedEmpty && (int) mcM25.pageForTest().arcs.size() == arcsBefore,
                        "a piece with no pages does not wipe the composition",
-                       juce::String (mcM25.arcCountForTest()) + " arcs");
+                       juce::String ((int) mcM25.pageForTest().arcs.size()) + " arcs");
             }
 
             // --- v1.33.4 (M26): the sample PCM conversion is stable ---
