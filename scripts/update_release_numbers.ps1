@@ -3,11 +3,10 @@
 
     The README quotes four numbers: the version, the number of the headless
     checks, the number of the plugin's smoke checks and the size of the
-    selftest's own file set. The landing page carries the version too.
-    Every one of them was a snapshot that was written by hand, so the
-    documents drifted away from the tree - the README said 730 checks ten
-    releases ago, the progress log said 1,618, and the front page still
-    offered v0.29.0 for download.
+    selftest's own file set. Every one of them was a snapshot that was
+    written by hand, so the documents drifted away from the tree - the
+    README said 730 checks ten releases ago, the progress log said 1,618,
+    and a reader could not tell a snapshot from the current state.
 
     This script writes those numbers from the tree itself, so they cannot
     drift again:
@@ -17,9 +16,9 @@
       the smoke checks   the plugin smoke test's own output
       the file set       the files in Source/
 
-    It rewrites the README, the public landing page (docs/index.html) and,
-    optionally, the progress log in the docs repository; with -Check it only
-    reports the drift and changes nothing - which is what the CI job runs.
+    It rewrites the README (and, optionally, the progress log in the docs
+    repository), and with -Check it only reports the drift and changes
+    nothing - which is what the CI job runs.
 
     Usage:
         .\scripts\update_release_numbers.ps1
@@ -30,7 +29,6 @@
 [CmdletBinding()]
 param(
     [string] $Readme = "",
-    [string] $LandingPage = "",
     [string] $Progress = "",
     [string] $SelftestLog = "",
     [string] $SmokeLog = "",
@@ -223,33 +221,6 @@ if ($text -ne $readmeText) {
 } else {
     Write-Host "the README's numbers are correct" -ForegroundColor Green
 }
-# ---------------------------------------------------------- the landing page ---
-
-# The public landing page (docs/index.html, served by GitHub Pages) carries
-# the version too - in the tag, in the download links and in the note at the
-# bottom.  It pointed at v0.29.0 for ten releases, so the links on the
-# project's front page downloaded an old build.
-if (-not $LandingPage) { $LandingPage = Join-Path $root "docs\index.html" }
-if (Test-Path $LandingPage) {
-    $pageText = Read-Utf8 $LandingPage
-    $newPage = $pageText
-    $newPage = Set-Number $newPage '(?<=Version )\d+\.\d+\.\d+' $version "the version in the landing page's tag"
-    $newPage = Set-Number $newPage '(?<=UPICuitous )\d+\.\d+\.\d+' $version "the version in the landing page's text"
-    # the "v" versions are the release links - a JUCE version (if the page
-    # ever carries one) is left alone
-    $newPage = Set-Number $newPage '(?<!JUCE )v\d+\.\d+\.\d+' ("v" + $version) "the version in the landing page's links"
-    if ($newPage -ne $pageText) {
-        if ($Check) {
-            Write-Host "the landing page's numbers have drifted" -ForegroundColor Yellow
-        } else {
-            Write-Utf8 $LandingPage $newPage
-            Write-Host "the landing page's numbers are written" -ForegroundColor Green
-        }
-    } else {
-        Write-Host "the landing page's numbers are correct" -ForegroundColor Green
-    }
-}
-
 # --------------------------------------------------------------- the log ---
 
 if ($Progress) {

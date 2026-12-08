@@ -196,7 +196,7 @@ class UpicApplication : public juce::JUCEApplication
 {
 public:
     const juce::String getApplicationName() override { return "UPICuitous"; }
-    const juce::String getApplicationVersion() override { return "0.38.1"; } // keep in sync with Plugin/CMakeLists.txt
+    const juce::String getApplicationVersion() override { return "0.38.0"; } // keep in sync with Plugin/CMakeLists.txt
     bool moreThanOneInstanceAllowed() override { return true; }
 
     void initialise(const juce::String& commandLine) override
