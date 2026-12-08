@@ -325,7 +325,7 @@ void upic::runSnapshotPublisherChecks (upic::SelfTest& t)
         // here - the safety net may have fired in the meantime, and then the
         // publisher says yes and the app publishes.)
         {
-            const auto epoch = mc.modelEpochForTest();
+            const auto epoch = mc.documentForTest().epoch();
             const auto nowMs = (uint64_t) juce::Time::getMillisecondCounter();
             const auto shouldPublish = publisher.shouldPublish (epoch, nowMs);
             const auto before = mc.modelSnapshotPublishCount();
@@ -357,7 +357,7 @@ void upic::runSnapshotPublisherChecks (upic::SelfTest& t)
             if (loopBtn->onClick) loopBtn->onClick();
         }
         {
-            const auto epoch = mc.modelEpochForTest();
+            const auto epoch = mc.documentForTest().epoch();
             const auto nowMs = (uint64_t) juce::Time::getMillisecondCounter();
             const auto shouldPublish = publisher.shouldPublish (epoch, nowMs);
             mc.timerCallback();
@@ -369,10 +369,10 @@ void upic::runSnapshotPublisherChecks (upic::SelfTest& t)
 
         // the publisher was told the document's epoch and a running clock:
         // the shell's own state cannot drift from the publisher's
-        check (publisher.lastEpoch() == mc.modelEpochForTest(),
+        check (publisher.lastEpoch() == mc.documentForTest().epoch(),
                "R6.2 the publisher was told the document's epoch",
                juce::String ((juce::int64) publisher.lastEpoch()) + " / "
-                   + juce::String ((juce::int64) mc.modelEpochForTest()));
+                   + juce::String ((juce::int64) mc.documentForTest().epoch()));
         {
             const auto nowMs = (uint64_t) juce::Time::getMillisecondCounter();
             const auto age = nowMs - publisher.lastPublishedMs();
@@ -384,7 +384,7 @@ void upic::runSnapshotPublisherChecks (upic::SelfTest& t)
         // and the next tick is quiet again: the publisher's answer is the
         // app's answer
         {
-            const auto epoch = mc.modelEpochForTest();
+            const auto epoch = mc.documentForTest().epoch();
             const auto nowMs = (uint64_t) juce::Time::getMillisecondCounter();
             const auto shouldPublish = publisher.shouldPublish (epoch, nowMs);
             const auto before = mc.modelSnapshotPublishCount();

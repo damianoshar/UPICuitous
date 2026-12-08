@@ -135,9 +135,9 @@ inline void runWP7CommandsChecks (SelfTest& t)
                 check (mc.envelopeCountForTest() == envs0 + 1
                        && mc.undoDepth() == depth0 + 1,
                        "wp7 import: an envelope import is one undo step");
-                check (mc.selectedEnvelopeIdForTest() == 0,
+                check (mc.documentForTest().selection().envelope == 0,
                        "wp7 import: the envelope got the free id 0",
-                       juce::String (mc.selectedEnvelopeIdForTest()));
+                       juce::String (mc.documentForTest().selection().envelope));
                 mc.undo();
                 check (mc.envelopeCountForTest() == envs0,
                        "wp7 import: undo restores the envelope bank");
@@ -352,7 +352,7 @@ inline void runWP7CommandsChecks (SelfTest& t)
             auto& mc = *mcHolder;
                 check (mc.loadFromVar (testPiece (false, true)),
                        "wp7 import: the sequence piece loads");
-                check (mc.seqCountForTest() == 1 && mc.selectedSeqIdForTest() == 5,
+                check (mc.seqCountForTest() == 1 && mc.documentForTest().selection().sequence == 5,
                        "wp7 import: the loaded sequence is selected");
 
                 const int depth0 = mc.undoDepth();

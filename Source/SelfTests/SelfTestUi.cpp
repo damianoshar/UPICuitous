@@ -1135,7 +1135,7 @@ void upic::runLibraryUiChecks (upic::SelfTest& t)
     {
         const int depth0 = mc.undoDepth();
         waveNew->onClick();
-        const int fresh = mc.selectedWaveformIdForTest();
+        const int fresh = mc.documentForTest().selection().wave;
         check (mc.waveformCountForTest() == 4 && fresh == 0
                && mc.waveformIdForTest (3) == 0,
                "library UI: New adds a wavetable and selects it",
@@ -1152,7 +1152,7 @@ void upic::runLibraryUiChecks (upic::SelfTest& t)
 
         const int depth1 = mc.undoDepth();
         waveDup->onClick();
-        const int dup = mc.selectedWaveformIdForTest();
+        const int dup = mc.documentForTest().selection().wave;
         check (mc.waveformCountForTest() == 5 && dup != fresh
                && mc.undoDepth() == depth1 + 1,
                "library UI: Duplicate adds one wavetable in one undo step",
@@ -1226,10 +1226,10 @@ void upic::runLibraryUiChecks (upic::SelfTest& t)
     {
         check (selectItem (*waveBox, "10:"),
                "library UI: the used wavetable is selectable");
-        check (mc.selectedWaveformIdForTest() == 10
+        check (mc.documentForTest().selection().wave == 10
                && mc.selectedLibraryWaveForTest() == 10,
                "library UI: the selector reaches the model and the manager",
-               juce::String (mc.selectedWaveformIdForTest()) + "/"
+               juce::String (mc.documentForTest().selection().wave) + "/"
                + juce::String (mc.selectedLibraryWaveForTest()));
 
         const int depth0 = mc.undoDepth();
@@ -1253,10 +1253,10 @@ void upic::runLibraryUiChecks (upic::SelfTest& t)
                "library UI: the replacement delete is one undo step");
         check (mc.arcWaveformIdForTest (1) == 11
                && mc.arcWaveformIdForTest (2) == 11
-               && mc.selectedWaveformIdForTest() == 11,
+               && mc.documentForTest().selection().wave == 11,
                "library UI: the arcs and the selection follow the replacement",
                juce::String (mc.arcWaveformIdForTest (1)) + "/"
-               + juce::String (mc.selectedWaveformIdForTest()));
+               + juce::String (mc.documentForTest().selection().wave));
         check (waveBox->getText().startsWith ("11:")
                && waveBox->getText().contains ("(2 uses)"),
                "library UI: the selector follows the replacement and its uses",
@@ -1281,7 +1281,7 @@ void upic::runLibraryUiChecks (upic::SelfTest& t)
     {
         const int depth0 = mc.undoDepth();
         envNew->onClick();
-        const int fresh = mc.selectedEnvelopeIdForTest();
+        const int fresh = mc.documentForTest().selection().envelope;
         check (mc.envelopeCountForTest() == 4 && fresh == 0
                && mc.undoDepth() == depth0 + 1,
                "library UI: New adds an envelope and selects it",
@@ -1321,7 +1321,7 @@ void upic::runLibraryUiChecks (upic::SelfTest& t)
                && mc.arcEnvelopeIdForTest (2) == 22
                && mc.arcPmIndexEnvForTest (1) == 21,
                "library UI: the amp references move and the PM reference stays");
-        check (mc.selectedEnvelopeIdForTest() == 22
+        check (mc.documentForTest().selection().envelope == 22
                && envBox->getText().startsWith ("22:"),
                "library UI: the envelope selector follows the replacement",
                envBox->getText());
@@ -1356,10 +1356,10 @@ void upic::runLibraryUiChecks (upic::SelfTest& t)
         mc.undo();
         check (mc.waveformCountForTest() == 3
                && waveBox->getNumItems() == 3
-               && mc.selectedWaveformIdForTest() == 10,
+               && mc.documentForTest().selection().wave == 10,
                "library UI: undo rebuilds the row and its selection",
                juce::String (waveBox->getNumItems()) + "/"
-               + juce::String (mc.selectedWaveformIdForTest()));
+               + juce::String (mc.documentForTest().selection().wave));
         check (mc.undoDepth() == depth0,
                "library UI: undo removes the step");
     }

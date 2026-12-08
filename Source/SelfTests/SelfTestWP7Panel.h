@@ -138,7 +138,7 @@ inline void runWP7PanelChecks (SelfTest& t)
             check (mc.saveSampleCycleToWave(),
                    "wp7 panel: the cycle saves as a wavetable");
             check (mc.sampleExtractPreviewMatchesWaveForTest (
-                       mc.selectedWaveformIdForTest()),
+                       mc.documentForTest().selection().wave),
                    "wp7 panel: the saved wavetable is bit-identical to the A/B preview");
             check (mc.waveformCountForTest() == waves0 + 1
                    && mc.undoDepth() == depth0 + 1,
@@ -271,7 +271,7 @@ inline void runWP7PanelChecks (SelfTest& t)
                 check (selected.saveSampleCycleToWave()
                        && selected.waveformCountForTest() == waves0 + 1
                        && selected.sampleExtractPreviewMatchesWaveForTest (
-                              selected.selectedWaveformIdForTest()),
+                              selected.documentForTest().selection().wave),
                        "wp7 channels: the saved wave uses the selected channel's cycle");
 
                 selected.sampleExtractSelectChannelForTest (1);
@@ -302,9 +302,9 @@ inline void runWP7PanelChecks (SelfTest& t)
                 check (zero.saveSampleCycleToWave(),
                        "wp7 ids: a cycle can mint id 0 in a wave bank");
                 check (zero.waveformCountForTest() == waveCount + 1
-                       && zero.selectedWaveformIdForTest() == 0,
+                       && zero.documentForTest().selection().wave == 0,
                        "wp7 ids: the extracted wavetable got the free id 0",
-                       juce::String (zero.selectedWaveformIdForTest()));
+                       juce::String (zero.documentForTest().selection().wave));
                 zero.undo();
 
                 zero.openSampleExtractForTest();
@@ -312,9 +312,9 @@ inline void runWP7PanelChecks (SelfTest& t)
                 check (zero.saveSampleEnvelope(),
                        "wp7 ids: a contour can mint id 0 in an envelope bank");
                 check (zero.envelopeCountForTest() == envCount + 1
-                       && zero.selectedEnvelopeIdForTest() == 0,
+                       && zero.documentForTest().selection().envelope == 0,
                        "wp7 ids: the extracted envelope got the free id 0",
-                       juce::String (zero.selectedEnvelopeIdForTest()));
+                       juce::String (zero.documentForTest().selection().envelope));
             }
 
             // A failed detection must not invent a cycle or an extracted
@@ -498,9 +498,9 @@ inline void runWP7PanelChecks (SelfTest& t)
                 check (mc.waveFromSelectedSlotForTest(),
                        "wp7 slot-to-wave: the material digitises into a wavetable");
                 check (mc.waveformCountForTest() == waves0 + 1
-                       && mc.selectedWaveformIdForTest() == 0,
+                       && mc.documentForTest().selection().wave == 0,
                        "wp7 slot-to-wave: the new wavetable gets the first free id",
-                       juce::String (mc.selectedWaveformIdForTest()));
+                       juce::String (mc.documentForTest().selection().wave));
                 check (mc.undoDepth() == depth0 + 1
                        && mc.undoLabel() == "Digitise the wavetable",
                        "wp7 slot-to-wave: success is one labelled undo step",

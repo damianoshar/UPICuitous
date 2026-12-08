@@ -40,8 +40,8 @@ namespace
     EditState state (const MainComponent& mc)
     {
         EditState s;
-        s.revision = mc.modelRevisionForTest();
-        s.epoch = mc.modelEpochForTest();
+        s.revision = mc.documentForTest().revision();
+        s.epoch = mc.documentForTest().epoch();
         s.dirty = mc.pieceHasUnsavedChanges();
         s.undoDepth = mc.undoDepth();
         s.undoLabel = mc.undoLabel();

@@ -289,11 +289,11 @@ void upic::runUndoHistoryChecks (SelfTest& t)
         mc.loadFromVar (juce::JSON::parse (oneWavePiece));
 
         edit (mc, "Edit 1", oneWavePiece);
-        const juce::int64 stepBytes = mc.undoStepBytesForTest();
+        const juce::int64 stepBytes = mc.documentForTest().undoStepBytes();
         check (stepBytes > 0, "a step has a size", juce::String (stepBytes));
 
         // the budget holds two steps: the third one pushes the oldest out
-        mc.setUndoLimitsForTest (50, stepBytes * 2);
+        mc.documentForTest().setLimits ({ 50, stepBytes * 2 });
         edit (mc, "Edit 2", oneWavePiece);
         edit (mc, "Edit 3", oneWavePiece);
         edit (mc, "Edit 4", oneWavePiece);
@@ -310,7 +310,7 @@ void upic::runUndoHistoryChecks (SelfTest& t)
         // a step that does not fit the budget at all is not kept
         auto mcHolder = std::make_unique<MainComponent> (true);
         auto& mc = *mcHolder;
-        mc.setUndoLimitsForTest (50, 0);
+        mc.documentForTest().setLimits ({ 50, 0 });
         edit (mc, "The edit", oneWavePiece);
         check (mc.undoDepth() == 0,
                "a step that does not fit the memory budget is not kept",
@@ -326,14 +326,14 @@ void upic::runUndoHistoryChecks (SelfTest& t)
         auto& mc = *mcHolder;
         mc.loadFromVar (juce::JSON::parse (twoWavePiece));
         mc.selectWaveformForTest (2);
-        check (mc.selectedWaveformIdForTest() == 2,
-               "the wave is selected", juce::String (mc.selectedWaveformIdForTest()));
+        check (mc.documentForTest().selection().wave == 2,
+               "the wave is selected", juce::String (mc.documentForTest().selection().wave));
 
         touch (mc, "The edit");
         mc.undo();
-        check (mc.selectedWaveformIdForTest() == 2,
+        check (mc.documentForTest().selection().wave == 2,
                "the undo keeps the selection when the material is still there",
-               juce::String (mc.selectedWaveformIdForTest()));
+               juce::String (mc.documentForTest().selection().wave));
     }
     {
         // the restored piece does not have the selected wave: the selection
@@ -344,9 +344,9 @@ void upic::runUndoHistoryChecks (SelfTest& t)
         edit (mc, "The edit", twoWavePiece);      // the bank now has two waves
         mc.selectWaveformForTest (2);
         mc.undo();                                // the one-wave piece comes back
-        check (mc.selectedWaveformIdForTest() == 1,
+        check (mc.documentForTest().selection().wave == 1,
                "the undo falls back to the first wave when the selected one is gone",
-               juce::String (mc.selectedWaveformIdForTest()));
+               juce::String (mc.documentForTest().selection().wave));
     }
 
     // --- the transport --------------------------------------------------------------

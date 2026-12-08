@@ -33,8 +33,8 @@ namespace
     DocumentState state (const MainComponent& mc)
     {
         DocumentState s;
-        s.revision = mc.modelRevisionForTest();
-        s.epoch = mc.modelEpochForTest();
+        s.revision = mc.documentForTest().revision();
+        s.epoch = mc.documentForTest().epoch();
         s.dirty = mc.pieceHasUnsavedChanges();
         return s;
     }
@@ -220,11 +220,11 @@ void upic::runDocumentSessionChecks (SelfTest& t)
         first.markModelChanged();
         check (! second.pieceHasUnsavedChanges(),
                "two documents do not share the unsaved flag");
-        check (second.modelRevisionForTest() == 0,
+        check (second.documentForTest().revision() == 0,
                "two documents do not share the revision",
-               juce::String (second.modelRevisionForTest()));
-        check (second.modelEpochForTest() == 0,
+               juce::String (second.documentForTest().revision()));
+        check (second.documentForTest().epoch() == 0,
                "two documents do not share the epoch",
-               juce::String (second.modelEpochForTest()));
+               juce::String (second.documentForTest().epoch()));
     }
 }

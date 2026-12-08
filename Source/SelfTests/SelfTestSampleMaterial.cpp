@@ -106,9 +106,9 @@ void upic::runSampleMaterialChecks (upic::SelfTest& t)
 
     slot->setSelectedId (3, juce::dontSendNotification);
     slot->onChange();
-    check (mc.selectedSampleSlotForTest() == 2,
+    check (mc.documentForTest().selection().sampleSlot == 2,
            "R5.10 the slot list's item names the slot at index - 1",
-           juce::String (mc.selectedSampleSlotForTest()));
+           juce::String (mc.documentForTest().selection().sampleSlot));
 
     // --- the pitch mode list --------------------------------------------------
     check (pitch->getNumItems() == 4

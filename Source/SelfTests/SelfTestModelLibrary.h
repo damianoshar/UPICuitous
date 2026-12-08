@@ -133,9 +133,9 @@ void upic::runLibraryModelChecks (upic::SelfTest& t)
                "library: envelope use counts include the PM index slot",
                juce::String (mc.envelopeUseCountForTest (20)) + "/"
                + juce::String (mc.envelopeUseCountForTest (21)));
-        check (mc.selectedWaveformIdForTest() == 10
+        check (mc.documentForTest().selection().wave == 10
                && mc.selectedLibraryWaveForTest() == 10
-               && mc.selectedEnvelopeIdForTest() == 20
+               && mc.documentForTest().selection().envelope == 20
                && mc.selectedLibraryEnvelopeForTest() == 20,
                "library: the managers follow the model's selection");
         check (mc.libraryWaveUsesForTest (0) == 4
@@ -152,7 +152,7 @@ void upic::runLibraryModelChecks (upic::SelfTest& t)
         const int depth0 = mc.undoDepth();
         const bool ok = edit ("Make the wavetable unique",
                               [&mc]{ return mc.libraryMakeWaveUnique(); });
-        const int fresh = mc.selectedWaveformIdForTest();
+        const int fresh = mc.documentForTest().selection().wave;
         check (ok && mc.waveformCountForTest() == before + 1 && fresh != 10,
                "library: Make unique gives the selection a private wavetable",
                juce::String (fresh));
@@ -187,7 +187,7 @@ void upic::runLibraryModelChecks (upic::SelfTest& t)
         const int depth0 = mc.undoDepth();
         const bool ok = edit ("Duplicate the wavetable",
                               [&mc]{ return mc.libraryDuplicateWave(); });
-        const int dup = mc.selectedWaveformIdForTest();
+        const int dup = mc.documentForTest().selection().wave;
         const int idx = waveIndex (dup);
         check (ok && mc.waveformCountForTest() == 4 && dup != 11,
                "library: Duplicate adds a wavetable and selects it",
@@ -247,10 +247,10 @@ void upic::runLibraryModelChecks (upic::SelfTest& t)
         const bool ok = edit ("Delete the wavetable",
                               [&mc]{ return mc.libraryDeleteWave (11); });
         check (ok && mc.waveformCountForTest() == 2
-               && waveIndex (10) < 0 && mc.selectedWaveformIdForTest() == 11,
+               && waveIndex (10) < 0 && mc.documentForTest().selection().wave == 11,
                "library: Delete removes the wavetable and selects the replacement",
                juce::String (mc.waveformCountForTest()) + "/"
-               + juce::String (mc.selectedWaveformIdForTest()));
+               + juce::String (mc.documentForTest().selection().wave));
         check (mc.arcWaveformIdForTest (1) == 11
                && mc.arcWaveformIdForTest (2) == 11
                && mc.pageArcWaveformIdForTest (1, 1) == 11
@@ -293,9 +293,9 @@ void upic::runLibraryModelChecks (upic::SelfTest& t)
                                   [&mc]{ return mc.libraryDeleteWave (-1); });
         check (unused && mc.waveformCountForTest() == 2 && waveIndex (12) < 0,
                "library: an unused wavetable deletes without a replacement");
-        check (mc.selectedWaveformIdForTest() == 10,
+        check (mc.documentForTest().selection().wave == 10,
                "library: the selection falls back after an unused delete",
-               juce::String (mc.selectedWaveformIdForTest()));
+               juce::String (mc.documentForTest().selection().wave));
     }
 
     {
@@ -317,10 +317,10 @@ void upic::runLibraryModelChecks (upic::SelfTest& t)
         const bool ok = edit ("Delete the envelope",
                               [&mc]{ return mc.libraryDeleteEnvelope (22); });
         check (ok && mc.envelopeCountForTest() == 2
-               && envIndex (20) < 0 && mc.selectedEnvelopeIdForTest() == 22,
+               && envIndex (20) < 0 && mc.documentForTest().selection().envelope == 22,
                "library: Delete removes the envelope and selects the replacement",
                juce::String (mc.envelopeCountForTest()) + "/"
-               + juce::String (mc.selectedEnvelopeIdForTest()));
+               + juce::String (mc.documentForTest().selection().envelope));
         check (mc.arcEnvelopeIdForTest (1) == 22
                && mc.arcEnvelopeIdForTest (2) == 22
                && mc.pageArcEnvelopeIdForTest (1, 1) == 22
@@ -435,7 +435,7 @@ void upic::runLibraryModelChecks (upic::SelfTest& t)
         check (envEd != nullptr && ! envEd->beginEdit(),
                "library: the envelope editor cancels a fork at the cap",
                juce::String (mc.envelopeCountForTest()) + "/"
-               + juce::String (mc.selectedEnvelopeIdForTest()) + "/"
+               + juce::String (mc.documentForTest().selection().envelope) + "/"
                + juce::String (mc.envelopeUseCountForTest (20)) + "/"
                + juce::String (mc.selectedArcCountForTest()));
         check (mc.undoDepth() == depth1,
@@ -459,7 +459,7 @@ void upic::runLibraryModelChecks (upic::SelfTest& t)
         const int before = mc.envelopeCountForTest();
         const int depth0 = mc.undoDepth();
         const bool started = envEd != nullptr && envEd->beginEdit();
-        const int fresh = mc.selectedEnvelopeIdForTest();
+        const int fresh = mc.documentForTest().selection().envelope;
         check (started && mc.envelopeCountForTest() == before + 1 && fresh != 20,
                "library: editing a shared envelope forks it",
                juce::String (mc.envelopeCountForTest()) + "/" + juce::String (fresh));
@@ -480,7 +480,7 @@ void upic::runLibraryModelChecks (upic::SelfTest& t)
         mc.undo();
         check (mc.envelopeCountForTest() == before
                && mc.arcEnvelopeIdForTest (1) == 20
-               && mc.selectedEnvelopeIdForTest() == 20,
+               && mc.documentForTest().selection().envelope == 20,
                "library: undo removes the fork and its edit");
     }
 
@@ -492,13 +492,13 @@ void upic::runLibraryModelChecks (upic::SelfTest& t)
                                    [&mc]{ return mc.libraryRenameWave ("Lead"); });
         const bool addedWave = edit ("New wavetable",
                                      [&mc]{ return mc.libraryNewWave(); });
-        const int freshWave = mc.selectedWaveformIdForTest();
+        const int freshWave = mc.documentForTest().selection().wave;
         mc.selectEnvelopeForTest (20);
         const bool renamedEnv = edit ("Rename the envelope",
                                       [&mc]{ return mc.libraryRenameEnvelope ("Shape"); });
         const bool addedEnv = edit ("New envelope",
                                     [&mc]{ return mc.libraryNewEnvelope(); });
-        const int freshEnv = mc.selectedEnvelopeIdForTest();
+        const int freshEnv = mc.documentForTest().selection().envelope;
         check (renamed && addedWave && renamedEnv && addedEnv,
                "library: the round-trip setup commands succeed");
 

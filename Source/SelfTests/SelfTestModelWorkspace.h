@@ -308,7 +308,7 @@ void upic::runWP9ConvertChecks (upic::SelfTest& t)
                "WP9 the arc stays the arc");
 
         // the new wavetable's shape is the selection's shape (the arc rises)
-        const int id = mc.selectedWaveformIdForTest();
+        const int id = mc.documentForTest().selection().wave;
         const float first = mc.waveformSampleForTest (id, 0);
         const float last = mc.waveformSampleForTest (id, upic::kWaveSize - 1);
         check (last > first,

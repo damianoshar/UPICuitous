@@ -85,33 +85,33 @@ void upic::runSelectionChecks (SelfTest& t)
     {
         auto mcHolder = std::make_unique<MainComponent> (true);
         auto& mc = *mcHolder;
-        check (mc.selectedWaveformIdForTest() == 0,
+        check (mc.documentForTest().selection().wave == 0,
                "a fresh document selects the first wavetable",
-               juce::String (mc.selectedWaveformIdForTest()));
-        check (mc.selectedEnvelopeIdForTest() == 0,
+               juce::String (mc.documentForTest().selection().wave));
+        check (mc.documentForTest().selection().envelope == 0,
                "a fresh document selects the first envelope",
-               juce::String (mc.selectedEnvelopeIdForTest()));
-        check (mc.selectedSampleSlotForTest() == 0,
+               juce::String (mc.documentForTest().selection().envelope));
+        check (mc.documentForTest().selection().sampleSlot == 0,
                "a fresh document selects the first sample slot",
-               juce::String (mc.selectedSampleSlotForTest()));
-        check (mc.selectedAmpTableIdForTest() == -1,
+               juce::String (mc.documentForTest().selection().sampleSlot));
+        check (mc.documentForTest().selection().ampTable == -1,
                "a fresh document selects no amplitude table",
-               juce::String (mc.selectedAmpTableIdForTest()));
-        check (mc.selectedSeqIdForTest() == -1,
+               juce::String (mc.documentForTest().selection().ampTable));
+        check (mc.documentForTest().selection().sequence == -1,
                "a fresh document selects no performance sequence",
-               juce::String (mc.selectedSeqIdForTest()));
-        check (mc.selectedGroupIdForTest() == -1,
+               juce::String (mc.documentForTest().selection().sequence));
+        check (mc.documentForTest().selection().group == -1,
                "a fresh document selects no group",
-               juce::String (mc.selectedGroupIdForTest()));
-        check (mc.selectedChannelIdForTest() == -1,
+               juce::String (mc.documentForTest().selection().group));
+        check (mc.documentForTest().selection().channel == -1,
                "a fresh document selects no mixer channel",
-               juce::String (mc.selectedChannelIdForTest()));
-        check (mc.selectedArcIdForTest() == -1,
+               juce::String (mc.documentForTest().selection().channel));
+        check (mc.documentForTest().selection().arc == -1,
                "a fresh document selects no arc",
-               juce::String (mc.selectedArcIdForTest()));
-        check (mc.selectedArcIdsCountForTest() == 0,
+               juce::String (mc.documentForTest().selection().arc));
+        check ((int) mc.documentForTest().selection().arcSelection.size() == 0,
                "a fresh document has no arc selection",
-               juce::String (mc.selectedArcIdsCountForTest()));
+               juce::String ((int) mc.documentForTest().selection().arcSelection.size()));
     }
 
     // --- a load --------------------------------------------------------------
@@ -121,34 +121,34 @@ void upic::runSelectionChecks (SelfTest& t)
         // the selection is on the second wavetable of the fresh bank when
         // the piece is loaded
         mc.selectWaveformForTest (1);
-        check (mc.selectedWaveformIdForTest() == 1,
+        check (mc.documentForTest().selection().wave == 1,
                "the wavetable can be selected before the load",
-               juce::String (mc.selectedWaveformIdForTest()));
+               juce::String (mc.documentForTest().selection().wave));
 
         check (mc.loadFromVar (upic::pieceToVar (makeBankPiece())),
                "the bank piece loads");
 
-        check (mc.selectedWaveformIdForTest() == 10,
+        check (mc.documentForTest().selection().wave == 10,
                "the load selects the first wavetable of the piece it loads",
-               juce::String (mc.selectedWaveformIdForTest()));
-        check (mc.selectedEnvelopeIdForTest() == 20,
+               juce::String (mc.documentForTest().selection().wave));
+        check (mc.documentForTest().selection().envelope == 20,
                "the load selects the first envelope of the piece it loads",
-               juce::String (mc.selectedEnvelopeIdForTest()));
-        check (mc.selectedSampleSlotForTest() == 0,
+               juce::String (mc.documentForTest().selection().envelope));
+        check (mc.documentForTest().selection().sampleSlot == 0,
                "the load selects the first sample slot",
-               juce::String (mc.selectedSampleSlotForTest()));
-        check (mc.selectedChannelIdForTest() == 1,
+               juce::String (mc.documentForTest().selection().sampleSlot));
+        check (mc.documentForTest().selection().channel == 1,
                "the load selects the first mixer channel",
-               juce::String (mc.selectedChannelIdForTest()));
-        check (mc.selectedSeqIdForTest() == 3,
+               juce::String (mc.documentForTest().selection().channel));
+        check (mc.documentForTest().selection().sequence == 3,
                "the load selects the first performance sequence",
-               juce::String (mc.selectedSeqIdForTest()));
-        check (mc.selectedAmpTableIdForTest() == -1,
+               juce::String (mc.documentForTest().selection().sequence));
+        check (mc.documentForTest().selection().ampTable == -1,
                "the load leaves the amplitude table selection alone",
-               juce::String (mc.selectedAmpTableIdForTest()));
-        check (mc.selectedGroupIdForTest() == -1,
+               juce::String (mc.documentForTest().selection().ampTable));
+        check (mc.documentForTest().selection().group == -1,
                "the load leaves the group selection alone",
-               juce::String (mc.selectedGroupIdForTest()));
+               juce::String (mc.documentForTest().selection().group));
     }
 
     // --- deleting the selected item -------------------------------------------
@@ -157,32 +157,32 @@ void upic::runSelectionChecks (SelfTest& t)
         auto& mc = *mcHolder;
         mc.loadFromVar (upic::pieceToVar (makeBankPiece()));
         mc.selectWaveformForTest (10);
-        check (mc.selectedWaveformIdForTest() == 10,
+        check (mc.documentForTest().selection().wave == 10,
                "the wavetable is selected before the delete",
-               juce::String (mc.selectedWaveformIdForTest()));
+               juce::String (mc.documentForTest().selection().wave));
 
         // the delete acts on the selected wavetable and the replacement
         // takes its place in the selection
         check (mc.libraryDeleteWave (11),
                "the selected wavetable is deleted");
-        check (mc.selectedWaveformIdForTest() == 11,
+        check (mc.documentForTest().selection().wave == 11,
                "the delete selects the replacement",
-               juce::String (mc.selectedWaveformIdForTest()));
+               juce::String (mc.documentForTest().selection().wave));
     }
     {
         auto mcHolder = std::make_unique<MainComponent> (true);
         auto& mc = *mcHolder;
         mc.loadFromVar (upic::pieceToVar (makeBankPiece()));
         mc.selectEnvelopeForTest (20);
-        check (mc.selectedEnvelopeIdForTest() == 20,
+        check (mc.documentForTest().selection().envelope == 20,
                "the envelope is selected before the delete",
-               juce::String (mc.selectedEnvelopeIdForTest()));
+               juce::String (mc.documentForTest().selection().envelope));
 
         check (mc.libraryDeleteEnvelope (21),
                "the selected envelope is deleted");
-        check (mc.selectedEnvelopeIdForTest() == 21,
+        check (mc.documentForTest().selection().envelope == 21,
                "the delete selects the replacement",
-               juce::String (mc.selectedEnvelopeIdForTest()));
+               juce::String (mc.documentForTest().selection().envelope));
     }
 
     // --- two documents ----------------------------------------------------------
@@ -197,16 +197,16 @@ void upic::runSelectionChecks (SelfTest& t)
 
         first.selectWaveformForTest (11);
         first.selectEnvelopeForTest (21);
-        check (first.selectedWaveformIdForTest() == 11
-               && first.selectedEnvelopeIdForTest() == 21,
+        check (first.documentForTest().selection().wave == 11
+               && first.documentForTest().selection().envelope == 21,
                "the first document selects its own items",
-               juce::String (first.selectedWaveformIdForTest()) + "/"
-               + juce::String (first.selectedEnvelopeIdForTest()));
-        check (second.selectedWaveformIdForTest() == 10
-               && second.selectedEnvelopeIdForTest() == 20,
+               juce::String (first.documentForTest().selection().wave) + "/"
+               + juce::String (first.documentForTest().selection().envelope));
+        check (second.documentForTest().selection().wave == 10
+               && second.documentForTest().selection().envelope == 20,
                "the second document keeps its own selection",
-               juce::String (second.selectedWaveformIdForTest()) + "/"
-               + juce::String (second.selectedEnvelopeIdForTest()));
+               juce::String (second.documentForTest().selection().wave) + "/"
+               + juce::String (second.documentForTest().selection().envelope));
     }
 
     // --- the canvas selection ----------------------------------------------------
@@ -214,8 +214,8 @@ void upic::runSelectionChecks (SelfTest& t)
         auto mcHolder = std::make_unique<MainComponent> (true);
         auto& mc = *mcHolder;
         mc.loadFromVar (upic::pieceToVar (makeBankPiece()));
-        check (mc.selectedArcIdForTest() == -1,
+        check (mc.documentForTest().selection().arc == -1,
                "the load leaves no arc selected",
-               juce::String (mc.selectedArcIdForTest()));
+               juce::String (mc.documentForTest().selection().arc));
     }
 }

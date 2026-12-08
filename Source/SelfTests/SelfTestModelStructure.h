@@ -259,7 +259,7 @@ void upic::runGroupChecks (upic::SelfTest& t)
 
         mc.groupNewForTest();
         check (mc.groupCountForTest() == 1, "groups: New adds a group");
-        check (mc.selectedGroupIdForTest() == mc.groupIdAtForTest (0),
+        check (mc.documentForTest().selection().group == mc.groupIdAtForTest (0),
                "groups: the new group is selected");
 
         mc.selectArcsForTest ({ 1, 2 });

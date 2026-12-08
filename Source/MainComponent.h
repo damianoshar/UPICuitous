@@ -162,11 +162,13 @@ public:
     bool pieceHasUnsavedChanges() const { return document.isDirty(); }
     void markPieceSaved() { document.markSaved(); }
 
-    // R3.1: the document's own counters, for the suite that pins the
-    // document session's contract. The production code does not read them
-    // through these - it reads the session itself.
-    std::uint64_t modelRevisionForTest() const { return document.revision(); }
-    std::uint64_t modelEpochForTest() const { return document.epoch(); }
+    // R3.1 / R9: the shell's one white-box door to its document session.
+    // The suites that pin the session's contract read the session itself -
+    // its revision, its epoch, its selection and its history - instead of a
+    // mirror of each counter. The production code never calls this: it reads
+    // the session directly.
+    const upic::DocumentSession& documentForTest() const noexcept { return document; }
+    upic::DocumentSession& documentForTest() noexcept { return document; }
 
     // --- v1.33.4 (H3): the host transport follow ---
     //
@@ -232,9 +234,6 @@ public:
     // already open (a caller grouping edits, or a gesture's own change)
     // just runs, so the edit belongs to the command that is already there.
     void runEdit (const juce::String& label, const std::function<void()>& fn);
-    // R3.4: the command dispatcher's state, for the suite that pins the
-    // command's contract. The production code never reads it through this.
-    bool commandOpenForTest() const { return document.isCommandOpen(); }
     bool canUndo() const { return document.canUndo(); }
     bool canRedo() const { return document.canRedo(); }
     juce::String undoLabel() const;
@@ -243,19 +242,6 @@ public:
     int redoDepth() const { return document.redoDepth(); }
     void undo();
     void redo();
-
-    // R3.2: the history's bounds and the size of a step, for the suite that
-    // pins the history's contract. The production code never changes them:
-    // the stack keeps at most 50 steps and at most 64 MB of snapshots.
-    void setUndoLimitsForTest (int steps, juce::int64 bytes)
-    {
-        document.setLimits ({ steps, bytes });
-    }
-
-    juce::int64 undoStepBytesForTest() const
-    {
-        return document.undoStepBytes();
-    }
 
     // --- WP8: the geometric transforms of the drawn curve ---
     //
@@ -650,15 +636,6 @@ public:
     void groupTransposeForTest (double v) { groupPanel.setTransposeForTest (v); }
     void groupOverrideForTest (int kind, int id) { groupPanel.setOverrideForTest (kind, id); }
     void groupRenameForTest (const juce::String& n) { groupPanel.renameForTest (n); }
-    int selectedGroupIdForTest() const { return document.selection().group; }
-    // R3.3: the rest of the selection - the amplitude table, the sample
-    // slot, the mixer channel and the arc the canvas points at. The suite
-    // that pins the selection model's contract reads them here.
-    int selectedAmpTableIdForTest() const { return document.selection().ampTable; }
-    int selectedSampleSlotForTest() const { return document.selection().sampleSlot; }
-    int selectedChannelIdForTest() const { return document.selection().channel; }
-    int selectedArcIdForTest() const { return document.selection().arc; }
-    int selectedArcIdsCountForTest() const { return (int) document.selection().arcSelection.size(); }
     // WP4: the sequences.
     int seqCountForTest() const { return (int) sequences.size(); }
     int seqIdAtForTest (int i) const
@@ -669,7 +646,6 @@ public:
     { return (i >= 0 && i < (int) sequences.size()) ? sequences[(size_t) i].name : juce::String(); }
     bool seqLoopAtForTest (int i) const
     { return i >= 0 && i < (int) sequences.size() && sequences[(size_t) i].loop; }
-    int selectedSeqIdForTest() const { return document.selection().sequence; }
     bool seqRecordingForTest() const { return seqRecording; }
     bool seqPlayActiveForTest() const { return seqPlayActive.load(); }
     bool seqPanelOpenForTest() const { return seqPanel.isVisible(); }
@@ -766,8 +742,6 @@ public:
     // --- F2/F3: the wavetable and envelope libraries ---
     int waveformCountForTest() const { return (int) waveforms.size(); }
     int envelopeCountForTest() const { return (int) envelopes.size(); }
-    int selectedWaveformIdForTest() const { return document.selection().wave; }
-    int selectedEnvelopeIdForTest() const { return document.selection().envelope; }
     int waveformIdForTest (int i) const
     {
         return i >= 0 && i < (int) waveforms.size() ? waveforms[(size_t) i].id : -1;

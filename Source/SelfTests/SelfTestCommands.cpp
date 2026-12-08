@@ -41,8 +41,8 @@ namespace
     DocumentState state (const MainComponent& mc)
     {
         DocumentState s;
-        s.revision = mc.modelRevisionForTest();
-        s.epoch = mc.modelEpochForTest();
+        s.revision = mc.documentForTest().revision();
+        s.epoch = mc.documentForTest().epoch();
         s.dirty = mc.pieceHasUnsavedChanges();
         s.undoDepth = mc.undoDepth();
         s.undoLabel = mc.undoLabel();
@@ -104,7 +104,7 @@ void upic::runCommandChecks (SelfTest& t)
         const auto before = state (mc);
 
         mc.beginEdit ("The command");
-        check (mc.commandOpenForTest(),
+        check (mc.documentForTest().isCommandOpen(),
                "a command is open between its begin and its end");
         mc.markModelChanged();
 
@@ -122,7 +122,7 @@ void upic::runCommandChecks (SelfTest& t)
         mc.endEdit();
 
         const auto after = state (mc);
-        check (! mc.commandOpenForTest(),
+        check (! mc.documentForTest().isCommandOpen(),
                "the command is closed at its end");
         check (after.undoDepth == before.undoDepth + 1,
                "a command is one undo step",
@@ -237,9 +237,9 @@ void upic::runCommandChecks (SelfTest& t)
         check (first.undoDepth() == 1 && second.undoDepth() == 0,
                "two documents keep their own commands",
                juce::String (first.undoDepth()) + "/" + juce::String (second.undoDepth()));
-        check (second.modelRevisionForTest() == 0,
+        check (second.documentForTest().revision() == 0,
                "the second document's revision is its own",
-               juce::String (second.modelRevisionForTest()));
+               juce::String (second.documentForTest().revision()));
     }
 
     // --- an undo is a change ---------------------------------------------------------
