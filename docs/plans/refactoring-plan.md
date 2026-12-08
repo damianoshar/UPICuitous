@@ -9915,4 +9915,30 @@ and the runtime's counters.
 unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS,
 boundaries 37/37 checker tests and 7 rules / 0 violations (90 source files).
 
+### The UI-state record (2026-12-08)
+
+**The problem.** The member-read cohort's last holdouts read UI state, not the
+model: 18 hooks for a panel's open flag, an editor's visibility or a combo
+box's selection - `channelPanelOpenForTest`, `freqTableOpenForTest`,
+`waveEditorVisibleForTest`, `channelBoxSelectionForTest` and their kin - and
+65 call sites. Their bodies are one `isVisible()` or `getSelectedId()` on a
+member the shell owns, so no shared sub-object could carry them the way
+`pageForTest()` and the bank doors did.
+
+**The friend.** `MainComponent` now declares `friend struct SelfTestAccess;`,
+and `Source/SelfTests/SelfTestAccess.h` defines it. Its static helpers take a
+`const MainComponent&` and read the member directly. The production header
+names no mirror for this state; it names the friend and nothing else test-only.
+This is the seam the setter and callback cohorts will join.
+
+**The rewrite.** 65 call sites in 10 suite files, e.g.
+`mc.waveEditorVisibleForTest()` became
+`SelfTestAccess::waveEditorVisible (mc)`. `settingsVisibleForTest` had no
+caller and was dropped, so 18 hooks became none. The check bodies, their names
+and their order are unchanged.
+
+**The gate.** App selftest 4,305/4,305, legacy fixture `8BF28ABA7975`
+unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS,
+boundaries 37/37 checker tests and 7 rules / 0 violations (90 source files).
+
 

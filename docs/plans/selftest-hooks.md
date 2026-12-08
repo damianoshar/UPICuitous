@@ -113,14 +113,18 @@ the shell work and route the write through `documentForTest()`.
    fallbacks, so the shell's header names none of them. The banks went last:
    five doors (`waveformsForTest()`, `envelopesForTest()`,
    `channelsForTest()`, `sequencesForTest()`, `ampTablesForTest()`) return
-   the real vectors, and 278 call sites read their rows. What remains of this
-   cohort reads UI state rather than the model: the panels' open flags, the
-   combo boxes' selection and the editors' fields.
+   the real vectors, and 278 call sites read their rows. The UI-state reads -
+   the panels' open flags, the combo boxes' selection, the editors' visibility,
+   18 hooks and 65 call sites - went last, into `SelfTestAccess.h` through one
+   `friend struct SelfTestAccess`: `settingsVisibleForTest` had no caller and
+   was dropped.
 3. **The 45 `control_setter` + 44 `callback_driver` hooks.** These are the
    genuine UI seam: they click a button, drag a slider, fire a callback. They
-   are the hardest to remove without a test target, and the best candidates
-   for a single friend `SelfTestAccess` whose definition lives in
-   `Source/SelfTests/` so the production header names nothing test-only.
+   are the hardest to remove without a test target. The friend
+   `SelfTestAccess` now exists for them: its definition lives in
+   `Source/SelfTests/SelfTestAccess.h`, and the UI-state reads were its first
+   cohort, so the production header names nothing test-only but the one
+   `friend` declaration.
 4. **The 252 delegation bridges.** Once the panels' own hooks are handled,
    the shell's re-exports can go; the suite holds the panel or the shell's
    accessor, not a third copy of the name.
@@ -136,7 +140,10 @@ the shell work and route the write through `documentForTest()`.
 - B7 reads the production `.cpp` files the manifest lists, not header bodies:
   a hook that delegates to another hook is the seam itself, not production
   behaviour. The rule's other half - a `*ForTest` declaration outside a
-  designated test-access header - waits for the cohorts that need that header.
+  designated test-access header - has its header now
+  (`Source/SelfTests/SelfTestAccess.h`, plus the read helpers in
+  `SelfTestPageAccess.h`); it can be enforced once the setters and drivers
+  have moved in and the header's hook names are gone.
 - Every cohort is a gated phase: the app selftest, the legacy fixture, the
   plugin, the smoke test and pluginval must stay green, and no check may
   change its meaning.
