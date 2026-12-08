@@ -142,6 +142,7 @@ if (GUERRERO_AVAILABLE)
         "${GUERRERO_SOURCE_DIR}/guerrero/core/FormalSection.cpp"
         "${GUERRERO_SOURCE_DIR}/guerrero/generator/Generator.cpp"
         "${GUERRERO_SOURCE_DIR}/guerrero/geometry/Geometry3D.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/geometry/Station3D.cpp"
         "${GUERRERO_SOURCE_DIR}/guerrero/reduction/Reduction.cpp"
         "${GUERRERO_SOURCE_DIR}/guerrero/upic/GuerreroUpicPlan.cpp"
         "${GUERRERO_SOURCE_DIR}/guerrero/upic/CompositionMusicXml.cpp")

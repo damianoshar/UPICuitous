@@ -7,6 +7,7 @@
 #include "ModulationPanel.h"
 #include "ReductionPanel.h"
 #include "ScoreView.h"
+#include "Station3DPanel.h"
 
 #include <utility>
 #include <vector>
@@ -71,6 +72,7 @@ private:
     GeneratorLabPanel generatorPanel;
     ModulationPanel modulationPanel;
     ReductionPanel reductionPanel;
+    Station3DPanel stationPanel;
     juce::TabbedComponent tabs { juce::TabbedButtonBar::TabsAtTop };
 
     guerrero::Composition composition;

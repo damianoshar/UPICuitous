@@ -354,6 +354,40 @@ Goal: the 3D workstation and 3D-to-music.
 - Acceptance: a two-voice passage can be exported, rotated, projected back into
   a valid score region, and auditioned; a 3D file round-trips.
 
+Status: `geometry/Station3D` implements the station model. A passage is
+exported from a voice/material/beat selection into points whose coordinates are
+musical (x = beats, y = quarter tones, z = dynamics), carrying the source id,
+voice, material and duration; rests and additional chord pitches are not
+represented. The model supports the existing `Transform3D` (scale, X/Y/Z
+rotation, translation), centring, ranges, and projection back into a beat/pitch
+region. Projection either compresses the model's own ranges into the region or
+drops points outside it; durations can be scaled by the time factor and are
+clipped at the region end. A raw point cloud can be mapped with the
+nested-spheres rule (x -> time, z -> dynamics, radius -> pitch). The station
+file is a versioned JSON document (`guerrero.station3d`, v1) saved and loaded by
+the engine.
+
+The 3D tab shows the model in an orthographic XY viewport (Z by point
+size/alpha, axes and grid switchable). Dragging rotates the model (0.5 degrees
+per pixel); the rotation fields also accept exact values. The panel imports a
+selection, applies scale/rotation/translation, centres, resets, chooses the
+projection region (beats and pitch) and the compress/drop and duration-scaling
+options, previews the projection over the score, sends it to the document with
+fresh ids and undoes the last send. The file buttons round-trip the station.
+`--station-check` exports, rotates, projects, reloads the file and maps a
+sphere object headlessly.
+
+Recorded design decisions: the station coordinates are musical units rather
+than normalised space; the viewport is orthographic; transforms are applied
+about the origin in scale-X-Y-Z-translate order; projection quantises time to
+1/960 beat and pitch to the quarter tone; source ids are stored in the file but
+the document receives fresh ids. Auditioning the result remains the host's job
+(the lab is headless for audio).
+
+Deferred: perspective, toroidal/golden/plastic transforms, arbitrary axes,
+voice/colour/zonal filters and tracers, the polyphony-allocation warning, and
+the model-by-mouse workflow.
+
 ### Phase 7 - spectra, biomorphic and the remaining generators (4-6 weeks)
 
 Goal: close the generator survey.

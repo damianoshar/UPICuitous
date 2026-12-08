@@ -91,6 +91,7 @@ CompositionLabComponent::CompositionLabComponent()
     tabs.addTab ("Generate", juce::Colour (0xff23252e), &generatorPanel, false);
     tabs.addTab ("Modulate", juce::Colour (0xff23252e), &modulationPanel, false);
     tabs.addTab ("Reduce", juce::Colour (0xff23252e), &reductionPanel, false);
+    tabs.addTab ("3D", juce::Colour (0xff23252e), &stationPanel, false);
     addAndMakeVisible (tabs);
 
     generatorPanel.onPreviewChanged = [this]
@@ -115,7 +116,12 @@ CompositionLabComponent::CompositionLabComponent()
     {
         scoreView.setPreviewEvents (reductionPanel.previewEvents());
     };
+    stationPanel.onPreviewChanged = [this]
+    {
+        scoreView.setPreviewEvents (stationPanel.previewEvents());
+    };
     reductionPanel.onDocumentChanged = refreshDocument;
+    stationPanel.onDocumentChanged = refreshDocument;
 
     loadButton.onClick = [this]
     {
@@ -252,6 +258,7 @@ void CompositionLabComponent::loadDocument (const juce::File& file)
     generatorPanel.setComposition (&composition);
     modulationPanel.setComposition (&composition);
     reductionPanel.setComposition (&composition);
+    stationPanel.setComposition (&composition);
     scoreView.setComposition (&composition);
     refreshVoiceFilter();
     refreshMeasureBoxes();
@@ -692,7 +699,7 @@ void CompositionLabComponent::resized()
 
     area.removeFromTop (6);
     auto body = area;
-    auto rightPanel = body.removeFromRight (340);
+    auto rightPanel = body.removeFromRight (420);
     body.removeFromRight (8);
     tabs.setBounds (rightPanel);
     scoreView.setBounds (body);

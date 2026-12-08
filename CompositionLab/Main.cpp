@@ -5,6 +5,7 @@
 #include "guerrero/core/CompositionIO.h"
 #include "guerrero/core/Modulation.h"
 #include "guerrero/core/Segmentation.h"
+#include "guerrero/geometry/Station3D.h"
 #include "guerrero/reduction/Reduction.h"
 #include "guerrero/generator/Generator.h"
 
@@ -574,6 +575,93 @@ public:
             return;
         }
 
+        const int stationCheck = args.indexOf ("--station-check");
+        if (stationCheck >= 0 && stationCheck + 1 < args.size())
+        {
+            guerrero::Composition composition;
+            juce::String error;
+            if (! loadDocumentFile (juce::File (args[stationCheck + 1]),
+                                    composition, error))
+            {
+                std::cout << "FAIL " << error << '\n';
+                setApplicationReturnValue (1);
+                quit();
+                return;
+            }
+
+            guerrero::station::StationSelection selection;
+            guerrero::station::StationModel model;
+            std::string stationError;
+            const bool exported = guerrero::station::exportPassage (
+                composition.events, selection, model, stationError);
+
+            guerrero::geometry::Transform3D rotate;
+            rotate.rotateZ = 3.14159265358979323846 / 2.0;
+            guerrero::station::StationModel rotated = model;
+            if (exported)
+                guerrero::station::transformModel (rotated, rotate);
+
+            guerrero::station::ProjectionOptions projection;
+            projection.minBeat = 0.0;
+            projection.maxBeat = 4.0;
+            projection.minPitch = 0;
+            projection.maxPitch = 127;
+            projection.compressOutOfRange = true;
+            const auto projected =
+                exported ? guerrero::station::projectBack (rotated, projection)
+                         : guerrero::station::ProjectionResult{};
+
+            guerrero::station::StationModel loaded;
+            const auto text = guerrero::station::saveStationModel (model);
+            const bool reloaded = exported
+                && guerrero::station::loadStationModel (text, loaded, stationError);
+
+            guerrero::station::ObjectMappingOptions object;
+            object.mapping.minRadius = 0.0;
+            object.mapping.maxRadius = 2.0;
+            object.mapping.minHz = 100.0;
+            object.mapping.maxHz = 800.0;
+            object.durationBeats = 0.25;
+            const auto objectEvents = guerrero::station::projectObject (
+                {{0.0, 0.0, 0.0}, {1.0, 0.0, 0.0}, {2.0, 0.0, 0.0}}, object);
+
+            bool ok = exported && projected.success && reloaded
+                      && objectEvents.success && ! model.points.empty()
+                      && projected.events.size() == model.points.size()
+                      && loaded.points.size() == model.points.size()
+                      && objectEvents.events.size() == 3;
+            if (ok)
+                for (const auto& event : projected.events)
+                    if (event.startTime < guerrero::RationalBeatTime (0, 1)
+                        || ! (event.startTime < guerrero::RationalBeatTime (4, 1))
+                        || ! event.pitch.has_value()
+                        || event.pitch->value < 0 || event.pitch->value > 127
+                        || event.dynamics < 0.0 || event.dynamics > 1.0)
+                        ok = false;
+            if (ok)
+                for (size_t i = 1; i < objectEvents.events.size(); ++i)
+                    if (! (objectEvents.events[i - 1].pitch->value
+                           < objectEvents.events[i].pitch->value))
+                        ok = false;
+
+            if (! ok)
+            {
+                std::cout << "FAIL the station check failed: " << stationError
+                          << projected.error << objectEvents.error << '\n';
+                setApplicationReturnValue (1);
+            }
+            else
+            {
+                std::cout << "station: " << model.points.size()
+                          << " points, projected " << projected.events.size()
+                          << ", dropped " << projected.dropped
+                          << "; object " << objectEvents.events.size()
+                          << " events; file reloaded\n";
+            }
+            quit();
+            return;
+        }
+
         mainWindow = std::make_unique<MainWindow> (getApplicationName());
 
         const int document = args.indexOf ("--document");
@@ -593,7 +681,7 @@ public:
         {
             setUsingNativeTitleBar (true);
             setContentOwned (new CompositionLabComponent(), true);
-            centreWithSize (1280, 760);
+            centreWithSize (1440, 860);
             setVisible (true);
         }
 
