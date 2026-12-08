@@ -9832,4 +9832,33 @@ checker grew from 31 to 37 self-tests.
 unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS,
 boundaries 37/37 checker tests and 7 rules / 0 violations (90 source files).
 
+### The page-mirror record (2026-12-08)
+
+**The problem.** The first slice of the member-read cohort was the page's
+field mirrors: 18 hooks that aped a field of `upic::Page` - the duration, the
+four spaces, the space definitions' editable flag and point count, the
+group's id, member count, mute, solo, gain and transpose, the tempo, the
+warp, the arc and zone counts and the next arc id. Each paid a public
+`*ForTest` name in the shell's header for one field read.
+
+**The door.** `pageForTest (int index = -1)` returns the real page: index -1
+is `curPage()`, any other index is `pages[index]`. It is the page counterpart
+of `documentForTest()`, and the suites read the page the shell really holds.
+
+**The rewrite.** 124 call sites in 15 suite files read the page directly.
+The check bodies, the names and their order are unchanged; only the route
+moved. The offscreen screenshot harness in `Source/Main.cpp` reads the door
+for the playhead's clamp (`pageForTest().durationSec`) instead of a hook of
+its own.
+
+**What stays a hook.** The id lookups (`arcChannelForTest`,
+`arcWaveformIdForTest`, the `pageArc*` variants, ...) search the page for an
+arc; until the page grows a query the shell itself uses, they stay. So do
+`currentPageForTest` and `pageCountForTest`: they read the shell's page list
+and index, which the page door does not carry.
+
+**The gate.** App selftest 4,305/4,305, legacy fixture `8BF28ABA7975`
+unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS,
+boundaries 37/37 checker tests and 7 rules / 0 violations (90 source files).
+
 
