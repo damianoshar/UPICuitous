@@ -13,3 +13,6 @@ bool loadDocumentFile (const juce::File& file,
                        juce::String& error);
 
 juce::String describeDocument (const guerrero::Composition& composition);
+
+// A headless summary of the score data the view draws.
+juce::String describeScore (const guerrero::Composition& composition);

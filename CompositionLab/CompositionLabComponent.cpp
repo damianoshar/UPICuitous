@@ -2,9 +2,12 @@
 
 #include "guerrero/generator/Generator.h"
 
+#include <algorithm>
+#include <set>
+
 CompositionLabComponent::CompositionLabComponent()
 {
-    title.setText ("CompositionLab - Phase 0 shell", juce::dontSendNotification);
+    title.setText ("CompositionLab - multi-layer score", juce::dontSendNotification);
     title.setFont (juce::Font (juce::FontOptions (20.0f)));
     title.setColour (juce::Label::textColourId, juce::Colours::white);
     addAndMakeVisible (title);
@@ -12,13 +15,46 @@ CompositionLabComponent::CompositionLabComponent()
     addAndMakeVisible (loadButton);
     addAndMakeVisible (scaffoldButton);
 
-    log.setMultiLine (true);
-    log.setReadOnly (true);
-    log.setScrollbarsShown (true);
-    log.setColour (juce::TextEditor::backgroundColourId, juce::Colour (0xff101014));
-    log.setColour (juce::TextEditor::textColourId, juce::Colour (0xffe0e0e6));
-    log.setText ("Load a composition document to begin.\n", juce::dontSendNotification);
-    addAndMakeVisible (log);
+    for (auto* button : { &pitchBtn, &dynamicsBtn, &materialsBtn, &measuresBtn,
+                          &massesBtn, &sectionsBtn, &densityBtn })
+    {
+        button->setClickingTogglesState (true);
+        addAndMakeVisible (*button);
+    }
+    pitchBtn.setToggleState (true, juce::dontSendNotification);
+    dynamicsBtn.setToggleState (true, juce::dontSendNotification);
+    materialsBtn.setToggleState (true, juce::dontSendNotification);
+    measuresBtn.setToggleState (true, juce::dontSendNotification);
+    massesBtn.setToggleState (true, juce::dontSendNotification);
+    sectionsBtn.setToggleState (true, juce::dontSendNotification);
+    densityBtn.setToggleState (false, juce::dontSendNotification);
+
+    pitchBtn.onClick = [this] { scoreView.setShowPitch (pitchBtn.getToggleState()); };
+    dynamicsBtn.onClick = [this] { scoreView.setShowDynamics (dynamicsBtn.getToggleState()); };
+    materialsBtn.onClick = [this] { scoreView.setShowMaterials (materialsBtn.getToggleState()); };
+    measuresBtn.onClick = [this] { scoreView.setShowMeasures (measuresBtn.getToggleState()); };
+    massesBtn.onClick = [this] { scoreView.setShowMasses (massesBtn.getToggleState()); };
+    sectionsBtn.onClick = [this] { scoreView.setShowSections (sectionsBtn.getToggleState()); };
+    densityBtn.onClick = [this] { scoreView.setShowDensity (densityBtn.getToggleState()); };
+
+    voiceFilterBox.addItem ("All voices", 1);
+    voiceFilterBox.setSelectedId (1, juce::dontSendNotification);
+    voiceFilterBox.onChange = [this]
+    {
+        const int id = voiceFilterBox.getSelectedId();
+        int voice = -1;
+        if (id >= 2 && id - 2 < (int) filterVoices.size())
+            voice = filterVoices[(size_t) (id - 2)];
+        scoreView.setVoiceFilter (voice);
+    };
+    addAndMakeVisible (voiceFilterBox);
+
+    status.setFont (juce::Font (juce::FontOptions (13.0f)));
+    status.setColour (juce::Label::textColourId, juce::Colour (0xffc8ccd6));
+    status.setText ("Load a composition to see its score.", juce::dontSendNotification);
+    addAndMakeVisible (status);
+
+    addAndMakeVisible (scoreView);
 
     loadButton.onClick = [this]
     {
@@ -40,19 +76,44 @@ CompositionLabComponent::CompositionLabComponent()
 
 void CompositionLabComponent::loadDocument (const juce::File& file)
 {
-    guerrero::Composition composition;
+    guerrero::Composition loaded;
     juce::String error;
-    if (loadDocumentFile (file, composition, error))
+    if (! loadDocumentFile (file, loaded, error))
     {
-        log.setText ("Loaded " + file.getFileName() + "\n\n"
-                         + describeDocument (composition),
-                     juce::dontSendNotification);
+        status.setText ("Could not load " + file.getFileName() + ": " + error,
+                        juce::dontSendNotification);
+        return;
     }
-    else
+
+    composition = std::move (loaded);
+    hasComposition = true;
+    scoreView.setComposition (&composition);
+    refreshVoiceFilter();
+    status.setText ("Loaded " + file.getFileName() + ": "
+                        + juce::String ((int) composition.events.size()) + " events, "
+                        + juce::String ((int) composition.masses.size()) + " masses, "
+                        + juce::String ((int) composition.sections.size()) + " sections",
+                    juce::dontSendNotification);
+}
+
+void CompositionLabComponent::refreshVoiceFilter()
+{
+    filterVoices.clear();
+    voiceFilterBox.clear (juce::dontSendNotification);
+    voiceFilterBox.addItem ("All voices", 1);
+
+    std::set<int> voices;
+    for (const auto& event : composition.events)
+        voices.insert ((int) event.voiceId);
+    for (const int voice : voices)
     {
-        log.setText ("Could not load " + file.getFileName() + ":\n" + error,
-                     juce::dontSendNotification);
+        filterVoices.push_back (voice);
+        voiceFilterBox.addItem ("Voice " + juce::String (voice),
+                                2 + (int) filterVoices.size() - 1);
     }
+
+    voiceFilterBox.setSelectedId (1, juce::dontSendNotification);
+    scoreView.setVoiceFilter (-1);
 }
 
 void CompositionLabComponent::runScaffold()
@@ -67,18 +128,14 @@ void CompositionLabComponent::runScaffold()
 
     const auto result = registry.run ("cantor-set", params, 1);
     if (result.success)
-    {
-        log.setText ("Scaffold generator:\n"
-                         + juce::String (static_cast<int> (result.material.events.size()))
-                         + " events\nhash "
-                         + juce::String (static_cast<juce::int64> (result.provenance.outputHash)),
-                     juce::dontSendNotification);
-    }
+        status.setText ("Scaffold generator: "
+                            + juce::String ((int) result.material.events.size())
+                            + " events, hash "
+                            + juce::String ((juce::int64) result.provenance.outputHash),
+                        juce::dontSendNotification);
     else
-    {
-        log.setText ("Scaffold generator failed:\n" + juce::String (result.error),
-                     juce::dontSendNotification);
-    }
+        status.setText ("Scaffold generator failed: " + juce::String (result.error),
+                        juce::dontSendNotification);
 }
 
 void CompositionLabComponent::paint (juce::Graphics& g)
@@ -88,15 +145,30 @@ void CompositionLabComponent::paint (juce::Graphics& g)
 
 void CompositionLabComponent::resized()
 {
-    auto area = getLocalBounds().reduced (12);
-    title.setBounds (area.removeFromTop (28));
+    auto area = getLocalBounds().reduced (8);
+    title.setBounds (area.removeFromTop (26));
+    area.removeFromTop (4);
+
+    auto top = area.removeFromTop (28);
+    loadButton.setBounds (top.removeFromLeft (160).reduced (0, 1));
+    top.removeFromLeft (6);
+    scaffoldButton.setBounds (top.removeFromLeft (190).reduced (0, 1));
+    top.removeFromLeft (10);
+    voiceFilterBox.setBounds (top.removeFromLeft (140).reduced (0, 1));
+    top.removeFromLeft (8);
+    status.setBounds (top);
+
     area.removeFromTop (6);
+    auto layers = area.removeFromTop (24);
+    pitchBtn.setBounds (layers.removeFromLeft (60));
+    dynamicsBtn.setBounds (layers.removeFromLeft (82));
+    materialsBtn.setBounds (layers.removeFromLeft (82));
+    measuresBtn.setBounds (layers.removeFromLeft (82));
+    massesBtn.setBounds (layers.removeFromLeft (72));
+    sectionsBtn.setBounds (layers.removeFromLeft (76));
+    densityBtn.setBounds (layers.removeFromLeft (72));
 
-    auto row = area.removeFromTop (30);
-    loadButton.setBounds (row.removeFromLeft (170).reduced (0, 1));
-    row.removeFromLeft (8);
-    scaffoldButton.setBounds (row.removeFromLeft (200).reduced (0, 1));
-
-    area.removeFromTop (8);
-    log.setBounds (area);
+    area.removeFromTop (6);
+    scoreView.setBounds (area);
+    juce::ignoreUnused (hasComposition);
 }

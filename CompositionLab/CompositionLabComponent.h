@@ -3,9 +3,10 @@
 #include <JuceHeader.h>
 
 #include "CompositionLabDocument.h"
+#include "ScoreView.h"
 
-// Phase 0 shell: load a composition document and run the scaffold generator.
-// The score, generator lab, 3D station and reductions arrive in later phases.
+// The composition laboratory shell: load a document, show the multi-layer
+// score, and run the scaffold generator.
 class CompositionLabComponent : public juce::Component
 {
 public:
@@ -18,11 +19,25 @@ public:
 
 private:
     void runScaffold();
+    void refreshVoiceFilter();
 
     juce::Label title;
     juce::TextButton loadButton {"Load document..."};
     juce::TextButton scaffoldButton {"Run scaffold generator"};
-    juce::TextEditor log;
+    juce::ToggleButton pitchBtn {"Pitch"};
+    juce::ToggleButton dynamicsBtn {"Dynamics"};
+    juce::ToggleButton materialsBtn {"Materials"};
+    juce::ToggleButton measuresBtn {"Measures"};
+    juce::ToggleButton massesBtn {"Masses"};
+    juce::ToggleButton sectionsBtn {"Sections"};
+    juce::ToggleButton densityBtn {"Density"};
+    juce::ComboBox voiceFilterBox;
+    juce::Label status;
+    ScoreView scoreView;
+
+    guerrero::Composition composition;
+    bool hasComposition = false;
+    std::vector<int> filterVoices;
     std::unique_ptr<juce::FileChooser> fileChooser;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (CompositionLabComponent)

@@ -2,6 +2,8 @@
 
 #include "guerrero/core/CompositionIO.h"
 
+#include <algorithm>
+#include <set>
 #include <string>
 
 bool loadDocumentFile (const juce::File& file,
@@ -46,5 +48,58 @@ juce::String describeDocument (const guerrero::Composition& composition)
          << "masses: " << static_cast<int> (composition.masses.size()) << "\n"
          << "sections: " << static_cast<int> (composition.sections.size()) << "\n"
          << "tempo markers: " << static_cast<int> (composition.tempoMap.size());
+    return text;
+}
+
+juce::String describeScore (const guerrero::Composition& composition)
+{
+    juce::String text;
+    text << "events: " << static_cast<int> (composition.events.size()) << "\n";
+
+    std::set<int> voices;
+    bool havePitch = false;
+    int low = 0;
+    int high = 0;
+    double end = 0.0;
+    for (const auto& event : composition.events)
+    {
+        voices.insert (static_cast<int> (event.voiceId));
+        end = std::max (end, event.startTime.toDouble() + event.duration.toDouble());
+        if (event.pitch.has_value())
+        {
+            if (! havePitch)
+            {
+                low = high = event.pitch->value;
+                havePitch = true;
+            }
+            else
+            {
+                low = std::min (low, event.pitch->value);
+                high = std::max (high, event.pitch->value);
+            }
+        }
+    }
+    text << "voices: " << static_cast<int> (voices.size()) << "\n";
+
+    if (end <= 0.0)
+        end = 4.0;
+
+    double t = 0.0;
+    int measures = 0;
+    while (t < end && measures < 100000)
+    {
+        ++measures;
+        const auto meter = composition.meterForMeasure (static_cast<std::uint32_t> (measures - 1));
+        t += 4.0 * static_cast<double> (meter.numerator)
+             / static_cast<double> (meter.denominator);
+    }
+    text << "measures: " << measures << "\n";
+    text << "masses: " << static_cast<int> (composition.masses.size()) << "\n";
+    text << "sections: " << static_cast<int> (composition.sections.size()) << "\n";
+    text << "meters: " << static_cast<int> (composition.meters.size()) << "\n";
+    text << "beats: " << juce::String (end, 3) << "\n";
+    text << "pitch range: "
+         << (havePitch ? juce::String (low) + ".." + juce::String (high)
+                       : juce::String ("none"));
     return text;
 }

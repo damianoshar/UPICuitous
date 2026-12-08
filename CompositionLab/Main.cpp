@@ -38,6 +38,24 @@ public:
             return;
         }
 
+        const int scoreCheck = args.indexOf ("--score-check");
+        if (scoreCheck >= 0 && scoreCheck + 1 < args.size())
+        {
+            guerrero::Composition composition;
+            juce::String error;
+            if (! loadDocumentFile (juce::File (args[scoreCheck + 1]), composition, error))
+            {
+                std::cout << "FAIL " << error << '\n';
+                setApplicationReturnValue (1);
+            }
+            else
+            {
+                std::cout << describeScore (composition) << '\n';
+            }
+            quit();
+            return;
+        }
+
         mainWindow = std::make_unique<MainWindow> (getApplicationName());
 
         const int document = args.indexOf ("--document");
