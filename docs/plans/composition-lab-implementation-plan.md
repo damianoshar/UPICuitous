@@ -1,8 +1,8 @@
-# Cygnus X-1 implementation plan
+# Composition lab implementation plan
 
-Companion to `gurrero/CYGNUS-X1-COMPARISON.md`. This turns every finding into
-an ordered, testable programme and answers the architecture question: **a
-separate app, the UPIC app, or both?**
+Companion to `gurrero/COMPOSITION-REFERENCE-COMPARISON.md`. This turns every
+finding into an ordered, testable programme and answers the architecture
+question: **a separate app, the UPIC app, or both?**
 
 Status: proposal, not an acceptance claim. Estimates are planning values.
 
@@ -12,14 +12,15 @@ Status: proposal, not an acceptance claim. Estimates are planning values.
 composition model, the generators, the rhythmic model, the reductions and the
 geometry. Keep **UPICuitous** as the performance/render/export host and extend
 its existing workbench with the cheap score and rhythm editors (tuplet mesh,
-multi-layer overlay, second layer). Build **one separate "Campos" desktop app**
-for the composition laboratory: the generator lab, the coded score, the 3D
-station, condensation/basins and the L-system. The two apps share the engine and
-the versioned composition document; neither owns a private copy of the model.
+multi-layer overlay, second layer). Build **one separate "CompositionLab"
+desktop app** for the composition laboratory: the generator lab, the coded
+score, the 3D station, condensation/attraction reduction and the L-system. The
+two apps share the engine and the versioned composition document; neither owns a
+private copy of the model.
 
-In short: **separate app for the Campos-style laboratory, not a separate
-engine, and not a second synthesizer.** UPICuitous stays the instrument;
-Campos is the sketchbook/analysis desk.
+In short: **separate app for the composition laboratory, not a separate engine,
+and not a second synthesizer.** UPICuitous stays the instrument; CompositionLab
+is the sketchbook/analysis desk.
 
 ### Why not all-in-UPICuitous
 
@@ -60,13 +61,13 @@ Campos is the sketchbook/analysis desk.
                               |
           +-------------------+-------------------+
           |                                       |
-  +-------v--------+                     +--------v---------+
-  | UPICuitous     |  <-- V8 document --> | Campos (new)     |
-  | performance,   |      (file/recent)   | composition lab: |
-  | workbench,     |                      | score, generators|
-  | renderer,      |                      | 3D, reductions   |
-  | MIDI/MusicXML  |                      | L-system         |
-  +-------+--------+                     +------------------+
+  +-------v--------+                     +--------v-----------+
+  | UPICuitous     |  <-- V8 document --> | CompositionLab    |
+  | performance,   |      (file/recent)   | composition lab:  |
+  | workbench,     |                      | score, generators |
+  | renderer,      |                      | 3D, reductions    |
+  | MIDI/MusicXML  |                      | L-system          |
+  +-------+--------+                     +--------------------+
           |
   +-------v--------+
   | gendyn (opt.)  |
@@ -79,7 +80,8 @@ Rules:
 - `gurrero` stays JUCE-free. Every new algorithm is a library TU with tests.
 - The V8 document is the only shared state. View state (layers, colours, staff)
   is transient and never persisted.
-- The host and Campos both link the same engine revision (pinned builds).
+- The host and CompositionLab both link the same engine revision (pinned
+  builds).
 - A new engine TU must be registered in the host CMake list, the `.jucer`, both
   plugin targets, the Android source list and the boundary gate (the existing
   6-rule gate).
@@ -121,16 +123,16 @@ feature yet.
   provenance), plus a registry with ids/versions. JUCE-free.
 - Engine: add the V8 schema skeleton and migration; add tests for round-trip,
   refusal of unknown keys, and deterministic regeneration.
-- Build: add a `Campos` CMake target (JUCE) that links the engine and reads a
-  document; add it to the boundary manifest and the source lists.
-- Host: expose a `sendDocumentToCampos()` / recent-document path and a
-  `campos` build flag; no UI dependency.
-- Acceptance: engine tests green; `Campos` opens a V8 document; host unchanged
-  (4,766/0); boundary gate 6/0.
+- Build: add a `CompositionLab` CMake target (JUCE) that links the engine and
+  reads a document; add it to the boundary manifest and the source lists.
+- Host: expose a `sendDocumentToCompositionLab()` / recent-document path and a
+  `composition_lab` build flag; no UI dependency.
+- Acceptance: engine tests green; CompositionLab opens a V8 document; host
+  unchanged (4,766/0); boundary gate 6/0.
 
 ### Phase 1 - rhythmic mesh (3-4 weeks)
 
-Goal: the direct Guerrero overlap, and the clearest Cygnus mechanism.
+Goal: the direct Guerrero overlap, and the clearest reference mechanism.
 
 - Engine: widen `RhythmGrid` (1..N beats, 4..32 subdivisions), keep V7
   documents valid, add per-beat editing validation; add deterministic
@@ -144,15 +146,16 @@ Goal: the direct Guerrero overlap, and the clearest Cygnus mechanism.
 
 ### Phase 2 - score views (4-6 weeks)
 
-Goal: the Campos coded score, as views over the model.
+Goal: the coded score, as views over the model.
 
 - Engine: `MeterMap`, phrase and density metadata; MusicXML export with
   changing meters and tuplets.
-- Host/Campos: a multi-layer score view with independently switchable layers:
-  timing (measures/tempi/durations), expression (dynamics/articulations),
-  structure (phrases), pitch and note names, organisation (density/regulators),
-  materials and colours, dynamic colour, tuplets. Instruments/voices filter and
-  section navigation. A small note/chord readout.
+- Host/CompositionLab: a multi-layer score view with independently switchable
+  layers: timing (measures/tempi/durations), expression
+  (dynamics/articulations), structure (phrases), pitch and note names,
+  organisation (density/regulators), materials and colours, dynamic colour,
+  tuplets. Instruments/voices filter and section navigation. A small note/chord
+  readout.
 - Staff notation: a simple staff renderer over the same data (optional, last in
   the phase; the piano roll remains the editing surface).
 - Acceptance: the same composition renders as a structural score and as a
@@ -164,8 +167,8 @@ Goal: embed, encapsulate and convert structures into compact rhythmic objects.
 
 - Engine: `Segmentation` records and operations (embed a passage, encapsulate
   into a slot mesh, convert density), with provenance and validation.
-- UI (Campos): a segmentation workstation (copy/build/encapsulate), with the
-  16/32 limits documented and tested.
+- UI (CompositionLab): a segmentation workstation (copy/build/encapsulate),
+  with the 16/32 limits documented and tested.
 - Acceptance: a passage can be embedded and expanded back; the document
   round-trips; the host projection still works.
 
@@ -177,14 +180,14 @@ generators.
 - Engine: the `Generator` interface is already in Phase 0. Implement:
   - Cantor fractalisation of a curve.
   - Bezier/contour and matrix transforms.
-  - Chaos Games (vertex count, rotation, contractor, iterations).
-  - L-System (alphabet, rules, axiom, branching, grafts, iteration colour).
+  - Chaos games (vertex count, rotation, contractor, iterations).
+  - L-system (alphabet, rules, axiom, branching, grafts, iteration colour).
   - Random structures (pitches and architecture).
   - Modulation tools (extends A3).
 - Engine: deterministic seeds, bounds, provenance; each generator has unit
   tests and a golden fixture.
-- UI (Campos): a generator lab: a list, a parameter panel per generator, a
-  preview, and "send to document"; a shared preview renderer.
+- UI (CompositionLab): a generator lab: a list, a parameter panel per
+  generator, a preview, and "send to document"; a shared preview renderer.
 - Acceptance: each generator produces a documented, reproducible result; the
   host can load and project the output.
 
@@ -192,25 +195,26 @@ generators.
 
 Goal: the organisers that make generated material usable.
 
-- Engine: Condensaciones y migraciones - voice condensation (fewer voices,
-  no voice lost), horizontal/time compression, colour/material filtering;
-  Basins - attraction-based point reduction with a resolution factor.
+- Engine: condensation and migration - voice condensation (fewer voices, no
+  voice lost), horizontal/time compression, colour/material filtering;
+  attraction reduction - point reduction with a resolution factor.
 - Provenance for every operation; deterministic results.
-- UI (Campos): a selection/filter workflow, a factor/parameter panel, and
-  before/after previews; "send to document".
-- Acceptance: the documented 3-voice condensation and the 0.1/0.5 Basins
-  behaviour are reproduced (as far as the tutorials define them; the rest is
-  an explicit design decision and must be recorded).
+- UI (CompositionLab): a selection/filter workflow, a factor/parameter panel,
+  and before/after previews; "send to document".
+- Acceptance: the documented 3-voice condensation and the factor-dependent
+  reduction behaviour are reproduced (as far as the reference defines them;
+  the rest is an explicit design decision and must be recorded).
 
-### Phase 6 - Estacion 3D (5-8 weeks)
+### Phase 6 - 3D station (5-8 weeks)
 
 Goal: the 3D workstation and 3D-to-music.
 
 - Engine: `Geometry3D` (points, rotation/translation/scale, bounds, projection),
   3D file import/export, and the `r = distance to origin -> pitch` mapping
   (with X -> time, Z -> dynamics as the L-system evidence suggests).
-- UI (Campos): the 3D station - import, axes, point thickness, 5-degree and
-  continuous rotation, coordinate readout, fit-to-score region, send back.
+- UI (CompositionLab): the 3D station - import, axes, point thickness,
+  5-degree and continuous rotation, coordinate readout, fit-to-score region,
+  send back.
 - Acceptance: a two-voice passage can be exported, rotated, projected back into
   a valid score region, and auditioned; a 3D file round-trips.
 
@@ -218,29 +222,29 @@ Goal: the 3D workstation and 3D-to-music.
 
 Goal: close the generator survey.
 
-- Engine: Elements (chemical spectra -> pitch), biomorphic/image input,
-  Inflorescencias (recursive flowers, toroidal), Mandelbrot/Julia (Escape,
-  Fractal Scape), 3D curve transforms, fractal transformations of document
+- Engine: chemical spectra to pitch, biomorphic/image input, recursive
+  inflorescences (toroidal), Mandelbrot/Julia escape-time and fractal
+  generators, 3D curve transforms, fractal transformations of document
   material.
-- UI: parameter panels and previews in the Campos lab.
+- UI: parameter panels and previews in the CompositionLab.
 - Acceptance: each is deterministic, bounded and documented; the whole survey
-  in `CYGNUS-X1-COMPARISON.md` is covered or explicitly deferred.
+  in `COMPOSITION-REFERENCE-COMPARISON.md` is covered or explicitly deferred.
 
 ### Phase 8 - audition, export and interop (3-4 weeks)
 
 Goal: a coherent workflow across the two apps.
 
-- Shared offline renderer for Campos audition (quarter-tone notes) using the
-  engine/host render code; no second audio engine.
+- Shared offline renderer for CompositionLab audition (quarter-tone notes)
+  using the engine/host render code; no second audio engine.
 - "Send to UPICuitous" writes/opens the V8 document; recent-document handoff.
 - 3D file export; MIDI/MusicXML export from the score (meters, tuplets,
   phrases where representable, with the loss matrix).
-- Acceptance: round-trip Campos -> host -> export; the loss inspector reports
-  what the formats cannot say.
+- Acceptance: round-trip CompositionLab -> host -> export; the loss inspector
+  reports what the formats cannot say.
 
 ### Phase 9 - acceptance and hardening (ongoing)
 
-- Real-window pass for the new views (Campos and the host workbench).
+- Real-window pass for the new views (CompositionLab and the host workbench).
 - Device and plugin passes for the host; sanitizer pass; profiling.
 - Documentation: update `PRODUCT_GAP_ANALYSIS.md`, the plans and the
   comparison; keep the evidence classes.
@@ -249,13 +253,13 @@ Goal: a coherent workflow across the two apps.
 
 | Phase | Theme | Estimate | Depends on |
 |---|---|---:|---|
-| 0 | foundations, V8 skeleton, Campos target | 2-3 w | - |
+| 0 | foundations, V8 skeleton, CompositionLab target | 2-3 w | - |
 | 1 | rhythmic mesh 4-32, tuplet editor | 3-4 w | 0 |
 | 2 | multi-layer score, meters, phrases | 4-6 w | 0-1 |
 | 3 | second layer / segmentation | 3-4 w | 1 |
 | 4 | generator framework + first wave | 6-8 w | 0 |
-| 5 | condensation + Basins | 4-6 w | 4 |
-| 6 | Estacion 3D + 3D-to-pitch | 5-8 w | 0 |
+| 5 | condensation + attraction reduction | 4-6 w | 4 |
+| 6 | 3D station + 3D-to-pitch | 5-8 w | 0 |
 | 7 | spectra, biomorphic, remaining | 4-6 w | 4 |
 | 8 | audition, export, interop | 3-4 w | 1-6 |
 | 9 | acceptance/hardening | ongoing | all |
@@ -270,16 +274,16 @@ highest value per week; Phases 6-7 are the highest risk.
 |---|---|
 | Scope creep into a second product | Phase gates; each phase usable alone; the host stays shippable |
 | Document drift between apps | One V8 schema, one engine, pinned revisions, round-trip tests |
-| Undocumented Cygnus behaviour (Basins, slots) | Prototype, record the design decision, mark it as a design choice not a reconstruction |
+| Undocumented reference behaviour | Prototype, record the design decision, mark it as a design choice not a reconstruction |
 | 3D complexity | A small, tested geometry module first; the UI last |
 | Staff notation rabbit hole | Optional, last in Phase 2; piano roll remains the editor |
 | New engine TUs breaking the boundary gate | Register every TU; run the gate each phase |
-| Licensing | Cygnus X-1 is a reference only; reimplement ideas, do not copy code or assets |
+| Licensing/IP | The reference is a secondary source only; reimplement ideas independently, do not copy code, names or assets |
 
 ## 6. First three concrete actions
 
 1. Land Phase 0: the V8 skeleton, the `Generator`/`Geometry3D`/reduction
-   interfaces, the `Campos` CMake target and the boundary registration.
+   interfaces, the `CompositionLab` CMake target and the boundary registration.
 2. Land Phase 1 in the engine + workbench: `RhythmGrid` 4-32, the address
    readout and the yacente policies, with tests and a save/load check.
 3. Prototype the multi-layer score view (Phase 2) as a read-only overlay over
@@ -288,7 +292,7 @@ highest value per week; Phases 6-7 are the highest risk.
 ## 7. Non-claims
 
 - The estimates are planning values, not commitments.
-- The Cygnus X-1 archive is a secondary source; several algorithms are not
-  documented by the tutorials and will be explicit design decisions.
+- The archive is a secondary source; several algorithms are not documented by
+  the tutorials and will be explicit design decisions.
 - This plan does not change the open acceptance items (device, plugin,
   sanitizer, profiling) or the GENDYN G2+ licensing gate.

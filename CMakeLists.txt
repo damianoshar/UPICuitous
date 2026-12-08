@@ -126,7 +126,8 @@ endif()
 target_sources(UPICuitous PRIVATE ${UPIC_SOURCES})
 
 if (GUERRERO_AVAILABLE)
-    target_sources(UPICuitous PRIVATE
+    # The JUCE-free engine, shared by the performance host and CompositionLab.
+    set(GUERRERO_ENGINE_SOURCES
         "${GUERRERO_SOURCE_DIR}/guerrero/core/Types.cpp"
         "${GUERRERO_SOURCE_DIR}/guerrero/core/Curves.cpp"
         "${GUERRERO_SOURCE_DIR}/guerrero/core/ThreadTransforms.cpp"
@@ -136,7 +137,11 @@ if (GUERRERO_AVAILABLE)
         "${GUERRERO_SOURCE_DIR}/guerrero/core/GenerationProvenance.cpp"
         "${GUERRERO_SOURCE_DIR}/guerrero/core/FormalPlan.cpp"
         "${GUERRERO_SOURCE_DIR}/guerrero/core/FormalSection.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/generator/Generator.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/geometry/Geometry3D.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/reduction/Reduction.cpp"
         "${GUERRERO_SOURCE_DIR}/guerrero/upic/GuerreroUpicPlan.cpp")
+    target_sources(UPICuitous PRIVATE ${GUERRERO_ENGINE_SOURCES})
 endif()
 
 # JUCE_MODAL_LOOPS_PERMITTED gates MessageManager::runDispatchLoopUntil, which
@@ -224,3 +229,57 @@ endif()
 # to configure the project on macOS ("install TARGETS given no BUNDLE
 # DESTINATION for MACOSX_BUNDLE executable").
 install(TARGETS UPICuitous RUNTIME DESTINATION bin BUNDLE DESTINATION .)
+
+# --- CompositionLab: the composition laboratory (Phase 0) -------------------
+# A separate JUCE front-end that links the same JUCE-free engine and the
+# canonical composition document. Phase 0 ships the shell (load a document,
+# show its counts, run the scaffold generator); the score, generator lab, 3D
+# station and reductions arrive in later phases. The boundary gate scans
+# Source/, so this separate directory does not disturb the host manifests.
+option(UPIC_BUILD_COMPOSITION_LAB
+    "Build the CompositionLab composition laboratory" ON)
+
+if (UPIC_BUILD_COMPOSITION_LAB AND GUERRERO_AVAILABLE)
+    juce_add_gui_app(CompositionLab
+        VERSION ${PROJECT_VERSION}
+        COMPANY_NAME "UPICuitous"
+        BUNDLE_ID "org.upicuitous.compositionlab"
+        PRODUCT_NAME "CompositionLab"
+        ICON_BIG ""
+        ICON_SMALL ""
+    )
+    juce_generate_juce_header(CompositionLab)
+
+    file(GLOB_RECURSE COMPOSITION_LAB_SOURCES CONFIGURE_DEPENDS
+        "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/*.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/*.h")
+
+    target_sources(CompositionLab PRIVATE
+        ${COMPOSITION_LAB_SOURCES}
+        ${GUERRERO_ENGINE_SOURCES})
+
+    target_include_directories(CompositionLab PRIVATE
+        "${GUERRERO_SOURCE_DIR}"
+        "${GUERRERO_SOURCE_DIR}/guerrero/third_party")
+
+    target_compile_definitions(CompositionLab PRIVATE
+        GUERRERO_INTEGRATION=1
+        JUCE_WEB_BROWSER=0
+        JUCE_USE_CURL=0
+        JUCE_DISPLAY_SPLASH_SCREEN=0
+        JUCE_REPORT_APP_USAGE=0
+        JUCE_STRICT_REFCOUNTEDPOINTER=1)
+
+    target_link_libraries(CompositionLab PRIVATE
+        juce::juce_gui_extra
+        juce::juce_gui_basics
+        juce::juce_graphics
+        juce::juce_events
+        juce::juce_core
+        juce::juce_data_structures
+        PUBLIC
+            juce::juce_recommended_config_flags
+            juce::juce_recommended_warning_flags)
+
+    install(TARGETS CompositionLab RUNTIME DESTINATION bin BUNDLE DESTINATION .)
+endif()
