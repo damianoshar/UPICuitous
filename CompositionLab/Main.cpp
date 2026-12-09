@@ -665,8 +665,33 @@ public:
             const auto objectEvents = guerrero::station::projectObject (
                 {{0.0, 0.0, 0.0}, {1.0, 0.0, 0.0}, {2.0, 0.0, 0.0}}, object);
 
+            guerrero::station::StationModel extra = model;
+            guerrero::geometry::Bounds3 frame;
+            frame.empty = false;
+            frame.min = { 0.0, 0.0, 0.0 };
+            frame.max = { 4.0, 127.0, 1.0 };
+            bool extrasOk = exported && ! extra.points.empty();
+            if (extrasOk)
+            {
+                guerrero::station::applyGoldenNumber (extra);
+                guerrero::station::applyPlasticNumber (extra);
+                guerrero::station::toroidalCompress (extra, frame);
+                guerrero::station::applyPerspective (extra, 0.5);
+                for (const auto& point : extra.points)
+                {
+                    const auto& position = point.position;
+                    if (! std::isfinite (position.x) || position.x < 0.0
+                        || position.x > 4.0 || ! std::isfinite (position.y)
+                        || position.y < 0.0 || position.y > 127.0
+                        || ! std::isfinite (position.z) || position.z < 0.0
+                        || position.z > 1.0)
+                        extrasOk = false;
+                }
+            }
+
             bool ok = exported && projected.success && reloaded
                       && objectEvents.success && ! model.points.empty()
+                      && extrasOk
                       && projected.events.size() == model.points.size()
                       && loaded.points.size() == model.points.size()
                       && objectEvents.events.size() == 3;
@@ -695,6 +720,7 @@ public:
                 std::cout << "station: " << model.points.size()
                           << " points, projected " << projected.events.size()
                           << ", dropped " << projected.dropped
+                          << ", extras ok"
                           << "; object " << objectEvents.events.size()
                           << " events; file reloaded\n";
             }
@@ -1185,6 +1211,10 @@ public:
                     args[generator + 1]);
             if (args.contains ("--station-demo"))
                 mainWindow->getLabComponent().importStationPassage();
+            const int stationExtra = args.indexOf ("--station-extra");
+            if (stationExtra >= 0 && stationExtra + 1 < args.size())
+                mainWindow->getLabComponent().applyStationExtra (
+                    args[stationExtra + 1]);
             mainWindow->resized();
 
             auto* content = mainWindow->getContentComponent();

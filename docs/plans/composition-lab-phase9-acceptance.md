@@ -29,7 +29,7 @@ Evidence tags: **[R]** reproduced in this workspace; **[C]** code-inspected;
 | Generators | `CompositionLab.exe --generator-check` | **11 generators, deterministic, documents reload [R]** |
 | Modulation | `--modulation-check docs/fixtures/compositionlab-two-voices.json` | transpose/restore, retrograde involution, fractal 4 -> 8, document reload [R] |
 | Reductions | `--reduction-check docs/fixtures/compositionlab-two-voices.json` | condense 4 -> 2 voices, compress 3, basins 4 -> 4, migrate 2, record reload [R] |
-| 3D station | `--station-check docs/fixtures/compositionlab-two-voices.json` | 4 points, 4 projected, 0 dropped, object mapping, file reload [R] |
+| 3D station | `--station-check docs/fixtures/compositionlab-two-voices.json` | 4 points, 4 projected, 0 dropped, golden/plastic/toroidal/perspective extras, object mapping, file reload [R] |
 | Export | `--export-check docs/fixtures/compositionlab-two-voices.json` | render 11,800 frames, WAV 47,244 bytes, MIDI 4 notes / 1 loss, MusicXML 0 losses, handoff 4 events [R] |
 | Score | `--score-check docs/fixtures/compositionlab-alignment.json` | events/voices/meters/phrases/segments/layer/grid counts [R] |
 | Segmentation | `--segmentation-check docs/fixtures/compositionlab-alignment.json` | proportional 2/2 exact, equal mesh quantised, exit 0 [R] |
@@ -81,6 +81,7 @@ at 1440x860:
 - `docs/screenshots/compositionlab-image-pgm.png` (the image-pgm generator with its Load... picker)
 - `docs/screenshots/compositionlab-history.png` (the score with the Undo/Redo buttons)
 - `docs/screenshots/compositionlab-voices.png` (the Voices dashboard)
+- `docs/screenshots/compositionlab-3d-extras.png` (the 3D station after the golden-number transform)
 - `docs/screenshots/compositionlab-colours.png` (the score in Pitch colour mode)
 
 These are artifacts for the user's visual pass; they are not a claim that the
@@ -148,8 +149,7 @@ screenshots.
 - MIDI cannot express quarter tones, tuplets or phrases; MusicXML notates
   phrases and dynamics but not tuplets or articulations; both report the
   remaining losses.
-- Binary image decoding, L-system grafts and toroidal/golden/plastic 3D
-  transforms are not implemented.
+- Binary image decoding and L-system grafts are not implemented.
 
 ## 9. Reproduce
 

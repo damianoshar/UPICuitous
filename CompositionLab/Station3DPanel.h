@@ -22,6 +22,10 @@ public:
     void setComposition (guerrero::Composition* composition);
     void importCurrentSelection();
     const std::vector<guerrero::MusicalEvent>* previewEvents() const;
+    void applyGolden();
+    void applyPlastic();
+    void applyToroidal();
+    void applyPerspectiveExtra();
 
     std::function<void()> onPreviewChanged;
     std::function<void (const juce::String&)> onDocumentChanged;
@@ -74,6 +78,13 @@ private:
     juce::TextEditor moveYEditor;
     juce::Label moveZLabel;
     juce::TextEditor moveZEditor;
+
+    juce::Label extrasTitle;
+    juce::TextButton goldenButton {"Golden"};
+    juce::TextButton plasticButton {"Plastic"};
+    juce::TextButton toroidalButton {"Toroidal"};
+    juce::TextButton perspectiveButton {"Perspective"};
+    juce::TextEditor perspectiveEditor;
 
     juce::Label projectionTitle;
     juce::Label beatsLabel;

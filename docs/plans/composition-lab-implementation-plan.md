@@ -394,19 +394,31 @@ selection, applies scale/rotation/translation, centres, resets, chooses the
 projection region (beats and pitch) and the compress/drop and duration-scaling
 options, previews the projection over the score, sends it to the document with
 fresh ids and undoes the last send. The file buttons round-trip the station.
-`--station-check` exports, rotates, projects, reloads the file and maps a
-sphere object headlessly.
+The Mathematical extras row applies the reference's four operations to the
+imported model before the transform sliders: Golden (scale about the centre by
+the golden ratio and rotate XY by the golden angle), Plastic (scale by the
+plastic number and apply a cyclic shear), Toroidal (fold every coordinate into
+the projection region with a triangle-wave torus wrap) and Perspective (an XY
+divide from the centre using Z as depth, strength 0..1). Extras mutate the base
+model, so the current rotation/scale sits on top and later slider edits keep
+them. `--station-check` exports, rotates, projects, applies all four extras,
+reloads the file and maps a sphere object headlessly; `--station-extra` applies
+one for screenshots.
 
 Recorded design decisions: the station coordinates are musical units rather
 than normalised space; the viewport is orthographic; transforms are applied
 about the origin in scale-X-Y-Z-translate order; projection quantises time to
 1/960 beat and pitch to the quarter tone; source ids are stored in the file but
-the document receives fresh ids. Auditioning the result remains the host's job
-(the lab is headless for audio).
+the document receives fresh ids. The mathematical extras are design choices
+(the reference names them but does not publish formulas): golden = phi scale
+about the bounds centre plus the golden-angle XY rotation; plastic = plastic
+number scale plus the simultaneous cyclic shear x += (rho-1)y, y += (rho-1)z,
+z += (rho-1)x; toroidal = triangle-wave folding into the projection region;
+perspective = factor 1/(1 + amount*depth) in XY with Z as depth. Auditioning the
+result remains the host's job (the lab is headless for audio).
 
-Deferred: perspective, toroidal/golden/plastic transforms, arbitrary axes,
-voice/colour/zonal filters and tracers, the polyphony-allocation warning, and
-the model-by-mouse workflow.
+Deferred: arbitrary axes, voice/colour/zonal filters and tracers, the
+polyphony-allocation warning, and the model-by-mouse workflow.
 
 ### Phase 7 - spectra, biomorphic and the remaining generators (4-6 weeks)
 

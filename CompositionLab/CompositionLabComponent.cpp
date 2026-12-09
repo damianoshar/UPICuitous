@@ -454,6 +454,18 @@ void CompositionLabComponent::setScoreColourMode (int mode)
         juce::sendNotificationSync);
 }
 
+void CompositionLabComponent::applyStationExtra (const juce::String& name)
+{
+    if (name == "golden")
+        stationPanel.applyGolden();
+    else if (name == "plastic")
+        stationPanel.applyPlastic();
+    else if (name == "toroidal")
+        stationPanel.applyToroidal();
+    else if (name == "perspective")
+        stationPanel.applyPerspectiveExtra();
+}
+
 void CompositionLabComponent::selectTab (int index)
 {
     tabs.setCurrentTabIndex (

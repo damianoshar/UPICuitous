@@ -117,6 +117,24 @@ Station3DPanel::Station3DPanel()
     makeLabel (moveZLabel, "Move Z");
     makeEditor (moveZEditor, "0", "-0123456789.");
 
+    extrasTitle.setText ("Mathematical extras", juce::dontSendNotification);
+    extrasTitle.setFont (juce::Font (juce::FontOptions (13.0f)));
+    extrasTitle.setColour (juce::Label::textColourId, juce::Colours::white);
+    addAndMakeVisible (extrasTitle);
+    makeEditor (perspectiveEditor, "0.5", "-0123456789.");
+    perspectiveEditor.setTooltip ("Perspective strength 0..1; Z is depth");
+    goldenButton.setTooltip ("Scale by the golden ratio and rotate XY by the golden angle");
+    plasticButton.setTooltip ("Scale by the plastic number and apply a cyclic shear");
+    toroidalButton.setTooltip ("Fold the model into the projection region (torus wrap)");
+    perspectiveButton.setTooltip ("Perspective divide in XY using Z as depth");
+    goldenButton.onClick = [this] { applyGolden(); };
+    plasticButton.onClick = [this] { applyPlastic(); };
+    toroidalButton.onClick = [this] { applyToroidal(); };
+    perspectiveButton.onClick = [this] { applyPerspectiveExtra(); };
+    for (auto* button : { &goldenButton, &plasticButton, &toroidalButton,
+                          &perspectiveButton })
+        addAndMakeVisible (*button);
+
     projectionTitle.setText ("Projection region", juce::dontSendNotification);
     projectionTitle.setFont (juce::Font (juce::FontOptions (13.0f)));
     projectionTitle.setColour (juce::Label::textColourId, juce::Colours::white);
@@ -290,6 +308,84 @@ void Station3DPanel::centre()
     resetTransform();
     view.setModel (&model);
     updateInfo();
+}
+
+namespace {
+
+juce::String extraStatus (const juce::String& what,
+                          const guerrero::station::StationModel& model)
+{
+    const auto ranges = guerrero::station::rangesOf (model);
+    return juce::String (what) + " -> x " + juce::String (ranges.minX, 2) + ".."
+           + juce::String (ranges.maxX, 2) + "  y "
+           + juce::String (ranges.minY, 1) + ".."
+           + juce::String (ranges.maxY, 1);
+}
+
+} // anonymous namespace
+
+void Station3DPanel::applyGolden()
+{
+    if (! hasModel)
+        return;
+    guerrero::station::applyGoldenNumber (baseModel);
+    resetTransform();
+    view.setModel (&model);
+    updateInfo();
+    status.setText (extraStatus ("Golden number", model),
+                    juce::dontSendNotification);
+}
+
+void Station3DPanel::applyPlastic()
+{
+    if (! hasModel)
+        return;
+    guerrero::station::applyPlasticNumber (baseModel);
+    resetTransform();
+    view.setModel (&model);
+    updateInfo();
+    status.setText (extraStatus ("Plastic number", model),
+                    juce::dontSendNotification);
+}
+
+void Station3DPanel::applyToroidal()
+{
+    if (! hasModel)
+        return;
+    const double minBeat = number (beatMinEditor, 0.0);
+    const double maxBeat = number (beatMaxEditor, 16.0);
+    const double minPitch = number (pitchMinEditor, 0.0);
+    const double maxPitch = number (pitchMaxEditor, 127.0);
+    if (! (maxBeat > minBeat) || ! (maxPitch > minPitch))
+    {
+        status.setText ("The projection region needs max > min.",
+                        juce::dontSendNotification);
+        return;
+    }
+
+    guerrero::geometry::Bounds3 frame;
+    frame.empty = false;
+    frame.min = { minBeat, minPitch, 0.0 };
+    frame.max = { maxBeat, maxPitch, 1.0 };
+    guerrero::station::toroidalCompress (baseModel, frame);
+    resetTransform();
+    view.setModel (&model);
+    updateInfo();
+    status.setText (extraStatus ("Toroidal compress", model),
+                    juce::dontSendNotification);
+}
+
+void Station3DPanel::applyPerspectiveExtra()
+{
+    if (! hasModel)
+        return;
+    const double amount = juce::jlimit (
+        0.0, 1.0, number (perspectiveEditor, 0.5));
+    guerrero::station::applyPerspective (baseModel, amount);
+    applyTransform();
+    status.setText (extraStatus ("Perspective " + juce::String (amount, 2),
+                                 model),
+                    juce::dontSendNotification);
 }
 
 void Station3DPanel::resetTransform()
@@ -518,6 +614,19 @@ void Station3DPanel::resized()
     auto moveZRow = area.removeFromTop (22);
     moveZLabel.setBounds (moveZRow.removeFromLeft (70));
     moveZEditor.setBounds (moveZRow.removeFromLeft (70));
+
+    area.removeFromTop (4);
+    extrasTitle.setBounds (area.removeFromTop (16));
+    auto extras = area.removeFromTop (22);
+    goldenButton.setBounds (extras.removeFromLeft (60).reduced (0, 1));
+    extras.removeFromLeft (4);
+    plasticButton.setBounds (extras.removeFromLeft (60).reduced (0, 1));
+    extras.removeFromLeft (4);
+    toroidalButton.setBounds (extras.removeFromLeft (72).reduced (0, 1));
+    extras.removeFromLeft (4);
+    perspectiveButton.setBounds (extras.removeFromLeft (92).reduced (0, 1));
+    extras.removeFromLeft (4);
+    perspectiveEditor.setBounds (extras.removeFromLeft (46).reduced (0, 1));
 
     area.removeFromTop (4);
     projectionTitle.setBounds (area.removeFromTop (16));

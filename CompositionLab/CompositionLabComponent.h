@@ -37,6 +37,7 @@ public:
     void selectTab (int index);
     void selectGenerator (const juce::String& id);
     void setScoreColourMode (int mode);
+    void applyStationExtra (const juce::String& name);
     void importStationPassage();
     void undoDocument();
     void redoDocument();
