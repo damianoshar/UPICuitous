@@ -495,6 +495,12 @@ public:
                 guerrero::reduction::reduceBasins (composition.events, coarse);
             const auto fineResult =
                 guerrero::reduction::reduceBasins (composition.events, fine);
+            guerrero::reduction::BasinsOptions attracted = fine;
+            attracted.attractionBeats = 0.25;
+            attracted.attractionSemitones = 2.0;
+            attracted.attractionForce = 1.0;
+            const auto attractedResult =
+                guerrero::reduction::reduceBasins (composition.events, attracted);
 
             guerrero::reduction::MigrateOptions migrate;
             migrate.sourceStart = guerrero::RationalBeatTime (0, 1);
@@ -505,7 +511,7 @@ public:
 
             bool ok = condensed.success && compressed.success
                       && coarseResult.success && fineResult.success
-                      && migrated.success;
+                      && attractedResult.success && migrated.success;
             if (ok)
             {
                 if (condensed.events.size() != composition.events.size())
@@ -557,6 +563,8 @@ public:
                 }
             if (ok && fineResult.events.size() < coarseResult.events.size())
                 ok = false;
+            if (ok && attractedResult.events.size() > fineResult.events.size())
+                ok = false;
             if (ok && migrated.events.size() < composition.events.size())
                 ok = false;
 
@@ -565,7 +573,7 @@ public:
                 std::cout << "FAIL a reduction did not satisfy its bounds: "
                           << condensed.error << compressed.error
                           << coarseResult.error << fineResult.error
-                          << migrated.error << '\n';
+                          << attractedResult.error << migrated.error << '\n';
                 setApplicationReturnValue (1);
             }
             else
@@ -605,7 +613,8 @@ public:
                               << compressed.provenance.sourceEvents
                               << " events; basins "
                               << coarseResult.events.size() << "->"
-                              << fineResult.events.size()
+                              << fineResult.events.size() << ", attraction "
+                              << attractedResult.events.size()
                               << "; migrated "
                               << migrated.provenance.sourceEvents
                               << "; record ok\n";

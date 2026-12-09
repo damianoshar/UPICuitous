@@ -334,7 +334,11 @@ Status: the reduction seam now carries the real operations and provenance.
   Unselected events are unchanged.
 - Basins reduces (time, pitch) cells scaled by the resolution factor; smaller
   factors keep more points, the representative is the earliest event in the
-  cell and the result is deterministic.
+  cell and the result is deterministic. An optional attraction pass absorbs an
+  event within an ellipse (attractionBeats by attractionSemitones) of an
+  earlier representative even when it sits in a neighbouring cell; force
+  (0..1) scales both radii, and a zero force (or zero radii) keeps the plain
+  grid behaviour.
 - Migration copies the selected material into a destination region, optionally
   removes the source, and remaps the source voices to 1..N in the selected
   voice order (or first-appearance order when the selection is empty). Fresh
@@ -347,7 +351,8 @@ Status: the reduction seam now carries the real operations and provenance.
 
 The Reduce tab offers the four operations, the selection (voices, materials,
 source region), the parameters (target voices, destination region, basins
-factor, remove-source and remap toggles), a score preview, Apply and a session
+factor, attraction beats/semitones/force, remove-source and remap toggles), a
+score preview, Apply and a session
 Undo that restores both the events and the record list. `--reduction-check`
 runs the four operations headlessly, checks the condensation invariants, the
 destination bounds, the factor ordering and the record round-trip.
@@ -357,12 +362,11 @@ reference does not define its allocation beyond "the fewest lines"); region
 compression is proportional with end clipping (the reference's exact quantise
 rule is not documented); migration is a non-destructive copy by default (the
 reference does not establish whether emigration removes the source); basins uses
-a deterministic time/pitch grid representative (the reference's attraction
-formula is not documented).
+a deterministic time/pitch grid representative and an optional normalised
+attraction ellipse (the reference's attraction formula is not documented).
 
-Deferred: attraction forces beyond the grid cell, cross-voice polyphony
-constraints in the condensation, and persisted selection ranges inside the
-reduction record. Spline interpolation now exists at the curve layer
+Deferred: cross-voice polyphony constraints in the condensation, and persisted
+selection ranges inside the reduction record. Spline interpolation now exists at the curve layer
 (`core/Spline`) and as the `spline-contour` generator; a modulation operation
 that resamples an existing selection is still open.
 

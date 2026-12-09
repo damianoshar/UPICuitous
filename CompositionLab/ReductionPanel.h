@@ -58,6 +58,12 @@ private:
     juce::TextEditor destinationDurationEditor;
     juce::Label factorLabel;
     juce::TextEditor factorEditor;
+    juce::Label attractionBeatsLabel;
+    juce::TextEditor attractionBeatsEditor;
+    juce::Label attractionSemitonesLabel;
+    juce::TextEditor attractionSemitonesEditor;
+    juce::Label attractionForceLabel;
+    juce::TextEditor attractionForceEditor;
     juce::ToggleButton removeSourceToggle {"Remove the source"};
     juce::ToggleButton remapVoicesToggle {"Remap voices 1..N"};
 

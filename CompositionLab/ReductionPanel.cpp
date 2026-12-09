@@ -104,6 +104,12 @@ ReductionPanel::ReductionPanel()
     makeEditor (destinationDurationEditor, "2", "0123456789.");
     makeLabel (factorLabel, "Basins factor (0..1)");
     makeEditor (factorEditor, "0.1", "0123456789.");
+    makeLabel (attractionBeatsLabel, "Attraction beats");
+    makeEditor (attractionBeatsEditor, "0", "0123456789.");
+    makeLabel (attractionSemitonesLabel, "Attraction semitones");
+    makeEditor (attractionSemitonesEditor, "0", "0123456789.");
+    makeLabel (attractionForceLabel, "Attraction force (0..1)");
+    makeEditor (attractionForceEditor, "1", "0123456789.");
 
     addAndMakeVisible (removeSourceToggle);
     addAndMakeVisible (remapVoicesToggle);
@@ -182,6 +188,12 @@ void ReductionPanel::updateFields()
     destinationDurationEditor.setEnabled (compress);
     factorLabel.setEnabled (basins);
     factorEditor.setEnabled (basins);
+    attractionBeatsLabel.setEnabled (basins);
+    attractionBeatsEditor.setEnabled (basins);
+    attractionSemitonesLabel.setEnabled (basins);
+    attractionSemitonesEditor.setEnabled (basins);
+    attractionForceLabel.setEnabled (basins);
+    attractionForceEditor.setEnabled (basins);
     removeSourceToggle.setEnabled (migrate);
     remapVoicesToggle.setEnabled (migrate);
 }
@@ -263,6 +275,12 @@ guerrero::reduction::ReductionResult ReductionPanel::compute()
     {
         BasinsOptions options;
         options.factor = factorEditor.getText().trim().getDoubleValue();
+        options.attractionBeats =
+            attractionBeatsEditor.getText().trim().getDoubleValue();
+        options.attractionSemitones =
+            attractionSemitonesEditor.getText().trim().getDoubleValue();
+        options.attractionForce =
+            attractionForceEditor.getText().trim().getDoubleValue();
         return reduceBasins (composition->events, options);
     }
 
@@ -450,6 +468,18 @@ void ReductionPanel::resized()
     row = area.removeFromTop (22);
     factorLabel.setBounds (row.removeFromLeft (170));
     factorEditor.setBounds (row.removeFromLeft (100));
+    area.removeFromTop (2);
+    row = area.removeFromTop (22);
+    attractionBeatsLabel.setBounds (row.removeFromLeft (170));
+    attractionBeatsEditor.setBounds (row.removeFromLeft (100));
+    area.removeFromTop (2);
+    row = area.removeFromTop (22);
+    attractionSemitonesLabel.setBounds (row.removeFromLeft (170));
+    attractionSemitonesEditor.setBounds (row.removeFromLeft (100));
+    area.removeFromTop (2);
+    row = area.removeFromTop (22);
+    attractionForceLabel.setBounds (row.removeFromLeft (170));
+    attractionForceEditor.setBounds (row.removeFromLeft (100));
     area.removeFromTop (2);
     removeSourceToggle.setBounds (area.removeFromTop (22).removeFromLeft (170));
     remapVoicesToggle.setBounds (area.removeFromTop (22).removeFromLeft (170));

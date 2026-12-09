@@ -28,7 +28,7 @@ Evidence tags: **[R]** reproduced in this workspace; **[C]** code-inspected;
 | Boundary gate | `UPICuitous/scripts/check-boundaries.ps1` | **6 rules / 0 violations [R]** |
 | Generators | `CompositionLab.exe --generator-check` | **12 generators, deterministic, documents reload [R]** |
 | Modulation | `--modulation-check docs/fixtures/compositionlab-two-voices.json` | transpose/restore, retrograde involution, fractal 4 -> 8, document reload [R] |
-| Reductions | `--reduction-check docs/fixtures/compositionlab-two-voices.json` | condense 4 -> 2 voices, compress 3, basins 4 -> 4, migrate 2, record reload [R] |
+| Reductions | `--reduction-check docs/fixtures/compositionlab-two-voices.json` | condense 4 -> 2 voices, compress 3, basins 4 -> 4, attraction 4, migrate 2, record reload [R] |
 | 3D station | `--station-check docs/fixtures/compositionlab-two-voices.json` | 4 points, 4 projected, 0 dropped, golden/plastic/toroidal/perspective extras, object mapping, file reload [R] |
 | Export | `--export-check docs/fixtures/compositionlab-two-voices.json` | render 11,800 frames, WAV 47,244 bytes, MIDI 4 notes / 1 loss, MusicXML 0 losses, handoff 4 events [R] |
 | Score | `--score-check docs/fixtures/compositionlab-alignment.json` | events/voices/meters/phrases/segments/layer/grid counts [R] |
@@ -191,7 +191,7 @@ aesthetic verdict.
   info line reads `points 4 voices 2 / x 0.00..2.00 y 60.0..79.0 z 0.30..0.80`.
 - Zoomed OCR reads every control group: Generate (all 13 parameter labels,
   default values, summary), Modulate (Amount, Invert centre, Material, the
-  selection fields), Reduce (target voices, destination region, basins factor,
+  selection fields), Reduce (target voices, destination region, basins factor, attraction beats/semitones/force,
   toggles, selection), 3D (import, transform, projection, toggles, all buttons,
   info), Export (the three export buttons, handoff buttons, report text).
 - Status lines initially looked truncated at native OCR; 3x crops confirm the
