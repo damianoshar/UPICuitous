@@ -10006,3 +10006,36 @@ unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS,
 boundaries 37/37 checker tests and 7 rules / 0 violations (90 source files).
 
 
+
+### The panel-driver record: sequence and performance (2026-12-10)
+
+**The problem.** The same three-layer seam on the transport side: a test called
+`mc.seqRecordToggleForTest()`, which called `seqPanel.recordForTest()`, which
+fired `onRecordToggle` - and the performance view mirrored it with
+`perfSetPageForTest` over `perfView.setPageForTest` over the combo box. The
+sequence panel had 9 shell re-exports, the performance view 15, and between
+them 9 + 13 panel hooks - 24 shell hooks and 22 panel hooks in all, 57 call
+sites. `perfPlayForTest` and `perfLoopForTest` had no caller; neither did
+`SequencePanel::dragPointsForTest`.
+
+**The friends.** `SequencePanel` and `PerformanceView` now name
+`friend struct SelfTestAccess;` as the mixer and group panels do. The test
+header reproduces each hook's body against the panel's own members - the
+record/play/clear/loop switches, the selected point and the dragged points with
+their page/position clamps, the page combo, the scrub/reverse/loop toggles, the
+tempo slider and the four group widgets.
+
+**The rewrite.** 57 call sites in three suites, e.g.
+`mc.seqRecordToggleForTest()` became `SelfTestAccess::seqRecordToggle (mc)` and
+`mc.perfAddTrajectoryPointForTest (0, 1.0, 0.0)` became
+`SelfTestAccess::perfAddTrajectoryPoint (mc, 0, 1.0, 0.0)`. The check bodies,
+their names and their order are unchanged.
+
+**The dead ones.** `perfPlayForTest`, `perfLoopForTest` and
+`SequencePanel::dragPointsForTest` had no caller and were dropped with the
+rest. `seqRecordingForTest` and `seqPlayActiveForTest` stay for the read
+cohort: they read shell members, not the panel.
+
+**The gate.** App selftest 4,305/4,305, legacy fixture `8BF28ABA7975`
+unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS,
+boundaries 37/37 checker tests and 7 rules / 0 violations (90 source files).

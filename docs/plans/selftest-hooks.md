@@ -130,10 +130,11 @@ the shell work and route the write through `documentForTest()`.
    declaration. `sampleExtractScrubForTest` stays: the screenshot harness in
    `Source/Main.cpp` drives it. The panels' own setters and drivers remain.
 4. **The 252 delegation bridges.** The shell re-exports a panel's hook. The
-   panels now name `friend struct SelfTestAccess;` too: the mixer and group
-   panels are done - their drivers live in `SelfTestAccess` and the shell's
-   re-exports and the panel hooks are gone. The other panels follow the same
-   shape.
+   panels now name `friend struct SelfTestAccess;` too: the mixer, group,
+   sequence and performance panels are done - their drivers live in
+   `SelfTestAccess` and the shell's re-exports and the panel hooks are gone.
+   The sample-extract panel, the waveform/envelope editors and the
+   amplitude/frequency table editors follow the same shape.
 
 ## The guardrails
 
