@@ -307,6 +307,143 @@ struct SelfTestAccess
                                                        juce::sendNotificationSync);
     }
 
+    // --- the sequence panel ------------------------------------------------
+    static void seqRecordToggle (MainComponent& mc)
+    {
+        if (mc.seqPanel.onRecordToggle) mc.seqPanel.onRecordToggle();
+    }
+
+    static void seqPlayToggle (MainComponent& mc)
+    {
+        if (mc.seqPanel.onPlayToggle) mc.seqPanel.onPlayToggle();
+    }
+
+    static void seqClear (MainComponent& mc)
+    {
+        if (mc.seqPanel.onClear) mc.seqPanel.onClear();
+    }
+
+    static void seqLoopToggle (MainComponent& mc)
+    {
+        if (mc.seqPanel.onLoopToggle) mc.seqPanel.onLoopToggle();
+    }
+
+    static void seqSelectPoint (MainComponent& mc, int i)
+    {
+        auto& p = mc.seqPanel;
+        if (p.sel < 0 || i < 0 || i >= (int) p.seqs[(size_t) p.sel].points.size()) return;
+
+        p.selectedPoint = i;
+        p.refreshEditButtons();
+        p.repaint();
+    }
+
+    static void seqTrim (MainComponent& mc)
+    {
+        if (mc.seqPanel.onTrim) mc.seqPanel.onTrim();
+    }
+
+    static void seqDragPoint (MainComponent& mc, int i, double t, int page, double pos)
+    {
+        auto& p = mc.seqPanel;
+        if (p.sel < 0 || i < 0 || i >= (int) p.seqs[(size_t) p.sel].points.size()) return;
+
+        p.selectedPoint = i;
+        p.dragPoints = p.seqs[(size_t) p.sel].points;
+        auto& pt = p.dragPoints[(size_t) i];
+        pt.t = juce::jlimit (0.0, (double) upic::limits::kMaxSequenceSeconds, t);
+        pt.page = juce::jlimit (0, p.pageCount() - 1, page);
+        pt.pos = juce::jlimit (0.0, p.pageDuration (pt.page), pos);
+        std::sort (p.dragPoints.begin(), p.dragPoints.end(),
+                   [] (const upic::PerformancePoint& a, const upic::PerformancePoint& b)
+                   { return a.t < b.t; });
+        if (p.onPointsEdited) p.onPointsEdited (p.dragPoints);
+    }
+
+    static void seqReplace (MainComponent& mc)
+    {
+        if (mc.seqPanel.onReplace) mc.seqPanel.onReplace();
+    }
+
+    static void seqAppend (MainComponent& mc, double t, int page, double pos)
+    {
+        mc.sequenceAppendRecorderPoint (t, page, pos);
+    }
+
+    // --- the performance view ----------------------------------------------
+    static void perfSetPage (MainComponent& mc, int page)
+    {
+        mc.perfView.pageBox.setSelectedId (page + 1, juce::sendNotificationSync);
+    }
+
+    static int perfSelectedPage (const MainComponent& mc)
+    {
+        return mc.perfView.pageBox.getSelectedId() - 1;
+    }
+
+    static void perfSetScrub (MainComponent& mc, bool on)
+    {
+        mc.perfView.scrubToggle.setToggleState (on, juce::sendNotificationSync);
+    }
+
+    static void perfSetReverse (MainComponent& mc, bool on)
+    {
+        mc.perfView.reverseToggle.setToggleState (on, juce::sendNotificationSync);
+    }
+
+    static void perfSetLoop (MainComponent& mc, bool on)
+    {
+        mc.perfView.loopToggle.setToggleState (on, juce::sendNotificationSync);
+    }
+
+    static void perfSetTempo (MainComponent& mc, double bpm)
+    {
+        mc.perfView.tempoSlider.setValue (bpm, juce::sendNotificationSync);
+    }
+
+    static void perfSetGroupMute (MainComponent& mc, int index, bool on)
+    {
+        auto& v = mc.perfView;
+        if (index < 0 || index >= (int) v.groupRows.size()) return;
+        v.groupRows[(size_t) index]->mute.setToggleState (on, juce::sendNotificationSync);
+    }
+
+    static void perfSetGroupSolo (MainComponent& mc, int index, bool on)
+    {
+        auto& v = mc.perfView;
+        if (index < 0 || index >= (int) v.groupRows.size()) return;
+        v.groupRows[(size_t) index]->solo.setToggleState (on, juce::sendNotificationSync);
+    }
+
+    static void perfSetGroupGain (MainComponent& mc, int index, float v)
+    {
+        auto& view = mc.perfView;
+        if (index < 0 || index >= (int) view.groupRows.size()) return;
+        view.groupRows[(size_t) index]->gain.setValue (v, juce::sendNotificationSync);
+    }
+
+    static void perfSetGroupTranspose (MainComponent& mc, int index, double v)
+    {
+        auto& view = mc.perfView;
+        if (index < 0 || index >= (int) view.groupRows.size()) return;
+        view.groupRows[(size_t) index]->transpose.setValue (v, juce::sendNotificationSync);
+    }
+
+    static void perfRecord (MainComponent& mc)
+    {
+        if (mc.perfView.onSequenceRecord) mc.perfView.onSequenceRecord();
+    }
+
+    static int perfTrajectoryPoints (const MainComponent& mc)
+    {
+        return mc.perfView.trajectoryPointCount();
+    }
+
+    static void perfAddTrajectoryPoint (MainComponent& mc, int page, double pos, double t)
+    {
+        mc.perfView.addTrajectoryPoint (page, pos, t);
+    }
+
 private:
     template <typename T, size_t N>
     static int arrayCount (const T (&)[N]) { return (int) N; }

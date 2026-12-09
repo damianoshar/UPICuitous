@@ -297,8 +297,8 @@ void upic::runSequenceTransportChecks (upic::SelfTest& t)
            "R5.8 Record becomes Stop on the card and in the panel",
            seqRecBtn->getButtonText() + " / " + sqRecBtn->getButtonText());
 
-    mc.seqAppendForTest (0.5, 0, 0.5);
-    mc.seqAppendForTest (1.0, 0, 1.0);
+    SelfTestAccess::seqAppend (mc, 0.5, 0, 0.5);
+    SelfTestAccess::seqAppend (mc, 1.0, 0, 1.0);
 
     sqRecBtn->onClick();
     check (! mc.seqRecordingForTest(),
@@ -384,8 +384,8 @@ void upic::runSequenceTransportChecks (upic::SelfTest& t)
     check (! mc.seqRecordingForTest(),
            "R5.8 the card's Stop ends what the view started");
 
-    mc.seqAppendForTest (0.5, 0, 0.5);
-    mc.seqAppendForTest (1.0, 0, 1.0);
+    SelfTestAccess::seqAppend (mc, 0.5, 0, 0.5);
+    SelfTestAccess::seqAppend (mc, 1.0, 0, 1.0);
 
     perfPlayBtn->onClick();
     check (mc.seqPlayActiveForTest(),
@@ -425,7 +425,7 @@ void upic::runSequenceTransportChecks (upic::SelfTest& t)
                                     + juce::String (perfTempo->getInterval(), 2)
                                 : juce::String ("no knob"));
 
-    mc.perfSetTempoForTest (90.0);
+    SelfTestAccess::perfSetTempo (mc, 90.0);
     check (std::abs (mc.pageForTest().tempoBpm - 90.0) < 1e-6,
            "R5.8 the view's tempo reaches the page",
            juce::String (mc.pageForTest().tempoBpm, 2));

@@ -356,41 +356,41 @@ void upic::runWP8PerformanceViewChecks (upic::SelfTest& t)
     mc.openPerfViewForTest();
     check (SelfTestAccess::perfViewOpen (mc),
            "WP8 the performance view opens");
-    check (mc.perfSelectedPageForTest() == mc.currentPageForTest(),
+    check (SelfTestAccess::perfSelectedPage (mc) == mc.currentPageForTest(),
            "WP8 the performance view shows the current page",
-           juce::String (mc.perfSelectedPageForTest()) + " vs "
+           juce::String (SelfTestAccess::perfSelectedPage (mc)) + " vs "
              + juce::String (mc.currentPageForTest()));
 
     // --- the page selector ------------------------------------------------
-    mc.perfSetPageForTest (1);
+    SelfTestAccess::perfSetPage (mc, 1);
     check (mc.currentPageForTest() == 1,
            "WP8 the performance view switches the page",
            juce::String (mc.currentPageForTest()));
-    mc.perfSetPageForTest (0);
+    SelfTestAccess::perfSetPage (mc, 0);
     check (mc.currentPageForTest() == 0,
            "WP8 the performance view switches back",
            juce::String (mc.currentPageForTest()));
 
     // --- the transport switches (the app's own commands) ------------------
     const bool scrubBefore = mc.scrubAuditionForTest();
-    mc.perfSetScrubForTest (! scrubBefore);
+    SelfTestAccess::perfSetScrub (mc, ! scrubBefore);
     check (mc.scrubAuditionForTest() == ! scrubBefore,
            "WP8 the performance view's scrub switch is the app's scrub switch",
            juce::String (mc.scrubAuditionForTest() ? "on" : "off"));
-    mc.perfSetReverseForTest (true);
+    SelfTestAccess::perfSetReverse (mc, true);
     check (mc.playRateForTest() < 0.0,
            "WP8 the performance view's reverse switch is the app's reverse switch",
            juce::String (mc.playRateForTest()));
-    mc.perfSetReverseForTest (false);
+    SelfTestAccess::perfSetReverse (mc, false);
     check (mc.playRateForTest() > 0.0,
            "WP8 the performance view's reverse switch turns reverse off",
            juce::String (mc.playRateForTest()));
     const bool loopBefore = mc.loopPageForTest();
-    mc.perfSetLoopForTest (! loopBefore);
+    SelfTestAccess::perfSetLoop (mc, ! loopBefore);
     check (mc.loopPageForTest() == ! loopBefore,
            "WP8 the performance view's loop switch is the app's loop switch",
            juce::String (mc.loopPageForTest() ? "on" : "off"));
-    mc.perfSetTempoForTest (90.0);
+    SelfTestAccess::perfSetTempo (mc, 90.0);
     check (std::abs (mc.pageForTest().tempoBpm - 90.0) < 1e-6,
            "WP8 the performance view's tempo is the page's tempo",
            juce::String (mc.pageForTest().tempoBpm));
@@ -401,7 +401,7 @@ void upic::runWP8PerformanceViewChecks (upic::SelfTest& t)
 
     // --- the groups --------------------------------------------------------
     const int depthBefore = mc.undoDepth();
-    mc.perfSetGroupMuteForTest (0, true);
+    SelfTestAccess::perfSetGroupMute (mc, 0, true);
     check (mc.pageForTest().groups[(size_t) (0)].muted,
            "WP8 the performance view mutes a group");
     check (mc.undoDepth() == depthBefore + 1,
@@ -411,40 +411,40 @@ void upic::runWP8PerformanceViewChecks (upic::SelfTest& t)
     check (! mc.pageForTest().groups[(size_t) (0)].muted,
            "WP8 the undo takes the group's mute back");
 
-    mc.perfSetGroupGainForTest (0, 0.5f);
+    SelfTestAccess::perfSetGroupGain (mc, 0, 0.5f);
     check (std::abs (mc.pageForTest().groups[(size_t) (0)].gain - 0.5f) < 1.0e-5,
            "WP8 the performance view sets a group's gain",
            juce::String (mc.pageForTest().groups[(size_t) (0)].gain));
-    mc.perfSetGroupTransposeForTest (0, 7.0);
+    SelfTestAccess::perfSetGroupTranspose (mc, 0, 7.0);
     check (std::abs (mc.pageForTest().groups[(size_t) (0)].transposeSemitones - 7.0) < 1.0e-5,
            "WP8 the performance view sets a group's transpose",
            juce::String (mc.pageForTest().groups[(size_t) (0)].transposeSemitones));
-    mc.perfSetGroupSoloForTest (0, true);
+    SelfTestAccess::perfSetGroupSolo (mc, 0, true);
     check (mc.pageForTest().groups[(size_t) (0)].solo,
            "WP8 the performance view solos a group");
 
     // --- the sequence (the app's own recorder) -----------------------------
-    mc.perfRecordForTest();
+    SelfTestAccess::perfRecord (mc);
     check (mc.seqRecordingForTest(),
            "WP8 the performance view's record switch starts the recorder");
-    mc.perfRecordForTest();
+    SelfTestAccess::perfRecord (mc);
     check (! mc.seqRecordingForTest(),
            "WP8 the performance view's record switch stops the recorder");
 
     // --- the live playhead trajectory --------------------------------------
-    mc.perfAddTrajectoryPointForTest (0, 1.0, 0.0);
-    mc.perfAddTrajectoryPointForTest (0, 2.0, 0.1);
-    check (mc.perfTrajectoryPointsForTest() == 2,
+    SelfTestAccess::perfAddTrajectoryPoint (mc, 0, 1.0, 0.0);
+    SelfTestAccess::perfAddTrajectoryPoint (mc, 0, 2.0, 0.1);
+    check (SelfTestAccess::perfTrajectoryPoints (mc) == 2,
            "WP8 the trajectory records the playhead's path",
-           juce::String (mc.perfTrajectoryPointsForTest()));
-    mc.perfAddTrajectoryPointForTest (0, 2.0, 0.2);
-    check (mc.perfTrajectoryPointsForTest() == 2,
+           juce::String (SelfTestAccess::perfTrajectoryPoints (mc)));
+    SelfTestAccess::perfAddTrajectoryPoint (mc, 0, 2.0, 0.2);
+    check (SelfTestAccess::perfTrajectoryPoints (mc) == 2,
            "WP8 a hold is not a new trajectory point",
-           juce::String (mc.perfTrajectoryPointsForTest()));
-    mc.perfAddTrajectoryPointForTest (1, 5.0, 0.3);
-    check (mc.perfTrajectoryPointsForTest() == 3,
+           juce::String (SelfTestAccess::perfTrajectoryPoints (mc)));
+    SelfTestAccess::perfAddTrajectoryPoint (mc, 1, 5.0, 0.3);
+    check (SelfTestAccess::perfTrajectoryPoints (mc) == 3,
            "WP8 the trajectory follows the playhead to another page",
-           juce::String (mc.perfTrajectoryPointsForTest()));
+           juce::String (SelfTestAccess::perfTrajectoryPoints (mc)));
 
     // --- the view closes ----------------------------------------------------
     mc.closePerfViewForTest();

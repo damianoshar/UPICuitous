@@ -574,36 +574,9 @@ public:
     bool seqRecordingForTest() const { return seqRecording; }
     bool seqPlayActiveForTest() const { return seqPlayActive.load(); }
     void openSeqPanelForTest() { showSequencePanel(); }
-    void seqRecordToggleForTest() { seqPanel.recordForTest(); }
-    void seqPlayToggleForTest() { seqPanel.playForTest(); }
-    void seqClearForTest() { seqPanel.clearForTest(); }
-    void seqLoopToggleForTest() { seqPanel.loopForTest(); }
-    void seqSelectPointForTest (int i) { seqPanel.selectPointForTest (i); }
-    void seqTrimForTest() { seqPanel.trimForTest(); }
-    void seqReplaceForTest() { seqPanel.replaceForTest(); }
-    void seqDragPointForTest (int i, double t, int page, double pos)
-    { seqPanel.dragPointForTest (i, t, page, pos); }
-    void seqAppendForTest (double t, int page, double pos)
-    { sequenceAppendRecorderPoint (t, page, pos); }
     // --- WP8: the performance view ---
     void openPerfViewForTest() { showPerformanceView(); }
     void closePerfViewForTest() { closePerformanceView(); }
-    void perfSetPageForTest (int page) { perfView.setPageForTest (page); }
-    int perfSelectedPageForTest() const { return perfView.selectedPageForTest(); }
-    void perfSetScrubForTest (bool on) { perfView.setScrubForTest (on); }
-    void perfSetReverseForTest (bool on) { perfView.setReverseForTest (on); }
-    void perfSetLoopForTest (bool on) { perfView.setLoopForTest (on); }
-    void perfSetTempoForTest (double bpm) { perfView.setTempoForTest (bpm); }
-    void perfSetGroupMuteForTest (int i, bool on) { perfView.setGroupMuteForTest (i, on); }
-    void perfSetGroupSoloForTest (int i, bool on) { perfView.setGroupSoloForTest (i, on); }
-    void perfSetGroupGainForTest (int i, float v) { perfView.setGroupGainForTest (i, v); }
-    void perfSetGroupTransposeForTest (int i, double v) { perfView.setGroupTransposeForTest (i, v); }
-    void perfRecordForTest() { perfView.recordForTest(); }
-    void perfPlayForTest() { perfView.playForTest(); }
-    void perfLoopForTest() { perfView.loopForTest(); }
-    int perfTrajectoryPointsForTest() const { return perfView.trajectoryPointCount(); }
-    void perfAddTrajectoryPointForTest (int page, double pos, double t)
-    { perfView.addTrajectoryPoint (page, pos, t); }
     bool scrubAuditionForTest() const { return scrubAudition; }
     bool loopPageForTest() const { return loopPage; }
     int currentPageForTest() const { return currentPage; }
