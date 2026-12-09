@@ -36,6 +36,7 @@ public:
     void refreshRecentCombo();
     void selectTab (int index);
     void selectGenerator (const juce::String& id);
+    void setScoreColourMode (int mode);
     void importStationPassage();
     void undoDocument();
     void redoDocument();
@@ -93,6 +94,7 @@ private:
     juce::ToggleButton staffBtn {"Staff"};
     juce::ToggleButton secondLayerBtn {"2nd layer"};
     juce::ComboBox voiceFilterBox;
+    juce::ComboBox colourBox;
     juce::ComboBox recentBox;
     juce::Label status;
     ScoreView scoreView;

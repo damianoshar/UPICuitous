@@ -1,6 +1,7 @@
 #include "CompositionLabComponent.h"
 
 #include "RecentDocuments.h"
+#include "ScoreColours.h"
 #include "StarterComposition.h"
 
 #include "guerrero/core/CompositionIO.h"
@@ -86,6 +87,22 @@ CompositionLabComponent::CompositionLabComponent()
         voicePanel.setSelectedVoice (voice);
     };
     addAndMakeVisible (voiceFilterBox);
+
+    for (int mode = 0; mode < compositionlab::kScoreColourModeCount; ++mode)
+        colourBox.addItem (
+            compositionlab::scoreColourModeName (
+                (compositionlab::ScoreColourMode) mode),
+            mode + 1);
+    colourBox.setSelectedId (1, juce::dontSendNotification);
+    colourBox.setTooltip ("Colour events by material, pitch, voice, dynamics or duration");
+    colourBox.onChange = [this]
+    {
+        const int mode = juce::jlimit (
+            0, compositionlab::kScoreColourModeCount - 1,
+            colourBox.getSelectedId() - 1);
+        scoreView.setColourMode ((compositionlab::ScoreColourMode) mode);
+    };
+    addAndMakeVisible (colourBox);
 
     voicePanel.onVoiceSelected = [this] (int voice)
     {
@@ -428,6 +445,13 @@ void CompositionLabComponent::rememberRecent (const juce::File& file)
 void CompositionLabComponent::selectGenerator (const juce::String& id)
 {
     generatorPanel.selectGenerator (id);
+}
+
+void CompositionLabComponent::setScoreColourMode (int mode)
+{
+    colourBox.setSelectedId (
+        juce::jlimit (1, compositionlab::kScoreColourModeCount, mode),
+        juce::sendNotificationSync);
 }
 
 void CompositionLabComponent::selectTab (int index)
@@ -966,6 +990,8 @@ void CompositionLabComponent::resized()
     measuresBtn.setBounds (layers.removeFromLeft (82));
     massesBtn.setBounds (layers.removeFromLeft (72));
     sectionsBtn.setBounds (layers.removeFromLeft (76));
+    layers.removeFromLeft (10);
+    colourBox.setBounds (layers.removeFromLeft (150).reduced (0, 1));
 
     area.removeFromTop (2);
     auto layers2 = area.removeFromTop (22);

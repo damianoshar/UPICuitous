@@ -321,14 +321,14 @@ juce::Rectangle<float> ScoreView::eventRect (const guerrero::MusicalEvent& event
     return { x0, laneY + (laneHeight - height) * 0.5f, width, height };
 }
 
-juce::Colour ScoreView::materialColour (int material) const
+juce::Colour ScoreView::eventColour (const guerrero::MusicalEvent& event,
+                                     juce::Colour fallback) const
 {
-    static const juce::Colour palette[6] = {
-        juce::Colour (0xff8fd0a0), juce::Colour (0xff7fb0d0),
-        juce::Colour (0xffd0b080), juce::Colour (0xffd080b0),
-        juce::Colour (0xffb0d080), juce::Colour (0xffc090d0)
-    };
-    return palette[((material % 6) + 6) % 6];
+    return compositionlab::scoreEventColour (
+        colourMode, (int) event.materialId,
+        event.pitch.has_value() ? (int) event.pitch->value : -1,
+        (int) event.voiceId, event.dynamics, event.duration.toDouble(),
+        showMaterials, fallback);
 }
 
 juce::String ScoreView::eventText (const guerrero::MusicalEvent& event) const
@@ -483,10 +483,10 @@ void ScoreView::drawStaff (juce::Graphics& g) const
             const int diatonic = d.octave * 7 + d.step;
             const float y = bottom - static_cast<float> (diatonic - 30) * (gap * 0.5f);
 
-            juce::Colour colour = showMaterials
-                                      ? materialColour ((int) event.materialId)
-                                      : juce::Colour (0xffd0d4de);
-            if (showDynamics)
+            juce::Colour colour = eventColour (event,
+                                               juce::Colour (0xffd0d4de));
+            if (showDynamics
+                && colourMode != compositionlab::ScoreColourMode::Dynamics)
                 colour = colour.withMultipliedBrightness (
                     0.5f + 0.5f * (float) juce::jlimit (0.0, 1.0, event.dynamics));
 
@@ -786,10 +786,10 @@ void ScoreView::paint (juce::Graphics& g)
             if (r.isEmpty())
                 continue;
 
-            juce::Colour colour = showMaterials
-                                      ? materialColour ((int) event.materialId)
-                                      : juce::Colour (0xff8fd0a0);
-            if (showDynamics)
+            juce::Colour colour = eventColour (event,
+                                               juce::Colour (0xff8fd0a0));
+            if (showDynamics
+                && colourMode != compositionlab::ScoreColourMode::Dynamics)
                 colour = colour.withMultipliedBrightness (
                     0.45f + 0.55f * (float) juce::jlimit (0.0, 1.0, event.dynamics));
 

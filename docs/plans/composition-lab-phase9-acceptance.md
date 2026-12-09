@@ -40,6 +40,7 @@ Evidence tags: **[R]** reproduced in this workspace; **[C]** code-inspected;
 | Image PGM | engine `ImagePgm` test + `--generator-check` | P2/P5 parse, refusals, 33 built-in image events [R] |
 | Lab undo/redo | `--history-check` | snapshot, undo, redo, redo-clear, cap and clear [R] |
 | Voice dashboard | `--voice-check` | per-voice counts, pitch range, dynamics, span, density, overlap and materials [R] |
+| Score colours | `--colour-check` | material, pitch, voice, dynamics and duration mappings [R] |
 | Modulation provenance | engine test + `--modulation-check` | modulation records validate, round-trip and enter the identity [R] |
 | MusicXML notation | engine test + `--export-check` | phrase rehearsal/words marks and `<dynamics>` emitted; phrases leave the loss list [R] |
 | Host layers + identity | `UPICuitous.exe --document-check <handoff.json>` | loads the V8 handoff, prints the layers, projects 1 arc, 0 stale [R] |
@@ -80,6 +81,7 @@ at 1440x860:
 - `docs/screenshots/compositionlab-image-pgm.png` (the image-pgm generator with its Load... picker)
 - `docs/screenshots/compositionlab-history.png` (the score with the Undo/Redo buttons)
 - `docs/screenshots/compositionlab-voices.png` (the Voices dashboard)
+- `docs/screenshots/compositionlab-colours.png` (the score in Pitch colour mode)
 
 These are artifacts for the user's visual pass; they are not a claim that the
 layout or the score rendering is visually accepted.
@@ -164,6 +166,7 @@ ctest --test-dir guerrero/out/verify -C Release
 & $lab --recent-check
 & $lab --history-check
 & $lab --voice-check
+& $lab --colour-check
 & $lab --modulation-check   UPICuitous/docs/fixtures/compositionlab-two-voices.json
 & $lab --reduction-check    UPICuitous/docs/fixtures/compositionlab-two-voices.json
 & $lab --station-check      UPICuitous/docs/fixtures/compositionlab-two-voices.json
@@ -238,6 +241,16 @@ voice (the top-bar filter follows) and **Show all voices** clears it.
 `--voice-check` builds a two-voice composition and checks counts, range
 (including chord pitches), mean dynamics, span, density, overlap peak, material
 lists, ordering and the summary text.
+
+The score's **Colour** combo (in the layer row) switches between five modes:
+Material (the existing palette), Pitch (one hue per pitch class, brighter in
+higher octaves), Voice (a stable hue per voice, matching the dashboard), and
+Dynamics and Duration (dark-blue-to-warm ramps; the dynamics ramp is not
+double-brightened by the dynamics layer). The mapping lives in
+`CompositionLab/ScoreColours`; `--colour-check` verifies the five names,
+material palette and fallback, octave-equivalent pitch hues, rest grey, voice
+stability, the dynamics ramp, duration differences and that all five modes give
+distinct colours; `--colour-mode N` drives the screenshots.
 
 MusicXML now notates architectural phrases as `<rehearsal>` marks and
 articulation phrases as `<words>`, and writes `<dynamics>` (pppp..fff) when

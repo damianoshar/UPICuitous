@@ -168,6 +168,11 @@ Goal: the coded score, as views over the model.
   density, with a meter and click-to-filter. `VoiceStats` is a pure function so
   `--voice-check` verifies it headlessly; the score and top-bar filters follow a
   row click, and Show all voices clears the filter.
+- Score colour modes: a Colour combo selects Material, Pitch, Voice, Dynamics or
+  Duration. The mapping is a pure function (`ScoreColours`) used by both the
+  roll and the staff; dynamics brightness is applied to every mode except the
+  Dynamics ramp. `--colour-check` covers the modes and `--colour-mode` selects
+  one for screenshots.
 
 ### Phase 3 - second layer / segmentation (3-4 weeks)
 

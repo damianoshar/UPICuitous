@@ -5,6 +5,7 @@
 // sections, density, phrases, note names, techniques and the tuplet mesh. The
 // structural view (pitch off) uses one lane per voice.
 
+#include "ScoreColours.h"
 #include "guerrero/core/Types.h"
 
 #include <JuceHeader.h>
@@ -37,6 +38,12 @@ public:
     void setShowSegments (bool on)    { showSegments = on; repaint(); }
     void setShowSecondLayer (bool on) { showSecondLayer = on; repaint(); }
 
+    void setColourMode (compositionlab::ScoreColourMode mode)
+    {
+        colourMode = mode;
+        repaint();
+    }
+
     // -1 = all voices.
     void setVoiceFilter (int voice)   { voiceFilter = voice; repaint(); }
 
@@ -50,7 +57,8 @@ private:
     float yForPitch (int quarterTone) const;
     int voiceIndex (int voice) const;
     juce::Rectangle<float> eventRect (const guerrero::MusicalEvent& event) const;
-    juce::Colour materialColour (int material) const;
+    juce::Colour eventColour (const guerrero::MusicalEvent& event,
+                             juce::Colour fallback) const;
     juce::String eventText (const guerrero::MusicalEvent& event) const;
     void computeExtents();
 
@@ -78,6 +86,8 @@ private:
     bool showSegments = true;
     bool showSecondLayer = true;
 
+    compositionlab::ScoreColourMode colourMode
+        = compositionlab::ScoreColourMode::Material;
     int voiceFilter = -1;
     int hoveredEvent = -1;
 

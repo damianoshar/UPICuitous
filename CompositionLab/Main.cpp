@@ -6,6 +6,7 @@
 #include "StarterComposition.h"
 #include "VoiceStats.h"
 #include "RecentDocuments.h"
+#include "ScoreColours.h"
 #include "guerrero/core/CompositionIO.h"
 #include "guerrero/core/Modulation.h"
 #include "guerrero/core/OfflineRender.h"
@@ -20,6 +21,7 @@
 #include <cmath>
 #include <cstdint>
 #include <iostream>
+#include <set>
 
 // Phase 0: the composition laboratory shell. A separate JUCE app that links
 // the same JUCE-free engine and the canonical composition document. The score,
@@ -763,6 +765,71 @@ public:
             return;
         }
 
+        const int colourCheck = args.indexOf ("--colour-check");
+        if (colourCheck >= 0)
+        {
+            using namespace compositionlab;
+            const juce::Colour fallback (0xff888888);
+            auto colour = [&fallback] (ScoreColourMode mode, int material = 1,
+                                       int pitch = 60, int voice = 1,
+                                       double dynamics = 0.5,
+                                       double duration = 1.0,
+                                       bool showMaterials = true)
+            {
+                return scoreEventColour (mode, material, pitch, voice, dynamics,
+                                         duration, showMaterials, fallback);
+            };
+
+            bool ok = kScoreColourModeCount == 5
+                && scoreColourModeName (ScoreColourMode::Material) == "Material"
+                && scoreColourModeName (ScoreColourMode::Pitch) == "Pitch"
+                && scoreColourModeName (ScoreColourMode::Voice) == "Voice"
+                && scoreColourModeName (ScoreColourMode::Dynamics) == "Dynamics"
+                && scoreColourModeName (ScoreColourMode::Duration) == "Duration";
+
+            ok = ok && colour (ScoreColourMode::Material, 0)
+                           != colour (ScoreColourMode::Material, 1)
+                && colour (ScoreColourMode::Material, 0, 60, 1, 0.5, 1.0, false)
+                       == fallback;
+
+            const auto low = colour (ScoreColourMode::Pitch, 1, 60);
+            const auto high = colour (ScoreColourMode::Pitch, 1, 84);
+            const auto rest = colour (ScoreColourMode::Pitch, 1, -1);
+            ok = ok && std::abs (low.getHue() - high.getHue()) < 1.0e-3f
+                && high.getBrightness() > low.getBrightness()
+                && rest != low && rest == colour (ScoreColourMode::Pitch, 9, -1, 9);
+
+            ok = ok && colour (ScoreColourMode::Voice, 1, 60, 1)
+                           == colour (ScoreColourMode::Voice, 4, 100, 1)
+                && colour (ScoreColourMode::Voice, 1, 60, 1)
+                       != colour (ScoreColourMode::Voice, 1, 60, 2);
+
+            const auto quiet = colour (ScoreColourMode::Dynamics, 1, 60, 1, 0.1);
+            const auto loud = colour (ScoreColourMode::Dynamics, 1, 60, 1, 0.9);
+            ok = ok && loud.getBrightness() > quiet.getBrightness()
+                && quiet != loud;
+
+            const auto shortNote = colour (ScoreColourMode::Duration, 1, 60, 1,
+                                           0.5, 0.25);
+            const auto longNote = colour (ScoreColourMode::Duration, 1, 60, 1,
+                                          0.5, 8.0);
+            ok = ok && shortNote != longNote;
+
+            std::set<juce::uint32> colours;
+            for (int mode = 0; mode < kScoreColourModeCount; ++mode)
+                colours.insert (colour ((ScoreColourMode) mode).getARGB());
+            ok = ok && colours.size() == (size_t) kScoreColourModeCount;
+
+            std::cout << (ok ? "score colours: material, pitch, voice, dynamics "
+                               "and duration mappings"
+                             : "FAIL the score colour mappings")
+                      << std::endl;
+            if (! ok)
+                setApplicationReturnValue (1);
+            quit();
+            return;
+        }
+
         const int voiceCheck = args.indexOf ("--voice-check");
         if (voiceCheck >= 0)
         {
@@ -1108,6 +1175,10 @@ public:
             if (tab >= 0 && tab + 1 < args.size())
                 tabIndex = juce::jmax (0, args[tab + 1].getIntValue() - 1);
             mainWindow->getLabComponent().selectTab (tabIndex);
+            const int colourMode = args.indexOf ("--colour-mode");
+            if (colourMode >= 0 && colourMode + 1 < args.size())
+                mainWindow->getLabComponent().setScoreColourMode (
+                    args[colourMode + 1].getIntValue());
             const int generator = args.indexOf ("--generator");
             if (generator >= 0 && generator + 1 < args.size())
                 mainWindow->getLabComponent().selectGenerator (
