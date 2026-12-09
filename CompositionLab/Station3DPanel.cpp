@@ -392,7 +392,7 @@ void Station3DPanel::sendToDocument()
     if (onPreviewChanged)
         onPreviewChanged();
     if (onDocumentChanged)
-        onDocumentChanged();
+        onDocumentChanged ("Station import");
 }
 
 void Station3DPanel::undo()
@@ -406,7 +406,7 @@ void Station3DPanel::undo()
     undoStack.pop_back();
     status.setText ("Restored the previous events.", juce::dontSendNotification);
     if (onDocumentChanged)
-        onDocumentChanged();
+        onDocumentChanged ("Undo station import");
 }
 
 void Station3DPanel::loadFile()

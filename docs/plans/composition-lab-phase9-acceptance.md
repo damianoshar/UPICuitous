@@ -38,6 +38,7 @@ Evidence tags: **[R]** reproduced in this workspace; **[C]** code-inspected;
 | New composition | `--new-document <out.json> [name] [bpm] [num] [den] [template]` | writes a valid starter (8-event study at 132 bpm; slow 3/4 and fast 5/16 presets); invalid tempo refused [R] |
 | Recent documents | `--recent-check` | remember, dedupe, load, remove missing and clear the list [R] |
 | Image PGM | engine `ImagePgm` test + `--generator-check` | P2/P5 parse, refusals, 33 built-in image events [R] |
+| Lab undo/redo | `--history-check` | snapshot, undo, redo, redo-clear, cap and clear [R] |
 | Modulation provenance | engine test + `--modulation-check` | modulation records validate, round-trip and enter the identity [R] |
 | MusicXML notation | engine test + `--export-check` | phrase rehearsal/words marks and `<dynamics>` emitted; phrases leave the loss list [R] |
 | Host layers + identity | `UPICuitous.exe --document-check <handoff.json>` | loads the V8 handoff, prints the layers, projects 1 arc, 0 stale [R] |
@@ -76,6 +77,7 @@ at 1440x860:
 - `docs/screenshots/compositionlab-new.png` (a new, empty composition)
 - `docs/screenshots/compositionlab-start.png` (the start screen: new form, templates, recent documents)
 - `docs/screenshots/compositionlab-image-pgm.png` (the image-pgm generator with its Load... picker)
+- `docs/screenshots/compositionlab-history.png` (the score with the Undo/Redo buttons)
 
 These are artifacts for the user's visual pass; they are not a claim that the
 layout or the score rendering is visually accepted.
@@ -139,8 +141,9 @@ screenshots.
   (max-overlap condensation, proportional compression with clipping,
   non-destructive migration, grid basins, offline-only audition).
 - No real-window visual verdict, no device/plugin pass, no host sanitizer.
-- MIDI cannot express quarter tones, tuplets or phrases; MusicXML does not
-  notate phrases/tuplets/dynamics/articulations; both report the losses.
+- MIDI cannot express quarter tones, tuplets or phrases; MusicXML notates
+  phrases and dynamics but not tuplets or articulations; both report the
+  remaining losses.
 - Binary image decoding, L-system grafts and toroidal/golden/plastic 3D
   transforms are not implemented.
 
@@ -157,6 +160,7 @@ ctest --test-dir guerrero/out/verify -C Release
 & $lab --control-check
 & $lab --new-document $env:TEMP\study.json Study 132 4 4 1
 & $lab --recent-check
+& $lab --history-check
 & $lab --modulation-check   UPICuitous/docs/fixtures/compositionlab-two-voices.json
 & $lab --reduction-check    UPICuitous/docs/fixtures/compositionlab-two-voices.json
 & $lab --station-check      UPICuitous/docs/fixtures/compositionlab-two-voices.json
@@ -213,6 +217,15 @@ Modulation operations now append a persisted `ModulationRecord` (operation,
 source/changed/result counts, amount, scale, material, selection, hash).
 The Modulate tab's Undo removes the record with the events; the Host Layers
 tab lists the records and the identity hashes them.
+
+The lab has a document-wide history: `CompositionLab/DocumentHistory` keeps up
+to 40 full V8 snapshots with the label of the change that produced the next
+state. Every panel change (generate, modulate, reduce, station import), dump,
+pour-undo and segment removal records one; Undo/Redo in the top bar (Ctrl+Z,
+Ctrl+Shift+Z / Ctrl+Y) restore and clear the panel previews, refresh the voice
+filter, measure boxes and segments, and keep the two stacks in step. Loading a
+document or creating a starter clears the history. `--history-check` covers the
+snapshot, undo, redo, redo-clear, cap and clear behaviour.
 
 MusicXML now notates architectural phrases as `<rehearsal>` marks and
 articulation phrases as `<words>`, and writes `<dynamics>` (pppp..fff) when

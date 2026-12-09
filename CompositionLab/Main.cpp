@@ -2,6 +2,7 @@
 
 #include "CompositionLabComponent.h"
 #include "CompositionLabDocument.h"
+#include "DocumentHistory.h"
 #include "StarterComposition.h"
 #include "RecentDocuments.h"
 #include "guerrero/core/CompositionIO.h"
@@ -756,6 +757,76 @@ public:
                           << xml.losses.size() << " losses); handoff "
                           << reloaded.composition.events.size() << " events\n";
             }
+            quit();
+            return;
+        }
+
+        const int historyCheck = args.indexOf ("--history-check");
+        if (historyCheck >= 0)
+        {
+            auto makeEvent = [] (guerrero::EventId id)
+            {
+                guerrero::MusicalEvent event;
+                event.id = id;
+                event.voiceId = 1;
+                event.startTime = guerrero::RationalBeatTime ((int) id - 1, 1);
+                event.duration = guerrero::RationalBeatTime (1, 1);
+                event.pitch = guerrero::QuarterTonePitch::fromHz (261.63);
+                return event;
+            };
+
+            compositionlab::DocumentHistory history;
+            juce::String label;
+            guerrero::Composition state;
+            bool ok = ! history.canUndo() && ! history.canRedo()
+                && ! history.undo (state, label);
+
+            guerrero::Composition before = state;
+            state.events.push_back (makeEvent (1));
+            history.record (before, "generate");
+            ok = ok && history.canUndo() && ! history.canRedo()
+                && history.undoCount() == 1
+                && history.nextUndoLabel() == "generate";
+
+            guerrero::Composition current = state;
+            ok = ok && history.undo (current, label)
+                && current.events.empty() && label == "generate"
+                && history.canRedo() && history.redoCount() == 1
+                && history.nextRedoLabel() == "generate";
+
+            ok = ok && history.redo (current, label)
+                && current.events.size() == 1 && label == "generate"
+                && history.undoCount() == 1 && ! history.canRedo();
+
+            ok = ok && history.undo (current, label) && current.events.empty();
+            before = current;
+            current.events.push_back (makeEvent (2));
+            history.record (before, "second");
+            ok = ok && ! history.canRedo() && history.undoCount() == 1;
+
+            history.setLimit (2);
+            for (int i = 0; i < 3; ++i)
+            {
+                before = current;
+                current.events.push_back (makeEvent ((guerrero::EventId) (3 + i)));
+                history.record (before, "step " + juce::String (i));
+            }
+            ok = ok && history.undoCount() == 2;
+
+            juce::String first, second;
+            ok = ok && history.undo (current, first)
+                && history.undo (current, second)
+                && ! history.canUndo() && ! history.undo (current, label);
+            ok = ok && current.events.size() == 2;
+
+            history.clear();
+            ok = ok && ! history.canUndo() && ! history.canRedo();
+
+            std::cout << (ok ? "history: snapshot, undo, redo, redo-clear, limit and clear"
+                             : "FAIL the undo/redo history check")
+                      << std::endl;
+            if (! ok)
+                setApplicationReturnValue (1);
             quit();
             return;
         }

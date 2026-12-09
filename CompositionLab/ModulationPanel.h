@@ -20,7 +20,7 @@ public:
 
     void setComposition (guerrero::Composition* composition);
 
-    std::function<void()> onDocumentChanged;
+    std::function<void (const juce::String&)> onDocumentChanged;
 
     void resized() override;
     void paint (juce::Graphics& g) override;

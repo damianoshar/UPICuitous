@@ -283,10 +283,16 @@ removes the record with the events, and the host Layers tab lists them.
 `--modulation-check <file>` transposes, restores, checks the retrograde
 involution and reloads the modulated document headlessly.
 
+The lab keeps a document-wide undo/redo history: `CompositionLab/DocumentHistory`
+stores up to 40 full V8 snapshots. Every applied operation records the previous
+state with a label; the top-bar Undo/Redo buttons and Ctrl+Z / Ctrl+Shift+Z
+(and Ctrl+Y) restore snapshots, refresh the views and clear the previews.
+Loading or starting a document resets the history. `--history-check` exercises
+the stack headlessly.
+
 Deferred from the second wave: spline interpolation and "special changes with
 the materials" (they need a curve interpolation layer and a material palette),
-random/weighted modulation, and persisting modulation provenance (it arrives
-with the Phase 5 reduction provenance).
+and random/weighted modulation.
 
 ### Phase 5 - reduction and condensation (4-6 weeks)
 

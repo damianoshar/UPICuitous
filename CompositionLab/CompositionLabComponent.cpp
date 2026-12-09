@@ -131,14 +131,15 @@ CompositionLabComponent::CompositionLabComponent()
     {
         scoreView.setPreviewEvents (generatorPanel.previewEvents());
     };
-    auto refreshDocument = [this]
+    auto refreshDocument = [this] (const juce::String& label)
     {
+        recordDocumentChange (label);
         scoreView.setComposition (&composition);
         scoreView.setPreviewEvents (generatorPanel.previewEvents());
         refreshVoiceFilter();
         refreshMeasureBoxes();
         refreshSegments();
-        status.setText ("Document updated: "
+        status.setText (label + ": "
                             + juce::String ((int) composition.events.size())
                             + " events.",
                         juce::dontSendNotification);
@@ -155,6 +156,15 @@ CompositionLabComponent::CompositionLabComponent()
     };
     reductionPanel.onDocumentChanged = refreshDocument;
     stationPanel.onDocumentChanged = refreshDocument;
+
+    setWantsKeyboardFocus (true);
+    undoButton.setTooltip ("Undo the last document change (Ctrl+Z)");
+    redoButton.setTooltip ("Redo the last undone change (Ctrl+Shift+Z)");
+    undoButton.onClick = [this] { undoDocument(); };
+    redoButton.onClick = [this] { redoDocument(); };
+    addAndMakeVisible (undoButton);
+    addAndMakeVisible (redoButton);
+    syncHistoryButtons();
 
     newButton.onClick = [this] { showStartScreen(); };
 
@@ -300,6 +310,9 @@ void CompositionLabComponent::createStarter (
     hasComposition = true;
     hasSample = false;
     pouredBatches.clear();
+    history.clear();
+    lastCommitted = composition;
+    syncHistoryButtons();
 
     generatorPanel.setComposition (&composition);
     modulationPanel.setComposition (&composition);
@@ -419,6 +432,9 @@ void CompositionLabComponent::loadDocument (const juce::File& file)
     hasComposition = true;
     hasSample = false;
     pouredBatches.clear();
+    history.clear();
+    lastCommitted = composition;
+    syncHistoryButtons();
     generatorPanel.setComposition (&composition);
     modulationPanel.setComposition (&composition);
     reductionPanel.setComposition (&composition);
@@ -590,6 +606,109 @@ bool CompositionLabComponent::makeSample (guerrero::Segmentation& sample)
     return true;
 }
 
+void CompositionLabComponent::recordDocumentChange (const juce::String& label)
+{
+    if (! hasComposition)
+        return;
+    history.record (lastCommitted, label);
+    lastCommitted = composition;
+    syncHistoryButtons();
+}
+
+void CompositionLabComponent::refreshAfterHistory (const juce::String& message)
+{
+    lastCommitted = composition;
+    pouredBatches.clear();
+    hasSample = false;
+
+    generatorPanel.setComposition (&composition);
+    modulationPanel.setComposition (&composition);
+    reductionPanel.setComposition (&composition);
+    stationPanel.setComposition (&composition);
+    exportPanel.setComposition (&composition);
+    scoreView.setComposition (&composition);
+    scoreView.setPreviewEvents (nullptr);
+    refreshVoiceFilter();
+    refreshMeasureBoxes();
+    refreshSegments();
+    syncHistoryButtons();
+    scoreView.repaint();
+    status.setText (message + ": " + juce::String ((int) composition.events.size())
+                        + " events, "
+                        + juce::String (history.undoCount()) + " undo / "
+                        + juce::String (history.redoCount()) + " redo",
+                    juce::dontSendNotification);
+}
+
+void CompositionLabComponent::syncHistoryButtons()
+{
+    undoButton.setEnabled (history.canUndo());
+    redoButton.setEnabled (history.canRedo());
+    undoButton.setTooltip (history.canUndo()
+                               ? "Undo " + history.nextUndoLabel() + " (Ctrl+Z)"
+                               : juce::String ("Nothing to undo"));
+    redoButton.setTooltip (history.canRedo()
+                               ? "Redo " + history.nextRedoLabel()
+                                     + " (Ctrl+Shift+Z)"
+                               : juce::String ("Nothing to redo"));
+}
+
+void CompositionLabComponent::undoDocument()
+{
+    if (! hasComposition)
+        return;
+    juce::String label;
+    if (! history.undo (composition, label))
+    {
+        status.setText ("There is nothing to undo.", juce::dontSendNotification);
+        return;
+    }
+    refreshAfterHistory ("Undid " + label);
+}
+
+void CompositionLabComponent::redoDocument()
+{
+    if (! hasComposition)
+        return;
+    juce::String label;
+    if (! history.redo (composition, label))
+    {
+        status.setText ("There is nothing to redo.", juce::dontSendNotification);
+        return;
+    }
+    refreshAfterHistory ("Redid " + label);
+}
+
+void CompositionLabComponent::clearHistory()
+{
+    history.clear();
+    lastCommitted = composition;
+    syncHistoryButtons();
+}
+
+bool CompositionLabComponent::keyPressed (const juce::KeyPress& key)
+{
+    const auto mods = key.getModifiers();
+    const auto code = key.getKeyCode();
+    const auto lower = code >= 'A' && code <= 'Z' ? code + ('a' - 'A') : code;
+    if (mods.isCommandDown() && ! mods.isShiftDown() && lower == 'z')
+    {
+        undoDocument();
+        return true;
+    }
+    if (mods.isCommandDown() && ! mods.isShiftDown() && lower == 'y')
+    {
+        redoDocument();
+        return true;
+    }
+    if (mods.isCommandDown() && mods.isShiftDown() && lower == 'z')
+    {
+        redoDocument();
+        return true;
+    }
+    return false;
+}
+
 void CompositionLabComponent::takeSample()
 {
     if (! makeSample (pendingSample))
@@ -650,6 +769,7 @@ void CompositionLabComponent::dumpSample()
     composition.segmentations.push_back (pendingSample);
     pouredBatches.emplace_back (pendingSample.id, std::move (ids));
     hasSample = false;
+    recordDocumentChange ("Dump to second layer");
     refreshSegments();
     status.setText ("Poured " + juce::String ((int) ids.size())
                         + " events into the second layer.",
@@ -684,6 +804,7 @@ void CompositionLabComponent::undoPoured()
                         { return segment.id == batch.first; }),
         composition.segmentations.end());
 
+    recordDocumentChange ("Undo poured");
     refreshSegments();
     status.setText ("Undid the last pour.", juce::dontSendNotification);
 }
@@ -770,6 +891,7 @@ void CompositionLabComponent::removeSelectedSegment()
     }
 
     composition.segmentations.erase (composition.segmentations.begin() + index);
+    recordDocumentChange ("Remove segment");
     refreshSegments();
     status.setText ("Removed segment " + juce::String (index + 1),
                     juce::dontSendNotification);
@@ -794,6 +916,10 @@ void CompositionLabComponent::resized()
     exportButton.setBounds (top.removeFromLeft (130).reduced (0, 1));
     top.removeFromLeft (6);
     saveButton.setBounds (top.removeFromLeft (120).reduced (0, 1));
+    top.removeFromLeft (6);
+    undoButton.setBounds (top.removeFromLeft (64).reduced (0, 1));
+    top.removeFromLeft (4);
+    redoButton.setBounds (top.removeFromLeft (64).reduced (0, 1));
     top.removeFromLeft (6);
     recentBox.setBounds (top.removeFromLeft (170).reduced (0, 1));
     top.removeFromLeft (6);

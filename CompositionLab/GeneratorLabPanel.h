@@ -31,7 +31,7 @@ public:
     const std::vector<guerrero::MusicalEvent>* previewEvents() const;
 
     std::function<void()> onPreviewChanged;
-    std::function<void()> onDocumentChanged;
+    std::function<void (const juce::String&)> onDocumentChanged;
 
     void resized() override;
     void paint (juce::Graphics& g) override;

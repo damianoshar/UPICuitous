@@ -240,7 +240,7 @@ void ModulationPanel::apply()
                               result.provenance.outputHash)),
                     juce::dontSendNotification);
     if (onDocumentChanged)
-        onDocumentChanged();
+        onDocumentChanged ("Modulate");
 }
 
 void ModulationPanel::undo()
@@ -259,7 +259,7 @@ void ModulationPanel::undo()
         composition->modulations.resize (entry.modulationCount);
     status.setText ("Restored the previous events.", juce::dontSendNotification);
     if (onDocumentChanged)
-        onDocumentChanged();
+        onDocumentChanged ("Undo modulation");
 }
 
 void ModulationPanel::resized()

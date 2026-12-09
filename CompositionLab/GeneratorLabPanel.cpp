@@ -394,5 +394,5 @@ void GeneratorLabPanel::sendToDocument()
     status.setText ("Added " + juce::String (added) + " events to the document.",
                     juce::dontSendNotification);
     if (onDocumentChanged)
-        onDocumentChanged();
+        onDocumentChanged ("Generate " + generatorBox.getText());
 }

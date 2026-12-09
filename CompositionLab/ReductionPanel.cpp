@@ -395,7 +395,7 @@ void ReductionPanel::apply()
     if (onPreviewChanged)
         onPreviewChanged();
     if (onDocumentChanged)
-        onDocumentChanged();
+        onDocumentChanged ("Reduce");
 }
 
 void ReductionPanel::undo()
@@ -415,7 +415,7 @@ void ReductionPanel::undo()
     if (onPreviewChanged)
         onPreviewChanged();
     if (onDocumentChanged)
-        onDocumentChanged();
+        onDocumentChanged ("Undo reduction");
 }
 
 void ReductionPanel::clearPreview()

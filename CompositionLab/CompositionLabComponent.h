@@ -3,6 +3,7 @@
 #include <JuceHeader.h>
 
 #include "CompositionLabDocument.h"
+#include "DocumentHistory.h"
 #include "ExportPanel.h"
 #include "GeneratorLabPanel.h"
 #include "ModulationPanel.h"
@@ -35,6 +36,11 @@ public:
     void selectTab (int index);
     void selectGenerator (const juce::String& id);
     void importStationPassage();
+    void undoDocument();
+    void redoDocument();
+    void clearHistory();
+
+    bool keyPressed (const juce::KeyPress& key) override;
 
     void resized() override;
     void paint (juce::Graphics& g) override;
@@ -50,12 +56,17 @@ private:
     void previewSample();
     void removeSelectedSegment();
     bool makeSample (guerrero::Segmentation& sample);
+    void recordDocumentChange (const juce::String& label);
+    void refreshAfterHistory (const juce::String& message);
+    void syncHistoryButtons();
 
     juce::Label title;
     juce::TextButton newButton {"New composition"};
     juce::TextButton loadButton {"Load document..."};
     juce::TextButton exportButton {"Export MusicXML..."};
     juce::TextButton saveButton {"Save document..."};
+    juce::TextButton undoButton {"Undo"};
+    juce::TextButton redoButton {"Redo"};
     juce::TextButton takeSampleButton {"Take sample"};
     juce::TextButton dumpButton {"Dump to second layer"};
     juce::TextButton undoPouredButton {"Undo poured"};
@@ -93,6 +104,10 @@ private:
     juce::TabbedComponent tabs { juce::TabbedButtonBar::TabsAtTop };
 
     guerrero::Composition composition;
+    // The state as of the last recorded change, so a panel can mutate the
+    // document first and the shell still knows what to snapshot.
+    guerrero::Composition lastCommitted;
+    compositionlab::DocumentHistory history;
     bool hasComposition = false;
     std::vector<int> filterVoices;
     std::vector<guerrero::RationalBeatTime> measureBeatStarts;
