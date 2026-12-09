@@ -14,6 +14,7 @@ CompositionLabComponent::CompositionLabComponent()
     title.setColour (juce::Label::textColourId, juce::Colours::white);
     addAndMakeVisible (title);
 
+    addAndMakeVisible (newButton);
     addAndMakeVisible (loadButton);
     addAndMakeVisible (exportButton);
     addAndMakeVisible (saveButton);
@@ -121,6 +122,8 @@ CompositionLabComponent::CompositionLabComponent()
     };
     reductionPanel.onDocumentChanged = refreshDocument;
     stationPanel.onDocumentChanged = refreshDocument;
+
+    newButton.onClick = [this] { newComposition(); };
 
     loadButton.onClick = [this]
     {
@@ -240,6 +243,32 @@ CompositionLabComponent::CompositionLabComponent()
 void CompositionLabComponent::importStationPassage()
 {
     stationPanel.importCurrentSelection();
+}
+
+void CompositionLabComponent::newComposition()
+{
+    guerrero::Composition fresh;
+    fresh.version = guerrero::kCompositionFormatVersion;
+    fresh.name = "Untitled";
+    fresh.tempoMap = {{guerrero::RationalBeatTime (0, 1), 120.0}};
+
+    composition = std::move (fresh);
+    hasComposition = true;
+    hasSample = false;
+    pouredBatches.clear();
+
+    generatorPanel.setComposition (&composition);
+    modulationPanel.setComposition (&composition);
+    reductionPanel.setComposition (&composition);
+    stationPanel.setComposition (&composition);
+    exportPanel.setComposition (&composition);
+    scoreView.setComposition (&composition);
+    scoreView.setPreviewEvents (nullptr);
+    refreshVoiceFilter();
+    refreshMeasureBoxes();
+    refreshSegments();
+    status.setText ("New composition: Untitled (4/4, 120 bpm)",
+                    juce::dontSendNotification);
 }
 
 void CompositionLabComponent::selectTab (int index)
@@ -629,6 +658,8 @@ void CompositionLabComponent::resized()
     area.removeFromTop (4);
 
     auto top = area.removeFromTop (28);
+    newButton.setBounds (top.removeFromLeft (130).reduced (0, 1));
+    top.removeFromLeft (6);
     loadButton.setBounds (top.removeFromLeft (130).reduced (0, 1));
     top.removeFromLeft (6);
     exportButton.setBounds (top.removeFromLeft (130).reduced (0, 1));

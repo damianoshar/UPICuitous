@@ -68,6 +68,7 @@ at 1440x860:
 - `docs/screenshots/compositionlab-reduce.png` (Reduce tab)
 - `docs/screenshots/compositionlab-3d.png` (3D tab)
 - `docs/screenshots/compositionlab-export.png` (Export tab)
+- `docs/screenshots/compositionlab-new.png` (a new, empty composition)
 
 These are artifacts for the user's visual pass; they are not a claim that the
 layout or the score rendering is visually accepted.
@@ -97,6 +98,17 @@ layout or the score rendering is visually accepted.
 - **Boundary gate**: 6 rules, 0 violations, 28/28 rule self-tests.
 - The host was not sanitized in this pass; its 4,769-check self-test and the
   boundary gate are the current host evidence.
+
+## 6a. Authoring split
+
+CompositionLab is the creation space: **New composition** starts an empty V8
+document (Untitled, 4/4, 120 bpm); the lab then supplies the generators,
+modulation, reductions, the 3D station and the score views. UPICuitous is the
+performance/render/export host: it opens the V8 document, projects it into the
+page, plays it and exports it. The host workbench editors (including the Layers
+tab) adjust a loaded document in the performance context; they are not the
+primary creation surface. `--new` captures the empty lab state for the
+screenshots.
 
 ## 7. User-driven acceptance (not yet done)
 

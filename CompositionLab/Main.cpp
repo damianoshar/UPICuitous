@@ -830,10 +830,15 @@ public:
         mainWindow = std::make_unique<MainWindow> (getApplicationName());
             mainWindow->setVisible (true);
 
-            const int document = args.indexOf ("--document");
-            if (document >= 0 && document + 1 < args.size())
-                mainWindow->getLabComponent().loadDocument (
-                    juce::File (args[document + 1].unquoted()));
+            if (args.contains ("--new"))
+                mainWindow->getLabComponent().newComposition();
+            else
+            {
+                const int document = args.indexOf ("--document");
+                if (document >= 0 && document + 1 < args.size())
+                    mainWindow->getLabComponent().loadDocument (
+                        juce::File (args[document + 1].unquoted()));
+            }
 
             const int tab = args.indexOf ("--tab");
             int tabIndex = 0;

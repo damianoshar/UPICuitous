@@ -21,6 +21,7 @@ public:
     CompositionLabComponent();
 
     void loadDocument (const juce::File& file);
+    void newComposition();
     void selectTab (int index);
     void importStationPassage();
 
@@ -40,6 +41,7 @@ private:
     bool makeSample (guerrero::Segmentation& sample);
 
     juce::Label title;
+    juce::TextButton newButton {"New composition"};
     juce::TextButton loadButton {"Load document..."};
     juce::TextButton exportButton {"Export MusicXML..."};
     juce::TextButton saveButton {"Save document..."};
