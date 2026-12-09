@@ -29,7 +29,9 @@ public:
     void rememberRecent (const juce::File& file);
     void loadRecentList();
     void saveRecentList();
-    juce::File recentListFile() const;
+    void clearRecent();
+    void removeMissingRecent();
+    void refreshRecentCombo();
     void selectTab (int index);
     void importStationPassage();
 
@@ -78,6 +80,7 @@ private:
     juce::ToggleButton staffBtn {"Staff"};
     juce::ToggleButton secondLayerBtn {"2nd layer"};
     juce::ComboBox voiceFilterBox;
+    juce::ComboBox recentBox;
     juce::Label status;
     ScoreView scoreView;
     GeneratorLabPanel generatorPanel;

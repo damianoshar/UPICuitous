@@ -1,5 +1,6 @@
 #include "CompositionLabComponent.h"
 
+#include "RecentDocuments.h"
 #include "StarterComposition.h"
 
 #include "guerrero/core/CompositionIO.h"
@@ -85,6 +86,19 @@ CompositionLabComponent::CompositionLabComponent()
     };
     addAndMakeVisible (voiceFilterBox);
 
+    recentBox.setTextWhenNothingSelected ("Recent documents...");
+    recentBox.setTooltip ("Open a recently loaded or saved composition");
+    recentBox.onChange = [this]
+    {
+        const int id = recentBox.getSelectedId();
+        if (id < 1 || id - 1 >= recentFiles.size())
+            return;
+        const auto path = recentFiles[id - 1];
+        recentBox.setSelectedId (0, juce::dontSendNotification);
+        loadDocument (juce::File (path));
+    };
+    addAndMakeVisible (recentBox);
+
     status.setFont (juce::Font (juce::FontOptions (13.0f)));
     status.setColour (juce::Label::textColourId, juce::Colour (0xffc8ccd6));
     status.setText ("Load a composition to see its score.", juce::dontSendNotification);
@@ -105,8 +119,11 @@ CompositionLabComponent::CompositionLabComponent()
     startScreen.onOpenRecent = [this] (const juce::String& path)
     { loadDocument (juce::File (path)); };
     startScreen.onCancel = [this] { hideStartScreen(); };
+    startScreen.onClearRecent = [this] { clearRecent(); };
+    startScreen.onRemoveMissing = [this] { removeMissingRecent(); };
     loadRecentList();
     startScreen.setRecentFiles (recentFiles);
+    refreshRecentCombo();
     startScreen.setCanCancel (false);
     startScreen.setVisible (true);
 
@@ -319,56 +336,59 @@ void CompositionLabComponent::chooseDocument()
         });
 }
 
-juce::File CompositionLabComponent::recentListFile() const
-{
-    return juce::File::getSpecialLocation (
-               juce::File::userApplicationDataDirectory)
-        .getChildFile ("CompositionLab")
-        .getChildFile ("recent.txt");
-}
-
 void CompositionLabComponent::loadRecentList()
 {
-    recentFiles.clear();
-    const auto file = recentListFile();
-    if (! file.existsAsFile())
-        return;
-
-    const auto lines = juce::StringArray::fromLines (file.loadFileAsString());
-    for (const auto& line : lines)
-    {
-        const auto path = line.trim();
-        if (path.isEmpty() || recentFiles.contains (path))
-            continue;
-        if (! juce::File (path).existsAsFile())
-            continue;
-        recentFiles.add (path);
-        if (recentFiles.size() >= 8)
-            break;
-    }
+    recentFiles = compositionlab::loadRecentDocuments (
+        compositionlab::recentDocumentsFile());
 }
 
 void CompositionLabComponent::saveRecentList()
 {
-    const auto file = recentListFile();
-    file.getParentDirectory().createDirectory();
-    juce::StringArray lines;
-    for (const auto& path : recentFiles)
-        lines.add (path);
-    file.replaceWithText (lines.joinIntoString ("\n"));
+    compositionlab::saveRecentDocuments (compositionlab::recentDocumentsFile(),
+                                         recentFiles);
+}
+
+void CompositionLabComponent::refreshRecentCombo()
+{
+    recentBox.clear (juce::dontSendNotification);
+    for (int i = 0; i < recentFiles.size(); ++i)
+    {
+        const juce::File file (recentFiles[i]);
+        recentBox.addItem (file.getFileName() + "  ("
+                               + file.getParentDirectory().getFileName() + ")",
+                           i + 1);
+    }
+    recentBox.setSelectedId (0, juce::dontSendNotification);
+    recentBox.setEnabled (! recentFiles.isEmpty());
+}
+
+void CompositionLabComponent::clearRecent()
+{
+    recentFiles.clear();
+    saveRecentList();
+    startScreen.setRecentFiles (recentFiles);
+    refreshRecentCombo();
+    status.setText ("Recent documents cleared.", juce::dontSendNotification);
+}
+
+void CompositionLabComponent::removeMissingRecent()
+{
+    const int before = recentFiles.size();
+    recentFiles = compositionlab::removeMissingRecentDocuments (recentFiles);
+    saveRecentList();
+    startScreen.setRecentFiles (recentFiles);
+    refreshRecentCombo();
+    status.setText ("Removed " + juce::String (before - recentFiles.size())
+                        + " missing recent document(s).",
+                    juce::dontSendNotification);
 }
 
 void CompositionLabComponent::rememberRecent (const juce::File& file)
 {
-    if (! file.existsAsFile())
-        return;
-    const auto path = file.getFullPathName();
-    recentFiles.removeString (path);
-    recentFiles.insert (0, path);
-    while (recentFiles.size() > 8)
-        recentFiles.remove (recentFiles.size() - 1);
+    recentFiles = compositionlab::rememberRecentDocument (recentFiles, file);
     saveRecentList();
     startScreen.setRecentFiles (recentFiles);
+    refreshRecentCombo();
 }
 
 void CompositionLabComponent::selectTab (int index)
@@ -769,6 +789,8 @@ void CompositionLabComponent::resized()
     exportButton.setBounds (top.removeFromLeft (130).reduced (0, 1));
     top.removeFromLeft (6);
     saveButton.setBounds (top.removeFromLeft (120).reduced (0, 1));
+    top.removeFromLeft (6);
+    recentBox.setBounds (top.removeFromLeft (170).reduced (0, 1));
     top.removeFromLeft (6);
     voiceFilterBox.setBounds (top.removeFromLeft (110).reduced (0, 1));
     top.removeFromLeft (8);

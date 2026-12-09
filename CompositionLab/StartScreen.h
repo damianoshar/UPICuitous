@@ -21,6 +21,8 @@ public:
     std::function<void()> onOpen;
     std::function<void()> onCancel;
     std::function<void (const juce::String&)> onOpenRecent;
+    std::function<void()> onClearRecent;
+    std::function<void()> onRemoveMissing;
 
     void paint (juce::Graphics& g) override;
     void resized() override;
@@ -37,6 +39,8 @@ private:
     juce::TextButton createButton {"Create"}, openButton {"Open document..."};
     juce::TextButton cancelButton {"Cancel"};
     juce::Label recentTitle, recentEmpty;
+    juce::TextButton clearRecentButton {"Clear recent"};
+    juce::TextButton removeMissingButton {"Remove missing"};
     juce::TextButton recentButtons[6];
     juce::StringArray recentPaths;
     juce::Label error;

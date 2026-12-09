@@ -65,6 +65,12 @@ StartScreen::StartScreen()
     recentTitle.setColour (juce::Label::textColourId, juce::Colours::white);
     addAndMakeVisible (recentTitle);
 
+    clearRecentButton.onClick = [this] { if (onClearRecent) onClearRecent(); };
+    removeMissingButton.onClick = [this]
+    { if (onRemoveMissing) onRemoveMissing(); };
+    addAndMakeVisible (clearRecentButton);
+    addAndMakeVisible (removeMissingButton);
+
     recentEmpty.setText ("No recent documents.", juce::dontSendNotification);
     recentEmpty.setFont (juce::Font (juce::FontOptions (12.0f)));
     recentEmpty.setColour (juce::Label::textColourId,
@@ -95,6 +101,7 @@ void StartScreen::setRecentFiles (const juce::StringArray& files)
 {
     recentPaths = files;
     int shown = 0;
+    bool anyMissing = false;
     for (int i = 0; i < kRecentCount; ++i)
     {
         auto& button = recentButtons[i];
@@ -106,6 +113,7 @@ void StartScreen::setRecentFiles (const juce::StringArray& files)
         const juce::File file (files[i]);
         if (! file.existsAsFile())
         {
+            anyMissing = true;
             button.setVisible (false);
             continue;
         }
@@ -116,6 +124,8 @@ void StartScreen::setRecentFiles (const juce::StringArray& files)
         ++shown;
     }
     recentEmpty.setVisible (shown == 0);
+    clearRecentButton.setEnabled (! files.isEmpty());
+    removeMissingButton.setEnabled (anyMissing);
     resized();
 }
 
@@ -238,4 +248,8 @@ void StartScreen::resized()
         right.removeFromTop (4);
     }
     recentEmpty.setBounds (right.removeFromTop (24));
+    right.removeFromTop (8);
+    clearRecentButton.setBounds (right.removeFromTop (26).removeFromLeft (120).reduced (0, 1));
+    right.removeFromTop (4);
+    removeMissingButton.setBounds (right.removeFromTop (26).removeFromLeft (140).reduced (0, 1));
 }

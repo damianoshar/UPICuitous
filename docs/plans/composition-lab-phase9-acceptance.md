@@ -36,6 +36,7 @@ Evidence tags: **[R]** reproduced in this workspace; **[C]** code-inspected;
 | Second layer | `--second-layer-check docs/fixtures/compositionlab-alignment.json` | poured 2, reloaded 3 events [R] |
 | Parameter controls | `--control-check` | all ten generators' sliders have positive IncDec steps [R] |
 | New composition | `--new-document <out.json> [name] [bpm] [num] [den] [template]` | writes a valid starter (8-event study at 132 bpm; slow 3/4 and fast 5/16 presets); invalid tempo refused [R] |
+| Recent documents | `--recent-check` | remember, dedupe, load, remove missing and clear the list [R] |
 | Modulation provenance | engine test + `--modulation-check` | modulation records validate, round-trip and enter the identity [R] |
 | MusicXML notation | engine test + `--export-check` | phrase rehearsal/words marks and `<dynamics>` emitted; phrases leave the loss list [R] |
 | Host layers + identity | `UPICuitous.exe --document-check <handoff.json>` | loads the V8 handoff, prints the layers, projects 1 arc, 0 stale [R] |
@@ -108,7 +109,9 @@ layout or the score rendering is visually accepted.
 CompositionLab is the creation space: the start screen's **New composition**
 form sets the name, tempo, initial meter and an optional template (Empty,
 Two-voice study, Slow 3/4, Fast 5/16), and lists recent documents from
-`%APPDATA%/CompositionLab/recent.txt`; the lab then supplies the generators,
+`%APPDATA%/CompositionLab/recent.txt` with Clear recent and Remove missing
+buttons; a Recent documents... combo in the top bar opens a recent file while a
+document is already loaded; the lab then supplies the generators,
 modulation, reductions, the 3D station and the score views. UPICuitous is the
 performance/render/export host: it opens the V8 document, projects it into the
 page, plays it and exports it. The host workbench editors (including the Layers
@@ -151,6 +154,7 @@ ctest --test-dir guerrero/out/verify -C Release
 & $lab --generator-check
 & $lab --control-check
 & $lab --new-document $env:TEMP\study.json Study 132 4 4 1
+& $lab --recent-check
 & $lab --modulation-check   UPICuitous/docs/fixtures/compositionlab-two-voices.json
 & $lab --reduction-check    UPICuitous/docs/fixtures/compositionlab-two-voices.json
 & $lab --station-check      UPICuitous/docs/fixtures/compositionlab-two-voices.json

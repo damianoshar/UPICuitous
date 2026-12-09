@@ -3,6 +3,7 @@
 #include "CompositionLabComponent.h"
 #include "CompositionLabDocument.h"
 #include "StarterComposition.h"
+#include "RecentDocuments.h"
 #include "guerrero/core/CompositionIO.h"
 #include "guerrero/core/Modulation.h"
 #include "guerrero/core/OfflineRender.h"
@@ -755,6 +756,53 @@ public:
                           << xml.losses.size() << " losses); handoff "
                           << reloaded.composition.events.size() << " events\n";
             }
+            quit();
+            return;
+        }
+
+        const int recentCheck = args.indexOf ("--recent-check");
+        if (recentCheck >= 0)
+        {
+            auto dir = juce::File::getSpecialLocation (
+                           juce::File::tempDirectory)
+                           .getChildFile ("opencode");
+            dir.createDirectory();
+            const auto a = dir.getChildFile ("recent-a.json");
+            const auto b = dir.getChildFile ("recent-b.json");
+            const auto listFile = dir.getChildFile ("recent-check.txt");
+            a.replaceWithText ("{}");
+            b.replaceWithText ("{}");
+            listFile.deleteFile();
+
+            bool ok = true;
+            auto list = compositionlab::loadRecentDocuments (listFile);
+            ok = ok && list.isEmpty();
+            list = compositionlab::rememberRecentDocument (list, a);
+            list = compositionlab::rememberRecentDocument (list, b);
+            ok = ok && list.size() == 2
+                && list[0] == b.getFullPathName()
+                && list[1] == a.getFullPathName();
+            list = compositionlab::rememberRecentDocument (list, a);
+            ok = ok && list.size() == 2
+                && list[0] == a.getFullPathName();
+            compositionlab::saveRecentDocuments (listFile, list);
+            auto loaded = compositionlab::loadRecentDocuments (listFile);
+            ok = ok && loaded.size() == 2
+                && loaded[0] == a.getFullPathName();
+            b.deleteFile();
+            auto missing = compositionlab::removeMissingRecentDocuments (loaded);
+            ok = ok && missing.size() == 1
+                && missing[0] == a.getFullPathName();
+            compositionlab::saveRecentDocuments (listFile, juce::StringArray{});
+            ok = ok && compositionlab::loadRecentDocuments (listFile).isEmpty();
+
+            a.deleteFile();
+            listFile.deleteFile();
+            std::cout << (ok ? "recent list: remember, dedupe, load, remove missing, clear"
+                             : "FAIL the recent list check")
+                      << std::endl;
+            if (! ok)
+                setApplicationReturnValue (1);
             quit();
             return;
         }
