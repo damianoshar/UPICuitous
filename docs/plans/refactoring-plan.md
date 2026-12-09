@@ -10039,3 +10039,39 @@ cohort: they read shell members, not the panel.
 **The gate.** App selftest 4,305/4,305, legacy fixture `8BF28ABA7975`
 unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS,
 boundaries 37/37 checker tests and 7 rules / 0 violations (90 source files).
+
+### The panel-driver record: sample extraction (2026-12-10)
+
+**The problem.** The extraction panel kept the same re-export stack: a test
+called `mc.sampleExtractCycleLengthForTest()`, which called
+`sampleExtractPanel->cycleLengthForTest()`, which read the panel's cycle info.
+The panel had 13 hooks, the shell 16 re-exports (two of them dead), and 47 call
+sites.
+
+**The friends.** `SampleExtractPanel` now names
+`friend struct SelfTestAccess;`. The test header reproduces each hook against
+the panel's members - the cycle, the source slot and channel, the envelope
+points and mode, and the preview waveform - and the shell's re-exports are
+gone.
+
+**The rewrite.** 47 call sites in four suites, e.g.
+`mc.sampleExtractCycleLengthForTest()` became
+`SelfTestAccess::sampleExtractCycleLength (mc)` and
+`mc.sampleExtractSetEnvelopeModeForTest (upic::EnvelopeMode::Peak)` became
+`SelfTestAccess::sampleExtractSetEnvelopeMode (mc, upic::EnvelopeMode::Peak)`.
+The check bodies, their names and their order are unchanged.
+
+**The dead ones.** `previewForTest`, `materialFramesForTest` and
+`materialRateForTest` on the panel, and `sampleExtractPreviewWaveSizeForTest`
+and `sampleExtractPreviewWaveSampleForTest` on the shell, had no caller and
+were dropped.
+
+**What stays.** `sampleExtractScrubForTest` is the offscreen screenshot
+harness's door (B7), and the preview-state and route hooks
+(`sampleExtractPreviewActiveForTest`, `sampleExtractPreviewRouteForTest`,
+`sampleExtractPreviewGenerationForTest`, the `audioPreview*` family) read shell
+state; they belong to the read cohort.
+
+**The gate.** App selftest 4,305/4,305, legacy fixture `8BF28ABA7975`
+unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS,
+boundaries 37/37 checker tests and 7 rules / 0 violations (90 source files).
