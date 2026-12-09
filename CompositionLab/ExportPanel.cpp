@@ -16,6 +16,9 @@ ExportPanel::ExportPanel()
 
     renderButton.onClick = [this] { renderWav(); };
     midiButton.onClick = [this] { exportMidi(); };
+    quarterToneToggle.setTooltip (
+        "One channel per note with a pitch bend; notes past 16 channels are dropped");
+    addAndMakeVisible (quarterToneToggle);
     xmlButton.onClick = [this] { exportMusicXml(); };
     handoffButton.onClick = [this] { saveHandoff(); };
     revealButton.onClick = [this] { revealHandoff(); };
@@ -139,7 +142,10 @@ void ExportPanel::exportMidi()
             if (file == juce::File())
                 return;
 
-            const auto exported = guerrero::exportCompositionMidi (*composition);
+            guerrero::MidiExportOptions options;
+            options.quarterTones = quarterToneToggle.getToggleState();
+            const auto exported =
+                guerrero::exportCompositionMidi (*composition, options);
             if (! exported.success)
             {
                 status.setText ("MIDI failed: " + juce::String (exported.error),
@@ -158,6 +164,8 @@ void ExportPanel::exportMidi()
             text << "MIDI export\n"
                  << "  file: " << file.getFullPathName() << "\n"
                  << "  notes: " << (int) exported.notes << "\n"
+                 << "  quarter-tone notes: " << (int) exported.quarterToneNotes << "\n"
+                 << "  dropped (channel overflow): " << (int) exported.droppedNotes << "\n"
                  << "  quarter-tone roundings: " << (int) exported.roundedPitches << "\n"
                  << "  clamped pitches: " << (int) exported.clampedPitches << "\n"
                  << "  folded voices: " << (int) exported.foldedVoices << "\n"
@@ -299,8 +307,10 @@ void ExportPanel::resized()
     revealButton.setBounds (row.removeFromLeft (110).reduced (0, 1));
     row.removeFromLeft (6);
     copyButton.setBounds (row.removeFromLeft (90).reduced (0, 1));
+    area.removeFromTop (6);
+    quarterToneToggle.setBounds (area.removeFromTop (24).removeFromLeft (180));
 
-    area.removeFromTop (8);
+    area.removeFromTop (6);
     status.setBounds (area.removeFromBottom (46));
     area.removeFromBottom (4);
     report.setBounds (area);

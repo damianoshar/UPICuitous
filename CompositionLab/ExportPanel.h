@@ -36,6 +36,7 @@ private:
     juce::TextButton handoffButton {"Save handoff"};
     juce::TextButton revealButton {"Reveal handoff"};
     juce::TextButton copyButton {"Copy path"};
+    juce::ToggleButton quarterToneToggle {"MIDI quarter tones"};
     juce::TextEditor report;
     juce::Label status;
 

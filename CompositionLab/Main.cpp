@@ -774,7 +774,13 @@ public:
                                     * (std::uint64_t) options.channels * 2u;
 
             const auto midi = guerrero::exportCompositionMidi (composition);
-            ok = ok && midi.success && midi.notes > 0 && ! midi.bytes.empty();
+            guerrero::MidiExportOptions quarterOptions;
+            quarterOptions.quarterTones = true;
+            const auto bentMidi =
+                guerrero::exportCompositionMidi (composition, quarterOptions);
+            ok = ok && midi.success && midi.notes > 0 && ! midi.bytes.empty()
+                 && bentMidi.success && bentMidi.quarterToneNotes > 0
+                 && bentMidi.droppedNotes == 0;
 
             const auto xml = guerrero::exportCompositionMusicXml (composition);
             ok = ok && xml.success
@@ -799,7 +805,9 @@ public:
             {
                 std::cout << "render " << rendered.frames << " frames, wav "
                           << wav.size() << " bytes; midi " << midi.notes
-                          << " notes (" << midi.losses.size() << " losses); musicxml "
+                          << " notes (" << midi.losses.size() << " losses, "
+                          << bentMidi.quarterToneNotes
+                          << " quarter-tone); musicxml "
                           << xml.text.size() << " chars ("
                           << xml.losses.size() << " losses); handoff "
                           << reloaded.composition.events.size() << " events\n";

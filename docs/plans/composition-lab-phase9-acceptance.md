@@ -31,7 +31,7 @@ Evidence tags: **[R]** reproduced in this workspace; **[C]** code-inspected;
 | Modulation | `--modulation-check docs/fixtures/compositionlab-two-voices.json` | transpose/restore, retrograde involution, fractal 4 -> 8, document reload [R] |
 | Reductions | `--reduction-check docs/fixtures/compositionlab-two-voices.json` | condense 4 -> 2 voices (2 preserved), compress 3, basins 4 -> 4, attraction 4, migrate 2, record reload [R] |
 | 3D station | `--station-check docs/fixtures/compositionlab-two-voices.json` | 4 points, 4 projected, 0 dropped, golden/plastic/toroidal/perspective extras, object mapping, file reload [R] |
-| Export | `--export-check docs/fixtures/compositionlab-two-voices.json` | render 11,800 frames, WAV 47,244 bytes, MIDI 4 notes / 1 loss, MusicXML 0 losses, handoff 4 events [R] |
+| Export | `--export-check docs/fixtures/compositionlab-two-voices.json` | render 11,800 frames, WAV 47,244 bytes, MIDI 4 notes / 1 loss (plus a quarter-tone pass), MusicXML 0 losses, handoff 4 events [R] |
 | Score | `--score-check docs/fixtures/compositionlab-alignment.json` | events/voices/meters/phrases/segments/layer/grid counts [R] |
 | Segmentation | `--segmentation-check docs/fixtures/compositionlab-alignment.json` | proportional 2/2 exact, equal mesh quantised, exit 0 [R] |
 | Second layer | `--second-layer-check docs/fixtures/compositionlab-alignment.json` | poured 2, reloaded 3 events [R] |
@@ -148,7 +148,7 @@ screenshots.
   (max-overlap condensation, proportional compression with clipping,
   non-destructive migration, grid basins, offline-only audition).
 - No real-window visual verdict and no device/plugin pass.
-- MIDI cannot express quarter tones, tuplets or phrases; MusicXML notates
+- MIDI uses channel-per-note pitch bend for quarter tones (at most 16 simultaneous notes) and cannot express tuplets or phrases; MusicXML notates
   phrases and dynamics but not tuplets or articulations; both report the
   remaining losses.
 - Binary image decoding and L-system grafts are not implemented.

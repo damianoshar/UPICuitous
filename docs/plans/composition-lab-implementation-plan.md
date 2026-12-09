@@ -515,7 +515,10 @@ Status: the shared offline renderer and the export/handoff path are in place.
   pitch (chords become simultaneous notes), a channel per voice (voices above 16
   fold) and velocity from dynamics. The loss report counts quarter-tone
   roundings, clamped pitches and folded voices, and records the non-representable
-  items (phrases, tuplet provenance, segments/reduction records).
+  items (phrases, tuplet provenance, segments/reduction records). An opt-in
+  quarter-tone mode gives each sounding note its own channel, sets the RPN
+  pitch-bend range to 2 semitones on first use and bends by up to +/-0.5
+  semitone; the 17th simultaneous note is dropped and counted.
 - The MusicXML result notates architectural phrases as `<rehearsal>` marks,
   articulation phrases as `<words>` and dynamics changes as `<dynamics>`
   (pppp..fff). Its loss list still carries quantised durations, tuplet
@@ -530,8 +533,10 @@ Status: the shared offline renderer and the export/handoff path are in place.
 
 Recorded design decisions: offline rendering only in the lab (real-time audio
 would link the audio device modules and duplicate the host's engine); MIDI is
-semitone-quantised with an explicit loss count; the handoff is a file rather
-than a live process handshake, because the shared V8 document is the contract.
+semitone-quantised by default with an explicit loss count, and the optional
+quarter-tone mode uses MPE-style channel-per-note pitch bends (16-note ceiling);
+the handoff is a file rather than a live process handshake, because the shared
+V8 document is the contract.
 
 Deferred: real-time lab playback and scrubbing, a graphical loss diff, MIDI
 import, and recent-file lists beyond the single handoff path.
