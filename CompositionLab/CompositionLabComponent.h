@@ -33,6 +33,7 @@ public:
     void removeMissingRecent();
     void refreshRecentCombo();
     void selectTab (int index);
+    void selectGenerator (const juce::String& id);
     void importStationPassage();
 
     void resized() override;

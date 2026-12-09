@@ -21,6 +21,7 @@ public:
     GeneratorLabPanel();
 
     void setComposition (guerrero::Composition* composition);
+    void selectGenerator (const juce::String& id);
 
     // Regression check: every numeric parameter slider must have a positive
     // IncDec step, otherwise its +/- buttons move by zero.
@@ -46,6 +47,7 @@ private:
         std::unique_ptr<juce::Label> label;
         std::unique_ptr<juce::Slider> slider;
         std::unique_ptr<juce::TextEditor> text;
+        std::unique_ptr<juce::TextButton> browse;
         std::unique_ptr<juce::ToggleButton> toggle;
     };
 
@@ -74,6 +76,7 @@ private:
     juce::TextButton sendButton {"Send to document"};
     juce::TextButton clearButton {"Clear preview"};
     juce::Label status;
+    std::unique_ptr<juce::FileChooser> fileChooser;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (GeneratorLabPanel)
 };

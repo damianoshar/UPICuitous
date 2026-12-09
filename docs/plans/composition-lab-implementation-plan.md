@@ -420,6 +420,11 @@ new generators automatically from their descriptors.
   digits and letters are brightness), keeps cells at or above a threshold and
   maps column to time, brightness to pitch and dynamics. It is a text-image
   input: binary image decoding is a host concern, not an engine one.
+- `image-pgm` reads a PGM image (P2 ASCII or P5 binary, comments and max
+  values included), downsamples to a working grid, maps rows to pitch (top
+  high), columns to time and ink darkness to dynamics, with dark/light ink and
+  a threshold. An empty path uses a small built-in pattern. PNG/JPEG decoding
+  remains a host concern.
 - `inflorescence` builds a recursive toroidal flower (petals per level, depth,
   angle, radius, torus radius), maps x to time, y to pitch and z to a dynamics
   shading.
@@ -432,7 +437,7 @@ new generators automatically from their descriptors.
   material; a second curve-specific path is not needed.
 
 Each generator validates its parameters, bounds every event, refuses malformed
-input and participates in the golden fixtures (`testGenerators`: ten ids,
+input and participates in the golden fixtures (`testGenerators`: eleven ids,
 counts, hashes, seed sensitivity, bounds, refusals), the probe and
 `--generator-check`. The modulation check also exercises the fractal expansion.
 
@@ -494,9 +499,9 @@ import, and recent-file lists beyond the single handoff path.
   comparison; keep the evidence classes.
 
 Status: the headless acceptance and hardening pass is recorded in
-`composition-lab-phase9-acceptance.md`: engine 98/98, CTest 3/3, host 4,769/0,
+`composition-lab-phase9-acceptance.md`: engine 99/99, CTest 3/3, host 4,769/0,
 boundary 6/0, all lab headless checks, five 1440x860 tab screenshots, a Debug
-engine pass (98/98), an MSVC AddressSanitizer engine pass (98/98, no reports)
+engine pass (99/99), an MSVC AddressSanitizer engine pass (98/98, no reports)
 and timing records. The host's device/plugin pass, a live audition and the
 human visual verdict remain user-driven; the screenshots and the `--screenshot`
 mode support that pass. `PRODUCT_GAP_ANALYSIS.md` carries a dated addendum with

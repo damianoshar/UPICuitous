@@ -22,11 +22,11 @@ Evidence tags: **[R]** reproduced in this workspace; **[C]** code-inspected;
 
 | Gate | Command | Result |
 |---|---|---|
-| Engine self-test | `guerrero/out/verify/Release/guerrero_test.exe` | **98/98 [R]** |
+| Engine self-test | `guerrero/out/verify/Release/guerrero_test.exe` | **99/99 [R]** |
 | Engine CTest | `ctest --test-dir guerrero/out/verify -C Release` | **3/3 [R]** |
 | Host self-test | `UPICuitous.exe --selftest` | **4,788 / 0 [R]** |
 | Boundary gate | `UPICuitous/scripts/check-boundaries.ps1` | **6 rules / 0 violations [R]** |
-| Generators | `CompositionLab.exe --generator-check` | **10 generators, deterministic, documents reload [R]** |
+| Generators | `CompositionLab.exe --generator-check` | **11 generators, deterministic, documents reload [R]** |
 | Modulation | `--modulation-check docs/fixtures/compositionlab-two-voices.json` | transpose/restore, retrograde involution, fractal 4 -> 8, document reload [R] |
 | Reductions | `--reduction-check docs/fixtures/compositionlab-two-voices.json` | condense 4 -> 2 voices, compress 3, basins 4 -> 4, migrate 2, record reload [R] |
 | 3D station | `--station-check docs/fixtures/compositionlab-two-voices.json` | 4 points, 4 projected, 0 dropped, object mapping, file reload [R] |
@@ -34,15 +34,16 @@ Evidence tags: **[R]** reproduced in this workspace; **[C]** code-inspected;
 | Score | `--score-check docs/fixtures/compositionlab-alignment.json` | events/voices/meters/phrases/segments/layer/grid counts [R] |
 | Segmentation | `--segmentation-check docs/fixtures/compositionlab-alignment.json` | proportional 2/2 exact, equal mesh quantised, exit 0 [R] |
 | Second layer | `--second-layer-check docs/fixtures/compositionlab-alignment.json` | poured 2, reloaded 3 events [R] |
-| Parameter controls | `--control-check` | all ten generators' sliders have positive IncDec steps [R] |
+| Parameter controls | `--control-check` | all eleven generators' sliders have positive IncDec steps [R] |
 | New composition | `--new-document <out.json> [name] [bpm] [num] [den] [template]` | writes a valid starter (8-event study at 132 bpm; slow 3/4 and fast 5/16 presets); invalid tempo refused [R] |
 | Recent documents | `--recent-check` | remember, dedupe, load, remove missing and clear the list [R] |
+| Image PGM | engine `ImagePgm` test + `--generator-check` | P2/P5 parse, refusals, 33 built-in image events [R] |
 | Modulation provenance | engine test + `--modulation-check` | modulation records validate, round-trip and enter the identity [R] |
 | MusicXML notation | engine test + `--export-check` | phrase rehearsal/words marks and `<dynamics>` emitted; phrases leave the loss list [R] |
 | Host layers + identity | `UPICuitous.exe --document-check <handoff.json>` | loads the V8 handoff, prints the layers, projects 1 arc, 0 stale [R] |
 | Lab handoff writer | `CompositionLab.exe --handoff <out.json> --document <doc>` | writes the V8 document for the host [R] |
 
-The generator check prints the ten golden hashes; the modulation check reports
+The generator check prints the eleven golden hashes; the modulation check reports
 the transposition/retrograde/fractal invariants; the reduction check reports the
 condensation/compression/basins/migration counts.
 
@@ -74,6 +75,7 @@ at 1440x860:
 - `docs/screenshots/compositionlab-export.png` (Export tab)
 - `docs/screenshots/compositionlab-new.png` (a new, empty composition)
 - `docs/screenshots/compositionlab-start.png` (the start screen: new form, templates, recent documents)
+- `docs/screenshots/compositionlab-image-pgm.png` (the image-pgm generator with its Load... picker)
 
 These are artifacts for the user's visual pass; they are not a claim that the
 layout or the score rendering is visually accepted.
@@ -85,7 +87,7 @@ layout or the score rendering is visually accepted.
 | Engine self-test (98 tests) | 18.3 s |
 | CTest (3 executables) | 18.3 s |
 | Host self-test (4,769 checks) | 115.7 s |
-| Generator check (10 generators, 2,664 events) | 1.0 s |
+| Generator check (11 generators, 2,697 events) | 1.0 s |
 | Export check (render 8 kHz + WAV + MIDI + MusicXML + handoff) | 1.0 s |
 | Screenshot (cold start + layout + PNG) | 1.0 s |
 | Debug engine build | 43.8 s |
@@ -95,9 +97,9 @@ layout or the score rendering is visually accepted.
 
 ## 6. Hardening
 
-- **Debug**: the engine self-test passes 98/98 with iterator debugging and
+- **Debug**: the engine self-test passes 99/99 with iterator debugging and
   runtime checks.
-- **AddressSanitizer**: the engine self-test passes 98/98 with no ASan report.
+- **AddressSanitizer**: the engine self-test passes 99/99 with no ASan report.
   The ASan runtime DLL lives beside the MSVC toolchain; run with that directory
   on `PATH` (e.g. `.../VC/Tools/MSVC/<version>/bin/Hostx64/x64`).
 - **Boundary gate**: 6 rules, 0 violations, 28/28 rule self-tests.

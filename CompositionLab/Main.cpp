@@ -961,6 +961,10 @@ public:
             if (tab >= 0 && tab + 1 < args.size())
                 tabIndex = juce::jmax (0, args[tab + 1].getIntValue() - 1);
             mainWindow->getLabComponent().selectTab (tabIndex);
+            const int generator = args.indexOf ("--generator");
+            if (generator >= 0 && generator + 1 < args.size())
+                mainWindow->getLabComponent().selectGenerator (
+                    args[generator + 1]);
             if (args.contains ("--station-demo"))
                 mainWindow->getLabComponent().importStationPassage();
             mainWindow->resized();

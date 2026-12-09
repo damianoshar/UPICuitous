@@ -61,6 +61,19 @@ void GeneratorLabPanel::setComposition (guerrero::Composition* newComposition)
     composition = newComposition;
 }
 
+void GeneratorLabPanel::selectGenerator (const juce::String& id)
+{
+    for (int i = 1; i <= generatorBox.getNumItems(); ++i)
+    {
+        if (generatorBox.getItemText (i - 1) == id)
+        {
+            generatorBox.setSelectedId (i, juce::dontSendNotification);
+            rebuildForGenerator();
+            return;
+        }
+    }
+}
+
 std::vector<std::string> GeneratorLabPanel::sliderStepProblems()
 {
     std::vector<std::string> problems;
@@ -144,6 +157,29 @@ void GeneratorLabPanel::rebuildForGenerator()
             row.text->setReturnKeyStartsNewLine (true);
             row.text->setFont (juce::Font (juce::FontOptions (12.0f)));
             content.addAndMakeVisible (*row.text);
+
+            if (spec.key == "path")
+            {
+                row.browse = std::make_unique<juce::TextButton> ("Load...");
+                row.browse->setTooltip ("Choose a PGM image");
+                juce::Component::SafePointer<juce::TextEditor> target (row.text.get());
+                row.browse->onClick = [this, target]
+                {
+                    fileChooser = std::make_unique<juce::FileChooser> (
+                        "Load a PGM image", juce::File(), "*.pgm");
+                    fileChooser->launchAsync (
+                        juce::FileBrowserComponent::openMode
+                            | juce::FileBrowserComponent::canSelectFiles,
+                        [target] (const juce::FileChooser& chooser)
+                        {
+                            const auto file = chooser.getResult();
+                            if (target != nullptr && file.existsAsFile())
+                                target->setText (file.getFullPathName(),
+                                                 juce::dontSendNotification);
+                        });
+                };
+                content.addAndMakeVisible (*row.browse);
+            }
         }
         else if (row.isBoolean)
         {
@@ -211,7 +247,13 @@ void GeneratorLabPanel::layoutRows()
         if (row.slider != nullptr)
             row.slider->setBounds (control.withHeight (22));
         if (row.text != nullptr)
-            row.text->setBounds (control);
+        {
+            auto textArea = control;
+            if (row.browse != nullptr)
+                row.browse->setBounds (textArea.removeFromRight (70)
+                                           .withHeight (22));
+            row.text->setBounds (textArea);
+        }
         if (row.toggle != nullptr)
             row.toggle->setBounds (control.withHeight (22));
         y += height + 4;

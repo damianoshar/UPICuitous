@@ -391,6 +391,11 @@ void CompositionLabComponent::rememberRecent (const juce::File& file)
     refreshRecentCombo();
 }
 
+void CompositionLabComponent::selectGenerator (const juce::String& id)
+{
+    generatorPanel.selectGenerator (id);
+}
+
 void CompositionLabComponent::selectTab (int index)
 {
     tabs.setCurrentTabIndex (
