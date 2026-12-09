@@ -55,7 +55,12 @@ private:
     juce::Label status;
 
     guerrero::Composition* composition = nullptr;
-    std::vector<std::vector<guerrero::MusicalEvent>> undoStack;
+    struct UndoEntry
+    {
+        std::vector<guerrero::MusicalEvent> events;
+        std::size_t modulationCount = 0;
+    };
+    std::vector<UndoEntry> undoStack;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ModulationPanel)
 };

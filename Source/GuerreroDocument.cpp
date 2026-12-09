@@ -325,6 +325,27 @@ namespace upic
                 h.integer (r.outputHash);
             }
 
+            h.integer ((std::uint64_t) c.modulations.size());
+            for (const auto& m : c.modulations)
+            {
+                h.integer (m.id);
+                h.text (m.name);
+                h.text (m.operation);
+                h.integer (m.sourceEvents);
+                h.integer (m.changedEvents);
+                h.integer (m.resultEvents);
+                h.signedInteger (m.amount);
+                h.real (m.scale);
+                h.integer (m.material);
+                h.integer ((std::uint64_t) m.voices.size());
+                for (const auto voice : m.voices)
+                    h.integer (voice);
+                h.integer ((std::uint64_t) m.materials.size());
+                for (const auto material : m.materials)
+                    h.integer (material);
+                h.integer (m.outputHash);
+            }
+
             // Zero means "the identity could not be computed", so a hash of
             // zero is moved out of the way.
             return h.h != 0 ? h.h : 1u;

@@ -1408,6 +1408,17 @@ namespace upic
                       + juce::String ((int) r.targetVoices) + " target voices");
             }
 
+        line ("Modulations");
+        if (c.modulations.empty())
+            line ("  (none)");
+        else
+            for (const auto& m : c.modulations)
+                line ("  " + juce::String ((int) m.id) + " " + juce::String (m.name)
+                      + " (" + juce::String (m.operation) + ") "
+                      + juce::String ((int) m.sourceEvents) + "->"
+                      + juce::String ((int) m.resultEvents) + " events, "
+                      + juce::String ((int) m.changedEvents) + " changed");
+
         return s;
     }
 

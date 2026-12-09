@@ -243,6 +243,8 @@ from the engine declaration. The first wave is:
   the grammar) are deferred until the reduction/import layer exists.
 - `random-structures` v1 - seeded pitches, onsets and durations inside the
   declared bounds.
+- `chord-stack` v1 - a root sequence with a fixed interval stack; the extra
+  pitches travel in the event chord.
 
 Each generator validates its own parameters, bounds every event (non-negative
 start, positive duration, pitch 0..127, a voice) and reports a provenance hash
@@ -276,6 +278,8 @@ return the whole event list and never mutate the composition.
 
 The lab gains a "Modulate" tab: operation, amount/centre/material, selection
 fields, "Apply to document" and a session undo of the previous event list.
+Each apply appends a persisted `ModulationRecord` to the V8 document; Undo
+removes the record with the events, and the host Layers tab lists them.
 `--modulation-check <file>` transposes, restores, checks the retrograde
 involution and reloads the modulated document headlessly.
 
@@ -428,7 +432,7 @@ new generators automatically from their descriptors.
   material; a second curve-specific path is not needed.
 
 Each generator validates its parameters, bounds every event, refuses malformed
-input and participates in the golden fixtures (`testGenerators`: nine ids,
+input and participates in the golden fixtures (`testGenerators`: ten ids,
 counts, hashes, seed sensitivity, bounds, refusals), the probe and
 `--generator-check`. The modulation check also exercises the fractal expansion.
 
@@ -462,8 +466,10 @@ Status: the shared offline renderer and the export/handoff path are in place.
   fold) and velocity from dynamics. The loss report counts quarter-tone
   roundings, clamped pitches and folded voices, and records the non-representable
   items (phrases, tuplet provenance, segments/reduction records).
-- The MusicXML result now carries a loss list: quantised durations, phrases,
-  segments, reduction records, tuplet notation, and articulations/techniques.
+- The MusicXML result notates architectural phrases as `<rehearsal>` marks,
+  articulation phrases as `<words>` and dynamics changes as `<dynamics>`
+  (pppp..fff). Its loss list still carries quantised durations, tuplet
+  notation, segments/reduction records and articulations/techniques.
 - Export tab: Render WAV, Export MIDI and Export MusicXML write the files and
   show the loss report; Save handoff writes the current V8 document to
   `guerrero-handoff.json` in the temp folder, with Reveal and Copy path. The

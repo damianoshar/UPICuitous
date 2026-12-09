@@ -209,10 +209,28 @@ void ModulationPanel::apply()
         return;
     }
 
-    undoStack.push_back (composition->events);
+    undoStack.push_back ({ composition->events,
+                           composition->modulations.size() });
     if (undoStack.size() > 20)
         undoStack.erase (undoStack.begin());
     composition->events = result.events;
+
+    guerrero::ModulationRecord record;
+    record.id = 1;
+    for (const auto& existing : composition->modulations)
+        record.id = std::max (record.id, existing.id + 1);
+    record.name = "modulation " + std::to_string (record.id);
+    record.operation = result.provenance.operation;
+    record.sourceEvents = (std::uint32_t) result.provenance.sourceEvents;
+    record.changedEvents = (std::uint32_t) result.provenance.changedEvents;
+    record.resultEvents = (std::uint32_t) result.provenance.resultEvents;
+    record.amount = result.provenance.amount;
+    record.scale = result.provenance.scale;
+    record.material = result.provenance.material;
+    record.voices = selection.voices;
+    record.materials = selection.materials;
+    record.outputHash = result.provenance.outputHash;
+    composition->modulations.push_back (record);
 
     status.setText ("Changed " + juce::String ((int) result.provenance.changedEvents)
                         + " events (" + juce::String (result.provenance.operation)
@@ -234,8 +252,11 @@ void ModulationPanel::undo()
     }
     if (composition == nullptr)
         return;
-    composition->events = std::move (undoStack.back());
+    auto entry = std::move (undoStack.back());
     undoStack.pop_back();
+    composition->events = std::move (entry.events);
+    if (composition->modulations.size() > entry.modulationCount)
+        composition->modulations.resize (entry.modulationCount);
     status.setText ("Restored the previous events.", juce::dontSendNotification);
     if (onDocumentChanged)
         onDocumentChanged();

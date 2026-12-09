@@ -3297,6 +3297,19 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
         reductions.reductions = {record};
         differs (reductions, "Guerrero identity: a reduction changes the identity");
 
+        auto modulations = base;
+        guerrero::ModulationRecord modulation;
+        modulation.id = 1;
+        modulation.name = "m";
+        modulation.operation = "transpose-pitch";
+        modulation.sourceEvents = 1;
+        modulation.changedEvents = 1;
+        modulation.resultEvents = 1;
+        modulation.amount = 2;
+        modulation.outputHash = 1;
+        modulations.modulations = {modulation};
+        differs (modulations, "Guerrero identity: a modulation changes the identity");
+
         const auto meterSummary = upic::GuerreroWorkbench::layersSummary (meters);
         t.check (meterSummary.contains ("Meters") && meterSummary.contains ("3/4"),
                  "Guerrero layers: the summary shows the meters");
@@ -3307,6 +3320,11 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
         const auto chordSummary = upic::GuerreroWorkbench::layersSummary (chord);
         t.check (chordSummary.contains ("event 1: 60 + 64"),
                  "Guerrero layers: the summary shows the chords");
+        const auto modulationSummary =
+            upic::GuerreroWorkbench::layersSummary (modulations);
+        t.check (modulationSummary.contains ("Modulations")
+                     && modulationSummary.contains ("transpose-pitch"),
+                 "Guerrero layers: the summary shows the modulations");
     }
 
     // --- the Layers tab is editable ----------------------------------------

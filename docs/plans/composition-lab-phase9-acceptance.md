@@ -24,9 +24,9 @@ Evidence tags: **[R]** reproduced in this workspace; **[C]** code-inspected;
 |---|---|---|
 | Engine self-test | `guerrero/out/verify/Release/guerrero_test.exe` | **98/98 [R]** |
 | Engine CTest | `ctest --test-dir guerrero/out/verify -C Release` | **3/3 [R]** |
-| Host self-test | `UPICuitous.exe --selftest` | **4,786 / 0 [R]** |
+| Host self-test | `UPICuitous.exe --selftest` | **4,788 / 0 [R]** |
 | Boundary gate | `UPICuitous/scripts/check-boundaries.ps1` | **6 rules / 0 violations [R]** |
-| Generators | `CompositionLab.exe --generator-check` | **9 generators, deterministic, documents reload [R]** |
+| Generators | `CompositionLab.exe --generator-check` | **10 generators, deterministic, documents reload [R]** |
 | Modulation | `--modulation-check docs/fixtures/compositionlab-two-voices.json` | transpose/restore, retrograde involution, fractal 4 -> 8, document reload [R] |
 | Reductions | `--reduction-check docs/fixtures/compositionlab-two-voices.json` | condense 4 -> 2 voices, compress 3, basins 4 -> 4, migrate 2, record reload [R] |
 | 3D station | `--station-check docs/fixtures/compositionlab-two-voices.json` | 4 points, 4 projected, 0 dropped, object mapping, file reload [R] |
@@ -34,12 +34,14 @@ Evidence tags: **[R]** reproduced in this workspace; **[C]** code-inspected;
 | Score | `--score-check docs/fixtures/compositionlab-alignment.json` | events/voices/meters/phrases/segments/layer/grid counts [R] |
 | Segmentation | `--segmentation-check docs/fixtures/compositionlab-alignment.json` | proportional 2/2 exact, equal mesh quantised, exit 0 [R] |
 | Second layer | `--second-layer-check docs/fixtures/compositionlab-alignment.json` | poured 2, reloaded 3 events [R] |
-| Parameter controls | `--control-check` | all nine generators' sliders have positive IncDec steps [R] |
+| Parameter controls | `--control-check` | all ten generators' sliders have positive IncDec steps [R] |
 | New composition | `--new-document <out.json> [name] [bpm] [num] [den] [template]` | writes a valid starter (8-event study at 132 bpm; slow 3/4 and fast 5/16 presets); invalid tempo refused [R] |
+| Modulation provenance | engine test + `--modulation-check` | modulation records validate, round-trip and enter the identity [R] |
+| MusicXML notation | engine test + `--export-check` | phrase rehearsal/words marks and `<dynamics>` emitted; phrases leave the loss list [R] |
 | Host layers + identity | `UPICuitous.exe --document-check <handoff.json>` | loads the V8 handoff, prints the layers, projects 1 arc, 0 stale [R] |
 | Lab handoff writer | `CompositionLab.exe --handoff <out.json> --document <doc>` | writes the V8 document for the host [R] |
 
-The generator check prints the nine golden hashes; the modulation check reports
+The generator check prints the ten golden hashes; the modulation check reports
 the transposition/retrograde/fractal invariants; the reduction check reports the
 condensation/compression/basins/migration counts.
 
@@ -82,7 +84,7 @@ layout or the score rendering is visually accepted.
 | Engine self-test (98 tests) | 18.3 s |
 | CTest (3 executables) | 18.3 s |
 | Host self-test (4,769 checks) | 115.7 s |
-| Generator check (9 generators, 2,650 events) | 1.0 s |
+| Generator check (10 generators, 2,664 events) | 1.0 s |
 | Export check (render 8 kHz + WAV + MIDI + MusicXML + handoff) | 1.0 s |
 | Screenshot (cold start + layout + PNG) | 1.0 s |
 | Debug engine build | 43.8 s |
@@ -201,6 +203,16 @@ slots, relationship, voices), the second layer, rhythm grids and reduction
 records. Seven identity checks verify that changing each field changes the
 identity; three summary checks cover the new Layers inspector.
 
+Modulation operations now append a persisted `ModulationRecord` (operation,
+source/changed/result counts, amount, scale, material, selection, hash).
+The Modulate tab's Undo removes the record with the events; the Host Layers
+tab lists the records and the identity hashes them.
+
+MusicXML now notates architectural phrases as `<rehearsal>` marks and
+articulation phrases as `<words>`, and writes `<dynamics>` (pppp..fff) when
+the level changes; phrases are no longer a loss. The remaining losses are
+quantised durations, tuplet notation, segments/reductions and articulations.
+
 The Guerrero workbench has a sixth tab, **Layers**: a read-only summary of the
 chords, second-layer count, meters, phrases, rhythm grids, segments and
 reduction records, with a Refresh button. Editing those fields remains the
@@ -212,11 +224,11 @@ Handoff pass (headless):
   writes 2 events, 1 meter, 2 segments, 2 phrases, 1 second layer and 1 grid.
 - `UPICuitous --document-check <out.json>` loads it, reports the same layer
   counts and a fresh identity, and projects **1 arc with 0 stale**.
-- The host selftest is **4,786 / 0** after the new identity and Layers checks;
+- The host selftest is **4,788 / 0** after the new identity and Layers checks;
   the boundary gate stays at 6 rules / 0 violations.
 
 Device and plugin pass status: the host selftest exercises the audio code
-(4,779 checks) but no physical device was opened in this environment. The CMake
+(4,788 checks) but no physical device was opened in this environment. The CMake
 tree builds the standalone app; the plugin target lives in the .jucer project
 and was not built or loaded in a plugin host here. Both remain user-driven, as
 does the live visual verdict.
