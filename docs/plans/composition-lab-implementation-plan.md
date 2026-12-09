@@ -327,7 +327,12 @@ Status: the reduction seam now carries the real operations and provenance.
   respect temporal overlap (greedy by start with the earliest-free voice). The
   target is a cap: if the material needs more voices the operation is refused
   with the required count, because dropping or merging events would lose
-  material. Every event survives.
+  material. Every event survives. Two cross-voice constraints are available:
+  `preserveSourceVoices` gives every source voice its own consecutive block of
+  output voices sized by that voice's peak polyphony (the reference's rule that
+  lines keep their polyphony and are distributed consecutively), and
+  `maxPolyphony` refuses material that ever has more simultaneous events than
+  the ceiling. Neither drops an event.
 - Region compression maps the selected events (voice/material filters, onset
   inside the source region) proportionally onto a destination region with exact
   rational scaling, clipping an event that runs past the destination end.
@@ -350,9 +355,9 @@ Status: the reduction seam now carries the real operations and provenance.
   non-empty and validated on load.
 
 The Reduce tab offers the four operations, the selection (voices, materials,
-source region), the parameters (target voices, destination region, basins
-factor, attraction beats/semitones/force, remove-source and remap toggles), a
-score preview, Apply and a session
+source region), the parameters (target voices, max polyphony, keep source
+voices, destination region, basins factor, attraction beats/semitones/force,
+remove-source and remap toggles), a score preview, Apply and a session
 Undo that restores both the events and the record list. `--reduction-check`
 runs the four operations headlessly, checks the condensation invariants, the
 destination bounds, the factor ordering and the record round-trip.
@@ -363,10 +368,13 @@ compression is proportional with end clipping (the reference's exact quantise
 rule is not documented); migration is a non-destructive copy by default (the
 reference does not establish whether emigration removes the source); basins uses
 a deterministic time/pitch grid representative and an optional normalised
-attraction ellipse (the reference's attraction formula is not documented).
+attraction ellipse (the reference's attraction formula is not documented);
+source-voice preservation uses consecutive per-voice blocks sized by each
+source voice's peak polyphony (the reference states the rule but not the
+allocation), and the polyphony ceiling refuses rather than dropping notes.
 
-Deferred: cross-voice polyphony constraints in the condensation, and persisted
-selection ranges inside the reduction record. Spline interpolation now exists at the curve layer
+Deferred: persisted selection ranges inside the reduction record. Spline
+interpolation now exists at the curve layer
 (`core/Spline`) and as the `spline-contour` generator; a modulation operation
 that resamples an existing selection is still open.
 

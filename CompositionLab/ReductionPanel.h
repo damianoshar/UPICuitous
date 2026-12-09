@@ -52,6 +52,8 @@ private:
     juce::ComboBox operationBox;
     juce::Label targetVoicesLabel;
     juce::TextEditor targetVoicesEditor;
+    juce::Label maxPolyphonyLabel;
+    juce::TextEditor maxPolyphonyEditor;
     juce::Label destinationStartLabel;
     juce::TextEditor destinationStartEditor;
     juce::Label destinationDurationLabel;
@@ -64,6 +66,7 @@ private:
     juce::TextEditor attractionSemitonesEditor;
     juce::Label attractionForceLabel;
     juce::TextEditor attractionForceEditor;
+    juce::ToggleButton preserveVoicesToggle {"Keep source voices"};
     juce::ToggleButton removeSourceToggle {"Remove the source"};
     juce::ToggleButton remapVoicesToggle {"Remap voices 1..N"};
 

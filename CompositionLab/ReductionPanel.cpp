@@ -98,6 +98,11 @@ ReductionPanel::ReductionPanel()
 
     makeLabel (targetVoicesLabel, "Target voices");
     makeEditor (targetVoicesEditor, "3", "0123456789");
+    makeLabel (maxPolyphonyLabel, "Max polyphony (0 = off)");
+    makeEditor (maxPolyphonyEditor, "0", "0123456789");
+    maxPolyphonyEditor.setTooltip ("Refuse a condensation whose simultaneous events exceed this");
+    preserveVoicesToggle.setTooltip (
+        "Give each source voice its own consecutive block of output voices");
     makeLabel (destinationStartLabel, "Destination start (beats)");
     makeEditor (destinationStartEditor, "8", "-0123456789.");
     makeLabel (destinationDurationLabel, "Destination duration (beats)");
@@ -111,6 +116,7 @@ ReductionPanel::ReductionPanel()
     makeLabel (attractionForceLabel, "Attraction force (0..1)");
     makeEditor (attractionForceEditor, "1", "0123456789.");
 
+    addAndMakeVisible (preserveVoicesToggle);
     addAndMakeVisible (removeSourceToggle);
     addAndMakeVisible (remapVoicesToggle);
     remapVoicesToggle.setToggleState (true, juce::dontSendNotification);
@@ -182,6 +188,9 @@ void ReductionPanel::updateFields()
 
     targetVoicesLabel.setEnabled (condense);
     targetVoicesEditor.setEnabled (condense);
+    maxPolyphonyLabel.setEnabled (condense);
+    maxPolyphonyEditor.setEnabled (condense);
+    preserveVoicesToggle.setEnabled (condense);
     destinationStartLabel.setEnabled (compress || migrate);
     destinationStartEditor.setEnabled (compress || migrate);
     destinationDurationLabel.setEnabled (compress);
@@ -268,6 +277,9 @@ guerrero::reduction::ReductionResult ReductionPanel::compute()
         CondenseVoicesOptions options;
         options.targetVoices = (std::uint32_t) juce::jlimit (
             1, 128, targetVoicesEditor.getText().trim().getIntValue());
+        options.maxPolyphony = (std::uint32_t) juce::jlimit (
+            0, 128, maxPolyphonyEditor.getText().trim().getIntValue());
+        options.preserveSourceVoices = preserveVoicesToggle.getToggleState();
         return reduceVoices (composition->events, options);
     }
 
@@ -458,6 +470,10 @@ void ReductionPanel::resized()
     targetVoicesEditor.setBounds (row.removeFromLeft (100));
     area.removeFromTop (2);
     row = area.removeFromTop (22);
+    maxPolyphonyLabel.setBounds (row.removeFromLeft (170));
+    maxPolyphonyEditor.setBounds (row.removeFromLeft (100));
+    area.removeFromTop (2);
+    row = area.removeFromTop (22);
     destinationStartLabel.setBounds (row.removeFromLeft (170));
     destinationStartEditor.setBounds (row.removeFromLeft (100));
     area.removeFromTop (2);
@@ -481,6 +497,7 @@ void ReductionPanel::resized()
     attractionForceLabel.setBounds (row.removeFromLeft (170));
     attractionForceEditor.setBounds (row.removeFromLeft (100));
     area.removeFromTop (2);
+    preserveVoicesToggle.setBounds (area.removeFromTop (22).removeFromLeft (170));
     removeSourceToggle.setBounds (area.removeFromTop (22).removeFromLeft (170));
     remapVoicesToggle.setBounds (area.removeFromTop (22).removeFromLeft (170));
 

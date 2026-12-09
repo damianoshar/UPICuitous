@@ -478,6 +478,11 @@ public:
             condense.targetVoices = 2;
             const auto condensed =
                 guerrero::reduction::reduceVoices (composition.events, condense);
+            guerrero::reduction::CondenseVoicesOptions preserved = condense;
+            preserved.targetVoices = 4;
+            preserved.preserveSourceVoices = true;
+            const auto preservedResult =
+                guerrero::reduction::reduceVoices (composition.events, preserved);
 
             guerrero::reduction::CompressRegionOptions region;
             region.sourceStart = guerrero::RationalBeatTime (0, 1);
@@ -510,6 +515,8 @@ public:
                 guerrero::reduction::migrateEvents (composition.events, migrate);
 
             bool ok = condensed.success && compressed.success
+                      && preservedResult.success
+                      && preservedResult.events.size() == composition.events.size()
                       && coarseResult.success && fineResult.success
                       && attractedResult.success && migrated.success;
             if (ok)
@@ -609,7 +616,8 @@ public:
                 {
                     std::cout << "condensed " << condensed.events.size()
                               << " events to " << condensed.provenance.usedVoices
-                              << " voices; compressed "
+                              << " voices (" << preservedResult.provenance.usedVoices
+                              << " preserved); compressed "
                               << compressed.provenance.sourceEvents
                               << " events; basins "
                               << coarseResult.events.size() << "->"
