@@ -9976,4 +9976,33 @@ delegation bridges to them.
 unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS,
 boundaries 37/37 checker tests and 7 rules / 0 violations (90 source files).
 
+### The panel-driver record: channels and groups (2026-12-09)
+
+**The problem.** The shell's re-exports were the third copy of the same seam:
+a test called `mc.channelNewForTest()`, which called
+`channelPanel->newForTest()`, which fired `onNew`. The mixer had 14 such
+re-exports, the group panel 11, and between them 13 + 12 panel hooks - 25
+shell hooks and 25 panel hooks in all, 47 call sites. `channelSoloForTest`,
+`groupSoloForTest` and `GroupPanel::selectRowForTest` had no caller.
+
+**The friends.** `ChannelPanel` and `GroupPanel` now name
+`friend struct SelfTestAccess;` as `MainComponent` does. The test header
+reproduces each hook's body against the panel's own members - the selection,
+the buttons, the sliders, the rename field, the scroll position - so no
+`*ForTest` name is left on either panel or on the shell.
+
+**The rewrite.** 47 call sites in three suites, e.g.
+`mc.channelMuteForTest (true)` became `SelfTestAccess::channelMute (mc, true)`
+and `mc.groupOverrideForTest (2, id)` became
+`SelfTestAccess::groupOverride (mc, 2, id)`. The two `channelListScrollForTest`
+overloads became the matching `SelfTestAccess::channelListScroll` overloads.
+The check bodies, their names and their order are unchanged.
+
+**The dead ones.** `channelSoloForTest`, `groupSoloForTest` and
+`GroupPanel::selectRowForTest` had no caller and were dropped with the rest.
+
+**The gate.** App selftest 4,305/4,305, legacy fixture `8BF28ABA7975`
+unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS,
+boundaries 37/37 checker tests and 7 rules / 0 violations (90 source files).
+
 

@@ -129,9 +129,11 @@ the shell work and route the write through `documentForTest()`.
    the production header names nothing test-only but the one `friend`
    declaration. `sampleExtractScrubForTest` stays: the screenshot harness in
    `Source/Main.cpp` drives it. The panels' own setters and drivers remain.
-4. **The 252 delegation bridges.** Once the panels' own hooks are handled,
-   the shell's re-exports can go; the suite holds the panel or the shell's
-   accessor, not a third copy of the name.
+4. **The 252 delegation bridges.** The shell re-exports a panel's hook. The
+   panels now name `friend struct SelfTestAccess;` too: the mixer and group
+   panels are done - their drivers live in `SelfTestAccess` and the shell's
+   re-exports and the panel hooks are gone. The other panels follow the same
+   shape.
 
 ## The guardrails
 
