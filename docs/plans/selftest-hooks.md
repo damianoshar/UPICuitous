@@ -123,8 +123,12 @@ the shell work and route the write through `documentForTest()`.
    are the hardest to remove without a test target. The friend
    `SelfTestAccess` now exists for them: its definition lives in
    `Source/SelfTests/SelfTestAccess.h`, and the UI-state reads were its first
-   cohort, so the production header names nothing test-only but the one
-   `friend` declaration.
+   cohort. The shell's own 19 drivers and setters are in it too - the
+   transport clicks, the sample material, the extraction's preview callbacks,
+   the workspace drag, the arc-list callbacks and the two editor toggles - so
+   the production header names nothing test-only but the one `friend`
+   declaration. `sampleExtractScrubForTest` stays: the screenshot harness in
+   `Source/Main.cpp` drives it. The panels' own setters and drivers remain.
 4. **The 252 delegation bridges.** Once the panels' own hooks are handled,
    the shell's re-exports can go; the suite holds the panel or the shell's
    accessor, not a third copy of the name.
@@ -142,8 +146,9 @@ the shell work and route the write through `documentForTest()`.
   behaviour. The rule's other half - a `*ForTest` declaration outside a
   designated test-access header - has its header now
   (`Source/SelfTests/SelfTestAccess.h`, plus the read helpers in
-  `SelfTestPageAccess.h`); it can be enforced once the setters and drivers
-  have moved in and the header's hook names are gone.
+  `SelfTestPageAccess.h`); it can be enforced once the panels' hooks and the
+  shell's delegation bridges have moved in and the header's hook names are
+  gone.
 - Every cohort is a gated phase: the app selftest, the legacy fixture, the
   plugin, the smoke test and pluginval must stay green, and no check may
   change its meaning.

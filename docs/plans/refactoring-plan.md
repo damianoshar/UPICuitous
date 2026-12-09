@@ -9941,4 +9941,39 @@ and their order are unchanged.
 unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS,
 boundaries 37/37 checker tests and 7 rules / 0 violations (90 source files).
 
+### The UI-driver record (2026-12-09)
+
+**The problem.** The friend existed for reads; the shell's own drivers were
+the next half: 19 hooks that click a button, move a slider, fire an editor's
+callback or set a toggle - `clickPlayForTest`, `clickStopForTest`,
+`sampleReverseForTest`, `sampleRefForTest`, `sampleLevelForTest`,
+`sampleExtractDetectForTest`, `sampleExtractAlignForTest`, the four freeze
+callbacks, `workspaceSplitDragForTest`, `arcListReverseForTest`,
+`arcListModeForTest`, `setEditorsVisibleForTest`, `setArcListVisibleForTest`
+and the modulation/phase-modulation bindings - and 93 call sites.
+
+**The workers.** `SelfTestAccess` gained one static worker per hook, taking a
+non-const `MainComponent&` and driving the member directly. The binding
+lookups compute the array size themselves (`arrayCount`) rather than calling
+the count hooks, so they do not depend on a mirror that a later read cohort
+will remove. `phaseModulationControlLabelForTest` had no caller and was
+dropped, so 19 hooks became none.
+
+**The one holdout.** `sampleExtractScrubForTest` stays: the offscreen
+screenshot harness in `Source/Main.cpp` moves the playhead through it, and
+B7 names that file as the one sanctioned production caller.
+
+**The rewrite.** 93 call sites in 13 suite files, e.g.
+`mc.clickPlayForTest()` became `SelfTestAccess::clickPlay (mc)` and
+`mc.setEditorsVisibleForTest (true, false)` became
+`SelfTestAccess::setEditorsVisible (mc, true, false)`. The check bodies, their
+names and their order are unchanged.
+
+**What is left.** The panels' own setters and drivers, and the shell's
+delegation bridges to them.
+
+**The gate.** App selftest 4,305/4,305, legacy fixture `8BF28ABA7975`
+unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS,
+boundaries 37/37 checker tests and 7 rules / 0 violations (90 source files).
+
 

@@ -150,8 +150,8 @@ FAILED: the dependency-boundary check failed
   the shell's header is where that seam lives while it shrinks. The rule's
   other half - a `*ForTest` declaration outside a designated test-access
   header - has its header now (`Source/SelfTests/SelfTestAccess.h` and
-  `SelfTestPageAccess.h`); it can be enforced once the setters and drivers
-  have moved in.
+  `SelfTestPageAccess.h`); it can be enforced once the panels' hooks and the
+  shell's delegation bridges have moved in.
 - **The plugin still links the desktop shell.** R7.1 removed
   `MainComponent.h` from the processor and the editor - they reach the
   application through `PluginSession` - but the session's implementation still
