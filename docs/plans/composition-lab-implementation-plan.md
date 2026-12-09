@@ -245,6 +245,9 @@ from the engine declaration. The first wave is:
 - `cantor-set` v1 - the existing scaffold, unchanged and still golden.
 - `bezier-contour` v1 - a cubic Bezier with an optional 2x2 matrix on its
   control points, sampled into one event per step.
+- `spline-contour` v1 - a natural cubic or Catmull-Rom spline through
+  time/pitch/dynamics control points, sampled into one event per step; the
+  reusable `core/Spline` API also serves any later curve interpolation.
 - `chaos-game` v1 - seeded vertices, contractor, rotation and iteration count;
   the point's x maps into the span and y onto the pitch range.
 - `l-system` v1 - a two-stage rewrite/turtle with F, f, +, -, [, ], a
@@ -300,9 +303,9 @@ state with a label; the top-bar Undo/Redo buttons and Ctrl+Z / Ctrl+Shift+Z
 Loading or starting a document resets the history. `--history-check` exercises
 the stack headlessly.
 
-Deferred from the second wave: spline interpolation and "special changes with
-the materials" (they need a curve interpolation layer and a material palette),
-and random/weighted modulation.
+Deferred from the second wave: "special changes with the materials" (needs a
+material palette) and random/weighted modulation. Spline interpolation now
+exists as `core/Spline` and the `spline-contour` generator.
 
 ### Phase 5 - reduction and condensation (4-6 weeks)
 
@@ -357,9 +360,11 @@ reference does not establish whether emigration removes the source); basins uses
 a deterministic time/pitch grid representative (the reference's attraction
 formula is not documented).
 
-Deferred: spline interpolation, attraction forces beyond the grid cell,
-cross-voice polyphony constraints in the condensation, and persisted selection
-ranges inside the reduction record.
+Deferred: attraction forces beyond the grid cell, cross-voice polyphony
+constraints in the condensation, and persisted selection ranges inside the
+reduction record. Spline interpolation now exists at the curve layer
+(`core/Spline`) and as the `spline-contour` generator; a modulation operation
+that resamples an existing selection is still open.
 
 ### Phase 6 - 3D station (5-8 weeks)
 
@@ -465,7 +470,7 @@ new generators automatically from their descriptors.
   material; a second curve-specific path is not needed.
 
 Each generator validates its parameters, bounds every event, refuses malformed
-input and participates in the golden fixtures (`testGenerators`: eleven ids,
+input and participates in the golden fixtures (`testGenerators`: twelve ids,
 counts, hashes, seed sensitivity, bounds, refusals), the probe and
 `--generator-check`. The modulation check also exercises the fractal expansion.
 
@@ -527,9 +532,9 @@ import, and recent-file lists beyond the single handoff path.
   comparison; keep the evidence classes.
 
 Status: the headless acceptance and hardening pass is recorded in
-`composition-lab-phase9-acceptance.md`: engine 99/99, CTest 3/3, host 4,788/0,
+`composition-lab-phase9-acceptance.md`: engine 100/100, CTest 3/3, host 4,788/0,
 boundary 6/0, all lab headless checks, six 1440x860 tab screenshots, a Debug
-engine pass (99/99), an MSVC AddressSanitizer engine pass (99/99, no reports)
+engine pass (100/100), an MSVC AddressSanitizer engine pass (100/100, no reports)
 and timing records. The host's device/plugin pass, a live audition and the
 human visual verdict remain user-driven; the screenshots and the `--screenshot`
 mode support that pass. `PRODUCT_GAP_ANALYSIS.md` carries a dated addendum with
