@@ -235,7 +235,7 @@ namespace upic
     const char* GuerreroWorkbench::tabName (int index) noexcept
     {
         static const char* const names[kTabCount] =
-            { "Geometry", "Rhythm", "Voices", "Masses", "Form" };
+            { "Geometry", "Rhythm", "Voices", "Masses", "Form", "Layers" };
 
         return (index >= 0 && index < kTabCount) ? names[index] : "";
     }
@@ -286,6 +286,15 @@ namespace upic
             tabs[i].onClick = [this, i] { setTab (i); };
             addAndMakeVisible (tabs[i]);
         }
+
+        layersText.setMultiLine (true, true);
+        layersText.setReadOnly (true);
+        layersText.setScrollbarsShown (true);
+        layersText.setFont (juce::Font (juce::FontOptions (12.0f)));
+        layersText.setText ("No document.", juce::dontSendNotification);
+        addAndMakeVisible (layersText);
+        layersRefreshButton.onClick = [this] { refreshFromDocument(); };
+        addAndMakeVisible (layersRefreshButton);
 
         placeholder.setJustificationType (juce::Justification::centred);
         placeholder.setFont (upic::type_theme::font (upic::type_theme::look().warningCaption));
@@ -691,6 +700,119 @@ namespace upic
         refreshFromDocument();
     }
 
+    juce::String GuerreroWorkbench::layersSummary (const guerrero::Composition& c)
+    {
+        juce::String s;
+        auto line = [&s] (const juce::String& text) { s << text << "\n"; };
+
+        line ("Chords");
+        int chordEvents = 0;
+        for (const auto& e : c.events)
+        {
+            if (e.chord.empty())
+                continue;
+            ++chordEvents;
+            s << "  event " << (juce::int64) e.id << ": "
+              << (int) (e.pitch.has_value() ? e.pitch->value : 0);
+            for (const auto& p : e.chord)
+                s << " + " << (int) p.value;
+            s << "\n";
+        }
+        if (chordEvents == 0)
+            line ("  (none)");
+
+        line ("Second layer: " + juce::String ((int) c.secondLayer.size())
+              + " events");
+
+        line ("Meters");
+        if (c.meters.empty())
+            line ("  (default 4/4)");
+        else
+            for (const auto& m : c.meters)
+                line ("  m" + juce::String ((int) m.measure + 1) + " "
+                      + juce::String ((int) m.numerator) + "/"
+                      + juce::String ((int) m.denominator));
+
+        line ("Phrases");
+        if (c.phrases.empty())
+            line ("  (none)");
+        else
+            for (const auto& p : c.phrases)
+                line ("  " + juce::String (p.kind == guerrero::PhraseKind::Architectural
+                                                ? "architectural" : "articulation")
+                      + " " + juce::String (p.name) + " ["
+                      + juce::String ((int) p.startMeasure) + ".."
+                      + juce::String ((int) p.endMeasure) + "]");
+
+        line ("Rhythm grids");
+        if (c.rhythmGrids.empty())
+            line ("  (none)");
+        else
+            for (const auto& g : c.rhythmGrids)
+            {
+                juce::String row = "  voice " + juce::String ((int) g.voiceId);
+                for (const auto& m : g.measures)
+                {
+                    row << " | m" << (int) m.measure << ":";
+                    for (const auto sub : m.subdivisions)
+                        row << " " << (int) sub;
+                }
+                line (row);
+            }
+
+        line ("Segments");
+        if (c.segmentations.empty())
+            line ("  (none)");
+        else
+            for (const auto& seg : c.segmentations)
+            {
+                juce::String row = "  " + juce::String ((int) seg.id) + " "
+                    + juce::String (seg.name) + " ("
+                    + (seg.relationship == guerrero::SegmentationRelationship::EqualMesh
+                           ? "equal mesh" : "proportional")
+                    + ", " + juce::String ((int) seg.slotCount) + " slots) "
+                    + juce::String (seg.sourceStart.toDouble(), 2) + "..+"
+                    + juce::String (seg.sourceDuration.toDouble(), 2) + " -> "
+                    + juce::String (seg.destinationStart.toDouble(), 2) + "..+"
+                    + juce::String (guerrero::resolvedDestinationDuration (seg)
+                                        .toDouble(), 2);
+                if (! seg.sourceVoices.empty())
+                {
+                    row << " voices";
+                    for (const auto v : seg.sourceVoices)
+                        row << " " << (int) v;
+                }
+                line (row);
+            }
+
+        line ("Reductions");
+        if (c.reductions.empty())
+            line ("  (none)");
+        else
+            for (const auto& r : c.reductions)
+            {
+                juce::String kind;
+                switch (r.kind)
+                {
+                    case guerrero::ReductionKind::VoiceCondensation:
+                        kind = "voice-condensation"; break;
+                    case guerrero::ReductionKind::TimeCompression:
+                        kind = "time-compression"; break;
+                    case guerrero::ReductionKind::Basins:
+                        kind = "basins"; break;
+                    case guerrero::ReductionKind::Migration:
+                        kind = "migration"; break;
+                }
+                line ("  " + juce::String ((int) r.id) + " " + juce::String (r.name)
+                      + " (" + kind + ") "
+                      + juce::String ((int) r.sourceEvents) + "->"
+                      + juce::String ((int) r.resultEvents) + " events, "
+                      + juce::String ((int) r.targetVoices) + " target voices");
+            }
+
+        return s;
+    }
+
     void GuerreroWorkbench::refreshFromDocument()
     {
         curveBox.clear (juce::dontSendNotification);
@@ -703,11 +825,13 @@ namespace upic
 
         if (document == nullptr || ! document->hasDocument())
         {
+            layersText.setText ("No document.", juce::dontSendNotification);
             resized();
             return;
         }
 
         const auto& c = document->composition();
+        layersText.setText (layersSummary (c), juce::dontSendNotification);
         int index = 0;
         for (const auto& e : c.envelopes)
             curveBox.addItem ("Envelope " + juce::String (e.id), ++index);
@@ -2014,10 +2138,11 @@ namespace upic
             "",   // Rhythm: real controls
             "",
             "",
+            "",
             ""
         };
         placeholder.setText (planned[currentTab], juce::dontSendNotification);
-        placeholder.setVisible (currentTab >= 2);
+        placeholder.setVisible (currentTab >= 2 && currentTab <= 4);
     }
 
     void GuerreroWorkbench::setTab (int index)
@@ -2425,6 +2550,14 @@ namespace upic
         scheduleEditor.setBounds (area);
     }
 
+    void GuerreroWorkbench::layoutLayers (juce::Rectangle<int> area)
+    {
+        auto top = area.removeFromTop (28);
+        layersRefreshButton.setBounds (top.removeFromRight (100).reduced (0, 2));
+        area.removeFromTop (6);
+        layersText.setBounds (area);
+    }
+
     void GuerreroWorkbench::resized()
     {
         auto panel = getLocalBounds().reduced (24);
@@ -2460,6 +2593,7 @@ namespace upic
         const bool voices = currentTab == 2;
         const bool masses = currentTab == 3;
         const bool form = currentTab == 4;
+        const bool layers = currentTab == 5;
 
         curveBox.setVisible (geometry);
         knotsEditor.setVisible (geometry);
@@ -2519,11 +2653,15 @@ namespace upic
         provenanceView.setVisible (form);
         exportProvenanceButton.setVisible (form);
 
+        layersText.setVisible (layers);
+        layersRefreshButton.setVisible (layers);
+
         if (geometry) layoutGeometry (content);
         else if (rhythm) layoutRhythm (content);
         else if (voices) layoutVoices (content);
         else if (masses) layoutMasses (content);
         else if (form) layoutForm (content);
+        else if (layers) layoutLayers (content);
         else placeholder.setBounds (content);
 
         // Hiding or showing a tab's controls and resizing/clearing its canvases

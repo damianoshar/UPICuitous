@@ -4,6 +4,10 @@
 #include "RecoveryRepository.h"
 #include "SelfTest.h"
 
+#include "guerrero/core/CompositionIO.h"
+
+#include <iostream>
+
 #ifndef UPIC_ALLOW_TEST_HOOKS
  #define UPIC_ALLOW_TEST_HOOKS 1
 #endif
@@ -104,6 +108,55 @@ static int writeScreenshot (const juce::String& commandLine)
         }
     }
     return 4;
+}
+
+// Headless handoff check: load a V8 composition, compute the host document
+// identity and project it into the page, then report. This is the host's side
+// of the CompositionLab handoff without opening a window.
+static int checkHandoffDocument (const juce::String& commandLine)
+{
+    const auto args = juce::StringArray::fromTokens (commandLine, true);
+    const int i = args.indexOf ("--document-check");
+    if (i < 0 || i + 1 >= args.size())
+        return 1;
+
+    const juce::File file (args[i + 1].unquoted());
+    if (! file.existsAsFile())
+    {
+        std::cout << "FAIL the file does not exist: "
+                  << file.getFullPathName() << '\n';
+        return 1;
+    }
+
+    const auto loaded = guerrero::loadComposition (
+        file.loadFileAsString().toStdString());
+    if (! loaded.success)
+    {
+        std::cout << "FAIL " << loaded.error << '\n';
+        return 1;
+    }
+
+    const auto& c = loaded.composition;
+    upic::GuerreroDocument document;
+    document.setComposition (c);
+
+    std::cout << "document: " << (int) c.events.size() << " events, "
+              << (int) c.secondLayer.size() << " second-layer, "
+              << (int) c.meters.size() << " meters, "
+              << (int) c.phrases.size() << " phrases, "
+              << (int) c.segmentations.size() << " segments, "
+              << (int) c.rhythmGrids.size() << " grids, "
+              << (int) c.reductions.size() << " reductions, identity "
+              << document.identity() << '\n';
+
+    MainComponent component;
+    component.setSize (1280, 800);
+    component.setGuerreroCompositionForTest (c);
+    const int projected = component.projectGuerreroCompositionForTest();
+    const int stale = component.staleGuerreroArcCount();
+    std::cout << "projection: " << projected << " arc(s) inserted, "
+              << stale << " stale\n";
+    return projected > 0 ? 0 : 1;
 }
 
 //==============================================================================
@@ -212,6 +265,13 @@ public:
             // never disturbed.
             if (writeScreenshot (commandLine) != 0)
                 std::exit(1);
+            quit();
+            return;
+        }
+        if (commandLine.contains("--document-check"))
+        {
+            if (checkHandoffDocument (commandLine) != 0)
+                std::exit (1);
             quit();
             return;
         }

@@ -3223,6 +3223,92 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
                  "Guerrero document: an undo brings the identity back");
     }
 
+    // --- P0.1g: the V8 layer fields participate in the identity ------------
+    // Chords, meters, phrases, segments, the second layer, rhythm grids and
+    // reduction records are content; changing any of them must change the
+    // identity, otherwise a stale projection could be reused.
+    {
+        guerrero::Composition base;
+        base.name = "layers";
+        guerrero::MusicalEvent event;
+        event.id = 1;
+        event.voiceId = 1;
+        event.startTime = guerrero::RationalBeatTime (0, 1);
+        event.duration = guerrero::RationalBeatTime (1, 1);
+        event.pitch = guerrero::QuarterTonePitch{60};
+        event.dynamics = 0.8;
+        base.events = {event};
+
+        upic::GuerreroDocument doc;
+        doc.setComposition (base);
+        const auto baseIdentity = doc.identity();
+
+        auto differs = [&] (const guerrero::Composition& variant, const char* what)
+        {
+            doc.setComposition (variant);
+            t.check (doc.identity() != baseIdentity, what);
+        };
+
+        auto chord = base;
+        chord.events[0].chord = {guerrero::QuarterTonePitch{64}};
+        differs (chord, "Guerrero identity: a chord changes the identity");
+
+        auto meters = base;
+        meters.meters = {{0, 3, 4}};
+        differs (meters, "Guerrero identity: a meter changes the identity");
+
+        auto phrases = base;
+        phrases.phrases = {{1, guerrero::PhraseKind::Architectural, "A", 0, 1}};
+        differs (phrases, "Guerrero identity: a phrase changes the identity");
+
+        auto segments = base;
+        guerrero::Segmentation segment;
+        segment.id = 1;
+        segment.name = "s";
+        segment.sourceStart = guerrero::RationalBeatTime (0, 1);
+        segment.sourceDuration = guerrero::RationalBeatTime (1, 1);
+        segment.destinationStart = guerrero::RationalBeatTime (0, 1);
+        segment.destinationDuration = guerrero::RationalBeatTime (1, 1);
+        segment.slotCount = 16;
+        segments.segmentations = {segment};
+        differs (segments, "Guerrero identity: a segment changes the identity");
+
+        auto secondLayer = base;
+        secondLayer.secondLayer = {event};
+        differs (secondLayer, "Guerrero identity: the second layer changes the identity");
+
+        auto grids = base;
+        guerrero::RhythmGrid grid;
+        grid.voiceId = 1;
+        grid.measures = {{0, {4, 4, 4, 4}}};
+        grids.rhythmGrids = {grid};
+        differs (grids, "Guerrero identity: a rhythm grid changes the identity");
+
+        auto reductions = base;
+        guerrero::ReductionRecord record;
+        record.id = 1;
+        record.name = "r";
+        record.kind = guerrero::ReductionKind::Basins;
+        record.sourceEvents = 1;
+        record.resultEvents = 1;
+        record.targetVoices = 1;
+        record.factor = 0.5;
+        record.outputHash = 1;
+        reductions.reductions = {record};
+        differs (reductions, "Guerrero identity: a reduction changes the identity");
+
+        const auto meterSummary = upic::GuerreroWorkbench::layersSummary (meters);
+        t.check (meterSummary.contains ("Meters") && meterSummary.contains ("3/4"),
+                 "Guerrero layers: the summary shows the meters");
+        const auto segmentSummary = upic::GuerreroWorkbench::layersSummary (segments);
+        t.check (segmentSummary.contains ("Segments")
+                     && segmentSummary.contains ("16 slots"),
+                 "Guerrero layers: the summary shows the segments");
+        const auto chordSummary = upic::GuerreroWorkbench::layersSummary (chord);
+        t.check (chordSummary.contains ("event 1: 60 + 64"),
+                 "Guerrero layers: the summary shows the chords");
+    }
+
     // The arcs remember the document they were projected from, the binding
     // survives a save, and a changed document makes the projection stale.
     {

@@ -29,7 +29,7 @@ namespace upic
     class GuerreroWorkbench : public juce::Component
     {
     public:
-        static constexpr int kTabCount = 5;
+        static constexpr int kTabCount = 6;
 
         static const char* tabName (int index) noexcept;
 
@@ -42,6 +42,10 @@ namespace upic
         // The two status lines, built from the document and the page's stale
         // arc count. Pure, so the self-test checks the text without a window.
         static Status statusFor (const GuerreroDocument& document, int staleArcs);
+
+        // The read-only Layers tab summary: chords, second layer, meters,
+        // phrases, rhythm grids, segments and reduction records.
+        static juce::String layersSummary (const guerrero::Composition& composition);
 
         GuerreroWorkbench();
 
@@ -207,6 +211,7 @@ namespace upic
         void layoutVoices (juce::Rectangle<int> area);
         void layoutMasses (juce::Rectangle<int> area);
         void layoutForm (juce::Rectangle<int> area);
+        void layoutLayers (juce::Rectangle<int> area);
         void updatePlaceholder();
 
         GuerreroDocument* document = nullptr;
@@ -216,6 +221,10 @@ namespace upic
         juce::Label placeholder;
         juce::Label documentLine, projectionLine;
         juce::TextButton closeButton;
+
+        // Layers (V8 metadata inspector)
+        juce::TextEditor layersText;
+        juce::TextButton layersRefreshButton {"Refresh"};
 
         // Geometry (M2)
         juce::ComboBox curveBox;

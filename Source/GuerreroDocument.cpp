@@ -152,6 +152,28 @@ namespace upic
             }
         }
 
+        void hashEvent (ContentHash& h, const guerrero::MusicalEvent& e)
+        {
+            h.integer (e.id);
+            h.integer (e.sourceCurveId);
+            h.integer (e.voiceId);
+            h.integer (e.materialId);
+            h.rational (e.startTime);
+            h.rational (e.duration);
+            h.boolean (e.pitch.has_value());
+            if (e.pitch.has_value())
+                h.signedInteger ((std::int64_t) e.pitch->value);
+            h.integer ((std::uint64_t) e.chord.size());
+            for (const auto& chordPitch : e.chord)
+                h.signedInteger ((std::int64_t) chordPitch.value);
+            h.real (e.dynamics);
+            h.integer (e.articulation);
+            h.integer (e.flags);
+            h.boolean (e.rhythmicProvenance.has_value());
+            if (e.rhythmicProvenance.has_value())
+                hashRhythmicProvenance (h, *e.rhythmicProvenance);
+        }
+
         std::uint64_t identityOf (const guerrero::Composition& c)
         {
             ContentHash h;
@@ -191,23 +213,7 @@ namespace upic
 
             h.integer ((std::uint64_t) c.events.size());
             for (const auto& e : c.events)
-            {
-                h.integer (e.id);
-                h.integer (e.sourceCurveId);
-                h.integer (e.voiceId);
-                h.integer (e.materialId);
-                h.rational (e.startTime);
-                h.rational (e.duration);
-                h.boolean (e.pitch.has_value());
-                if (e.pitch.has_value())
-                    h.signedInteger ((std::int64_t) e.pitch->value);
-                h.real (e.dynamics);
-                h.integer (e.articulation);
-                h.integer (e.flags);
-                h.boolean (e.rhythmicProvenance.has_value());
-                if (e.rhythmicProvenance.has_value())
-                    hashRhythmicProvenance (h, *e.rhythmicProvenance);
-            }
+                hashEvent (h, e);
 
             h.integer ((std::uint64_t) c.masses.size());
             for (const auto& m : c.masses)
@@ -244,6 +250,79 @@ namespace upic
             {
                 h.rational (e.beatPosition);
                 h.real (e.bpm);
+            }
+
+            h.integer ((std::uint64_t) c.meters.size());
+            for (const auto& m : c.meters)
+            {
+                h.integer (m.measure);
+                h.integer (m.numerator);
+                h.integer (m.denominator);
+            }
+
+            h.integer ((std::uint64_t) c.phrases.size());
+            for (const auto& p : c.phrases)
+            {
+                h.integer (p.id);
+                h.integer ((std::uint64_t) p.kind);
+                h.text (p.name);
+                h.integer (p.startMeasure);
+                h.integer (p.endMeasure);
+            }
+
+            h.integer ((std::uint64_t) c.segmentations.size());
+            for (const auto& s : c.segmentations)
+            {
+                h.integer (s.id);
+                h.text (s.name);
+                h.rational (s.sourceStart);
+                h.rational (s.sourceDuration);
+                h.rational (s.destinationStart);
+                h.rational (s.destinationDuration);
+                h.integer (s.slotCount);
+                h.integer ((std::uint64_t) s.relationship);
+                h.integer ((std::uint64_t) s.sourceVoices.size());
+                for (const auto voice : s.sourceVoices)
+                    h.integer (voice);
+            }
+
+            h.integer ((std::uint64_t) c.secondLayer.size());
+            for (const auto& e : c.secondLayer)
+                hashEvent (h, e);
+
+            h.integer ((std::uint64_t) c.rhythmGrids.size());
+            for (const auto& g : c.rhythmGrids)
+            {
+                h.integer (g.voiceId);
+                h.integer ((std::uint64_t) g.measures.size());
+                for (const auto& m : g.measures)
+                {
+                    h.integer (m.measure);
+                    h.integer ((std::uint64_t) m.subdivisions.size());
+                    for (const auto s : m.subdivisions)
+                        h.integer (s);
+                }
+            }
+
+            h.integer ((std::uint64_t) c.reductions.size());
+            for (const auto& r : c.reductions)
+            {
+                h.integer (r.id);
+                h.text (r.name);
+                h.integer ((std::uint64_t) r.kind);
+                h.integer (r.sourceEvents);
+                h.integer (r.resultEvents);
+                h.integer (r.targetVoices);
+                h.real (r.factor);
+                h.rational (r.destinationStart);
+                h.rational (r.destinationDuration);
+                h.integer ((std::uint64_t) r.voices.size());
+                for (const auto voice : r.voices)
+                    h.integer (voice);
+                h.integer ((std::uint64_t) r.materials.size());
+                for (const auto material : r.materials)
+                    h.integer (material);
+                h.integer (r.outputHash);
             }
 
             // Zero means "the identity could not be computed", so a hash of

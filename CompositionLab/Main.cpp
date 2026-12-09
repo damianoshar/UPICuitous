@@ -779,6 +779,51 @@ public:
         return;
     }
 
+        const int handoff = args.indexOf ("--handoff");
+        if (handoff >= 0 && handoff + 1 < args.size())
+        {
+            const int document = args.indexOf ("--document");
+            if (document < 0 || document + 1 >= args.size())
+            {
+                std::cout << "FAIL --handoff needs --document <file>\n";
+                setApplicationReturnValue (1);
+                quit();
+                return;
+            }
+
+            guerrero::Composition composition;
+            juce::String error;
+            if (! loadDocumentFile (juce::File (args[document + 1]),
+                                    composition, error))
+            {
+                std::cout << "FAIL " << error << '\n';
+                setApplicationReturnValue (1);
+            }
+            else
+            {
+                const auto saved = guerrero::saveComposition (composition);
+                const auto file = juce::File (args[handoff + 1]);
+                if (! saved.success
+                    || ! file.replaceWithText (juce::String::fromUTF8 (
+                           saved.text.data(), (int) saved.text.size())))
+                {
+                    std::cout << "FAIL could not write the handoff: "
+                              << saved.error << '\n';
+                    setApplicationReturnValue (1);
+                }
+                else
+                {
+                    std::cout << "handoff " << file.getFullPathName() << ": "
+                              << (int) composition.events.size() << " events, "
+                              << (int) composition.meters.size() << " meters, "
+                              << (int) composition.segmentations.size()
+                              << " segments\n";
+                }
+            }
+            quit();
+            return;
+        }
+
         const int screenshot = args.indexOf ("--screenshot");
         if (screenshot >= 0 && screenshot + 1 < args.size())
         {
