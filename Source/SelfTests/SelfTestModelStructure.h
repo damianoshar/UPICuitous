@@ -259,47 +259,47 @@ void upic::runGroupChecks (upic::SelfTest& t)
         mc.openGroupPanelForTest();
         check (SelfTestAccess::groupPanelOpen (mc), "groups: the panel opens");
 
-        mc.groupNewForTest();
+        SelfTestAccess::groupNew (mc);
         check ((int) mc.pageForTest().groups.size() == 1, "groups: New adds a group");
         check (mc.documentForTest().selection().group == mc.pageForTest().groups[(size_t) (0)].id,
                "groups: the new group is selected");
 
         mc.selectArcsForTest ({ 1, 2 });
-        mc.groupAddSelForTest();
+        SelfTestAccess::groupAddSel (mc);
         check ((int) mc.pageForTest().groups[(size_t) (0)].arcIds.size() == 2,
                "groups: the selection joins the group");
         check (upic::selftest::arcGroupId (mc, 1) == mc.pageForTest().groups[(size_t) (0)].id,
                "groups: membership is visible from the arc");
 
-        mc.groupRenameForTest ("Wood");
-        mc.groupGainForTest (0.5f);
+        SelfTestAccess::groupRename (mc, "Wood");
+        SelfTestAccess::groupGain (mc, 0.5f);
         check (std::abs (mc.pageForTest().groups[(size_t) (0)].gain - 0.5f) < 1e-6f,
                "groups: the gain control reaches the model");
         mc.undo();
         check (std::abs (mc.pageForTest().groups[(size_t) (0)].gain - 1.0f) < 1e-6f,
                "groups: a level edit is one undo step");
 
-        mc.groupTransposeForTest (7.0);
-        mc.groupMuteForTest (true);
-        mc.groupOverrideForTest (0, 2);
+        SelfTestAccess::groupTranspose (mc, 7.0);
+        SelfTestAccess::groupMute (mc, true);
+        SelfTestAccess::groupOverride (mc, 0, 2);
         check (std::abs (mc.pageForTest().groups[(size_t) (0)].transposeSemitones - 7.0) < 1e-9
                && mc.pageForTest().groups[(size_t) (0)].muted
                && mc.pageForTest().groups[(size_t) (0)].waveformId == 2,
                "groups: the panel's controls reach the model");
 
         mc.selectArcsForTest ({ 1 });
-        mc.groupRemoveSelForTest();
+        SelfTestAccess::groupRemoveSel (mc);
         check ((int) mc.pageForTest().groups[(size_t) (0)].arcIds.size() == 1,
                "groups: Remove takes the selection out");
-        mc.groupSelectMembersForTest();
+        SelfTestAccess::groupSelectMembers (mc);
         check (mc.selectedArcCountForTest() == 1,
                "groups: Select selects the members");
 
         // one group per arc: a second group takes the arc, the first keeps
         // the arc that stayed with it
-        mc.groupNewForTest();
+        SelfTestAccess::groupNew (mc);
         mc.selectArcsForTest ({ 1 });
-        mc.groupAddSelForTest();
+        SelfTestAccess::groupAddSel (mc);
         check ((int) mc.pageForTest().groups[(size_t) (0)].arcIds.size() == 1 && (int) mc.pageForTest().groups[(size_t) (1)].arcIds.size() == 1
                && upic::selftest::arcGroupId (mc, 1) == mc.pageForTest().groups[(size_t) (1)].id
                && upic::selftest::arcGroupId (mc, 2) == mc.pageForTest().groups[(size_t) (0)].id,
@@ -318,7 +318,7 @@ void upic::runGroupChecks (upic::SelfTest& t)
 
         // deleting a group leaves the arcs alone
         const int arcsBefore = (int) mc.pageForTest().arcs.size();
-        mc.groupDeleteForTest();
+        SelfTestAccess::groupDelete (mc);
         check ((int) mc.pageForTest().groups.size() == 1, "groups: Delete removes the group");
         check ((int) mc.pageForTest().arcs.size() == arcsBefore,
                "groups: deleting a group leaves the arcs alone");
@@ -348,14 +348,14 @@ void upic::runGroupChecks (upic::SelfTest& t)
                "M7 the piece with two mixer channels loads");
 
         mc.openGroupPanelForTest();
-        mc.groupNewForTest();
+        SelfTestAccess::groupNew (mc);
         mc.selectArcsForTest ({ 1 });
-        mc.groupAddSelForTest();
+        SelfTestAccess::groupAddSel (mc);
         check ((int) mc.pageForTest().groups[(size_t) (0)].arcIds.size() == 1,
                "M7 the arc joins the group");
 
         // the panel's Ch combo writes the group's channel
-        mc.groupOverrideForTest (3, 7);
+        SelfTestAccess::groupOverride (mc, 3, 7);
         check (mc.pageForTest().groups[(size_t) (0)].channelId == 7,
                "M7 the group's channel override reaches the model",
                juce::String (mc.pageForTest().groups[(size_t) (0)].channelId));
@@ -372,8 +372,8 @@ void upic::runGroupChecks (upic::SelfTest& t)
         // deleting the channel takes the group's override with it: the
         // group must not keep a reference to a channel that is not there
         mc.openChannelPanelForTest();
-        mc.channelSelectForTest (1);          // the channel with the id 7
-        mc.channelDeleteForTest();
+        SelfTestAccess::channelSelect (mc, 1);          // the channel with the id 7
+        SelfTestAccess::channelDelete (mc);
         check (mc.pageForTest().groups[(size_t) (0)].channelId == -1,
                "M7 deleting the channel clears the group's override",
                juce::String (mc.pageForTest().groups[(size_t) (0)].channelId));

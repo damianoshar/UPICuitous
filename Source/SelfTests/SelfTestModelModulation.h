@@ -375,21 +375,21 @@ void upic::runChannelModelChecks (upic::SelfTest& t)
         check (mc.loadFromVar (juce::JSON::parse (json)), "channels: the mixer piece loads");
         mc.openChannelPanelForTest();
         check (SelfTestAccess::channelPanelOpen (mc), "channels: the mixer opens");
-        mc.channelNewForTest();
+        SelfTestAccess::channelNew (mc);
         check ((int) mc.channelsForTest().size() == 1, "channels: New adds a channel");
         const int id = mc.channelsForTest()[(size_t) (0)].id;
-        mc.channelRenameForTest ("Wood");
-        mc.channelGainForTest (0.6f);
-        mc.channelMuteForTest (true);
+        SelfTestAccess::channelRename (mc, "Wood");
+        SelfTestAccess::channelGain (mc, 0.6f);
+        SelfTestAccess::channelMute (mc, true);
         check (std::abs (mc.channelsForTest()[(size_t) (0)].gain - 0.6f) < 1e-6f
                && mc.channelsForTest()[(size_t) (0)].muted,
                "channels: the panel's gain and mute reach the model");
-        mc.channelMuteForTest (false);
+        SelfTestAccess::channelMute (mc, false);
         mc.selectArcsForTest ({ 1, 2 });
-        mc.channelAssignForTest (id);
+        SelfTestAccess::channelAssign (mc, id);
         check (upic::selftest::arcChannel (mc, 1) == id && upic::selftest::arcChannel (mc, 2) == id,
                "channels: the panel routes the selection");
-        mc.channelDeleteForTest();
+        SelfTestAccess::channelDelete (mc);
         check ((int) mc.channelsForTest().size() == 0 && upic::selftest::arcChannel (mc, 1) == 0,
                "channels: deleting the channel returns its arcs to Main");
         mc.undo();
@@ -448,19 +448,19 @@ void upic::runChannelUiChecks (upic::SelfTest& t)
     mc.openChannelPanelForTest();
     check (SelfTestAccess::channelPanelOpen (mc), "mixer ui: the panel opens");
 
-    mc.channelNewForTest();
+    SelfTestAccess::channelNew (mc);
     check ((int) mc.channelsForTest().size() == 1, "mixer ui: New adds a channel");
     const int id = mc.channelsForTest()[(size_t) (0)].id;
 
-    mc.channelRenameForTest ("Wood");
-    mc.channelGainForTest (0.6f);
-    mc.channelMuteForTest (true);
+    SelfTestAccess::channelRename (mc, "Wood");
+    SelfTestAccess::channelGain (mc, 0.6f);
+    SelfTestAccess::channelMute (mc, true);
     check (std::abs (mc.channelsForTest()[(size_t) (0)].gain - 0.6f) < 1e-6f
            && mc.channelsForTest()[(size_t) (0)].muted,
            "mixer ui: gain and mute reach the model");
-    mc.channelMuteForTest (false);
+    SelfTestAccess::channelMute (mc, false);
 
-    mc.channelCurveForTest ({ { 0.0f, 0.25f }, { 1.0f, 0.75f } });
+    SelfTestAccess::channelCurve (mc, { { 0.0f, 0.25f }, { 1.0f, 0.75f } });
     check ((int) mc.channelsForTest()[(size_t) (0)].envelope.size() == 2,
            "mixer ui: a drawn curve reaches the bank");
 
@@ -468,10 +468,10 @@ void upic::runChannelUiChecks (upic::SelfTest& t)
     // per mouse-move tick.
     {
         const int depthBefore = mc.undoDepth();
-        mc.channelGainDragStartForTest();
+        SelfTestAccess::channelGainDragStart (mc);
         for (int i = 1; i <= 10; ++i)
-            mc.channelGainForTest (0.05f * (float) i);
-        mc.channelGainDragEndForTest();
+            SelfTestAccess::channelGain (mc, 0.05f * (float) i);
+        SelfTestAccess::channelGainDragEnd (mc);
         const int depthAfter = mc.undoDepth();
         check (depthAfter == depthBefore + 1,
                "mixer ui: a gain drag is ONE undo step",
@@ -492,7 +492,7 @@ void upic::runChannelUiChecks (upic::SelfTest& t)
         for (int i = 0; i < upic::limits::kMaxPointsPerEnvelope + 500; ++i)
             many.push_back ({ (float) i / (float) (upic::limits::kMaxPointsPerEnvelope + 500),
                               0.5f });
-        mc.channelCurveForTest (many);
+        SelfTestAccess::channelCurve (mc, many);
         check ((int) mc.channelsForTest()[(size_t) (0)].envelope.size() == upic::limits::kMaxPointsPerEnvelope,
                "mixer ui: the curve is capped at the piece format's limit",
                juce::String ((int) mc.channelsForTest()[(size_t) (0)].envelope.size()) + " points");
@@ -507,11 +507,11 @@ void upic::runChannelUiChecks (upic::SelfTest& t)
     }
 
     mc.selectArcsForTest ({ 1, 2 });
-    mc.channelAssignForTest (id);
+    SelfTestAccess::channelAssign (mc, id);
     check (upic::selftest::arcChannel (mc, 1) == id && upic::selftest::arcChannel (mc, 2) == id,
            "mixer ui: the panel routes the selection");
 
-    mc.channelDeleteForTest();
+    SelfTestAccess::channelDelete (mc);
     check ((int) mc.channelsForTest().size() == 0 && upic::selftest::arcChannel (mc, 1) == 0,
            "mixer ui: deleting the channel returns its arcs to Main");
     mc.undo();
@@ -540,27 +540,27 @@ void upic::runChannelUiChecks (upic::SelfTest& t)
         mc.openChannelPanelForTest();
         check (SelfTestAccess::channelPanelOpen (mc), "L3 the mixer opens");
 
-        const int rows = mc.channelListVisibleRowsForTest();
+        const int rows = SelfTestAccess::channelListVisibleRows (mc);
         check (rows > 0 && rows < upic::limits::kMaxChannels,
                "L3 the list is shorter than the bank in a small window",
                juce::String (rows) + " of " + juce::String (upic::limits::kMaxChannels)
                  + " rows");
 
         // the last channel is reachable: scrolling brings it into sight
-        mc.channelListScrollForTest (upic::limits::kMaxChannels - 1);
-        check (mc.channelListScrollForTest() == upic::limits::kMaxChannels - rows,
+        SelfTestAccess::channelListScroll (mc, upic::limits::kMaxChannels - 1);
+        check (SelfTestAccess::channelListScroll (mc) == upic::limits::kMaxChannels - rows,
                "L3 the list scrolls to the last channel",
-               "scroll " + juce::String (mc.channelListScrollForTest()));
-        check (mc.channelListScrollForTest() + rows >= upic::limits::kMaxChannels,
+               "scroll " + juce::String (SelfTestAccess::channelListScroll (mc)));
+        check (SelfTestAccess::channelListScroll (mc) + rows >= upic::limits::kMaxChannels,
                "L3 the last channel is visible after the scroll",
-               "scroll " + juce::String (mc.channelListScrollForTest())
+               "scroll " + juce::String (SelfTestAccess::channelListScroll (mc))
                  + " + " + juce::String (rows) + " rows");
 
         // the scroll is bounded: it cannot go past the end of the bank
-        mc.channelListScrollForTest (999);
-        check (mc.channelListScrollForTest() == upic::limits::kMaxChannels - rows,
+        SelfTestAccess::channelListScroll (mc, 999);
+        check (SelfTestAccess::channelListScroll (mc) == upic::limits::kMaxChannels - rows,
                "L3 the scroll stops at the end of the bank",
-               "scroll " + juce::String (mc.channelListScrollForTest()));
+               "scroll " + juce::String (SelfTestAccess::channelListScroll (mc)));
     }
 
     // --- audit M4: the toolbar's combos follow the selected arc ----------

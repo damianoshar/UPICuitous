@@ -567,38 +567,9 @@ public:
     // --- WP6.4 test accessors ---
     void openChannelPanelForTest() { showChannelPanel(); }
     void closeChannelPanelForTest() { closeChannelPanel(); }
-    void channelNewForTest() { if (channelPanel != nullptr) channelPanel->newForTest(); }
-    void channelDeleteForTest() { if (channelPanel != nullptr) channelPanel->deleteForTest(); }
-    void channelSelectForTest (int i) { if (channelPanel != nullptr) channelPanel->selectForTest (i); }
-    void channelMuteForTest (bool on) { if (channelPanel != nullptr) channelPanel->muteForTest (on); }
-    void channelSoloForTest (bool on) { if (channelPanel != nullptr) channelPanel->soloForTest (on); }
-    void channelGainForTest (float v) { if (channelPanel != nullptr) channelPanel->gainForTest (v); }
-    void channelGainDragStartForTest() { if (channelPanel != nullptr) channelPanel->gainDragStartForTest(); }
-    void channelGainDragEndForTest() { if (channelPanel != nullptr) channelPanel->gainDragEndForTest(); }
-    void channelCurveForTest (const std::vector<upic::EnvPoint>& pts) { if (channelPanel != nullptr) channelPanel->curveForTest (pts); }
-    void channelRenameForTest (const juce::String& n) { if (channelPanel != nullptr) channelPanel->renameForTest (n); }
-    void channelAssignForTest (int id) { setChannelOnSelection (id); }
-    // L3: the mixer list's scroll position (the first visible row).
-    int channelListScrollForTest() const
-    { return channelPanel != nullptr ? channelPanel->listScrollForTest() : 0; }
-    int channelListVisibleRowsForTest() const
-    { return channelPanel != nullptr ? channelPanel->visibleRowsForTest() : 0; }
-    void channelListScrollForTest (int row)
-    { if (channelPanel != nullptr) channelPanel->scrollListToForTest (row); }
     // --- end WP6.4 ---
 
     void openGroupPanelForTest() { showGroupPanel(); }
-    void groupNewForTest() { groupPanel.newForTest(); }
-    void groupDeleteForTest() { groupPanel.deleteForTest(); }
-    void groupAddSelForTest() { groupPanel.addSelForTest(); }
-    void groupRemoveSelForTest() { groupPanel.removeSelForTest(); }
-    void groupSelectMembersForTest() { groupPanel.selectMembersForTest(); }
-    void groupMuteForTest (bool on) { groupPanel.setMuteForTest (on); }
-    void groupSoloForTest (bool on) { groupPanel.setSoloForTest (on); }
-    void groupGainForTest (float v) { groupPanel.setGainForTest (v); }
-    void groupTransposeForTest (double v) { groupPanel.setTransposeForTest (v); }
-    void groupOverrideForTest (int kind, int id) { groupPanel.setOverrideForTest (kind, id); }
-    void groupRenameForTest (const juce::String& n) { groupPanel.renameForTest (n); }
     // WP4: the sequences.
     bool seqRecordingForTest() const { return seqRecording; }
     bool seqPlayActiveForTest() const { return seqPlayActive.load(); }

@@ -12,6 +12,7 @@
 #include <JuceHeader.h>
 #include "../MainComponent.h"
 #include "SelfTest.h"
+#include "SelfTestAccess.h"
 #include "SelfTestPageAccess.h"
 #include <cstdint>
 #include <cstring>
@@ -538,8 +539,8 @@ void upic::runChannelRoutingChecks (upic::SelfTest& t)
 
         // the mixer's mute must silence the live output
         mc.openChannelPanelForTest();
-        mc.channelSelectForTest (0);
-        mc.channelMuteForTest (true);
+        SelfTestAccess::channelSelect (mc, 0);
+        SelfTestAccess::channelMute (mc, true);
         check (mc.channelsForTest()[(size_t) (0)].muted,
                "live mixer: the mixer's mute reaches the model");
         const float muted = renderSome (2, 2);

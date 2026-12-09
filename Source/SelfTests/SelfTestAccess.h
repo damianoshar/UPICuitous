@@ -155,6 +155,158 @@ struct SelfTestAccess
         return mc.phaseModulationControls[(size_t) role].control;
     }
 
+    // --- the mixer channels ------------------------------------------------
+    static void channelNew (MainComponent& mc)
+    {
+        if (mc.channelPanel != nullptr && mc.channelPanel->onNew)
+            mc.channelPanel->onNew();
+    }
+
+    static void channelDelete (MainComponent& mc)
+    {
+        if (mc.channelPanel != nullptr && mc.channelPanel->onDelete)
+            mc.channelPanel->onDelete();
+    }
+
+    static void channelSelect (MainComponent& mc, int i)
+    {
+        if (mc.channelPanel == nullptr) return;
+
+        auto& p = *mc.channelPanel;
+        if (i < 0 || i >= (int) p.shown.size()) return;
+
+        p.sel = i;
+        if (p.onSelectIndex) p.onSelectIndex (i);
+        p.ensureSelectionVisible();
+        p.repaint();
+    }
+
+    static void channelMute (MainComponent& mc, bool on)
+    {
+        if (mc.channelPanel != nullptr)
+            mc.channelPanel->muteBtn.setToggleState (on, juce::sendNotificationSync);
+    }
+
+    static void channelGain (MainComponent& mc, float v)
+    {
+        if (mc.channelPanel != nullptr)
+            mc.channelPanel->gainSl.setValue (v, juce::sendNotificationSync);
+    }
+
+    static void channelGainDragStart (MainComponent& mc)
+    {
+        if (mc.channelPanel == nullptr) return;
+
+        auto& p = *mc.channelPanel;
+        if (p.sel < 0 || p.sel >= (int) p.shown.size()) return;
+        if (p.onGainBegin) p.onGainBegin (p.sel);
+    }
+
+    static void channelGainDragEnd (MainComponent& mc)
+    {
+        if (mc.channelPanel == nullptr) return;
+
+        auto& p = *mc.channelPanel;
+        if (p.sel < 0 || p.sel >= (int) p.shown.size()) return;
+        if (p.onGain) p.onGain (p.sel, (float) p.gainSl.getValue());
+        if (p.onGainEnd) p.onGainEnd (p.sel);
+    }
+
+    static void channelCurve (MainComponent& mc, const std::vector<upic::EnvPoint>& pts)
+    {
+        if (mc.channelPanel == nullptr) return;
+
+        auto& p = *mc.channelPanel;
+        if (p.sel < 0 || p.sel >= (int) p.shown.size()) return;
+
+        // the same cap the drawn curve obeys
+        std::vector<upic::EnvPoint> capped = pts;
+        if ((int) capped.size() > ChannelPanel::maxCurvePoints)
+            capped.resize ((size_t) ChannelPanel::maxCurvePoints);
+
+        if (p.onCurve) p.onCurve (p.sel, capped);
+        p.shown[(size_t) p.sel].envelope = capped;
+        p.repaint();
+    }
+
+    static void channelRename (MainComponent& mc, const juce::String& n)
+    {
+        if (mc.channelPanel == nullptr) return;
+        mc.channelPanel->nameEd.setText (n, false);
+        mc.channelPanel->commitRename();
+    }
+
+    static void channelAssign (MainComponent& mc, int id) { mc.setChannelOnSelection (id); }
+
+    static int channelListScroll (const MainComponent& mc)
+    {
+        return mc.channelPanel != nullptr ? mc.channelPanel->listScroll : 0;
+    }
+
+    static int channelListVisibleRows (const MainComponent& mc)
+    {
+        return mc.channelPanel != nullptr ? mc.channelPanel->visibleRows() : 0;
+    }
+
+    static void channelListScroll (MainComponent& mc, int row)
+    {
+        if (mc.channelPanel != nullptr) mc.channelPanel->scrollListTo (row);
+    }
+
+    // --- the groups --------------------------------------------------------
+    static void groupNew (MainComponent& mc)
+    {
+        if (mc.groupPanel.onNew) mc.groupPanel.onNew();
+    }
+
+    static void groupDelete (MainComponent& mc)
+    {
+        if (mc.groupPanel.onDelete) mc.groupPanel.onDelete();
+    }
+
+    static void groupAddSel (MainComponent& mc)
+    {
+        if (mc.groupPanel.onAddSelection) mc.groupPanel.onAddSelection();
+    }
+
+    static void groupRemoveSel (MainComponent& mc)
+    {
+        if (mc.groupPanel.onRemoveSelection) mc.groupPanel.onRemoveSelection();
+    }
+
+    static void groupSelectMembers (MainComponent& mc)
+    {
+        if (mc.groupPanel.onSelectMembers) mc.groupPanel.onSelectMembers();
+    }
+
+    static void groupRename (MainComponent& mc, const juce::String& n)
+    {
+        mc.groupPanel.nameEd.setText (n, false);
+        mc.groupPanel.commitRename();
+    }
+
+    static void groupMute (MainComponent& mc, bool on)
+    {
+        mc.groupPanel.muteBtn.setToggleState (on, juce::sendNotificationSync);
+    }
+
+    static void groupGain (MainComponent& mc, float v)
+    {
+        mc.groupPanel.gainSl.setValue (v, juce::sendNotificationSync);
+    }
+
+    static void groupTranspose (MainComponent& mc, double v)
+    {
+        mc.groupPanel.transposeSl.setValue (v, juce::sendNotificationSync);
+    }
+
+    static void groupOverride (MainComponent& mc, int kind, int id)
+    {
+        if (kind < 0 || kind > 3) return;
+        mc.groupPanel.overrideBox[kind].setSelectedId (id < 0 ? 1 : id + 2,
+                                                       juce::sendNotificationSync);
+    }
+
 private:
     template <typename T, size_t N>
     static int arrayCount (const T (&)[N]) { return (int) N; }
