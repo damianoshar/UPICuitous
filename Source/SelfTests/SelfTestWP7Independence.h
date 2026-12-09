@@ -1,6 +1,7 @@
 #pragma once
 
 #include "SelfTestWP7Shared.h"
+#include "SelfTestAccess.h"
 
 //==============================================================================
 // The WP7 independence checks (R8.4).
@@ -70,7 +71,7 @@ inline void runWP7IndependenceChecks (SelfTest& t)
 
             mc.openSampleExtractForTest();
             SelfTestAccess::sampleExtractDetect (mc);
-            mc.sampleExtractPreviewForTest();
+            SelfTestAccess::sampleExtractPreview (mc);
             check (mc.sampleExtractPreviewUsesCycleForTest()
                    && mc.audioPreviewRouteForTest() == AudioPreviewRoute::sampleExtract
                    && mc.audioPreviewRouteGenerationForTest()
@@ -210,7 +211,7 @@ inline void runWP7IndependenceChecks (SelfTest& t)
 #endif
             mc.openSampleExtractForTest();
             SelfTestAccess::sampleExtractDetect (mc);
-            mc.sampleExtractPreviewForTest();
+            SelfTestAccess::sampleExtractPreview (mc);
             check (mc.sampleExtractPreviewRouteForTest()
                        == SampleExtractRoute::extracted
                    && mc.audioPreviewRouteForTest()
@@ -220,7 +221,7 @@ inline void runWP7IndependenceChecks (SelfTest& t)
                 mc.sampleExtractPreviewGenerationForTest();
             std::thread oldRelease ([&mc] { mc.releaseResources(); });
             oldRelease.join();
-            mc.sampleExtractPreviewForTest();
+            SelfTestAccess::sampleExtractPreview (mc);
             const auto newExtractionGeneration =
                 mc.sampleExtractPreviewGenerationForTest();
 
@@ -233,8 +234,7 @@ inline void runWP7IndependenceChecks (SelfTest& t)
                 messages != nullptr && messages->isThisTheMessageThread())
                 messages->runDispatchLoopUntil (20);
 #else
-            mc.cancelSampleExtractPreviewGenerationForTest (
-                oldExtractionGeneration);
+            SelfTestAccess::cancelSampleExtractPreviewGeneration (mc, oldExtractionGeneration);
 #endif
             check (newExtractionGeneration > oldExtractionGeneration
                    && mc.sampleExtractPreviewRouteForTest()
@@ -470,7 +470,7 @@ inline void runWP7IndependenceChecks (SelfTest& t)
                    "wp7 route audio: the extraction material is installed");
             mc.openSampleExtractForTest();
             SelfTestAccess::sampleExtractDetect (mc);
-            mc.sampleExtractPreviewForTest();
+            SelfTestAccess::sampleExtractPreview (mc);
             check (mc.audioPreviewRouteForTest() == AudioPreviewRoute::sampleExtract,
                    "wp7 route audio: the extraction route is armed");
             mc.cancelOrdinaryPreviewRoutesForTest();

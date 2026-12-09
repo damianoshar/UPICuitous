@@ -41,15 +41,15 @@ inline void runWP7PanelChecks (SelfTest& t)
 
             check (mc.setSampleSlotForTest (0, sine, sr),
                    "wp7 panel: the synthetic material is installed");
-            check (mc.sampleExtractSourceSlotIdForTest() == -1,
+            check (SelfTestAccess::sampleExtractSourceSlotId (mc) == -1,
                    "wp7 panel: the captured slot is empty before the panel opens");
 
             mc.openSampleExtractForTest();
             check (SelfTestAccess::sampleExtractPanelOpen (mc),
                    "wp7 panel: the panel opens");
-            check (mc.sampleExtractSourceSlotIdForTest() == 1,
+            check (SelfTestAccess::sampleExtractSourceSlotId (mc) == 1,
                    "wp7 panel: the panel captures the selected slot",
-                   juce::String (mc.sampleExtractSourceSlotIdForTest()));
+                   juce::String (SelfTestAccess::sampleExtractSourceSlotId (mc)));
 
             const uint64_t openGeneration = mc.sampleExtractPreviewGenerationForTest();
             check (openGeneration > 0,
@@ -61,26 +61,26 @@ inline void runWP7PanelChecks (SelfTest& t)
             check (detectGeneration > openGeneration,
                    "wp7 panel: a new analysis advances the preview generation",
                    juce::String (detectGeneration));
-            const int cycleLength = mc.sampleExtractCycleLengthForTest();
+            const int cycleLength = SelfTestAccess::sampleExtractCycleLength (mc);
             const double cycleHz = cycleLength > 0 ? sr / (double) cycleLength : 0.0;
             check (cycleLength > 0 && std::abs (cycleHz - 441.0) <= 441.0 * 0.01,
                    "wp7 panel: the detected cycle is within 1%",
                    juce::String (cycleHz, 2) + " Hz, " + juce::String (cycleLength)
                    + " frames");
-            check ((int) mc.sampleExtractEnvelopePointsForTest().size() == 256,
+            check ((int) SelfTestAccess::sampleExtractEnvelopePoints (mc).size() == 256,
                    "wp7 panel: the panel extracts a 256-point contour",
-                   juce::String ((int) mc.sampleExtractEnvelopePointsForTest().size()));
+                   juce::String ((int) SelfTestAccess::sampleExtractEnvelopePoints (mc).size()));
 
-            mc.sampleExtractSetEnvelopeModeForTest (upic::EnvelopeMode::Peak);
-            check ((int) mc.sampleExtractEnvelopePointsForTest().size() == 256,
+            SelfTestAccess::sampleExtractSetEnvelopeMode (mc, upic::EnvelopeMode::Peak);
+            check ((int) SelfTestAccess::sampleExtractEnvelopePoints (mc).size() == 256,
                    "wp7 panel: the Peak mode also produces a contour");
             SelfTestAccess::sampleExtractAlign (mc);
             const uint64_t alignGeneration = mc.sampleExtractPreviewGenerationForTest();
             check (alignGeneration > detectGeneration,
                    "wp7 panel: a new alignment advances the preview generation",
                    juce::String (alignGeneration));
-            check (mc.sampleExtractCycleStartForTest() >= 0
-                   && mc.sampleExtractCycleStartForTest() + mc.sampleExtractCycleLengthForTest()
+            check (SelfTestAccess::sampleExtractCycleStart (mc) >= 0
+                   && SelfTestAccess::sampleExtractCycleStart (mc) + SelfTestAccess::sampleExtractCycleLength (mc)
                       <= sine.getNumSamples(),
                    "wp7 panel: Align keeps the cycle inside the material");
 
@@ -90,7 +90,7 @@ inline void runWP7PanelChecks (SelfTest& t)
                    "wp7 panel: opening arms the A/B preview");
             check (! mc.sampleExtractPreviewUsesCycleForTest(),
                    "wp7 panel: the preview starts on the original side");
-            mc.sampleExtractPreviewForTest();
+            SelfTestAccess::sampleExtractPreview (mc);
             const uint64_t extractedGeneration = mc.sampleExtractPreviewGenerationForTest();
             check (mc.sampleExtractPreviewActiveForTest()
                    && mc.sampleExtractPreviewUsesCycleForTest(),
@@ -98,7 +98,7 @@ inline void runWP7PanelChecks (SelfTest& t)
             check (extractedGeneration > alignGeneration,
                    "wp7 panel: switching sides advances the preview generation",
                    juce::String (extractedGeneration));
-            mc.sampleExtractPreviewForTest();
+            SelfTestAccess::sampleExtractPreview (mc);
             const uint64_t originalGeneration = mc.sampleExtractPreviewGenerationForTest();
             check (mc.sampleExtractPreviewActiveForTest()
                    && ! mc.sampleExtractPreviewUsesCycleForTest(),
@@ -138,8 +138,7 @@ inline void runWP7PanelChecks (SelfTest& t)
             const int depth0 = mc.undoDepth();
             check (mc.saveSampleCycleToWave(),
                    "wp7 panel: the cycle saves as a wavetable");
-            check (mc.sampleExtractPreviewMatchesWaveForTest (
-                       mc.documentForTest().selection().wave),
+            check (SelfTestAccess::sampleExtractPreviewMatchesWave (mc, mc.documentForTest().selection().wave),
                    "wp7 panel: the saved wavetable is bit-identical to the A/B preview");
             check ((int) mc.waveformsForTest().size() == waves0 + 1
                    && mc.undoDepth() == depth0 + 1,
@@ -181,13 +180,13 @@ inline void runWP7PanelChecks (SelfTest& t)
                 parity.prepareToPlay (512, sr);
                 parity.openSampleExtractForTest();
 
-                const int len = parity.sampleExtractCycleLengthForTest();
+                const int len = SelfTestAccess::sampleExtractCycleLength (parity);
                 check (len > 0 && std::abs (sr / (double) len - 441.0) <= 441.0 * 0.01,
                        "wp7 panel: a right-channel-only signal is analysed",
                        juce::String (len) + " frames");
-                check (parity.sampleExtractAnalysisChannelForTest() == 1,
+                check (SelfTestAccess::sampleExtractAnalysisChannel (parity) == 1,
                        "wp7 panel: the detector selects the channel that carries the signal",
-                       juce::String (parity.sampleExtractAnalysisChannelForTest()));
+                       juce::String (SelfTestAccess::sampleExtractAnalysisChannel (parity)));
 
                 juce::AudioBuffer<float> out (2, 512);
                 juce::AudioSourceChannelInfo info (&out, 0, out.getNumSamples());
@@ -215,7 +214,7 @@ inline void runWP7PanelChecks (SelfTest& t)
                 check (parity.sampleExtractSnapshotUsesSourceChannelForTest (1, 123),
                        "wp7 panel: the original snapshot is the selected source channel, not an average");
 
-                parity.sampleExtractPreviewForTest();
+                SelfTestAccess::sampleExtractPreview (parity);
                 out.clear();
                 parity.getNextAudioBlock (info);
                 const double extractedLeft = rmsOf (out, 0);
@@ -226,7 +225,7 @@ inline void runWP7PanelChecks (SelfTest& t)
                        "wp7 panel: the extracted side renders the same mono comparison on both outputs",
                        juce::String (extractedLeft, 4) + " / "
                        + juce::String (extractedRight, 4));
-                check (parity.sampleExtractSnapshotMatchesPreviewForTest(),
+                check (SelfTestAccess::sampleExtractSnapshotMatchesPreview (parity),
                        "wp7 panel: the extracted route snapshots the exact preview wavetable");
                 check (parity.sampleExtractRenderedMatchesIsolatedWaveForTest (out, 512),
                        "wp7 panel: the rendered extracted side uses the isolated preview wavetable");
@@ -254,12 +253,12 @@ inline void runWP7PanelChecks (SelfTest& t)
                 check (selected.setSampleSlotForTest (0, stereo, sr),
                        "wp7 channels: the two-channel fixture is installed");
                 selected.openSampleExtractForTest();
-                check (selected.sampleExtractSourceChannelCountForTest() == 2,
+                check (SelfTestAccess::sampleExtractSourceChannelCount (selected) == 2,
                        "wp7 channels: both source channels are offered");
 
-                selected.sampleExtractSelectChannelForTest (0);
-                const int leftLength = selected.sampleExtractCycleLengthForTest();
-                check (selected.sampleExtractAnalysisChannelForTest() == 0
+                SelfTestAccess::sampleExtractSelectChannel (selected, 0);
+                const int leftLength = SelfTestAccess::sampleExtractCycleLength (selected);
+                check (SelfTestAccess::sampleExtractAnalysisChannel (selected) == 0
                        && leftLength > 0
                        && std::abs (sr / (double) leftLength - 330.0) <= 330.0 * 0.01,
                        "wp7 channels: the selected left channel is analysed",
@@ -267,17 +266,16 @@ inline void runWP7PanelChecks (SelfTest& t)
                 check (selected.sampleExtractSnapshotUsesSourceChannelForTest (0, 123),
                        "wp7 channels: the original preview uses the selected left channel");
 
-                selected.sampleExtractPreviewForTest();
+                SelfTestAccess::sampleExtractPreview (selected);
                 const int waves0 = (int) selected.waveformsForTest().size();
                 check (selected.saveSampleCycleToWave()
                        && (int) selected.waveformsForTest().size() == waves0 + 1
-                       && selected.sampleExtractPreviewMatchesWaveForTest (
-                              selected.documentForTest().selection().wave),
+                       && SelfTestAccess::sampleExtractPreviewMatchesWave (selected, selected.documentForTest().selection().wave),
                        "wp7 channels: the saved wave uses the selected channel's cycle");
 
-                selected.sampleExtractSelectChannelForTest (1);
-                const int rightLength = selected.sampleExtractCycleLengthForTest();
-                check (selected.sampleExtractAnalysisChannelForTest() == 1
+                SelfTestAccess::sampleExtractSelectChannel (selected, 1);
+                const int rightLength = SelfTestAccess::sampleExtractCycleLength (selected);
+                check (SelfTestAccess::sampleExtractAnalysisChannel (selected) == 1
                        && rightLength > 0
                        && std::abs (sr / (double) rightLength - 441.0) <= 441.0 * 0.01,
                        "wp7 channels: selecting the right channel replaces the analysis",
@@ -329,16 +327,16 @@ inline void runWP7PanelChecks (SelfTest& t)
                        "wp7 panel: the silent fixture is installed");
                 failed.openSampleExtractForTest();
                 SelfTestAccess::sampleExtractDetect (failed);
-                check (failed.sampleExtractCycleLengthForTest() == 0
+                check (SelfTestAccess::sampleExtractCycleLength (failed) == 0
                        && failed.sampleExtractPreviewRouteForTest()
                             == SampleExtractRoute::original,
                        "wp7 panel: a failed detection refuses to claim an extracted cycle");
                 SelfTestAccess::sampleExtractAlign (failed);
-                check (failed.sampleExtractCycleLengthForTest() == 0
+                check (SelfTestAccess::sampleExtractCycleLength (failed) == 0
                        && failed.sampleExtractPreviewRouteForTest()
                             == SampleExtractRoute::original,
                        "wp7 panel: alignment after a failed detection does not invent a cycle");
-                failed.sampleExtractPreviewForTest();
+                SelfTestAccess::sampleExtractPreview (failed);
                 check (failed.sampleExtractPreviewRouteForTest()
                            == SampleExtractRoute::original
                        && ! failed.saveSampleCycleToWave(),
@@ -418,7 +416,7 @@ inline void runWP7PanelChecks (SelfTest& t)
                 esc.openSampleExtractForTest();
                 check (SelfTestAccess::sampleExtractPanelOpen (esc),
                        "M5 the panel opens");
-                check (esc.sampleExtractEscapeForTest(),
+                check (SelfTestAccess::sampleExtractEscape (esc),
                        "M5 the panel takes the Escape key");
                 check (! SelfTestAccess::sampleExtractPanelOpen (esc),
                        "M5 Escape closes the panel");

@@ -444,7 +444,133 @@ struct SelfTestAccess
         mc.perfView.addTrajectoryPoint (page, pos, t);
     }
 
+    // --- the sample extraction panel --------------------------------------
+    static bool sampleExtractEscape (MainComponent& mc)
+    {
+        if (mc.sampleExtractPanel == nullptr) return false;
+        return mc.sampleExtractPanel->keyPressed (
+            juce::KeyPress (juce::KeyPress::escapeKey));
+    }
+
+    static void sampleExtractPreview (MainComponent& mc)
+    {
+        mc.previewSampleExtract();
+    }
+
+    static void cancelSampleExtractPreviewGeneration (MainComponent& mc,
+                                                      std::uint64_t generation)
+    {
+        mc.cancelSampleExtractPreviewGeneration (generation);
+    }
+
+    static int sampleExtractCycleLength (const MainComponent& mc)
+    {
+        return mc.sampleExtractPanel != nullptr
+             ? mc.sampleExtractPanel->cycleInfo.lengthSamples : 0;
+    }
+
+    static int sampleExtractCycleStart (const MainComponent& mc)
+    {
+        return mc.sampleExtractPanel != nullptr
+             ? mc.sampleExtractPanel->cycleInfo.startSample : 0;
+    }
+
+    static int sampleExtractSourceSlotId (const MainComponent& mc)
+    {
+        return mc.sampleExtractPanel != nullptr
+             ? mc.sampleExtractPanel->sourceSlotId() : -1;
+    }
+
+    static std::vector<upic::EnvPoint> sampleExtractEnvelopePoints (const MainComponent& mc)
+    {
+        return mc.sampleExtractPanel != nullptr
+             ? mc.sampleExtractPanel->envPts : std::vector<upic::EnvPoint>();
+    }
+
+    static int sampleExtractAnalysisChannel (const MainComponent& mc)
+    {
+        return mc.sampleExtractPanel != nullptr
+             ? mc.sampleExtractPanel->analysisChannel : -1;
+    }
+
+    static int sampleExtractSourceChannelCount (const MainComponent& mc)
+    {
+        return mc.sampleExtractPanel != nullptr
+             ? mc.sampleExtractPanel->sourceChannelCount() : 0;
+    }
+
+    static void sampleExtractSelectChannel (MainComponent& mc, int channel)
+    {
+        auto* p = mc.sampleExtractPanel.get();
+        if (p == nullptr) return;
+
+        if (channel >= 0 && channel < p->sourceChannelCount())
+        {
+            p->channelSelectionExplicit = true;
+            p->analysisChannel = channel;
+            p->channelBox.setSelectedId (channel + 1, juce::dontSendNotification);
+            p->analyse();
+        }
+
+        if (p->isPreviewOn())
+            mc.restartSampleExtractPreview();
+    }
+
+    static bool sampleExtractPreviewRequestedExtracted (const MainComponent& mc)
+    {
+        return mc.sampleExtractPanel != nullptr
+            && mc.sampleExtractPanel->previewRequestedExtracted;
+    }
+
+    static void sampleExtractSetEnvelopeMode (MainComponent& mc, upic::EnvelopeMode newMode)
+    {
+        auto* p = mc.sampleExtractPanel.get();
+        if (p == nullptr) return;
+
+        p->mode = newMode;
+        p->modeBox.setSelectedId (newMode == upic::EnvelopeMode::Peak ? 2 : 1,
+                                  juce::dontSendNotification);
+        p->extractEnvelopePoints();
+        p->updateInfo();
+    }
+
+    static bool sampleExtractPreviewMatchesWave (const MainComponent& mc, int waveId)
+    {
+        const auto* preview = previewWaveform (mc);
+        if (preview == nullptr) return false;
+
+        for (const auto& wave : mc.waveforms)
+        {
+            if (wave.id != waveId || wave.samples.size() != preview->samples.size()) continue;
+            return std::memcmp (wave.samples.data(), preview->samples.data(),
+                                wave.samples.size() * sizeof (float)) == 0;
+        }
+        return false;
+    }
+
+    static bool sampleExtractSnapshotMatchesPreview (const MainComponent& mc)
+    {
+        const auto* preview = previewWaveform (mc);
+        if (preview == nullptr
+            || mc.publishedSampleExtractPreview.state.route != SampleExtractRoute::extracted)
+            return false;
+
+        // Read the isolated vector directly. The renderer's route accessor is
+        // deliberately not part of this check: a renderer that accidentally
+        // selected the piece's same-id wave must fail this test.
+        const auto& routeWaves = mc.publishedSampleExtractPreview.waves;
+        if (routeWaves.size() != 1 || preview->samples.size() != routeWaves.front().samples.size())
+            return false;
+        return std::memcmp (preview->samples.data(), routeWaves.front().samples.data(),
+                            preview->samples.size() * sizeof (float)) == 0;
+    }
+
 private:
+    static const upic::Waveform* previewWaveform (const MainComponent& mc)
+    {
+        return mc.sampleExtractPanel != nullptr ? &mc.sampleExtractPanel->previewWave : nullptr;
+    }
+
     template <typename T, size_t N>
     static int arrayCount (const T (&)[N]) { return (int) N; }
 };

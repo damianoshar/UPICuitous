@@ -695,18 +695,8 @@ public:
     juce::String lastUserLibraryFailureTextForTest() const
     { return lastUserLibraryFailureText; }
 
-    // WP7: the overlay closes with Escape, like the other editors.
-    bool sampleExtractEscapeForTest()
-    {
-        if (sampleExtractPanel == nullptr) return false;
-        return sampleExtractPanel->keyPressed (
-            juce::KeyPress (juce::KeyPress::escapeKey));
-    }
     void openSampleExtractForTest() { openSampleExtractPanel(); }
     void closeSampleExtractForTest() { closeSampleExtractPanel(); }
-    void sampleExtractPreviewForTest() { previewSampleExtract(); }
-    void cancelSampleExtractPreviewGenerationForTest (std::uint64_t generation)
-    { cancelSampleExtractPreviewGeneration (generation); }
     // WP7: the ordinary routes are cancelled on their own (a model
     // replacement, a transport start). The helper must never take the
     // extraction route with it.
@@ -719,40 +709,6 @@ public:
     { return sampleExtractPreviewState.route; }
     uint64_t sampleExtractPreviewGenerationForTest() const
     { return sampleExtractPreviewState.generation; }
-    int sampleExtractCycleLengthForTest() const
-    { return sampleExtractPanel != nullptr ? sampleExtractPanel->cycleLengthForTest() : 0; }
-    int sampleExtractCycleStartForTest() const
-    { return sampleExtractPanel != nullptr ? sampleExtractPanel->cycleStartForTest() : 0; }
-    int sampleExtractSourceSlotIdForTest() const
-    { return sampleExtractPanel != nullptr ? sampleExtractPanel->sourceSlotIdForTest() : -1; }
-    std::vector<upic::EnvPoint> sampleExtractEnvelopePointsForTest() const
-    { return sampleExtractPanel != nullptr ? sampleExtractPanel->envelopePointsForTest()
-                                           : std::vector<upic::EnvPoint>(); }
-    int sampleExtractAnalysisChannelForTest() const
-    { return sampleExtractPanel != nullptr ? sampleExtractPanel->analysisChannelForTest() : -1; }
-    int sampleExtractSourceChannelCountForTest() const
-    { return sampleExtractPanel != nullptr ? sampleExtractPanel->sourceChannelCountForTest() : 0; }
-    void sampleExtractSelectChannelForTest (int channel)
-    {
-        if (sampleExtractPanel == nullptr) return;
-        sampleExtractPanel->setSourceChannelForTest (channel);
-        if (sampleExtractPanel->isPreviewOn())
-            restartSampleExtractPreview();
-    }
-    bool sampleExtractPreviewRequestedExtractedForTest() const
-    { return sampleExtractPanel != nullptr
-          && sampleExtractPanel->previewRequestedExtractedForTest(); }
-    int sampleExtractPreviewWaveSizeForTest() const
-    { return sampleExtractPanel != nullptr
-          ? (int) sampleExtractPanel->previewWaveformForTest().samples.size() : 0; }
-    float sampleExtractPreviewWaveSampleForTest (int i) const
-    {
-        if (sampleExtractPanel == nullptr) return 0.0f;
-        const auto& samples = sampleExtractPanel->previewWaveformForTest().samples;
-        return i >= 0 && i < (int) samples.size() ? samples[(size_t) i] : 0.0f;
-    }
-    void sampleExtractSetEnvelopeModeForTest (upic::EnvelopeMode mode)
-    { if (sampleExtractPanel) sampleExtractPanel->setEnvelopeModeForTest (mode); }
     bool setSampleSlotForTest (int slotIndex, const juce::AudioBuffer<float>& data, double sampleRate);
     bool sampleTrimForTest (int startFrame, int endFrame)
     { return waveEd.trimSampleForTest (startFrame, endFrame); }
@@ -760,33 +716,6 @@ public:
     {
         drawMatMode = 1;
         updateSampleView();
-    }
-    bool sampleExtractPreviewMatchesWaveForTest (int waveId) const
-    {
-        if (sampleExtractPanel == nullptr) return false;
-        const auto& preview = sampleExtractPanel->previewWaveformForTest();
-        for (const auto& wave : waveforms)
-        {
-            if (wave.id != waveId || wave.samples.size() != preview.samples.size()) continue;
-            return std::memcmp (wave.samples.data(), preview.samples.data(),
-                                wave.samples.size() * sizeof (float)) == 0;
-        }
-        return false;
-    }
-    bool sampleExtractSnapshotMatchesPreviewForTest() const
-    {
-        if (sampleExtractPanel == nullptr
-            || publishedSampleExtractPreview.state.route != SampleExtractRoute::extracted)
-            return false;
-        const auto& preview = sampleExtractPanel->previewWaveformForTest();
-        // Read the isolated vector directly. The renderer's route accessor is
-        // deliberately not part of this check: a renderer that accidentally
-        // selected the piece's same-id wave must fail this test.
-        const auto& routeWaves = publishedSampleExtractPreview.waves;
-        if (routeWaves.size() != 1 || preview.samples.size() != routeWaves.front().samples.size())
-            return false;
-        return std::memcmp (preview.samples.data(), routeWaves.front().samples.data(),
-                            preview.samples.size() * sizeof (float)) == 0;
     }
     bool sampleExtractSnapshotUsesSourceChannelForTest (int channel, int frame) const;
     bool sampleExtractRenderedMatchesIsolatedWaveForTest (

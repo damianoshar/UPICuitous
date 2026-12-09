@@ -374,7 +374,7 @@ void upic::runPreviewRouterChecks (upic::SelfTest& t)
            "R6.3 the extraction material is installed");
     mc.openSampleExtractForTest();
     SelfTestAccess::sampleExtractDetect (mc);
-    mc.sampleExtractPreviewForTest();
+    SelfTestAccess::sampleExtractPreview (mc);
     const auto extractionGeneration = mc.sampleExtractPreviewGenerationForTest();
     check (mc.audioPreviewRouteForTest() == AudioPreviewRoute::sampleExtract
            && mc.audioPreviewRouteGenerationForTest() == extractionGeneration
@@ -391,7 +391,7 @@ void upic::runPreviewRouterChecks (upic::SelfTest& t)
            "R6.3 a scrub cancels the extraction route and publishes none");
 
     // An extraction claim clears the ordinary record instead of mixing.
-    mc.sampleExtractPreviewForTest();
+    SelfTestAccess::sampleExtractPreview (mc);
     const auto extractionAgain = mc.sampleExtractPreviewGenerationForTest();
     check (mc.audioPreviewRouteForTest() == AudioPreviewRoute::sampleExtract
            && mc.audioPreviewRouteGenerationForTest() == extractionAgain
@@ -402,10 +402,10 @@ void upic::runPreviewRouterChecks (upic::SelfTest& t)
            "R6.3 an extraction claim clears the ordinary record");
 
     // The A/B toggle is a new extraction generation on the same route.
-    mc.sampleExtractPreviewForTest();
+    SelfTestAccess::sampleExtractPreview (mc);
     check (mc.audioPreviewRouteForTest() == AudioPreviewRoute::sampleExtract
            && mc.sampleExtractPreviewRouteForTest() == SampleExtractRoute::original
-           && ! mc.sampleExtractPreviewRequestedExtractedForTest()
+           && ! SelfTestAccess::sampleExtractPreviewRequestedExtracted (mc)
            && mc.sampleExtractPreviewGenerationForTest() > extractionAgain
            && mc.audioPreviewRouteGenerationForTest()
                 == mc.sampleExtractPreviewGenerationForTest(),
@@ -472,7 +472,7 @@ void upic::runPreviewRouterChecks (upic::SelfTest& t)
     check (mc.audioPreviewRouteForTest() == AudioPreviewRoute::scrub,
            "R6.3 a claim after the boundary is accepted again");
 
-    mc.sampleExtractPreviewForTest();
+    SelfTestAccess::sampleExtractPreview (mc);
     check (mc.audioPreviewRouteForTest() == AudioPreviewRoute::sampleExtract,
            "R6.3 the extraction route is armed before the host release");
     mc.releaseResources();
@@ -481,7 +481,7 @@ void upic::runPreviewRouterChecks (upic::SelfTest& t)
            && mc.sampleExtractPublishedRouteIsNoneForTest(),
            "R6.3 a host release ends the extraction route and publishes none");
     mc.prepareToPlay (512, sr);
-    mc.sampleExtractPreviewForTest();
+    SelfTestAccess::sampleExtractPreview (mc);
     check (mc.audioPreviewRouteForTest() == AudioPreviewRoute::sampleExtract,
            "R6.3 the extraction claim is accepted again after the release");
 

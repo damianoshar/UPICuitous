@@ -1,6 +1,7 @@
 #pragma once
 
 #include "SelfTestWP7Shared.h"
+#include "SelfTestAccess.h"
 
 //==============================================================================
 // The WP7 realtime checks (R8.4).
@@ -37,7 +38,7 @@ inline void runWP7RealtimeChecks (SelfTest& t)
             check (mc.setSampleSlotForTest (0, sine, sr),
                    "wp7 realtime: the preview material is installed");
             mc.openSampleExtractForTest();
-            mc.sampleExtractPreviewForTest();
+            SelfTestAccess::sampleExtractPreview (mc);
             check (mc.sampleExtractPreviewActiveForTest(),
                    "wp7 realtime: the extracted preview is armed");
 
@@ -63,7 +64,7 @@ inline void runWP7RealtimeChecks (SelfTest& t)
                 mc.getNextAudioBlock (info);
             }
 
-            check (mc.sampleExtractSnapshotMatchesPreviewForTest(),
+            check (SelfTestAccess::sampleExtractSnapshotMatchesPreview (mc),
                    "wp7 realtime: the snapshot carries the exact converted preview wave");
 
             upic::allocCount = 0;
@@ -90,7 +91,7 @@ inline void runWP7RealtimeChecks (SelfTest& t)
             // The original side follows the same immutable route and must be
             // allocation-free too, including its first block after the A/B
             // switch publishes a new generation.
-            mc.sampleExtractPreviewForTest();
+            SelfTestAccess::sampleExtractPreview (mc);
             upic::allocCount = 0;
             upic::allocCounting = true;
             out.clear();
@@ -119,7 +120,7 @@ inline void runWP7RealtimeChecks (SelfTest& t)
 
             // An ordinary scrub is another preview route. It cancels the
             // extraction route instead of mixing the two materials.
-            mc.sampleExtractPreviewForTest();
+            SelfTestAccess::sampleExtractPreview (mc);
             check (mc.sampleExtractPreviewRouteForTest()
                        == SampleExtractRoute::extracted,
                    "wp7 realtime: the extracted route is armed before the scrub");
