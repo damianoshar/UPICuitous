@@ -1,6 +1,7 @@
 #include <JuceHeader.h>
 #include "../MainComponent.h"
 #include "SelfTest.h"
+#include "SelfTestAccess.h"
 #include "../ModelSnapshot.h"
 #include "../SnapshotPublisher.h"
 #include "../AllocCounter.h"
@@ -213,7 +214,7 @@ void upic::runSnapshotPublisherChecks (upic::SelfTest& t)
                juce::String (mc.modelSnapshotPublishCount() - beforeLoad) + " publish(es)");
 
         render();           // absorb the load
-        mc.clickPlayForTest();
+        SelfTestAccess::clickPlay (mc);
         const float loudPeak = peakOver (6);
         check (loudPeak > 0.001f,
                "R6.2 the audio thread renders the published piece",
@@ -224,7 +225,7 @@ void upic::runSnapshotPublisherChecks (upic::SelfTest& t)
         check (mc.loadFromVar (juce::JSON::parse (silent)),
                "R6.2 the silent piece loads");
         render();           // absorb the load
-        mc.clickPlayForTest();
+        SelfTestAccess::clickPlay (mc);
         const float silentPeak = peakOver (6);
         check (silentPeak < 0.001f,
                "R6.2 the audio thread renders the newest snapshot",

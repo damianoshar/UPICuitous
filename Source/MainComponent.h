@@ -751,8 +751,6 @@ public:
     juce::String lastUserLibraryFailureTextForTest() const
     { return lastUserLibraryFailureText; }
 
-    // WP7: the sample extraction panel and a synthetic material for its
-    // checks. The material is installed exactly like a decoded file.
     // WP7: the overlay closes with Escape, like the other editors.
     bool sampleExtractEscapeForTest()
     {
@@ -762,20 +760,6 @@ public:
     }
     void openSampleExtractForTest() { openSampleExtractPanel(); }
     void closeSampleExtractForTest() { closeSampleExtractPanel(); }
-    void sampleExtractDetectForTest()
-    {
-        if (sampleExtractPanel == nullptr) return;
-        // Use the panel's command callback, not the analysis method alone:
-        // the real Detect button also refreshes the published preview route.
-        if (sampleExtractPanel->onDetect) sampleExtractPanel->onDetect();
-        else sampleExtractPanel->analyse();
-    }
-    void sampleExtractAlignForTest()
-    {
-        if (sampleExtractPanel == nullptr) return;
-        if (sampleExtractPanel->onAlign) sampleExtractPanel->onAlign();
-        else sampleExtractPanel->alignCycle();
-    }
     void sampleExtractPreviewForTest() { previewSampleExtract(); }
     void cancelSampleExtractPreviewGenerationForTest (std::uint64_t generation)
     { cancelSampleExtractPreviewGeneration (generation); }
@@ -828,26 +812,10 @@ public:
     bool setSampleSlotForTest (int slotIndex, const juce::AudioBuffer<float>& data, double sampleRate);
     bool sampleTrimForTest (int startFrame, int endFrame)
     { return waveEd.trimSampleForTest (startFrame, endFrame); }
-    void sampleReverseForTest()
-    {
-        revBtn.setToggleState (! revBtn.getToggleState(), juce::dontSendNotification);
-        revBtn.onClick();
-    }
     void sampleMaterialModeForTest()
     {
         drawMatMode = 1;
         updateSampleView();
-    }
-    void sampleRefForTest (double hz)
-    {
-        drawMatMode = 1;
-        refSlider.setValue (hz, juce::dontSendNotification);
-        refSlider.onValueChange();
-    }
-    void sampleLevelForTest (double level)
-    {
-        levelSlider.setValue (level, juce::dontSendNotification);
-        levelSlider.onValueChange();
     }
     bool sampleExtractPreviewMatchesWaveForTest (int waveId) const
     {
@@ -882,18 +850,6 @@ public:
     void sampleExtractScrubForTest (double timeSec)
     {
         if (score.onScrubPreview) score.onScrubPreview (timeSec);
-    }
-    void sampleExtractFreezeForTest (double timeSec)
-    {
-        if (score.onScrubFreezeStart) score.onScrubFreezeStart (timeSec);
-    }
-    void sampleExtractFreezeStopForTest()
-    {
-        if (score.onScrubFreezeStop) score.onScrubFreezeStop();
-    }
-    void sampleExtractFreezeCancelForTest()
-    {
-        if (score.onScrubFreezeCancel) score.onScrubFreezeCancel();
     }
 
     // WP7 route arbitration: force a route change immediately after the
@@ -1091,15 +1047,6 @@ public:
     int workspacePageForCanvasForTest (int i) const { return workspace.pageForCanvas (i); }
     double workspaceSplitForTest() const { return workspace.getSplit(); }
     void setWorkspaceSplitForTest (double f) { workspace.setSplit (f); }
-    // R3.5: the split is a drag - the command opens at the drag's start and
-    // closes at its end, and the moves in between join it. The door drives
-    // the whole drag, the way the mouse does.
-    void workspaceSplitDragForTest (double f)
-    {
-        if (workspaceSplitter.onSplitStart) workspaceSplitter.onSplitStart();
-        if (workspaceSplitter.onSplit) workspaceSplitter.onSplit (f);
-        if (workspaceSplitter.onSplitEnd) workspaceSplitter.onSplitEnd();
-    }
     int workspaceActiveCanvasForTest() const { return workspace.activeCanvas(); }
     int workspaceActivePageForTest() const { return workspace.getActivePage(); }
     // A canvas of the workspace (0 is the app's own canvas).
@@ -1189,8 +1136,6 @@ public:
     void startPlaybackForTest() { startPlayback(); }
     void stopPlaybackForTest() { stopPlayback(); }
     void seekPlayheadForTest (double t) { seekPlayhead (t); }
-    void clickPlayForTest() { playBtn.onClick(); }
-    void clickStopForTest() { stopBtn.onClick(); }
     void injectOscMessageForTest (const juce::OSCMessage& m) { osc.handleMessageForTest (m); }
     void updateExternalScrubForTest (double nowMs) { updateExternalScrub (nowMs); }
     // M6: the audio thread's mailbox. The selftest has no message loop, so
@@ -1324,16 +1269,6 @@ public:
     {
         return (int) (sizeof (modulationControls) / sizeof (modulationControls[0]));
     }
-    juce::Component* modulationControlForTest (int role) const
-    {
-        if (role < 0 || role >= modulationControlCountForTest()) return nullptr;
-        return modulationControls[(size_t) role].control;
-    }
-    juce::Component* modulationControlLabelForTest (int role) const
-    {
-        if (role < 0 || role >= modulationControlCountForTest()) return nullptr;
-        return modulationControls[(size_t) role].label;
-    }
     // R5.10: the sample material, the live input and the phase modulation
     // bindings. The suites pin the edge's roles against the app's widgets;
     // the production code never reads the binding through this.
@@ -1369,16 +1304,6 @@ public:
     {
         return (int) (sizeof (phaseModulationControls) / sizeof (phaseModulationControls[0]));
     }
-    juce::Component* phaseModulationControlForTest (int role) const
-    {
-        if (role < 0 || role >= phaseModulationControlCountForTest()) return nullptr;
-        return phaseModulationControls[(size_t) role].control;
-    }
-    juce::Component* phaseModulationControlLabelForTest (int role) const
-    {
-        if (role < 0 || role >= phaseModulationControlCountForTest()) return nullptr;
-        return phaseModulationControls[(size_t) role].label;
-    }
 
     // --- R1.2: the panels below the toolbar ------------------------------
     // The bottom half of the window, for the characterization suite that
@@ -1404,35 +1329,8 @@ public:
         }
     }
     juce::Rectangle<int> arcListPanelBoundsForTest() const { return arcListPanel.getBounds(); }
-    // R3.5: the arc list's per-arc controls (the reverse and the mode).
-    // The panel's own callbacks are the doors the rows use.
-    void arcListReverseForTest (int page, int arcId, bool reversed)
-    {
-        if (arcListPanel.onReverseToggled)
-            arcListPanel.onReverseToggled (page, arcId, reversed);
-    }
-    void arcListModeForTest (int page, int arcId, int mode)
-    {
-        if (arcListPanel.onModeChosen)
-            arcListPanel.onModeChosen (page, arcId, mode);
-    }
     juce::Rectangle<int> workspaceBoundsForTest() const { return workspace.getBounds(); }
     juce::Rectangle<int> workspaceSplitterBoundsForTest() const { return workspaceSplitter.getBounds(); }
-    void setEditorsVisibleForTest (bool wave, bool env)
-    {
-        showWaveEd = wave;
-        showEnvEd = env;
-        waveTog.setToggleState (wave, juce::dontSendNotification);
-        envTog.setToggleState (env, juce::dontSendNotification);
-        resized();
-    }
-    void setArcListVisibleForTest (bool on)
-    {
-        showArcList = on;
-        arcListBtn.setToggleState (on, juce::dontSendNotification);
-        arcListDirty = true;
-        resized();
-    }
 
     // --- R1.3: the overlay cards -----------------------------------------
     // The three in-app overlays (audio, MIDI + OSC settings, clear page)

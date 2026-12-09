@@ -1,6 +1,7 @@
 #include <JuceHeader.h>
 #include "../MainComponent.h"
 #include "SelfTest.h"
+#include "SelfTestAccess.h"
 #include "../TransportStateMachine.h"
 
 #include <optional>
@@ -109,7 +110,7 @@ void upic::runTransportMachineChecks (upic::SelfTest& t)
     // --- the four states and their three questions -------------------------
     checkState (TS::stopped, "R6.1 Stopped is not active and has no stop pending");
 
-    mc.clickPlayForTest();
+    SelfTestAccess::clickPlay (mc);
     checkState (TS::starting, "R6.1 Play from Stopped enters Starting");
 
     // --- the start fade is 30 ms: three 512-sample blocks at 44.1 kHz ------
@@ -123,7 +124,7 @@ void upic::runTransportMachineChecks (upic::SelfTest& t)
            "R6.1 Playing is active with no stop pending");
 
     // --- Play and Stop are no-ops where the table says so ------------------
-    mc.clickPlayForTest();
+    SelfTestAccess::clickPlay (mc);
     checkState (TS::playing, "R6.1 Play while Playing is a no-op");
 
     mc.stopPlaybackForTest();
@@ -152,12 +153,12 @@ void upic::runTransportMachineChecks (upic::SelfTest& t)
     mc.seekPlayheadForTest (0.0);
 
     // --- Play cancels the fade without a block ----------------------------
-    mc.clickPlayForTest();
+    SelfTestAccess::clickPlay (mc);
     settle (3);
     checkState (TS::playing, "R6.1 the transport plays again for the cancel check");
     mc.stopPlaybackForTest();
     checkState (TS::stopping, "R6.1 the fade is under way for the cancel check");
-    mc.clickPlayForTest();
+    SelfTestAccess::clickPlay (mc);
     checkState (TS::playing, "R6.1 Play while Stopping cancels the fade at once");
     mc.stopPlaybackForTest();
     checkState (TS::stopping, "R6.1 Stop begins the fade again");
@@ -169,7 +170,7 @@ void upic::runTransportMachineChecks (upic::SelfTest& t)
     // --- the device-restart edge ------------------------------------------
     // A preparation is not a transport edge: it settles a fade that the
     // audio context can no longer finish, and leaves the steady states alone.
-    mc.clickPlayForTest();
+    SelfTestAccess::clickPlay (mc);
     checkState (TS::starting, "R6.1 the transport is starting before the preparation");
     mc.prepareToPlay (512, 44100.0);
     checkState (TS::playing, "R6.1 a preparation settles Starting to Playing");
@@ -179,7 +180,7 @@ void upic::runTransportMachineChecks (upic::SelfTest& t)
     mc.prepareToPlay (512, 44100.0);
     checkState (TS::stopped, "R6.1 a preparation settles Stopping to Stopped");
 
-    mc.clickPlayForTest();
+    SelfTestAccess::clickPlay (mc);
     settle (3);
     checkState (TS::playing, "R6.1 the transport is playing before the preparation");
     mc.prepareToPlay (512, 44100.0);
@@ -194,7 +195,7 @@ void upic::runTransportMachineChecks (upic::SelfTest& t)
     // --- the fade follows the sample rate ---------------------------------
     // 30 ms at 8 kHz is 240 samples: one 512-sample block finishes it.
     mc.prepareToPlay (512, 8000.0);
-    mc.clickPlayForTest();
+    SelfTestAccess::clickPlay (mc);
     checkState (TS::starting, "R6.1 Play enters Starting at 8 kHz");
     render();
     checkState (TS::playing, "R6.1 the start fade completes in one block at 8 kHz");
@@ -231,7 +232,7 @@ void upic::runTransportMachineChecks (upic::SelfTest& t)
         mc.timerCallback(); // publish the new loopPage to the audio snapshot
         render();           // absorb the change
 
-        mc.clickPlayForTest();
+        SelfTestAccess::clickPlay (mc);
         checkState (TS::starting, "R6.1 Play starts the short page");
         int blocks = 0;
         bool sawStopping = false;
@@ -267,7 +268,7 @@ void upic::runTransportMachineChecks (upic::SelfTest& t)
         check (mc.loadFromVar (juce::JSON::parse (piece)),
                "R6.1 the state machine's piece loads again");
         render(); // absorb the load
-        mc.clickPlayForTest();
+        SelfTestAccess::clickPlay (mc);
         settle (3);
         checkState (TS::playing, "R6.1 the transport plays before the piece is replaced");
 
@@ -354,23 +355,23 @@ void upic::runTransportMachineChecks (upic::SelfTest& t)
                 case TS::starting:
                     mc.stopPlaybackForTest();
                     settle (3);
-                    mc.clickPlayForTest();
+                    SelfTestAccess::clickPlay (mc);
                     break;
                 case TS::playing:
                     mc.stopPlaybackForTest();
                     settle (3);
-                    mc.clickPlayForTest();
+                    SelfTestAccess::clickPlay (mc);
                     mc.prepareToPlay (512, 44100.0); // settles Starting -> Playing
                     break;
                 case TS::stopping:
                     mc.stopPlaybackForTest();
                     settle (3);
-                    mc.clickPlayForTest();
+                    SelfTestAccess::clickPlay (mc);
                     mc.stopPlaybackForTest();
                     break;
             }
 
-            if (c.play) mc.clickPlayForTest();
+            if (c.play) SelfTestAccess::clickPlay (mc);
             else       mc.stopPlaybackForTest();
 
             // the shell's state is the machine's state, and the shell walked

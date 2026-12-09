@@ -1,5 +1,6 @@
 #include <JuceHeader.h>
 #include "SelfTest.h"
+#include "SelfTestAccess.h"
 #include "../MainComponent.h"
 #include "../PhaseModulation.h"
 
@@ -292,14 +293,14 @@ void upic::runPhaseModulationChecks (upic::SelfTest& t)
 
     bool rolesBound = true;
     for (auto role : pm::allControls())
-        if (mc.phaseModulationControlForTest ((int) role) == nullptr) rolesBound = false;
+        if (SelfTestAccess::phaseModulationControl (mc, (int) role) == nullptr) rolesBound = false;
     check (rolesBound, "R5.10 every role of the edge has a widget");
 
-    check (mc.phaseModulationControlForTest ((int) pm::Control::Ops) == ops
-           && mc.phaseModulationControlForTest ((int) pm::Control::Preset) == preset
-           && mc.phaseModulationControlForTest ((int) pm::Control::Ratio) == ratio
-           && mc.phaseModulationControlForTest ((int) pm::Control::IndexEnv) == indexEnv
-           && mc.phaseModulationControlForTest ((int) pm::Control::Import) == import,
+    check (SelfTestAccess::phaseModulationControl (mc, (int) pm::Control::Ops) == ops
+           && SelfTestAccess::phaseModulationControl (mc, (int) pm::Control::Preset) == preset
+           && SelfTestAccess::phaseModulationControl (mc, (int) pm::Control::Ratio) == ratio
+           && SelfTestAccess::phaseModulationControl (mc, (int) pm::Control::IndexEnv) == indexEnv
+           && SelfTestAccess::phaseModulationControl (mc, (int) pm::Control::Import) == import,
            "R5.10 the roles point at the panel's own widgets");
 
     bool edgeTooltips = true;
@@ -307,7 +308,7 @@ void upic::runPhaseModulationChecks (upic::SelfTest& t)
     {
         const char* tip = pm::tooltip (role);
         if (tip == nullptr || *tip == '\0') continue;
-        auto* control = mc.phaseModulationControlForTest ((int) role);
+        auto* control = SelfTestAccess::phaseModulationControl (mc, (int) role);
         edgeTooltips = edgeTooltips && control != nullptr
                        && tooltipOf (control).startsWith (tip);
     }

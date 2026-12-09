@@ -1,6 +1,7 @@
 #include <JuceHeader.h>
 #include "../MainComponent.h"
 #include "SelfTest.h"
+#include "SelfTestAccess.h"
 
 //==============================================================================
 // R0 (refactoring wave R0, part 3): the transport and preview characterization.
@@ -67,7 +68,7 @@ void upic::runTransportPreviewCharacterizationChecks (upic::SelfTest& t)
         mc.stopPlaybackForTest();
         settle (6);
         if (target == TS::stopped) return;
-        mc.clickPlayForTest();
+        SelfTestAccess::clickPlay (mc);
         if (target == TS::starting) return;
         settle (4);
         if (target == TS::playing) return;
@@ -96,7 +97,7 @@ void upic::runTransportPreviewCharacterizationChecks (upic::SelfTest& t)
     {
         driveTo (TS::stopped);
         const int reset0 = mc.engineResetCountForTest();
-        mc.clickPlayForTest();
+        SelfTestAccess::clickPlay (mc);
         check (mc.transportStateForTest() == TS::starting
                && mc.isPlayingForTest() && ! mc.stopPendingForTest()
                && mc.engineResetCountForTest() == reset0 + 1,
@@ -117,7 +118,7 @@ void upic::runTransportPreviewCharacterizationChecks (upic::SelfTest& t)
     {
         driveTo (TS::starting);
         const int reset0 = mc.engineResetCountForTest();
-        mc.clickPlayForTest();
+        SelfTestAccess::clickPlay (mc);
         check (mc.transportStateForTest() == TS::starting
                && mc.engineResetCountForTest() == reset0,
                "R0 the table: Play from Starting is a no-op",
@@ -139,7 +140,7 @@ void upic::runTransportPreviewCharacterizationChecks (upic::SelfTest& t)
     {
         driveTo (TS::playing);
         const int reset0 = mc.engineResetCountForTest();
-        mc.clickPlayForTest();
+        SelfTestAccess::clickPlay (mc);
         check (mc.transportStateForTest() == TS::playing
                && ! mc.stopPendingForTest()
                && mc.engineResetCountForTest() == reset0,
@@ -158,7 +159,7 @@ void upic::runTransportPreviewCharacterizationChecks (upic::SelfTest& t)
         driveTo (TS::stopping);
         const int reset0 = mc.engineResetCountForTest();
         const int seeks = mc.seekCountForTest();
-        mc.clickPlayForTest();
+        SelfTestAccess::clickPlay (mc);
         check (mc.transportStateForTest() == TS::playing
                && ! mc.stopPendingForTest()
                && mc.engineResetCountForTest() == reset0
@@ -186,7 +187,7 @@ void upic::runTransportPreviewCharacterizationChecks (upic::SelfTest& t)
                "R0 a scrub is refused while Playing",
                juce::String ((int) mc.audioPreviewRouteForTest()));
 
-        mc.sampleExtractFreezeForTest (0.1);
+        SelfTestAccess::sampleExtractFreeze (mc, 0.1);
         check (mc.audioPreviewRouteForTest() == AudioPreviewRoute::none,
                "R0 a freeze is refused while Playing",
                juce::String ((int) mc.audioPreviewRouteForTest()));
@@ -213,7 +214,7 @@ void upic::runTransportPreviewCharacterizationChecks (upic::SelfTest& t)
                     == mc.ordinaryPreviewGenerationForTest(),
                "R0 a scrub claims the route while Stopped");
 
-        mc.sampleExtractFreezeForTest (0.1);
+        SelfTestAccess::sampleExtractFreeze (mc, 0.1);
         check (mc.audioPreviewRouteForTest() == AudioPreviewRoute::freeze
                && mc.audioPreviewRouteGenerationForTest()
                     == mc.ordinaryPreviewGenerationForTest(),
@@ -222,7 +223,7 @@ void upic::runTransportPreviewCharacterizationChecks (upic::SelfTest& t)
         // The freeze is no longer the owner: its cancel must not release the
         // scrub that replaced it.
         mc.sampleExtractScrubForTest (0.2);
-        mc.sampleExtractFreezeCancelForTest();
+        SelfTestAccess::sampleExtractFreezeCancel (mc);
         check (mc.audioPreviewRouteForTest() == AudioPreviewRoute::scrub,
                "R0 a stale freeze cancel does not release the scrub",
                juce::String ((int) mc.audioPreviewRouteForTest()));
@@ -234,7 +235,7 @@ void upic::runTransportPreviewCharacterizationChecks (upic::SelfTest& t)
                juce::String ((int) mc.audioPreviewRouteForTest()));
 
         // Play from Stopped, on the other hand, ends the preview routes.
-        mc.clickPlayForTest();
+        SelfTestAccess::clickPlay (mc);
         check (mc.transportStateForTest() == TS::starting
                && mc.audioPreviewRouteForTest() == AudioPreviewRoute::none,
                "R0 Play from Stopped cancels the preview route",

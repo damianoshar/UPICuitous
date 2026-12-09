@@ -14,6 +14,7 @@
 #include <limits>
 #include "../MainComponent.h"
 #include "SelfTest.h"
+#include "SelfTestAccess.h"
 #include "../AllocCounter.h"
 #include "../PageCodec.h"
 #include "../SampleCodec.h"
@@ -509,7 +510,7 @@ void upic::runThreadValueChecks (upic::SelfTest& t)
         check (mc.loadFromVar (juce::JSON::parse (json)),
                "M6 the transport piece loads");
 
-        mc.clickPlayForTest();
+        SelfTestAccess::clickPlay (mc);
 
         juce::AudioBuffer<float> out (2, 512);
         juce::AudioSourceChannelInfo info (&out, 0, out.getNumSamples());
@@ -588,7 +589,7 @@ void upic::runThreadValueChecks (upic::SelfTest& t)
         }
         mc.timerCallback(); // publish the new loopPage to the audio snapshot
 
-        mc.clickPlayForTest();
+        SelfTestAccess::clickPlay (mc);
 
         juce::AudioBuffer<float> out (2, 512);
         juce::AudioSourceChannelInfo info (&out, 0, out.getNumSamples());

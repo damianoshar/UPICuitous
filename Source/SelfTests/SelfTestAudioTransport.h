@@ -14,6 +14,7 @@
 #include <limits>
 #include "../MainComponent.h"
 #include "SelfTest.h"
+#include "SelfTestAccess.h"
 #include "../AllocCounter.h"
 #include "../PageCodec.h"
 #include "../SampleCodec.h"
@@ -675,7 +676,7 @@ void upic::runTransportStateChecks (upic::SelfTest& t)
 
         const int reset0 = mc.engineResetCountForTest();
 
-        mc.clickPlayForTest();
+        SelfTestAccess::clickPlay (mc);
         check (mc.transportStateForTest() == TS::starting
                && mc.isPlayingForTest() && ! mc.stopPendingForTest(),
                "F1: Play enters Starting",
@@ -684,7 +685,7 @@ void upic::runTransportStateChecks (upic::SelfTest& t)
                "F1: a fresh Play re-anchors the voices",
                juce::String (mc.engineResetCountForTest() - reset0) + " reset(s)");
 
-        mc.clickPlayForTest();
+        SelfTestAccess::clickPlay (mc);
         check (mc.transportStateForTest() == TS::starting
                && mc.engineResetCountForTest() == reset0 + 1,
                "F1: a second Play while Starting is a no-op",
@@ -716,7 +717,7 @@ void upic::runTransportStateChecks (upic::SelfTest& t)
                "F1: Starting becomes Playing when the fade completes",
                stateName (mc.transportStateForTest()));
 
-        mc.clickPlayForTest();
+        SelfTestAccess::clickPlay (mc);
         check (mc.transportStateForTest() == TS::playing
                && mc.engineResetCountForTest() == reset0 + 1,
                "F1: a second Play while Playing is a no-op",
@@ -755,7 +756,7 @@ void upic::runTransportStateChecks (upic::SelfTest& t)
 
     // --- Play during Stopping cancels the fade, continuously -------------
     {
-        mc.clickPlayForTest();
+        SelfTestAccess::clickPlay (mc);
         for (int b = 0; b < 3; ++b) render();
         check (mc.transportStateForTest() == TS::playing,
                "F1: the transport plays again for the cancel check",
@@ -768,7 +769,7 @@ void upic::runTransportStateChecks (upic::SelfTest& t)
                "F1: the stop fade is under way",
                juce::String (stopLast, 3));
 
-        mc.clickPlayForTest();
+        SelfTestAccess::clickPlay (mc);
         check (mc.transportStateForTest() == TS::playing
                && ! mc.stopPendingForTest(),
                "F1: Play during Stopping cancels the fade",
@@ -805,7 +806,7 @@ void upic::runTransportStateChecks (upic::SelfTest& t)
                "F1: the PM test piece loads");
         render(); // absorb the load
 
-        mc.clickPlayForTest();
+        SelfTestAccess::clickPlay (mc);
         render();
         check (mc.activeVoiceCountForTest() > 0,
                "F1: playing allocates a PM voice",
@@ -828,7 +829,7 @@ void upic::runTransportStateChecks (upic::SelfTest& t)
         bool finite = true;
         for (int i = 0; i < 100; ++i)
         {
-            if (i % 2 == 0) mc.clickPlayForTest();
+            if (i % 2 == 0) SelfTestAccess::clickPlay (mc);
             else            mc.stopPlaybackForTest();
 
             if (! stateIsLegal (mc.transportStateForTest()))
@@ -889,7 +890,7 @@ void upic::runTransportStateChecks (upic::SelfTest& t)
         mc.timerCallback(); // publish the new loopPage to the audio snapshot
         render();           // absorb the change
 
-        mc.clickPlayForTest();
+        SelfTestAccess::clickPlay (mc);
         int blocks = 0;
         while (mc.transportStateForTest() != TS::stopped && blocks < 40)
         {
@@ -905,7 +906,7 @@ void upic::runTransportStateChecks (upic::SelfTest& t)
                juce::String (mc.publishedPlayheadForTest(), 4));
 
         const int seeksAtEnd = mc.seekCountForTest();
-        mc.clickPlayForTest();
+        SelfTestAccess::clickPlay (mc);
         check (mc.transportStateForTest() == TS::starting
                && mc.seekCountForTest() == seeksAtEnd + 1,
                "F1: Play at the end of a page rewinds",
@@ -930,11 +931,11 @@ void upic::runTransportStateChecks (upic::SelfTest& t)
         render(); // absorb the load
 
         mc.seekPlayheadForTest (1.0);
-        mc.clickPlayForTest();
+        SelfTestAccess::clickPlay (mc);
         render();
 
         const int seeksBeforeSingle = mc.seekCountForTest();
-        mc.clickStopForTest();
+        SelfTestAccess::clickStop (mc);
         check (mc.seekCountForTest() == seeksBeforeSingle
                && mc.playheadForTest() == 1.0,
                "F1: a single Stop does not rewind",
@@ -944,29 +945,29 @@ void upic::runTransportStateChecks (upic::SelfTest& t)
         // a second Stop more than 400 ms later is not a double-click
         juce::Thread::sleep (450);
         const int seeksBeforeSlow = mc.seekCountForTest();
-        mc.clickStopForTest();
+        SelfTestAccess::clickStop (mc);
         check (mc.seekCountForTest() == seeksBeforeSlow
                && mc.playheadForTest() == 1.0,
                "F1: a second Stop after 400 ms does not rewind",
                juce::String (mc.seekCountForTest() - seeksBeforeSlow) + " seek(s)");
 
         // a Play between the two Stops breaks the pair
-        mc.clickPlayForTest();
-        mc.clickStopForTest();
-        mc.clickPlayForTest();
-        mc.clickStopForTest();
+        SelfTestAccess::clickPlay (mc);
+        SelfTestAccess::clickStop (mc);
+        SelfTestAccess::clickPlay (mc);
+        SelfTestAccess::clickStop (mc);
         check (mc.seekCountForTest() == seeksBeforeSlow
                && mc.playheadForTest() == 1.0,
                "F1: Play between two Stops prevents the rewind",
                juce::String (mc.seekCountForTest() - seeksBeforeSlow) + " seek(s)");
         for (int b = 0; b < 4; ++b) render();
 
-        mc.clickPlayForTest();
+        SelfTestAccess::clickPlay (mc);
         render();
         const int seeksBeforeDouble = mc.seekCountForTest();
-        mc.clickStopForTest();
+        SelfTestAccess::clickStop (mc);
         juce::Thread::sleep (50);
-        mc.clickStopForTest();
+        SelfTestAccess::clickStop (mc);
         check (mc.seekCountForTest() == seeksBeforeDouble + 1,
                "F1: a real double-click rewinds",
                juce::String (mc.seekCountForTest() - seeksBeforeDouble) + " seek(s)");

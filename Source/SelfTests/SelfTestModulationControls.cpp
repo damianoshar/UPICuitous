@@ -1,5 +1,6 @@
 #include <JuceHeader.h>
 #include "SelfTest.h"
+#include "SelfTestAccess.h"
 #include "SelfTestPageAccess.h"
 #include "../MainComponent.h"
 #include "../ModulationControls.h"
@@ -205,7 +206,7 @@ void upic::runModulationControlsChecks (upic::SelfTest& t)
     bool sameWidgets = true;
     for (int role = 0; role < mc.modulationControlCountForTest(); ++role)
     {
-        auto* w = mc.modulationControlForTest (role);
+        auto* w = SelfTestAccess::modulationControl (mc, role);
         if (w == nullptr) { allBound = false; continue; }
         switch ((moc::Control) role)
         {
@@ -218,15 +219,15 @@ void upic::runModulationControlsChecks (upic::SelfTest& t)
     check (allBound, "R5.9 every modulation role is bound to a widget",
            juce::String (mc.modulationControlCountForTest()) + " roles");
     check (sameWidgets
-           && mc.modulationControlLabelForTest ((int) moc::Control::Modulator) == modLab
-           && mc.modulationControlLabelForTest ((int) moc::Control::Target) == tgtLab
-           && mc.modulationControlLabelForTest ((int) moc::Control::Depth) == depLab,
+           && SelfTestAccess::modulationControlLabel (mc, (int) moc::Control::Modulator) == modLab
+           && SelfTestAccess::modulationControlLabel (mc, (int) moc::Control::Target) == tgtLab
+           && SelfTestAccess::modulationControlLabel (mc, (int) moc::Control::Depth) == depLab,
            "R5.9 the roles are the card's own controls");
 
     juce::String fromEdge;
     for (auto& cell : moc::describe().card)
     {
-        auto* w = mc.modulationControlForTest ((int) cell.control);
+        auto* w = SelfTestAccess::modulationControl (mc, (int) cell.control);
         if (w == nullptr) continue;
         if (fromEdge.isNotEmpty()) fromEdge += ", ";
         fromEdge += w->getName() + "|" + kindOf (w);
@@ -237,7 +238,7 @@ void upic::runModulationControlsChecks (upic::SelfTest& t)
     bool wordsMatch = true;
     for (int role = 0; role < mc.modulationControlCountForTest(); ++role)
         if (juce::String (moc::tooltip ((moc::Control) role))
-            != tooltipOf (mc.modulationControlForTest (role)))
+            != tooltipOf (SelfTestAccess::modulationControl (mc, role)))
             wordsMatch = false;
     check (wordsMatch, "R5.9 the card's tooltips are the edge's wording",
            tooltipOf (modBox));

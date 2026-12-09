@@ -69,7 +69,7 @@ inline void runWP7IndependenceChecks (SelfTest& t)
                    "wp7 routes: the preview material is installed");
 
             mc.openSampleExtractForTest();
-            mc.sampleExtractDetectForTest();
+            SelfTestAccess::sampleExtractDetect (mc);
             mc.sampleExtractPreviewForTest();
             check (mc.sampleExtractPreviewUsesCycleForTest()
                    && mc.audioPreviewRouteForTest() == AudioPreviewRoute::sampleExtract
@@ -143,7 +143,7 @@ inline void runWP7IndependenceChecks (SelfTest& t)
             check (mc.audioPreviewRouteForTest() == AudioPreviewRoute::scrub,
                    "wp7 routes: closing extraction does not steal the scrub route");
 
-            mc.sampleExtractFreezeForTest (0.1);
+            SelfTestAccess::sampleExtractFreeze (mc, 0.1);
             check (mc.audioPreviewRouteForTest() == AudioPreviewRoute::freeze
                    && mc.audioPreviewRouteGenerationForTest()
                         == mc.ordinaryPreviewGenerationForTest()
@@ -153,7 +153,7 @@ inline void runWP7IndependenceChecks (SelfTest& t)
             // A freeze-tail update is a new versioned record, published with
             // a matching route token. The held voice keeps its transport, but
             // no audio block may combine the new deadline with an old token.
-            mc.sampleExtractFreezeStopForTest();
+            SelfTestAccess::sampleExtractFreezeStop (mc);
             check (mc.audioPreviewRouteForTest() == AudioPreviewRoute::freeze
                    && mc.audioPreviewRouteGenerationForTest()
                         == mc.ordinaryPreviewGenerationForTest()
@@ -190,7 +190,7 @@ inline void runWP7IndependenceChecks (SelfTest& t)
             check (mc.audioPreviewRouteForTest() == AudioPreviewRoute::freeze,
                    "wp7 routes: invalidating extraction does not steal the freeze route");
 
-            mc.sampleExtractFreezeCancelForTest();
+            SelfTestAccess::sampleExtractFreezeCancel (mc);
             check (mc.audioPreviewRouteForTest() == AudioPreviewRoute::none,
                    "wp7 routes: cancelling the freeze releases the route");
 
@@ -209,7 +209,7 @@ inline void runWP7IndependenceChecks (SelfTest& t)
                 messages->runDispatchLoopUntil (20);
 #endif
             mc.openSampleExtractForTest();
-            mc.sampleExtractDetectForTest();
+            SelfTestAccess::sampleExtractDetect (mc);
             mc.sampleExtractPreviewForTest();
             check (mc.sampleExtractPreviewRouteForTest()
                        == SampleExtractRoute::extracted
@@ -304,7 +304,7 @@ inline void runWP7IndependenceChecks (SelfTest& t)
             // Play owns the score output. It ends the ordinary request, and
             // no new scrub/freeze claim is accepted until the transport is
             // stopped again.
-            mc.sampleExtractFreezeForTest (0.2);
+            SelfTestAccess::sampleExtractFreeze (mc, 0.2);
             check (mc.audioPreviewRouteForTest() == AudioPreviewRoute::freeze,
                    "wp7 routes: the freeze route is armed before transport start");
             mc.startPlaybackForTest();
@@ -469,7 +469,7 @@ inline void runWP7IndependenceChecks (SelfTest& t)
                        0, sineBuffer (441.0, 88200, sr), sr),
                    "wp7 route audio: the extraction material is installed");
             mc.openSampleExtractForTest();
-            mc.sampleExtractDetectForTest();
+            SelfTestAccess::sampleExtractDetect (mc);
             mc.sampleExtractPreviewForTest();
             check (mc.audioPreviewRouteForTest() == AudioPreviewRoute::sampleExtract,
                    "wp7 route audio: the extraction route is armed");
@@ -521,7 +521,7 @@ inline void runWP7IndependenceChecks (SelfTest& t)
                 if ((i & 1) == 0)
                     mc.sampleExtractScrubForTest (0.01 + (double) i * 0.001);
                 else
-                    mc.sampleExtractFreezeForTest (0.01 + (double) i * 0.001);
+                    SelfTestAccess::sampleExtractFreeze (mc, 0.01 + (double) i * 0.001);
             }
             writerDone.store (true, std::memory_order_release);
             audioReader.join();

@@ -1,6 +1,7 @@
 #include <JuceHeader.h>
 #include "../MainComponent.h"
 #include "SelfTest.h"
+#include "SelfTestAccess.h"
 
 //==============================================================================
 // R3.5: the edits become commands.
@@ -317,7 +318,7 @@ void upic::runModelCommandChecks (SelfTest& t)
 
         {
             const auto before = state (mc);
-            mc.sampleReverseForTest();
+            SelfTestAccess::sampleReverse (mc);
 
             const auto after = state (mc);
             expectCommand (t, "the material's reverse", "Reverse the material", before, after);
@@ -327,7 +328,7 @@ void upic::runModelCommandChecks (SelfTest& t)
 
         {
             const auto before = state (mc);
-            mc.sampleLevelForTest (0.5);
+            SelfTestAccess::sampleLevel (mc, 0.5);
 
             const auto after = state (mc);
             expectCommand (t, "the material's level", "Slot level", before, after);
@@ -480,7 +481,7 @@ void upic::runModelCommandChecks (SelfTest& t)
 
         {
             const auto before = state (mc);
-            mc.arcListReverseForTest (0, 1, true);
+            SelfTestAccess::arcListReverse (mc, 0, 1, true);
 
             const auto after = state (mc);
             expectCommand (t, "the arc's reverse", "Arc reverse", before, after);
@@ -490,7 +491,7 @@ void upic::runModelCommandChecks (SelfTest& t)
 
         {
             const auto before = state (mc);
-            mc.arcListModeForTest (0, 1, 2);
+            SelfTestAccess::arcListMode (mc, 0, 1, 2);
 
             const auto after = state (mc);
             expectCommand (t, "the arc's pitch mode", "Arc pitch mode", before, after);
@@ -511,7 +512,7 @@ void upic::runModelCommandChecks (SelfTest& t)
                "the workspace split: the workspace opens");
 
         const auto before = state (mc);
-        mc.workspaceSplitDragForTest (0.7);
+        SelfTestAccess::workspaceSplitDrag (mc, 0.7);
 
         const auto after = state (mc);
         expectCommand (t, "the workspace split", "Resize the workspace", before, after);

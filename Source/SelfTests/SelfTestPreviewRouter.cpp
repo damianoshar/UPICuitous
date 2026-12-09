@@ -5,6 +5,7 @@
 
 #include "../MainComponent.h"
 #include "SelfTest.h"
+#include "SelfTestAccess.h"
 
 //==============================================================================
 // R6.3: the preview routes.
@@ -289,7 +290,7 @@ void upic::runPreviewRouterChecks (upic::SelfTest& t)
                 == mc.scrubPreviewActiveForTest(),
            "R6.3 the shell's doors read the router, not a second copy");
 
-    mc.sampleExtractFreezeForTest (0.5);
+    SelfTestAccess::sampleExtractFreeze (mc, 0.5);
     const auto freezeGeneration = mc.ordinaryPreviewGenerationForTest();
     const auto transitionStart = mc.scrubFreezeTransitionStartForTest();
     const auto transitionEnd = mc.scrubFreezeTransitionEndForTest();
@@ -307,7 +308,7 @@ void upic::runPreviewRouterChecks (upic::SelfTest& t)
 
     // A tail is a new record generation of the same freeze: the held voice
     // and the crossfade window do not restart.
-    mc.sampleExtractFreezeStopForTest();
+    SelfTestAccess::sampleExtractFreezeStop (mc);
     const auto tailGeneration = mc.ordinaryPreviewGenerationForTest();
     check (mc.audioPreviewRouteForTest() == AudioPreviewRoute::freeze
            && mc.audioPreviewRouteGenerationForTest() == tailGeneration
@@ -337,16 +338,16 @@ void upic::runPreviewRouterChecks (upic::SelfTest& t)
            "R6.3 a stale freeze-tail update is ignored");
 
     // The stale freeze's cancel must not release the scrub either.
-    mc.sampleExtractFreezeCancelForTest();
+    SelfTestAccess::sampleExtractFreezeCancel (mc);
     check (mc.audioPreviewRouteForTest() == AudioPreviewRoute::scrub
            && mc.scrubPreviewActiveForTest(),
            "R6.3 a stale freeze cancel does not release the scrub");
 
     // The owning freeze's cancel ends the route and clears the record.
-    mc.sampleExtractFreezeForTest (0.1);
+    SelfTestAccess::sampleExtractFreeze (mc, 0.1);
     check (mc.audioPreviewRouteForTest() == AudioPreviewRoute::freeze,
            "R6.3 the freeze owns the token before its cancel");
-    mc.sampleExtractFreezeCancelForTest();
+    SelfTestAccess::sampleExtractFreezeCancel (mc);
     check (mc.audioPreviewRouteForTest() == AudioPreviewRoute::none
            && ! mc.scrubPreviewActiveForTest()
            && ! mc.scrubFreezeActiveForTest()
@@ -372,7 +373,7 @@ void upic::runPreviewRouterChecks (upic::SelfTest& t)
     check (mc.setSampleSlotForTest (0, sine, sr),
            "R6.3 the extraction material is installed");
     mc.openSampleExtractForTest();
-    mc.sampleExtractDetectForTest();
+    SelfTestAccess::sampleExtractDetect (mc);
     mc.sampleExtractPreviewForTest();
     const auto extractionGeneration = mc.sampleExtractPreviewGenerationForTest();
     check (mc.audioPreviewRouteForTest() == AudioPreviewRoute::sampleExtract
@@ -431,7 +432,7 @@ void upic::runPreviewRouterChecks (upic::SelfTest& t)
         check (pageMc.pageCountForTest() == 2,
                "R6.3 the two-page fixture has two pages");
 
-        pageMc.sampleExtractFreezeForTest (0.25);
+        SelfTestAccess::sampleExtractFreeze (pageMc, 0.25);
         const auto pageGeneration = pageMc.ordinaryPreviewGenerationForTest();
         check (pageMc.audioPreviewRouteForTest() == AudioPreviewRoute::freeze,
                "R6.3 the freeze is armed before the page change");
@@ -491,7 +492,7 @@ void upic::runPreviewRouterChecks (upic::SelfTest& t)
         check (doomed.loadFromVar (juce::JSON::parse (onePagePiece)),
                "R6.3 the shutdown fixture loads");
         doomed.prepareToPlay (512, sr);
-        doomed.sampleExtractFreezeForTest (0.25);
+        SelfTestAccess::sampleExtractFreeze (doomed, 0.25);
         auto gate = doomed.audioPreviewCallbackGateClosedFlagForTest();
         check (gate != nullptr && ! gate->load (std::memory_order_acquire)
                && doomed.audioPreviewRouteForTest() == AudioPreviewRoute::freeze,

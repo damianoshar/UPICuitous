@@ -56,7 +56,7 @@ inline void runWP7PanelChecks (SelfTest& t)
                    "wp7 panel: opening publishes a preview generation",
                    juce::String (openGeneration));
 
-            mc.sampleExtractDetectForTest();
+            SelfTestAccess::sampleExtractDetect (mc);
             const uint64_t detectGeneration = mc.sampleExtractPreviewGenerationForTest();
             check (detectGeneration > openGeneration,
                    "wp7 panel: a new analysis advances the preview generation",
@@ -74,7 +74,7 @@ inline void runWP7PanelChecks (SelfTest& t)
             mc.sampleExtractSetEnvelopeModeForTest (upic::EnvelopeMode::Peak);
             check ((int) mc.sampleExtractEnvelopePointsForTest().size() == 256,
                    "wp7 panel: the Peak mode also produces a contour");
-            mc.sampleExtractAlignForTest();
+            SelfTestAccess::sampleExtractAlign (mc);
             const uint64_t alignGeneration = mc.sampleExtractPreviewGenerationForTest();
             check (alignGeneration > detectGeneration,
                    "wp7 panel: a new alignment advances the preview generation",
@@ -328,12 +328,12 @@ inline void runWP7PanelChecks (SelfTest& t)
                 check (failed.setSampleSlotForTest (0, silence, sr),
                        "wp7 panel: the silent fixture is installed");
                 failed.openSampleExtractForTest();
-                failed.sampleExtractDetectForTest();
+                SelfTestAccess::sampleExtractDetect (failed);
                 check (failed.sampleExtractCycleLengthForTest() == 0
                        && failed.sampleExtractPreviewRouteForTest()
                             == SampleExtractRoute::original,
                        "wp7 panel: a failed detection refuses to claim an extracted cycle");
-                failed.sampleExtractAlignForTest();
+                SelfTestAccess::sampleExtractAlign (failed);
                 check (failed.sampleExtractCycleLengthForTest() == 0
                        && failed.sampleExtractPreviewRouteForTest()
                             == SampleExtractRoute::original,
@@ -369,7 +369,7 @@ inline void runWP7PanelChecks (SelfTest& t)
 
                 invalid.openSampleExtractForTest();
                 const uint64_t reverseGeneration = invalid.sampleExtractPreviewGenerationForTest();
-                invalid.sampleReverseForTest();
+                SelfTestAccess::sampleReverse (invalid);
                 check (! SelfTestAccess::sampleExtractPanelOpen (invalid)
                        && ! invalid.sampleExtractPreviewActiveForTest()
                        && invalid.sampleExtractPreviewGenerationForTest() > reverseGeneration
@@ -380,7 +380,7 @@ inline void runWP7PanelChecks (SelfTest& t)
 
                 invalid.openSampleExtractForTest();
                 const uint64_t refGeneration = invalid.sampleExtractPreviewGenerationForTest();
-                invalid.sampleRefForTest (330.0);
+                SelfTestAccess::sampleRef (invalid, 330.0);
                 check (! SelfTestAccess::sampleExtractPanelOpen (invalid)
                        && ! invalid.sampleExtractPreviewActiveForTest()
                        && invalid.sampleExtractPreviewGenerationForTest() > refGeneration
@@ -391,7 +391,7 @@ inline void runWP7PanelChecks (SelfTest& t)
 
                 invalid.openSampleExtractForTest();
                 const uint64_t levelGeneration = invalid.sampleExtractPreviewGenerationForTest();
-                invalid.sampleLevelForTest (0.5);
+                SelfTestAccess::sampleLevel (invalid, 0.5);
                 check (! SelfTestAccess::sampleExtractPanelOpen (invalid)
                        && ! invalid.sampleExtractPreviewActiveForTest()
                        && invalid.sampleExtractPreviewGenerationForTest() > levelGeneration

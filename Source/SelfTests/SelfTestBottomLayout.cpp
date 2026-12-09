@@ -194,7 +194,7 @@ void upic::runBottomLayoutCharacterizationChecks (upic::SelfTest& t)
         const auto bothScore = mc.scoreBoundsForTest();
         const auto bothWave = mc.waveEditorBoundsForTest();
 
-        mc.setEditorsVisibleForTest (false, false);
+        SelfTestAccess::setEditorsVisible (mc, false, false);
         const auto noScore = mc.scoreBoundsForTest();
         check (noScore.getHeight() > bothScore.getHeight(),
                "R1.2 hiding both editors gives the canvas their height",
@@ -207,7 +207,7 @@ void upic::runBottomLayoutCharacterizationChecks (upic::SelfTest& t)
                mc.voiceButtonBoundsForTest (0).toString() + " / "
                  + mc.viewBarBoundsForTest().toString());
 
-        mc.setEditorsVisibleForTest (true, false);
+        SelfTestAccess::setEditorsVisible (mc, true, false);
         const auto oneWave = mc.waveEditorBoundsForTest();
         check (SelfTestAccess::waveEditorVisible (mc) && ! SelfTestAccess::envelopeEditorVisible (mc),
                "R1.2 the envelope editor can be hidden on its own");
@@ -217,7 +217,7 @@ void upic::runBottomLayoutCharacterizationChecks (upic::SelfTest& t)
                "R1.2 one editor takes the width the two shared",
                bothWave.toString() + " -> " + oneWave.toString());
 
-        mc.setEditorsVisibleForTest (true, true);
+        SelfTestAccess::setEditorsVisible (mc, true, true);
     }
 
     // --- the focus views -----------------------------------------------------
@@ -255,7 +255,7 @@ void upic::runBottomLayoutCharacterizationChecks (upic::SelfTest& t)
     // --- the arc list --------------------------------------------------------
     {
         mc.setSize (1280, 800);
-        mc.setArcListVisibleForTest (true);
+        SelfTestAccess::setArcListVisible (mc, true);
         const auto arc = mc.arcListPanelBoundsForTest();
         const auto score = mc.scoreBoundsForTest();
         check (SelfTestAccess::arcListPanelVisible (mc) && ! arc.isEmpty()
@@ -269,7 +269,7 @@ void upic::runBottomLayoutCharacterizationChecks (upic::SelfTest& t)
         check (score.getWidth() >= 240,
                "R1.2 the arc list leaves the canvas its minimum",
                score.toString());
-        mc.setArcListVisibleForTest (false);
+        SelfTestAccess::setArcListVisible (mc, false);
     }
 
     // --- the workspace -------------------------------------------------------

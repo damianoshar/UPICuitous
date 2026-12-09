@@ -1,6 +1,7 @@
 #include <JuceHeader.h>
 #include "../MainComponent.h"
 #include "SelfTest.h"
+#include "SelfTestAccess.h"
 #include "SelfTestPageAccess.h"
 #include "../AllocCounter.h"
 
@@ -1743,9 +1744,9 @@ void upic::runFocusChecks (upic::SelfTest& t)
     }
 
     // the transport still works while focused
-    mc.clickPlayForTest();
+    SelfTestAccess::clickPlay (mc);
     check (mc.isPlayingForTest(), "F4 the transport works while a panel is focused");
-    mc.clickStopForTest();
+    SelfTestAccess::clickStop (mc);
 
     // the view state is untouched by the focus
     check (scoreEd->getTimeZoom() == zoomBefore
