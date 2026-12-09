@@ -823,6 +823,16 @@ void ScoreView::paint (juce::Graphics& g)
         }
     }
 
+    if (playhead >= 0.0)
+    {
+        const auto plot = plotArea();
+        const float x = plot.getX()
+            + (float) juce::jlimit (0.0, 1.0, playhead) * plot.getWidth();
+        g.setColour (juce::Colour (0xffffa040));
+        g.drawVerticalLine ((int) x, plot.getY(), plot.getBottom());
+        g.fillRect (x - 3.0f, plot.getY(), 6.0f, 5.0f);
+    }
+
     if (showSecondLayer)
     {
         const juce::Colour layerColour (0xff7fd8e8);

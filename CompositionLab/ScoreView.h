@@ -47,6 +47,9 @@ public:
     // -1 = all voices.
     void setVoiceFilter (int voice)   { voiceFilter = voice; repaint(); }
 
+    // 0..1 across the score's time range; negative hides the playhead.
+    void setPlayhead (double fraction) { playhead = fraction; repaint(); }
+
     void paint (juce::Graphics& g) override;
     void mouseMove (const juce::MouseEvent& e) override;
     void mouseExit (const juce::MouseEvent& e) override;
@@ -90,6 +93,7 @@ private:
         = compositionlab::ScoreColourMode::Material;
     int voiceFilter = -1;
     int hoveredEvent = -1;
+    double playhead = -1.0;
 
     double timeEnd = 4.0;
     int pitchLo = 0;

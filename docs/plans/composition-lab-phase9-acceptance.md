@@ -28,7 +28,9 @@ Evidence tags: **[R]** reproduced in this workspace; **[C]** code-inspected;
 | Host ASan | `scripts/host-asan.ps1` (build-asan, RelWithDebInfo) | **4,786 / 0, no sanitizer report [R]** |
 | L-system grafts | engine probe + `--generator-check` | visible A-D and silent a-d grafts, malformed graft refused [R] |
 | MIDI import | `--midi-import-check <doc>` | export/import round-trip, format 1, pitch bend, tempo/meter [R] |
-| Lab playback | `--playback-check` | cursor, end silence and reset; Play/Stop opens the device lazily [R] |
+| Lab playback | `--playback-check` | seek, cursor, end silence and reset; Play/Stop opens the device lazily [R] |
+| Lab scrubbing | `--playback-check` + playhead slider | slider seeks the buffer, the timer drives the slider/time and the score playhead [R; live device U] |
+| Image decoding | `--image-check` + engine `ImagePgm` test | PNG/JPEG via JUCE and BMP via the engine parser become PGM, with refusals [R] |
 | 3D point files | engine `PointCloud` test + `--station-check` | OBJ and ASCII PLY parse/write, refusals, station model [R] |
 | Boundary gate | `UPICuitous/scripts/check-boundaries.ps1` | **6 rules / 0 violations [R]** |
 | Generators | `CompositionLab.exe --generator-check` | **12 generators, deterministic, documents reload [R]** |
@@ -83,7 +85,7 @@ at 1440x860:
 - `docs/screenshots/compositionlab-export.png` (Export tab)
 - `docs/screenshots/compositionlab-new.png` (a new, empty composition)
 - `docs/screenshots/compositionlab-start.png` (the start screen: new form, templates, recent documents)
-- `docs/screenshots/compositionlab-image-pgm.png` (the image-pgm generator with its Load... picker)
+- `docs/screenshots/compositionlab-image-pgm.png` (the image-pgm generator with its Load image... picker)
 - `docs/screenshots/compositionlab-history.png` (the score with the Undo/Redo buttons)
 - `docs/screenshots/compositionlab-voices.png` (the Voices dashboard)
 - `docs/screenshots/compositionlab-3d-extras.png` (the 3D station after the golden-number transform)
@@ -155,7 +157,7 @@ screenshots.
 - MIDI uses channel-per-note pitch bend for quarter tones (at most 16 simultaneous notes) and cannot express tuplets or phrases; MusicXML notates
   phrases and dynamics but not tuplets or articulations; both report the
   remaining losses.
-- Binary image decoding is not implemented.
+- The engine stays codec-free: PNG/JPEG are decoded host-side by JUCE and BMP by `image/Bmp` into the PGM input; only image files outside those codecs are unsupported.
 
 ## 9. Reproduce
 
@@ -176,6 +178,7 @@ cmake --build UPICuitous/build-asan --config RelWithDebInfo --target UPICuitous
 & $lab --recent-check
 & $lab --history-check
 & $lab --playback-check
+& $lab --image-check
 & $lab --midi-import-check UPICuitous/docs/fixtures/compositionlab-two-voices.json
 & $lab --voice-check
 & $lab --colour-check
@@ -261,7 +264,9 @@ events, pitch bends and the RPN bend range; channels become voices and velocity
 becomes dynamics. The lab can audition a composition through a real audio
 device: **Play** renders with the shared offline renderer and streams the buffer
 through a lazy `AudioDeviceManager`, **Stop** resets it, and the button returns
-to Play when the buffer ends. L-system grafts (`A`-`D` visible, `a`-`d` silent,
+to Play when the buffer ends. A playhead slider seeks the rendered buffer while
+playing, a label shows position/length, and the score draws an orange playhead
+line. L-system grafts (`A`-`D` visible, `a`-`d` silent,
 `graftScale`) insert the configured turtle strings at the current point.
 
 The score's **Colour** combo (in the layer row) switches between five modes:

@@ -471,12 +471,13 @@ new generators automatically from their descriptors.
 - `image-biomorph` reads a luminance grid (rows separated by `;` or newlines;
   digits and letters are brightness), keeps cells at or above a threshold and
   maps column to time, brightness to pitch and dynamics. It is a text-image
-  input: binary image decoding is a host concern, not an engine one.
+  input; the lab can decode image files into the grid.
 - `image-pgm` reads a PGM image (P2 ASCII or P5 binary, comments and max
   values included), downsamples to a working grid, maps rows to pitch (top
   high), columns to time and ink darkness to dynamics, with dark/light ink and
-  a threshold. An empty path uses a small built-in pattern. PNG/JPEG decoding
-  remains a host concern.
+  a threshold. An empty path uses a small built-in pattern. The lab's
+  **Load image...** picker decodes PNG/JPEG through JUCE and BMP through
+  `image/Bmp` into a downsampled PGM; the engine itself stays codec-free.
 - `inflorescence` builds a recursive toroidal flower (petals per level, depth,
   angle, radius, torus radius), maps x to time, y to pitch and z to a dynamics
   shading.
@@ -493,9 +494,8 @@ input and participates in the golden fixtures (`testGenerators`: twelve ids,
 counts, hashes, seed sensitivity, bounds, refusals), the probe and
 `--generator-check`. The modulation check also exercises the fractal expansion.
 
-Deferred: binary image decoding and contour extraction (the host's image
-loader would feed the text grid), grafts and iteration colour in the L-system,
-and a dedicated curve-object 3D path beyond the station's points.
+Deferred: contour extraction, iteration colour in the L-system, and a
+dedicated curve-object 3D path beyond the station's points.
 
 ### Phase 8 - audition, export and interop (3-4 weeks)
 
@@ -544,7 +544,9 @@ Status: the shared offline renderer and the export/handoff path are in place.
 - The top bar's **Import MIDI...** reads a `.mid`/`.midi` file into the
   document, and **Play** streams the rendered composition through a lazily
   opened audio device (`PlaybackEngine`, stopped on every edit); `Stop` resets
-  it and a timer returns the button to Play at the end.
+  it and a timer returns the button to Play at the end. A playhead slider seeks the rendered buffer while
+playing, the timer moves it and a position/length label, and the score draws
+the playhead line.
 - `--export-check` renders, writes the WAV, exports MIDI/MusicXML and
   round-trips the document headlessly.
 
@@ -555,8 +557,8 @@ quarter-tone mode uses MPE-style channel-per-note pitch bends (16-note ceiling);
 the handoff is a file rather than a live process handshake, because the shared
 V8 document is the contract.
 
-Deferred: scrubbing and a playhead in the lab, a graphical loss diff, MIDI
-file-format 2, and recent-file lists beyond the single handoff path.
+Deferred: a graphical loss diff, MIDI file-format 2, and recent-file lists
+beyond the single handoff path.
 
 ### Phase 9 - acceptance and hardening (ongoing)
 

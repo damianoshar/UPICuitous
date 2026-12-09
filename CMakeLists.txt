@@ -168,6 +168,7 @@ if (GUERRERO_AVAILABLE)
         "${GUERRERO_SOURCE_DIR}/guerrero/geometry/Station3D.cpp"
         "${GUERRERO_SOURCE_DIR}/guerrero/geometry/PointCloudIO.cpp"
         "${GUERRERO_SOURCE_DIR}/guerrero/image/Pgm.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/image/Bmp.cpp"
         "${GUERRERO_SOURCE_DIR}/guerrero/core/Spline.cpp"
         "${GUERRERO_SOURCE_DIR}/guerrero/reduction/Reduction.cpp"
         "${GUERRERO_SOURCE_DIR}/guerrero/upic/GuerreroUpicPlan.cpp"

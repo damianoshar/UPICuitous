@@ -3,6 +3,7 @@
 #include "CompositionLabComponent.h"
 #include "CompositionLabDocument.h"
 #include "DocumentHistory.h"
+#include "ImageDecode.h"
 #include "PlaybackEngine.h"
 #include "StarterComposition.h"
 #include "VoiceStats.h"
@@ -1032,6 +1033,65 @@ public:
             return;
         }
 
+        const int imageCheck = args.indexOf ("--image-check");
+        if (imageCheck >= 0)
+        {
+            auto dir = juce::File::getSpecialLocation (
+                           juce::File::tempDirectory)
+                           .getChildFile ("opencode");
+            dir.createDirectory();
+            const auto png = dir.getChildFile ("image-check.png");
+            const auto jpg = dir.getChildFile ("image-check.jpg");
+            const auto pgm = dir.getChildFile ("image-check.pgm");
+            juce::Image image (juce::Image::RGB, 8, 4, true);
+            for (int y = 0; y < 4; ++y)
+                for (int x = 0; x < 8; ++x)
+                    image.setPixelAt (x, y, y < 2 ? juce::Colours::black
+                                                  : juce::Colours::white);
+            juce::MemoryOutputStream pngStream;
+            juce::MemoryOutputStream jpgStream;
+            const bool encoded = juce::PNGImageFormat().writeImageToStream (
+                                     image, pngStream)
+                                 && juce::JPEGImageFormat().writeImageToStream (
+                                     image, jpgStream);
+            const bool written = encoded
+                && png.replaceWithData (pngStream.getData(),
+                                        pngStream.getDataSize())
+                && jpg.replaceWithData (jpgStream.getData(),
+                                        jpgStream.getDataSize());
+
+            bool ok = written;
+            juce::String detail;
+            for (const auto& file : { png, jpg })
+            {
+                juce::String error;
+                if (! compositionlab::decodeImageToPgm (file, pgm, error, 8))
+                {
+                    ok = false;
+                    detail << error << " ";
+                    continue;
+                }
+                guerrero::generator::GeneratorParams params;
+                params["path"] = guerrero::generator::GeneratorParam::makeText (
+                    pgm.getFullPathName().toStdString());
+                params["columns"] = guerrero::generator::GeneratorParam::makeInteger (8);
+                params["threshold"] = guerrero::generator::GeneratorParam::makeInteger (128);
+                const auto run = guerrero::generator::GeneratorRegistry::builtins()
+                                     .run ("image-pgm", params, 1);
+                ok = ok && run.success && ! run.material.events.empty();
+                detail << file.getFileExtension() << " " << run.material.events.size()
+                       << " ";
+            }
+            std::cout << (ok ? "image decode: PNG and JPEG to PGM and image-pgm "
+                               "events "
+                             : "FAIL the image decode: ")
+                      << detail << std::endl;
+            if (! ok)
+                setApplicationReturnValue (1);
+            quit();
+            return;
+        }
+
         const int playbackCheck = args.indexOf ("--playback-check");
         if (playbackCheck >= 0)
         {
@@ -1050,6 +1110,16 @@ public:
                 && source.getNextReadPosition() == 2
                 && ! source.isFinished();
 
+            source.setNextReadPosition (1);
+            source.getNextAudioBlock (info);
+            ok = ok
+                && std::abs (block.getSample (0, 0) - 3.0f) < 1.0e-6f
+                && std::abs (block.getSample (1, 0) - 4.0f) < 1.0e-6f
+                && std::abs (block.getSample (0, 1) - 5.0f) < 1.0e-6f
+                && source.getNextReadPosition() == 3
+                && ! source.isFinished();
+
+            source.setNextReadPosition (2);
             source.getNextAudioBlock (info);
             ok = ok
                 && std::abs (block.getSample (0, 0) - 5.0f) < 1.0e-6f
@@ -1065,7 +1135,7 @@ public:
             ok = ok && source.getNextReadPosition() == 0
                 && ! source.isFinished();
 
-            std::cout << (ok ? "playback: cursor, silence at the end and reset"
+            std::cout << (ok ? "playback: seek, cursor, silence at the end and reset"
                              : "FAIL the playback cursor")
                       << std::endl;
             if (! ok)

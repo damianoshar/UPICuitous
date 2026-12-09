@@ -1,5 +1,7 @@
 #include "GeneratorLabPanel.h"
 
+#include "ImageDecode.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -160,22 +162,45 @@ void GeneratorLabPanel::rebuildForGenerator()
 
             if (spec.key == "path")
             {
-                row.browse = std::make_unique<juce::TextButton> ("Load...");
-                row.browse->setTooltip ("Choose a PGM image");
+                row.browse = std::make_unique<juce::TextButton> ("Load image...");
+                row.browse->setTooltip ("Choose PGM, PNG, JPEG or BMP");
                 juce::Component::SafePointer<juce::TextEditor> target (row.text.get());
                 row.browse->onClick = [this, target]
                 {
                     fileChooser = std::make_unique<juce::FileChooser> (
-                        "Load a PGM image", juce::File(), "*.pgm");
+                        "Load an image", juce::File(),
+                        "*.pgm;*.png;*.jpg;*.jpeg;*.bmp");
                     fileChooser->launchAsync (
                         juce::FileBrowserComponent::openMode
                             | juce::FileBrowserComponent::canSelectFiles,
-                        [target] (const juce::FileChooser& chooser)
+                        [this, target] (const juce::FileChooser& chooser)
                         {
                             const auto file = chooser.getResult();
-                            if (target != nullptr && file.existsAsFile())
+                            if (target == nullptr || ! file.existsAsFile())
+                                return;
+                            if (file.hasFileExtension ("pgm"))
+                            {
                                 target->setText (file.getFullPathName(),
                                                  juce::dontSendNotification);
+                                return;
+                            }
+                            const auto pgm = juce::File::getSpecialLocation (
+                                                 juce::File::tempDirectory)
+                                                 .getChildFile (
+                                                     "compositionlab-image.pgm");
+                            juce::String error;
+                            if (! compositionlab::decodeImageToPgm (
+                                    file, pgm, error))
+                            {
+                                status.setText ("Image decode failed: " + error,
+                                                juce::dontSendNotification);
+                                return;
+                            }
+                            target->setText (pgm.getFullPathName(),
+                                             juce::dontSendNotification);
+                            status.setText ("Decoded " + file.getFileName()
+                                                + " to a PGM.",
+                                            juce::dontSendNotification);
                         });
                 };
                 content.addAndMakeVisible (*row.browse);

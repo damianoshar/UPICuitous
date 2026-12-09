@@ -52,6 +52,9 @@ public:
     void stop();
 
     bool isPlaying() const;
+    double lengthSeconds() const;
+    double positionSeconds() const;
+    void seekSeconds (double seconds);
     const juce::String& lastError() const { return error; }
 
 private:
@@ -60,5 +63,6 @@ private:
     PlaybackBufferSource source;
     std::shared_ptr<const std::vector<float>> buffer;
     juce::String error;
+    double sampleRateValue = 44100.0;
     bool opened = false;
 };

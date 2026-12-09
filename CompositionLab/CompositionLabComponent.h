@@ -33,6 +33,7 @@ public:
     void importMidi();
     void togglePlayback();
     void stopPlayback();
+    void updatePlayheadUi();
     void rememberRecent (const juce::File& file);
     void loadRecentList();
     void saveRecentList();
@@ -76,6 +77,8 @@ private:
     juce::TextButton exportButton {"Export MusicXML..."};
     juce::TextButton saveButton {"Save document..."};
     juce::TextButton playButton {"Play"};
+    juce::Slider playheadSlider;
+    juce::Label playheadLabel;
     juce::TextButton undoButton {"Undo"};
     juce::TextButton redoButton {"Redo"};
     juce::TextButton takeSampleButton {"Take sample"};

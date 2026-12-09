@@ -12,6 +12,17 @@
 #include <algorithm>
 #include <set>
 
+namespace {
+
+juce::String timeText (double seconds)
+{
+    const int total = (int) std::floor (juce::jmax (0.0, seconds));
+    return juce::String (total / 60) + ":"
+           + juce::String (total % 60).paddedLeft ('0', 2);
+}
+
+} // anonymous namespace
+
 CompositionLabComponent::CompositionLabComponent()
 {
     title.setText ("CompositionLab - multi-layer score", juce::dontSendNotification);
@@ -206,6 +217,29 @@ CompositionLabComponent::CompositionLabComponent()
 
     addAndMakeVisible (playButton);
     playButton.setEnabled (false);
+    playheadSlider.setRange (0.0, 1.0, 0.0);
+    playheadSlider.setSliderStyle (juce::Slider::LinearHorizontal);
+    playheadSlider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+    playheadSlider.setEnabled (false);
+    playheadSlider.setTooltip ("Drag to scrub the audition");
+    playheadSlider.onValueChange = [this]
+    {
+        if (playback == nullptr || ! hasComposition)
+            return;
+        const double length = playback->lengthSeconds();
+        playback->seekSeconds (playheadSlider.getValue() * length);
+        playheadLabel.setText (
+            timeText (playheadSlider.getValue() * length) + " / "
+                + timeText (length),
+            juce::dontSendNotification);
+        scoreView.setPlayhead (playheadSlider.getValue());
+    };
+    addAndMakeVisible (playheadSlider);
+    playheadLabel.setFont (juce::Font (juce::FontOptions (11.0f)));
+    playheadLabel.setColour (juce::Label::textColourId,
+                             juce::Colour (0xffb8bdc8));
+    playheadLabel.setText ("0:00 / 0:00", juce::dontSendNotification);
+    addAndMakeVisible (playheadLabel);
     playButton.setTooltip ("Audition the composition through the audio device");
     playButton.onClick = [this] { togglePlayback(); };
 
@@ -881,7 +915,8 @@ void CompositionLabComponent::togglePlayback()
         return;
     }
     playButton.setButtonText ("Stop");
-    startTimer (250);
+    playheadSlider.setEnabled (true);
+    startTimer (100);
     status.setText ("Playing " + juce::String (composition.name) + ".",
                     juce::dontSendNotification);
 }
@@ -891,15 +926,38 @@ void CompositionLabComponent::stopPlayback()
     if (playback != nullptr)
         playback->stop();
     playButton.setButtonText ("Play");
+    playheadSlider.setValue (0.0, juce::dontSendNotification);
+    playheadSlider.setEnabled (false);
+    playheadLabel.setText ("0:00 / 0:00", juce::dontSendNotification);
+    scoreView.setPlayhead (-1.0);
     stopTimer();
+}
+
+void CompositionLabComponent::updatePlayheadUi()
+{
+    if (playback == nullptr)
+        return;
+    const double length = playback->lengthSeconds();
+    const double position = playback->positionSeconds();
+    if (length > 0.0)
+    {
+        playheadSlider.setValue (
+            juce::jlimit (0.0, 1.0, position / length),
+            juce::dontSendNotification);
+        playheadLabel.setText (timeText (position) + " / " + timeText (length),
+                               juce::dontSendNotification);
+        scoreView.setPlayhead (position / length);
+    }
 }
 
 void CompositionLabComponent::timerCallback()
 {
+    updatePlayheadUi();
     if (playback != nullptr && ! playback->isPlaying()
         && playButton.getButtonText() == "Stop")
     {
         playButton.setButtonText ("Play");
+        playheadSlider.setEnabled (false);
         stopTimer();
         status.setText ("Playback finished.", juce::dontSendNotification);
     }
@@ -1132,6 +1190,12 @@ void CompositionLabComponent::resized()
         startScreen.setBounds (area);
         return;
     }
+
+    area.removeFromTop (4);
+    auto playRow = area.removeFromTop (22);
+    playheadSlider.setBounds (playRow.removeFromLeft (360));
+    playRow.removeFromLeft (8);
+    playheadLabel.setBounds (playRow.removeFromLeft (130));
     startScreen.setBounds ({});
 
     area.removeFromTop (6);

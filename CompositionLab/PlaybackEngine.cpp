@@ -92,6 +92,7 @@ bool PlaybackEngine::play (const guerrero::Composition& composition)
     }
 
     buffer = std::make_shared<const std::vector<float>> (rendered.samples);
+    sampleRateValue = options.sampleRate;
     source.setBuffer (buffer, 2, options.sampleRate);
     player.setSource (&source);
     return true;
@@ -107,4 +108,25 @@ bool PlaybackEngine::isPlaying() const
 {
     return opened && player.getCurrentSource() != nullptr
            && ! source.isFinished();
+}
+
+double PlaybackEngine::lengthSeconds() const
+{
+    if (buffer == nullptr || sampleRateValue <= 0.0)
+        return 0.0;
+    return (double) buffer->size() / 2.0 / sampleRateValue;
+}
+
+double PlaybackEngine::positionSeconds() const
+{
+    if (sampleRateValue <= 0.0)
+        return 0.0;
+    return (double) source.getNextReadPosition() / sampleRateValue;
+}
+
+void PlaybackEngine::seekSeconds (double seconds)
+{
+    const auto frames = (juce::int64) std::llround (
+        juce::jlimit (0.0, lengthSeconds(), seconds) * sampleRateValue);
+    source.setNextReadPosition (frames);
 }
