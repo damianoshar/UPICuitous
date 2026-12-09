@@ -740,6 +740,12 @@ MainComponent::~MainComponent()
     // the closed gate and never dereferences this partially torn-down object.
     closeAudioPreviewCallbackGate();
 
+    // R7.2 / host ASan: the audio selector observes the stand-alone host's
+    // device manager. The host is a later member, so without this reset the
+    // selector would outlive the manager and its destructor would remove a
+    // change listener from freed memory.
+    audioSelector.reset();
+
     // appLaf is a member, so it is destroyed before the Component base. Drop
     // the base class's weak reference first; otherwise the LookAndFeel
     // destructor sees a live owner and trips its debug assertion.

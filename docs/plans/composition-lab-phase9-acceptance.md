@@ -25,6 +25,7 @@ Evidence tags: **[R]** reproduced in this workspace; **[C]** code-inspected;
 | Engine self-test | `guerrero/out/verify/Release/guerrero_test.exe` | **100/100 [R]** |
 | Engine CTest | `ctest --test-dir guerrero/out/verify -C Release` | **3/3 [R]** |
 | Host self-test | `UPICuitous.exe --selftest` | **4,788 / 0 [R]** |
+| Host ASan | `scripts/host-asan.ps1` (build-asan, RelWithDebInfo) | **4,786 / 0, no sanitizer report [R]** |
 | Boundary gate | `UPICuitous/scripts/check-boundaries.ps1` | **6 rules / 0 violations [R]** |
 | Generators | `CompositionLab.exe --generator-check` | **12 generators, deterministic, documents reload [R]** |
 | Modulation | `--modulation-check docs/fixtures/compositionlab-two-voices.json` | transpose/restore, retrograde involution, fractal 4 -> 8, document reload [R] |
@@ -146,7 +147,7 @@ screenshots.
 - No claim of fidelity to the reference beyond the recorded design decisions
   (max-overlap condensation, proportional compression with clipping,
   non-destructive migration, grid basins, offline-only audition).
-- No real-window visual verdict, no device/plugin pass, no host sanitizer.
+- No real-window visual verdict and no device/plugin pass.
 - MIDI cannot express quarter tones, tuplets or phrases; MusicXML notates
   phrases and dynamics but not tuplets or articulations; both report the
   remaining losses.
@@ -161,6 +162,10 @@ $lab    = 'UPICuitous/build-pinned/CompositionLab_artefacts/Release/CompositionL
 & $engine
 ctest --test-dir guerrero/out/verify -C Release
 & 'UPICuitous/build-pinned/UPICuitous_artefacts/Release/UPICuitous.exe' --selftest
+cmake -S UPICuitous -B UPICuitous/build-asan -G "Visual Studio 18 2026" -A x64 `
+      -DUPIC_ENABLE_ASAN=ON -DUPIC_BUILD_COMPOSITION_LAB=OFF
+cmake --build UPICuitous/build-asan --config RelWithDebInfo --target UPICuitous
+& UPICuitous/scripts/host-asan.ps1
 & $lab --generator-check
 & $lab --control-check
 & $lab --new-document $env:TEMP\study.json Study 132 4 4 1
@@ -277,4 +282,15 @@ Device and plugin pass status: the host selftest exercises the audio code
 tree builds the standalone app; the plugin target lives in the .jucer project
 and was not built or loaded in a plugin host here. Both remain user-driven, as
 does the live visual verdict.
+
+Host AddressSanitizer: `UPIC_ENABLE_ASAN=ON` switches the build to the DLL
+runtime and adds `/fsanitize=address` (plus a 16 MB stack reserve for the
+stack-heavy integration suite); `scripts/host-asan.ps1` locates the MSVC ASan
+runtime DLL and runs `--selftest` with output redirected to files. The pass is
+**4,786 / 0** with no sanitizer report. It found and fixed one teardown
+use-after-free: the audio settings selector outlived the stand-alone audio
+host whose device manager it listens to. Two process working-set ceilings in
+the WP10 export check are skipped under ASan (it keeps shadow memory and
+redzones in the process) and reported as a bench note instead; the normal
+4,788-check build still enforces them.
 

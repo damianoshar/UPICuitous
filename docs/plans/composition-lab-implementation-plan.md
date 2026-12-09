@@ -531,14 +531,17 @@ import, and recent-file lists beyond the single handoff path.
 ### Phase 9 - acceptance and hardening (ongoing)
 
 - Real-window pass for the new views (CompositionLab and the host workbench).
-- Device and plugin passes for the host; sanitizer pass; profiling.
+- Device and plugin passes for the host; profiling. The MSVC ASan host pass is
+  now recorded: `UPIC_ENABLE_ASAN` and `scripts/host-asan.ps1` run the
+  self-test at 4,786 / 0 with no report (two working-set ceilings skipped).
 - Documentation: update `PRODUCT_GAP_ANALYSIS.md`, the plans and the
   comparison; keep the evidence classes.
 
 Status: the headless acceptance and hardening pass is recorded in
 `composition-lab-phase9-acceptance.md`: engine 100/100, CTest 3/3, host 4,788/0,
 boundary 6/0, all lab headless checks, six 1440x860 tab screenshots, a Debug
-engine pass (100/100), an MSVC AddressSanitizer engine pass (100/100, no reports)
+engine pass (100/100), an MSVC AddressSanitizer engine pass (100/100, no
+reports) and an MSVC AddressSanitizer host pass (4,786/0, no reports)
 and timing records. The host's device/plugin pass, a live audition and the
 human visual verdict remain user-driven; the screenshots and the `--screenshot`
 mode support that pass. `PRODUCT_GAP_ANALYSIS.md` carries a dated addendum with
@@ -590,4 +593,5 @@ highest value per week; Phases 6-7 are the highest risk.
 - The archive is a secondary source; several algorithms are not documented by
   the tutorials and will be explicit design decisions.
 - This plan does not change the open acceptance items (device, plugin,
-  sanitizer, profiling) or the GENDYN G2+ licensing gate.
+  profiling) or the GENDYN G2+ licensing gate; the host sanitizer pass is
+now recorded.

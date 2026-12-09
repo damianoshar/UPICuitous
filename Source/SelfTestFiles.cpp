@@ -906,6 +906,12 @@ void upic::runExportChecks (upic::SelfTest& t)
                     + juce::String (grewMb, 1) + " MB, now "
                     + juce::String (peakMb, 0)
                     + " MB (buffering the page would need 230 MB)");
+#if defined(UPIC_ASAN)
+            // AddressSanitizer keeps its own shadow memory and redzones in
+            // the process, so the working-set ceilings below measure the
+            // sanitizer, not the export. The streaming invariant is recorded.
+            t.note ("BENCH  ASan build: the working-set ceilings are not checked");
+#else
             check (grewMb < 40.0,
                    "WP10 the export streams the page instead of buffering it",
                    juce::String (grewMb, 1) + " MB (allowed 40)");
@@ -914,6 +920,7 @@ void upic::runExportChecks (upic::SelfTest& t)
             check (peakMb < 300.0,
                    "WP10 the export's peak working set stays under the ceiling",
                    juce::String (peakMb, 0) + " MB (allowed 300)");
+#endif
         }
 #endif
         target.deleteFile();

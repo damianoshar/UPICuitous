@@ -4,7 +4,29 @@ project(UPICuitous VERSION 0.38.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>" CACHE STRING "" FORCE)
+
+# UPIC_ENABLE_ASAN builds the host (and the lab) with AddressSanitizer. MSVC
+# requires the DLL C runtime and a non-Debug configuration; the engine's ASan
+# pass uses the same switch.
+option(UPIC_ENABLE_ASAN "Build with AddressSanitizer" OFF)
+
+if (UPIC_ENABLE_ASAN)
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL" CACHE STRING "" FORCE)
+    if (MSVC)
+        add_compile_options(/fsanitize=address)
+        # The sanitizer enlarges stack frames; the integration suite keeps
+        # large Guerrero temporaries, so reserve a deeper stack for the pass.
+        add_link_options(/fsanitize=address /INCREMENTAL:NO /STACK:16777216)
+        add_compile_definitions(_DISABLE_VECTOR_ANNOTATION _DISABLE_STRING_ANNOTATION
+                                UPIC_ASAN=1)
+    else()
+        add_compile_options(-fsanitize=address -fno-omit-frame-pointer -g)
+        add_link_options(-fsanitize=address)
+    endif()
+    message(STATUS "UPICuitous: AddressSanitizer enabled")
+else()
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>" CACHE STRING "" FORCE)
+endif()
 
 # --- JUCE ---------------------------------------------------------------
 # If you have JUCE checked out locally at ./JUCE it will be used,
