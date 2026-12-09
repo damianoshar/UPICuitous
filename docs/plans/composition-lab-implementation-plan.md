@@ -252,8 +252,11 @@ from the engine declaration. The first wave is:
   the point's x maps into the span and y onto the pitch range.
 - `l-system` v1 - a two-stage rewrite/turtle with F, f, +, -, [, ], a
   semicolon-separated rule list, an axiom, iteration and angle/step controls;
-  written and branch symbols are validated. Grafts (imported structures inside
-  the grammar) are deferred until the reduction/import layer exists.
+  written and branch symbols are validated. Four graft slots (`graftA`-`graftD`)
+  hold small turtle strings inserted at the current point and heading: `A`-`D`
+  draw the graft, `a`-`d` move in silence, and `graftScale` sizes it. Empty
+  slots contribute nothing; malformed grafts and unbalanced branches are
+  refused.
 - `random-structures` v1 - seeded pitches, onsets and durations inside the
   declared bounds.
 - `chord-stack` v1 - a root sequence with a fixed interval stack; the extra
@@ -274,7 +277,7 @@ transient; the document stores only the sent events.
 
 Deferred from this wave: modulation tools (they need input material, not just
 parameters), standalone matrix-transform operations (the Bezier generator
-carries the matrix), L-system grafts, the Cantor dashboard's extra controls,
+carries the matrix), the Cantor dashboard's extra controls,
 chaos "V to voices", and the spectra/biomorphic generators (Phase 7).
 
 Second wave (modulation over selected material): `core/Modulation.h` extends
@@ -420,7 +423,10 @@ divide from the centre using Z as depth, strength 0..1). Extras mutate the base
 model, so the current rotation/scale sits on top and later slider edits keep
 them. `--station-check` exports, rotates, projects, applies all four extras,
 reloads the file and maps a sphere object headlessly; `--station-extra` applies
-one for screenshots.
+one for screenshots. **3D file...** imports OBJ or ASCII PLY vertices as a
+station model (voice 1, material 0, quarter-beat durations) and exports the
+current model back to either format; the point-cloud parser caps at 20,000
+finite vertices.
 
 Recorded design decisions: the station coordinates are musical units rather
 than normalised space; the viewport is orthographic; transforms are applied
@@ -431,8 +437,9 @@ the document receives fresh ids. The mathematical extras are design choices
 about the bounds centre plus the golden-angle XY rotation; plastic = plastic
 number scale plus the simultaneous cyclic shear x += (rho-1)y, y += (rho-1)z,
 z += (rho-1)x; toroidal = triangle-wave folding into the projection region;
-perspective = factor 1/(1 + amount*depth) in XY with Z as depth. Auditioning the
-result remains the host's job (the lab is headless for audio).
+perspective = factor 1/(1 + amount*depth) in XY with Z as depth. The lab can
+audition the result through its Play button; the host remains the performance
+path.
 
 Deferred: arbitrary axes, voice/colour/zonal filters and tracers, the
 polyphony-allocation warning, and the model-by-mouse workflow.
@@ -508,8 +515,14 @@ Status: the shared offline renderer and the export/handoff path are in place.
   quarter-tone pitches, chord tones, dynamics and a simple attack/release
   envelope, at a configurable sample rate (mono or stereo) and with a tail.
   `writeWavPcm16` writes a RIFF/WAVE file. This is the only renderer: the lab
-  does not start a second audio engine. The audition artifact is the WAV; live
-  playback remains the host's job (the host plays the same V8 document).
+  does not start a second audio engine. The audition artifact is the WAV, and
+  Play streams the same rendered buffer through a JUCE audio device (the host
+  plays the same V8 document).
+- `upic/MidiImport` reads formats 0 and 1 (running status, tempo and meter
+  meta events included), pairs note on/off per channel and imports each channel
+  as a voice with velocity as dynamics. Pitch bend and the RPN bend range are
+  applied, so a quarter-tone MIDI export round-trips its pitches; percussion is
+  reported as pitched import.
 - `upic/MidiExport` writes a format-0 SMF at 960 ticks per quarter: tempo
   markers from the tempo map, time signatures from the meter map, one note per
   pitch (chords become simultaneous notes), a channel per voice (voices above 16
@@ -523,23 +536,27 @@ Status: the shared offline renderer and the export/handoff path are in place.
   articulation phrases as `<words>` and dynamics changes as `<dynamics>`
   (pppp..fff). Its loss list still carries quantised durations, tuplet
   notation, segments/reduction records and articulations/techniques.
-- Export tab: Render WAV, Export MIDI and Export MusicXML write the files and
-  show the loss report; Save handoff writes the current V8 document to
-  `guerrero-handoff.json` in the temp folder, with Reveal and Copy path. The
-  host opens the handoff in its workbench. The 3D station file export is the
-  Phase 6 path.
+- Export tab: Render WAV, Export MIDI (with the quarter-tone toggle) and
+  Export MusicXML write the files and show the loss report; Save handoff writes
+  the current V8 document to `guerrero-handoff.json` in the temp folder, with
+  Reveal and Copy path. The host opens the handoff in its workbench. The 3D
+  station file export is the Phase 6 path.
+- The top bar's **Import MIDI...** reads a `.mid`/`.midi` file into the
+  document, and **Play** streams the rendered composition through a lazily
+  opened audio device (`PlaybackEngine`, stopped on every edit); `Stop` resets
+  it and a timer returns the button to Play at the end.
 - `--export-check` renders, writes the WAV, exports MIDI/MusicXML and
   round-trips the document headlessly.
 
-Recorded design decisions: offline rendering only in the lab (real-time audio
-would link the audio device modules and duplicate the host's engine); MIDI is
+Recorded design decisions: the lab auditions the same offline renderer's buffer
+through a JUCE device (no second synth engine); MIDI is
 semitone-quantised by default with an explicit loss count, and the optional
 quarter-tone mode uses MPE-style channel-per-note pitch bends (16-note ceiling);
 the handoff is a file rather than a live process handshake, because the shared
 V8 document is the contract.
 
-Deferred: real-time lab playback and scrubbing, a graphical loss diff, MIDI
-import, and recent-file lists beyond the single handoff path.
+Deferred: scrubbing and a playhead in the lab, a graphical loss diff, MIDI
+file-format 2, and recent-file lists beyond the single handoff path.
 
 ### Phase 9 - acceptance and hardening (ongoing)
 
@@ -551,9 +568,9 @@ import, and recent-file lists beyond the single handoff path.
   comparison; keep the evidence classes.
 
 Status: the headless acceptance and hardening pass is recorded in
-`composition-lab-phase9-acceptance.md`: engine 100/100, CTest 3/3, host 4,788/0,
+`composition-lab-phase9-acceptance.md`: engine 101/101, CTest 3/3, host 4,788/0,
 boundary 6/0, all lab headless checks, six 1440x860 tab screenshots, a Debug
-engine pass (100/100), an MSVC AddressSanitizer engine pass (100/100, no
+engine pass (101/101), an MSVC AddressSanitizer engine pass (101/101, no
 reports) and an MSVC AddressSanitizer host pass (4,786/0, no reports)
 and timing records. The host's device/plugin pass, a live audition and the
 human visual verdict remain user-driven; the screenshots and the `--screenshot`

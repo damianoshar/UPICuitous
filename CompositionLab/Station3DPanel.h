@@ -26,6 +26,8 @@ public:
     void applyPlastic();
     void applyToroidal();
     void applyPerspectiveExtra();
+    void importGeometryFile();
+    void exportGeometryFile();
 
     std::function<void()> onPreviewChanged;
     std::function<void (const juce::String&)> onDocumentChanged;
@@ -101,6 +103,7 @@ private:
     juce::TextButton importButton {"Import passage"};
     juce::TextButton loadButton {"Load file..."};
     juce::TextButton saveButton {"Save file..."};
+    juce::TextButton geometryButton {"3D file..."};
     juce::TextButton centreButton {"Centre"};
     juce::TextButton resetButton {"Reset transform"};
     juce::TextButton previewButton {"Preview back"};

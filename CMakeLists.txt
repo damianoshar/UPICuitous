@@ -166,12 +166,14 @@ if (GUERRERO_AVAILABLE)
         "${GUERRERO_SOURCE_DIR}/guerrero/generator/Generator.cpp"
         "${GUERRERO_SOURCE_DIR}/guerrero/geometry/Geometry3D.cpp"
         "${GUERRERO_SOURCE_DIR}/guerrero/geometry/Station3D.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/geometry/PointCloudIO.cpp"
         "${GUERRERO_SOURCE_DIR}/guerrero/image/Pgm.cpp"
         "${GUERRERO_SOURCE_DIR}/guerrero/core/Spline.cpp"
         "${GUERRERO_SOURCE_DIR}/guerrero/reduction/Reduction.cpp"
         "${GUERRERO_SOURCE_DIR}/guerrero/upic/GuerreroUpicPlan.cpp"
         "${GUERRERO_SOURCE_DIR}/guerrero/upic/CompositionMusicXml.cpp"
-        "${GUERRERO_SOURCE_DIR}/guerrero/upic/MidiExport.cpp")
+        "${GUERRERO_SOURCE_DIR}/guerrero/upic/MidiExport.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/upic/MidiImport.cpp")
     target_sources(UPICuitous PRIVATE ${GUERRERO_ENGINE_SOURCES})
 endif()
 
@@ -302,6 +304,9 @@ if (UPIC_BUILD_COMPOSITION_LAB AND GUERRERO_AVAILABLE)
         JUCE_STRICT_REFCOUNTEDPOINTER=1)
 
     target_link_libraries(CompositionLab PRIVATE
+        juce::juce_audio_utils
+        juce::juce_audio_devices
+        juce::juce_audio_basics
         juce::juce_gui_extra
         juce::juce_gui_basics
         juce::juce_graphics

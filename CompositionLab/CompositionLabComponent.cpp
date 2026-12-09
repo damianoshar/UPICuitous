@@ -1,6 +1,7 @@
 #include "CompositionLabComponent.h"
 
 #include "RecentDocuments.h"
+#include "guerrero/upic/MidiImport.h"
 #include "ScoreColours.h"
 #include "StarterComposition.h"
 
@@ -203,9 +204,16 @@ CompositionLabComponent::CompositionLabComponent()
     addAndMakeVisible (redoButton);
     syncHistoryButtons();
 
+    addAndMakeVisible (playButton);
+    playButton.setEnabled (false);
+    playButton.setTooltip ("Audition the composition through the audio device");
+    playButton.onClick = [this] { togglePlayback(); };
+
     newButton.onClick = [this] { showStartScreen(); };
 
     loadButton.onClick = [this] { chooseDocument(); };
+    importMidiButton.onClick = [this] { importMidi(); };
+    addAndMakeVisible (importMidiButton);
 
     exportButton.onClick = [this]
     {
@@ -362,6 +370,8 @@ void CompositionLabComponent::createStarter (
     refreshVoiceFilter();
     refreshMeasureBoxes();
     refreshSegments();
+    stopPlayback();
+    playButton.setEnabled (true);
     exportButton.setEnabled (true);
     saveButton.setEnabled (true);
     hideStartScreen();
@@ -384,6 +394,69 @@ void CompositionLabComponent::chooseDocument()
             const auto file = chooser.getResult();
             if (file.existsAsFile())
                 loadDocument (file);
+        });
+}
+
+void CompositionLabComponent::importMidi()
+{
+    fileChooser = std::make_unique<juce::FileChooser> (
+        "Import MIDI", juce::File(), "*.mid;*.midi");
+    fileChooser->launchAsync (
+        juce::FileBrowserComponent::openMode
+            | juce::FileBrowserComponent::canSelectFiles,
+        [this] (const juce::FileChooser& chooser)
+        {
+            const auto file = chooser.getResult();
+            if (! file.existsAsFile())
+                return;
+
+            juce::MemoryBlock bytes;
+            if (! file.loadFileAsData (bytes))
+            {
+                status.setText ("Could not read " + file.getFileName(),
+                                juce::dontSendNotification);
+                return;
+            }
+            const auto imported = guerrero::importMidi (
+                static_cast<const std::uint8_t*> (bytes.getData()),
+                bytes.getSize());
+            if (! imported.success)
+            {
+                status.setText ("MIDI import failed: "
+                                    + juce::String (imported.error),
+                                juce::dontSendNotification);
+                return;
+            }
+
+            composition = imported.composition;
+            hasComposition = true;
+            hasSample = false;
+            pouredBatches.clear();
+            history.clear();
+            lastCommitted = composition;
+            syncHistoryButtons();
+            generatorPanel.setComposition (&composition);
+            modulationPanel.setComposition (&composition);
+            reductionPanel.setComposition (&composition);
+            stationPanel.setComposition (&composition);
+            exportPanel.setComposition (&composition);
+            voicePanel.setComposition (&composition);
+            scoreView.setComposition (&composition);
+            scoreView.setPreviewEvents (nullptr);
+            refreshVoiceFilter();
+            refreshMeasureBoxes();
+            refreshSegments();
+            exportButton.setEnabled (true);
+            saveButton.setEnabled (true);
+            hideStartScreen();
+            status.setText ("Imported " + file.getFileName() + ": "
+                                + juce::String ((int) imported.notes)
+                                + " notes"
+                                + (imported.losses.empty()
+                                       ? juce::String()
+                                       : ", " + juce::String ((int) imported.losses.size())
+                                             + " losses"),
+                            juce::dontSendNotification);
         });
 }
 
@@ -503,6 +576,8 @@ void CompositionLabComponent::loadDocument (const juce::File& file)
     refreshMeasureBoxes();
     refreshSegments();
     rememberRecent (file);
+    stopPlayback();
+    playButton.setEnabled (true);
     exportButton.setEnabled (true);
     saveButton.setEnabled (true);
     hideStartScreen();
@@ -669,6 +744,8 @@ void CompositionLabComponent::recordDocumentChange (const juce::String& label)
 {
     if (! hasComposition)
         return;
+    if (playback != nullptr && playback->isPlaying())
+        stopPlayback();
     history.record (lastCommitted, label);
     lastCommitted = composition;
     syncHistoryButtons();
@@ -676,6 +753,7 @@ void CompositionLabComponent::recordDocumentChange (const juce::String& label)
 
 void CompositionLabComponent::refreshAfterHistory (const juce::String& message)
 {
+    stopPlayback();
     lastCommitted = composition;
     pouredBatches.clear();
     hasSample = false;
@@ -767,6 +845,64 @@ bool CompositionLabComponent::keyPressed (const juce::KeyPress& key)
         return true;
     }
     return false;
+}
+
+void CompositionLabComponent::togglePlayback()
+{
+    if (! hasComposition)
+    {
+        status.setText ("Load a composition first.", juce::dontSendNotification);
+        return;
+    }
+
+    if (playback != nullptr && playback->isPlaying())
+    {
+        stopPlayback();
+        status.setText ("Playback stopped.", juce::dontSendNotification);
+        return;
+    }
+
+    if (playback == nullptr)
+    {
+        playback = std::make_unique<PlaybackEngine>();
+        if (! playback->open())
+        {
+            status.setText ("No audio device: " + playback->lastError(),
+                            juce::dontSendNotification);
+            playback.reset();
+            return;
+        }
+    }
+
+    if (! playback->play (composition))
+    {
+        status.setText ("Playback failed: " + playback->lastError(),
+                        juce::dontSendNotification);
+        return;
+    }
+    playButton.setButtonText ("Stop");
+    startTimer (250);
+    status.setText ("Playing " + juce::String (composition.name) + ".",
+                    juce::dontSendNotification);
+}
+
+void CompositionLabComponent::stopPlayback()
+{
+    if (playback != nullptr)
+        playback->stop();
+    playButton.setButtonText ("Play");
+    stopTimer();
+}
+
+void CompositionLabComponent::timerCallback()
+{
+    if (playback != nullptr && ! playback->isPlaying()
+        && playButton.getButtonText() == "Stop")
+    {
+        playButton.setButtonText ("Play");
+        stopTimer();
+        status.setText ("Playback finished.", juce::dontSendNotification);
+    }
 }
 
 void CompositionLabComponent::takeSample()
@@ -973,9 +1109,13 @@ void CompositionLabComponent::resized()
     top.removeFromLeft (6);
     loadButton.setBounds (top.removeFromLeft (130).reduced (0, 1));
     top.removeFromLeft (6);
+    importMidiButton.setBounds (top.removeFromLeft (120).reduced (0, 1));
+    top.removeFromLeft (6);
     exportButton.setBounds (top.removeFromLeft (130).reduced (0, 1));
     top.removeFromLeft (6);
     saveButton.setBounds (top.removeFromLeft (120).reduced (0, 1));
+    top.removeFromLeft (6);
+    playButton.setBounds (top.removeFromLeft (64).reduced (0, 1));
     top.removeFromLeft (6);
     undoButton.setBounds (top.removeFromLeft (64).reduced (0, 1));
     top.removeFromLeft (4);

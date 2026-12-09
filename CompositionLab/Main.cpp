@@ -3,6 +3,7 @@
 #include "CompositionLabComponent.h"
 #include "CompositionLabDocument.h"
 #include "DocumentHistory.h"
+#include "PlaybackEngine.h"
 #include "StarterComposition.h"
 #include "VoiceStats.h"
 #include "RecentDocuments.h"
@@ -12,10 +13,12 @@
 #include "guerrero/core/OfflineRender.h"
 #include "guerrero/core/Segmentation.h"
 #include "guerrero/geometry/Station3D.h"
+#include "guerrero/geometry/PointCloudIO.h"
 #include "guerrero/reduction/Reduction.h"
 #include "guerrero/generator/Generator.h"
 #include "guerrero/upic/CompositionMusicXml.h"
 #include "guerrero/upic/MidiExport.h"
+#include "guerrero/upic/MidiImport.h"
 
 #include <algorithm>
 #include <cmath>
@@ -682,12 +685,19 @@ public:
             const auto objectEvents = guerrero::station::projectObject (
                 {{0.0, 0.0, 0.0}, {1.0, 0.0, 0.0}, {2.0, 0.0, 0.0}}, object);
 
+            const auto cloud = guerrero::station::pointsOfModel (model);
+            std::vector<guerrero::geometry::Point3> cloudBack;
+            const bool cloudOk = guerrero::geometry::parseObjPoints (
+                guerrero::geometry::writeObjPoints (cloud), cloudBack,
+                stationError)
+                && cloudBack.size() == cloud.size();
+
             guerrero::station::StationModel extra = model;
             guerrero::geometry::Bounds3 frame;
             frame.empty = false;
             frame.min = { 0.0, 0.0, 0.0 };
             frame.max = { 4.0, 127.0, 1.0 };
-            bool extrasOk = exported && ! extra.points.empty();
+            bool extrasOk = exported && ! extra.points.empty() && cloudOk;
             if (extrasOk)
             {
                 guerrero::station::applyGoldenNumber (extra);
@@ -948,6 +958,115 @@ public:
             std::cout << (ok ? "voice dashboard: counts, ranges, dynamics, span, "
                                "density, overlap and materials"
                              : "FAIL the voice dashboard stats")
+                      << std::endl;
+            if (! ok)
+                setApplicationReturnValue (1);
+            quit();
+            return;
+        }
+
+        const int midiImportCheck = args.indexOf ("--midi-import-check");
+        if (midiImportCheck >= 0 && midiImportCheck + 1 < args.size())
+        {
+            guerrero::Composition composition;
+            juce::String error;
+            bool ok = loadDocumentFile (juce::File (args[midiImportCheck + 1]),
+                                        composition, error);
+            guerrero::MidiExportOptions midiOptions;
+            midiOptions.quarterTones = true;
+            const auto midi = ok
+                ? guerrero::exportCompositionMidi (composition, midiOptions)
+                : guerrero::MidiExportResult{};
+            const auto imported = midi.success
+                ? guerrero::importMidi (midi.bytes.data(), midi.bytes.size())
+                : guerrero::MidiImportResult{};
+            // The quarter-tone export gives each note its own channel, so the
+            // importer cannot recover the source voice grouping; compare the
+            // pitch content only.
+            std::vector<int> expectedNotes;
+            for (const auto& event : composition.events)
+                if (event.pitch.has_value())
+                {
+                    expectedNotes.push_back ((int) event.pitch->value);
+                    for (const auto& chordPitch : event.chord)
+                        expectedNotes.push_back ((int) chordPitch.value);
+                }
+            std::vector<int> importedNotes;
+            for (const auto& event : imported.composition.events)
+                if (event.pitch.has_value())
+                    importedNotes.push_back ((int) event.pitch->value);
+            std::sort (expectedNotes.begin(), expectedNotes.end());
+            std::sort (importedNotes.begin(), importedNotes.end());
+            ok = ok && midi.success && imported.success
+                 && imported.notes == midi.notes
+                 && importedNotes == expectedNotes;
+            const auto pitched = expectedNotes;
+            if (! ok)
+            {
+                std::cout << "FAIL the MIDI import check failed: " << error
+                          << midi.error << imported.error
+                          << " midi=" << midi.notes
+                          << " imported=" << imported.notes
+                          << " success=" << midi.success << "/"
+                          << imported.success
+                          << " pitched=" << pitched.size()
+                          << " events=" << imported.composition.events.size()
+                          << '\n';
+                for (const int pitch : expectedNotes)
+                    std::cout << "  expected " << pitch << '\n';
+                for (const int pitch : importedNotes)
+                    std::cout << "  imported " << pitch << '\n';
+                for (size_t i = 0; i < pitched.size()
+                                     && i < importedNotes.size(); ++i)
+                    std::cout << "  " << i << " " << pitched[i]
+                              << " -> " << importedNotes[i] << '\n';
+                setApplicationReturnValue (1);
+            }
+            else
+            {
+                std::cout << "midi imported " << imported.notes << " notes, "
+                          << imported.composition.tempoMap.size() << " tempos, "
+                          << imported.composition.meters.size() << " meters\n";
+            }
+            quit();
+            return;
+        }
+
+        const int playbackCheck = args.indexOf ("--playback-check");
+        if (playbackCheck >= 0)
+        {
+            auto samples = std::make_shared<const std::vector<float>> (
+                std::initializer_list<float>{ 1, 2, 3, 4, 5, 6, 7, 8 });
+            PlaybackBufferSource source;
+            source.setBuffer (samples, 2, 44100.0);
+
+            juce::AudioBuffer<float> block (2, 2);
+            juce::AudioSourceChannelInfo info (&block, 0, 2);
+            source.getNextAudioBlock (info);
+            bool ok = std::abs (block.getSample (0, 0) - 1.0f) < 1.0e-6f
+                && std::abs (block.getSample (1, 0) - 2.0f) < 1.0e-6f
+                && std::abs (block.getSample (0, 1) - 3.0f) < 1.0e-6f
+                && std::abs (block.getSample (1, 1) - 4.0f) < 1.0e-6f
+                && source.getNextReadPosition() == 2
+                && ! source.isFinished();
+
+            source.getNextAudioBlock (info);
+            ok = ok
+                && std::abs (block.getSample (0, 0) - 5.0f) < 1.0e-6f
+                && std::abs (block.getSample (1, 1) - 8.0f) < 1.0e-6f
+                && source.getNextReadPosition() == 4
+                && source.isFinished();
+
+            source.getNextAudioBlock (info);
+            ok = ok && block.getSample (0, 0) == 0.0f
+                && block.getSample (1, 1) == 0.0f;
+
+            source.reset();
+            ok = ok && source.getNextReadPosition() == 0
+                && ! source.isFinished();
+
+            std::cout << (ok ? "playback: cursor, silence at the end and reset"
+                             : "FAIL the playback cursor")
                       << std::endl;
             if (! ok)
                 setApplicationReturnValue (1);

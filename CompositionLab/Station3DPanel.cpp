@@ -1,5 +1,7 @@
 #include "Station3DPanel.h"
 
+#include "guerrero/geometry/PointCloudIO.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -162,6 +164,23 @@ Station3DPanel::Station3DPanel()
     importButton.onClick = [this] { importPassage(); };
     loadButton.onClick = [this] { loadFile(); };
     saveButton.onClick = [this] { saveFile(); };
+    geometryButton.setTooltip ("Import or export OBJ/ASCII PLY station points");
+    geometryButton.onClick = [this]
+    {
+        juce::PopupMenu menu;
+        menu.addItem (1, "Import 3D file (OBJ/PLY)...");
+        menu.addItem (2, "Export 3D file (OBJ/PLY)...");
+        menu.showMenuAsync (
+            juce::PopupMenu::Options().withTargetComponent (&geometryButton),
+            [this] (int result)
+            {
+                if (result == 1)
+                    importGeometryFile();
+                else if (result == 2)
+                    exportGeometryFile();
+            });
+    };
+    addAndMakeVisible (geometryButton);
     centreButton.onClick = [this] { centre(); };
     resetButton.onClick = [this] { resetTransform(); };
     previewButton.onClick = [this] { previewBack(); };
@@ -570,11 +589,86 @@ void Station3DPanel::saveFile()
         });
 }
 
+void Station3DPanel::importGeometryFile()
+{
+    chooser = std::make_unique<juce::FileChooser> (
+        "Import a 3D point cloud", juce::File(), "*.obj;*.ply");
+    chooser->launchAsync (
+        juce::FileBrowserComponent::openMode
+            | juce::FileBrowserComponent::canSelectFiles,
+        [this] (const juce::FileChooser& fileChooser)
+        {
+            const auto file = fileChooser.getResult();
+            if (! file.existsAsFile())
+                return;
+            const auto text = file.loadFileAsString().toStdString();
+            std::vector<guerrero::geometry::Point3> points;
+            std::string error;
+            const bool ply = file.hasFileExtension ("ply");
+            const bool ok = ply
+                ? guerrero::geometry::parsePlyPoints (text, points, error)
+                : guerrero::geometry::parseObjPoints (text, points, error);
+            if (! ok)
+            {
+                status.setText ("3D import failed: " + juce::String (error),
+                                juce::dontSendNotification);
+                return;
+            }
+
+            baseModel = guerrero::station::modelFromPoints (points);
+            model = baseModel;
+            hasModel = true;
+            hasPreview = false;
+            resetTransform();
+            view.setModel (&model);
+            updateInfo();
+            status.setText ("Imported " + juce::String ((int) points.size())
+                                + " points from " + file.getFileName(),
+                            juce::dontSendNotification);
+        });
+}
+
+void Station3DPanel::exportGeometryFile()
+{
+    if (! hasModel)
+    {
+        status.setText ("Import a model first.", juce::dontSendNotification);
+        return;
+    }
+
+    chooser = std::make_unique<juce::FileChooser> (
+        "Export the station points", juce::File ("station.obj"),
+        "*.obj;*.ply");
+    chooser->launchAsync (
+        juce::FileBrowserComponent::saveMode
+            | juce::FileBrowserComponent::canSelectFiles
+            | juce::FileBrowserComponent::warnAboutOverwriting,
+        [this] (const juce::FileChooser& fileChooser)
+        {
+            const auto file = fileChooser.getResult();
+            if (file == juce::File())
+                return;
+            const auto points = guerrero::station::pointsOfModel (model);
+            const auto text = file.hasFileExtension ("ply")
+                ? guerrero::geometry::writePlyPoints (points)
+                : guerrero::geometry::writeObjPoints (points);
+            if (! file.replaceWithText (juce::String::fromUTF8 (text.c_str())))
+            {
+                status.setText ("Could not write " + file.getFullPathName(),
+                                juce::dontSendNotification);
+                return;
+            }
+            status.setText ("Exported " + juce::String ((int) points.size())
+                                + " points to " + file.getFileName(),
+                            juce::dontSendNotification);
+        });
+}
+
 void Station3DPanel::resized()
 {
     auto area = getLocalBounds().reduced (8);
     title.setBounds (area.removeFromTop (20));
-    view.setBounds (area.removeFromTop (190));
+    view.setBounds (area.removeFromTop (145));
     area.removeFromTop (2);
     info.setBounds (area.removeFromTop (30));
     area.removeFromTop (4);
@@ -651,13 +745,15 @@ void Station3DPanel::resized()
     area.removeFromTop (4);
     status.setBounds (area.removeFromBottom (34));
     auto buttons = area.removeFromBottom (26);
-    importButton.setBounds (buttons.removeFromLeft (100).reduced (0, 1));
+    importButton.setBounds (buttons.removeFromLeft (85).reduced (0, 1));
     buttons.removeFromLeft (4);
-    loadButton.setBounds (buttons.removeFromLeft (80).reduced (0, 1));
+    loadButton.setBounds (buttons.removeFromLeft (70).reduced (0, 1));
     buttons.removeFromLeft (4);
-    saveButton.setBounds (buttons.removeFromLeft (80).reduced (0, 1));
+    saveButton.setBounds (buttons.removeFromLeft (70).reduced (0, 1));
     buttons.removeFromLeft (4);
-    centreButton.setBounds (buttons.removeFromLeft (60).reduced (0, 1));
+    centreButton.setBounds (buttons.removeFromLeft (55).reduced (0, 1));
+    buttons.removeFromLeft (4);
+    geometryButton.setBounds (buttons.removeFromLeft (80).reduced (0, 1));
     buttons = area.removeFromBottom (26);
     resetButton.setBounds (buttons.removeFromLeft (95).reduced (0, 1));
     buttons.removeFromLeft (4);

@@ -7,6 +7,7 @@
 #include "ExportPanel.h"
 #include "GeneratorLabPanel.h"
 #include "ModulationPanel.h"
+#include "PlaybackEngine.h"
 #include "ReductionPanel.h"
 #include "ScoreView.h"
 #include "StartScreen.h"
@@ -18,7 +19,8 @@
 
 // The composition laboratory shell: load a document, show the multi-layer
 // score, and run the second-layer workstation and the lab tabs.
-class CompositionLabComponent : public juce::Component
+class CompositionLabComponent : public juce::Component,
+                                private juce::Timer
 {
 public:
     CompositionLabComponent();
@@ -28,6 +30,9 @@ public:
     void hideStartScreen();
     void createStarter (const compositionlab::StarterOptions& options);
     void chooseDocument();
+    void importMidi();
+    void togglePlayback();
+    void stopPlayback();
     void rememberRecent (const juce::File& file);
     void loadRecentList();
     void saveRecentList();
@@ -47,6 +52,7 @@ public:
 
     void resized() override;
     void paint (juce::Graphics& g) override;
+    void timerCallback() override;
 
 private:
     void refreshVoiceFilter();
@@ -66,8 +72,10 @@ private:
     juce::Label title;
     juce::TextButton newButton {"New composition"};
     juce::TextButton loadButton {"Load document..."};
+    juce::TextButton importMidiButton {"Import MIDI..."};
     juce::TextButton exportButton {"Export MusicXML..."};
     juce::TextButton saveButton {"Save document..."};
+    juce::TextButton playButton {"Play"};
     juce::TextButton undoButton {"Undo"};
     juce::TextButton redoButton {"Redo"};
     juce::TextButton takeSampleButton {"Take sample"};
@@ -125,6 +133,7 @@ private:
     std::unique_ptr<juce::FileChooser> fileChooser;
     std::unique_ptr<juce::FileChooser> exportChooser;
     std::unique_ptr<juce::FileChooser> saveChooser;
+    std::unique_ptr<PlaybackEngine> playback;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (CompositionLabComponent)
 };

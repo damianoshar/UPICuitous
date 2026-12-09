@@ -22,10 +22,14 @@ Evidence tags: **[R]** reproduced in this workspace; **[C]** code-inspected;
 
 | Gate | Command | Result |
 |---|---|---|
-| Engine self-test | `guerrero/out/verify/Release/guerrero_test.exe` | **100/100 [R]** |
+| Engine self-test | `guerrero/out/verify/Release/guerrero_test.exe` | **101/101 [R]** |
 | Engine CTest | `ctest --test-dir guerrero/out/verify -C Release` | **3/3 [R]** |
 | Host self-test | `UPICuitous.exe --selftest` | **4,788 / 0 [R]** |
 | Host ASan | `scripts/host-asan.ps1` (build-asan, RelWithDebInfo) | **4,786 / 0, no sanitizer report [R]** |
+| L-system grafts | engine probe + `--generator-check` | visible A-D and silent a-d grafts, malformed graft refused [R] |
+| MIDI import | `--midi-import-check <doc>` | export/import round-trip, format 1, pitch bend, tempo/meter [R] |
+| Lab playback | `--playback-check` | cursor, end silence and reset; Play/Stop opens the device lazily [R] |
+| 3D point files | engine `PointCloud` test + `--station-check` | OBJ and ASCII PLY parse/write, refusals, station model [R] |
 | Boundary gate | `UPICuitous/scripts/check-boundaries.ps1` | **6 rules / 0 violations [R]** |
 | Generators | `CompositionLab.exe --generator-check` | **12 generators, deterministic, documents reload [R]** |
 | Modulation | `--modulation-check docs/fixtures/compositionlab-two-voices.json` | transpose/restore, retrograde involution, fractal 4 -> 8, document reload [R] |
@@ -64,7 +68,7 @@ condensation/compression/basins/migration counts.
 | 5 reductions | interval-partition condensation, region compression, basins, migration, persisted records | Done [R] |
 | 6 3D station | export/transform/centre, projection compress/drop, station file, object mapping, viewport | Done [R]; visual [U] |
 | 7 remaining survey | spectra, fractal, image grid, flower, fractalize; 3D curves via the station | Done [R] |
-| 8 export/interop | offline render to WAV, MIDI/MusicXML loss matrices, document handoff tab | Done [R]; live audition [U] |
+| 8 export/interop | offline render to WAV, live Play/Stop, MIDI/MusicXML loss matrices, document handoff tab | Done [R]; device pass [U] |
 | 9 acceptance | this record, screenshots, Debug/ASan passes, timing | Headless done [R]; visual/device [U] |
 
 ## 4. Screenshots
@@ -106,9 +110,9 @@ layout or the score rendering is visually accepted.
 
 ## 6. Hardening
 
-- **Debug**: the engine self-test passes 100/100 with iterator debugging and
+- **Debug**: the engine self-test passes 101/101 with iterator debugging and
   runtime checks.
-- **AddressSanitizer**: the engine self-test passes 100/100 with no ASan report.
+- **AddressSanitizer**: the engine self-test passes 101/101 with no ASan report.
   The ASan runtime DLL lives beside the MSVC toolchain; run with that directory
   on `PATH` (e.g. `.../VC/Tools/MSVC/<version>/bin/Hostx64/x64`).
 - **Boundary gate**: 6 rules, 0 violations, 28/28 rule self-tests.
@@ -135,8 +139,8 @@ screenshots.
 - **Visual pass**: open the screenshots and the live window; judge layout,
   score legibility, staff rendering, the 3D viewport and the export report.
 - **Audio device/plugin pass**: run the host with a real audio device and in the
-  plugin hosts; the lab's audition is an offline WAV, so live playback is the
-  host's path.
+  plugin hosts; the lab can audition through its Play button, and the host remains
+  the performance path.
 - **Long-session profiling**: minutes-long documents, repeated exports and
   undo/redo chains.
 - **Host round-trip**: open the handoff document in the host workbench, verify
@@ -146,12 +150,12 @@ screenshots.
 
 - No claim of fidelity to the reference beyond the recorded design decisions
   (max-overlap condensation, proportional compression with clipping,
-  non-destructive migration, grid basins, offline-only audition).
+  non-destructive migration, grid basins, the buffer-based lab audition).
 - No real-window visual verdict and no device/plugin pass.
 - MIDI uses channel-per-note pitch bend for quarter tones (at most 16 simultaneous notes) and cannot express tuplets or phrases; MusicXML notates
   phrases and dynamics but not tuplets or articulations; both report the
   remaining losses.
-- Binary image decoding and L-system grafts are not implemented.
+- Binary image decoding is not implemented.
 
 ## 9. Reproduce
 
@@ -171,6 +175,8 @@ cmake --build UPICuitous/build-asan --config RelWithDebInfo --target UPICuitous
 & $lab --new-document $env:TEMP\study.json Study 132 4 4 1
 & $lab --recent-check
 & $lab --history-check
+& $lab --playback-check
+& $lab --midi-import-check UPICuitous/docs/fixtures/compositionlab-two-voices.json
 & $lab --voice-check
 & $lab --colour-check
 & $lab --modulation-check   UPICuitous/docs/fixtures/compositionlab-two-voices.json
@@ -202,7 +208,7 @@ aesthetic verdict.
 - Status lines initially looked truncated at native OCR; 3x crops confirm the
   full strings render (e.g. "Apply; Undo restores the previous events.",
   "Preview, then apply; Undo restores the document.",
-  "Offline WAV audition; the host plays the document.").
+  "Play auditions live; the host plays the document.").
 - Fixes made from this pass: removed the redundant top-row "Run scaffold
   generator" (the generator lab supersedes it); renamed the tab "3D" to
   "3D station"; shortened the modulation labels and the panel status defaults;
@@ -247,6 +253,16 @@ voice (the top-bar filter follows) and **Show all voices** clears it.
 `--voice-check` builds a two-voice composition and checks counts, range
 (including chord pitches), mean dynamics, span, density, overlap peak, material
 lists, ordering and the summary text.
+
+The 3D station imports and exports plain point clouds (OBJ vertices and ASCII
+PLY vertices, at most 20,000 points) through the **3D file...** menu. The MIDI
+importer reads formats 0 and 1 with running status, tempo and meter meta
+events, pitch bends and the RPN bend range; channels become voices and velocity
+becomes dynamics. The lab can audition a composition through a real audio
+device: **Play** renders with the shared offline renderer and streams the buffer
+through a lazy `AudioDeviceManager`, **Stop** resets it, and the button returns
+to Play when the buffer ends. L-system grafts (`A`-`D` visible, `a`-`d` silent,
+`graftScale`) insert the configured turtle strings at the current point.
 
 The score's **Colour** combo (in the layer row) switches between five modes:
 Material (the existing palette), Pitch (one hue per pitch class, brighter in
