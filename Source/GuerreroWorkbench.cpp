@@ -11,8 +11,12 @@
 #include "guerrero/core/FormalPlan.h"
 #include "guerrero/core/GenerationProvenance.h"
 
+#include <cmath>
 #include <cstring>
+#include <functional>
 #include <limits>
+#include <map>
+#include <utility>
 #include <variant>
 
 namespace upic
@@ -140,6 +144,64 @@ namespace upic
             return true;
         }
 
+        juce::String formatMeters (const guerrero::Composition& c)
+        {
+            juce::String s;
+            for (const auto& m : c.meters)
+                s << (int) m.measure + 1 << " " << (int) m.numerator << " "
+                  << (int) m.denominator << "\n";
+            return s;
+        }
+
+        juce::String formatPhrases (const guerrero::Composition& c)
+        {
+            juce::String s;
+            for (const auto& p : c.phrases)
+            {
+                s << (int) p.id << " "
+                  << (p.kind == guerrero::PhraseKind::Architectural
+                          ? "architectural" : "articulation")
+                  << " " << (int) p.startMeasure + 1 << " "
+                  << (int) p.endMeasure << " " << juce::String (p.name) << "\n";
+            }
+            return s;
+        }
+
+        juce::String formatGrids (const guerrero::Composition& c)
+        {
+            juce::String s;
+            for (const auto& g : c.rhythmGrids)
+                for (const auto& m : g.measures)
+                {
+                    s << (int) g.voiceId << " " << (int) m.measure + 1;
+                    for (const auto sub : m.subdivisions)
+                        s << " " << (int) sub;
+                    s << "\n";
+                }
+            return s;
+        }
+
+        juce::String formatSegments (const guerrero::Composition& c)
+        {
+            juce::String s;
+            for (const auto& seg : c.segmentations)
+            {
+                s << (int) seg.id << " " << juce::String (seg.name) << " "
+                  << (seg.relationship == guerrero::SegmentationRelationship::EqualMesh
+                          ? "equalmesh" : "proportional")
+                  << " " << (int) seg.slotCount << " "
+                  << juce::String (seg.sourceStart.toDouble(), 6) << " "
+                  << juce::String (seg.sourceDuration.toDouble(), 6) << " "
+                  << juce::String (seg.destinationStart.toDouble(), 6) << " "
+                  << juce::String (guerrero::resolvedDestinationDuration (seg)
+                                       .toDouble(), 6);
+                for (const auto voice : seg.sourceVoices)
+                    s << " " << (int) voice;
+                s << "\n";
+            }
+            return s;
+        }
+
         bool parseEventFields (const juce::String& text, guerrero::MusicalEvent& event,
                                juce::String& error)
         {
@@ -150,7 +212,7 @@ namespace upic
             if (tokens.size() < 4)
             {
                 error = "an event needs start, duration, pitch (or rest) and dynamics "
-                        "[, then optional articulation and flags]";
+                        "[, optional articulation and flags, then chord pitches]";
                 return false;
             }
 
@@ -203,6 +265,37 @@ namespace upic
                     return false;
                 }
                 event.flags = (std::uint32_t) juce::jmax (0, tokens[5].getIntValue());
+            }
+
+            // Optional chord pitches follow the technique slots and are
+            // ascending quarter tones above the primary pitch.
+            for (int i = 6; i < tokens.size(); ++i)
+            {
+                if (! isNumber (tokens[i]))
+                {
+                    error = "a chord pitch is not a number";
+                    return false;
+                }
+                event.chord.push_back (
+                    guerrero::QuarterTonePitch{tokens[i].getIntValue()});
+            }
+            if (! event.chord.empty())
+            {
+                if (! event.pitch.has_value())
+                {
+                    error = "a rest cannot carry chord pitches";
+                    return false;
+                }
+                int previous = event.pitch->value;
+                for (const auto& chordPitch : event.chord)
+                {
+                    if (chordPitch.value <= previous)
+                    {
+                        error = "chord pitches must ascend above the primary pitch";
+                        return false;
+                    }
+                    previous = chordPitch.value;
+                }
             }
 
             if (! event.startTime.isValid() || ! event.duration.isValid())
@@ -295,6 +388,101 @@ namespace upic
         addAndMakeVisible (layersText);
         layersRefreshButton.onClick = [this] { refreshFromDocument(); };
         addAndMakeVisible (layersRefreshButton);
+
+        auto makeLayerLabel = [this] (juce::Label& label, const char* text)
+        {
+            label.setText (text, juce::dontSendNotification);
+            label.setFont (juce::Font (juce::FontOptions (11.5f)));
+            label.setColour (juce::Label::textColourId, juce::Colour (0xffc8c8d0));
+            addAndMakeVisible (label);
+        };
+        auto makeLayerEditor = [this] (juce::TextEditor& editor)
+        {
+            editor.setMultiLine (true, true);
+            editor.setFont (juce::Font (juce::FontOptions (11.5f)));
+            addAndMakeVisible (editor);
+        };
+        makeLayerLabel (metersLabel,
+                        "Meters: measure numerator denominator (1-based)");
+        makeLayerLabel (phrasesLabel,
+                        "Phrases: id kind start end name (1-based, end inclusive)");
+        makeLayerLabel (gridsLabel,
+                        "Grids: voice measure subdivisions... (1-based)");
+        makeLayerLabel (segmentsLabel,
+                        "Segments: id name relationship slots srcStart srcDur dstStart dstDur [voices] (beats)");
+        makeLayerEditor (metersEditor);
+        makeLayerEditor (phrasesEditor);
+        makeLayerEditor (gridsEditor);
+        makeLayerEditor (segmentsEditor);
+
+        auto bindApply = [this] (juce::TextButton& button,
+                                 juce::TextEditor& editor,
+                                 std::function<bool (const juce::String&,
+                                                     juce::String&)> apply)
+        {
+            button.onClick = [this, &editor, apply]
+            {
+                juce::String error;
+                if (! apply (editor.getText(), error))
+                {
+                    layersResult.setText (error, juce::dontSendNotification);
+                    return;
+                }
+                layersResult.setText ("Applied.", juce::dontSendNotification);
+                refreshFromDocument();
+                if (onDocumentEdited != nullptr)
+                    onDocumentEdited();
+            };
+            addAndMakeVisible (button);
+        };
+        bindApply (applyMetersButton, metersEditor,
+                   [this] (const auto& text, auto& error)
+                   { return applyMeters (text, error); });
+        bindApply (applyPhrasesButton, phrasesEditor,
+                   [this] (const auto& text, auto& error)
+                   { return applyPhrases (text, error); });
+        bindApply (applyGridsButton, gridsEditor,
+                   [this] (const auto& text, auto& error)
+                   { return applyGrids (text, error); });
+        bindApply (applySegmentsButton, segmentsEditor,
+                   [this] (const auto& text, auto& error)
+                   { return applySegments (text, error); });
+
+        clearSecondLayerButton.onClick = [this]
+        {
+            juce::String error;
+            if (! clearSecondLayer (error))
+            {
+                layersResult.setText (error, juce::dontSendNotification);
+                return;
+            }
+            layersResult.setText ("Second layer cleared.",
+                                  juce::dontSendNotification);
+            refreshFromDocument();
+            if (onDocumentEdited != nullptr)
+                onDocumentEdited();
+        };
+        clearReductionsButton.onClick = [this]
+        {
+            juce::String error;
+            if (! clearReductions (error))
+            {
+                layersResult.setText (error, juce::dontSendNotification);
+                return;
+            }
+            layersResult.setText ("Reduction records cleared.",
+                                  juce::dontSendNotification);
+            refreshFromDocument();
+            if (onDocumentEdited != nullptr)
+                onDocumentEdited();
+        };
+        addAndMakeVisible (clearSecondLayerButton);
+        addAndMakeVisible (clearReductionsButton);
+
+        layersResult.setFont (juce::Font (juce::FontOptions (11.5f)));
+        layersResult.setColour (juce::Label::textColourId,
+                                juce::Colour (0xffc8c8d0));
+        addAndMakeVisible (layersResult);
 
         placeholder.setJustificationType (juce::Justification::centred);
         placeholder.setFont (upic::type_theme::font (upic::type_theme::look().warningCaption));
@@ -700,6 +888,416 @@ namespace upic
         refreshFromDocument();
     }
 
+    bool GuerreroWorkbench::applyMeters (const juce::String& text,
+                                         juce::String& error)
+    {
+        error.clear();
+        if (document == nullptr || ! document->hasDocument())
+        {
+            error = "No Guerrero composition is loaded";
+            return false;
+        }
+
+        std::vector<guerrero::MeterEntry> meters;
+        for (const auto& line : juce::StringArray::fromLines (text))
+        {
+            juce::StringArray tokens;
+            tokens.addTokens (line, " ,\t", "");
+            tokens.removeEmptyStrings();
+            if (tokens.isEmpty())
+                continue;
+            if (tokens.size() != 3)
+            {
+                error = "a meter line is measure numerator denominator";
+                return false;
+            }
+            for (const auto& token : tokens)
+                if (! token.containsOnly ("0123456789"))
+                {
+                    error = "a meter field is not a number";
+                    return false;
+                }
+            const int measure = tokens[0].getIntValue() - 1;
+            const int numerator = tokens[1].getIntValue();
+            const int denominator = tokens[2].getIntValue();
+            if (measure < 0 || numerator < 1 || numerator > 64
+                || denominator < 1 || denominator > 64
+                || (denominator & (denominator - 1)) != 0)
+            {
+                error = "a meter is outside 1..64 or its denominator is not a power of two";
+                return false;
+            }
+            if (! meters.empty() && measure <= (int) meters.back().measure)
+            {
+                error = "meters must be in increasing measure order";
+                return false;
+            }
+            meters.push_back ({ (std::uint32_t) measure,
+                                (std::uint32_t) numerator,
+                                (std::uint32_t) denominator });
+        }
+
+        std::string failure;
+        if (! document->editComposition (
+                [meters] (guerrero::Composition& c, std::string& why)
+                {
+                    (void) why;
+                    c.meters = meters;
+                    return true;
+                }, failure))
+        {
+            error = juce::String (failure);
+            return false;
+        }
+        return true;
+    }
+
+    bool GuerreroWorkbench::applyPhrases (const juce::String& text,
+                                          juce::String& error)
+    {
+        error.clear();
+        if (document == nullptr || ! document->hasDocument())
+        {
+            error = "No Guerrero composition is loaded";
+            return false;
+        }
+
+        std::vector<guerrero::Phrase> phrases;
+        for (const auto& line : juce::StringArray::fromLines (text))
+        {
+            juce::StringArray tokens;
+            tokens.addTokens (line, " ,\t", "");
+            tokens.removeEmptyStrings();
+            if (tokens.isEmpty())
+                continue;
+            if (tokens.size() < 4)
+            {
+                error = "a phrase line is id kind start end [name]";
+                return false;
+            }
+            for (const int i : { 0, 2, 3 })
+                if (! tokens[i].containsOnly ("0123456789"))
+                {
+                    error = "a phrase id or measure is not a number";
+                    return false;
+                }
+            const int id = tokens[0].getIntValue();
+            const auto kind = tokens[1].toLowerCase();
+            const int start = tokens[2].getIntValue();
+            const int end = tokens[3].getIntValue();
+            if (id < 1 || start < 1 || end < start)
+            {
+                error = "a phrase needs id >= 1 and end >= start";
+                return false;
+            }
+            if (kind != "architectural" && kind != "articulation")
+            {
+                error = "a phrase kind is architectural or articulation";
+                return false;
+            }
+            juce::String name;
+            for (int i = 4; i < tokens.size(); ++i)
+                name << (i > 4 ? " " : "") << tokens[i];
+
+            for (const auto& existing : phrases)
+                if ((int) existing.id == id)
+                {
+                    error = "a phrase id is repeated";
+                    return false;
+                }
+            guerrero::Phrase phrase;
+            phrase.id = (std::uint32_t) id;
+            phrase.kind = kind == "architectural"
+                              ? guerrero::PhraseKind::Architectural
+                              : guerrero::PhraseKind::Articulation;
+            phrase.name = name.toStdString();
+            phrase.startMeasure = (std::uint32_t) (start - 1);
+            phrase.endMeasure = (std::uint32_t) end;
+            phrases.push_back (std::move (phrase));
+        }
+
+        std::string failure;
+        if (! document->editComposition (
+                [phrases] (guerrero::Composition& c, std::string& why)
+                {
+                    (void) why;
+                    c.phrases = phrases;
+                    return true;
+                }, failure))
+        {
+            error = juce::String (failure);
+            return false;
+        }
+        return true;
+    }
+
+    bool GuerreroWorkbench::applyGrids (const juce::String& text,
+                                        juce::String& error)
+    {
+        error.clear();
+        if (document == nullptr || ! document->hasDocument())
+        {
+            error = "No Guerrero composition is loaded";
+            return false;
+        }
+
+        struct Group
+        {
+            std::uint32_t voice = 1;
+            std::vector<guerrero::RhythmGrid::MeasureGrid> measures;
+        };
+        std::map<std::uint32_t, Group> groups;
+
+        for (const auto& line : juce::StringArray::fromLines (text))
+        {
+            juce::StringArray tokens;
+            tokens.addTokens (line, " ,\t", "");
+            tokens.removeEmptyStrings();
+            if (tokens.isEmpty())
+                continue;
+            if (tokens.size() < 3)
+            {
+                error = "a grid line is voice measure subdivisions...";
+                return false;
+            }
+            for (const auto& token : tokens)
+                if (! token.containsOnly ("0123456789"))
+                {
+                    error = "a grid field is not a number";
+                    return false;
+                }
+            const int voice = tokens[0].getIntValue();
+            const int measure = tokens[1].getIntValue() - 1;
+            if (voice < 1 || voice > 128 || measure < 0)
+            {
+                error = "a grid needs voice 1..128 and a 1-based measure";
+                return false;
+            }
+            auto& group = groups[(std::uint32_t) voice];
+            group.voice = (std::uint32_t) voice;
+            if ((int) group.measures.size() != measure)
+            {
+                error = "grid measures for a voice must be contiguous from 1";
+                return false;
+            }
+            const auto meter = document->composition().meterForMeasure (
+                (std::uint32_t) measure);
+            if (tokens.size() - 2 != (int) meter.numerator)
+            {
+                error = "a grid line needs one subdivision per beat of its meter";
+                return false;
+            }
+            std::vector<std::uint32_t> subdivisions;
+            for (int i = 2; i < tokens.size(); ++i)
+            {
+                const int value = tokens[i].getIntValue();
+                if (value < 4 || value > 32)
+                {
+                    error = "a grid subdivision is outside 4..32";
+                    return false;
+                }
+                subdivisions.push_back ((std::uint32_t) value);
+            }
+            group.measures.push_back ({ (std::uint32_t) measure,
+                                        std::move (subdivisions) });
+        }
+
+        std::vector<guerrero::RhythmGrid> grids;
+        for (auto& entry : groups)
+        {
+            guerrero::RhythmGrid grid;
+            grid.voiceId = (guerrero::VoiceId) entry.second.voice;
+            grid.measures = std::move (entry.second.measures);
+            grids.push_back (std::move (grid));
+        }
+
+        std::string failure;
+        if (! document->editComposition (
+                [grids] (guerrero::Composition& c, std::string& why)
+                {
+                    (void) why;
+                    c.rhythmGrids = grids;
+                    return true;
+                }, failure))
+        {
+            error = juce::String (failure);
+            return false;
+        }
+        return true;
+    }
+
+    bool GuerreroWorkbench::applySegments (const juce::String& text,
+                                           juce::String& error)
+    {
+        error.clear();
+        if (document == nullptr || ! document->hasDocument())
+        {
+            error = "No Guerrero composition is loaded";
+            return false;
+        }
+
+        auto beat = [] (double value)
+        {
+            return guerrero::RationalBeatTime (
+                       (std::int64_t) std::llround (value * 1.0e6), 1000000)
+                .canonical();
+        };
+
+        std::vector<guerrero::Segmentation> segments;
+        for (const auto& line : juce::StringArray::fromLines (text))
+        {
+            juce::StringArray tokens;
+            tokens.addTokens (line, " ,\t", "");
+            tokens.removeEmptyStrings();
+            if (tokens.isEmpty())
+                continue;
+            if (tokens.size() < 8)
+            {
+                error = "a segment line is id name relationship slots srcStart srcDur dstStart dstDur [voices]";
+                return false;
+            }
+            if (! tokens[0].containsOnly ("0123456789"))
+            {
+                error = "a segment id is not a number";
+                return false;
+            }
+            const int id = tokens[0].getIntValue();
+            const auto relationship = tokens[2].toLowerCase();
+            if (id < 1
+                || (relationship != "proportional" && relationship != "equalmesh"))
+            {
+                error = "a segment needs id >= 1 and proportional/equalmesh";
+                return false;
+            }
+            if (! tokens[3].containsOnly ("0123456789"))
+            {
+                error = "the segment slots are not a number";
+                return false;
+            }
+            const int slots = tokens[3].getIntValue();
+            if (slots < 1 || slots > 32)
+            {
+                error = "the segment slots must be 1..32";
+                return false;
+            }
+            double values[4] = {0.0, 0.0, 0.0, 0.0};
+            for (int i = 0; i < 4; ++i)
+            {
+                if (! tokens[4 + i].containsOnly ("0123456789+-.eE"))
+                {
+                    error = "a segment beat is not a number";
+                    return false;
+                }
+                values[i] = tokens[4 + i].getDoubleValue();
+            }
+            if (! std::isfinite (values[0]) || values[0] < 0.0
+                || ! std::isfinite (values[1]) || ! (values[1] > 0.0)
+                || ! std::isfinite (values[2]) || values[2] < 0.0
+                || ! std::isfinite (values[3]) || ! (values[3] > 0.0))
+            {
+                error = "segment starts must be >= 0 and durations positive";
+                return false;
+            }
+
+            guerrero::Segmentation segment;
+            segment.id = (std::uint32_t) id;
+            segment.name = tokens[1].toStdString();
+            segment.relationship =
+                relationship == "equalmesh"
+                    ? guerrero::SegmentationRelationship::EqualMesh
+                    : guerrero::SegmentationRelationship::Proportional;
+            segment.slotCount = (std::uint32_t) slots;
+            segment.sourceStart = beat (values[0]);
+            segment.sourceDuration = beat (values[1]);
+            segment.destinationStart = beat (values[2]);
+            segment.destinationDuration = beat (values[3]);
+            for (int i = 8; i < tokens.size(); ++i)
+            {
+                if (! tokens[i].containsOnly ("0123456789"))
+                {
+                    error = "a segment voice is not a number";
+                    return false;
+                }
+                const int voice = tokens[i].getIntValue();
+                if (voice < 1 || voice > 128)
+                {
+                    error = "a segment voice is outside 1..128";
+                    return false;
+                }
+                segment.sourceVoices.push_back ((guerrero::VoiceId) voice);
+            }
+            for (const auto& existing : segments)
+            {
+                if (existing.id == segment.id)
+                {
+                    error = "a segment id is repeated";
+                    return false;
+                }
+            }
+            segments.push_back (std::move (segment));
+        }
+
+        std::string failure;
+        if (! document->editComposition (
+                [segments] (guerrero::Composition& c, std::string& why)
+                {
+                    (void) why;
+                    c.segmentations = segments;
+                    return true;
+                }, failure))
+        {
+            error = juce::String (failure);
+            return false;
+        }
+        return true;
+    }
+
+    bool GuerreroWorkbench::clearSecondLayer (juce::String& error)
+    {
+        error.clear();
+        if (document == nullptr || ! document->hasDocument())
+        {
+            error = "No Guerrero composition is loaded";
+            return false;
+        }
+        std::string failure;
+        if (! document->editComposition (
+                [] (guerrero::Composition& c, std::string& why)
+                {
+                    (void) why;
+                    c.secondLayer.clear();
+                    return true;
+                }, failure))
+        {
+            error = juce::String (failure);
+            return false;
+        }
+        return true;
+    }
+
+    bool GuerreroWorkbench::clearReductions (juce::String& error)
+    {
+        error.clear();
+        if (document == nullptr || ! document->hasDocument())
+        {
+            error = "No Guerrero composition is loaded";
+            return false;
+        }
+        std::string failure;
+        if (! document->editComposition (
+                [] (guerrero::Composition& c, std::string& why)
+                {
+                    (void) why;
+                    c.reductions.clear();
+                    return true;
+                }, failure))
+        {
+            error = juce::String (failure);
+            return false;
+        }
+        return true;
+    }
+
     juce::String GuerreroWorkbench::layersSummary (const guerrero::Composition& c)
     {
         juce::String s;
@@ -826,12 +1424,20 @@ namespace upic
         if (document == nullptr || ! document->hasDocument())
         {
             layersText.setText ("No document.", juce::dontSendNotification);
+            metersEditor.clear();
+            phrasesEditor.clear();
+            gridsEditor.clear();
+            segmentsEditor.clear();
             resized();
             return;
         }
 
         const auto& c = document->composition();
         layersText.setText (layersSummary (c), juce::dontSendNotification);
+        metersEditor.setText (formatMeters (c), juce::dontSendNotification);
+        phrasesEditor.setText (formatPhrases (c), juce::dontSendNotification);
+        gridsEditor.setText (formatGrids (c), juce::dontSendNotification);
+        segmentsEditor.setText (formatSegments (c), juce::dontSendNotification);
         int index = 0;
         for (const auto& e : c.envelopes)
             curveBox.addItem ("Envelope " + juce::String (e.id), ++index);
@@ -2552,10 +3158,42 @@ namespace upic
 
     void GuerreroWorkbench::layoutLayers (juce::Rectangle<int> area)
     {
-        auto top = area.removeFromTop (28);
+        auto top = area.removeFromTop (110);
         layersRefreshButton.setBounds (top.removeFromRight (100).reduced (0, 2));
-        area.removeFromTop (6);
-        layersText.setBounds (area);
+        top.removeFromRight (6);
+        layersText.setBounds (top);
+        area.removeFromTop (8);
+
+        auto bottom = area.removeFromBottom (28);
+        clearSecondLayerButton.setBounds (bottom.removeFromLeft (150).reduced (0, 1));
+        bottom.removeFromLeft (6);
+        clearReductionsButton.setBounds (bottom.removeFromLeft (150).reduced (0, 1));
+        bottom.removeFromLeft (8);
+        layersResult.setBounds (bottom);
+        area.removeFromBottom (4);
+
+        auto left = area.removeFromLeft (area.getWidth() / 2);
+        left.removeFromRight (6);
+        auto right = area;
+        auto topLeft = left.removeFromTop (left.getHeight() / 2);
+        auto bottomLeft = left;
+        auto topRight = right.removeFromTop (right.getHeight() / 2);
+        auto bottomRight = right;
+
+        auto cell = [] (juce::Rectangle<int> bounds, juce::Label& label,
+                        juce::TextEditor& editor, juce::TextButton& button)
+        {
+            label.setBounds (bounds.removeFromTop (18));
+            bounds.removeFromTop (2);
+            button.setBounds (bounds.removeFromBottom (24).removeFromRight (120)
+                                  .reduced (0, 1));
+            bounds.removeFromBottom (4);
+            editor.setBounds (bounds);
+        };
+        cell (topLeft, metersLabel, metersEditor, applyMetersButton);
+        cell (bottomLeft, phrasesLabel, phrasesEditor, applyPhrasesButton);
+        cell (topRight, gridsLabel, gridsEditor, applyGridsButton);
+        cell (bottomRight, segmentsLabel, segmentsEditor, applySegmentsButton);
     }
 
     void GuerreroWorkbench::resized()
@@ -2655,6 +3293,21 @@ namespace upic
 
         layersText.setVisible (layers);
         layersRefreshButton.setVisible (layers);
+        metersLabel.setVisible (layers);
+        phrasesLabel.setVisible (layers);
+        gridsLabel.setVisible (layers);
+        segmentsLabel.setVisible (layers);
+        metersEditor.setVisible (layers);
+        phrasesEditor.setVisible (layers);
+        gridsEditor.setVisible (layers);
+        segmentsEditor.setVisible (layers);
+        applyMetersButton.setVisible (layers);
+        applyPhrasesButton.setVisible (layers);
+        applyGridsButton.setVisible (layers);
+        applySegmentsButton.setVisible (layers);
+        clearSecondLayerButton.setVisible (layers);
+        clearReductionsButton.setVisible (layers);
+        layersResult.setVisible (layers);
 
         if (geometry) layoutGeometry (content);
         else if (rhythm) layoutRhythm (content);

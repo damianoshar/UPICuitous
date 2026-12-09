@@ -24,7 +24,7 @@ Evidence tags: **[R]** reproduced in this workspace; **[C]** code-inspected;
 |---|---|---|
 | Engine self-test | `guerrero/out/verify/Release/guerrero_test.exe` | **98/98 [R]** |
 | Engine CTest | `ctest --test-dir guerrero/out/verify -C Release` | **3/3 [R]** |
-| Host self-test | `UPICuitous.exe --selftest` | **4,779 / 0 [R]** |
+| Host self-test | `UPICuitous.exe --selftest` | **4,786 / 0 [R]** |
 | Boundary gate | `UPICuitous/scripts/check-boundaries.ps1` | **6 rules / 0 violations [R]** |
 | Generators | `CompositionLab.exe --generator-check` | **9 generators, deterministic, documents reload [R]** |
 | Modulation | `--modulation-check docs/fixtures/compositionlab-two-voices.json` | transpose/restore, retrograde involution, fractal 4 -> 8, document reload [R] |
@@ -195,7 +195,7 @@ Handoff pass (headless):
   writes 2 events, 1 meter, 2 segments, 2 phrases, 1 second layer and 1 grid.
 - `UPICuitous --document-check <out.json>` loads it, reports the same layer
   counts and a fresh identity, and projects **1 arc with 0 stale**.
-- The host selftest is **4,779 / 0** after the new identity and Layers checks;
+- The host selftest is **4,786 / 0** after the new identity and Layers checks;
   the boundary gate stays at 6 rules / 0 violations.
 
 Device and plugin pass status: the host selftest exercises the audio code

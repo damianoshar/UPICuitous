@@ -3309,6 +3309,73 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
                  "Guerrero layers: the summary shows the chords");
     }
 
+    // --- the Layers tab is editable ----------------------------------------
+    {
+        upic::GuerreroDocument doc;
+        guerrero::Composition seed;
+        seed.name = "layer edits";
+        doc.setComposition (seed);
+
+        upic::GuerreroWorkbench wb;
+        wb.setDocument (&doc);
+        juce::String error;
+
+        t.check (wb.applyMeters ("1 3 4", error)
+                     && doc.composition().meters.size() == 1
+                     && doc.composition().meters[0].measure == 0
+                     && doc.composition().meters[0].numerator == 3,
+                 "Guerrero layers: the meters editor applies", error);
+
+        t.check (wb.applyPhrases ("1 articulation 1 2 A", error)
+                     && doc.composition().phrases.size() == 1
+                     && doc.composition().phrases[0].kind
+                            == guerrero::PhraseKind::Articulation
+                     && doc.composition().phrases[0].startMeasure == 0
+                     && doc.composition().phrases[0].endMeasure == 2
+                     && doc.composition().phrases[0].name == "A",
+                 "Guerrero layers: the phrases editor applies", error);
+
+        t.check (wb.applyGrids ("1 1 4 4 4", error)
+                     && doc.composition().rhythmGrids.size() == 1
+                     && doc.composition().rhythmGrids[0].voiceId == 1
+                     && doc.composition().rhythmGrids[0].measures.size() == 1
+                     && doc.composition().rhythmGrids[0].measures[0]
+                            .subdivisions.size() == 3,
+                 "Guerrero layers: the grids editor applies", error);
+
+        t.check (wb.applySegments ("1 fold proportional 16 0 2 4 2 1", error)
+                     && doc.composition().segmentations.size() == 1
+                     && doc.composition().segmentations[0].slotCount == 16
+                     && doc.composition().segmentations[0].destinationStart
+                            == guerrero::RationalBeatTime (4, 1)
+                     && doc.composition().segmentations[0].sourceVoices.size() == 1,
+                 "Guerrero layers: the segments editor applies", error);
+
+        t.check (wb.addEvent ("0 1 60 0.8 0 0 64 67", error)
+                     && doc.composition().events.size() == 1
+                     && doc.composition().events[0].chord.size() == 2
+                     && doc.composition().events[0].chord[0].value == 64
+                     && doc.composition().events[0].chord[1].value == 67,
+                 "Guerrero layers: the event editor accepts a chord", error);
+
+        auto withLayers = doc.composition();
+        withLayers.secondLayer = {withLayers.events[0]};
+        guerrero::ReductionRecord record;
+        record.id = 1;
+        record.name = "r";
+        record.kind = guerrero::ReductionKind::Basins;
+        record.sourceEvents = 1;
+        record.resultEvents = 1;
+        withLayers.reductions = {record};
+        doc.setComposition (withLayers);
+        t.check (wb.clearSecondLayer (error)
+                     && doc.composition().secondLayer.empty(),
+                 "Guerrero layers: the second layer clears", error);
+        t.check (wb.clearReductions (error)
+                     && doc.composition().reductions.empty(),
+                 "Guerrero layers: the reductions clear", error);
+    }
+
     // The arcs remember the document they were projected from, the binding
     // survives a save, and a changed document makes the projection stale.
     {

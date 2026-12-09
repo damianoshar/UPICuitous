@@ -47,6 +47,14 @@ namespace upic
         // phrases, rhythm grids, segments and reduction records.
         static juce::String layersSummary (const guerrero::Composition& composition);
 
+        // Layers tab editing doors (text formats documented in the tab).
+        bool applyMeters (const juce::String& text, juce::String& error);
+        bool applyPhrases (const juce::String& text, juce::String& error);
+        bool applyGrids (const juce::String& text, juce::String& error);
+        bool applySegments (const juce::String& text, juce::String& error);
+        bool clearSecondLayer (juce::String& error);
+        bool clearReductions (juce::String& error);
+
         GuerreroWorkbench();
 
         // The owner sets the document before showing the workbench.
@@ -222,9 +230,18 @@ namespace upic
         juce::Label documentLine, projectionLine;
         juce::TextButton closeButton;
 
-        // Layers (V8 metadata inspector)
+        // Layers (V8 metadata inspector and editors)
         juce::TextEditor layersText;
         juce::TextButton layersRefreshButton {"Refresh"};
+        juce::Label metersLabel, phrasesLabel, gridsLabel, segmentsLabel;
+        juce::TextEditor metersEditor, phrasesEditor, gridsEditor, segmentsEditor;
+        juce::TextButton applyMetersButton {"Apply meters"};
+        juce::TextButton applyPhrasesButton {"Apply phrases"};
+        juce::TextButton applyGridsButton {"Apply grids"};
+        juce::TextButton applySegmentsButton {"Apply segments"};
+        juce::TextButton clearSecondLayerButton {"Clear second layer"};
+        juce::TextButton clearReductionsButton {"Clear reductions"};
+        juce::Label layersResult;
 
         // Geometry (M2)
         juce::ComboBox curveBox;
