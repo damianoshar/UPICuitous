@@ -4,6 +4,7 @@
 #include "CompositionLabDocument.h"
 #include "DocumentHistory.h"
 #include "StarterComposition.h"
+#include "VoiceStats.h"
 #include "RecentDocuments.h"
 #include "guerrero/core/CompositionIO.h"
 #include "guerrero/core/Modulation.h"
@@ -16,6 +17,7 @@
 #include "guerrero/upic/MidiExport.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <iostream>
 
@@ -757,6 +759,80 @@ public:
                           << xml.losses.size() << " losses); handoff "
                           << reloaded.composition.events.size() << " events\n";
             }
+            quit();
+            return;
+        }
+
+        const int voiceCheck = args.indexOf ("--voice-check");
+        if (voiceCheck >= 0)
+        {
+            auto near = [] (double a, double b)
+            { return std::abs (a - b) < 1.0e-6; };
+            auto makeEvent = [] (guerrero::EventId id, guerrero::VoiceId voice,
+                                 int startNum, int startDen, int durNum,
+                                 int durDen, std::optional<int> pitch,
+                                 double dynamics, guerrero::MaterialId material)
+            {
+                guerrero::MusicalEvent event;
+                event.id = id;
+                event.voiceId = voice;
+                event.startTime = guerrero::RationalBeatTime (startNum, startDen);
+                event.duration = guerrero::RationalBeatTime (durNum, durDen);
+                if (pitch.has_value())
+                    event.pitch = guerrero::QuarterTonePitch { *pitch };
+                event.dynamics = dynamics;
+                event.materialId = material;
+                return event;
+            };
+
+            guerrero::Composition composition;
+            composition.events.push_back (makeEvent (1, 1, 0, 1, 1, 1, 60, 0.4, 2));
+            composition.events.push_back (makeEvent (2, 1, 1, 1, 2, 1, 64, 0.8, 2));
+            composition.events.push_back (makeEvent (3, 1, 3, 1, 1, 1, std::nullopt, 0.9, 2));
+            composition.events.push_back (makeEvent (4, 2, 1, 2, 2, 1, 72, 0.8, 0));
+            composition.events.push_back (makeEvent (5, 2, 3, 2, 1, 1, 48, 0.6, 1));
+            composition.events[1].chord = {
+                guerrero::QuarterTonePitch { 67 },
+                guerrero::QuarterTonePitch { 71 }
+            };
+
+            const auto stats = compositionlab::computeVoiceStats (composition);
+            bool ok = stats.size() == 2
+                && stats[0].voice == 1 && stats[1].voice == 2;
+
+            if (ok)
+            {
+                const auto& one = stats[0];
+                ok = one.events == 3 && one.rests == 1 && one.chords == 1
+                    && one.chordPitches == 2 && one.hasPitch
+                    && one.lowestPitch == 60 && one.highestPitch == 71
+                    && near (one.meanDynamics, 0.7)
+                    && near (one.spanBeats(), 4.0)
+                    && near (one.density(), 0.75)
+                    && one.peakOverlap == 1
+                    && one.materials.size() == 1 && one.materials[0] == 2;
+
+                const auto& two = stats[1];
+                ok = ok && two.events == 2 && two.rests == 0 && two.chords == 0
+                    && two.hasPitch && two.lowestPitch == 48
+                    && two.highestPitch == 72 && near (two.meanDynamics, 0.7)
+                    && near (two.startBeat, 0.5) && near (two.endBeat, 2.5)
+                    && near (two.density(), 1.0) && two.peakOverlap == 2
+                    && two.materials.size() == 2 && two.materials[0] == 0
+                    && two.materials[1] == 1;
+
+                ok = ok
+                    && compositionlab::voiceRangeText (one).isNotEmpty()
+                    && compositionlab::describeVoiceStats (stats)
+                           .startsWith ("2 voices, 5 events");
+            }
+
+            std::cout << (ok ? "voice dashboard: counts, ranges, dynamics, span, "
+                               "density, overlap and materials"
+                             : "FAIL the voice dashboard stats")
+                      << std::endl;
+            if (! ok)
+                setApplicationReturnValue (1);
             quit();
             return;
         }

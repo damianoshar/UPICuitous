@@ -83,8 +83,26 @@ CompositionLabComponent::CompositionLabComponent()
         if (id >= 2 && id - 2 < (int) filterVoices.size())
             voice = filterVoices[(size_t) (id - 2)];
         scoreView.setVoiceFilter (voice);
+        voicePanel.setSelectedVoice (voice);
     };
     addAndMakeVisible (voiceFilterBox);
+
+    voicePanel.onVoiceSelected = [this] (int voice)
+    {
+        int id = 1;
+        if (voice >= 0)
+        {
+            for (size_t i = 0; i < filterVoices.size(); ++i)
+                if (filterVoices[i] == voice)
+                {
+                    id = 2 + (int) i;
+                    break;
+                }
+        }
+        if (id == 1)
+            voicePanel.setSelectedVoice (-1);
+        voiceFilterBox.setSelectedId (id, juce::sendNotificationSync);
+    };
 
     recentBox.setTextWhenNothingSelected ("Recent documents...");
     recentBox.setTooltip ("Open a recently loaded or saved composition");
@@ -110,6 +128,7 @@ CompositionLabComponent::CompositionLabComponent()
     tabs.addTab ("Reduce", juce::Colour (0xff23252e), &reductionPanel, false);
     tabs.addTab ("3D station", juce::Colour (0xff23252e), &stationPanel, false);
     tabs.addTab ("Export", juce::Colour (0xff23252e), &exportPanel, false);
+    tabs.addTab ("Voices", juce::Colour (0xff23252e), &voicePanel, false);
     addAndMakeVisible (tabs);
 
     addAndMakeVisible (startScreen);
@@ -134,6 +153,7 @@ CompositionLabComponent::CompositionLabComponent()
     auto refreshDocument = [this] (const juce::String& label)
     {
         recordDocumentChange (label);
+        voicePanel.setComposition (&composition);
         scoreView.setComposition (&composition);
         scoreView.setPreviewEvents (generatorPanel.previewEvents());
         refreshVoiceFilter();
@@ -319,6 +339,7 @@ void CompositionLabComponent::createStarter (
     reductionPanel.setComposition (&composition);
     stationPanel.setComposition (&composition);
     exportPanel.setComposition (&composition);
+    voicePanel.setComposition (&composition);
     scoreView.setComposition (&composition);
     scoreView.setPreviewEvents (nullptr);
     refreshVoiceFilter();
@@ -440,6 +461,7 @@ void CompositionLabComponent::loadDocument (const juce::File& file)
     reductionPanel.setComposition (&composition);
     stationPanel.setComposition (&composition);
     exportPanel.setComposition (&composition);
+    voicePanel.setComposition (&composition);
     scoreView.setComposition (&composition);
     refreshVoiceFilter();
     refreshMeasureBoxes();
@@ -476,6 +498,7 @@ void CompositionLabComponent::refreshVoiceFilter()
     }
 
     voiceFilterBox.setSelectedId (1, juce::dontSendNotification);
+    voicePanel.setSelectedVoice (-1);
     scoreView.setVoiceFilter (-1);
 }
 
@@ -626,6 +649,7 @@ void CompositionLabComponent::refreshAfterHistory (const juce::String& message)
     reductionPanel.setComposition (&composition);
     stationPanel.setComposition (&composition);
     exportPanel.setComposition (&composition);
+    voicePanel.setComposition (&composition);
     scoreView.setComposition (&composition);
     scoreView.setPreviewEvents (nullptr);
     refreshVoiceFilter();

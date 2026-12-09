@@ -10,6 +10,7 @@
 #include "ReductionPanel.h"
 #include "ScoreView.h"
 #include "StartScreen.h"
+#include "VoiceDashboardPanel.h"
 #include "Station3DPanel.h"
 
 #include <utility>
@@ -99,6 +100,7 @@ private:
     ModulationPanel modulationPanel;
     ReductionPanel reductionPanel;
     Station3DPanel stationPanel;
+    VoiceDashboardPanel voicePanel;
     ExportPanel exportPanel;
     StartScreen startScreen;
     juce::TabbedComponent tabs { juce::TabbedButtonBar::TabsAtTop };

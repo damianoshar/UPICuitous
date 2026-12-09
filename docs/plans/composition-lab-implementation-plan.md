@@ -163,6 +163,11 @@ Goal: the coded score, as views over the model.
   the phase; the piano roll remains the editing surface).
 - Acceptance: the same composition renders as a structural score and as a
   pitch score; the host still passes; a real-window pass covers the layers.
+- Voice dashboard: the Voices tab lists each voice's event/rest/chord counts,
+  chord pitches, pitch range, mean dynamics, materials, span, overlap peak and
+  density, with a meter and click-to-filter. `VoiceStats` is a pure function so
+  `--voice-check` verifies it headlessly; the score and top-bar filters follow a
+  row click, and Show all voices clears the filter.
 
 ### Phase 3 - second layer / segmentation (3-4 weeks)
 
@@ -505,9 +510,9 @@ import, and recent-file lists beyond the single handoff path.
   comparison; keep the evidence classes.
 
 Status: the headless acceptance and hardening pass is recorded in
-`composition-lab-phase9-acceptance.md`: engine 99/99, CTest 3/3, host 4,769/0,
-boundary 6/0, all lab headless checks, five 1440x860 tab screenshots, a Debug
-engine pass (99/99), an MSVC AddressSanitizer engine pass (98/98, no reports)
+`composition-lab-phase9-acceptance.md`: engine 99/99, CTest 3/3, host 4,788/0,
+boundary 6/0, all lab headless checks, six 1440x860 tab screenshots, a Debug
+engine pass (99/99), an MSVC AddressSanitizer engine pass (99/99, no reports)
 and timing records. The host's device/plugin pass, a live audition and the
 human visual verdict remain user-driven; the screenshots and the `--screenshot`
 mode support that pass. `PRODUCT_GAP_ANALYSIS.md` carries a dated addendum with

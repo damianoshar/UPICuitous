@@ -39,6 +39,7 @@ Evidence tags: **[R]** reproduced in this workspace; **[C]** code-inspected;
 | Recent documents | `--recent-check` | remember, dedupe, load, remove missing and clear the list [R] |
 | Image PGM | engine `ImagePgm` test + `--generator-check` | P2/P5 parse, refusals, 33 built-in image events [R] |
 | Lab undo/redo | `--history-check` | snapshot, undo, redo, redo-clear, cap and clear [R] |
+| Voice dashboard | `--voice-check` | per-voice counts, pitch range, dynamics, span, density, overlap and materials [R] |
 | Modulation provenance | engine test + `--modulation-check` | modulation records validate, round-trip and enter the identity [R] |
 | MusicXML notation | engine test + `--export-check` | phrase rehearsal/words marks and `<dynamics>` emitted; phrases leave the loss list [R] |
 | Host layers + identity | `UPICuitous.exe --document-check <handoff.json>` | loads the V8 handoff, prints the layers, projects 1 arc, 0 stale [R] |
@@ -78,6 +79,7 @@ at 1440x860:
 - `docs/screenshots/compositionlab-start.png` (the start screen: new form, templates, recent documents)
 - `docs/screenshots/compositionlab-image-pgm.png` (the image-pgm generator with its Load... picker)
 - `docs/screenshots/compositionlab-history.png` (the score with the Undo/Redo buttons)
+- `docs/screenshots/compositionlab-voices.png` (the Voices dashboard)
 
 These are artifacts for the user's visual pass; they are not a claim that the
 layout or the score rendering is visually accepted.
@@ -125,7 +127,7 @@ screenshots.
 
 ## 7. User-driven acceptance (not yet done)
 
-- **Visual pass**: open the five screenshots and the live window; judge layout,
+- **Visual pass**: open the screenshots and the live window; judge layout,
   score legibility, staff rendering, the 3D viewport and the export report.
 - **Audio device/plugin pass**: run the host with a real audio device and in the
   plugin hosts; the lab's audition is an offline WAV, so live playback is the
@@ -161,6 +163,7 @@ ctest --test-dir guerrero/out/verify -C Release
 & $lab --new-document $env:TEMP\study.json Study 132 4 4 1
 & $lab --recent-check
 & $lab --history-check
+& $lab --voice-check
 & $lab --modulation-check   UPICuitous/docs/fixtures/compositionlab-two-voices.json
 & $lab --reduction-check    UPICuitous/docs/fixtures/compositionlab-two-voices.json
 & $lab --station-check      UPICuitous/docs/fixtures/compositionlab-two-voices.json
@@ -177,7 +180,7 @@ The PNGs were checked without human eyes: Windows OCR at native and 2x/3x
 zoom, plus pixel statistics with PIL. This is a layout/text check, not an
 aesthetic verdict.
 
-- All five tabs render at 1440x860. The score region carries 4,297 saturated
+- All six lab tabs render at 1440x860. The score region carries 4,297 saturated
   (note/label) pixels and is identical across the tabs, as expected.
 - The 3D tab was captured with `--station-demo`, so the viewport contains the
   imported four-point model (16.7% non-background pixels, 113 colours) and the
@@ -226,6 +229,15 @@ Ctrl+Shift+Z / Ctrl+Y) restore and clear the panel previews, refresh the voice
 filter, measure boxes and segments, and keep the two stacks in step. Loading a
 document or creating a starter clears the history. `--history-check` covers the
 snapshot, undo, redo, redo-clear, cap and clear behaviour.
+
+The **Voices** tab is a dashboard over `CompositionLab/VoiceStats`: one row per
+voice with event/rest/chord counts, extra chord pitches, pitch range with note
+names, mean dynamics, materials, span, overlap peak and events per beat, plus a
+summary line and an event-count meter. Clicking a row filters the score to that
+voice (the top-bar filter follows) and **Show all voices** clears it.
+`--voice-check` builds a two-voice composition and checks counts, range
+(including chord pitches), mean dynamics, span, density, overlap peak, material
+lists, ordering and the summary text.
 
 MusicXML now notates architectural phrases as `<rehearsal>` marks and
 articulation phrases as `<words>`, and writes `<dynamics>` (pppp..fff) when
