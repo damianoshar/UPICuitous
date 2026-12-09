@@ -1,5 +1,7 @@
 #include "CompositionLabComponent.h"
 
+#include "StarterComposition.h"
+
 #include "guerrero/core/CompositionIO.h"
 #include "guerrero/core/Segmentation.h"
 #include "guerrero/upic/CompositionMusicXml.h"
@@ -16,6 +18,8 @@ CompositionLabComponent::CompositionLabComponent()
 
     addAndMakeVisible (newButton);
     addAndMakeVisible (loadButton);
+    exportButton.setEnabled (false);
+    saveButton.setEnabled (false);
     addAndMakeVisible (exportButton);
     addAndMakeVisible (saveButton);
     addAndMakeVisible (takeSampleButton);
@@ -94,6 +98,18 @@ CompositionLabComponent::CompositionLabComponent()
     tabs.addTab ("Export", juce::Colour (0xff23252e), &exportPanel, false);
     addAndMakeVisible (tabs);
 
+    addAndMakeVisible (startScreen);
+    startScreen.onCreate = [this] (const compositionlab::StarterOptions& options)
+    { createStarter (options); };
+    startScreen.onOpen = [this] { chooseDocument(); };
+    startScreen.onOpenRecent = [this] (const juce::String& path)
+    { loadDocument (juce::File (path)); };
+    startScreen.onCancel = [this] { hideStartScreen(); };
+    loadRecentList();
+    startScreen.setRecentFiles (recentFiles);
+    startScreen.setCanCancel (false);
+    startScreen.setVisible (true);
+
     generatorPanel.onPreviewChanged = [this]
     {
         scoreView.setPreviewEvents (generatorPanel.previewEvents());
@@ -123,22 +139,9 @@ CompositionLabComponent::CompositionLabComponent()
     reductionPanel.onDocumentChanged = refreshDocument;
     stationPanel.onDocumentChanged = refreshDocument;
 
-    newButton.onClick = [this] { newComposition(); };
+    newButton.onClick = [this] { showStartScreen(); };
 
-    loadButton.onClick = [this]
-    {
-        fileChooser = std::make_unique<juce::FileChooser> (
-            "Load composition", juce::File(), "*.json");
-        fileChooser->launchAsync (
-            juce::FileBrowserComponent::openMode
-                | juce::FileBrowserComponent::canSelectFiles,
-            [this] (const juce::FileChooser& chooser)
-            {
-                const auto file = chooser.getResult();
-                if (file.existsAsFile())
-                    loadDocument (file);
-            });
-    };
+    loadButton.onClick = [this] { chooseDocument(); };
 
     exportButton.onClick = [this]
     {
@@ -213,6 +216,7 @@ CompositionLabComponent::CompositionLabComponent()
                     return;
                 }
                 status.setText ("Saved " + file.getFileName(), juce::dontSendNotification);
+                rememberRecent (file);
             });
     };
 
@@ -245,12 +249,35 @@ void CompositionLabComponent::importStationPassage()
     stationPanel.importCurrentSelection();
 }
 
-void CompositionLabComponent::newComposition()
+void CompositionLabComponent::showStartScreen()
 {
-    guerrero::Composition fresh;
-    fresh.version = guerrero::kCompositionFormatVersion;
-    fresh.name = "Untitled";
-    fresh.tempoMap = {{guerrero::RationalBeatTime (0, 1), 120.0}};
+    loadRecentList();
+    startScreen.setRecentFiles (recentFiles);
+    startScreen.setCanCancel (hasComposition);
+    startScreen.setVisible (true);
+    resized();
+    startScreen.toFront (false);
+}
+
+void CompositionLabComponent::hideStartScreen()
+{
+    startScreen.setVisible (false);
+    resized();
+}
+
+void CompositionLabComponent::createStarter (
+    const compositionlab::StarterOptions& options)
+{
+    auto fresh = compositionlab::makeStarterComposition (options);
+    if (! fresh.validate())
+    {
+        status.setText ("The starter composition is not valid: "
+                            + juce::String (fresh.getValidationErrors().empty()
+                                                ? "unknown error"
+                                                : fresh.getValidationErrors().front()),
+                        juce::dontSendNotification);
+        return;
+    }
 
     composition = std::move (fresh);
     hasComposition = true;
@@ -267,8 +294,81 @@ void CompositionLabComponent::newComposition()
     refreshVoiceFilter();
     refreshMeasureBoxes();
     refreshSegments();
-    status.setText ("New composition: Untitled (4/4, 120 bpm)",
+    exportButton.setEnabled (true);
+    saveButton.setEnabled (true);
+    hideStartScreen();
+    status.setText ("New composition: " + juce::String (composition.name)
+                        + " (" + juce::String (options.numerator) + "/"
+                        + juce::String (options.denominator) + ", "
+                        + juce::String (options.bpm, 1) + " bpm)",
                     juce::dontSendNotification);
+}
+
+void CompositionLabComponent::chooseDocument()
+{
+    fileChooser = std::make_unique<juce::FileChooser> (
+        "Load composition", juce::File(), "*.json");
+    fileChooser->launchAsync (
+        juce::FileBrowserComponent::openMode
+            | juce::FileBrowserComponent::canSelectFiles,
+        [this] (const juce::FileChooser& chooser)
+        {
+            const auto file = chooser.getResult();
+            if (file.existsAsFile())
+                loadDocument (file);
+        });
+}
+
+juce::File CompositionLabComponent::recentListFile() const
+{
+    return juce::File::getSpecialLocation (
+               juce::File::userApplicationDataDirectory)
+        .getChildFile ("CompositionLab")
+        .getChildFile ("recent.txt");
+}
+
+void CompositionLabComponent::loadRecentList()
+{
+    recentFiles.clear();
+    const auto file = recentListFile();
+    if (! file.existsAsFile())
+        return;
+
+    const auto lines = juce::StringArray::fromLines (file.loadFileAsString());
+    for (const auto& line : lines)
+    {
+        const auto path = line.trim();
+        if (path.isEmpty() || recentFiles.contains (path))
+            continue;
+        if (! juce::File (path).existsAsFile())
+            continue;
+        recentFiles.add (path);
+        if (recentFiles.size() >= 8)
+            break;
+    }
+}
+
+void CompositionLabComponent::saveRecentList()
+{
+    const auto file = recentListFile();
+    file.getParentDirectory().createDirectory();
+    juce::StringArray lines;
+    for (const auto& path : recentFiles)
+        lines.add (path);
+    file.replaceWithText (lines.joinIntoString ("\n"));
+}
+
+void CompositionLabComponent::rememberRecent (const juce::File& file)
+{
+    if (! file.existsAsFile())
+        return;
+    const auto path = file.getFullPathName();
+    recentFiles.removeString (path);
+    recentFiles.insert (0, path);
+    while (recentFiles.size() > 8)
+        recentFiles.remove (recentFiles.size() - 1);
+    saveRecentList();
+    startScreen.setRecentFiles (recentFiles);
 }
 
 void CompositionLabComponent::selectTab (int index)
@@ -303,6 +403,10 @@ void CompositionLabComponent::loadDocument (const juce::File& file)
     refreshVoiceFilter();
     refreshMeasureBoxes();
     refreshSegments();
+    rememberRecent (file);
+    exportButton.setEnabled (true);
+    saveButton.setEnabled (true);
+    hideStartScreen();
     status.setText ("Loaded " + file.getFileName() + ": "
                         + juce::String ((int) composition.events.size()) + " events, "
                         + juce::String ((int) composition.masses.size()) + " masses, "
@@ -670,6 +774,13 @@ void CompositionLabComponent::resized()
     top.removeFromLeft (8);
     status.setBounds (top);
 
+    if (startScreen.isVisible())
+    {
+        startScreen.setBounds (area);
+        return;
+    }
+    startScreen.setBounds ({});
+
     area.removeFromTop (6);
     auto layers = area.removeFromTop (22);
     pitchBtn.setBounds (layers.removeFromLeft (60));
@@ -717,6 +828,7 @@ void CompositionLabComponent::resized()
 
     area.removeFromTop (6);
     auto body = area;
+    startScreen.setBounds (body);
     auto rightPanel = body.removeFromRight (420);
     body.removeFromRight (8);
     tabs.setBounds (rightPanel);

@@ -2,6 +2,7 @@
 
 #include "CompositionLabComponent.h"
 #include "CompositionLabDocument.h"
+#include "StarterComposition.h"
 #include "guerrero/core/CompositionIO.h"
 #include "guerrero/core/Modulation.h"
 #include "guerrero/core/OfflineRender.h"
@@ -779,6 +780,73 @@ public:
         return;
     }
 
+        const int newDocument = args.indexOf ("--new-document");
+        if (newDocument >= 0 && newDocument + 1 < args.size())
+        {
+            compositionlab::StarterOptions options;
+            if (newDocument + 2 < args.size())
+                options.name = args[newDocument + 2].toStdString();
+            int templateIndex = 0;
+            double bpm = 120.0;
+            int numerator = 4;
+            int denominator = 4;
+            if (newDocument + 6 < args.size())
+                templateIndex = args[newDocument + 6].getIntValue();
+            if (templateIndex == 2)
+            {
+                bpm = 60.0;
+                numerator = 3;
+            }
+            else if (templateIndex == 3)
+            {
+                bpm = 160.0;
+                numerator = 5;
+                denominator = 16;
+            }
+            if (newDocument + 3 < args.size())
+                bpm = args[newDocument + 3].getDoubleValue();
+            if (newDocument + 4 < args.size())
+                numerator = args[newDocument + 4].getIntValue();
+            if (newDocument + 5 < args.size())
+                denominator = args[newDocument + 5].getIntValue();
+            options.bpm = bpm;
+            options.numerator = numerator;
+            options.denominator = denominator;
+            options.twoVoiceStudy = templateIndex == 1;
+
+            std::string failure;
+            if (! compositionlab::validateStarterOptions (options, failure))
+            {
+                std::cout << "FAIL " << failure << '\n';
+                setApplicationReturnValue (1);
+            }
+            else
+            {
+                const auto composition =
+                    compositionlab::makeStarterComposition (options);
+                const auto saved = guerrero::saveComposition (composition);
+                const auto file = juce::File (args[newDocument + 1]);
+                if (! saved.success || ! composition.validate()
+                    || ! file.replaceWithText (juce::String::fromUTF8 (
+                           saved.text.data(), (int) saved.text.size())))
+                {
+                    std::cout << "FAIL could not write the new document: "
+                              << saved.error << '\n';
+                    setApplicationReturnValue (1);
+                }
+                else
+                {
+                    std::cout << "new document " << file.getFullPathName()
+                              << ": " << (int) composition.events.size()
+                              << " events, " << (int) composition.meters.size()
+                              << " meters, " << juce::String (options.bpm, 1)
+                              << " bpm\n";
+                }
+            }
+            quit();
+            return;
+        }
+
         const int handoff = args.indexOf ("--handoff");
         if (handoff >= 0 && handoff + 1 < args.size())
         {
@@ -831,7 +899,7 @@ public:
             mainWindow->setVisible (true);
 
             if (args.contains ("--new"))
-                mainWindow->getLabComponent().newComposition();
+                mainWindow->getLabComponent().showStartScreen();
             else
             {
                 const int document = args.indexOf ("--document");

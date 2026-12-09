@@ -35,6 +35,7 @@ Evidence tags: **[R]** reproduced in this workspace; **[C]** code-inspected;
 | Segmentation | `--segmentation-check docs/fixtures/compositionlab-alignment.json` | proportional 2/2 exact, equal mesh quantised, exit 0 [R] |
 | Second layer | `--second-layer-check docs/fixtures/compositionlab-alignment.json` | poured 2, reloaded 3 events [R] |
 | Parameter controls | `--control-check` | all nine generators' sliders have positive IncDec steps [R] |
+| New composition | `--new-document <out.json> [name] [bpm] [num] [den] [template]` | writes a valid starter (8-event study at 132 bpm; slow 3/4 and fast 5/16 presets); invalid tempo refused [R] |
 | Host layers + identity | `UPICuitous.exe --document-check <handoff.json>` | loads the V8 handoff, prints the layers, projects 1 arc, 0 stale [R] |
 | Lab handoff writer | `CompositionLab.exe --handoff <out.json> --document <doc>` | writes the V8 document for the host [R] |
 
@@ -69,6 +70,7 @@ at 1440x860:
 - `docs/screenshots/compositionlab-3d.png` (3D tab)
 - `docs/screenshots/compositionlab-export.png` (Export tab)
 - `docs/screenshots/compositionlab-new.png` (a new, empty composition)
+- `docs/screenshots/compositionlab-start.png` (the start screen: new form, templates, recent documents)
 
 These are artifacts for the user's visual pass; they are not a claim that the
 layout or the score rendering is visually accepted.
@@ -101,8 +103,10 @@ layout or the score rendering is visually accepted.
 
 ## 6a. Authoring split
 
-CompositionLab is the creation space: **New composition** starts an empty V8
-document (Untitled, 4/4, 120 bpm); the lab then supplies the generators,
+CompositionLab is the creation space: the start screen's **New composition**
+form sets the name, tempo, initial meter and an optional template (Empty,
+Two-voice study, Slow 3/4, Fast 5/16), and lists recent documents from
+`%APPDATA%/CompositionLab/recent.txt`; the lab then supplies the generators,
 modulation, reductions, the 3D station and the score views. UPICuitous is the
 performance/render/export host: it opens the V8 document, projects it into the
 page, plays it and exports it. The host workbench editors (including the Layers
@@ -144,6 +148,7 @@ ctest --test-dir guerrero/out/verify -C Release
 & 'UPICuitous/build-pinned/UPICuitous_artefacts/Release/UPICuitous.exe' --selftest
 & $lab --generator-check
 & $lab --control-check
+& $lab --new-document $env:TEMP\study.json Study 132 4 4 1
 & $lab --modulation-check   UPICuitous/docs/fixtures/compositionlab-two-voices.json
 & $lab --reduction-check    UPICuitous/docs/fixtures/compositionlab-two-voices.json
 & $lab --station-check      UPICuitous/docs/fixtures/compositionlab-two-voices.json

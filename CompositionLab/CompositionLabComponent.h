@@ -8,6 +8,7 @@
 #include "ModulationPanel.h"
 #include "ReductionPanel.h"
 #include "ScoreView.h"
+#include "StartScreen.h"
 #include "Station3DPanel.h"
 
 #include <utility>
@@ -21,7 +22,14 @@ public:
     CompositionLabComponent();
 
     void loadDocument (const juce::File& file);
-    void newComposition();
+    void showStartScreen();
+    void hideStartScreen();
+    void createStarter (const compositionlab::StarterOptions& options);
+    void chooseDocument();
+    void rememberRecent (const juce::File& file);
+    void loadRecentList();
+    void saveRecentList();
+    juce::File recentListFile() const;
     void selectTab (int index);
     void importStationPassage();
 
@@ -77,12 +85,14 @@ private:
     ReductionPanel reductionPanel;
     Station3DPanel stationPanel;
     ExportPanel exportPanel;
+    StartScreen startScreen;
     juce::TabbedComponent tabs { juce::TabbedButtonBar::TabsAtTop };
 
     guerrero::Composition composition;
     bool hasComposition = false;
     std::vector<int> filterVoices;
     std::vector<guerrero::RationalBeatTime> measureBeatStarts;
+    juce::StringArray recentFiles;
     guerrero::Segmentation pendingSample;
     bool hasSample = false;
     // The ids added by each dump, newest last, so "Undo poured" can remove the
