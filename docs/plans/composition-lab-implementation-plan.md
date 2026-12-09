@@ -245,6 +245,9 @@ from the engine declaration. The first wave is:
 - `cantor-set` v1 - the existing scaffold, unchanged and still golden.
 - `bezier-contour` v1 - a cubic Bezier with an optional 2x2 matrix on its
   control points, sampled into one event per step.
+- `image-contours` v1 - marching-squares iso-contours at 1..8 luminance
+  levels (the lab can decode PNG/JPEG/BMP into the PGM input), one event
+  per contour point; `minPoints` drops tiny contours.
 - `spline-contour` v1 - a natural cubic or Catmull-Rom spline through
   time/pitch/dynamics control points, sampled into one event per step; the
   reusable `core/Spline` API also serves any later curve interpolation.
@@ -490,11 +493,11 @@ new generators automatically from their descriptors.
   material; a second curve-specific path is not needed.
 
 Each generator validates its parameters, bounds every event, refuses malformed
-input and participates in the golden fixtures (`testGenerators`: twelve ids,
+input and participates in the golden fixtures (`testGenerators`: thirteen ids,
 counts, hashes, seed sensitivity, bounds, refusals), the probe and
 `--generator-check`. The modulation check also exercises the fractal expansion.
 
-Deferred: contour extraction, iteration colour in the L-system, and a
+Deferred: iteration colour in the L-system, and a
 dedicated curve-object 3D path beyond the station's points.
 
 ### Phase 8 - audition, export and interop (3-4 weeks)
