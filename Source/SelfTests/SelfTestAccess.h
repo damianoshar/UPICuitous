@@ -1398,16 +1398,16 @@ struct SelfTestAccess
                  == SampleExtractRoute::none
             && (state & 4u) == 0;
     }
-    static std::shared_ptr<std::atomic<bool>> audioPreviewCallbackGateClosedFlag (const MainComponent& mc)
+    static std::shared_ptr<std::atomic<bool>> audioPreviewCallbackGateAliveFlag (const MainComponent& mc)
     {
         // An aliasing shared_ptr: it keeps the gate alive and observes the
-        // gate's own "closed" flag, so the production code carries one
-        // allocation for the gate and no separate observer.
+        // gate's own lifetime flag, so the production gate carries no
+        // separate test-only observer.
         const auto gate = mc.audioRuntime.gate();
         if (gate == nullptr)
             return {};
 
-        return std::shared_ptr<std::atomic<bool>> (gate, &gate->closed);
+        return std::shared_ptr<std::atomic<bool>> (gate, &gate->alive);
     }
     static juce::AudioDeviceManager* deviceManager (MainComponent& mc)
     {

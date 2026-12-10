@@ -478,7 +478,7 @@ void upic::runTransportChecks (upic::SelfTest& t)
     // arcs - over 5 ms, inside the block, so nothing clicks - and skips them
     // once silent; when the load drops they fade back in the same way. The
     // adaptive policy depends on the machine's speed, so the test drives the
-    // limit directly (setGuardLimitForTest) and reads the gains back.
+    // limit directly (SelfTestAccess::setGuardLimit) and reads the gains back.
     {
         const int sr = 48000, blk = 512;
         auto waves = upic::defaultWaveforms();

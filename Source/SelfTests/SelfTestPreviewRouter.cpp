@@ -58,7 +58,7 @@ namespace
     }
 
     // The page box is the UI's page-change path; a page change made by hand
-    // (setCurrentPageForTest) would not bump the page epoch or publish.
+    // (SelfTestAccess::setCurrentPage) would not bump the page epoch or publish.
     juce::ComboBox* pageBoxOf (MainComponent& mc)
     {
         for (int i = 0; i < mc.getNumChildComponents(); ++i)
@@ -492,12 +492,12 @@ void upic::runPreviewRouterChecks (upic::SelfTest& t)
                "R6.3 the shutdown fixture loads");
         doomed.prepareToPlay (512, sr);
         SelfTestAccess::sampleExtractFreeze (doomed, 0.25);
-        auto gate = SelfTestAccess::audioPreviewCallbackGateClosedFlag (doomed);
-        check (gate != nullptr && ! gate->load (std::memory_order_acquire)
+        auto gate = SelfTestAccess::audioPreviewCallbackGateAliveFlag (doomed);
+        check (gate != nullptr && gate->load (std::memory_order_acquire)
                && SelfTestAccess::audioPreviewRoute (doomed) == AudioPreviewRoute::freeze,
                "R6.3 the shutdown fixture holds an armed route");
         doomedHolder.reset();
-        check (gate != nullptr && gate->load (std::memory_order_acquire),
+        check (gate != nullptr && ! gate->load (std::memory_order_acquire),
                "R6.3 shutdown closes the preview callback gate");
     }
 

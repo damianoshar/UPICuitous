@@ -224,18 +224,17 @@ void upic::runAudioRuntimeChecks (upic::SelfTest& t)
         const auto gate = runtime.gate();
         check (gate != nullptr
                && runtime.gateIsAlive()
-               && ! gate->closed.load (std::memory_order_acquire),
+               && gate->alive.load (std::memory_order_acquire),
                "R6.4 runtime: the deferred-work gate starts open");
 
         runtime.closeGate();
         check (! runtime.gateIsAlive()
-               && ! gate->alive.load (std::memory_order_acquire)
-               && gate->closed.load (std::memory_order_acquire),
+               && ! gate->alive.load (std::memory_order_acquire),
                "R6.4 runtime: closing the gate closes it for good");
 
         runtime.closeGate();
         check (runtime.gate() == gate
-               && gate->closed.load (std::memory_order_acquire),
+               && ! gate->alive.load (std::memory_order_acquire),
                "R6.4 runtime: closing the gate twice is idempotent");
     }
 
@@ -251,8 +250,8 @@ void upic::runAudioRuntimeChecks (upic::SelfTest& t)
                juce::String (SelfTestAccess::audioRequestedPreparationGeneration (mc)) + "/"
                + juce::String (SelfTestAccess::audioPreparationGeneration (mc)));
 
-        auto gate = SelfTestAccess::audioPreviewCallbackGateClosedFlag (mc);
-        check (gate != nullptr && ! gate->load (std::memory_order_acquire),
+        auto gate = SelfTestAccess::audioPreviewCallbackGateAliveFlag (mc);
+        check (gate != nullptr && gate->load (std::memory_order_acquire),
                "R6.4 a fresh shell's deferred-work gate is open");
 
         juce::AudioBuffer<float> out (2, 512);
@@ -401,12 +400,12 @@ void upic::runAudioRuntimeChecks (upic::SelfTest& t)
     // --- the gate is a lifetime, not a device state -----------------------
     {
         auto mcHolder = std::make_unique<MainComponent> (true);
-        auto gate = SelfTestAccess::audioPreviewCallbackGateClosedFlag (*mcHolder);
+        auto gate = SelfTestAccess::audioPreviewCallbackGateAliveFlag (*mcHolder);
         mcHolder->releaseResources();
-        check (gate != nullptr && ! gate->load (std::memory_order_acquire),
+        check (gate != nullptr && gate->load (std::memory_order_acquire),
                "R6.4 a device release leaves the deferred-work gate open");
         mcHolder.reset();
-        check (gate != nullptr && gate->load (std::memory_order_acquire),
+        check (gate != nullptr && ! gate->load (std::memory_order_acquire),
                "R6.4 shutdown closes the deferred-work gate");
     }
 
@@ -446,9 +445,9 @@ void upic::runAudioRuntimeChecks (upic::SelfTest& t)
         auto& mc = *mcHolder;
 
         auto gate = SelfTestAccess::audioRuntime (mc).gate();
-        auto observer = SelfTestAccess::audioPreviewCallbackGateClosedFlag (mc);
+        auto observer = SelfTestAccess::audioPreviewCallbackGateAliveFlag (mc);
         check (gate != nullptr && observer != nullptr
-               && gate->closed.load (std::memory_order_acquire)
+               && gate->alive.load (std::memory_order_acquire)
                     == observer->load (std::memory_order_acquire),
                "R6.4 the shell's gate door reads the runtime's gate");
 

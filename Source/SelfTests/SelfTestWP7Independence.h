@@ -575,8 +575,8 @@ inline void runWP7IndependenceChecks (SelfTest& t)
         //======================================================================
         {
             auto mcHolder = std::make_unique<MainComponent> (true);
-            const auto gateClosed =
-                SelfTestAccess::audioPreviewCallbackGateClosedFlag (*mcHolder);
+            const auto gateAlive =
+                SelfTestAccess::audioPreviewCallbackGateAliveFlag (*mcHolder);
             std::thread hostRelease ([&mcHolder] { mcHolder->releaseResources(); });
             hostRelease.join();
 
@@ -598,8 +598,8 @@ inline void runWP7IndependenceChecks (SelfTest& t)
                 // before dispatching the queued cancellation. The callback
                 // must observe the closed gate while the derived destructor
                 // is still in progress.
-                if (gateClosed != nullptr
-                    && gateClosed->load (std::memory_order_acquire)
+                if (gateAlive != nullptr
+                    && ! gateAlive->load (std::memory_order_acquire)
                     && pumpMessageManagerQueueOnce())
                     continue;
                 juce::Thread::sleep (1);
