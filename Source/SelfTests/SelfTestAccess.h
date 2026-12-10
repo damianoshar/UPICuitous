@@ -11,16 +11,25 @@
 //
 // These helpers read and drive the members through the one friend,
 // `SelfTestAccess`, which `MainComponent` names and this file defines. The
-// bodies are the hooks' own, moved here unchanged, so the production header
-// keeps no `*ForTest` mirror for them.
+// bodies are the hooks' own, moved here unchanged, so the production headers
+// keep no `*ForTest` mirror for them.
 //==============================================================================
 
 #include "../MainComponent.h"
 #include "../LibraryRepository.h"
 #include "../FilePickerService.h"
+#include "../../Plugin/PluginSession.h"
 
 struct SelfTestAccess
 {
+    // --- the plugin's session ---------------------------------------------
+    static MainComponent& mainComponent (upic::PluginSession& session)
+    {
+        // The session's component() face is the app component; the editor
+        // attaches it, and the suite checks the same object.
+        return static_cast<MainComponent&> (session.component());
+    }
+
     // --- the open state and the selection ---------------------------------
     static bool freqTableOpen (const MainComponent& mc)            { return mc.freqTableEd.isVisible(); }
     static bool ampTableEditorOpen (const MainComponent& mc)       { return mc.ampTableEd.isVisible(); }

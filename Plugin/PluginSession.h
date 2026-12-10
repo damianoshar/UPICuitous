@@ -132,10 +132,6 @@ namespace upic
             page needs; the processor forwards it to the host. */
         void setLatencyCallback (std::function<void (int)> callback);
 
-        /** The smoke test's door to the app's own checks. Production code
-            never calls it. */
-        MainComponent& mainComponentForTest() noexcept;
-
     private:
         // Declared before the component so it outlives the timer that calls
         // it: the component may publish its latency while it is being torn

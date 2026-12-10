@@ -38,7 +38,7 @@ int main()
 
     {
         UpicuitousAudioProcessor proc;
-        auto& main = proc.getSession().mainComponentForTest();
+        auto& main = SelfTestAccess::mainComponent (proc.getSession());
         check (&proc.getSession().component() == &main,
               "the session's editor face is the app component");
         check(main.isPluginMode(), "MainComponent runs in plugin mode (no device)");
@@ -226,7 +226,7 @@ int main()
             {
                 UpicuitousAudioProcessor tmp;
                 tmp.prepareToPlay (sr, blockSize);
-                safe = &tmp.getSession().mainComponentForTest();
+                safe = &SelfTestAccess::mainComponent (tmp.getSession());
                 check (safe != nullptr, "the state handle follows the component");
             }
             check (safe == nullptr, "the state handle is cleared when the component dies");
@@ -266,7 +266,7 @@ int main()
             layout.outputBuses.add (juce::AudioChannelSet::mono());
             proc2.setBusesLayout (layout);
             proc2.prepareToPlay (sr, blockSize);
-            auto& main2 = proc2.getSession().mainComponentForTest();
+            auto& main2 = SelfTestAccess::mainComponent (proc2.getSession());
 
             juce::AudioBuffer<float> buf2 (2, blockSize);
             buf2.clear();
@@ -285,7 +285,7 @@ int main()
         //     released processor is silent; a re-prepared one renders again.
         {
             UpicuitousAudioProcessor p;
-            auto& m = p.getSession().mainComponentForTest();
+            auto& m = SelfTestAccess::mainComponent (p.getSession());
             check (p.getActiveEditor() == nullptr,
                    "a second processor also starts with no editor");
             p.prepareToPlay (sr, blockSize);
@@ -305,7 +305,7 @@ int main()
         // 12) R7.1: the host's rate and block size change with no editor.
         {
             UpicuitousAudioProcessor p;
-            auto& m = p.getSession().mainComponentForTest();
+            auto& m = SelfTestAccess::mainComponent (p.getSession());
             m.loadFromVar (juce::JSON::parse (renderPiece));
             p.prepareToPlay (48000.0, 1024);
             check (m.exportSampleRate() == 48000.0,
@@ -334,8 +334,8 @@ int main()
                 "{\"id\":1,\"mode\":0,\"waveformId\":1,\"envelopeId\":0,\"intensity\":0.8,"
                 "\"points\":[{\"t\":0,\"f\":330},{\"t\":4,\"f\":550}]}]}]}";
             UpicuitousAudioProcessor p1, p2;
-            p1.getSession().mainComponentForTest().loadFromVar (juce::JSON::parse (pieceA));
-            p2.getSession().mainComponentForTest().loadFromVar (juce::JSON::parse (pieceB));
+            SelfTestAccess::mainComponent (p1.getSession()).loadFromVar (juce::JSON::parse (pieceA));
+            SelfTestAccess::mainComponent (p2.getSession()).loadFromVar (juce::JSON::parse (pieceB));
             juce::MemoryBlock s1, s2;
             p1.getStateInformation (s1);
             p2.getStateInformation (s2);
@@ -343,13 +343,13 @@ int main()
                    "two processors keep separate pieces");
             p1.prepareToPlay (sr, blockSize);
             p2.prepareToPlay (sr, blockSize);
-            SelfTestAccess::startPlayback (p1.getSession().mainComponentForTest());
-            SelfTestAccess::startPlayback (p2.getSession().mainComponentForTest());
+            SelfTestAccess::startPlayback (SelfTestAccess::mainComponent (p1.getSession()));
+            SelfTestAccess::startPlayback (SelfTestAccess::mainComponent (p2.getSession()));
             check (renderPeak (p1, 3, blockSize) > 0.01f
                    && renderPeak (p2, 3, blockSize) > 0.01f,
                    "both processors render their own piece");
-            SelfTestAccess::stopPlayback (p1.getSession().mainComponentForTest());
-            SelfTestAccess::stopPlayback (p2.getSession().mainComponentForTest());
+            SelfTestAccess::stopPlayback (SelfTestAccess::mainComponent (p1.getSession()));
+            SelfTestAccess::stopPlayback (SelfTestAccess::mainComponent (p2.getSession()));
         }
     }
 
