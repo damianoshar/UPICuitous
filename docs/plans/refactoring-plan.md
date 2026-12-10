@@ -10075,3 +10075,33 @@ state; they belong to the read cohort.
 **The gate.** App selftest 4,305/4,305, legacy fixture `8BF28ABA7975`
 unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS,
 boundaries 37/37 checker tests and 7 rules / 0 violations (90 source files).
+
+### The editor-driver record: the waveform trim (2026-12-10)
+
+**The problem.** The waveform editor kept four hooks - the trim region, the
+trim-through-the-callbacks path, and the region's two read-backs - plus three
+shell doors (`sampleTrimForTest`, `waveEditorBoundsForTest`,
+`envelopeEditorBoundsForTest`), eleven call sites in all.
+
+**The friends.** `WaveformEditor` now names `friend struct SelfTestAccess;`.
+The header reproduces the region setter and the trim with its
+`onSampleEditStart` / `onSampleChanged` / `onSampleEditEnd` callbacks, and the
+shell's bounds doors read `waveEd` / `envEd` directly.
+
+**The rewrite.** 11 call sites in three suites. One check reached the editor
+object by name, so `waveEd->setSampleRegionForTest (1000, 20000)` became
+`SelfTestAccess::setSampleRegion (*waveEd, 1000, 20000)`; the shell doors
+became `SelfTestAccess::trimSample (mc, ...)`, `waveEditorBounds (mc)` and
+`envelopeEditorBounds (mc)`. The check bodies, their names and their order are
+unchanged.
+
+**The dead ones.** `sampleRegionStartForTest` and `sampleRegionEndForTest` had
+no caller and were dropped.
+
+**What stays.** `EnvelopeEditor` names no `*ForTest` hook; only the shell's
+bounds door touched it. `selectWaveformForTest` and `selectEnvelopeForTest`
+stay as the document/editor drivers the pilot note defers.
+
+**The gate.** App selftest 4,305/4,305, legacy fixture `8BF28ABA7975`
+unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS,
+boundaries 37/37 checker tests and 7 rules / 0 violations (90 source files).
