@@ -136,8 +136,10 @@ the shell work and route the write through `documentForTest()`.
    gone. The waveform editor and the two table editors followed, and then the
    library managers (`LibraryManager`, and the `LibraryRepository` redirect,
    which needs no friend because its root is already a free function) and the
-   shell's fifty-two library doors. The score canvas followed. The remaining
-   read/binding hooks are what is left.
+   shell's fifty-two library doors. The score canvas followed, and then the
+   engine and the audio host (`UpicEngine`, `upic::StandaloneAudioHost`, and
+   `MidiHub`'s message and seam doors; the typedefs stay because the private
+   seams need them). The remaining read/binding hooks are what is left.
 
 ## The guardrails
 

@@ -10210,3 +10210,47 @@ open/close doors are untouched.
 **The gate.** App selftest 4,305/4,305, legacy fixture `8BF28ABA7975`
 unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS,
 boundaries 37/37 checker tests and 7 rules / 0 violations (90 source files).
+
+### The engine-and-host record: the transport, the guard and the hub (2026-12-10)
+
+**The problem.** The engine, the stand-alone audio adapter and the MIDI hub
+still carried nine test-only doors. `StandaloneAudioHost` exposed
+`prepareSourceForTest` and the three readings a check makes after it
+(`sourceForTest`, `preparedSampleRateForTest`, `preparedBlockSizeForTest`);
+`UpicEngine` exposed `setGuardLimitForTest`, `guardGainForTest` and
+`activeVoiceCountForTest`, the last re-exported by the shell; `MidiHub` exposed
+`injectForTest` and `setSeamsForTest`. Forty-six call sites in five suites.
+
+**The friends.** `UpicEngine` and `MidiHub` live at global scope, so they name
+`friend struct SelfTestAccess;` directly. `StandaloneAudioHost` sits in
+`namespace upic`, so its header forward-declares `struct SelfTestAccess;` at
+global scope and befriends `::SelfTestAccess`.
+
+**The helpers.** `prepareSource (host, rate, block)` calls the private
+`prepareSource (rate, block, 0, 2)`; `source`, `preparedSampleRate` and
+`preparedBlockSize` read `source_`, `sampleRate_` and `blockSize_`.
+`setGuardLimit (engine, limit)` sets `guardMaxArcs` and clears `guardAdaptive`
+(the comment on the member now says "false after the guard limit is fixed"
+instead of naming the hook); `guardGain` reads `guardGainOf`; `activeVoiceCount`
+walks the three voice pools - sample, PM and live - exactly as the hook did, and
+is overloaded for `MainComponent` so `mc.activeVoiceCountForTest()` became
+`SelfTestAccess::activeVoiceCount (mc)`. `injectRaw` publishes through
+`publishRaw`, and `setHubSeams` moves the list and the opener into the private
+seams. `MidiHub`'s `DeviceList` / `Opener` typedefs stay: the private members
+are declared with them, and the friend may name them.
+
+**The rewrite.** 46 sites: `SelfTestAudioTransport.h` 16, `SelfTestMidi.cpp` 12,
+`SelfTestModelFormat.h` 7, `SelfTestStandaloneAudio.cpp` 6,
+`SelfTestMidiSettings.cpp` 5. `e.setGuardLimitForTest (0)` became
+`SelfTestAccess::setGuardLimit (e, 0)`; `mc.midiHub().injectForTest (...)` became
+`SelfTestAccess::injectRaw (mc.midiHub(), ...)`; the device seam got the fake
+list and opener as the helper's last two arguments. `&host->sourceForTest()`
+became `&SelfTestAccess::source (*host)`.
+
+**What stays.** `MidiHub::injectMessage` remains the public production path (the
+plugin host uses it), and `Source/Main.cpp`'s four `*ForTest` calls stay under
+B7's sanction.
+
+**The gate.** App selftest 4,305/4,305, legacy fixture `8BF28ABA7975`
+unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS,
+boundaries 37/37 checker tests and 7 rules / 0 violations.
