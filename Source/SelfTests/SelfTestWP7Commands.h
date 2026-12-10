@@ -151,7 +151,7 @@ inline void runWP7CommandsChecks (SelfTest& t)
                 check (mc.loadFromVar (testPiece (true, false)),
                        "wp7 import: the amplitude-table piece loads");
                 mc.openAmpTableEditorForTest();
-                mc.ampTableSelectForTest (0);
+                SelfTestAccess::ampTableSelect (mc, 0);
 
                 const int depth0 = mc.undoDepth();
                 const int count0 = (int) mc.ampTablesForTest().size();
@@ -192,8 +192,7 @@ inline void runWP7CommandsChecks (SelfTest& t)
                        && mc.freqTableSpaceForTest() == 1,
                        "wp7 freq: the destination is captured when the editor opens");
 
-                mc.commitFreqTableCurveForTest (
-                    { { 0.0f, (float) std::log2 (220.0) },
+                SelfTestAccess::freqTableCommitCurve (mc, { { 0.0f, (float) std::log2 (220.0) },
                       { 0.5f, (float) std::log2 (440.0) },
                       { 1.0f, (float) std::log2 (880.0) } });
                 check (mc.pageForTest().spaceDefs[(size_t) (1)].editable
@@ -301,8 +300,7 @@ inline void runWP7CommandsChecks (SelfTest& t)
                        "wp7 freq stale: the source piece loads");
                 mc.setCurrentPageForTest (0);
                 mc.openFreqTableForTest (1);
-                mc.commitFreqTableCurveForTest (
-                    { { 0.0f, (float) std::log2 (220.0) },
+                SelfTestAccess::freqTableCommitCurve (mc, { { 0.0f, (float) std::log2 (220.0) },
                       { 1.0f, (float) std::log2 (880.0) } });
                 check (mc.libraryPublishFreqTableForTest(),
                        "wp7 freq stale: the source table publishes");
@@ -321,8 +319,7 @@ inline void runWP7CommandsChecks (SelfTest& t)
                        "wp7 freq stale: loading another piece closes the frequency editor");
 
                 const int depth0 = mc.undoDepth();
-                mc.commitFreqTableCurveForTest (
-                    { { 0.0f, (float) std::log2 (330.0) },
+                SelfTestAccess::freqTableCommitCurve (mc, { { 0.0f, (float) std::log2 (330.0) },
                       { 1.0f, (float) std::log2 (660.0) } });
                 check (! mc.libraryImportFreqTableTransactionForTest()
                        && mc.undoDepth() == depth0,
@@ -332,8 +329,7 @@ inline void runWP7CommandsChecks (SelfTest& t)
                 check (! SelfTestAccess::freqTableOpen (mc)
                        && mc.freqTablePageForTest() == -1,
                        "wp7 freq stale: undo does not revive the old destination");
-                mc.commitFreqTableCurveForTest (
-                    { { 0.0f, (float) std::log2 (440.0) },
+                SelfTestAccess::freqTableCommitCurve (mc, { { 0.0f, (float) std::log2 (440.0) },
                       { 1.0f, (float) std::log2 (880.0) } });
                 check (mc.undoDepth() == depth0 - 1,
                        "wp7 freq stale: an undo-restored destination still refuses a commit");
@@ -520,7 +516,7 @@ inline void runWP7CommandsChecks (SelfTest& t)
                 check (mc.loadFromVar (upic::pieceToVar (m)),
                        "wp7 caps: the full table piece loads");
                 mc.openAmpTableEditorForTest();
-                mc.ampTableSelectForTest (0);
+                SelfTestAccess::ampTableSelect (mc, 0);
                 const int depth0 = mc.undoDepth();
                 mc.libraryPublishAmpTableForTest();
                 mc.libraryAmpTableSourceForTest (true);

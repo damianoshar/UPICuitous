@@ -607,6 +607,58 @@ struct SelfTestAccess
         return mc.envEd.getBounds();
     }
 
+    // --- the amplitude and frequency table editors ------------------------
+    static void ampTableSelect (MainComponent& mc, int i)
+    {
+        auto& ed = mc.ampTableEd;
+        if (i < 0 || i >= (int) ed.bank.size()) return;
+        ed.sel = i;
+        ed.nameEd.setText (ed.bank[(size_t) i].name, false);
+        ed.library.selectAsset (ed.bank[(size_t) i].id);
+        if (ed.onSelectIndex) ed.onSelectIndex (ed.sel);
+        ed.repaint();
+    }
+
+    static void ampTableDraw (MainComponent& mc, const std::vector<upic::EnvPoint>& pts)
+    {
+        mc.ampTableEd.commitCurve (pts);
+    }
+
+    static void ampTableNew (MainComponent& mc)
+    {
+        if (mc.ampTableEd.onNew) mc.ampTableEd.onNew();
+    }
+
+    static void ampTableDuplicate (MainComponent& mc)
+    {
+        if (mc.ampTableEd.onDuplicate) mc.ampTableEd.onDuplicate();
+    }
+
+    static void ampTableDelete (MainComponent& mc)
+    {
+        if (mc.ampTableEd.onDelete) mc.ampTableEd.onDelete();
+    }
+
+    static void ampTableAssign (MainComponent& mc, int id)
+    {
+        mc.applyAmpTableToSelection (id);
+    }
+
+    static void freqTableCommitCurve (MainComponent& mc,
+                                      const std::vector<upic::TablePoint>& pts)
+    {
+        auto& ed = mc.freqTableEd;
+        if (ed.onCommitCurve) ed.onCommitCurve (pts);
+        ed.shownDef.points = pts;
+        ed.shownDef.editable = true;
+        ed.repaint();
+    }
+
+    static void freqTableCommitFlags (MainComponent& mc)
+    {
+        mc.freqTableEd.commitFlags();
+    }
+
 private:
     static const upic::Waveform* previewWaveform (const MainComponent& mc)
     {

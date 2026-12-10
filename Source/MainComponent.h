@@ -552,18 +552,7 @@ public:
         currentPage = juce::jlimit (0, juce::jmax (0, (int) pages.size() - 1), page);
     }
     void openFreqTableForTest (int s) { showFreqTableEditor (s); }
-    void commitFreqTableCurveForTest (const std::vector<upic::TablePoint>& pts)
-    { freqTableEd.commitCurveForTest (pts); }
-    void commitFreqTableFlagsForTest() { freqTableEd.commitFlagsForTest(); }
     void openAmpTableEditorForTest() { showAmpTableEditor(); }
-    void ampTableDrawForTest (const std::vector<upic::EnvPoint>& pts)
-    { ampTableEd.drawCurveForTest (pts); }
-    void ampTableSelectForTest (int index) { ampTableEd.selectRowForTest (index); }
-    void ampTableAssignForTest (int id) { applyAmpTableToSelection (id); }
-    void ampTableNewForTest() { ampTableEd.newForTest(); }
-    void ampTableDeleteForTest() { ampTableEd.deleteForTest(); }
-    void ampTableDuplicateForTest() { ampTableEd.duplicateForTest(); }
-    void ampTableRenameForTest (const juce::String& n) { ampTableEd.renameForTest (n); }
     // --- WP6.4 test accessors ---
     void openChannelPanelForTest() { showChannelPanel(); }
     void closeChannelPanelForTest() { closeChannelPanel(); }

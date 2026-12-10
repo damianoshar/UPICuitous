@@ -706,7 +706,7 @@ void upic::runFreqTableChecks (upic::SelfTest& t)
         const std::vector<upic::TablePoint> pts = { { 0.0f, log2Hz (200.0) },
                                                     { 0.5f, log2Hz (400.0) },
                                                     { 1.0f, log2Hz (800.0) } };
-        mc.commitFreqTableCurveForTest (pts);
+        SelfTestAccess::freqTableCommitCurve (mc, pts);
         check (mc.pageForTest().spaceDefs[(size_t) (2)].editable && (int) mc.pageForTest().spaceDefs[(size_t) (2)].points.size() == 3,
                "freq tables: the drawn curve reaches the page");
         check (mc.canUndo(), "freq tables: the draw is one undo transaction");
@@ -715,7 +715,7 @@ void upic::runFreqTableChecks (upic::SelfTest& t)
                "freq tables: undo restores the preset space");
 
         mc.openFreqTableForTest (1);
-        mc.commitFreqTableFlagsForTest();
+        SelfTestAccess::freqTableCommitFlags (mc);
         check (mc.pieceToVar().hasProperty ("pages"),
                "freq tables: the piece still serializes after a table edit");
     }
@@ -820,14 +820,14 @@ void upic::runAmpTableChecks (upic::SelfTest& t)
         check (mc.loadFromVar (juce::JSON::parse (json)), "amp tables: the test piece loads");
 
         mc.selectArcsForTest ({ 1 });
-        mc.ampTableAssignForTest (1);
+        SelfTestAccess::ampTableAssign (mc, 1);
         check (upic::selftest::arcAmpTableId (mc, 1) == 1,
                "amp tables: the assignment reaches the arc");
 
         mc.openAmpTableEditorForTest();
         check (SelfTestAccess::ampTableEditorOpen (mc), "amp tables: the bank editor opens");
 
-        mc.ampTableDrawForTest ({ { 0.0f, 0.0f }, { 0.5f, 0.25f }, { 1.0f, 1.0f } });
+        SelfTestAccess::ampTableDraw (mc, { { 0.0f, 0.0f }, { 0.5f, 0.25f }, { 1.0f, 1.0f } });
         check (std::abs (mc.ampTablesForTest()[(size_t) (0)].valueAt (0.5f) - 0.25f) < 1e-5f,
                "amp tables: the drawn curve reaches the bank",
                juce::String (mc.ampTablesForTest()[(size_t) (0)].valueAt (0.5f), 4));
@@ -837,11 +837,11 @@ void upic::runAmpTableChecks (upic::SelfTest& t)
                "amp tables: undo restores the identity");
 
         const int beforeDelete = (int) mc.ampTablesForTest().size();
-        mc.ampTableDeleteForTest();
+        SelfTestAccess::ampTableDelete (mc);
         check ((int) mc.ampTablesForTest().size() == beforeDelete,
                "amp tables: a table in use cannot be deleted");
 
-        mc.ampTableDrawForTest ({ { 0.0f, 0.0f }, { 0.5f, 0.25f }, { 1.0f, 1.0f } });
+        SelfTestAccess::ampTableDraw (mc, { { 0.0f, 0.0f }, { 0.5f, 0.25f }, { 1.0f, 1.0f } });
         const auto saved = mc.pieceToVar();
         check (saved.hasProperty ("ampTables"), "amp tables: the bank travels with the piece");
         auto mc2Holder = std::make_unique<MainComponent> (true);
@@ -852,9 +852,9 @@ void upic::runAmpTableChecks (upic::SelfTest& t)
                && upic::selftest::arcAmpTableId (mc2, 1) == 1,
                "amp tables: the table and the arc's reference survive a round trip");
 
-        mc.ampTableNewForTest();
+        SelfTestAccess::ampTableNew (mc);
         check ((int) mc.ampTablesForTest().size() == 2, "amp tables: a new table joins the bank");
-        mc.ampTableDuplicateForTest();
+        SelfTestAccess::ampTableDuplicate (mc);
         check ((int) mc.ampTablesForTest().size() == 3, "amp tables: a duplicate joins the bank");
     }
 
