@@ -7,6 +7,7 @@
 #include "guerrero/core/CompositionIO.h"
 
 #include <iostream>
+#include <atomic>
 
 #ifndef UPIC_ALLOW_TEST_HOOKS
  #define UPIC_ALLOW_TEST_HOOKS 1
@@ -285,6 +286,63 @@ public:
             quit();
             return;
         }
+        if (commandLine.contains ("--device-check"))
+        {
+            // The device pass: open the platform's default output, let it run
+            // briefly and count the callbacks. No device in the environment is
+            // reported, not treated as a failure.
+            juce::AudioDeviceManager manager;
+            const auto error = manager.initialiseWithDefaultDevices (0, 2);
+            if (error.isNotEmpty())
+            {
+                std::cout << "device: unavailable (" << error << '\n';
+                quit();
+                return;
+            }
+
+            struct Counter : public juce::AudioIODeviceCallback
+            {
+                std::atomic<int> blocks { 0 };
+                std::atomic<juce::int64> frames { 0 };
+
+                void audioDeviceAboutToStart (juce::AudioIODevice*) override {}
+                void audioDeviceStopped() override {}
+                void audioDeviceIOCallbackWithContext (
+                    const float* const*, int, float* const* outputChannels,
+                    int totalNumOutputChannels, int numSamples,
+                    const juce::AudioIODeviceCallbackContext&) override
+                {
+                    for (int channel = 0; channel < totalNumOutputChannels;
+                         ++channel)
+                        if (outputChannels[channel] != nullptr)
+                            std::memset (outputChannels[channel], 0,
+                                         (size_t) numSamples * sizeof (float));
+                    ++blocks;
+                    frames += numSamples;
+                }
+            } counter;
+
+            manager.addAudioCallback (&counter);
+            juce::Thread::sleep (1500);
+            manager.removeAudioCallback (&counter);
+            auto* device = manager.getCurrentAudioDevice();
+            std::cout << "device: " << (device != nullptr ? device->getTypeName()
+                                                          : juce::String ("-"))
+                      << " / "
+                      << (device != nullptr ? device->getName()
+                                            : juce::String ("-"))
+                      << " rate "
+                      << (device != nullptr ? device->getCurrentSampleRate() : 0.0)
+                      << " block "
+                      << (device != nullptr ? device->getCurrentBufferSizeSamples()
+                                            : 0)
+                      << " blocks " << counter.blocks.load() << " frames "
+                      << (juce::int64) counter.frames.load() << '\n';
+            manager.closeAudioDevice();
+            quit();
+            return;
+        }
+
 #if UPIC_ALLOW_TEST_HOOKS
         if (commandLine.contains("--selftest"))
         {

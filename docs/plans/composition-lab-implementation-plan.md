@@ -567,8 +567,12 @@ beyond the single handoff path.
 
 - Real-window pass for the new views (CompositionLab and the host workbench).
 - Device and plugin passes for the host; profiling. The MSVC ASan host pass is
-  now recorded: `UPIC_ENABLE_ASAN` and `scripts/host-asan.ps1` run the
-  self-test at 4,786 / 0 with no report (two working-set ceilings skipped).
+  recorded (`UPIC_ENABLE_ASAN`, `scripts/host-asan.ps1`, 4,786 / 0). The device
+  pass (`--device-check` in both apps), the VST3 pluginval pass and the
+  `--profiling-check` benchmark are recorded in
+  `device-plugin-profiling-pass.md`, together with the VST3 pluginval pass
+  (strictness 5, SUCCESS) and the 38-check plugin smoke test; a human
+  plugin-host session and the real-window verdict remain user-driven.
 - Documentation: update `PRODUCT_GAP_ANALYSIS.md`, the plans and the
   comparison; keep the evidence classes.
 
@@ -577,7 +581,8 @@ Status: the headless acceptance and hardening pass is recorded in
 boundary 6/0, all lab headless checks, six 1440x860 tab screenshots, a Debug
 engine pass (101/101), an MSVC AddressSanitizer engine pass (101/101, no
 reports) and an MSVC AddressSanitizer host pass (4,786/0, no reports)
-and timing records. The host's device/plugin pass, a live audition and the
+and timing records. The host's device and pluginval passes are recorded in
+`device-plugin-profiling-pass.md`; a human plugin-host session and the
 human visual verdict remain user-driven; the screenshots and the `--screenshot`
 mode support that pass. `PRODUCT_GAP_ANALYSIS.md` carries a dated addendum with
 the CompositionLab state and the revised estimates.

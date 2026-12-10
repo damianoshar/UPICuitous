@@ -4,6 +4,34 @@
 #include "CompositionLabDocument.h"
 #include "DocumentHistory.h"
 #include "ImageDecode.h"
+
+#if JUCE_WINDOWS
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <psapi.h>
+#undef near
+#undef far
+namespace {
+
+juce::int64 processPeakWorkingSet()
+{
+    using GetProcessMemoryInfoFn = BOOL (WINAPI*) (HANDLE,
+                                                   PROCESS_MEMORY_COUNTERS*,
+                                                   DWORD);
+    auto* fn = (GetProcessMemoryInfoFn) GetProcAddress (
+        GetModuleHandleA ("kernel32.dll"), "K32GetProcessMemoryInfo");
+    if (fn == nullptr)
+        return 0;
+    PROCESS_MEMORY_COUNTERS counters{};
+    return fn (GetCurrentProcess(), &counters, sizeof (counters))
+               ? (juce::int64) counters.PeakWorkingSetSize
+               : 0;
+}
+
+} // anonymous namespace
+#endif
 #include "PlaybackEngine.h"
 #include "StarterComposition.h"
 #include "VoiceStats.h"
@@ -1088,6 +1116,183 @@ public:
                       << detail << std::endl;
             if (! ok)
                 setApplicationReturnValue (1);
+            quit();
+            return;
+        }
+
+        const int deviceCheck = args.indexOf ("--device-check");
+        if (deviceCheck >= 0)
+        {
+            PlaybackEngine engine;
+            if (! engine.open())
+            {
+                std::cout << "device: unavailable (" << engine.lastError().toStdString()
+                          << ")\n";
+                quit();
+                return;
+            }
+            guerrero::Composition composition;
+            composition.version = guerrero::kCompositionFormatVersion;
+            composition.name = "Device check";
+            composition.tempoMap.push_back ({guerrero::RationalBeatTime (0, 1), 120.0});
+            guerrero::MusicalEvent note;
+            note.id = 1;
+            note.voiceId = 1;
+            note.duration = guerrero::RationalBeatTime (1, 1);
+            note.pitch = guerrero::QuarterTonePitch{ 90 };
+            note.dynamics = 0.8;
+            composition.events.push_back (note);
+            if (! engine.play (composition))
+            {
+                std::cout << "FAIL the device playback: "
+                          << engine.lastError().toStdString() << '\n';
+                setApplicationReturnValue (1);
+                quit();
+                return;
+            }
+            juce::Thread::sleep (1000);
+            const double position = engine.positionSeconds();
+            const double length = engine.lengthSeconds();
+            engine.stop();
+            std::cout << "device: played " << juce::String (position, 2) << "s of "
+                      << juce::String (length, 2) << "s\n";
+            if (position <= 0.0)
+            {
+                std::cout << "FAIL no audio blocks arrived\n";
+                setApplicationReturnValue (1);
+            }
+            quit();
+            return;
+        }
+
+        const int profilingCheck = args.indexOf ("--profiling-check");
+        if (profilingCheck >= 0)
+        {
+            auto now = [] { return juce::Time::getMillisecondCounterHiRes(); };
+#if JUCE_WINDOWS
+            const auto peakBefore = processPeakWorkingSet();
+#else
+            const auto peakBefore = (juce::int64) 0;
+#endif
+
+            guerrero::generator::GeneratorParams params;
+            params["count"] = guerrero::generator::GeneratorParam::makeInteger (4096);
+            params["durationBeats"] = guerrero::generator::GeneratorParam::makeNumber (240.0);
+            params["lowPitch"] = guerrero::generator::GeneratorParam::makeInteger (36);
+            params["highPitch"] = guerrero::generator::GeneratorParam::makeInteger (96);
+            params["minDurationBeats"] =
+                guerrero::generator::GeneratorParam::makeNumber (0.05);
+            params["maxDurationBeats"] =
+                guerrero::generator::GeneratorParam::makeNumber (0.5);
+
+            const double t0 = now();
+            const auto generated = guerrero::generator::GeneratorRegistry::builtins()
+                                       .run ("random-structures", params, 1);
+            const double t1 = now();
+
+            guerrero::Composition composition;
+            composition.version = guerrero::kCompositionFormatVersion;
+            composition.name = "Profiling";
+            composition.tempoMap.push_back ({guerrero::RationalBeatTime (0, 1), 120.0});
+            composition.events = generated.material.events;
+
+            guerrero::OfflineRenderOptions renderOptions;
+            renderOptions.sampleRate = 8000.0;
+            renderOptions.channels = 2;
+            renderOptions.maxFrames = 8000ull * 300ull;
+            const double t2 = now();
+            const auto rendered = guerrero::renderComposition (composition, renderOptions);
+            const double t3 = now();
+
+            guerrero::MidiExportOptions midiOptions;
+            midiOptions.quarterTones = true;
+            const double t4 = now();
+            auto midi = guerrero::exportCompositionMidi (composition, midiOptions);
+            const double t5 = now();
+
+            const double t6 = now();
+            auto xml = guerrero::exportCompositionMusicXml (composition);
+            const double t7 = now();
+
+            const double t8 = now();
+            const auto saved = guerrero::saveComposition (composition);
+            const auto loaded = saved.success ? guerrero::loadComposition (saved.text)
+                                              : guerrero::CompositionLoadResult{};
+            const double t9 = now();
+
+            guerrero::EventSelection selection;
+            guerrero::ModulationSpec spec;
+            spec.kind = guerrero::ModulationKind::TransposePitch;
+            spec.amount = 1;
+            const double t10 = now();
+            bool modulated = true;
+            for (int i = 0; i < 20; ++i)
+            {
+                const auto result = guerrero::modulateEvents (composition.events,
+                                                             selection, spec);
+                modulated = modulated && result.success;
+            }
+            const double t11 = now();
+
+            guerrero::reduction::CondenseVoicesOptions condense;
+            condense.targetVoices = 64;
+            const double t12 = now();
+            const auto condensed = guerrero::reduction::reduceVoices (
+                composition.events, condense);
+            guerrero::reduction::BasinsOptions basins;
+            basins.factor = 0.1;
+            const auto reduced = guerrero::reduction::reduceBasins (
+                composition.events, basins);
+            const double t13 = now();
+
+            compositionlab::DocumentHistory history;
+            const double t14 = now();
+            for (int i = 0; i < 20; ++i)
+            {
+                const auto before = composition.events;
+                history.record (composition, "profile " + juce::String (i));
+                composition.events = before;
+            }
+            const double t15 = now();
+
+#if JUCE_WINDOWS
+            const auto peakAfter = processPeakWorkingSet();
+#else
+            const auto peakAfter = (juce::int64) 0;
+#endif
+            const bool ok = generated.success && rendered.success && midi.success
+                && xml.success && saved.success && loaded.success && modulated
+                && condensed.success && reduced.success;
+
+            std::cout << "profiling: generator "
+                      << juce::String (t1 - t0, 1) << " ms, render "
+                      << juce::String (t3 - t2, 1) << " ms ("
+                      << (int) rendered.frames << " frames), midi "
+                      << juce::String (t5 - t4, 1) << " ms, musicxml "
+                      << juce::String (t7 - t6, 1) << " ms, save/load "
+                      << juce::String (t9 - t8, 1) << " ms, modulate x20 "
+                      << juce::String (t11 - t10, 1) << " ms, reduce "
+                      << juce::String (t13 - t12, 1) << " ms, history x20 "
+                      << juce::String (t15 - t14, 1) << " ms, peak working set "
+                      << juce::String ((double) peakAfter / (1024.0 * 1024.0), 0)
+                      << " MB (start "
+                      << juce::String ((double) peakBefore / (1024.0 * 1024.0), 0)
+                      << " MB)\n";
+            if (! ok)
+            {
+                std::cout << "FAIL the profiling pass: gen=" << generated.success
+                          << " render=" << rendered.success
+                          << " midi=" << midi.success << " xml=" << xml.success
+                          << " save=" << saved.success
+                          << " load=" << loaded.success
+                          << " modulated=" << modulated
+                          << " condensed=" << condensed.success
+                          << " reduced=" << reduced.success << " "
+                          << generated.error << rendered.error << midi.error
+                          << xml.error << saved.error << loaded.error
+                          << condensed.error << reduced.error << '\n';
+                setApplicationReturnValue (1);
+            }
             quit();
             return;
         }

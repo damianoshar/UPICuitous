@@ -26,6 +26,11 @@ Evidence tags: **[R]** reproduced in this workspace; **[C]** code-inspected;
 | Engine CTest | `ctest --test-dir guerrero/out/verify -C Release` | **3/3 [R]** |
 | Host self-test | `UPICuitous.exe --selftest` | **4,788 / 0 [R]** |
 | Host ASan | `scripts/host-asan.ps1` (build-asan, RelWithDebInfo) | **4,786 / 0, no sanitizer report [R]** |
+| Host device | `UPICuitous.exe --device-check` | Windows Audio / Realtek, 48 kHz, 480 block, 150 callbacks in 1.5 s [R] |
+| Lab device | `CompositionLab.exe --device-check` | played 1.00 s of 1.00 s through PlaybackEngine [R] |
+| Profiling | `CompositionLab.exe --profiling-check` | 4,096 events, 963,859 rendered frames, export/reduce/history timings, 42.4 MB peak [R] |
+| Plugin VST3 | `pluginval --validate ... --strictness-level 5` | SUCCESS; stereo in/out, buses, editor and state checks [R] |
+| Plugin smoke | `UPICuitousPluginSmokeTest.exe` | 38/38 checks (audio, MIDI, state, latency, two processors) [R] |
 | L-system grafts | engine probe + `--generator-check` | visible A-D and silent a-d grafts, malformed graft refused [R] |
 | MIDI import | `--midi-import-check <doc>` | export/import round-trip, format 1, pitch bend, tempo/meter [R] |
 | Lab playback | `--playback-check` | seek, cursor, end silence and reset; Play/Stop opens the device lazily [R] |
@@ -142,9 +147,11 @@ screenshots.
 
 - **Visual pass**: open the screenshots and the live window; judge layout,
   score legibility, staff rendering, the 3D viewport and the export report.
-- **Audio device/plugin pass**: run the host with a real audio device and in the
-  plugin hosts; the lab can audition through its Play button, and the host remains
-  the performance path.
+- **Human plugin-host session**: the VST3 is built, validated by pluginval
+  (strictness 5) and driven by the 38-check smoke test headlessly; opening it in
+  a named host remains user-driven. The device and profiling passes are recorded
+  in `device-plugin-profiling-pass.md`; the lab can audition through its Play
+  button, and the host remains the performance path.
 - **Long-session profiling**: minutes-long documents, repeated exports and
   undo/redo chains.
 - **Host round-trip**: open the handoff document in the host workbench, verify
@@ -181,6 +188,14 @@ cmake --build UPICuitous/build-asan --config RelWithDebInfo --target UPICuitous
 & $lab --history-check
 & $lab --playback-check
 & $lab --image-check
+& $lab --device-check
+& $lab --profiling-check
+cmake -S UPICuitous/Plugin -B UPICuitous/Builds/Plugin -G "Visual Studio 18 2026" -A x64
+cmake --build UPICuitous/Builds/Plugin --config Release --target UPICuitousPlugin_VST3 --parallel 4
+& UPICuitous/Tools/pluginval/pluginval.exe --validate `
+    UPICuitous/Builds/Plugin/UPICuitousPlugin_artefacts/Release/VST3/UPICuitous.vst3 --strictness-level 5
+cmake --build UPICuitous/Builds/Plugin --config Release --target UPICuitousPluginSmokeTest --parallel 4
+& UPICuitous/Builds/Plugin/UPICuitousPluginSmokeTest_artefacts/Release/UPICuitousPluginSmokeTest.exe
 & $lab --midi-import-check UPICuitous/docs/fixtures/compositionlab-two-voices.json
 & $lab --voice-check
 & $lab --colour-check

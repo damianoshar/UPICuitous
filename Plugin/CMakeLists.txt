@@ -16,8 +16,23 @@ project(UPICuitousPlugin VERSION 0.38.0 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-# the JUCE copy used by the app builds
-add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../JUCE ${CMAKE_CURRENT_BINARY_DIR}/JUCE)
+# the JUCE copy used by the app builds; the root build fetches it as a pinned
+# zip when ../JUCE is absent, so the plugin does the same.
+set(JUCE_VERSION 8.0.16-security)
+set(JUCE_ARCHIVE_SHA256 7f75cee28ea4dd216fc49ba6fb57f4baa14729ef97529040d3a99dd04910f166)
+
+include(FetchContent)
+if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../JUCE/CMakeLists.txt")
+    add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../JUCE ${CMAKE_CURRENT_BINARY_DIR}/JUCE)
+else()
+    FetchContent_Declare(
+        JUCE
+        URL https://github.com/juce-framework/JUCE/archive/refs/tags/${JUCE_VERSION}.zip
+        URL_HASH SHA256=${JUCE_ARCHIVE_SHA256}
+        DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+    )
+    FetchContent_MakeAvailable(JUCE)
+endif()
 
 juce_add_plugin(UPICuitousPlugin
     PROJECT_NAME "UPICuitous"
@@ -37,6 +52,59 @@ juce_add_plugin(UPICuitousPlugin
     IS_MIDI_EFFECT FALSE
     EDITOR_WANTS_KEYBOARD_FOCUS TRUE
     COPY_PLUGIN_AFTER_BUILD FALSE)
+
+# --- the optional Guerrero engine (same layout as the root build) -----------
+set(GUERRERO_SOURCE_DIR "" CACHE PATH
+    "Path to Guerrero's Source directory (containing guerrero/upic/GuerreroUpicPlan.h)")
+if (NOT GUERRERO_SOURCE_DIR)
+    foreach(_guerrero_candidate
+        "${CMAKE_CURRENT_SOURCE_DIR}/../Source"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../guerrero/Source"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../../guerrero/Source"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../../gurrero/Source"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../Guerrero/Source")
+        if (EXISTS "${_guerrero_candidate}/guerrero/upic/GuerreroUpicPlan.h")
+            set(GUERRERO_SOURCE_DIR "${_guerrero_candidate}")
+            break()
+        endif()
+    endforeach()
+endif()
+
+if (EXISTS "${GUERRERO_SOURCE_DIR}/guerrero/upic/GuerreroUpicPlan.h")
+    message(STATUS "UPICuitous plugin: Guerrero engine at ${GUERRERO_SOURCE_DIR}")
+    set(GUERRERO_AVAILABLE TRUE)
+    set(GUERRERO_ENGINE_SOURCES
+        "${GUERRERO_SOURCE_DIR}/guerrero/core/Types.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/core/Curves.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/core/ThreadTransforms.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/core/CompositionIO.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/core/SoundMassRealization.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/core/RhythmicRealization.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/core/GenerationProvenance.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/core/Segmentation.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/core/Modulation.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/core/EventHash.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/core/OfflineRender.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/core/FormalPlan.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/core/FormalSection.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/generator/Generator.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/geometry/Geometry3D.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/geometry/Station3D.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/geometry/PointCloudIO.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/image/Pgm.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/image/Bmp.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/image/Contour.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/core/Spline.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/reduction/Reduction.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/upic/GuerreroUpicPlan.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/upic/CompositionMusicXml.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/upic/MidiExport.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/upic/MidiImport.cpp")
+else()
+    message(WARNING "UPICuitous plugin: the Guerrero engine was not found; the integration is disabled")
+    set(GUERRERO_AVAILABLE FALSE)
+    set(GUERRERO_ENGINE_SOURCES "")
+endif()
 
 target_sources(UPICuitousPlugin PRIVATE
     PluginProcessor.cpp
@@ -68,10 +136,18 @@ target_sources(UPICuitousPlugin PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../Source/GuerreroEventRenderer.cpp
 ${CMAKE_CURRENT_SOURCE_DIR}/../Source/GuerreroWorkbench.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../Source/GuerreroProjection.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/../Source/GuerreroUpicAdapter.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/../Source/SelfTestGuerrero.cpp)
+    ${CMAKE_CURRENT_SOURCE_DIR}/../Source/GuerreroUpicAdapter.cpp)
 
 target_include_directories(UPICuitousPlugin PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../Source)
+if (GUERRERO_AVAILABLE)
+    target_sources(UPICuitousPlugin PRIVATE ${GUERRERO_ENGINE_SOURCES})
+    target_include_directories(UPICuitousPlugin PRIVATE
+        "${GUERRERO_SOURCE_DIR}"
+        "${GUERRERO_SOURCE_DIR}/guerrero/third_party")
+    target_compile_definitions(UPICuitousPlugin PRIVATE GUERRERO_INTEGRATION=1)
+else()
+    target_compile_definitions(UPICuitousPlugin PRIVATE GUERRERO_INTEGRATION=0)
+endif()
 
 # same module configuration as the Projucer app project
 target_compile_definitions(UPICuitousPlugin PUBLIC
@@ -131,10 +207,18 @@ target_sources(UPICuitousPluginSmokeTest PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../Source/GuerreroEventRenderer.cpp
 ${CMAKE_CURRENT_SOURCE_DIR}/../Source/GuerreroWorkbench.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../Source/GuerreroProjection.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/../Source/GuerreroUpicAdapter.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/../Source/SelfTestGuerrero.cpp)
+    ${CMAKE_CURRENT_SOURCE_DIR}/../Source/GuerreroUpicAdapter.cpp)
 
 target_include_directories(UPICuitousPluginSmokeTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../Source)
+if (GUERRERO_AVAILABLE)
+    target_sources(UPICuitousPluginSmokeTest PRIVATE ${GUERRERO_ENGINE_SOURCES})
+    target_include_directories(UPICuitousPluginSmokeTest PRIVATE
+        "${GUERRERO_SOURCE_DIR}"
+        "${GUERRERO_SOURCE_DIR}/guerrero/third_party")
+    target_compile_definitions(UPICuitousPluginSmokeTest PRIVATE GUERRERO_INTEGRATION=1)
+else()
+    target_compile_definitions(UPICuitousPluginSmokeTest PRIVATE GUERRERO_INTEGRATION=0)
+endif()
 
 target_compile_definitions(UPICuitousPluginSmokeTest PUBLIC
     JUCE_WEB_BROWSER=0
