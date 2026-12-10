@@ -1,5 +1,6 @@
 #include <JuceHeader.h>
 #include "SelfTest.h"
+#include "SelfTestAccess.h"
 #include "../MainComponent.h"
 #include "../SampleMaterial.h"
 
@@ -106,9 +107,9 @@ void upic::runSampleMaterialChecks (upic::SelfTest& t)
 
     slot->setSelectedId (3, juce::dontSendNotification);
     slot->onChange();
-    check (mc.documentForTest().selection().sampleSlot == 2,
+    check (SelfTestAccess::document (mc).selection().sampleSlot == 2,
            "R5.10 the slot list's item names the slot at index - 1",
-           juce::String (mc.documentForTest().selection().sampleSlot));
+           juce::String (SelfTestAccess::document (mc).selection().sampleSlot));
 
     // --- the pitch mode list --------------------------------------------------
     check (pitch->getNumItems() == 4
@@ -145,18 +146,18 @@ void upic::runSampleMaterialChecks (upic::SelfTest& t)
     {
         pitch->setSelectedId (m.itemId, juce::dontSendNotification);
         pitch->onChange();
-        if (mc.samplePitchModeForTest() != m.engineMode)
+        if (SelfTestAccess::samplePitchMode (mc) != m.engineMode)
             everyMode = false;
     }
     check (everyMode,
            "R5.10 the pitch mode's item id is the engine's mode + 1",
-           juce::String (mc.samplePitchModeForTest()));
+           juce::String (SelfTestAccess::samplePitchMode (mc)));
 
     pitch->setSelectedId (1, juce::dontSendNotification);
     pitch->onChange();
-    check (mc.samplePitchModeForTest() == 0,
+    check (SelfTestAccess::samplePitchMode (mc) == 0,
            "R5.10 the pitch mode goes back to varispeed",
-           juce::String (mc.samplePitchModeForTest()));
+           juce::String (SelfTestAccess::samplePitchMode (mc)));
 
     // --- the material's edits -------------------------------------------------
     check (rev->getButtonText() == "Rev"

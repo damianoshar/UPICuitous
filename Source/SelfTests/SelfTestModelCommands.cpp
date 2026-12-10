@@ -41,8 +41,8 @@ namespace
     EditState state (const MainComponent& mc)
     {
         EditState s;
-        s.revision = mc.documentForTest().revision();
-        s.epoch = mc.documentForTest().epoch();
+        s.revision = SelfTestAccess::document (mc).revision();
+        s.epoch = SelfTestAccess::document (mc).epoch();
         s.dirty = mc.pieceHasUnsavedChanges();
         s.undoDepth = mc.undoDepth();
         s.undoLabel = mc.undoLabel();
@@ -177,9 +177,9 @@ void upic::runModelCommandChecks (SelfTest& t)
 
             const auto after = state (mc);
             expectCommand (t, "the live pitch", "Live pitch", before, after);
-            check (mc.livePitchModeForTest() == 1,
+            check (SelfTestAccess::livePitchMode (mc) == 1,
                    "the live pitch: the engine plays the chosen mode",
-                   juce::String (mc.livePitchModeForTest()));
+                   juce::String (SelfTestAccess::livePitchMode (mc)));
             check ((int) mc.pieceToVar()["livePitchMode"] == 1,
                    "the live pitch: the piece carries it");
         }
@@ -347,9 +347,9 @@ void upic::runModelCommandChecks (SelfTest& t)
 
             const auto after = state (mc);
             expectCommand (t, "the material's pitch", "Sample pitch", before, after);
-            check (mc.samplePitchModeForTest() == 2,
+            check (SelfTestAccess::samplePitchMode (mc) == 2,
                    "the material's pitch: the engine plays the chosen mode",
-                   juce::String (mc.samplePitchModeForTest()));
+                   juce::String (SelfTestAccess::samplePitchMode (mc)));
             check ((int) mc.pieceToVar()["samplePitchMode"] == 2,
                    "the material's pitch: the piece carries it");
         }
@@ -516,9 +516,9 @@ void upic::runModelCommandChecks (SelfTest& t)
 
         const auto after = state (mc);
         expectCommand (t, "the workspace split", "Resize the workspace", before, after);
-        check (std::abs (mc.workspaceSplitForTest() - 0.7) < 1e-9,
+        check (std::abs (SelfTestAccess::workspaceSplit (mc) - 0.7) < 1e-9,
                "the workspace split: the workspace carries it",
-               juce::String (mc.workspaceSplitForTest()));
+               juce::String (SelfTestAccess::workspaceSplit (mc)));
         check (std::abs ((double) mc.pieceToVar()["workspace"]["split"] - 0.7) < 1e-9,
                "the workspace split: the piece carries it");
     }

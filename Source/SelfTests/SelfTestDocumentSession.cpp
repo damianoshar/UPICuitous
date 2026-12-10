@@ -1,6 +1,7 @@
 #include <JuceHeader.h>
 #include "../MainComponent.h"
 #include "SelfTest.h"
+#include "SelfTestAccess.h"
 
 //==============================================================================
 // R3.1: the document session - the document's revision and its unsaved flag.
@@ -33,8 +34,8 @@ namespace
     DocumentState state (const MainComponent& mc)
     {
         DocumentState s;
-        s.revision = mc.documentForTest().revision();
-        s.epoch = mc.documentForTest().epoch();
+        s.revision = SelfTestAccess::document (mc).revision();
+        s.epoch = SelfTestAccess::document (mc).epoch();
         s.dirty = mc.pieceHasUnsavedChanges();
         return s;
     }
@@ -220,11 +221,11 @@ void upic::runDocumentSessionChecks (SelfTest& t)
         first.markModelChanged();
         check (! second.pieceHasUnsavedChanges(),
                "two documents do not share the unsaved flag");
-        check (second.documentForTest().revision() == 0,
+        check (SelfTestAccess::document (second).revision() == 0,
                "two documents do not share the revision",
-               juce::String (second.documentForTest().revision()));
-        check (second.documentForTest().epoch() == 0,
+               juce::String (SelfTestAccess::document (second).revision()));
+        check (SelfTestAccess::document (second).epoch() == 0,
                "two documents do not share the epoch",
-               juce::String (second.documentForTest().epoch()));
+               juce::String (SelfTestAccess::document (second).epoch()));
     }
 }

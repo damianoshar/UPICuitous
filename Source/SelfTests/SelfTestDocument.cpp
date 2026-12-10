@@ -1,6 +1,7 @@
 #include <JuceHeader.h>
 #include "../MainComponent.h"
 #include "SelfTest.h"
+#include "SelfTestAccess.h"
 #include "../UpicModel.h"
 
 //==============================================================================
@@ -141,9 +142,9 @@ void upic::runDocumentCharacterizationChecks (upic::SelfTest& t)
     mc.setSize (1280, 800);
 
     check (mc.loadFromVar (rich), "R0 the rich piece loads");
-    check (mc.flashMessageForTest().isEmpty(),
+    check (SelfTestAccess::flashMessage (mc).isEmpty(),
            "R0 the rich piece loads without a repair message",
-           mc.flashMessageForTest());
+           SelfTestAccess::flashMessage (mc));
 
     const auto saved = mc.pieceToVar();
 

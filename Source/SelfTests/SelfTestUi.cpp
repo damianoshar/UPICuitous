@@ -1137,11 +1137,11 @@ void upic::runLibraryUiChecks (upic::SelfTest& t)
     {
         const int depth0 = mc.undoDepth();
         waveNew->onClick();
-        const int fresh = mc.documentForTest().selection().wave;
-        check ((int) mc.waveformsForTest().size() == 4 && fresh == 0
-               && mc.waveformsForTest()[(size_t) (3)].id == 0,
+        const int fresh = SelfTestAccess::document (mc).selection().wave;
+        check ((int) SelfTestAccess::waveforms (mc).size() == 4 && fresh == 0
+               && SelfTestAccess::waveforms (mc)[(size_t) (3)].id == 0,
                "library UI: New adds a wavetable and selects it",
-               juce::String ((int) mc.waveformsForTest().size()) + "/" + juce::String (fresh));
+               juce::String ((int) SelfTestAccess::waveforms (mc).size()) + "/" + juce::String (fresh));
         check (mc.undoDepth() == depth0 + 1,
                "library UI: New is one undo step");
         check (waveBox->getNumItems() == 4
@@ -1154,11 +1154,11 @@ void upic::runLibraryUiChecks (upic::SelfTest& t)
 
         const int depth1 = mc.undoDepth();
         waveDup->onClick();
-        const int dup = mc.documentForTest().selection().wave;
-        check ((int) mc.waveformsForTest().size() == 5 && dup != fresh
+        const int dup = SelfTestAccess::document (mc).selection().wave;
+        check ((int) SelfTestAccess::waveforms (mc).size() == 5 && dup != fresh
                && mc.undoDepth() == depth1 + 1,
                "library UI: Duplicate adds one wavetable in one undo step",
-               juce::String ((int) mc.waveformsForTest().size()) + "/" + juce::String (dup));
+               juce::String ((int) SelfTestAccess::waveforms (mc).size()) + "/" + juce::String (dup));
         check (waveBox->getText().contains ("copy"),
                "library UI: the duplicate's name says it is a copy",
                waveBox->getText());
@@ -1172,24 +1172,24 @@ void upic::runLibraryUiChecks (upic::SelfTest& t)
                && ! waveBox->isVisible() && ! waveNew->isVisible(),
                "library UI: Rename switches the row to the name editor");
         const int depth0 = mc.undoDepth();
-        const int count0 = (int) mc.waveformsForTest().size();
+        const int count0 = (int) SelfTestAccess::waveforms (mc).size();
 
         waveNameEd->setText ("   ", false);
         waveNameOk->onClick();
         check (SelfTestAccess::libraryIsRenameMode (mc, upic::UserAssetKind::Wave)
-               && (int) mc.waveformsForTest().size() == count0
+               && (int) SelfTestAccess::waveforms (mc).size() == count0
                && mc.undoDepth() == depth0
-               && mc.flashMessageForTest().isNotEmpty(),
+               && SelfTestAccess::flashMessage (mc).isNotEmpty(),
                "library UI: an empty name keeps the editor open and explains",
-               mc.flashMessageForTest());
+               SelfTestAccess::flashMessage (mc));
 
         waveNameEd->setText ("Wave 11", false);
         waveNameOk->onClick();
         check (SelfTestAccess::libraryIsRenameMode (mc, upic::UserAssetKind::Wave)
                && mc.undoDepth() == depth0
-               && mc.flashMessageForTest().containsIgnoreCase ("already"),
+               && SelfTestAccess::flashMessage (mc).containsIgnoreCase ("already"),
                "library UI: a duplicate name keeps the editor open",
-               mc.flashMessageForTest());
+               SelfTestAccess::flashMessage (mc));
 
         waveNameEd->setText ("  Lead  ", false);
         waveNameOk->onClick();
@@ -1198,8 +1198,8 @@ void upic::runLibraryUiChecks (upic::SelfTest& t)
                && mc.undoDepth() == depth0 + 1,
                "library UI: a valid rename ends the mode in one undo step");
         bool namedLead = false;
-        for (int i = 0; i < (int) mc.waveformsForTest().size(); ++i)
-            if (mc.waveformsForTest()[(size_t) (i)].name == "Lead") namedLead = true;
+        for (int i = 0; i < (int) SelfTestAccess::waveforms (mc).size(); ++i)
+            if (SelfTestAccess::waveforms (mc)[(size_t) (i)].name == "Lead") namedLead = true;
         check (namedLead, "library UI: the new name reaches the model");
 
         waveRename->onClick();
@@ -1213,14 +1213,14 @@ void upic::runLibraryUiChecks (upic::SelfTest& t)
 
     // --- Delete an unused wavetable: no replacement asked -----------------
     {
-        const int count0 = (int) mc.waveformsForTest().size();
+        const int count0 = (int) SelfTestAccess::waveforms (mc).size();
         const int depth0 = mc.undoDepth();
         waveDel->onClick();
         check (! SelfTestAccess::libraryIsDeleteMode (mc, upic::UserAssetKind::Wave)
-               && (int) mc.waveformsForTest().size() == count0 - 1
+               && (int) SelfTestAccess::waveforms (mc).size() == count0 - 1
                && mc.undoDepth() == depth0 + 1,
                "library UI: Delete of an unused wavetable needs no replacement",
-               juce::String ((int) mc.waveformsForTest().size()) + "/"
+               juce::String ((int) SelfTestAccess::waveforms (mc).size()) + "/"
                + juce::String (mc.undoDepth()));
     }
 
@@ -1228,14 +1228,14 @@ void upic::runLibraryUiChecks (upic::SelfTest& t)
     {
         check (selectItem (*waveBox, "10:"),
                "library UI: the used wavetable is selectable");
-        check (mc.documentForTest().selection().wave == 10
+        check (SelfTestAccess::document (mc).selection().wave == 10
                && SelfTestAccess::librarySelectedAssetId (mc, upic::UserAssetKind::Wave) == 10,
                "library UI: the selector reaches the model and the manager",
-               juce::String (mc.documentForTest().selection().wave) + "/"
+               juce::String (SelfTestAccess::document (mc).selection().wave) + "/"
                + juce::String (SelfTestAccess::librarySelectedAssetId (mc, upic::UserAssetKind::Wave)));
 
         const int depth0 = mc.undoDepth();
-        const int count0 = (int) mc.waveformsForTest().size();
+        const int count0 = (int) SelfTestAccess::waveforms (mc).size();
         waveDel->onClick();
         check (SelfTestAccess::libraryIsDeleteMode (mc, upic::UserAssetKind::Wave)
                && waveReplace->isVisible() && waveDelOk->isVisible()
@@ -1250,15 +1250,15 @@ void upic::runLibraryUiChecks (upic::SelfTest& t)
 
         waveDelOk->onClick();
         check (! SelfTestAccess::libraryIsDeleteMode (mc, upic::UserAssetKind::Wave)
-               && (int) mc.waveformsForTest().size() == count0 - 1
+               && (int) SelfTestAccess::waveforms (mc).size() == count0 - 1
                && mc.undoDepth() == depth0 + 1,
                "library UI: the replacement delete is one undo step");
         check (upic::selftest::arcWaveformId (mc, 1) == 11
                && upic::selftest::arcWaveformId (mc, 2) == 11
-               && mc.documentForTest().selection().wave == 11,
+               && SelfTestAccess::document (mc).selection().wave == 11,
                "library UI: the arcs and the selection follow the replacement",
                juce::String (upic::selftest::arcWaveformId (mc, 1)) + "/"
-               + juce::String (mc.documentForTest().selection().wave));
+               + juce::String (SelfTestAccess::document (mc).selection().wave));
         check (waveBox->getText().startsWith ("11:")
                && waveBox->getText().contains ("(2 uses)"),
                "library UI: the selector follows the replacement and its uses",
@@ -1267,14 +1267,14 @@ void upic::runLibraryUiChecks (upic::SelfTest& t)
 
     // --- Cancel a delete --------------------------------------------------
     {
-        const int count0 = (int) mc.waveformsForTest().size();
+        const int count0 = (int) SelfTestAccess::waveforms (mc).size();
         const int depth0 = mc.undoDepth();
         waveDel->onClick();
         check (SelfTestAccess::libraryIsDeleteMode (mc, upic::UserAssetKind::Wave),
                "library UI: the delete mode is open before the cancel");
         waveDelNo->onClick();
         check (! SelfTestAccess::libraryIsDeleteMode (mc, upic::UserAssetKind::Wave)
-               && (int) mc.waveformsForTest().size() == count0
+               && (int) SelfTestAccess::waveforms (mc).size() == count0
                && mc.undoDepth() == depth0,
                "library UI: Cancel leaves the bank and the undo stack alone");
     }
@@ -1283,11 +1283,11 @@ void upic::runLibraryUiChecks (upic::SelfTest& t)
     {
         const int depth0 = mc.undoDepth();
         envNew->onClick();
-        const int fresh = mc.documentForTest().selection().envelope;
-        check ((int) mc.envelopesForTest().size() == 4 && fresh == 0
+        const int fresh = SelfTestAccess::document (mc).selection().envelope;
+        check ((int) SelfTestAccess::envelopes (mc).size() == 4 && fresh == 0
                && mc.undoDepth() == depth0 + 1,
                "library UI: New adds an envelope and selects it",
-               juce::String ((int) mc.envelopesForTest().size()) + "/" + juce::String (fresh));
+               juce::String ((int) SelfTestAccess::envelopes (mc).size()) + "/" + juce::String (fresh));
         check (envBox->getText().startsWith ("0:")
                && envBox->getText().contains ("(0 uses)")
                && ! envUnique->isEnabled(),
@@ -1298,8 +1298,8 @@ void upic::runLibraryUiChecks (upic::SelfTest& t)
         envNameEd->setText ("Shape", false);
         envNameOk->onClick();
         bool named = false;
-        for (int i = 0; i < (int) mc.envelopesForTest().size(); ++i)
-            if (mc.envelopesForTest()[(size_t) (i)].name == "Shape") named = true;
+        for (int i = 0; i < (int) SelfTestAccess::envelopes (mc).size(); ++i)
+            if (SelfTestAccess::envelopes (mc)[(size_t) (i)].name == "Shape") named = true;
         check (! SelfTestAccess::libraryIsRenameMode (mc, upic::UserAssetKind::Envelope) && named,
                "library UI: the envelope rename reaches the model");
         check (envNameNo->isVisible() == false,
@@ -1308,7 +1308,7 @@ void upic::runLibraryUiChecks (upic::SelfTest& t)
         check (selectItem (*envBox, "20:"),
                "library UI: the used envelope is selectable");
         const int depth1 = mc.undoDepth();
-        const int count1 = (int) mc.envelopesForTest().size();
+        const int count1 = (int) SelfTestAccess::envelopes (mc).size();
         envDel->onClick();
         check (SelfTestAccess::libraryIsDeleteMode (mc, upic::UserAssetKind::Envelope) && envReplace->isVisible(),
                "library UI: Delete of a used envelope asks for a replacement");
@@ -1316,14 +1316,14 @@ void upic::runLibraryUiChecks (upic::SelfTest& t)
                "library UI: an envelope replacement can be chosen");
         envDelOk->onClick();
         check (! SelfTestAccess::libraryIsDeleteMode (mc, upic::UserAssetKind::Envelope)
-               && (int) mc.envelopesForTest().size() == count1 - 1
+               && (int) SelfTestAccess::envelopes (mc).size() == count1 - 1
                && mc.undoDepth() == depth1 + 1,
                "library UI: the envelope replacement delete is one undo step");
         check (upic::selftest::arcEnvelopeId (mc, 1) == 22
                && upic::selftest::arcEnvelopeId (mc, 2) == 22
                && upic::selftest::arcPmIndexEnv (mc, 1) == 21,
                "library UI: the amp references move and the PM reference stays");
-        check (mc.documentForTest().selection().envelope == 22
+        check (SelfTestAccess::document (mc).selection().envelope == 22
                && envBox->getText().startsWith ("22:"),
                "library UI: the envelope selector follows the replacement",
                envBox->getText());
@@ -1332,15 +1332,15 @@ void upic::runLibraryUiChecks (upic::SelfTest& t)
     // --- the last asset: Delete is disabled ------------------------------
     {
         const bool oneLoaded = mc.loadFromVar (makePiece (1, 1));
-        check (oneLoaded && (int) mc.waveformsForTest().size() == 1
-               && (int) mc.envelopesForTest().size() == 1,
+        check (oneLoaded && (int) SelfTestAccess::waveforms (mc).size() == 1
+               && (int) SelfTestAccess::envelopes (mc).size() == 1,
                "library UI: the one-asset piece loads");
         check (! waveDel->isEnabled() && ! envDel->isEnabled(),
                "library UI: the last wavetable and envelope cannot be deleted");
         const int depth0 = mc.undoDepth();
         waveDel->onClick();
         envDel->onClick();
-        check ((int) mc.waveformsForTest().size() == 1 && (int) mc.envelopesForTest().size() == 1
+        check ((int) SelfTestAccess::waveforms (mc).size() == 1 && (int) SelfTestAccess::envelopes (mc).size() == 1
                && mc.undoDepth() == depth0,
                "library UI: the disabled delete buttons do nothing");
     }
@@ -1352,16 +1352,16 @@ void upic::runLibraryUiChecks (upic::SelfTest& t)
                "library UI: the three-asset piece reloads");
         const int depth0 = mc.undoDepth();
         waveNew->onClick();
-        check ((int) mc.waveformsForTest().size() == 4
+        check ((int) SelfTestAccess::waveforms (mc).size() == 4
                && waveBox->getNumItems() == 4,
                "library UI: New grows the row");
         mc.undo();
-        check ((int) mc.waveformsForTest().size() == 3
+        check ((int) SelfTestAccess::waveforms (mc).size() == 3
                && waveBox->getNumItems() == 3
-               && mc.documentForTest().selection().wave == 10,
+               && SelfTestAccess::document (mc).selection().wave == 10,
                "library UI: undo rebuilds the row and its selection",
                juce::String (waveBox->getNumItems()) + "/"
-               + juce::String (mc.documentForTest().selection().wave));
+               + juce::String (SelfTestAccess::document (mc).selection().wave));
         check (mc.undoDepth() == depth0,
                "library UI: undo removes the step");
     }
@@ -1414,14 +1414,14 @@ void upic::runInterfaceChecks (upic::SelfTest& t)
                "F5 the disclosure toggle is labelled with the group's name",
                foldToggle != nullptr ? foldToggle->getButtonText() : juce::String ("not a toggle"));
 
-        const int rowsExpanded = mc.toolbarRowCountForTest();
+        const int rowsExpanded = SelfTestAccess::toolbarRowCount (mc);
         check (inten != nullptr && dur != nullptr && fold != nullptr
                && inten->isVisible() && dur->isVisible() && fold->isVisible(),
                "F5 expanded shows the whole group");
 
         // collapsed: the group's controls go, the labelled toggle stays
         if (fold != nullptr) fold->onClick();
-        const int rowsCollapsed = mc.toolbarRowCountForTest();
+        const int rowsCollapsed = SelfTestAccess::toolbarRowCount (mc);
         check (mc.groupLevelFor ("levels") == MainComponent::GroupLevel::collapsed,
                "F5 the disclosure toggle collapses the group");
         check (inten != nullptr && ! inten->isVisible()
@@ -1439,9 +1439,9 @@ void upic::runInterfaceChecks (upic::SelfTest& t)
                && dur != nullptr && dur->isVisible()
                && fold != nullptr && fold->isVisible(),
                "F5 the disclosure toggle expands the group again");
-        check (mc.toolbarRowCountForTest() == rowsExpanded,
+        check (SelfTestAccess::toolbarRowCount (mc) == rowsExpanded,
                "F5 expanding returns the previous height",
-               juce::String (mc.toolbarRowCountForTest()) + " vs "
+               juce::String (SelfTestAccess::toolbarRowCount (mc)) + " vs "
                + juce::String (rowsExpanded));
 
         auto* restore = button ("restoreGroupsBtn");
@@ -1453,9 +1453,9 @@ void upic::runInterfaceChecks (upic::SelfTest& t)
                && dur != nullptr && dur->isVisible()
                && fold != nullptr && fold->isVisible(),
                "F5 Restore expands every group again");
-        check (mc.toolbarRowCountForTest() == rowsExpanded,
+        check (SelfTestAccess::toolbarRowCount (mc) == rowsExpanded,
                "F5 restoring returns the previous height",
-               juce::String (mc.toolbarRowCountForTest()) + " vs "
+               juce::String (SelfTestAccess::toolbarRowCount (mc)) + " vs "
                + juce::String (rowsExpanded));
     }
 
@@ -1469,7 +1469,7 @@ void upic::runInterfaceChecks (upic::SelfTest& t)
 
         auto stripOk = [&] (juce::String& detail) -> bool
         {
-            const auto strip = mc.permanentStripBoundsForTest();
+            const auto strip = SelfTestAccess::permanentStripBounds (mc);
             bool ok = ! strip.isEmpty();
             for (auto* n : { "File", "Play", "Stop", "toolBox", "restoreGroupsBtn" })
             {
@@ -1710,7 +1710,7 @@ void upic::runFocusChecks (upic::SelfTest& t)
 
     // --- into the focus ---
     focusBtn->onClick();
-    check (mc.focusedPanelForTest() == MainComponent::FocusPanel::score,
+    check (SelfTestAccess::focusedPanel (mc) == MainComponent::FocusPanel::score,
            "F4 the score focus is on");
     check (focusBtn->getButtonText() == "Exit",
            "F4 the focus button says Exit while the focus is on",
@@ -1726,7 +1726,7 @@ void upic::runFocusChecks (upic::SelfTest& t)
 
     // the permanent strip stays - it is what the focus keeps
     {
-        const auto strip = mc.permanentStripBoundsForTest();
+        const auto strip = SelfTestAccess::permanentStripBounds (mc);
         bool ok = ! strip.isEmpty();
         juce::String detail;
         for (auto* n : { "File", "Play", "Stop", "toolBox", "restoreGroupsBtn" })
@@ -1745,7 +1745,7 @@ void upic::runFocusChecks (upic::SelfTest& t)
 
     // the transport still works while focused
     SelfTestAccess::clickPlay (mc);
-    check (mc.isPlayingForTest(), "F4 the transport works while a panel is focused");
+    check (SelfTestAccess::isPlaying (mc), "F4 the transport works while a panel is focused");
     SelfTestAccess::clickStop (mc);
 
     // the view state is untouched by the focus
@@ -1758,7 +1758,7 @@ void upic::runFocusChecks (upic::SelfTest& t)
 
     // --- out of the focus ---
     focusBtn->onClick();
-    check (mc.focusedPanelForTest() == MainComponent::FocusPanel::none,
+    check (SelfTestAccess::focusedPanel (mc) == MainComponent::FocusPanel::none,
            "F4 the focus is off again");
     check (focusBtn->getButtonText() == "Focus",
            "F4 the focus button says Focus again");

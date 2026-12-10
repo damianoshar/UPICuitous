@@ -51,13 +51,13 @@ inline void runWP7PanelChecks (SelfTest& t)
                    "wp7 panel: the panel captures the selected slot",
                    juce::String (SelfTestAccess::sampleExtractSourceSlotId (mc)));
 
-            const uint64_t openGeneration = mc.sampleExtractPreviewGenerationForTest();
+            const uint64_t openGeneration = SelfTestAccess::sampleExtractPreviewGeneration (mc);
             check (openGeneration > 0,
                    "wp7 panel: opening publishes a preview generation",
                    juce::String (openGeneration));
 
             SelfTestAccess::sampleExtractDetect (mc);
-            const uint64_t detectGeneration = mc.sampleExtractPreviewGenerationForTest();
+            const uint64_t detectGeneration = SelfTestAccess::sampleExtractPreviewGeneration (mc);
             check (detectGeneration > openGeneration,
                    "wp7 panel: a new analysis advances the preview generation",
                    juce::String (detectGeneration));
@@ -75,7 +75,7 @@ inline void runWP7PanelChecks (SelfTest& t)
             check ((int) SelfTestAccess::sampleExtractEnvelopePoints (mc).size() == 256,
                    "wp7 panel: the Peak mode also produces a contour");
             SelfTestAccess::sampleExtractAlign (mc);
-            const uint64_t alignGeneration = mc.sampleExtractPreviewGenerationForTest();
+            const uint64_t alignGeneration = SelfTestAccess::sampleExtractPreviewGeneration (mc);
             check (alignGeneration > detectGeneration,
                    "wp7 panel: a new alignment advances the preview generation",
                    juce::String (alignGeneration));
@@ -91,7 +91,7 @@ inline void runWP7PanelChecks (SelfTest& t)
             check (! mc.sampleExtractPreviewUsesCycleForTest(),
                    "wp7 panel: the preview starts on the original side");
             SelfTestAccess::sampleExtractPreview (mc);
-            const uint64_t extractedGeneration = mc.sampleExtractPreviewGenerationForTest();
+            const uint64_t extractedGeneration = SelfTestAccess::sampleExtractPreviewGeneration (mc);
             check (mc.sampleExtractPreviewActiveForTest()
                    && mc.sampleExtractPreviewUsesCycleForTest(),
                    "wp7 panel: the A/B button switches to the cycle");
@@ -99,7 +99,7 @@ inline void runWP7PanelChecks (SelfTest& t)
                    "wp7 panel: switching sides advances the preview generation",
                    juce::String (extractedGeneration));
             SelfTestAccess::sampleExtractPreview (mc);
-            const uint64_t originalGeneration = mc.sampleExtractPreviewGenerationForTest();
+            const uint64_t originalGeneration = SelfTestAccess::sampleExtractPreviewGeneration (mc);
             check (mc.sampleExtractPreviewActiveForTest()
                    && ! mc.sampleExtractPreviewUsesCycleForTest(),
                    "wp7 panel: the A/B button switches back to the original");
@@ -108,7 +108,7 @@ inline void runWP7PanelChecks (SelfTest& t)
                    juce::String (originalGeneration));
 
             mc.closeSampleExtractForTest();
-            const uint64_t closedGeneration = mc.sampleExtractPreviewGenerationForTest();
+            const uint64_t closedGeneration = SelfTestAccess::sampleExtractPreviewGeneration (mc);
             check (! SelfTestAccess::sampleExtractPanelOpen (mc)
                    && ! mc.sampleExtractPreviewActiveForTest(),
                    "wp7 panel: closing stops the preview and releases the material");
@@ -134,31 +134,31 @@ inline void runWP7PanelChecks (SelfTest& t)
 
             // Saving the cycle and the contour: each is one undo transaction.
             mc.openSampleExtractForTest();
-            const int waves0 = (int) mc.waveformsForTest().size();
+            const int waves0 = (int) SelfTestAccess::waveforms (mc).size();
             const int depth0 = mc.undoDepth();
             check (mc.saveSampleCycleToWave(),
                    "wp7 panel: the cycle saves as a wavetable");
-            check (SelfTestAccess::sampleExtractPreviewMatchesWave (mc, mc.documentForTest().selection().wave),
+            check (SelfTestAccess::sampleExtractPreviewMatchesWave (mc, SelfTestAccess::document (mc).selection().wave),
                    "wp7 panel: the saved wavetable is bit-identical to the A/B preview");
-            check ((int) mc.waveformsForTest().size() == waves0 + 1
+            check ((int) SelfTestAccess::waveforms (mc).size() == waves0 + 1
                    && mc.undoDepth() == depth0 + 1,
                    "wp7 panel: saving the cycle is one undo step",
-                   juce::String ((int) mc.waveformsForTest().size()) + " waves, "
+                   juce::String ((int) SelfTestAccess::waveforms (mc).size()) + " waves, "
                    + juce::String (mc.undoDepth()) + " steps");
             mc.undo();
-            check ((int) mc.waveformsForTest().size() == waves0,
+            check ((int) SelfTestAccess::waveforms (mc).size() == waves0,
                    "wp7 panel: undo removes the extracted wavetable");
 
             mc.openSampleExtractForTest();
-            const int envs0 = (int) mc.envelopesForTest().size();
+            const int envs0 = (int) SelfTestAccess::envelopes (mc).size();
             const int depth1 = mc.undoDepth();
             check (mc.saveSampleEnvelope(),
                    "wp7 panel: the contour saves as an envelope");
-            check ((int) mc.envelopesForTest().size() == envs0 + 1
+            check ((int) SelfTestAccess::envelopes (mc).size() == envs0 + 1
                    && mc.undoDepth() == depth1 + 1,
                    "wp7 panel: saving the contour is one undo step");
             mc.undo();
-            check ((int) mc.envelopesForTest().size() == envs0,
+            check ((int) SelfTestAccess::envelopes (mc).size() == envs0,
                    "wp7 panel: undo removes the extracted envelope");
 
             // The panel analyses each channel independently: a signal that
@@ -267,10 +267,10 @@ inline void runWP7PanelChecks (SelfTest& t)
                        "wp7 channels: the original preview uses the selected left channel");
 
                 SelfTestAccess::sampleExtractPreview (selected);
-                const int waves0 = (int) selected.waveformsForTest().size();
+                const int waves0 = (int) SelfTestAccess::waveforms (selected).size();
                 check (selected.saveSampleCycleToWave()
-                       && (int) selected.waveformsForTest().size() == waves0 + 1
-                       && SelfTestAccess::sampleExtractPreviewMatchesWave (selected, selected.documentForTest().selection().wave),
+                       && (int) SelfTestAccess::waveforms (selected).size() == waves0 + 1
+                       && SelfTestAccess::sampleExtractPreviewMatchesWave (selected, SelfTestAccess::document (selected).selection().wave),
                        "wp7 channels: the saved wave uses the selected channel's cycle");
 
                 SelfTestAccess::sampleExtractSelectChannel (selected, 1);
@@ -290,30 +290,30 @@ inline void runWP7PanelChecks (SelfTest& t)
                 auto& zero = *zeroHolder;
                 check (zero.loadFromVar (testPiece (false, false)),
                        "wp7 ids: the bank-without-zero piece loads");
-                check (! zero.waveformsForTest()[(size_t) (0)].id == false
-                       || (int) zero.waveformsForTest().size() == 2,
+                check (! SelfTestAccess::waveforms (zero)[(size_t) (0)].id == false
+                       || (int) SelfTestAccess::waveforms (zero).size() == 2,
                        "wp7 ids: the wave bank has the two loaded waves");
                 check (zero.setSampleSlotForTest (0, sine, sr),
                        "wp7 ids: the material is installed");
 
                 zero.openSampleExtractForTest();
-                const int waveCount = (int) zero.waveformsForTest().size();
+                const int waveCount = (int) SelfTestAccess::waveforms (zero).size();
                 check (zero.saveSampleCycleToWave(),
                        "wp7 ids: a cycle can mint id 0 in a wave bank");
-                check ((int) zero.waveformsForTest().size() == waveCount + 1
-                       && zero.documentForTest().selection().wave == 0,
+                check ((int) SelfTestAccess::waveforms (zero).size() == waveCount + 1
+                       && SelfTestAccess::document (zero).selection().wave == 0,
                        "wp7 ids: the extracted wavetable got the free id 0",
-                       juce::String (zero.documentForTest().selection().wave));
+                       juce::String (SelfTestAccess::document (zero).selection().wave));
                 zero.undo();
 
                 zero.openSampleExtractForTest();
-                const int envCount = (int) zero.envelopesForTest().size();
+                const int envCount = (int) SelfTestAccess::envelopes (zero).size();
                 check (zero.saveSampleEnvelope(),
                        "wp7 ids: a contour can mint id 0 in an envelope bank");
-                check ((int) zero.envelopesForTest().size() == envCount + 1
-                       && zero.documentForTest().selection().envelope == 0,
+                check ((int) SelfTestAccess::envelopes (zero).size() == envCount + 1
+                       && SelfTestAccess::document (zero).selection().envelope == 0,
                        "wp7 ids: the extracted envelope got the free id 0",
-                       juce::String (zero.documentForTest().selection().envelope));
+                       juce::String (SelfTestAccess::document (zero).selection().envelope));
             }
 
             // A failed detection must not invent a cycle or an extracted
@@ -328,16 +328,16 @@ inline void runWP7PanelChecks (SelfTest& t)
                 failed.openSampleExtractForTest();
                 SelfTestAccess::sampleExtractDetect (failed);
                 check (SelfTestAccess::sampleExtractCycleLength (failed) == 0
-                       && failed.sampleExtractPreviewRouteForTest()
+                       && SelfTestAccess::sampleExtractPreviewRoute (failed)
                             == SampleExtractRoute::original,
                        "wp7 panel: a failed detection refuses to claim an extracted cycle");
                 SelfTestAccess::sampleExtractAlign (failed);
                 check (SelfTestAccess::sampleExtractCycleLength (failed) == 0
-                       && failed.sampleExtractPreviewRouteForTest()
+                       && SelfTestAccess::sampleExtractPreviewRoute (failed)
                             == SampleExtractRoute::original,
                        "wp7 panel: alignment after a failed detection does not invent a cycle");
                 SelfTestAccess::sampleExtractPreview (failed);
-                check (failed.sampleExtractPreviewRouteForTest()
+                check (SelfTestAccess::sampleExtractPreviewRoute (failed)
                            == SampleExtractRoute::original
                        && ! failed.saveSampleCycleToWave(),
                        "wp7 panel: a failed analysis cannot be previewed or saved as a cycle");
@@ -354,45 +354,45 @@ inline void runWP7PanelChecks (SelfTest& t)
                 invalid.sampleMaterialModeForTest();
 
                 invalid.openSampleExtractForTest();
-                const uint64_t trimGeneration = invalid.sampleExtractPreviewGenerationForTest();
+                const uint64_t trimGeneration = SelfTestAccess::sampleExtractPreviewGeneration (invalid);
                 check (SelfTestAccess::trimSample (invalid, 100, 80000),
                        "wp7 panel: the material can be trimmed");
                 check (! SelfTestAccess::sampleExtractPanelOpen (invalid)
                        && ! invalid.sampleExtractPreviewActiveForTest()
-                       && invalid.sampleExtractPreviewGenerationForTest() > trimGeneration
+                       && SelfTestAccess::sampleExtractPreviewGeneration (invalid) > trimGeneration
                        && invalid.sampleExtractPublishedRouteIsNoneForTest()
                        && ! invalid.saveSampleCycleToWave()
                        && ! invalid.saveSampleEnvelope(),
                        "wp7 panel: a trim invalidates the captured extraction source and refuses its saves");
 
                 invalid.openSampleExtractForTest();
-                const uint64_t reverseGeneration = invalid.sampleExtractPreviewGenerationForTest();
+                const uint64_t reverseGeneration = SelfTestAccess::sampleExtractPreviewGeneration (invalid);
                 SelfTestAccess::sampleReverse (invalid);
                 check (! SelfTestAccess::sampleExtractPanelOpen (invalid)
                        && ! invalid.sampleExtractPreviewActiveForTest()
-                       && invalid.sampleExtractPreviewGenerationForTest() > reverseGeneration
+                       && SelfTestAccess::sampleExtractPreviewGeneration (invalid) > reverseGeneration
                        && invalid.sampleExtractPublishedRouteIsNoneForTest()
                        && ! invalid.saveSampleCycleToWave()
                        && ! invalid.saveSampleEnvelope(),
                        "wp7 panel: reversing the material invalidates the captured source and refuses its saves");
 
                 invalid.openSampleExtractForTest();
-                const uint64_t refGeneration = invalid.sampleExtractPreviewGenerationForTest();
+                const uint64_t refGeneration = SelfTestAccess::sampleExtractPreviewGeneration (invalid);
                 SelfTestAccess::sampleRef (invalid, 330.0);
                 check (! SelfTestAccess::sampleExtractPanelOpen (invalid)
                        && ! invalid.sampleExtractPreviewActiveForTest()
-                       && invalid.sampleExtractPreviewGenerationForTest() > refGeneration
+                       && SelfTestAccess::sampleExtractPreviewGeneration (invalid) > refGeneration
                        && invalid.sampleExtractPublishedRouteIsNoneForTest()
                        && ! invalid.saveSampleCycleToWave()
                        && ! invalid.saveSampleEnvelope(),
                        "wp7 panel: changing the sample Ref invalidates the captured source and refuses its saves");
 
                 invalid.openSampleExtractForTest();
-                const uint64_t levelGeneration = invalid.sampleExtractPreviewGenerationForTest();
+                const uint64_t levelGeneration = SelfTestAccess::sampleExtractPreviewGeneration (invalid);
                 SelfTestAccess::sampleLevel (invalid, 0.5);
                 check (! SelfTestAccess::sampleExtractPanelOpen (invalid)
                        && ! invalid.sampleExtractPreviewActiveForTest()
-                       && invalid.sampleExtractPreviewGenerationForTest() > levelGeneration
+                       && SelfTestAccess::sampleExtractPreviewGeneration (invalid) > levelGeneration
                        && invalid.sampleExtractPublishedRouteIsNoneForTest()
                        && ! invalid.saveSampleCycleToWave()
                        && ! invalid.saveSampleEnvelope(),
@@ -492,26 +492,26 @@ inline void runWP7PanelChecks (SelfTest& t)
                 check (mc.setSampleSlotForTest (0, sineBuffer (220.0, 8192, 44100.0), 44100.0),
                        "wp7 slot-to-wave: the source material is installed");
 
-                const int waves0 = (int) mc.waveformsForTest().size();
+                const int waves0 = (int) SelfTestAccess::waveforms (mc).size();
                 const int depth0 = mc.undoDepth();
-                check (mc.waveFromSelectedSlotForTest(),
+                check (SelfTestAccess::waveFromSelectedSlot (mc),
                        "wp7 slot-to-wave: the material digitises into a wavetable");
-                check ((int) mc.waveformsForTest().size() == waves0 + 1
-                       && mc.documentForTest().selection().wave == 0,
+                check ((int) SelfTestAccess::waveforms (mc).size() == waves0 + 1
+                       && SelfTestAccess::document (mc).selection().wave == 0,
                        "wp7 slot-to-wave: the new wavetable gets the first free id",
-                       juce::String (mc.documentForTest().selection().wave));
+                       juce::String (SelfTestAccess::document (mc).selection().wave));
                 check (mc.undoDepth() == depth0 + 1
                        && mc.undoLabel() == "Digitise the wavetable",
                        "wp7 slot-to-wave: success is one labelled undo step",
                        mc.undoLabel());
                 mc.undo();
-                check ((int) mc.waveformsForTest().size() == waves0,
+                check ((int) SelfTestAccess::waveforms (mc).size() == waves0,
                        "wp7 slot-to-wave: undo removes the digitised wavetable");
 
                 auto emptyHolder = std::make_unique<MainComponent> (true);
                 auto& empty = *emptyHolder;
                 const int emptyDepth = empty.undoDepth();
-                check (! empty.waveFromSelectedSlotForTest()
+                check (! SelfTestAccess::waveFromSelectedSlot (empty)
                        && empty.undoDepth() == emptyDepth,
                        "wp7 slot-to-wave: an empty slot is refused without an undo step");
 
@@ -521,10 +521,10 @@ inline void runWP7PanelChecks (SelfTest& t)
                        "wp7 slot-to-wave: the full-bank fixture loads");
                 check (full.setSampleSlotForTest (0, sineBuffer (220.0, 8192, 44100.0), 44100.0),
                        "wp7 slot-to-wave: the full-bank material is installed");
-                const int fullWaves = (int) full.waveformsForTest().size();
+                const int fullWaves = (int) SelfTestAccess::waveforms (full).size();
                 const int fullDepth = full.undoDepth();
-                check (! full.waveFromSelectedSlotForTest()
-                       && (int) full.waveformsForTest().size() == fullWaves
+                check (! SelfTestAccess::waveFromSelectedSlot (full)
+                       && (int) SelfTestAccess::waveforms (full).size() == fullWaves
                        && full.undoDepth() == fullDepth,
                        "wp7 slot-to-wave: a full bank is refused without an undo step");
             }
@@ -537,7 +537,7 @@ inline void runWP7PanelChecks (SelfTest& t)
                 mc.setSize (1600, 1000);
                 check (mc.loadFromVar (minimalPiece()),
                        "wp7 gestures: the empty-score fixture loads");
-                auto& editor = mc.scoreEditorForTest();
+                auto& editor = SelfTestAccess::scoreEditor (mc);
 
                 const int next0 = mc.pageForTest().nextArcId;
                 const int depth0 = mc.undoDepth();

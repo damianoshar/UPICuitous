@@ -349,9 +349,9 @@ void upic::runChannelModelChecks (upic::SelfTest& t)
         auto& mc = *mcHolder;
         const juce::String json = R"({"currentPage":0,"channels":[{"id":1,"name":"A","gain":0.5,"env":[{"x":0,"y":0},{"x":1,"y":1}]},{"id":2,"name":"B","mute":true}],"pages":[{"duration":2.0,"arcs":[{"id":1,"waveformId":0,"envelopeId":0,"ch":2,"points":[{"t":0,"f":440},{"t":2,"f":440}]}]}]})";
         check (mc.loadFromVar (juce::JSON::parse (json)), "channels: the test piece loads");
-        check ((int) mc.channelsForTest().size() == 2 && mc.channelsForTest()[(size_t) (0)].id == 1
-               && std::abs (mc.channelsForTest()[(size_t) (0)].gain - 0.5f) < 1e-6f
-               && (int) mc.channelsForTest()[(size_t) (0)].envelope.size() == 2,
+        check ((int) SelfTestAccess::channels (mc).size() == 2 && SelfTestAccess::channels (mc)[(size_t) (0)].id == 1
+               && std::abs (SelfTestAccess::channels (mc)[(size_t) (0)].gain - 0.5f) < 1e-6f
+               && (int) SelfTestAccess::channels (mc)[(size_t) (0)].envelope.size() == 2,
                "channels: the bank and its curve survive the load");
         check (upic::selftest::arcChannel (mc, 1) == 2, "channels: the arc keeps its channel");
 
@@ -359,7 +359,7 @@ void upic::runChannelModelChecks (upic::SelfTest& t)
         check (saved.hasProperty ("channels"), "channels: the bank travels with the piece");
         auto mc2Holder = std::make_unique<MainComponent> (true);
         auto& mc2 = *mc2Holder;
-        check (mc2.loadFromVar (saved) && (int) mc2.channelsForTest().size() == 2
+        check (mc2.loadFromVar (saved) && (int) SelfTestAccess::channels (mc2).size() == 2
                && upic::selftest::arcChannel (mc2, 1) == 2,
                "channels: the bank survives a round trip");
 
@@ -376,13 +376,13 @@ void upic::runChannelModelChecks (upic::SelfTest& t)
         mc.openChannelPanelForTest();
         check (SelfTestAccess::channelPanelOpen (mc), "channels: the mixer opens");
         SelfTestAccess::channelNew (mc);
-        check ((int) mc.channelsForTest().size() == 1, "channels: New adds a channel");
-        const int id = mc.channelsForTest()[(size_t) (0)].id;
+        check ((int) SelfTestAccess::channels (mc).size() == 1, "channels: New adds a channel");
+        const int id = SelfTestAccess::channels (mc)[(size_t) (0)].id;
         SelfTestAccess::channelRename (mc, "Wood");
         SelfTestAccess::channelGain (mc, 0.6f);
         SelfTestAccess::channelMute (mc, true);
-        check (std::abs (mc.channelsForTest()[(size_t) (0)].gain - 0.6f) < 1e-6f
-               && mc.channelsForTest()[(size_t) (0)].muted,
+        check (std::abs (SelfTestAccess::channels (mc)[(size_t) (0)].gain - 0.6f) < 1e-6f
+               && SelfTestAccess::channels (mc)[(size_t) (0)].muted,
                "channels: the panel's gain and mute reach the model");
         SelfTestAccess::channelMute (mc, false);
         mc.selectArcsForTest ({ 1, 2 });
@@ -390,10 +390,10 @@ void upic::runChannelModelChecks (upic::SelfTest& t)
         check (upic::selftest::arcChannel (mc, 1) == id && upic::selftest::arcChannel (mc, 2) == id,
                "channels: the panel routes the selection");
         SelfTestAccess::channelDelete (mc);
-        check ((int) mc.channelsForTest().size() == 0 && upic::selftest::arcChannel (mc, 1) == 0,
+        check ((int) SelfTestAccess::channels (mc).size() == 0 && upic::selftest::arcChannel (mc, 1) == 0,
                "channels: deleting the channel returns its arcs to Main");
         mc.undo();
-        check ((int) mc.channelsForTest().size() == 1 && upic::selftest::arcChannel (mc, 1) == id,
+        check ((int) SelfTestAccess::channels (mc).size() == 1 && upic::selftest::arcChannel (mc, 1) == id,
                "channels: the delete is one undo step");
         mc.closeChannelPanelForTest();
         check (! SelfTestAccess::channelPanelOpen (mc), "channels: the mixer closes");
@@ -404,7 +404,7 @@ void upic::runChannelModelChecks (upic::SelfTest& t)
         auto& mc = *mcHolder;
         const juce::String oldJson = R"({"currentPage":0,"pages":[{"duration":2.0,"arcs":[{"id":1,"waveformId":0,"envelopeId":0,"points":[{"t":0,"f":220},{"t":2,"f":440}]}]}]})";
         check (mc.loadFromVar (juce::JSON::parse (oldJson))
-               && (int) mc.channelsForTest().size() == 0 && upic::selftest::arcChannel (mc, 1) == 0,
+               && (int) SelfTestAccess::channels (mc).size() == 0 && upic::selftest::arcChannel (mc, 1) == 0,
                "channels: an old piece has no channels");
         check (! mc.pieceToVar().hasProperty ("channels"),
                "channels: a piece without channels writes no key");
@@ -426,9 +426,9 @@ void upic::runChannelModelChecks (upic::SelfTest& t)
         auto mc2Holder = std::make_unique<MainComponent> (true);
         auto& mc2 = *mc2Holder;
         check (mc2.loadFromVar (juce::JSON::parse (big))
-               && (int) mc2.channelsForTest().size() == upic::limits::kMaxChannels,
+               && (int) SelfTestAccess::channels (mc2).size() == upic::limits::kMaxChannels,
                "channels: the bank is capped",
-               juce::String ((int) mc2.channelsForTest().size()) + " channels");
+               juce::String ((int) SelfTestAccess::channels (mc2).size()) + " channels");
     }
 }
 
@@ -449,19 +449,19 @@ void upic::runChannelUiChecks (upic::SelfTest& t)
     check (SelfTestAccess::channelPanelOpen (mc), "mixer ui: the panel opens");
 
     SelfTestAccess::channelNew (mc);
-    check ((int) mc.channelsForTest().size() == 1, "mixer ui: New adds a channel");
-    const int id = mc.channelsForTest()[(size_t) (0)].id;
+    check ((int) SelfTestAccess::channels (mc).size() == 1, "mixer ui: New adds a channel");
+    const int id = SelfTestAccess::channels (mc)[(size_t) (0)].id;
 
     SelfTestAccess::channelRename (mc, "Wood");
     SelfTestAccess::channelGain (mc, 0.6f);
     SelfTestAccess::channelMute (mc, true);
-    check (std::abs (mc.channelsForTest()[(size_t) (0)].gain - 0.6f) < 1e-6f
-           && mc.channelsForTest()[(size_t) (0)].muted,
+    check (std::abs (SelfTestAccess::channels (mc)[(size_t) (0)].gain - 0.6f) < 1e-6f
+           && SelfTestAccess::channels (mc)[(size_t) (0)].muted,
            "mixer ui: gain and mute reach the model");
     SelfTestAccess::channelMute (mc, false);
 
     SelfTestAccess::channelCurve (mc, { { 0.0f, 0.25f }, { 1.0f, 0.75f } });
-    check ((int) mc.channelsForTest()[(size_t) (0)].envelope.size() == 2,
+    check ((int) SelfTestAccess::channels (mc)[(size_t) (0)].envelope.size() == 2,
            "mixer ui: a drawn curve reaches the bank");
 
     // WP6.4 (audit H3): a gain DRAG is one command - one undo step, not one
@@ -476,13 +476,13 @@ void upic::runChannelUiChecks (upic::SelfTest& t)
         check (depthAfter == depthBefore + 1,
                "mixer ui: a gain drag is ONE undo step",
                juce::String (depthBefore) + " -> " + juce::String (depthAfter));
-        check (std::abs (mc.channelsForTest()[(size_t) (0)].gain - 0.5f) < 1e-6f,
+        check (std::abs (SelfTestAccess::channels (mc)[(size_t) (0)].gain - 0.5f) < 1e-6f,
                "mixer ui: the drag's last value is the model's",
-               juce::String (mc.channelsForTest()[(size_t) (0)].gain, 4));
+               juce::String (SelfTestAccess::channels (mc)[(size_t) (0)].gain, 4));
         mc.undo();
-        check (std::abs (mc.channelsForTest()[(size_t) (0)].gain - 0.6f) < 1e-6f,
+        check (std::abs (SelfTestAccess::channels (mc)[(size_t) (0)].gain - 0.6f) < 1e-6f,
                "mixer ui: one undo restores the gain from before the drag",
-               juce::String (mc.channelsForTest()[(size_t) (0)].gain, 4));
+               juce::String (SelfTestAccess::channels (mc)[(size_t) (0)].gain, 4));
     }
 
     // WP6.4 (audit H4): the curve obeys the piece format's point cap, so a
@@ -493,14 +493,14 @@ void upic::runChannelUiChecks (upic::SelfTest& t)
             many.push_back ({ (float) i / (float) (upic::limits::kMaxPointsPerEnvelope + 500),
                               0.5f });
         SelfTestAccess::channelCurve (mc, many);
-        check ((int) mc.channelsForTest()[(size_t) (0)].envelope.size() == upic::limits::kMaxPointsPerEnvelope,
+        check ((int) SelfTestAccess::channels (mc)[(size_t) (0)].envelope.size() == upic::limits::kMaxPointsPerEnvelope,
                "mixer ui: the curve is capped at the piece format's limit",
-               juce::String ((int) mc.channelsForTest()[(size_t) (0)].envelope.size()) + " points");
+               juce::String ((int) SelfTestAccess::channels (mc)[(size_t) (0)].envelope.size()) + " points");
         const auto saved = mc.pieceToVar();
         auto mc2Holder = std::make_unique<MainComponent> (true);
         auto& mc2 = *mc2Holder;
         const bool loaded = mc2.loadFromVar (saved);
-        const int points = (int) mc2.channelsForTest()[(size_t) (0)].envelope.size();
+        const int points = (int) SelfTestAccess::channels (mc2)[(size_t) (0)].envelope.size();
         check (loaded && points == upic::limits::kMaxPointsPerEnvelope,
                "mixer ui: the capped curve survives a round trip unchanged",
                juce::String (points) + " points");
@@ -512,10 +512,10 @@ void upic::runChannelUiChecks (upic::SelfTest& t)
            "mixer ui: the panel routes the selection");
 
     SelfTestAccess::channelDelete (mc);
-    check ((int) mc.channelsForTest().size() == 0 && upic::selftest::arcChannel (mc, 1) == 0,
+    check ((int) SelfTestAccess::channels (mc).size() == 0 && upic::selftest::arcChannel (mc, 1) == 0,
            "mixer ui: deleting the channel returns its arcs to Main");
     mc.undo();
-    check ((int) mc.channelsForTest().size() == 1 && upic::selftest::arcChannel (mc, 1) == id,
+    check ((int) SelfTestAccess::channels (mc).size() == 1 && upic::selftest::arcChannel (mc, 1) == id,
            "mixer ui: the delete is one undo step");
 
     mc.closeChannelPanelForTest();

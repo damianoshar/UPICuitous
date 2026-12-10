@@ -32,11 +32,11 @@ void upic::runHostTransportChecks (upic::SelfTest& t)
         // the mode is off: the host's transport changes nothing
         mc.setHostTransport (true, true, 3.0);
         mc.applyHostTransport();
-        check (! mc.isPlayingForTest(),
+        check (! SelfTestAccess::isPlaying (mc),
                "with the app's own clock the host's transport is ignored");
-        check (std::abs (mc.playheadForTest()) < 1e-6,
+        check (std::abs (SelfTestAccess::playhead (mc)) < 1e-6,
                "and the playhead does not move either",
-               juce::String (mc.playheadForTest(), 3));
+               juce::String (SelfTestAccess::playhead (mc), 3));
 
         // the host's clock: the host plays, the app plays
         mc.setFollowHostTransport (true);
@@ -44,16 +44,16 @@ void upic::runHostTransportChecks (upic::SelfTest& t)
                "the host's clock can be chosen");
         mc.setHostTransport (true, true, 3.0);
         mc.applyHostTransport();
-        check (mc.isPlayingForTest(),
+        check (SelfTestAccess::isPlaying (mc),
                "the host's transport starts the app");
-        check (std::abs (mc.playheadForTest() - 3.0) < 0.01,
+        check (std::abs (SelfTestAccess::playhead (mc) - 3.0) < 0.01,
                "the app starts where the host is",
-               juce::String (mc.playheadForTest(), 3));
+               juce::String (SelfTestAccess::playhead (mc), 3));
 
         // the host stops, the app stops (the fade-out, as usual)
         mc.setHostTransport (true, false, 3.0);
         mc.applyHostTransport();
-        check (mc.stopPendingForTest(),
+        check (SelfTestAccess::stopPending (mc),
                "the host's transport stops the app");
 
         // a host without a playhead leaves the app alone
@@ -64,7 +64,7 @@ void upic::runHostTransportChecks (upic::SelfTest& t)
             mc2.setFollowHostTransport (true);
             mc2.setHostTransport (false, false, 0.0);
             mc2.applyHostTransport();
-            check (! mc2.isPlayingForTest(),
+            check (! SelfTestAccess::isPlaying (mc2),
                    "a host without a playhead does not start the app");
         }
     }
@@ -100,13 +100,13 @@ void upic::runMidiScrubChecks (upic::SelfTest& t)
         check (std::abs (mc.playRateForTest() - 1.0) > 0.1,
                "the note drives the transport's speed",
                juce::String (mc.playRateForTest(), 3));
-        check (mc.isPlayingForTest(), "the jog starts the transport");
+        check (SelfTestAccess::isPlaying (mc), "the jog starts the transport");
 
         // and the note's release does not stop it right away: the note
         // moves the playhead, it is not a play button
         mc.injectMidiMessage (juce::MidiMessage::noteOff (1, 64));
         mc.pollMidiForTest();
-        check (mc.isPlayingForTest(),
+        check (SelfTestAccess::isPlaying (mc),
                "the release of a scrub note does not stop the transport");
 
         // a note can move the playhead backwards too (it is signed): a
@@ -176,12 +176,12 @@ void upic::runMidiScrubChecks (upic::SelfTest& t)
             mc2.injectMidiMessage (juce::MidiMessage::controllerEvent (1, 7, 127));
             mc2.pollMidiForTest();
             mc2.updateMidiScrubForTest();
-            check (mc2.midiScrubRunning() && mc2.isPlayingForTest(),
+            check (mc2.midiScrubRunning() && SelfTestAccess::isPlaying (mc2),
                    "the jog starts the transport");
             mc2.setFollowHostTransport (true);
             mc2.setHostTransport (true, false, 0.0);   // the host says "stopped"
             mc2.applyHostTransport();
-            check (! mc2.stopPendingForTest(),
+            check (! SelfTestAccess::stopPending (mc2),
                    "the host's transport does not stop a running jog");
         }
     }
@@ -474,13 +474,13 @@ void upic::runMidiInputChecks (upic::SelfTest& t)
                   "the settings overlay opens with its OK button");
             check(midiInOverlay == dev && dev != nullptr && dev->getParentComponent() == ov,
                   "MIDI lives in the settings overlay, not the audio overlay");
-            check(mc.oscPortForTest() == 9000
-                  && mc.oscMulticastPortForTest() == 54321
-                  && mc.oscMulticastGroupForTest() == "224.0.0.1",
+            check(SelfTestAccess::oscPort (mc) == 9000
+                  && SelfTestAccess::oscMulticastPort (mc) == 54321
+                  && SelfTestAccess::oscMulticastGroup (mc) == "224.0.0.1",
                   "OSC settings keep the old defaults",
-                  juce::String(mc.oscPortForTest()) + " / "
-                  + juce::String(mc.oscMulticastPortForTest()) + " / "
-                  + mc.oscMulticastGroupForTest());
+                  juce::String(SelfTestAccess::oscPort (mc)) + " / "
+                  + juce::String(SelfTestAccess::oscMulticastPort (mc)) + " / "
+                  + SelfTestAccess::oscMulticastGroup (mc));
             auto* port = dynamic_cast<juce::Slider*>(findByName(mc, "oscPortSlider"));
             auto* apply = dynamic_cast<juce::Button*>(findByName(mc, "oscApplyBtn"));
             check(port != nullptr && (int) port->getValue() == 9000
@@ -499,7 +499,7 @@ void upic::runMidiInputChecks (upic::SelfTest& t)
             {
                 onBtn->setToggleState(false, juce::dontSendNotification);
                 apply->onClick();
-                check(!mc.oscIsListening() && !mc.oscEnabledForTest(),
+                check(!mc.oscIsListening() && !SelfTestAccess::oscEnabled (mc),
                       "OSC can be turned off from settings");
                 onBtn->setToggleState(true, juce::dontSendNotification);
                 apply->onClick();

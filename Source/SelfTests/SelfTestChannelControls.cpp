@@ -259,7 +259,7 @@ void upic::runChannelControlsChecks (upic::SelfTest& t)
 
     // --- the routing ---------------------------------------------------------
     mc.selectArcsAndSyncForTest ({ 1 });
-    const int channelId = mc.channelsForTest()[(size_t) (0)].id;
+    const int channelId = SelfTestAccess::channels (mc)[(size_t) (0)].id;
     const int undoBefore = mc.undoDepth();
 
     chBox->setSelectedId (2, juce::sendNotificationSync);

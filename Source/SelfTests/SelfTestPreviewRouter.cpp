@@ -72,7 +72,7 @@ namespace
                      juce::AudioBuffer<float>& out)
     {
         mc.stopPlaybackForTest();
-        for (int i = 0; i < 100 && mc.isPlayingForTest(); ++i)
+        for (int i = 0; i < 100 && SelfTestAccess::isPlaying (mc); ++i)
         {
             out.clear();
             mc.getNextAudioBlock (info);
@@ -257,49 +257,49 @@ void upic::runPreviewRouterChecks (upic::SelfTest& t)
     juce::AudioSourceChannelInfo info (&out, 0, out.getNumSamples());
 
     // --- a fresh shell has no owner ----------------------------------------
-    check (mc.audioPreviewRouteForTest() == AudioPreviewRoute::none
-           && mc.audioPreviewRouteGenerationForTest() == 0
-           && ! mc.scrubPreviewActiveForTest()
-           && ! mc.scrubFreezeActiveForTest()
-           && mc.scrubPreviewRemainingForTest() == 0
-           && mc.scrubFreezeStopAtForTest() == 0.0,
+    check (SelfTestAccess::audioPreviewRoute (mc) == AudioPreviewRoute::none
+           && SelfTestAccess::audioPreviewRouteGeneration (mc) == 0
+           && ! SelfTestAccess::scrubPreviewActive (mc)
+           && ! SelfTestAccess::scrubFreezeActive (mc)
+           && SelfTestAccess::scrubPreviewRemaining (mc) == 0
+           && SelfTestAccess::scrubFreezeStopAt (mc) == 0.0,
            "R6.3 a fresh shell has no preview route",
-           juce::String ((int) mc.audioPreviewRouteForTest()));
+           juce::String ((int) SelfTestAccess::audioPreviewRoute (mc)));
 
     // --- the ordinary sources: scrub and freeze replace each other ---------
-    const auto generation0 = mc.ordinaryPreviewGenerationForTest();
+    const auto generation0 = SelfTestAccess::ordinaryPreviewGeneration (mc);
     mc.sampleExtractScrubForTest (0.25);
-    const auto scrubGeneration = mc.ordinaryPreviewGenerationForTest();
-    check (mc.audioPreviewRouteForTest() == AudioPreviewRoute::scrub
-           && mc.audioPreviewRouteGenerationForTest() == scrubGeneration
+    const auto scrubGeneration = SelfTestAccess::ordinaryPreviewGeneration (mc);
+    check (SelfTestAccess::audioPreviewRoute (mc) == AudioPreviewRoute::scrub
+           && SelfTestAccess::audioPreviewRouteGeneration (mc) == scrubGeneration
            && scrubGeneration > generation0
-           && mc.scrubPreviewActiveForTest()
-           && ! mc.scrubFreezeActiveForTest()
-           && mc.scrubPreviewRemainingForTest() > 0,
+           && SelfTestAccess::scrubPreviewActive (mc)
+           && ! SelfTestAccess::scrubFreezeActive (mc)
+           && SelfTestAccess::scrubPreviewRemaining (mc) > 0,
            "R6.3 a scrub owns the token and publishes its generation",
            juce::String (scrubGeneration));
 
     // The move commit's edge-vs-app check: the shell's doors read the one
     // owner, not a second copy of its state.
-    check (mc.previewRouterForTest().route() == mc.audioPreviewRouteForTest()
-           && mc.previewRouterForTest().routeGeneration()
-                == mc.audioPreviewRouteGenerationForTest()
-           && mc.previewRouterForTest().ordinaryGeneration()
-                == mc.ordinaryPreviewGenerationForTest()
-           && mc.previewRouterForTest().copyOrdinaryState().scrubActive
-                == mc.scrubPreviewActiveForTest(),
+    check (SelfTestAccess::previewRouter (mc).route() == SelfTestAccess::audioPreviewRoute (mc)
+           && SelfTestAccess::previewRouter (mc).routeGeneration()
+                == SelfTestAccess::audioPreviewRouteGeneration (mc)
+           && SelfTestAccess::previewRouter (mc).ordinaryGeneration()
+                == SelfTestAccess::ordinaryPreviewGeneration (mc)
+           && SelfTestAccess::previewRouter (mc).copyOrdinaryState().scrubActive
+                == SelfTestAccess::scrubPreviewActive (mc),
            "R6.3 the shell's doors read the router, not a second copy");
 
     SelfTestAccess::sampleExtractFreeze (mc, 0.5);
-    const auto freezeGeneration = mc.ordinaryPreviewGenerationForTest();
-    const auto transitionStart = mc.scrubFreezeTransitionStartForTest();
-    const auto transitionEnd = mc.scrubFreezeTransitionEndForTest();
-    check (mc.audioPreviewRouteForTest() == AudioPreviewRoute::freeze
-           && mc.audioPreviewRouteGenerationForTest() == freezeGeneration
+    const auto freezeGeneration = SelfTestAccess::ordinaryPreviewGeneration (mc);
+    const auto transitionStart = SelfTestAccess::scrubFreezeTransitionStart (mc);
+    const auto transitionEnd = SelfTestAccess::scrubFreezeTransitionEnd (mc);
+    check (SelfTestAccess::audioPreviewRoute (mc) == AudioPreviewRoute::freeze
+           && SelfTestAccess::audioPreviewRouteGeneration (mc) == freezeGeneration
            && freezeGeneration > scrubGeneration
-           && mc.scrubFreezeActiveForTest()
-           && mc.scrubPreviewActiveForTest()
-           && mc.scrubFreezeStopAtForTest() == 0.0,
+           && SelfTestAccess::scrubFreezeActive (mc)
+           && SelfTestAccess::scrubPreviewActive (mc)
+           && SelfTestAccess::scrubFreezeStopAt (mc) == 0.0,
            "R6.3 a freeze interrupts the scrub and keeps both crossfade sides",
            juce::String (freezeGeneration));
     check (transitionEnd > transitionStart,
@@ -309,63 +309,63 @@ void upic::runPreviewRouterChecks (upic::SelfTest& t)
     // A tail is a new record generation of the same freeze: the held voice
     // and the crossfade window do not restart.
     SelfTestAccess::sampleExtractFreezeStop (mc);
-    const auto tailGeneration = mc.ordinaryPreviewGenerationForTest();
-    check (mc.audioPreviewRouteForTest() == AudioPreviewRoute::freeze
-           && mc.audioPreviewRouteGenerationForTest() == tailGeneration
+    const auto tailGeneration = SelfTestAccess::ordinaryPreviewGeneration (mc);
+    check (SelfTestAccess::audioPreviewRoute (mc) == AudioPreviewRoute::freeze
+           && SelfTestAccess::audioPreviewRouteGeneration (mc) == tailGeneration
            && tailGeneration > freezeGeneration
-           && mc.scrubFreezeStopAtForTest() > 0.0
-           && mc.scrubFreezeTransitionStartForTest() == transitionStart
-           && mc.scrubFreezeTransitionEndForTest() == transitionEnd,
+           && SelfTestAccess::scrubFreezeStopAt (mc) > 0.0
+           && SelfTestAccess::scrubFreezeTransitionStart (mc) == transitionStart
+           && SelfTestAccess::scrubFreezeTransitionEnd (mc) == transitionEnd,
            "R6.3 a freeze tail is a new generation of the same freeze",
            juce::String (tailGeneration));
 
     // --- a scrub replaces the freeze and retires its tail -------------------
     mc.sampleExtractScrubForTest (0.75);
-    const auto scrubAgainGeneration = mc.ordinaryPreviewGenerationForTest();
-    check (mc.audioPreviewRouteForTest() == AudioPreviewRoute::scrub
+    const auto scrubAgainGeneration = SelfTestAccess::ordinaryPreviewGeneration (mc);
+    check (SelfTestAccess::audioPreviewRoute (mc) == AudioPreviewRoute::scrub
            && scrubAgainGeneration > tailGeneration
-           && mc.scrubPreviewActiveForTest()
-           && ! mc.scrubFreezeActiveForTest()
-           && mc.scrubFreezeStopAtForTest() == 0.0,
+           && SelfTestAccess::scrubPreviewActive (mc)
+           && ! SelfTestAccess::scrubFreezeActive (mc)
+           && SelfTestAccess::scrubFreezeStopAt (mc) == 0.0,
            "R6.3 a scrub interrupts the freeze and clears its tail");
 
     // The stale freeze's tail must not reach the scrub that replaced it.
     mc.sampleExtractFreezeStopAtForTest (
         juce::Time::getMillisecondCounterHiRes() + 500.0);
-    check (mc.audioPreviewRouteForTest() == AudioPreviewRoute::scrub
-           && mc.ordinaryPreviewGenerationForTest() == scrubAgainGeneration
-           && mc.scrubFreezeStopAtForTest() == 0.0,
+    check (SelfTestAccess::audioPreviewRoute (mc) == AudioPreviewRoute::scrub
+           && SelfTestAccess::ordinaryPreviewGeneration (mc) == scrubAgainGeneration
+           && SelfTestAccess::scrubFreezeStopAt (mc) == 0.0,
            "R6.3 a stale freeze-tail update is ignored");
 
     // The stale freeze's cancel must not release the scrub either.
     SelfTestAccess::sampleExtractFreezeCancel (mc);
-    check (mc.audioPreviewRouteForTest() == AudioPreviewRoute::scrub
-           && mc.scrubPreviewActiveForTest(),
+    check (SelfTestAccess::audioPreviewRoute (mc) == AudioPreviewRoute::scrub
+           && SelfTestAccess::scrubPreviewActive (mc),
            "R6.3 a stale freeze cancel does not release the scrub");
 
     // The owning freeze's cancel ends the route and clears the record.
     SelfTestAccess::sampleExtractFreeze (mc, 0.1);
-    check (mc.audioPreviewRouteForTest() == AudioPreviewRoute::freeze,
+    check (SelfTestAccess::audioPreviewRoute (mc) == AudioPreviewRoute::freeze,
            "R6.3 the freeze owns the token before its cancel");
     SelfTestAccess::sampleExtractFreezeCancel (mc);
-    check (mc.audioPreviewRouteForTest() == AudioPreviewRoute::none
-           && ! mc.scrubPreviewActiveForTest()
-           && ! mc.scrubFreezeActiveForTest()
-           && mc.scrubPreviewRemainingForTest() == 0
-           && mc.scrubFreezeStopAtForTest() == 0.0
-           && mc.scrubFreezeTransitionStartForTest() == 0.0
-           && mc.scrubFreezeTransitionEndForTest() == 0.0,
+    check (SelfTestAccess::audioPreviewRoute (mc) == AudioPreviewRoute::none
+           && ! SelfTestAccess::scrubPreviewActive (mc)
+           && ! SelfTestAccess::scrubFreezeActive (mc)
+           && SelfTestAccess::scrubPreviewRemaining (mc) == 0
+           && SelfTestAccess::scrubFreezeStopAt (mc) == 0.0
+           && SelfTestAccess::scrubFreezeTransitionStart (mc) == 0.0
+           && SelfTestAccess::scrubFreezeTransitionEnd (mc) == 0.0,
            "R6.3 cancelling the owning freeze ends the route");
 
     // The ordinary family's own cancel is not the extraction's business.
     mc.sampleExtractScrubForTest (0.2);
-    check (mc.audioPreviewRouteForTest() == AudioPreviewRoute::scrub,
+    check (SelfTestAccess::audioPreviewRoute (mc) == AudioPreviewRoute::scrub,
            "R6.3 the scrub is armed before the ordinary cancel");
     mc.cancelOrdinaryPreviewRoutesForTest();
-    check (mc.audioPreviewRouteForTest() == AudioPreviewRoute::none
-           && ! mc.scrubPreviewActiveForTest()
-           && ! mc.scrubFreezeActiveForTest()
-           && mc.scrubPreviewRemainingForTest() == 0,
+    check (SelfTestAccess::audioPreviewRoute (mc) == AudioPreviewRoute::none
+           && ! SelfTestAccess::scrubPreviewActive (mc)
+           && ! SelfTestAccess::scrubFreezeActive (mc)
+           && SelfTestAccess::scrubPreviewRemaining (mc) == 0,
            "R6.3 the ordinary cancel ends only the ordinary record");
 
     // --- the extraction source is its own route ----------------------------
@@ -375,49 +375,49 @@ void upic::runPreviewRouterChecks (upic::SelfTest& t)
     mc.openSampleExtractForTest();
     SelfTestAccess::sampleExtractDetect (mc);
     SelfTestAccess::sampleExtractPreview (mc);
-    const auto extractionGeneration = mc.sampleExtractPreviewGenerationForTest();
-    check (mc.audioPreviewRouteForTest() == AudioPreviewRoute::sampleExtract
-           && mc.audioPreviewRouteGenerationForTest() == extractionGeneration
-           && mc.sampleExtractPreviewRouteForTest() == SampleExtractRoute::extracted
+    const auto extractionGeneration = SelfTestAccess::sampleExtractPreviewGeneration (mc);
+    check (SelfTestAccess::audioPreviewRoute (mc) == AudioPreviewRoute::sampleExtract
+           && SelfTestAccess::audioPreviewRouteGeneration (mc) == extractionGeneration
+           && SelfTestAccess::sampleExtractPreviewRoute (mc) == SampleExtractRoute::extracted
            && ! mc.sampleExtractPublishedRouteIsNoneForTest(),
            "R6.3 the extraction preview owns the token with its snapshot generation",
            juce::String (extractionGeneration));
 
     // A scrub cancels the extraction, not the other way round.
     mc.sampleExtractScrubForTest (0.3);
-    check (mc.audioPreviewRouteForTest() == AudioPreviewRoute::scrub
-           && mc.sampleExtractPreviewRouteForTest() == SampleExtractRoute::none
+    check (SelfTestAccess::audioPreviewRoute (mc) == AudioPreviewRoute::scrub
+           && SelfTestAccess::sampleExtractPreviewRoute (mc) == SampleExtractRoute::none
            && mc.sampleExtractPublishedRouteIsNoneForTest(),
            "R6.3 a scrub cancels the extraction route and publishes none");
 
     // An extraction claim clears the ordinary record instead of mixing.
     SelfTestAccess::sampleExtractPreview (mc);
-    const auto extractionAgain = mc.sampleExtractPreviewGenerationForTest();
-    check (mc.audioPreviewRouteForTest() == AudioPreviewRoute::sampleExtract
-           && mc.audioPreviewRouteGenerationForTest() == extractionAgain
+    const auto extractionAgain = SelfTestAccess::sampleExtractPreviewGeneration (mc);
+    check (SelfTestAccess::audioPreviewRoute (mc) == AudioPreviewRoute::sampleExtract
+           && SelfTestAccess::audioPreviewRouteGeneration (mc) == extractionAgain
            && extractionAgain > extractionGeneration
-           && mc.sampleExtractPreviewRouteForTest() == SampleExtractRoute::extracted
-           && ! mc.scrubPreviewActiveForTest()
-           && ! mc.scrubFreezeActiveForTest(),
+           && SelfTestAccess::sampleExtractPreviewRoute (mc) == SampleExtractRoute::extracted
+           && ! SelfTestAccess::scrubPreviewActive (mc)
+           && ! SelfTestAccess::scrubFreezeActive (mc),
            "R6.3 an extraction claim clears the ordinary record");
 
     // The A/B toggle is a new extraction generation on the same route.
     SelfTestAccess::sampleExtractPreview (mc);
-    check (mc.audioPreviewRouteForTest() == AudioPreviewRoute::sampleExtract
-           && mc.sampleExtractPreviewRouteForTest() == SampleExtractRoute::original
+    check (SelfTestAccess::audioPreviewRoute (mc) == AudioPreviewRoute::sampleExtract
+           && SelfTestAccess::sampleExtractPreviewRoute (mc) == SampleExtractRoute::original
            && ! SelfTestAccess::sampleExtractPreviewRequestedExtracted (mc)
-           && mc.sampleExtractPreviewGenerationForTest() > extractionAgain
-           && mc.audioPreviewRouteGenerationForTest()
-                == mc.sampleExtractPreviewGenerationForTest(),
+           && SelfTestAccess::sampleExtractPreviewGeneration (mc) > extractionAgain
+           && SelfTestAccess::audioPreviewRouteGeneration (mc)
+                == SelfTestAccess::sampleExtractPreviewGeneration (mc),
            "R6.3 an A/B toggle publishes a new extraction generation");
 
     // --- transport start ends every route ----------------------------------
     mc.startPlaybackForTest();
-    check (mc.audioPreviewRouteForTest() == AudioPreviewRoute::none
-           && mc.sampleExtractPreviewRouteForTest() == SampleExtractRoute::none
+    check (SelfTestAccess::audioPreviewRoute (mc) == AudioPreviewRoute::none
+           && SelfTestAccess::sampleExtractPreviewRoute (mc) == SampleExtractRoute::none
            && mc.sampleExtractPublishedRouteIsNoneForTest()
-           && ! mc.scrubPreviewActiveForTest()
-           && ! mc.scrubFreezeActiveForTest(),
+           && ! SelfTestAccess::scrubPreviewActive (mc)
+           && ! SelfTestAccess::scrubFreezeActive (mc),
            "R6.3 Play ends the extraction and the ordinary routes");
     settleStop (mc, info, out);
 
@@ -433,8 +433,8 @@ void upic::runPreviewRouterChecks (upic::SelfTest& t)
                "R6.3 the two-page fixture has two pages");
 
         SelfTestAccess::sampleExtractFreeze (pageMc, 0.25);
-        const auto pageGeneration = pageMc.ordinaryPreviewGenerationForTest();
-        check (pageMc.audioPreviewRouteForTest() == AudioPreviewRoute::freeze,
+        const auto pageGeneration = SelfTestAccess::ordinaryPreviewGeneration (pageMc);
+        check (SelfTestAccess::audioPreviewRoute (pageMc) == AudioPreviewRoute::freeze,
                "R6.3 the freeze is armed before the page change");
 
         auto* const pageBox = pageBoxOf (pageMc);
@@ -443,12 +443,12 @@ void upic::runPreviewRouterChecks (upic::SelfTest& t)
             pageBox->setSelectedId (2, juce::dontSendNotification);
             if (pageBox->onChange) pageBox->onChange();
         }
-        check (pageBox != nullptr && pageMc.currentPageForTest() == 1,
+        check (pageBox != nullptr && SelfTestAccess::currentPage (pageMc) == 1,
                "R6.3 the page change went through the page box",
-               pageBox != nullptr ? juce::String (pageMc.currentPageForTest()) : "no pageBox");
-        check (pageMc.audioPreviewRouteForTest() == AudioPreviewRoute::freeze
-               && pageMc.ordinaryPreviewGenerationForTest() == pageGeneration
-               && pageMc.scrubFreezeActiveForTest(),
+               pageBox != nullptr ? juce::String (SelfTestAccess::currentPage (pageMc)) : "no pageBox");
+        check (SelfTestAccess::audioPreviewRoute (pageMc) == AudioPreviewRoute::freeze
+               && SelfTestAccess::ordinaryPreviewGeneration (pageMc) == pageGeneration
+               && SelfTestAccess::scrubFreezeActive (pageMc),
                "R6.3 a page change retargets the preview without releasing the route");
 
         out.clear();
@@ -460,29 +460,29 @@ void upic::runPreviewRouterChecks (upic::SelfTest& t)
 
     // --- the device/host boundary ends every route -------------------------
     mc.sampleExtractScrubForTest (0.2);
-    check (mc.audioPreviewRouteForTest() == AudioPreviewRoute::scrub,
+    check (SelfTestAccess::audioPreviewRoute (mc) == AudioPreviewRoute::scrub,
            "R6.3 the scrub is armed before host preparation");
     mc.prepareToPlay (512, sr);
-    check (mc.audioPreviewRouteForTest() == AudioPreviewRoute::none
-           && ! mc.scrubPreviewActiveForTest()
-           && ! mc.scrubFreezeActiveForTest()
-           && mc.scrubPreviewRemainingForTest() == 0,
+    check (SelfTestAccess::audioPreviewRoute (mc) == AudioPreviewRoute::none
+           && ! SelfTestAccess::scrubPreviewActive (mc)
+           && ! SelfTestAccess::scrubFreezeActive (mc)
+           && SelfTestAccess::scrubPreviewRemaining (mc) == 0,
            "R6.3 host preparation ends the ordinary route");
     mc.sampleExtractScrubForTest (0.2);
-    check (mc.audioPreviewRouteForTest() == AudioPreviewRoute::scrub,
+    check (SelfTestAccess::audioPreviewRoute (mc) == AudioPreviewRoute::scrub,
            "R6.3 a claim after the boundary is accepted again");
 
     SelfTestAccess::sampleExtractPreview (mc);
-    check (mc.audioPreviewRouteForTest() == AudioPreviewRoute::sampleExtract,
+    check (SelfTestAccess::audioPreviewRoute (mc) == AudioPreviewRoute::sampleExtract,
            "R6.3 the extraction route is armed before the host release");
     mc.releaseResources();
-    check (mc.audioPreviewRouteForTest() == AudioPreviewRoute::none
-           && mc.sampleExtractPreviewRouteForTest() == SampleExtractRoute::none
+    check (SelfTestAccess::audioPreviewRoute (mc) == AudioPreviewRoute::none
+           && SelfTestAccess::sampleExtractPreviewRoute (mc) == SampleExtractRoute::none
            && mc.sampleExtractPublishedRouteIsNoneForTest(),
            "R6.3 a host release ends the extraction route and publishes none");
     mc.prepareToPlay (512, sr);
     SelfTestAccess::sampleExtractPreview (mc);
-    check (mc.audioPreviewRouteForTest() == AudioPreviewRoute::sampleExtract,
+    check (SelfTestAccess::audioPreviewRoute (mc) == AudioPreviewRoute::sampleExtract,
            "R6.3 the extraction claim is accepted again after the release");
 
     // --- shutdown ----------------------------------------------------------
@@ -495,7 +495,7 @@ void upic::runPreviewRouterChecks (upic::SelfTest& t)
         SelfTestAccess::sampleExtractFreeze (doomed, 0.25);
         auto gate = doomed.audioPreviewCallbackGateClosedFlagForTest();
         check (gate != nullptr && ! gate->load (std::memory_order_acquire)
-               && doomed.audioPreviewRouteForTest() == AudioPreviewRoute::freeze,
+               && SelfTestAccess::audioPreviewRoute (doomed) == AudioPreviewRoute::freeze,
                "R6.3 the shutdown fixture holds an armed route");
         doomedHolder.reset();
         check (gate != nullptr && gate->load (std::memory_order_acquire),

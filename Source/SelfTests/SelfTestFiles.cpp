@@ -1,6 +1,7 @@
 #include <JuceHeader.h>
 #include "../MainComponent.h"
 #include "SelfTest.h"
+#include "SelfTestAccess.h"
 #include "../AllocCounter.h"
 #include "../ArcCodec.h"
 #include "../PageCodec.h"
@@ -1194,9 +1195,9 @@ void upic::runLegacyFixtureChecks (upic::SelfTest& t)
     auto& mc = *mcHolder;
     check (mc.loadFromVar (source),
            "legacy fixture: the application loads the v0.29 piece");
-    check (mc.flashMessageForTest().isEmpty(),
+    check (SelfTestAccess::flashMessage (mc).isEmpty(),
            "legacy fixture: loading the v0.29 piece needs no repair",
-           mc.flashMessageForTest());
+           SelfTestAccess::flashMessage (mc));
 
     const auto saved = mc.pieceToVar();
     const auto savedText = juce::JSON::toString (saved, false);

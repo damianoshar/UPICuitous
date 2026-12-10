@@ -121,11 +121,11 @@ inline void runWP7RealtimeChecks (SelfTest& t)
             // An ordinary scrub is another preview route. It cancels the
             // extraction route instead of mixing the two materials.
             SelfTestAccess::sampleExtractPreview (mc);
-            check (mc.sampleExtractPreviewRouteForTest()
+            check (SelfTestAccess::sampleExtractPreviewRoute (mc)
                        == SampleExtractRoute::extracted,
                    "wp7 realtime: the extracted route is armed before the scrub");
             mc.sampleExtractScrubForTest (0.1);
-            check (mc.sampleExtractPreviewRouteForTest() == SampleExtractRoute::none
+            check (SelfTestAccess::sampleExtractPreviewRoute (mc) == SampleExtractRoute::none
                    && ! mc.sampleExtractPreviewActiveForTest(),
                    "wp7 realtime: a scrub cancels the exclusive extraction route");
 
@@ -134,11 +134,11 @@ inline void runWP7RealtimeChecks (SelfTest& t)
             mc.openSampleExtractForTest();
             check (mc.sampleExtractPreviewActiveForTest(),
                    "wp7 realtime: the extraction route can be armed before a device restart");
-            const uint64_t restartGeneration = mc.sampleExtractPreviewGenerationForTest();
+            const uint64_t restartGeneration = SelfTestAccess::sampleExtractPreviewGeneration (mc);
             mc.releaseResources();
-            check (mc.sampleExtractPreviewRouteForTest() == SampleExtractRoute::none
+            check (SelfTestAccess::sampleExtractPreviewRoute (mc) == SampleExtractRoute::none
                    && ! mc.sampleExtractPreviewActiveForTest()
-                   && mc.sampleExtractPreviewGenerationForTest() > restartGeneration,
+                   && SelfTestAccess::sampleExtractPreviewGeneration (mc) > restartGeneration,
                    "wp7 realtime: a device restart cancels and advances the extraction generation");
 
             mc.closeSampleExtractForTest();

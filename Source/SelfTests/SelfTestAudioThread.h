@@ -521,13 +521,13 @@ void upic::runThreadValueChecks (upic::SelfTest& t)
             out.clear();
             mc.getNextAudioBlock (info);
         }
-        check (mc.transportStateForTest() == MainComponent::TransportState::playing,
+        check (SelfTestAccess::transportState (mc) == MainComponent::TransportState::playing,
                "M6 the transport is playing before the stop",
-               juce::String ((int) mc.transportStateForTest()));
+               juce::String ((int) SelfTestAccess::transportState (mc)));
 
         // the message thread asks for the stop - the fade starts
         mc.stopPlaybackForTest();
-        check (mc.stopPendingForTest(),
+        check (SelfTestAccess::stopPending (mc),
                "M6 the stop asks the audio thread to fade out");
 
         // the audio thread completes the fade and hands the stop over to the
@@ -536,7 +536,7 @@ void upic::runThreadValueChecks (upic::SelfTest& t)
         upic::allocCount = 0;
         upic::allocCounting = true;
         for (int i = 0; i < 16
-                       && mc.transportStateForTest() != MainComponent::TransportState::stopped;
+                       && SelfTestAccess::transportState (mc) != MainComponent::TransportState::stopped;
              ++i)
         {
             out.clear();
@@ -546,7 +546,7 @@ void upic::runThreadValueChecks (upic::SelfTest& t)
         check (upic::allocCount == 0,
                "M6 the transport stop edge does not allocate on the audio thread",
                juce::String (upic::allocCount) + " allocation(s)");
-        check (mc.transportStateForTest() == MainComponent::TransportState::stopped,
+        check (SelfTestAccess::transportState (mc) == MainComponent::TransportState::stopped,
                "M6 the audio thread finished the stop fade");
         check (mc.pendingAudioMessagesForTest() == 1,
                "M6 the stop waits in the mailbox for the message thread",
@@ -610,7 +610,7 @@ void upic::runThreadValueChecks (upic::SelfTest& t)
                "M6 the page change waits in the mailbox",
                juce::String (mc.pendingAudioMessagesForTest()) + " pending, playhead "
                  + juce::String (mc.publishedPlayheadForTest(), 4)
-                 + ", state " + juce::String ((int) mc.transportStateForTest()));
+                 + ", state " + juce::String ((int) SelfTestAccess::transportState (mc)));
 
         // the message thread has not adopted the page yet
         check (std::abs (mc.pageForTest().durationSec - 0.05) < 1.0e-6,
@@ -618,9 +618,9 @@ void upic::runThreadValueChecks (upic::SelfTest& t)
                juce::String (mc.pageForTest().durationSec, 3) + " s");
 
         mc.drainAudioMessagesForTest();
-        check (mc.drainedAudioMessagesForTest() >= 1,
+        check (SelfTestAccess::drainedAudioMessages (mc) >= 1,
                "M6 the mailbox delivered the message",
-               juce::String (mc.drainedAudioMessagesForTest()) + " drained");
+               juce::String (SelfTestAccess::drainedAudioMessages (mc)) + " drained");
         check (mc.pendingAudioMessagesForTest() == 0,
                "M6 the mailbox is empty after the drain",
                juce::String (mc.pendingAudioMessagesForTest()) + " pending");

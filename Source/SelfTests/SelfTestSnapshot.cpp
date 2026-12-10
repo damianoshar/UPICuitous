@@ -212,7 +212,7 @@ void upic::runSnapshotChecks (upic::SelfTest& t)
                 // has to follow it line by line, or the middle of the
                 // group ends up floating on the bare background.
                 {
-                    const auto tb = mc.toolbarBoundsForTest();
+                    const auto tb = SelfTestAccess::toolbarBounds (mc);
                     const int nCards = mc.toolbarCardCountForTest();
                     bool allOnCards = true;
                     juce::String loose;
@@ -1229,10 +1229,10 @@ void upic::runSnapshotChecks (upic::SelfTest& t)
                 auto h7Holder = std::make_unique<MainComponent>();
                 auto& mcH7 = *h7Holder;
                 mcH7.loadFromVar (pieceVar);
-                check (mcH7.samplePitchModeForTest() == 1 && mcH7.livePitchModeForTest() == 2,
+                check (SelfTestAccess::samplePitchMode (mcH7) == 1 && SelfTestAccess::livePitchMode (mcH7) == 2,
                        "the global pitch modes come back with the piece",
-                       juce::String (mcH7.samplePitchModeForTest()) + " / "
-                           + juce::String (mcH7.livePitchModeForTest()));
+                       juce::String (SelfTestAccess::samplePitchMode (mcH7)) + " / "
+                           + juce::String (SelfTestAccess::livePitchMode (mcH7)));
 
                 const auto saved = mcH7.pieceToVar();
                 bool arcKept = false, slotKept = false;
@@ -1283,11 +1283,11 @@ void upic::runSnapshotChecks (upic::SelfTest& t)
 
                 // the render before and after the round trip: the same
                 // piece, loaded into a fresh app
-                const auto before = renderPiece (pieceVar, mcH7.samplePitchModeForTest());
+                const auto before = renderPiece (pieceVar, SelfTestAccess::samplePitchMode (mcH7));
                 auto h7LoadHolder = std::make_unique<MainComponent>();
                 auto& mcH7Load = *h7LoadHolder;
                 mcH7Load.loadFromVar (juce::JSON::parse (juce::JSON::toString (saved, true)));
-                const auto after = renderPiece (saved, mcH7Load.samplePitchModeForTest());
+                const auto after = renderPiece (saved, SelfTestAccess::samplePitchMode (mcH7Load));
                 const double diff = maxDiff (before, after);
                 check (peakOf (before) > 0.01 && diff < 0.01,
                        "a piece renders the same after a save and reload",
@@ -1476,11 +1476,11 @@ void upic::runSnapshotChecks (upic::SelfTest& t)
                     mcCap.setSize (1280, 800);
                     mcCap.loadFromVar (juce::JSON::parse (pieceWithArcs (n)));
                     check ((int) mcCap.pageForTest().arcs.size() == n
-                           && ! mcCap.flashMessageForTest().contains ("bigger than"),
+                           && ! SelfTestAccess::flashMessage (mcCap).contains ("bigger than"),
                            "a page with " + juce::String (n) + " arcs loads them all",
                            juce::String ((int) mcCap.pageForTest().arcs.size()) + " arcs"
-                               + (mcCap.flashMessageForTest().isEmpty() ? juce::String()
-                                    : " (" + mcCap.flashMessageForTest() + ")"));
+                               + (SelfTestAccess::flashMessage (mcCap).isEmpty() ? juce::String()
+                                    : " (" + SelfTestAccess::flashMessage (mcCap) + ")"));
                 }
 
                 // one arc over the cap: the piece is truncated, but the
@@ -1490,7 +1490,7 @@ void upic::runSnapshotChecks (upic::SelfTest& t)
                     auto& mcCap = *capHolder;
                     mcCap.setSize (1280, 800);
                     mcCap.loadFromVar (juce::JSON::parse (pieceWithArcs (upic::limits::kMaxArcsPerPage + 1)));
-                    const auto msg = mcCap.flashMessageForTest();
+                    const auto msg = SelfTestAccess::flashMessage (mcCap);
                     check ((int) mcCap.pageForTest().arcs.size() == upic::limits::kMaxArcsPerPage
                            && msg.contains ("1 arc") && msg.contains ("bigger than"),
                            "a page with " + juce::String (upic::limits::kMaxArcsPerPage + 1)
@@ -1511,7 +1511,7 @@ void upic::runSnapshotChecks (upic::SelfTest& t)
                     sc->setSelectedArcs ({ 1 });
                     sc->duplicateSelected();
                     const bool fits = n < upic::limits::kMaxArcsPerPage;
-                    const auto msg = mcCap.flashMessageForTest();
+                    const auto msg = SelfTestAccess::flashMessage (mcCap);
                     check ((int) mcCap.pageForTest().arcs.size() == (fits ? n + 1 : n)
                            && (fits || msg.contains (juce::String (upic::limits::kMaxArcsPerPage) + " arcs")),
                            fits ? "the duplicate fits while the page is under the cap"
@@ -1553,7 +1553,7 @@ void upic::runSnapshotChecks (upic::SelfTest& t)
                     auto& mcCap = *capHolder;
                     mcCap.setSize (1280, 800);
                     mcCap.loadFromVar (juce::JSON::parse (pieceWithPages (101)));
-                    const auto msg = mcCap.flashMessageForTest();
+                    const auto msg = SelfTestAccess::flashMessage (mcCap);
                     check (mcCap.pageCountForTest() == upic::limits::kMaxPages
                            && msg.contains ("1 page") && msg.contains ("bigger than"),
                            "a piece with 101 pages says which page did not fit",
@@ -1575,7 +1575,7 @@ void upic::runSnapshotChecks (upic::SelfTest& t)
                     mcCap.loadFromVar (juce::JSON::parse (j));
                     auto* addBtn = dynamic_cast<juce::TextButton*>(findByNameH13 (mcCap, "pageAddBtn"));
                     if (addBtn != nullptr) addBtn->onClick();
-                    const auto msg = mcCap.flashMessageForTest();
+                    const auto msg = SelfTestAccess::flashMessage (mcCap);
                     check (mcCap.pageCountForTest() == upic::limits::kMaxPages
                            && msg.contains ("100 pages"),
                            "the editor refuses the page that does not fit",
@@ -1613,9 +1613,9 @@ void upic::runSnapshotChecks (upic::SelfTest& t)
                     auto& mcCap = *capHolder;
                     mcCap.setSize (1280, 800);
                     mcCap.loadFromVar (varOver);
-                    check (mcCap.flashMessageForTest().contains ("arc point"),
+                    check (SelfTestAccess::flashMessage (mcCap).contains ("arc point"),
                            "the loader says which arc point did not fit",
-                           mcCap.flashMessageForTest());
+                           SelfTestAccess::flashMessage (mcCap));
                 }
 
                 // the sieve zones are capped as well
@@ -1637,10 +1637,10 @@ void upic::runSnapshotChecks (upic::SelfTest& t)
                     auto& mcCap = *capHolder;
                     mcCap.setSize (1280, 800);
                     mcCap.loadFromVar (juce::JSON::parse (pieceWithZones (201)));
-                    const auto msgBefore = mcCap.flashMessageForTest();
+                    const auto msgBefore = SelfTestAccess::flashMessage (mcCap);
                     auto* sc = dynamic_cast<ScoreEditor*>(findByNameH13 (mcCap, "score"));
                     const int zoneId = sc != nullptr ? sc->addZone (0.0, 1.0, 100.0, 200.0) : -1;
-                    const auto msgAfter = mcCap.flashMessageForTest();
+                    const auto msgAfter = SelfTestAccess::flashMessage (mcCap);
                     check ((int) mcCap.pageForTest().zones.size() == upic::limits::kMaxSieveZones
                            && zoneId < 0 && msgBefore.contains ("sieve zone")
                            && msgAfter.contains ("200 sieve zones"),
@@ -1856,7 +1856,7 @@ void upic::runSnapshotChecks (upic::SelfTest& t)
                 scoreBounds = sc->getBounds();
                 sc->setShowGrid(false); // grid off so pixel probes hit zone/strip paint
             }
-            stripBounds = mc.permanentStripBoundsForTest();
+            stripBounds = SelfTestAccess::permanentStripBounds (mc);
 
             // in-process identity check: which binary made this object?
             auto exe = juce::File::getSpecialLocation(juce::File::currentExecutableFile);

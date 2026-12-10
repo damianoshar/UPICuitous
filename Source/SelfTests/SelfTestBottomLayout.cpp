@@ -77,11 +77,11 @@ void upic::runBottomLayoutCharacterizationChecks (upic::SelfTest& t)
         mc.setSize (vp.w, vp.h);
         const auto at = juce::String (vp.label);
         const auto window = windowOf (mc);
-        const auto score = mc.scoreBoundsForTest();
-        const auto viewBar = mc.viewBarBoundsForTest();
+        const auto score = SelfTestAccess::scoreBounds (mc);
+        const auto viewBar = SelfTestAccess::viewBarBounds (mc);
         const auto wave = SelfTestAccess::waveEditorBounds (mc);
         const auto env = SelfTestAccess::envelopeEditorBounds (mc);
-        const auto voice = mc.voiceLabelBoundsForTest();
+        const auto voice = SelfTestAccess::voiceLabelBounds (mc);
         const auto waveLib = SelfTestAccess::waveLibraryBounds (mc);
         const auto envLib = SelfTestAccess::envelopeLibraryBounds (mc);
         const bool bothEditors = SelfTestAccess::waveEditorVisible (mc)
@@ -183,7 +183,7 @@ void upic::runBottomLayoutCharacterizationChecks (upic::SelfTest& t)
                    && wave.getX() == env.getX()
                    && wave.getWidth() == env.getWidth(),
                    "R1.2 the editors stack in a narrow portrait window",
-                   "scale " + juce::String (mc.layoutScaleForTest(), 3) + "  "
+                   "scale " + juce::String (SelfTestAccess::layoutScale (mc), 3) + "  "
                      + wave.toString() + " / " + env.toString());
         }
     }
@@ -191,21 +191,21 @@ void upic::runBottomLayoutCharacterizationChecks (upic::SelfTest& t)
     // --- the editor toggles --------------------------------------------------
     {
         mc.setSize (1280, 800);
-        const auto bothScore = mc.scoreBoundsForTest();
+        const auto bothScore = SelfTestAccess::scoreBounds (mc);
         const auto bothWave = SelfTestAccess::waveEditorBounds (mc);
 
         SelfTestAccess::setEditorsVisible (mc, false, false);
-        const auto noScore = mc.scoreBoundsForTest();
+        const auto noScore = SelfTestAccess::scoreBounds (mc);
         check (noScore.getHeight() > bothScore.getHeight(),
                "R1.2 hiding both editors gives the canvas their height",
                bothScore.toString() + " -> " + noScore.toString());
         check (! SelfTestAccess::waveEditorVisible (mc) && ! SelfTestAccess::envelopeEditorVisible (mc),
                "R1.2 both editors can be hidden on their own");
         check (mc.voiceButtonBoundsForTest (0).getY() >= noScore.getBottom()
-               && mc.viewBarBoundsForTest().getY() >= noScore.getBottom(),
+               && SelfTestAccess::viewBarBounds (mc).getY() >= noScore.getBottom(),
                "R1.2 with no editors the voice strip sits under the canvas",
                mc.voiceButtonBoundsForTest (0).toString() + " / "
-                 + mc.viewBarBoundsForTest().toString());
+                 + SelfTestAccess::viewBarBounds (mc).toString());
 
         SelfTestAccess::setEditorsVisible (mc, true, false);
         const auto oneWave = SelfTestAccess::waveEditorBounds (mc);
@@ -223,20 +223,20 @@ void upic::runBottomLayoutCharacterizationChecks (upic::SelfTest& t)
     // --- the focus views -----------------------------------------------------
     {
         mc.setSize (1280, 800);
-        const auto normalScore = mc.scoreBoundsForTest();
+        const auto normalScore = SelfTestAccess::scoreBounds (mc);
         const auto normalWave = SelfTestAccess::waveEditorBounds (mc);
 
         mc.setFocusedPanel (MainComponent::FocusPanel::score);
-        const auto focusScore = mc.scoreBoundsForTest();
+        const auto focusScore = SelfTestAccess::scoreBounds (mc);
         check (SelfTestAccess::scoreVisible (mc) && ! focusScore.isEmpty()
                && windowOf (mc).contains (focusScore)
                && focusScore.getHeight() > normalScore.getHeight(),
                "R1.2 the score focus gives the canvas the whole area",
                normalScore.toString() + " -> " + focusScore.toString());
         check (SelfTestAccess::viewBarVisible (mc)
-               && mc.viewBarBoundsForTest().getY() >= focusScore.getBottom(),
+               && SelfTestAccess::viewBarBounds (mc).getY() >= focusScore.getBottom(),
                "R1.2 the score focus keeps the view bar under the canvas",
-               mc.viewBarBoundsForTest().toString());
+               SelfTestAccess::viewBarBounds (mc).toString());
         check (! SelfTestAccess::waveEditorVisible (mc) && ! SelfTestAccess::envelopeEditorVisible (mc),
                "R1.2 the score focus hides the editors");
 
@@ -256,8 +256,8 @@ void upic::runBottomLayoutCharacterizationChecks (upic::SelfTest& t)
     {
         mc.setSize (1280, 800);
         SelfTestAccess::setArcListVisible (mc, true);
-        const auto arc = mc.arcListPanelBoundsForTest();
-        const auto score = mc.scoreBoundsForTest();
+        const auto arc = SelfTestAccess::arcListPanelBounds (mc);
+        const auto score = SelfTestAccess::scoreBounds (mc);
         check (SelfTestAccess::arcListPanelVisible (mc) && ! arc.isEmpty()
                && windowOf (mc).contains (arc),
                "R1.2 the arc list takes the right side of the canvas",
@@ -276,21 +276,21 @@ void upic::runBottomLayoutCharacterizationChecks (upic::SelfTest& t)
     {
         mc.setSize (1280, 800);
         const bool opened = mc.setWorkspaceOpen (true);
-        check (opened && mc.workspaceOpenForTest(), "R1.2 the workspace opens");
+        check (opened && SelfTestAccess::workspaceOpen (mc), "R1.2 the workspace opens");
 
-        const auto ws = mc.workspaceBoundsForTest();
-        const auto splitter = mc.workspaceSplitterBoundsForTest();
+        const auto ws = SelfTestAccess::workspaceBounds (mc);
+        const auto splitter = SelfTestAccess::workspaceSplitterBounds (mc);
         check (SelfTestAccess::workspaceSplitterVisible (mc) && ! ws.isEmpty()
                && splitter.getWidth() == 6
                && splitter.getX() == ws.getX()
                     + juce::roundToInt ((double) ws.getWidth()
-                                        * mc.workspaceSplitForTest())
+                                        * SelfTestAccess::workspaceSplit (mc))
                     - 3,
                "R1.2 the workspace splitter stands at the split",
                ws.toString() + " / " + splitter.toString());
 
-        auto* c0 = mc.workspaceCanvasForTest (0);
-        auto* c1 = mc.workspaceCanvasForTest (1);
+        auto* c0 = SelfTestAccess::workspaceCanvas (mc, 0);
+        auto* c1 = SelfTestAccess::workspaceCanvas (mc, 1);
         bool canvasesOk = c0 != nullptr && c1 != nullptr
                        && c0->isVisible() && c1->isVisible();
         if (canvasesOk)
@@ -311,30 +311,30 @@ void upic::runBottomLayoutCharacterizationChecks (upic::SelfTest& t)
 
         mc.setWorkspaceSplitForTest (0.3);
         mc.resized();
-        const auto splitter2 = mc.workspaceSplitterBoundsForTest();
+        const auto splitter2 = SelfTestAccess::workspaceSplitterBounds (mc);
         check (splitter2.getX() == ws.getX()
                + juce::roundToInt ((double) ws.getWidth() * 0.3) - 3,
                "R1.2 the workspace splitter follows the split",
                splitter2.toString());
 
         mc.setWorkspaceOpen (false);
-        check (! mc.workspaceOpenForTest() && ! SelfTestAccess::workspaceSplitterVisible (mc)
-               && mc.scoreBoundsForTest().getHeight() > 0,
+        check (! SelfTestAccess::workspaceOpen (mc) && ! SelfTestAccess::workspaceSplitterVisible (mc)
+               && SelfTestAccess::scoreBounds (mc).getHeight() > 0,
                "R1.2 closing the workspace restores the canvas");
     }
 
     // --- the layout is the same twice in a row ------------------------------
     {
         mc.setSize (1280, 800);
-        const auto score = mc.scoreBoundsForTest();
-        const auto viewBar = mc.viewBarBoundsForTest();
+        const auto score = SelfTestAccess::scoreBounds (mc);
+        const auto viewBar = SelfTestAccess::viewBarBounds (mc);
         const auto wave = SelfTestAccess::waveEditorBounds (mc);
-        const auto voice = mc.voiceLabelBoundsForTest();
+        const auto voice = SelfTestAccess::voiceLabelBounds (mc);
         mc.resized();
-        check (score == mc.scoreBoundsForTest()
-               && viewBar == mc.viewBarBoundsForTest()
+        check (score == SelfTestAccess::scoreBounds (mc)
+               && viewBar == SelfTestAccess::viewBarBounds (mc)
                && wave == SelfTestAccess::waveEditorBounds (mc)
-               && voice == mc.voiceLabelBoundsForTest(),
+               && voice == SelfTestAccess::voiceLabelBounds (mc),
                "R1.2 the bottom layout is the same when it is calculated again");
     }
 }

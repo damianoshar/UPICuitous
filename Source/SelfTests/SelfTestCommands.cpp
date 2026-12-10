@@ -1,6 +1,7 @@
 #include <JuceHeader.h>
 #include "../MainComponent.h"
 #include "SelfTest.h"
+#include "SelfTestAccess.h"
 
 //==============================================================================
 // R3.4: the command dispatcher - the document's mutation entry point.
@@ -41,8 +42,8 @@ namespace
     DocumentState state (const MainComponent& mc)
     {
         DocumentState s;
-        s.revision = mc.documentForTest().revision();
-        s.epoch = mc.documentForTest().epoch();
+        s.revision = SelfTestAccess::document (mc).revision();
+        s.epoch = SelfTestAccess::document (mc).epoch();
         s.dirty = mc.pieceHasUnsavedChanges();
         s.undoDepth = mc.undoDepth();
         s.undoLabel = mc.undoLabel();
@@ -104,7 +105,7 @@ void upic::runCommandChecks (SelfTest& t)
         const auto before = state (mc);
 
         mc.beginEdit ("The command");
-        check (mc.documentForTest().isCommandOpen(),
+        check (SelfTestAccess::document (mc).isCommandOpen(),
                "a command is open between its begin and its end");
         mc.markModelChanged();
 
@@ -122,7 +123,7 @@ void upic::runCommandChecks (SelfTest& t)
         mc.endEdit();
 
         const auto after = state (mc);
-        check (! mc.documentForTest().isCommandOpen(),
+        check (! SelfTestAccess::document (mc).isCommandOpen(),
                "the command is closed at its end");
         check (after.undoDepth == before.undoDepth + 1,
                "a command is one undo step",
@@ -237,9 +238,9 @@ void upic::runCommandChecks (SelfTest& t)
         check (first.undoDepth() == 1 && second.undoDepth() == 0,
                "two documents keep their own commands",
                juce::String (first.undoDepth()) + "/" + juce::String (second.undoDepth()));
-        check (second.documentForTest().revision() == 0,
+        check (SelfTestAccess::document (second).revision() == 0,
                "the second document's revision is its own",
-               juce::String (second.documentForTest().revision()));
+               juce::String (SelfTestAccess::document (second).revision()));
     }
 
     // --- an undo is a change ---------------------------------------------------------

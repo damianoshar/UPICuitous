@@ -16,6 +16,7 @@
 #include "../AudioRuntime.h"
 #include "../MainComponent.h"
 #include "SelfTest.h"
+#include "SelfTestAccess.h"
 
 #if JUCE_WINDOWS
 namespace juce
@@ -243,12 +244,12 @@ void upic::runAudioRuntimeChecks (upic::SelfTest& t)
         auto mcHolder = std::make_unique<MainComponent> (true);
         auto& mc = *mcHolder;
 
-        check (! mc.audioPreparationIsCurrentForTest()
-               && mc.audioRequestedPreparationGenerationForTest() == 0
-               && mc.audioPreparationGenerationForTest() == 0,
+        check (! SelfTestAccess::audioPreparationIsCurrent (mc)
+               && SelfTestAccess::audioRequestedPreparationGeneration (mc) == 0
+               && SelfTestAccess::audioPreparationGeneration (mc) == 0,
                "R6.4 a fresh shell has no preparation",
-               juce::String (mc.audioRequestedPreparationGenerationForTest()) + "/"
-               + juce::String (mc.audioPreparationGenerationForTest()));
+               juce::String (SelfTestAccess::audioRequestedPreparationGeneration (mc)) + "/"
+               + juce::String (SelfTestAccess::audioPreparationGeneration (mc)));
 
         auto gate = mc.audioPreviewCallbackGateClosedFlagForTest();
         check (gate != nullptr && ! gate->load (std::memory_order_acquire),
@@ -276,11 +277,11 @@ void upic::runAudioRuntimeChecks (upic::SelfTest& t)
                "R6.4 the lifecycle fixture loads");
 
         mc.prepareToPlay (512, sr);
-        check (mc.audioPreparationIsCurrentForTest()
-               && mc.audioRequestedPreparationGenerationForTest() == 1
-               && mc.audioPreparationGenerationForTest() == 1,
+        check (SelfTestAccess::audioPreparationIsCurrent (mc)
+               && SelfTestAccess::audioRequestedPreparationGeneration (mc) == 1
+               && SelfTestAccess::audioPreparationGeneration (mc) == 1,
                "R6.4 a message-thread preparation publishes one generation",
-               juce::String (mc.audioPreparationGenerationForTest()));
+               juce::String (SelfTestAccess::audioPreparationGeneration (mc)));
         check (mc.getAudioSampleRate() == sr,
                "R6.4 the preparation publishes the device's rate",
                juce::String (mc.getAudioSampleRate()));
@@ -314,12 +315,12 @@ void upic::runAudioRuntimeChecks (upic::SelfTest& t)
                "R6.4 the release fixture loads");
         mc.prepareToPlay (512, sr);
         mc.releaseResources();
-        check (! mc.audioPreparationIsCurrentForTest()
-               && mc.audioRequestedPreparationGenerationForTest() == 2
-               && mc.audioPreparationGenerationForTest() == 1,
+        check (! SelfTestAccess::audioPreparationIsCurrent (mc)
+               && SelfTestAccess::audioRequestedPreparationGeneration (mc) == 2
+               && SelfTestAccess::audioPreparationGeneration (mc) == 1,
                "R6.4 a release invalidates the preparation without publishing",
-               juce::String (mc.audioRequestedPreparationGenerationForTest()) + "/"
-               + juce::String (mc.audioPreparationGenerationForTest()));
+               juce::String (SelfTestAccess::audioRequestedPreparationGeneration (mc)) + "/"
+               + juce::String (SelfTestAccess::audioPreparationGeneration (mc)));
 
         juce::AudioBuffer<float> out (2, 512);
         fillSentinel (out);
@@ -329,11 +330,11 @@ void upic::runAudioRuntimeChecks (upic::SelfTest& t)
                "R6.4 a released callback is silent");
 
         mc.prepareToPlay (512, sr);
-        check (mc.audioPreparationIsCurrentForTest()
-               && mc.audioRequestedPreparationGenerationForTest() == 3
-               && mc.audioPreparationGenerationForTest() == 3,
+        check (SelfTestAccess::audioPreparationIsCurrent (mc)
+               && SelfTestAccess::audioRequestedPreparationGeneration (mc) == 3
+               && SelfTestAccess::audioPreparationGeneration (mc) == 3,
                "R6.4 the next preparation publishes a newer generation",
-               juce::String (mc.audioPreparationGenerationForTest()));
+               juce::String (SelfTestAccess::audioPreparationGeneration (mc)));
     }
 
     // --- an off-thread preparation is a request, not permission -----------
@@ -347,12 +348,12 @@ void upic::runAudioRuntimeChecks (upic::SelfTest& t)
         });
         host.join();
 
-        check (! mc.audioPreparationIsCurrentForTest()
-               && mc.audioRequestedPreparationGenerationForTest() == 2
-               && mc.audioPreparationGenerationForTest() == 0,
+        check (! SelfTestAccess::audioPreparationIsCurrent (mc)
+               && SelfTestAccess::audioRequestedPreparationGeneration (mc) == 2
+               && SelfTestAccess::audioPreparationGeneration (mc) == 0,
                "R6.4 an off-thread preparation is a pending request",
-               juce::String (mc.audioRequestedPreparationGenerationForTest()) + "/"
-               + juce::String (mc.audioPreparationGenerationForTest()));
+               juce::String (SelfTestAccess::audioRequestedPreparationGeneration (mc)) + "/"
+               + juce::String (SelfTestAccess::audioPreparationGeneration (mc)));
 
         juce::AudioBuffer<float> out (2, 512);
         fillSentinel (out);
@@ -362,13 +363,13 @@ void upic::runAudioRuntimeChecks (upic::SelfTest& t)
                "R6.4 the callback is silent until the request is applied");
 
         const bool published = drainMessageManagerQueueUntil (
-            [&mc] { return mc.audioPreparationIsCurrentForTest(); });
+            [&mc] { return SelfTestAccess::audioPreparationIsCurrent (mc); });
         check (published,
                "R6.4 the message thread publishes the newest request");
-        check (mc.audioRequestedPreparationGenerationForTest() == 2
-               && mc.audioPreparationGenerationForTest() == 2,
+        check (SelfTestAccess::audioRequestedPreparationGeneration (mc) == 2
+               && SelfTestAccess::audioPreparationGeneration (mc) == 2,
                "R6.4 two off-thread requests publish once, the newest",
-               juce::String (mc.audioPreparationGenerationForTest()));
+               juce::String (SelfTestAccess::audioPreparationGeneration (mc)));
         check (mc.getAudioSampleRate() == 96000.0,
                "R6.4 the stale preparation did not apply its rate",
                juce::String (mc.getAudioSampleRate()));
@@ -382,12 +383,12 @@ void upic::runAudioRuntimeChecks (upic::SelfTest& t)
         std::thread host ([&mc] { mc.releaseResources(); });
         host.join();
 
-        check (! mc.audioPreparationIsCurrentForTest()
-               && mc.audioRequestedPreparationGenerationForTest() == 2
-               && mc.audioPreparationGenerationForTest() == 1,
+        check (! SelfTestAccess::audioPreparationIsCurrent (mc)
+               && SelfTestAccess::audioRequestedPreparationGeneration (mc) == 2
+               && SelfTestAccess::audioPreparationGeneration (mc) == 1,
                "R6.4 an off-thread release invalidates at once",
-               juce::String (mc.audioRequestedPreparationGenerationForTest()) + "/"
-               + juce::String (mc.audioPreparationGenerationForTest()));
+               juce::String (SelfTestAccess::audioRequestedPreparationGeneration (mc)) + "/"
+               + juce::String (SelfTestAccess::audioPreparationGeneration (mc)));
 
         juce::AudioBuffer<float> out (2, 512);
         fillSentinel (out);
@@ -444,41 +445,41 @@ void upic::runAudioRuntimeChecks (upic::SelfTest& t)
         auto mcHolder = std::make_unique<MainComponent> (true);
         auto& mc = *mcHolder;
 
-        auto gate = mc.audioRuntimeForTest().gate();
+        auto gate = SelfTestAccess::audioRuntime (mc).gate();
         auto observer = mc.audioPreviewCallbackGateClosedFlagForTest();
         check (gate != nullptr && observer != nullptr
                && gate->closed.load (std::memory_order_acquire)
                     == observer->load (std::memory_order_acquire),
                "R6.4 the shell's gate door reads the runtime's gate");
 
-        check (! mc.audioRuntimeForTest().audioIsPrepared()
-               && mc.audioRuntimeForTest().audioIsPrepared()
-                    == mc.audioPreparationIsCurrentForTest()
-               && mc.audioRuntimeForTest().requestedGeneration()
-                    == mc.audioRequestedPreparationGenerationForTest()
-               && mc.audioRuntimeForTest().publishedGeneration()
-                    == mc.audioPreparationGenerationForTest(),
+        check (! SelfTestAccess::audioRuntime (mc).audioIsPrepared()
+               && SelfTestAccess::audioRuntime (mc).audioIsPrepared()
+                    == SelfTestAccess::audioPreparationIsCurrent (mc)
+               && SelfTestAccess::audioRuntime (mc).requestedGeneration()
+                    == SelfTestAccess::audioRequestedPreparationGeneration (mc)
+               && SelfTestAccess::audioRuntime (mc).publishedGeneration()
+                    == SelfTestAccess::audioPreparationGeneration (mc),
                "R6.4 the shell's preparation doors read the runtime");
 
         mc.prepareToPlay (512, sr);
-        check (mc.audioRuntimeForTest().audioIsPrepared()
-               && mc.audioRuntimeForTest().requestedGeneration() == 1
-               && mc.audioRuntimeForTest().publishedGeneration() == 1
-               && mc.audioRuntimeForTest().requestedGeneration()
-                    == mc.audioRequestedPreparationGenerationForTest()
-               && mc.audioRuntimeForTest().publishedGeneration()
-                    == mc.audioPreparationGenerationForTest(),
+        check (SelfTestAccess::audioRuntime (mc).audioIsPrepared()
+               && SelfTestAccess::audioRuntime (mc).requestedGeneration() == 1
+               && SelfTestAccess::audioRuntime (mc).publishedGeneration() == 1
+               && SelfTestAccess::audioRuntime (mc).requestedGeneration()
+                    == SelfTestAccess::audioRequestedPreparationGeneration (mc)
+               && SelfTestAccess::audioRuntime (mc).publishedGeneration()
+                    == SelfTestAccess::audioPreparationGeneration (mc),
                "R6.4 a message-thread preparation moves the runtime");
 
         mc.releaseResources();
-        check (! mc.audioRuntimeForTest().audioIsPrepared()
-               && mc.audioRuntimeForTest().requestedGeneration() == 2
-               && mc.audioRuntimeForTest().publishedGeneration() == 1,
+        check (! SelfTestAccess::audioRuntime (mc).audioIsPrepared()
+               && SelfTestAccess::audioRuntime (mc).requestedGeneration() == 2
+               && SelfTestAccess::audioRuntime (mc).publishedGeneration() == 1,
                "R6.4 a release moves the runtime");
 
         mc.prepareToPlay (512, sr);
-        check (mc.audioRuntimeForTest().audioIsPrepared()
-               && mc.audioRuntimeForTest().publishedGeneration() == 3,
+        check (SelfTestAccess::audioRuntime (mc).audioIsPrepared()
+               && SelfTestAccess::audioRuntime (mc).publishedGeneration() == 3,
                "R6.4 the next preparation moves the runtime again");
     }
 }

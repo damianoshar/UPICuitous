@@ -1048,6 +1048,156 @@ struct SelfTestAccess
         hub.opener = std::move (opener);
     }
 
+    // --- the document, the banks and the libraries -------------------------
+    static upic::DocumentSession& document (MainComponent& mc)             { return mc.document; }
+    static const upic::DocumentSession& document (const MainComponent& mc) { return mc.document; }
+    static const std::vector<upic::Waveform>& waveforms (const MainComponent& mc)             { return mc.waveforms; }
+    static const std::vector<upic::Envelope>& envelopes (const MainComponent& mc)             { return mc.envelopes; }
+    static const std::vector<upic::Channel>& channels (const MainComponent& mc)               { return mc.channels; }
+    static const std::vector<upic::PerformanceSequence>& sequences (const MainComponent& mc)  { return mc.sequences; }
+    static const std::vector<upic::AmplitudeTable>& ampTables (const MainComponent& mc)       { return mc.ampTables; }
+    static const upic::SnapshotPublisher& snapshotPublisher (const MainComponent& mc)         { return mc.snapshotPublisher; }
+    static int waveformUseCount (const MainComponent& mc, int id)   { return mc.waveUseCount (id); }
+    static int envelopeUseCount (const MainComponent& mc, int id)   { return mc.envelopeUseCount (id); }
+    static juce::String flashMessage (const MainComponent& mc)      { return mc.flashMsg; }
+    static bool waveFromSelectedSlot (MainComponent& mc)            { return mc.waveFromSelectedSlot(); }
+
+    // --- the OSC receiver, the audio runtime and the preview router --------
+    static int oscPort (const MainComponent& mc)                    { return mc.osc.getPort(); }
+    static int oscMulticastPort (const MainComponent& mc)           { return mc.osc.getMulticastPort(); }
+    static juce::String oscMulticastGroup (const MainComponent& mc) { return mc.osc.getMulticastGroup(); }
+    static bool oscEnabled (const MainComponent& mc)                { return mc.osc.isEnabled(); }
+    static bool audioPreparationIsCurrent (const MainComponent& mc) { return mc.audioRuntime.audioIsPrepared(); }
+    static std::uint64_t audioPreparationGeneration (const MainComponent& mc)
+    {
+        return mc.audioRuntime.publishedGeneration();
+    }
+    static std::uint64_t audioRequestedPreparationGeneration (const MainComponent& mc)
+    {
+        return mc.audioRuntime.requestedGeneration();
+    }
+    static const upic::AudioRuntime& audioRuntime (const MainComponent& mc) { return mc.audioRuntime; }
+    static const upic::StandaloneAudioHost* standaloneAudioHost (const MainComponent& mc)
+    {
+        return mc.standaloneAudioHost.get();
+    }
+    static const upic::PreviewRouter& previewRouter (const MainComponent& mc) { return mc.previewRouter; }
+    static AudioPreviewRoute audioPreviewRoute (const MainComponent& mc)      { return mc.previewRouter.route(); }
+    static std::uint64_t audioPreviewRouteGeneration (const MainComponent& mc)
+    {
+        return mc.previewRouter.routeGeneration();
+    }
+    static std::uint64_t ordinaryPreviewGeneration (const MainComponent& mc)
+    {
+        return mc.previewRouter.ordinaryGeneration();
+    }
+    static std::uint64_t ordinaryPreviewCoherenceFailureCount (const MainComponent& mc)
+    {
+        return mc.previewRouter.coherenceFailureCount();
+    }
+    static SampleExtractRoute sampleExtractPreviewRoute (const MainComponent& mc)
+    {
+        return mc.sampleExtractPreviewState.route;
+    }
+    static uint64_t sampleExtractPreviewGeneration (const MainComponent& mc)
+    {
+        return mc.sampleExtractPreviewState.generation;
+    }
+    static bool audioFreezeActive (const MainComponent& mc)     { return mc.audioFreezeActive; }
+    static bool audioFreezeExpired (const MainComponent& mc)    { return mc.audioFreezeExpired; }
+    static std::uint64_t audioFreezeGeneration (const MainComponent& mc)
+    {
+        return mc.audioFreezeGeneration;
+    }
+
+    // the scrub preview's freeze window, straight off the router's snapshot
+    static bool scrubPreviewActive (const MainComponent& mc)
+    {
+        return mc.previewRouter.copyOrdinaryState().scrubActive;
+    }
+    static bool scrubFreezeActive (const MainComponent& mc)
+    {
+        return mc.previewRouter.copyOrdinaryState().freezeActive;
+    }
+    static int scrubPreviewRemaining (const MainComponent& mc)
+    {
+        return mc.previewRouter.copyOrdinaryState().scrubRemaining;
+    }
+    static double scrubFreezeStopAt (const MainComponent& mc)
+    {
+        return mc.previewRouter.copyOrdinaryState().freezeStopAtMs;
+    }
+    static double scrubFreezeTransitionStart (const MainComponent& mc)
+    {
+        return mc.previewRouter.copyOrdinaryState().transitionStartMs;
+    }
+    static double scrubFreezeTransitionEnd (const MainComponent& mc)
+    {
+        return mc.previewRouter.copyOrdinaryState().transitionEndMs;
+    }
+
+    // --- the tables, the sequences and the page ----------------------------
+    static int freqTablePage (const MainComponent& mc)              { return mc.freqTablePage; }
+    static int freqTableSpace (const MainComponent& mc)             { return mc.freqTableSpace; }
+    static int convertedTableSpace (const MainComponent& mc)        { return mc.convertedTableSpace; }
+    static int transformGroup (const MainComponent& mc)             { return mc.transformGroupId; }
+    static bool transformArcs (MainComponent& mc, int op)           { return mc.transformArcs (op); }
+    static bool convertAs (MainComponent& mc, int op)               { return mc.convertAs (op); }
+    static bool seqRecording (const MainComponent& mc)              { return mc.seqRecording; }
+    static bool seqPlayActive (const MainComponent& mc)             { return mc.seqPlayActive.load(); }
+    static bool scrubAudition (const MainComponent& mc)             { return mc.scrubAudition; }
+    static bool loopPage (const MainComponent& mc)                  { return mc.loopPage; }
+    static int currentPage (const MainComponent& mc)                { return mc.currentPage; }
+    static ScoreEditor& scoreEditor (MainComponent& mc)             { return mc.score; }
+
+    // --- the workspace -----------------------------------------------------
+    static bool workspaceOpen (const MainComponent& mc)             { return mc.workspaceOpen; }
+    static int workspaceCanvasCount (const MainComponent& mc)       { return mc.workspace.canvasCount(); }
+    static int workspacePageForCanvas (const MainComponent& mc, int i)
+    {
+        return mc.workspace.pageForCanvas (i);
+    }
+    static double workspaceSplit (const MainComponent& mc)          { return mc.workspace.getSplit(); }
+    static int workspaceActiveCanvas (const MainComponent& mc)      { return mc.workspace.activeCanvas(); }
+    static int workspaceActivePage (const MainComponent& mc)        { return mc.workspace.getActivePage(); }
+    static ScoreEditor* workspaceCanvas (const MainComponent& mc, int i)
+    {
+        return mc.workspace.canvas (i);
+    }
+
+    // --- the pitch modes and the transport --------------------------------
+    static int samplePitchMode (const MainComponent& mc)            { return mc.engine.getSamplePitchMode(); }
+    static int livePitchMode (const MainComponent& mc)              { return mc.engine.getLivePitchMode(); }
+    static double playhead (const MainComponent& mc)                 { return mc.playheadSec; }
+    static bool isPlaying (const MainComponent& mc)                 { return mc.transportActive(); }
+    static bool stopPending (const MainComponent& mc)               { return mc.transportStopping(); }
+    static MainComponent::TransportState transportState (const MainComponent& mc)  { return mc.transport(); }
+    static MainComponent::TransportState transportMachineState (const MainComponent& mc)
+    {
+        return mc.transportMachine.state();
+    }
+    static int drainedAudioMessages (const MainComponent& mc)       { return mc.audioMessagesDrained; }
+    static std::uint64_t scoreTimerRepaintRequestCount (const MainComponent& mc)
+    {
+        return mc.scoreTimerRepaintRequestCount;
+    }
+
+    // --- the layout the suites measure ------------------------------------
+    static juce::Rectangle<int> permanentStripBounds (const MainComponent& mc) { return mc.permanentStripBounds; }
+    static int toolbarRowCount (const MainComponent& mc)                        { return mc.toolbarRows; }
+    static juce::Rectangle<int> toolbarBounds (const MainComponent& mc)         { return mc.toolbarBounds; }
+    static juce::Rectangle<int> scoreBounds (const MainComponent& mc)           { return mc.score.getBounds(); }
+    static float layoutScale (const MainComponent& mc)                          { return mc.appLaf.uiScale; }
+    static juce::Rectangle<int> viewBarBounds (const MainComponent& mc)         { return mc.viewBar.getBounds(); }
+    static juce::Rectangle<int> voiceLabelBounds (const MainComponent& mc)      { return mc.voiceLab.getBounds(); }
+    static juce::Rectangle<int> arcListPanelBounds (const MainComponent& mc)    { return mc.arcListPanel.getBounds(); }
+    static juce::Rectangle<int> workspaceBounds (const MainComponent& mc)       { return mc.workspace.getBounds(); }
+    static juce::Rectangle<int> workspaceSplitterBounds (const MainComponent& mc)
+    {
+        return mc.workspaceSplitter.getBounds();
+    }
+    static MainComponent::FocusPanel focusedPanel (const MainComponent& mc)                    { return mc.focusedPanel; }
+
 private:
     static const upic::Waveform* previewWaveform (const MainComponent& mc)
     {

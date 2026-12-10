@@ -271,7 +271,7 @@ void upic::runWP8CommandChecks (upic::SelfTest& t)
     // --- the scope is the group -----------------------------------------
     mc.setTransformScopeForTest (1, 1);   // the group G1
     const int depthBefore = mc.undoDepth();
-    check (mc.transformArcsForTest (MainComponent::transformRotateLeft),
+    check (SelfTestAccess::transformArcs (mc, MainComponent::transformRotateLeft),
            "WP8 the transform command runs");
     check (upic::selftest::arcPoints (mc, 1) != before1,
            "WP8 the group's arc is transformed");
@@ -294,7 +294,7 @@ void upic::runWP8CommandChecks (upic::SelfTest& t)
     mc.setTransformScopeForTest (0, -1);   // the selection
     mc.selectArcsForTest ({});
     const int depthNow = mc.undoDepth();
-    check (! mc.transformArcsForTest (MainComponent::transformRotateLeft),
+    check (! SelfTestAccess::transformArcs (mc, MainComponent::transformRotateLeft),
            "WP8 the command refuses when nothing is selected");
     check (mc.undoDepth() == depthNow,
            "WP8 a refused command adds no undo step");
@@ -305,7 +305,7 @@ void upic::runWP8CommandChecks (upic::SelfTest& t)
     mc.setTransformScopeForTest (1, 1);   // the group G1
     const int arcsBefore = (int) mc.pageForTest().arcs.size();
     const int idBefore = mc.pageForTest().nextArcId;
-    check (mc.transformArcsForTest (MainComponent::transformRepeatUp),
+    check (SelfTestAccess::transformArcs (mc, MainComponent::transformRepeatUp),
            "WP8 the repeat adds the copies");
     check ((int) mc.pageForTest().arcs.size() == arcsBefore + 2,
            "WP8 the repeat adds two copies",
@@ -356,27 +356,27 @@ void upic::runWP8PerformanceViewChecks (upic::SelfTest& t)
     mc.openPerfViewForTest();
     check (SelfTestAccess::perfViewOpen (mc),
            "WP8 the performance view opens");
-    check (SelfTestAccess::perfSelectedPage (mc) == mc.currentPageForTest(),
+    check (SelfTestAccess::perfSelectedPage (mc) == SelfTestAccess::currentPage (mc),
            "WP8 the performance view shows the current page",
            juce::String (SelfTestAccess::perfSelectedPage (mc)) + " vs "
-             + juce::String (mc.currentPageForTest()));
+             + juce::String (SelfTestAccess::currentPage (mc)));
 
     // --- the page selector ------------------------------------------------
     SelfTestAccess::perfSetPage (mc, 1);
-    check (mc.currentPageForTest() == 1,
+    check (SelfTestAccess::currentPage (mc) == 1,
            "WP8 the performance view switches the page",
-           juce::String (mc.currentPageForTest()));
+           juce::String (SelfTestAccess::currentPage (mc)));
     SelfTestAccess::perfSetPage (mc, 0);
-    check (mc.currentPageForTest() == 0,
+    check (SelfTestAccess::currentPage (mc) == 0,
            "WP8 the performance view switches back",
-           juce::String (mc.currentPageForTest()));
+           juce::String (SelfTestAccess::currentPage (mc)));
 
     // --- the transport switches (the app's own commands) ------------------
-    const bool scrubBefore = mc.scrubAuditionForTest();
+    const bool scrubBefore = SelfTestAccess::scrubAudition (mc);
     SelfTestAccess::perfSetScrub (mc, ! scrubBefore);
-    check (mc.scrubAuditionForTest() == ! scrubBefore,
+    check (SelfTestAccess::scrubAudition (mc) == ! scrubBefore,
            "WP8 the performance view's scrub switch is the app's scrub switch",
-           juce::String (mc.scrubAuditionForTest() ? "on" : "off"));
+           juce::String (SelfTestAccess::scrubAudition (mc) ? "on" : "off"));
     SelfTestAccess::perfSetReverse (mc, true);
     check (mc.playRateForTest() < 0.0,
            "WP8 the performance view's reverse switch is the app's reverse switch",
@@ -385,18 +385,18 @@ void upic::runWP8PerformanceViewChecks (upic::SelfTest& t)
     check (mc.playRateForTest() > 0.0,
            "WP8 the performance view's reverse switch turns reverse off",
            juce::String (mc.playRateForTest()));
-    const bool loopBefore = mc.loopPageForTest();
+    const bool loopBefore = SelfTestAccess::loopPage (mc);
     SelfTestAccess::perfSetLoop (mc, ! loopBefore);
-    check (mc.loopPageForTest() == ! loopBefore,
+    check (SelfTestAccess::loopPage (mc) == ! loopBefore,
            "WP8 the performance view's loop switch is the app's loop switch",
-           juce::String (mc.loopPageForTest() ? "on" : "off"));
+           juce::String (SelfTestAccess::loopPage (mc) ? "on" : "off"));
     SelfTestAccess::perfSetTempo (mc, 90.0);
     check (std::abs (mc.pageForTest().tempoBpm - 90.0) < 1e-6,
            "WP8 the performance view's tempo is the page's tempo",
            juce::String (mc.pageForTest().tempoBpm));
 
     // --- it is a view, not a second transport -----------------------------
-    check (! mc.isPlayingForTest(),
+    check (! SelfTestAccess::isPlaying (mc),
            "WP8 the performance view does not run a transport of its own");
 
     // --- the groups --------------------------------------------------------
@@ -425,10 +425,10 @@ void upic::runWP8PerformanceViewChecks (upic::SelfTest& t)
 
     // --- the sequence (the app's own recorder) -----------------------------
     SelfTestAccess::perfRecord (mc);
-    check (mc.seqRecordingForTest(),
+    check (SelfTestAccess::seqRecording (mc),
            "WP8 the performance view's record switch starts the recorder");
     SelfTestAccess::perfRecord (mc);
-    check (! mc.seqRecordingForTest(),
+    check (! SelfTestAccess::seqRecording (mc),
            "WP8 the performance view's record switch stops the recorder");
 
     // --- the live playhead trajectory --------------------------------------

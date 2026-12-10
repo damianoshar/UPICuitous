@@ -94,17 +94,17 @@ void upic::runTransportMachineChecks (upic::SelfTest& t)
     {
         const bool active = s != TS::stopped;
         const bool stopping = s == TS::stopping;
-        return mc.transportStateForTest() == s
-            && mc.isPlayingForTest() == active
-            && mc.stopPendingForTest() == stopping;
+        return SelfTestAccess::transportState (mc) == s
+            && SelfTestAccess::isPlaying (mc) == active
+            && SelfTestAccess::stopPending (mc) == stopping;
     };
 
     auto checkState = [&] (TS s, const juce::String& name)
     {
         check (questionsOk (s), name,
-               juce::String (stateName (mc.transportStateForTest()))
-                   + ", active " + (mc.isPlayingForTest() ? "yes" : "no")
-                   + ", stopping " + (mc.stopPendingForTest() ? "yes" : "no"));
+               juce::String (stateName (SelfTestAccess::transportState (mc)))
+                   + ", active " + (SelfTestAccess::isPlaying (mc) ? "yes" : "no")
+                   + ", stopping " + (SelfTestAccess::stopPending (mc) ? "yes" : "no"));
     };
 
     // --- the four states and their three questions -------------------------
@@ -120,7 +120,7 @@ void upic::runTransportMachineChecks (upic::SelfTest& t)
     checkState (TS::starting, "R6.1 the start fade is still running after two blocks");
     render();
     checkState (TS::playing, "R6.1 the start fade completes on the third block");
-    check (mc.isPlayingForTest() && ! mc.stopPendingForTest(),
+    check (SelfTestAccess::isPlaying (mc) && ! SelfTestAccess::stopPending (mc),
            "R6.1 Playing is active with no stop pending");
 
     // --- Play and Stop are no-ops where the table says so ------------------
@@ -129,7 +129,7 @@ void upic::runTransportMachineChecks (upic::SelfTest& t)
 
     mc.stopPlaybackForTest();
     checkState (TS::stopping, "R6.1 Stop from Playing enters Stopping");
-    check (mc.isPlayingForTest() && mc.stopPendingForTest(),
+    check (SelfTestAccess::isPlaying (mc) && SelfTestAccess::stopPending (mc),
            "R6.1 Stopping is active with a stop pending");
 
     // --- the stop fade is the same 30 ms ----------------------------------
@@ -147,9 +147,9 @@ void upic::runTransportMachineChecks (upic::SelfTest& t)
     // only the stop posted by the audio thread knows where the run landed.
     mc.seekPlayheadForTest (1.0);
     mc.stopPlaybackForTest();
-    check (mc.playheadForTest() == 1.0,
+    check (SelfTestAccess::playhead (mc) == 1.0,
            "R6.1 Stop while Stopped leaves the message playhead alone",
-           juce::String (mc.playheadForTest(), 4));
+           juce::String (SelfTestAccess::playhead (mc), 4));
     mc.seekPlayheadForTest (0.0);
 
     // --- Play cancels the fade without a block ----------------------------
@@ -236,30 +236,30 @@ void upic::runTransportMachineChecks (upic::SelfTest& t)
         checkState (TS::starting, "R6.1 Play starts the short page");
         int blocks = 0;
         bool sawStopping = false;
-        while (mc.transportStateForTest() != TS::stopped && blocks < 40)
+        while (SelfTestAccess::transportState (mc) != TS::stopped && blocks < 40)
         {
             render();
             ++blocks;
-            sawStopping = sawStopping || mc.transportStateForTest() == TS::stopping;
+            sawStopping = sawStopping || SelfTestAccess::transportState (mc) == TS::stopping;
         }
         // The page ends inside its own ninth block at 44.1 kHz; a fade would
         // spend three more blocks in Stopping, so the block count is the
         // second witness that the end takes the direct edge.
-        check (mc.transportStateForTest() == TS::stopped
-               && ! mc.stopPendingForTest()
+        check (SelfTestAccess::transportState (mc) == TS::stopped
+               && ! SelfTestAccess::stopPending (mc)
                && ! sawStopping
                && blocks <= 10,
                "R6.1 the page's end stops the transport without a fade",
-               juce::String (stateName (mc.transportStateForTest())) + " after "
+               juce::String (stateName (SelfTestAccess::transportState (mc))) + " after "
                    + juce::String (blocks) + " block(s)"
                    + (sawStopping ? ", saw Stopping" : ""));
 
         // The audio thread's stop message is what carries the end position
         // back to the message playhead (the fromAudio arm of Stop).
         mc.drainAudioMessagesForTest();
-        check (mc.playheadForTest() >= 0.099,
+        check (SelfTestAccess::playhead (mc) >= 0.099,
                "R6.1 the page's end syncs the message playhead",
-               juce::String (mc.playheadForTest(), 4));
+               juce::String (SelfTestAccess::playhead (mc), 4));
     }
 
     // --- the reset edge: replacing the piece stops at once ----------------
@@ -376,11 +376,11 @@ void upic::runTransportMachineChecks (upic::SelfTest& t)
 
             // the shell's state is the machine's state, and the shell walked
             // the machine's table
-            check (mc.transportStateForTest() == c.to
-                   && mc.transportStateForTest() == mc.transportMachineStateForTest(),
+            check (SelfTestAccess::transportState (mc) == c.to
+                   && SelfTestAccess::transportState (mc) == SelfTestAccess::transportMachineState (mc),
                    juce::String ("R6.1 the app walks the machine's table: ")
                        + juce::String (c.name),
-                   stateName (mc.transportStateForTest()));
+                   stateName (SelfTestAccess::transportState (mc)));
         }
     }
 

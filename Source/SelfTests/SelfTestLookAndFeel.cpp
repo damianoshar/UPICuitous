@@ -1,5 +1,6 @@
 #include <JuceHeader.h>
 #include "SelfTest.h"
+#include "SelfTestAccess.h"
 #include "../MainComponent.h"
 #include "../Knob.h"
 #include "../UpicButtonIcons.h"
@@ -134,7 +135,7 @@ void upic::runLookAndFeelChecks (upic::SelfTest& t)
 
     // --- the fonts ------------------------------------------------------------
 
-    const auto scale = mc.layoutScaleForTest();
+    const auto scale = SelfTestAccess::layoutScale (mc);
     check (shortFont.getHeight() == designFontHeight (scale),
            "R5.22 the button's font is the design size",
            juce::String (shortFont.getHeight(), 2) + " px at scale "
@@ -168,7 +169,7 @@ void upic::runLookAndFeelChecks (upic::SelfTest& t)
         for (const int h : { 800, 700, 600, 500, 420, 360, 300 })
         {
             mc.setSize (1280, h);
-            const auto s = mc.layoutScaleForTest();
+            const auto s = SelfTestAccess::layoutScale (mc);
             const auto expected = designFontHeight (s);
             const auto actual = laf.getTextButtonFont (shortButton, 20).getHeight();
 

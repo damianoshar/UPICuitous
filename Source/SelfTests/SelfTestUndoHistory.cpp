@@ -1,6 +1,7 @@
 #include <JuceHeader.h>
 #include "../MainComponent.h"
 #include "SelfTest.h"
+#include "SelfTestAccess.h"
 
 //==============================================================================
 // R3.2: the undo history - the document's steps.
@@ -289,11 +290,11 @@ void upic::runUndoHistoryChecks (SelfTest& t)
         mc.loadFromVar (juce::JSON::parse (oneWavePiece));
 
         edit (mc, "Edit 1", oneWavePiece);
-        const juce::int64 stepBytes = mc.documentForTest().undoStepBytes();
+        const juce::int64 stepBytes = SelfTestAccess::document (mc).undoStepBytes();
         check (stepBytes > 0, "a step has a size", juce::String (stepBytes));
 
         // the budget holds two steps: the third one pushes the oldest out
-        mc.documentForTest().setLimits ({ 50, stepBytes * 2 });
+        SelfTestAccess::document (mc).setLimits ({ 50, stepBytes * 2 });
         edit (mc, "Edit 2", oneWavePiece);
         edit (mc, "Edit 3", oneWavePiece);
         edit (mc, "Edit 4", oneWavePiece);
@@ -310,7 +311,7 @@ void upic::runUndoHistoryChecks (SelfTest& t)
         // a step that does not fit the budget at all is not kept
         auto mcHolder = std::make_unique<MainComponent> (true);
         auto& mc = *mcHolder;
-        mc.documentForTest().setLimits ({ 50, 0 });
+        SelfTestAccess::document (mc).setLimits ({ 50, 0 });
         edit (mc, "The edit", oneWavePiece);
         check (mc.undoDepth() == 0,
                "a step that does not fit the memory budget is not kept",
@@ -326,14 +327,14 @@ void upic::runUndoHistoryChecks (SelfTest& t)
         auto& mc = *mcHolder;
         mc.loadFromVar (juce::JSON::parse (twoWavePiece));
         mc.selectWaveformForTest (2);
-        check (mc.documentForTest().selection().wave == 2,
-               "the wave is selected", juce::String (mc.documentForTest().selection().wave));
+        check (SelfTestAccess::document (mc).selection().wave == 2,
+               "the wave is selected", juce::String (SelfTestAccess::document (mc).selection().wave));
 
         touch (mc, "The edit");
         mc.undo();
-        check (mc.documentForTest().selection().wave == 2,
+        check (SelfTestAccess::document (mc).selection().wave == 2,
                "the undo keeps the selection when the material is still there",
-               juce::String (mc.documentForTest().selection().wave));
+               juce::String (SelfTestAccess::document (mc).selection().wave));
     }
     {
         // the restored piece does not have the selected wave: the selection
@@ -344,9 +345,9 @@ void upic::runUndoHistoryChecks (SelfTest& t)
         edit (mc, "The edit", twoWavePiece);      // the bank now has two waves
         mc.selectWaveformForTest (2);
         mc.undo();                                // the one-wave piece comes back
-        check (mc.documentForTest().selection().wave == 1,
+        check (SelfTestAccess::document (mc).selection().wave == 1,
                "the undo falls back to the first wave when the selected one is gone",
-               juce::String (mc.documentForTest().selection().wave));
+               juce::String (SelfTestAccess::document (mc).selection().wave));
     }
 
     // --- the transport --------------------------------------------------------------
@@ -355,14 +356,14 @@ void upic::runUndoHistoryChecks (SelfTest& t)
         auto& mc = *mcHolder;
         mc.prepareToPlay (512, 44100.0);
         mc.startPlaybackForTest();
-        const bool wasRunning = mc.transportStateForTest() != MainComponent::TransportState::stopped;
+        const bool wasRunning = SelfTestAccess::transportState (mc) != MainComponent::TransportState::stopped;
         check (wasRunning, "the transport is running before the undo");
 
         // the loader stops the transport when the piece is replaced, so the
         // undo's own restart is what this check pins
         touch (mc, "The edit");
         mc.undo();
-        check (mc.transportStateForTest() != MainComponent::TransportState::stopped,
+        check (SelfTestAccess::transportState (mc) != MainComponent::TransportState::stopped,
                "the undo does not silence the app");
     }
 }

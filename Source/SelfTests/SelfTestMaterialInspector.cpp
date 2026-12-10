@@ -1,5 +1,6 @@
 #include <JuceHeader.h>
 #include "SelfTest.h"
+#include "SelfTestAccess.h"
 #include "../MainComponent.h"
 #include "../Knob.h"
 #include "../MaterialInspector.h"
@@ -300,9 +301,9 @@ void upic::runMaterialInspectorChecks (upic::SelfTest& t)
                hintLab != nullptr ? hintLab->getText() : juce::String ("no label"));
 
         // --- the canvas ------------------------------------------------------
-        check (mc.scoreEditorForTest().getLayer() == m,
+        check (SelfTestAccess::scoreEditor (mc).getLayer() == m,
                "R5.6 the material is the canvas's layer",
-               juce::String (mc.scoreEditorForTest().getLayer()));
+               juce::String (SelfTestAccess::scoreEditor (mc).getLayer()));
 
         // --- the card --------------------------------------------------------
         {

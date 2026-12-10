@@ -166,14 +166,6 @@ public:
     bool pieceHasUnsavedChanges() const { return document.isDirty(); }
     void markPieceSaved() { document.markSaved(); }
 
-    // R3.1 / R9: the shell's one white-box door to its document session.
-    // The suites that pin the session's contract read the session itself -
-    // its revision, its epoch, its selection and its history - instead of a
-    // mirror of each counter. The production code never calls this: it reads
-    // the session directly.
-    const upic::DocumentSession& documentForTest() const noexcept { return document; }
-    upic::DocumentSession& documentForTest() noexcept { return document; }
-
     // The page is the shell's other white-box door. The suites that pin the
     // page's contents - the duration, the spaces, the groups, the arcs, the
     // zones - read the page itself instead of a mirror of each field. Index
@@ -183,17 +175,6 @@ public:
     {
         return index < 0 ? curPage() : pages[(size_t) index];
     }
-
-    // The banks are the shell's other white-box doors: the wavetables, the
-    // envelopes, the mixer channels, the performance sequences and the
-    // amplitude tables. The suites read the bank itself - its count and the
-    // fields of each row - instead of a mirror of each field. The production
-    // code never calls these: it reads the member directly.
-    const std::vector<upic::Waveform>& waveformsForTest() const { return waveforms; }
-    const std::vector<upic::Envelope>& envelopesForTest() const { return envelopes; }
-    const std::vector<upic::Channel>& channelsForTest() const { return channels; }
-    const std::vector<upic::PerformanceSequence>& sequencesForTest() const { return sequences; }
-    const std::vector<upic::AmplitudeTable>& ampTablesForTest() const { return ampTables; }
 
     // --- v1.33.4 (H3): the host transport follow ---
     //
@@ -408,10 +389,6 @@ public:
     //
     // R6.2: the count is the publisher's now - one owner, one counter.
     int modelSnapshotPublishCount() const { return snapshotPublisher.publishCount(); }
-    // R6.2: the publisher's own view of the publication. The shell's count
-    // must be the publisher's count, and the policy the shell asks must be
-    // the publisher's policy.
-    const upic::SnapshotPublisher& snapshotPublisherForTest() const { return snapshotPublisher; }
 
     // v1.16: the host can only compensate ONE latency for the whole plugin,
     // and the score paths have none while the live path has a lot - so the
@@ -523,27 +500,6 @@ public:
 
     // v1.29: the OSC scrub receiver (phone/MobMuPlat).
     bool oscIsListening() const { return osc.isListening(); }
-    int oscPortForTest() const { return osc.getPort(); }
-    int oscMulticastPortForTest() const { return osc.getMulticastPort(); }
-    juce::String oscMulticastGroupForTest() const { return osc.getMulticastGroup(); }
-    bool oscEnabledForTest() const { return osc.isEnabled(); }
-    // WP7: the host-preparation generation is current only after the
-    // message thread has applied the requested rate and block size.
-    // R6.4: the generations have one owner now (`Source/AudioRuntime.h`).
-    bool audioPreparationIsCurrentForTest() const
-    {
-        return audioRuntime.audioIsPrepared();
-    }
-    std::uint64_t audioPreparationGenerationForTest() const
-    { return audioRuntime.publishedGeneration(); }
-    // R6.4: the host's request, before the message thread applies it. It is
-    // what tells a pending preparation from one that was never asked for.
-    std::uint64_t audioRequestedPreparationGenerationForTest() const
-    { return audioRuntime.requestedGeneration(); }
-    // WP1: the drawn tables, through the same paths the Table... button and
-    // the editor use.
-    int freqTablePageForTest() const { return freqTablePage; }
-    int freqTableSpaceForTest() const { return freqTableSpace; }
     // WP7: the frequency table's destination is captured at open time. The
     // test moves the current page afterwards to prove that an import still
     // lands in the captured page/space.
@@ -560,22 +516,14 @@ public:
 
     void openGroupPanelForTest() { showGroupPanel(); }
     // WP4: the sequences.
-    bool seqRecordingForTest() const { return seqRecording; }
-    bool seqPlayActiveForTest() const { return seqPlayActive.load(); }
     void openSeqPanelForTest() { showSequencePanel(); }
     // --- WP8: the performance view ---
     void openPerfViewForTest() { showPerformanceView(); }
     void closePerfViewForTest() { closePerformanceView(); }
-    bool scrubAuditionForTest() const { return scrubAudition; }
-    bool loopPageForTest() const { return loopPage; }
-    int currentPageForTest() const { return currentPage; }
 
     void modApplyForTest (int modId, int target, double depth)
     { setModOnSelection (modId, target, depth); }
-    ScoreEditor& scoreEditorForTest() { return score; }
-    bool waveFromSelectedSlotForTest() { return waveFromSelectedSlot(); }
     int pageCountForTest() const { return (int) pages.size(); }
-    juce::String flashMessageForTest() const { return flashMsg; }
     // --- F2/F3: the wavetable and envelope libraries ---
     float waveformSampleForTest (int id, int i) const
     {
@@ -584,8 +532,6 @@ public:
                 return w.samples[(size_t) i];
         return 0.0f;
     }
-    int waveformUseCountForTest (int id) const { return waveUseCount (id); }
-    int envelopeUseCountForTest (int id) const { return envelopeUseCount (id); }
     // F2/F3: the library manager's own state (the UI checks) and the arc
     // references (the delete tests).
     void selectWaveformForTest (int id)
@@ -613,10 +559,6 @@ public:
     { return sampleExtractPanel != nullptr && sampleExtractPanel->isPreviewExtracted(); }
     bool sampleExtractPreviewActiveForTest() const
     { return sampleExtractPreviewState.route != SampleExtractRoute::none; }
-    SampleExtractRoute sampleExtractPreviewRouteForTest() const
-    { return sampleExtractPreviewState.route; }
-    uint64_t sampleExtractPreviewGenerationForTest() const
-    { return sampleExtractPreviewState.generation; }
     bool setSampleSlotForTest (int slotIndex, const juce::AudioBuffer<float>& data, double sampleRate);
     void sampleMaterialModeForTest()
     {
@@ -655,18 +597,6 @@ public:
     {
         audioPreviewSkipSnapshotForTest.store (skip, std::memory_order_relaxed);
     }
-    AudioPreviewRoute audioPreviewRouteForTest() const
-    {
-        return previewRouter.route();
-    }
-    std::uint64_t audioPreviewRouteGenerationForTest() const
-    {
-        return previewRouter.routeGeneration();
-    }
-    std::uint64_t ordinaryPreviewGenerationForTest() const
-    {
-        return previewRouter.ordinaryGeneration();
-    }
     // Selftest-only: pause the next ordinary route claim after it captures
     // its lifecycle epoch. The host boundary can then run before the claim
     // takes the route lock, making the stale-epoch rejection deterministic.
@@ -702,40 +632,6 @@ public:
                  == SampleExtractRoute::none
             && (state & 4u) == 0;
     }
-    bool scrubPreviewActiveForTest() const
-    {
-        return previewRouter.copyOrdinaryState().scrubActive;
-    }
-    bool scrubFreezeActiveForTest() const
-    {
-        return previewRouter.copyOrdinaryState().freezeActive;
-    }
-    int scrubPreviewRemainingForTest() const
-    {
-        return previewRouter.copyOrdinaryState().scrubRemaining;
-    }
-    double scrubFreezeStopAtForTest() const
-    {
-        return previewRouter.copyOrdinaryState().freezeStopAtMs;
-    }
-    double scrubFreezeTransitionStartForTest() const
-    {
-        return previewRouter.copyOrdinaryState().transitionStartMs;
-    }
-    double scrubFreezeTransitionEndForTest() const
-    {
-        return previewRouter.copyOrdinaryState().transitionEndMs;
-    }
-    std::uint64_t ordinaryPreviewCoherenceFailureCountForTest() const
-    {
-        return previewRouter.coherenceFailureCount();
-    }
-    // R6.3: the owner itself, so the shell's doors can be compared with the
-    // router's state rather than with a second copy of it.
-    const upic::PreviewRouter& previewRouterForTest() const { return previewRouter; }
-    bool audioFreezeActiveForTest() const { return audioFreezeActive; }
-    bool audioFreezeExpiredForTest() const { return audioFreezeExpired; }
-    std::uint64_t audioFreezeGenerationForTest() const { return audioFreezeGeneration; }
     std::shared_ptr<std::atomic<bool>> audioPreviewCallbackGateClosedFlagForTest() const
     {
         // An aliasing shared_ptr: it keeps the gate alive and observes the
@@ -747,9 +643,6 @@ public:
 
         return std::shared_ptr<std::atomic<bool>> (gate, &gate->closed);
     }
-    // R6.4: the owner itself, so the shell's doors can be compared with the
-    // runtime's state rather than with a second copy of it.
-    const upic::AudioRuntime& audioRuntimeForTest() const { return audioRuntime; }
     // R7.2: the device manager the app edits (the settings overlay) and the
     // device it opened. The stand-alone audio host owns both; the plugin
     // never opens a device.
@@ -760,12 +653,6 @@ public:
     juce::AudioIODevice* currentAudioDeviceForTest()
     {
         return standaloneAudioHost != nullptr ? standaloneAudioHost->currentDevice() : nullptr;
-    }
-    // R7.2: the host itself, so the suite can compare the adapter with the
-    // app it drives.
-    const upic::StandaloneAudioHost* standaloneAudioHostForTest() const noexcept
-    {
-        return standaloneAudioHost.get();
     }
     void sampleExtractFreezeStopAtForTest (double stopAtMs)
     { previewRouter.updateFreezeStop (stopAtMs); }
@@ -791,13 +678,9 @@ public:
         transformGroupId = groupId;
     }
     int transformScopeForTest() const { return (int) transformScope; }
-    int transformGroupForTest() const { return transformGroupId; }
-    bool transformArcsForTest (int op) { return transformArcs (op); }
 
     // --- WP9: the test hooks for the Convert As commands ---
-    bool convertAsForTest (int op) { return convertAs (op); }
     // The number of the space whose table was drawn last (or -1).
-    int convertedTableSpaceForTest() const { return convertedTableSpace; }
     // The points of an envelope, so a check can compare them.
     std::vector<upic::EnvPoint> envelopePointsForTest (int index) const
     {
@@ -814,15 +697,8 @@ public:
     // layout comes back.
     bool setWorkspaceOpen (bool on, const std::vector<int>& pageList = {},
                            double split = 0.5);
-    bool workspaceOpenForTest() const { return workspaceOpen; }
-    int workspaceCanvasCountForTest() const { return workspace.canvasCount(); }
-    int workspacePageForCanvasForTest (int i) const { return workspace.pageForCanvas (i); }
-    double workspaceSplitForTest() const { return workspace.getSplit(); }
     void setWorkspaceSplitForTest (double f) { workspace.setSplit (f); }
-    int workspaceActiveCanvasForTest() const { return workspace.activeCanvas(); }
-    int workspaceActivePageForTest() const { return workspace.getActivePage(); }
     // A canvas of the workspace (0 is the app's own canvas).
-    ScoreEditor* workspaceCanvasForTest (int i) const { return workspace.canvas (i); }
     // The number of the arcs on a page (the workspace's canvases edit their
     // own pages, so a check can look at one without the other).
     int pageArcCountForTest (int page) const
@@ -861,13 +737,8 @@ public:
     void saveDeviceChoice() const;
     static bool sessionSettingsArePersistent() { return sessionSettingsPersistent; }
     // The permanent strip's controls, for the layout checks.
-    juce::Rectangle<int> permanentStripBoundsForTest() const { return permanentStripBounds; }
-    int toolbarRowCountForTest() const { return toolbarRows; }
     // v1.33.4 (H7): the global pitch modes (they change the sound, so the
     // selftest checks that they survive a save and a load)
-    int samplePitchModeForTest() const { return engine.getSamplePitchMode(); }
-    int livePitchModeForTest() const { return engine.getLivePitchMode(); }
-    double playheadForTest() const { return playheadSec; }
     double publishedPlayheadForTest() const
     {
         return playheadPublished.load (std::memory_order_relaxed);
@@ -876,7 +747,6 @@ public:
     // smoke test checks that the host's right input channel reaches the app
     // even when the host's output is mono.
     float inputTapPeakForTest (int channel) const;
-    bool externalScrubActiveForTest() const { return externalScrubActive; }
     // --- F1: the transport state machine (2026-11-17) ---
     // Stopped -> Starting (Play) -> Playing; Playing -> Stopping (Stop) ->
     // Stopped. Play while Starting/Playing is a no-op; Stop while Stopped/
@@ -888,14 +758,10 @@ public:
     // the engine reset, the playhead and the button; the machine says what
     // a request does and holds the one atomic.
     using TransportState = upic::TransportState;
-    bool isPlayingForTest() const { return transportActive(); }
     // v1.33.4 (H3): the stop the app asked for is still running (the
     // fade-out) - the audio thread is the one that ends it.
-    bool stopPendingForTest() const { return transportStopping(); }
-    TransportState transportStateForTest() const { return transport(); }
     // R6.1: the machine's own state, read straight from the machine. The
     // shell's transport() must be this and nothing else.
-    TransportState transportMachineStateForTest() const { return transportMachine.state(); }
     int engineResetCountForTest() const
     {
         return engineResetSerial.load (std::memory_order_relaxed);
@@ -922,7 +788,6 @@ public:
         return (w >= r) ? (w - r) : (w + kAudioMessageSlots - r);
     }
     // The number of records the mailbox has delivered to the message thread.
-    int drainedAudioMessagesForTest() const { return audioMessagesDrained; }
 
     // v1.33.3: the toolbar cards, so the selftest can prove that every
     // toolbar control sits on a card (a wrapped group used to leave the
@@ -949,7 +814,6 @@ public:
             if (toolbarGroups[(size_t) i].name == name) return i;
         return -1;
     }
-    juce::Rectangle<int> toolbarBoundsForTest() const { return toolbarBounds; }
 
     // R5.6: the material inspector's binding - the roles the edge names and
     // the widgets the app gave them. The suite pins the two against each
@@ -1079,10 +943,6 @@ public:
     // --- R1.2: the panels below the toolbar ------------------------------
     // The bottom half of the window, for the characterization suite that
     // runs before its geometry moves out of resized().
-    juce::Rectangle<int> scoreBoundsForTest() const { return score.getBounds(); }
-    float layoutScaleForTest() const { return appLaf.uiScale; }
-    juce::Rectangle<int> viewBarBoundsForTest() const { return viewBar.getBounds(); }
-    juce::Rectangle<int> voiceLabelBoundsForTest() const { return voiceLab.getBounds(); }
     juce::Rectangle<int> voiceButtonBoundsForTest (int i) const
     {
         switch (i)
@@ -1095,9 +955,6 @@ public:
             default: return {};
         }
     }
-    juce::Rectangle<int> arcListPanelBoundsForTest() const { return arcListPanel.getBounds(); }
-    juce::Rectangle<int> workspaceBoundsForTest() const { return workspace.getBounds(); }
-    juce::Rectangle<int> workspaceSplitterBoundsForTest() const { return workspaceSplitter.getBounds(); }
 
     // --- R1.3: the overlay cards -----------------------------------------
     // The three in-app overlays (audio, MIDI + OSC settings, clear page)
@@ -1118,14 +975,11 @@ public:
     // sizes, the scroll positions and the zoom levels are untouched.
     enum class FocusPanel : int { none = 0, score = 1, wave = 2, env = 3 };
     void setFocusedPanel (FocusPanel p);
-    FocusPanel focusedPanelForTest() const { return focusedPanel; }
     bool focusActiveForTest() const { return focusedPanel != FocusPanel::none; }
 
     void paint(juce::Graphics& g) override;
     void resized() override;
     void timerCallback() override;
-    std::uint64_t scoreTimerRepaintRequestCountForTest() const
-    { return scoreTimerRepaintRequestCount; }
 
 private:
     // --- construction ---

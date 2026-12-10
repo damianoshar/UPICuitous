@@ -1,5 +1,6 @@
 #include <JuceHeader.h>
 #include "SelfTest.h"
+#include "SelfTestAccess.h"
 #include "../MainComponent.h"
 #include "../LiveInput.h"
 
@@ -153,12 +154,12 @@ void upic::runLiveInputChecks (upic::SelfTest& t)
         {
             livePitch->setSelectedId (m.itemId, juce::dontSendNotification);
             livePitch->onChange();
-            if (mc.livePitchModeForTest() != m.engineMode)
+            if (SelfTestAccess::livePitchMode (mc) != m.engineMode)
                 everyMode = false;
         }
         check (everyMode,
                "R5.10 the live pitch's item id is the engine's mode + 1",
-               juce::String (mc.livePitchModeForTest()));
+               juce::String (SelfTestAccess::livePitchMode (mc)));
 
         livePitch->setSelectedId (1, juce::dontSendNotification);
         livePitch->onChange();

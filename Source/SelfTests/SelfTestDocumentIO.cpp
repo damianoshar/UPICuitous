@@ -4,6 +4,7 @@
 #include "../PickedFile.h"
 #include "../PieceCodec.h"
 #include "SelfTest.h"
+#include "SelfTestAccess.h"
 
 //==============================================================================
 // R4.2: the document's file adapter - the contract.
@@ -97,9 +98,9 @@ void upic::runDocumentIOChecks (SelfTest& t)
                                     + ", the limit is " + humanSize (1024)
                                     + ") - shorten the capture or the sample, "
                                       "or export the audio to a WAV instead";
-        check (mc.flashMessageForTest() == expected,
+        check (SelfTestAccess::flashMessage (mc) == expected,
                "R4.2 the refusal says what to do about it",
-               mc.flashMessageForTest());
+               SelfTestAccess::flashMessage (mc));
 
         // --- a piece that fits is written ---
         mc.markModelChanged();
@@ -109,9 +110,9 @@ void upic::runDocumentIOChecks (SelfTest& t)
                juce::String ((int) file.getSize()) + " byte(s)");
 
         // ...and the write says what it saved
-        check (mc.flashMessageForTest() == "Saved " + file.getFileName(),
+        check (SelfTestAccess::flashMessage (mc) == "Saved " + file.getFileName(),
                "R4.2 the write says what it saved",
-               mc.flashMessageForTest());
+               SelfTestAccess::flashMessage (mc));
 
         // ...and the piece that is on the disk is the piece of the session
         check (! mc.pieceHasUnsavedChanges(),
@@ -151,9 +152,9 @@ void upic::runDocumentIOChecks (SelfTest& t)
             check (! failed && blocked.isDirectory()
                    && blocked.getChildFile ("keep.txt").existsAsFile(),
                    "R4.2 a write that fails keeps what was there");
-            check (mc.flashMessageForTest() == "Could not write " + blocked.getFileName(),
+            check (SelfTestAccess::flashMessage (mc) == "Could not write " + blocked.getFileName(),
                    "R4.2 a failed write says what went wrong",
-                   mc.flashMessageForTest());
+                   SelfTestAccess::flashMessage (mc));
             blocked.deleteRecursively();
         }
 
@@ -163,16 +164,16 @@ void upic::runDocumentIOChecks (SelfTest& t)
             const bool failed = mc.savePieceToFile (missing);
             check (! failed && ! missing.existsAsFile(),
                    "R4.2 a destination that cannot be opened is refused");
-            check (mc.flashMessageForTest() == "Could not write " + missing.getFileName(),
+            check (SelfTestAccess::flashMessage (mc) == "Could not write " + missing.getFileName(),
                    "R4.2 a destination that cannot be opened says what went wrong",
-                   mc.flashMessageForTest());
+                   SelfTestAccess::flashMessage (mc));
         }
 
         // --- no destination at all: nothing is written and nothing is said ---
         {
-            const auto before = mc.flashMessageForTest();
+            const auto before = SelfTestAccess::flashMessage (mc);
             const bool written = mc.savePieceToFile (juce::File());
-            check (! written && mc.flashMessageForTest() == before,
+            check (! written && SelfTestAccess::flashMessage (mc) == before,
                    "R4.2 a piece with no destination is not written and nothing is said");
         }
     }
@@ -257,9 +258,9 @@ void upic::runDocumentIOChecks (SelfTest& t)
             const auto missing = work.getChildFile ("not_here.upic.json");
             missing.deleteFile();
             const bool loaded = mc.loadFromURLForTest (juce::URL (missing));
-            check (! loaded && mc.flashMessageForTest() == "The file does not exist: not_here.upic.json",
+            check (! loaded && SelfTestAccess::flashMessage (mc) == "The file does not exist: not_here.upic.json",
                    "R4.2 the load says that the file is not there",
-                   mc.flashMessageForTest());
+                   SelfTestAccess::flashMessage (mc));
         }
 
         // a file that is not JSON at all
@@ -267,10 +268,10 @@ void upic::runDocumentIOChecks (SelfTest& t)
             const auto broken = work.getChildFile ("broken.upic.json");
             broken.replaceWithText ("{ this is not json");
             const bool loaded = mc.loadFromURLForTest (juce::URL (broken));
-            check (! loaded && mc.flashMessageForTest()
+            check (! loaded && SelfTestAccess::flashMessage (mc)
                    == "Not a UPIC piece (the JSON is broken) - the current piece was kept",
                    "R4.2 the load says that the JSON is broken",
-                   mc.flashMessageForTest());
+                   SelfTestAccess::flashMessage (mc));
         }
 
         // a file that is JSON but not a piece
@@ -278,10 +279,10 @@ void upic::runDocumentIOChecks (SelfTest& t)
             const auto other = work.getChildFile ("other.upic.json");
             other.replaceWithText ("{\"pages\":[]}");
             const bool loaded = mc.loadFromURLForTest (juce::URL (other));
-            check (! loaded && mc.flashMessageForTest()
+            check (! loaded && SelfTestAccess::flashMessage (mc)
                    == "This file is not a UPIC piece - the current piece was kept",
                    "R4.2 the load says that the file is not a piece",
-                   mc.flashMessageForTest());
+                   SelfTestAccess::flashMessage (mc));
         }
 
         // ...and none of that touched the piece that was there

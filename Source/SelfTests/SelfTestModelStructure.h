@@ -261,7 +261,7 @@ void upic::runGroupChecks (upic::SelfTest& t)
 
         SelfTestAccess::groupNew (mc);
         check ((int) mc.pageForTest().groups.size() == 1, "groups: New adds a group");
-        check (mc.documentForTest().selection().group == mc.pageForTest().groups[(size_t) (0)].id,
+        check (SelfTestAccess::document (mc).selection().group == mc.pageForTest().groups[(size_t) (0)].id,
                "groups: the new group is selected");
 
         mc.selectArcsForTest ({ 1, 2 });
@@ -431,7 +431,7 @@ void upic::runSequenceChecks (upic::SelfTest& t)
         auto& mc = *mcHolder;
         const juce::String json = R"({"currentPage":0,"pages":[{"duration":2.0,"arcs":[]},{"duration":3.0,"arcs":[]}]})";
         check (mc.loadFromVar (juce::JSON::parse (json)), "sequences: the two-page piece loads");
-        check ((int) mc.sequencesForTest().size() == 0, "sequences: a new piece has no sequence");
+        check ((int) SelfTestAccess::sequences (mc).size() == 0, "sequences: a new piece has no sequence");
         check (! mc.pieceToVar().hasProperty ("sequences"),
                "sequences: a piece without sequences writes no key");
 
@@ -439,9 +439,9 @@ void upic::runSequenceChecks (upic::SelfTest& t)
         check (SelfTestAccess::seqPanelOpen (mc), "sequences: the panel opens");
 
         SelfTestAccess::seqRecordToggle (mc);
-        check (mc.seqRecordingForTest() && (int) mc.sequencesForTest().size() == 1,
+        check (SelfTestAccess::seqRecording (mc) && (int) SelfTestAccess::sequences (mc).size() == 1,
                "sequences: Record starts a sequence");
-        check ((int) mc.sequencesForTest()[(size_t) (0)].points.size() == 1,
+        check ((int) SelfTestAccess::sequences (mc)[(size_t) (0)].points.size() == 1,
                "sequences: recording starts with the current position");
 
         SelfTestAccess::seqAppend (mc, 0.5, 0, 0.5);
@@ -449,36 +449,36 @@ void upic::runSequenceChecks (upic::SelfTest& t)
         SelfTestAccess::seqAppend (mc, 1.0, 0, 1.0);   // a duplicate in time is harmless
         SelfTestAccess::seqAppend (mc, 1.5, 1, 0.2);
         SelfTestAccess::seqRecordToggle (mc);
-        check (! mc.seqRecordingForTest(), "sequences: Stop ends the recording");
-        check ((int) mc.sequencesForTest()[(size_t) (0)].points.size() == 4,
+        check (! SelfTestAccess::seqRecording (mc), "sequences: Stop ends the recording");
+        check ((int) SelfTestAccess::sequences (mc)[(size_t) (0)].points.size() == 4,
                "sequences: the recorded points are kept",
-               juce::String ((int) mc.sequencesForTest()[(size_t) (0)].points.size()) + " points");
-        check (mc.sequencesForTest()[(size_t) (0)].points[(size_t) (1)].t <= mc.sequencesForTest()[(size_t) (0)].points[(size_t) (2)].t
-               && mc.sequencesForTest()[(size_t) (0)].points[(size_t) (3)].page == 1,
+               juce::String ((int) SelfTestAccess::sequences (mc)[(size_t) (0)].points.size()) + " points");
+        check (SelfTestAccess::sequences (mc)[(size_t) (0)].points[(size_t) (1)].t <= SelfTestAccess::sequences (mc)[(size_t) (0)].points[(size_t) (2)].t
+               && SelfTestAccess::sequences (mc)[(size_t) (0)].points[(size_t) (3)].page == 1,
                "sequences: the points stay ordered and keep their pages");
 
-        check (mc.sequencesForTest()[(size_t) (0)].loop, "sequences: a new sequence loops");
+        check (SelfTestAccess::sequences (mc)[(size_t) (0)].loop, "sequences: a new sequence loops");
         SelfTestAccess::seqLoopToggle (mc);
-        check (! mc.sequencesForTest()[(size_t) (0)].loop, "sequences: the loop toggle reaches the model");
+        check (! SelfTestAccess::sequences (mc)[(size_t) (0)].loop, "sequences: the loop toggle reaches the model");
 
         SelfTestAccess::seqPlayToggle (mc);
-        check (mc.seqPlayActiveForTest(), "sequences: Play arms the sequence transport");
-        check (mc.transportStateForTest() != MainComponent::TransportState::stopped,
+        check (SelfTestAccess::seqPlayActive (mc), "sequences: Play arms the sequence transport");
+        check (SelfTestAccess::transportState (mc) != MainComponent::TransportState::stopped,
                "sequences: the transport starts with the sequence");
         SelfTestAccess::seqPlayToggle (mc);
-        check (! mc.seqPlayActiveForTest(), "sequences: Stop ends the sequence transport");
+        check (! SelfTestAccess::seqPlayActive (mc), "sequences: Stop ends the sequence transport");
 
         // the piece round trip keeps the sequence
         const auto saved = mc.pieceToVar();
         check (saved.hasProperty ("sequences"), "sequences: the bank travels with the piece");
         auto mc2Holder = std::make_unique<MainComponent> (true);
         auto& mc2 = *mc2Holder;
-        check (mc2.loadFromVar (saved) && (int) mc2.sequencesForTest().size() == 1
-               && (int) mc2.sequencesForTest()[(size_t) (0)].points.size() == 4,
+        check (mc2.loadFromVar (saved) && (int) SelfTestAccess::sequences (mc2).size() == 1
+               && (int) SelfTestAccess::sequences (mc2)[(size_t) (0)].points.size() == 4,
                "sequences: the points survive a piece round trip");
 
         SelfTestAccess::seqClear (mc);
-        check ((int) mc.sequencesForTest()[(size_t) (0)].points.size() == 0, "sequences: Clear erases the points");
+        check ((int) SelfTestAccess::sequences (mc)[(size_t) (0)].points.size() == 0, "sequences: Clear erases the points");
     }
 
     // WP4-c2: the panel edits a recording (drag, Trim, Replace-tail) and the
@@ -496,63 +496,63 @@ void upic::runSequenceChecks (upic::SelfTest& t)
         SelfTestAccess::seqAppend (mc, 1.0, 0, 1.0);
         SelfTestAccess::seqAppend (mc, 1.5, 0, 1.5);
         SelfTestAccess::seqRecordToggle (mc);
-        check ((int) mc.sequencesForTest()[(size_t) (0)].points.size() == 4, "sequences: the take is recorded");
+        check ((int) SelfTestAccess::sequences (mc)[(size_t) (0)].points.size() == 4, "sequences: the take is recorded");
 
         // the whole take is one undo step
         mc.undo();
-        check ((int) mc.sequencesForTest()[(size_t) (0)].points.size() == 0,
+        check ((int) SelfTestAccess::sequences (mc)[(size_t) (0)].points.size() == 0,
                "sequences: the take is one undo transaction",
-               juce::String ((int) mc.sequencesForTest()[(size_t) (0)].points.size()) + " points");
+               juce::String ((int) SelfTestAccess::sequences (mc)[(size_t) (0)].points.size()) + " points");
         mc.redo();
 
         // drag point 1 (t = 0.5) to 0.25
         SelfTestAccess::seqDragPoint (mc, 1, 0.25, 0, 0.25);
-        check (std::abs (mc.sequencesForTest()[(size_t) (0)].points[(size_t) (1)].t - 0.25) < 1e-9,
+        check (std::abs (SelfTestAccess::sequences (mc)[(size_t) (0)].points[(size_t) (1)].t - 0.25) < 1e-9,
                "sequences: a dragged point reaches the model",
-               juce::String (mc.sequencesForTest()[(size_t) (0)].points[(size_t) (1)].t, 3));
+               juce::String (SelfTestAccess::sequences (mc)[(size_t) (0)].points[(size_t) (1)].t, 3));
         mc.undo();
-        check (std::abs (mc.sequencesForTest()[(size_t) (0)].points[(size_t) (1)].t - 0.5) < 1e-9,
+        check (std::abs (SelfTestAccess::sequences (mc)[(size_t) (0)].points[(size_t) (1)].t - 0.5) < 1e-9,
                "sequences: the drag is one undo step");
 
         // Trim keeps the points up to the selected one
         SelfTestAccess::seqSelectPoint (mc, 2);
         SelfTestAccess::seqTrim (mc);
-        check ((int) mc.sequencesForTest()[(size_t) (0)].points.size() == 3,
+        check ((int) SelfTestAccess::sequences (mc)[(size_t) (0)].points.size() == 3,
                "sequences: Trim drops the points after the selection",
-               juce::String ((int) mc.sequencesForTest()[(size_t) (0)].points.size()) + " points");
+               juce::String ((int) SelfTestAccess::sequences (mc)[(size_t) (0)].points.size()) + " points");
         mc.undo();
-        check ((int) mc.sequencesForTest()[(size_t) (0)].points.size() == 4, "sequences: Trim is one undo step");
+        check ((int) SelfTestAccess::sequences (mc)[(size_t) (0)].points.size() == 4, "sequences: Trim is one undo step");
 
         // Replace re-records from the selected point, keeping what came before
         SelfTestAccess::seqSelectPoint (mc, 2);   // t = 1.0
         SelfTestAccess::seqReplace (mc);
-        check (mc.seqRecordingForTest(), "sequences: Replace arms the recorder");
+        check (SelfTestAccess::seqRecording (mc), "sequences: Replace arms the recorder");
         SelfTestAccess::seqAppend (mc, 1.2, 0, 1.2);
         SelfTestAccess::seqRecordToggle (mc);
-        check ((int) mc.sequencesForTest()[(size_t) (0)].points.size() == 4
-               && std::abs (mc.sequencesForTest()[(size_t) (0)].points[(size_t) (3)].t - 1.2) < 1e-9,
+        check ((int) SelfTestAccess::sequences (mc)[(size_t) (0)].points.size() == 4
+               && std::abs (SelfTestAccess::sequences (mc)[(size_t) (0)].points[(size_t) (3)].t - 1.2) < 1e-9,
                "sequences: Replace keeps the head and re-records the tail",
-               juce::String ((int) mc.sequencesForTest()[(size_t) (0)].points.size()) + " points: "
-               + juce::String (mc.sequencesForTest()[(size_t) (0)].points[(size_t) (0)].t) + ","
-               + juce::String (mc.sequencesForTest()[(size_t) (0)].points[(size_t) (1)].t) + ","
-               + juce::String (mc.sequencesForTest()[(size_t) (0)].points[(size_t) (2)].t) + ","
-               + juce::String (mc.sequencesForTest()[(size_t) (0)].points[(size_t) (3)].t));
+               juce::String ((int) SelfTestAccess::sequences (mc)[(size_t) (0)].points.size()) + " points: "
+               + juce::String (SelfTestAccess::sequences (mc)[(size_t) (0)].points[(size_t) (0)].t) + ","
+               + juce::String (SelfTestAccess::sequences (mc)[(size_t) (0)].points[(size_t) (1)].t) + ","
+               + juce::String (SelfTestAccess::sequences (mc)[(size_t) (0)].points[(size_t) (2)].t) + ","
+               + juce::String (SelfTestAccess::sequences (mc)[(size_t) (0)].points[(size_t) (3)].t));
 
         // overwriting an existing take asks twice
-        const int before = (int) mc.sequencesForTest()[(size_t) (0)].points.size();
+        const int before = (int) SelfTestAccess::sequences (mc)[(size_t) (0)].points.size();
         SelfTestAccess::seqRecordToggle (mc);
-        check (! mc.seqRecordingForTest() && (int) mc.sequencesForTest()[(size_t) (0)].points.size() == before,
+        check (! SelfTestAccess::seqRecording (mc) && (int) SelfTestAccess::sequences (mc)[(size_t) (0)].points.size() == before,
                "sequences: the first Record press only asks");
         SelfTestAccess::seqRecordToggle (mc);
-        check (mc.seqRecordingForTest(), "sequences: the second press overwrites");
+        check (SelfTestAccess::seqRecording (mc), "sequences: the second press overwrites");
         SelfTestAccess::seqAppend (mc, 0.3, 0, 0.3);
         SelfTestAccess::seqRecordToggle (mc);
 
         // the ordinary transport Stop releases the sequence source
         SelfTestAccess::seqPlayToggle (mc);
-        check (mc.seqPlayActiveForTest(), "sequences: sequence playback is armed");
+        check (SelfTestAccess::seqPlayActive (mc), "sequences: sequence playback is armed");
         mc.stopPlaybackForTest();
-        check (! mc.seqPlayActiveForTest(),
+        check (! SelfTestAccess::seqPlayActive (mc),
                "sequences: the ordinary Stop returns to the internal transport");
     }
     // WP4-c: a hostile file is clamped to the pages and the limits.
@@ -563,12 +563,12 @@ void upic::runSequenceChecks (upic::SelfTest& t)
         auto& mc = *mcHolder;
         const juce::String json = R"({"currentPage":0,"pages":[{"duration":2.0,"arcs":[]}],"sequences":[{"id":1,"name":"Hostile","points":[{"t":1.0,"page":9,"pos":99.0},{"t":0.5,"page":0,"pos":0.5},{"t":0.5,"page":0,"pos":0.6}]},{"id":2,"name":"Second","points":[{"t":0,"page":0,"pos":0},{"t":1,"page":0,"pos":1}]},{"id":3,"name":"Third","points":[{"t":0,"page":0,"pos":0}]}]})";
         check (mc.loadFromVar (juce::JSON::parse (json)), "sequences: the hostile piece loads");
-        check ((int) mc.sequencesForTest().size() == 2, "sequences: the sequence bank is capped",
-               juce::String ((int) mc.sequencesForTest().size()) + " sequences");
-        check (mc.sequencesForTest()[(size_t) (0)].points[(size_t) (1)].page == 0
-               && mc.sequencesForTest()[(size_t) (0)].points[(size_t) (1)].pos <= 2.0,
+        check ((int) SelfTestAccess::sequences (mc).size() == 2, "sequences: the sequence bank is capped",
+               juce::String ((int) SelfTestAccess::sequences (mc).size()) + " sequences");
+        check (SelfTestAccess::sequences (mc)[(size_t) (0)].points[(size_t) (1)].page == 0
+               && SelfTestAccess::sequences (mc)[(size_t) (0)].points[(size_t) (1)].pos <= 2.0,
                "sequences: the pages and positions are clamped to the piece");
-        check (mc.sequencesForTest()[(size_t) (0)].points[(size_t) (0)].t <= mc.sequencesForTest()[(size_t) (0)].points[(size_t) (1)].t,
+        check (SelfTestAccess::sequences (mc)[(size_t) (0)].points[(size_t) (0)].t <= SelfTestAccess::sequences (mc)[(size_t) (0)].points[(size_t) (1)].t,
                "sequences: the points are sorted and deduplicated in time");
     }
 
@@ -579,7 +579,7 @@ void upic::runSequenceChecks (upic::SelfTest& t)
         auto mcHolder = std::make_unique<MainComponent> (true);
         auto& mc = *mcHolder;
         const juce::String oldJson = R"({"currentPage":0,"pages":[{"duration":2.0,"arcs":[]}]})";
-        check (mc.loadFromVar (juce::JSON::parse (oldJson)) && (int) mc.sequencesForTest().size() == 0,
+        check (mc.loadFromVar (juce::JSON::parse (oldJson)) && (int) SelfTestAccess::sequences (mc).size() == 0,
                "sequences: an old piece has no sequences");
     }
 }

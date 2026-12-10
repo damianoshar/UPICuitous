@@ -164,7 +164,7 @@ void upic::runFrequencyInspectorChecks (upic::SelfTest& t)
     auto mcHolder = std::make_unique<MainComponent>();
     auto& mc = *mcHolder;
     mc.setSize (1280, 800);
-    auto& score = mc.scoreEditorForTest();
+    auto& score = SelfTestAccess::scoreEditor (mc);
 
     // --- the controls --------------------------------------------------------
     auto* ambitusBox = dynamic_cast<juce::ComboBox*> (findByName (mc, "ambitusBox"));
@@ -294,9 +294,9 @@ void upic::runFrequencyInspectorChecks (upic::SelfTest& t)
     // space the arc's combo points at.
     spaceBox->setSelectedId (2, juce::dontSendNotification);
     tableBtn->onClick();
-    check (SelfTestAccess::freqTableOpen (mc) && mc.freqTableSpaceForTest() == 1,
+    check (SelfTestAccess::freqTableOpen (mc) && SelfTestAccess::freqTableSpace (mc) == 1,
            "R5.7 the table button opens the table of the selected space",
-           juce::String (mc.freqTableSpaceForTest()));
+           juce::String (SelfTestAccess::freqTableSpace (mc)));
 
     // close it again, so the rest of the run sees the same window
     if (auto* ed = dynamic_cast<FreqTableEditor*> (findByName (mc, "freqTableEd")))

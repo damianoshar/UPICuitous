@@ -1,6 +1,7 @@
 #include <JuceHeader.h>
 #include "../MainComponent.h"
 #include "SelfTest.h"
+#include "SelfTestAccess.h"
 
 //==============================================================================
 // R0 (refactoring wave R0, part 1): the layout characterization.
@@ -146,7 +147,7 @@ void upic::runLayoutCharacterizationChecks (upic::SelfTest& t)
         // --- v1.35: each of the four bands is its own row, and its first
         //     card is snapped to the toolbar's left edge --------------------
         {
-            const int left = mc.toolbarBoundsForTest().getX();
+            const int left = SelfTestAccess::toolbarBounds (mc).getX();
             bool snapped = true;
             juce::String snapDetail;
             for (const auto& band : kBandEdges)
@@ -207,7 +208,7 @@ void upic::runLayoutCharacterizationChecks (upic::SelfTest& t)
                detail.trim());
 
         // --- the cards stay inside the window and inside the toolbar ---------
-        const auto toolbar = mc.toolbarBoundsForTest();
+        const auto toolbar = SelfTestAccess::toolbarBounds (mc);
         const juce::Rectangle<int> window (0, 0, mc.getWidth(), mc.getHeight());
         bool inside = true;
         detail.clear();
@@ -322,7 +323,7 @@ void upic::runLayoutCharacterizationChecks (upic::SelfTest& t)
         for (const auto& vp : kViewports)
         {
             mc.setSize (vp.w, vp.h);
-            const auto strip = mc.permanentStripBoundsForTest();
+            const auto strip = SelfTestAccess::permanentStripBounds (mc);
             if (strip.isEmpty())
             {
                 stripOk = false;

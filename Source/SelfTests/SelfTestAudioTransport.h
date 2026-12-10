@@ -641,10 +641,10 @@ void upic::runTransportStateChecks (upic::SelfTest& t)
     {
         switch (s)
         {
-            case TS::stopped:  return ! mc.isPlayingForTest() && ! mc.stopPendingForTest();
+            case TS::stopped:  return ! SelfTestAccess::isPlaying (mc) && ! SelfTestAccess::stopPending (mc);
             case TS::starting:
-            case TS::playing:  return mc.isPlayingForTest() && ! mc.stopPendingForTest();
-            case TS::stopping: return mc.isPlayingForTest() && mc.stopPendingForTest();
+            case TS::playing:  return SelfTestAccess::isPlaying (mc) && ! SelfTestAccess::stopPending (mc);
+            case TS::stopping: return SelfTestAccess::isPlaying (mc) && SelfTestAccess::stopPending (mc);
         }
         return false;
     };
@@ -669,24 +669,24 @@ void upic::runTransportStateChecks (upic::SelfTest& t)
         // absorb the load's model-change block while stopped
         render();
 
-        check (mc.transportStateForTest() == TS::stopped
-               && ! mc.isPlayingForTest() && ! mc.stopPendingForTest(),
+        check (SelfTestAccess::transportState (mc) == TS::stopped
+               && ! SelfTestAccess::isPlaying (mc) && ! SelfTestAccess::stopPending (mc),
                "F1: the transport starts stopped",
-               stateName (mc.transportStateForTest()));
+               stateName (SelfTestAccess::transportState (mc)));
 
         const int reset0 = mc.engineResetCountForTest();
 
         SelfTestAccess::clickPlay (mc);
-        check (mc.transportStateForTest() == TS::starting
-               && mc.isPlayingForTest() && ! mc.stopPendingForTest(),
+        check (SelfTestAccess::transportState (mc) == TS::starting
+               && SelfTestAccess::isPlaying (mc) && ! SelfTestAccess::stopPending (mc),
                "F1: Play enters Starting",
-               stateName (mc.transportStateForTest()));
+               stateName (SelfTestAccess::transportState (mc)));
         check (mc.engineResetCountForTest() == reset0 + 1,
                "F1: a fresh Play re-anchors the voices",
                juce::String (mc.engineResetCountForTest() - reset0) + " reset(s)");
 
         SelfTestAccess::clickPlay (mc);
-        check (mc.transportStateForTest() == TS::starting
+        check (SelfTestAccess::transportState (mc) == TS::starting
                && mc.engineResetCountForTest() == reset0 + 1,
                "F1: a second Play while Starting is a no-op",
                juce::String (mc.engineResetCountForTest() - reset0) + " reset(s)");
@@ -713,33 +713,33 @@ void upic::runTransportStateChecks (upic::SelfTest& t)
         check (maxStep < 0.05f,
                "F1: the start fade has no step at a block boundary",
                juce::String (maxStep, 4));
-        check (mc.transportStateForTest() == TS::playing,
+        check (SelfTestAccess::transportState (mc) == TS::playing,
                "F1: Starting becomes Playing when the fade completes",
-               stateName (mc.transportStateForTest()));
+               stateName (SelfTestAccess::transportState (mc)));
 
         SelfTestAccess::clickPlay (mc);
-        check (mc.transportStateForTest() == TS::playing
+        check (SelfTestAccess::transportState (mc) == TS::playing
                && mc.engineResetCountForTest() == reset0 + 1,
                "F1: a second Play while Playing is a no-op",
                juce::String (mc.engineResetCountForTest() - reset0) + " reset(s)");
 
         mc.stopPlaybackForTest();
-        check (mc.transportStateForTest() == TS::stopping
-               && mc.isPlayingForTest() && mc.stopPendingForTest(),
+        check (SelfTestAccess::transportState (mc) == TS::stopping
+               && SelfTestAccess::isPlaying (mc) && SelfTestAccess::stopPending (mc),
                "F1: Stop enters Stopping",
-               stateName (mc.transportStateForTest()));
+               stateName (SelfTestAccess::transportState (mc)));
 
         mc.stopPlaybackForTest();
-        check (mc.transportStateForTest() == TS::stopping,
+        check (SelfTestAccess::transportState (mc) == TS::stopping,
                "F1: a second Stop while Stopping is a no-op",
-               stateName (mc.transportStateForTest()));
+               stateName (SelfTestAccess::transportState (mc)));
 
         // 3 blocks cover the 30 ms ramp (1323 samples at 44.1 kHz)
         render(); render(); render();
-        check (mc.transportStateForTest() == TS::stopped
-               && ! mc.isPlayingForTest() && ! mc.stopPendingForTest(),
+        check (SelfTestAccess::transportState (mc) == TS::stopped
+               && ! SelfTestAccess::isPlaying (mc) && ! SelfTestAccess::stopPending (mc),
                "F1: Stopping becomes Stopped when the fade completes",
-               stateName (mc.transportStateForTest()));
+               stateName (SelfTestAccess::transportState (mc)));
 
         const float silentPeak = render();
         check (silentPeak < 1.0e-6f && tailPeak (256) < 1.0e-6f,
@@ -748,19 +748,19 @@ void upic::runTransportStateChecks (upic::SelfTest& t)
 
         const int seeksAtIdle = mc.seekCountForTest();
         mc.stopPlaybackForTest();
-        check (mc.transportStateForTest() == TS::stopped
+        check (SelfTestAccess::transportState (mc) == TS::stopped
                && mc.seekCountForTest() == seeksAtIdle,
                "F1: Stop while Stopped is a no-op",
-               stateName (mc.transportStateForTest()));
+               stateName (SelfTestAccess::transportState (mc)));
     }
 
     // --- Play during Stopping cancels the fade, continuously -------------
     {
         SelfTestAccess::clickPlay (mc);
         for (int b = 0; b < 3; ++b) render();
-        check (mc.transportStateForTest() == TS::playing,
+        check (SelfTestAccess::transportState (mc) == TS::playing,
                "F1: the transport plays again for the cancel check",
-               stateName (mc.transportStateForTest()));
+               stateName (SelfTestAccess::transportState (mc)));
 
         mc.stopPlaybackForTest();
         float stopLast = 0.0f;
@@ -770,10 +770,10 @@ void upic::runTransportStateChecks (upic::SelfTest& t)
                juce::String (stopLast, 3));
 
         SelfTestAccess::clickPlay (mc);
-        check (mc.transportStateForTest() == TS::playing
-               && ! mc.stopPendingForTest(),
+        check (SelfTestAccess::transportState (mc) == TS::playing
+               && ! SelfTestAccess::stopPending (mc),
                "F1: Play during Stopping cancels the fade",
-               stateName (mc.transportStateForTest()));
+               stateName (SelfTestAccess::transportState (mc)));
 
         float resumeFirst = 0.0f;
         render (&resumeFirst);
@@ -785,15 +785,15 @@ void upic::runTransportStateChecks (upic::SelfTest& t)
                juce::String (resumeFirst, 3));
 
         for (int b = 0; b < 2; ++b) render();
-        check (mc.transportStateForTest() == TS::playing,
+        check (SelfTestAccess::transportState (mc) == TS::playing,
                "F1: the cancelled fade ramps back to Playing",
-               stateName (mc.transportStateForTest()));
+               stateName (SelfTestAccess::transportState (mc)));
 
         mc.stopPlaybackForTest();
         for (int b = 0; b < 4; ++b) render();
-        check (mc.transportStateForTest() == TS::stopped,
+        check (SelfTestAccess::transportState (mc) == TS::stopped,
                "F1: the transport settles after the cancel",
-               stateName (mc.transportStateForTest()));
+               stateName (SelfTestAccess::transportState (mc)));
     }
 
     // --- the voice pool: no stuck voice after the stop -------------------
@@ -832,7 +832,7 @@ void upic::runTransportStateChecks (upic::SelfTest& t)
             if (i % 2 == 0) SelfTestAccess::clickPlay (mc);
             else            mc.stopPlaybackForTest();
 
-            if (! stateIsLegal (mc.transportStateForTest()))
+            if (! stateIsLegal (SelfTestAccess::transportState (mc)))
                 ++illegal;
 
             if (i % 3 == 0)
@@ -853,10 +853,10 @@ void upic::runTransportStateChecks (upic::SelfTest& t)
         check (illegal == 0,
                "F1: 100 rapid Play/Stop clicks keep a legal state",
                juce::String (illegal) + " illegal state(s)");
-        check (mc.transportStateForTest() == TS::stopped
+        check (SelfTestAccess::transportState (mc) == TS::stopped
                && SelfTestAccess::activeVoiceCount (mc) == 0,
                "F1: 100 rapid clicks leave no stuck voice",
-               stateName (mc.transportStateForTest()) + ", "
+               stateName (SelfTestAccess::transportState (mc)) + ", "
                    + juce::String (SelfTestAccess::activeVoiceCount (mc)) + " voice(s)");
         check (finite,
                "F1: the stress run produced no NaN or infinity");
@@ -892,14 +892,14 @@ void upic::runTransportStateChecks (upic::SelfTest& t)
 
         SelfTestAccess::clickPlay (mc);
         int blocks = 0;
-        while (mc.transportStateForTest() != TS::stopped && blocks < 40)
+        while (SelfTestAccess::transportState (mc) != TS::stopped && blocks < 40)
         {
             render();
             ++blocks;
         }
-        check (mc.transportStateForTest() == TS::stopped,
+        check (SelfTestAccess::transportState (mc) == TS::stopped,
                "F1: the page end stops the transport",
-               stateName (mc.transportStateForTest()) + " after "
+               stateName (SelfTestAccess::transportState (mc)) + " after "
                    + juce::String (blocks) + " block(s)");
         check (mc.publishedPlayheadForTest() >= 0.099,
                "F1: the page end leaves the playhead at the end",
@@ -907,13 +907,13 @@ void upic::runTransportStateChecks (upic::SelfTest& t)
 
         const int seeksAtEnd = mc.seekCountForTest();
         SelfTestAccess::clickPlay (mc);
-        check (mc.transportStateForTest() == TS::starting
+        check (SelfTestAccess::transportState (mc) == TS::starting
                && mc.seekCountForTest() == seeksAtEnd + 1,
                "F1: Play at the end of a page rewinds",
                juce::String (mc.seekCountForTest() - seeksAtEnd) + " seek(s)");
-        check (mc.playheadForTest() == 0.0,
+        check (SelfTestAccess::playhead (mc) == 0.0,
                "F1: the rewind moves the message playhead to 0",
-               juce::String (mc.playheadForTest(), 4));
+               juce::String (SelfTestAccess::playhead (mc), 4));
 
         render();
         check (mc.publishedPlayheadForTest() < 0.05,
@@ -937,7 +937,7 @@ void upic::runTransportStateChecks (upic::SelfTest& t)
         const int seeksBeforeSingle = mc.seekCountForTest();
         SelfTestAccess::clickStop (mc);
         check (mc.seekCountForTest() == seeksBeforeSingle
-               && mc.playheadForTest() == 1.0,
+               && SelfTestAccess::playhead (mc) == 1.0,
                "F1: a single Stop does not rewind",
                juce::String (mc.seekCountForTest() - seeksBeforeSingle) + " seek(s)");
         for (int b = 0; b < 4; ++b) render();
@@ -947,7 +947,7 @@ void upic::runTransportStateChecks (upic::SelfTest& t)
         const int seeksBeforeSlow = mc.seekCountForTest();
         SelfTestAccess::clickStop (mc);
         check (mc.seekCountForTest() == seeksBeforeSlow
-               && mc.playheadForTest() == 1.0,
+               && SelfTestAccess::playhead (mc) == 1.0,
                "F1: a second Stop after 400 ms does not rewind",
                juce::String (mc.seekCountForTest() - seeksBeforeSlow) + " seek(s)");
 
@@ -957,7 +957,7 @@ void upic::runTransportStateChecks (upic::SelfTest& t)
         SelfTestAccess::clickPlay (mc);
         SelfTestAccess::clickStop (mc);
         check (mc.seekCountForTest() == seeksBeforeSlow
-               && mc.playheadForTest() == 1.0,
+               && SelfTestAccess::playhead (mc) == 1.0,
                "F1: Play between two Stops prevents the rewind",
                juce::String (mc.seekCountForTest() - seeksBeforeSlow) + " seek(s)");
         for (int b = 0; b < 4; ++b) render();
@@ -971,9 +971,9 @@ void upic::runTransportStateChecks (upic::SelfTest& t)
         check (mc.seekCountForTest() == seeksBeforeDouble + 1,
                "F1: a real double-click rewinds",
                juce::String (mc.seekCountForTest() - seeksBeforeDouble) + " seek(s)");
-        check (mc.playheadForTest() == 0.0,
+        check (SelfTestAccess::playhead (mc) == 0.0,
                "F1: the double-click rewind sets the playhead to 0",
-               juce::String (mc.playheadForTest(), 4));
+               juce::String (SelfTestAccess::playhead (mc), 4));
 
         for (int b = 0; b < 4; ++b) render();
     }

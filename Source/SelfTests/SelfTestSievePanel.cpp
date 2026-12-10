@@ -1,5 +1,6 @@
 #include <JuceHeader.h>
 #include "SelfTest.h"
+#include "SelfTestAccess.h"
 #include "../MainComponent.h"
 #include "../Knob.h"
 #include "../SievePanel.h"
@@ -159,7 +160,7 @@ void upic::runSievePanelChecks (upic::SelfTest& t)
     auto mcHolder = std::make_unique<MainComponent>();
     auto& mc = *mcHolder;
     mc.setSize (1280, 800);
-    auto& score = mc.scoreEditorForTest();
+    auto& score = SelfTestAccess::scoreEditor (mc);
 
     // --- the controls --------------------------------------------------------
     auto* sieveBtn   = dynamic_cast<juce::ToggleButton*> (findByName (mc, "sieveBtn"));

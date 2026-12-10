@@ -231,7 +231,7 @@ void upic::runStandaloneAudioChecks (upic::SelfTest& t)
     {
         auto mcHolder = std::make_unique<MainComponent> (true);   // plugin mode: no device
         auto& mc = *mcHolder;
-        auto* host = mc.standaloneAudioHostForTest();
+        auto* host = SelfTestAccess::standaloneAudioHost (mc);
 
         check (host != nullptr
                && &SelfTestAccess::source (*host) == static_cast<juce::AudioSource*> (&mc),
