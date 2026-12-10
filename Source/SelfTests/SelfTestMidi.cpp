@@ -2,6 +2,7 @@
 #include <thread>
 #include "../MainComponent.h"
 #include "SelfTest.h"
+#include "SelfTestAccess.h"
 #include "../AllocCounter.h"
 
 //==============================================================================
@@ -218,7 +219,7 @@ void upic::runMidiInputChecks (upic::SelfTest& t)
         hub.startLearn(MidiHub::Target::masterGain);
         check(hub.isLearning() && hub.learningTarget() == MidiHub::Target::masterGain,
               "MIDI learn starts on the master gain");
-        hub.injectForTest(MidiHub::kTypeCc, 2, 7, 100);
+        SelfTestAccess::injectRaw (hub, MidiHub::kTypeCc, 2, 7, 100);
         mc.timerCallback();
         const auto bg = hub.binding(MidiHub::Target::masterGain);
         check(bg.bound && !bg.note && bg.number == 7 && bg.channel == 2 && !hub.isLearning(),
@@ -236,7 +237,7 @@ void upic::runMidiInputChecks (upic::SelfTest& t)
 
         // a note can be learned for the intensity
         hub.startLearn(MidiHub::Target::drawIntensity);
-        hub.injectForTest(MidiHub::kTypeNoteOn, 0, 60, 64);
+        SelfTestAccess::injectRaw (hub, MidiHub::kTypeNoteOn, 0, 60, 64);
         mc.timerCallback();
         const auto bi = hub.binding(MidiHub::Target::drawIntensity);
         auto* inten = dynamic_cast<juce::Slider*>(findByName(mc, "intenSlider"));
@@ -249,7 +250,7 @@ void upic::runMidiInputChecks (upic::SelfTest& t)
 
         // a real-time message must not steal or cancel the learn
         hub.startLearn(MidiHub::Target::masterGain);
-        hub.injectForTest(MidiHub::kTypeOther, 0, 0, 0);
+        SelfTestAccess::injectRaw (hub, MidiHub::kTypeOther, 0, 0, 0);
         mc.timerCallback();
         check(hub.isLearning(), "a clock message does not cancel the learn");
         hub.cancelLearn();
@@ -260,7 +261,7 @@ void upic::runMidiInputChecks (upic::SelfTest& t)
         if (gain != nullptr)
         {
             gain->setValue(0.5, juce::dontSendNotification);
-            hub.injectForTest(MidiHub::kTypeCc, 2, 7, 127);
+            SelfTestAccess::injectRaw (hub, MidiHub::kTypeCc, 2, 7, 127);
             mc.timerCallback();
             check(!hub.binding(MidiHub::Target::masterGain).bound
                   && std::abs(gain->getValue() - 0.5) < 1e-4,
@@ -272,8 +273,8 @@ void upic::runMidiInputChecks (upic::SelfTest& t)
         // its note-off collapsed into one and the pair was lost.
         {
             juce::Array<MidiHub::Activity> seen;
-            hub.injectForTest(MidiHub::kTypeNoteOn, 0, 60, 100);
-            hub.injectForTest(MidiHub::kTypeNoteOff, 0, 60, 0);
+            SelfTestAccess::injectRaw (hub, MidiHub::kTypeNoteOn, 0, 60, 100);
+            SelfTestAccess::injectRaw (hub, MidiHub::kTypeNoteOff, 0, 60, 0);
             hub.pollActivities([&seen](const MidiHub::Activity& a) { seen.add(a); });
             check(seen.size() == 2
                   && seen[0].type == MidiHub::kTypeNoteOn && seen[0].value == 100
@@ -312,9 +313,9 @@ void upic::runMidiInputChecks (upic::SelfTest& t)
         // AFTER clicking Learn - a message that is already waiting must
         // not steal the learn.
         {
-            hub.injectForTest(MidiHub::kTypeCc, 3, 11, 50);
+            SelfTestAccess::injectRaw (hub, MidiHub::kTypeCc, 3, 11, 50);
             hub.startLearn(MidiHub::Target::masterGain);
-            hub.injectForTest(MidiHub::kTypeCc, 4, 12, 60);
+            SelfTestAccess::injectRaw (hub, MidiHub::kTypeCc, 4, 12, 60);
             mc.timerCallback();
             const auto b = hub.binding(MidiHub::Target::masterGain);
             check(b.bound && b.number == 12 && b.channel == 4,
@@ -327,7 +328,7 @@ void upic::runMidiInputChecks (upic::SelfTest& t)
         {
             const int flood = 400;
             for (int i = 0; i < flood; ++i)
-                hub.injectForTest(MidiHub::kTypeCc, 0, 20, i % 128);
+                SelfTestAccess::injectRaw (hub, MidiHub::kTypeCc, 0, 20, i % 128);
             juce::Array<MidiHub::Activity> seen;
             hub.pollActivities([&seen](const MidiHub::Activity& a) { seen.add(a); });
             const auto newest = seen.size() > 0 ? seen.getLast() : MidiHub::Activity();
@@ -349,12 +350,12 @@ void upic::runMidiInputChecks (upic::SelfTest& t)
             std::thread t1([&twoProducers, perThread]
             {
                 for (int i = 0; i < perThread; ++i)
-                    twoProducers.injectForTest(MidiHub::kTypeCc, 0, 1, i);
+                    SelfTestAccess::injectRaw (twoProducers, MidiHub::kTypeCc, 0, 1, i);
             });
             std::thread t2([&twoProducers, perThread]
             {
                 for (int i = 0; i < perThread; ++i)
-                    twoProducers.injectForTest(MidiHub::kTypeCc, 0, 2, i);
+                    SelfTestAccess::injectRaw (twoProducers, MidiHub::kTypeCc, 0, 2, i);
             });
             t1.join();
             t2.join();
@@ -405,8 +406,7 @@ void upic::runMidiInputChecks (upic::SelfTest& t)
             auto fake = std::make_shared<FakeDevice>();
 
             MidiHub testHub;
-            testHub.setSeamsForTest (
-                [fakeDevices] { return fakeDevices; },
+            SelfTestAccess::setHubSeams (testHub, [fakeDevices] { return fakeDevices; },
                 [&askedFor, fake] (const juce::String& id, juce::MidiInputCallback*)
                 {
                     askedFor = id;

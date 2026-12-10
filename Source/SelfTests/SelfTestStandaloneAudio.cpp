@@ -1,6 +1,7 @@
 #include <JuceHeader.h>
 #include "../MainComponent.h"
 #include "SelfTest.h"
+#include "SelfTestAccess.h"
 #include "../StandaloneAudioHost.h"
 #include "../DeviceSettings.h"
 
@@ -158,12 +159,12 @@ void upic::runStandaloneAudioChecks (upic::SelfTest& t)
         upic::StandaloneAudioHost host (source);
 
         // the device's start prepares the source with the device's rate
-        host.prepareSourceForTest (48000.0, 256);
+        SelfTestAccess::prepareSource (host, 48000.0, 256);
         check (source.prepareCount == 1
                && source.rate == 48000.0
                && source.blockSize == 256
-               && host.preparedSampleRateForTest() == 48000.0
-               && host.preparedBlockSizeForTest() == 256,
+               && SelfTestAccess::preparedSampleRate (host) == 48000.0
+               && SelfTestAccess::preparedBlockSize (host) == 256,
                "R7.2 the adapter prepares the source with the device's rate and block",
                juce::String (source.rate, 0) + " Hz, " + juce::String (source.blockSize) + " samples");
 
@@ -205,7 +206,7 @@ void upic::runStandaloneAudioChecks (upic::SelfTest& t)
         RecordingSource source;
         upic::StandaloneAudioHost host (source);
 
-        host.prepareSourceForTest (44100.0, 512);
+        SelfTestAccess::prepareSource (host, 44100.0, 512);
         host.close();
         check (source.releaseCount == 1 && source.prepareCount == 1,
                "R7.2 closing the adapter releases the prepared source once",
@@ -233,7 +234,7 @@ void upic::runStandaloneAudioChecks (upic::SelfTest& t)
         auto* host = mc.standaloneAudioHostForTest();
 
         check (host != nullptr
-               && &host->sourceForTest() == static_cast<juce::AudioSource*> (&mc),
+               && &SelfTestAccess::source (*host) == static_cast<juce::AudioSource*> (&mc),
                "R7.2 the host drives the app's own audio source");
         check (host != nullptr
                && mc.deviceManagerForTest() == &host->deviceManager(),
@@ -321,7 +322,7 @@ void upic::runStandaloneAudioChecks (upic::SelfTest& t)
         fakeDevices.add (juce::MidiDeviceInfo ("UPIC Test In", "id-a"));
 
         juce::String askedFor;
-        mc.midiHub().setSeamsForTest (
+        SelfTestAccess::setHubSeams (mc.midiHub(),
             [fakeDevices] { return fakeDevices; },
             [&askedFor] (const juce::String& id, juce::MidiInputCallback*)
             {

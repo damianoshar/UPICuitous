@@ -1,5 +1,6 @@
 #include <JuceHeader.h>
 #include "SelfTest.h"
+#include "SelfTestAccess.h"
 #include "../MainComponent.h"
 #include "../MidiSettings.h"
 
@@ -201,7 +202,7 @@ void upic::runMidiSettingsChecks (upic::SelfTest& t)
         mc.midiHub().startLearn (target);
         // handleMidi only refreshes the labels when something arrived; a clock
         // message is activity without a binding, so the row shows the learn
-        mc.midiHub().injectForTest (MidiHub::kTypeOther, 0, 0, 0);
+        SelfTestAccess::injectRaw (mc.midiHub(), MidiHub::kTypeOther, 0, 0, 0);
         mc.timerCallback();
         auto* bind = dynamic_cast<juce::Label*> (findByName (mc, rows[(int) target].bindName));
         bool saysCancel = false;
@@ -213,7 +214,7 @@ void upic::runMidiSettingsChecks (upic::SelfTest& t)
                  + " row shows the hub's learning state",
                bind != nullptr ? bind->getText() : juce::String());
         mc.midiHub().cancelLearn();
-        mc.midiHub().injectForTest (MidiHub::kTypeOther, 0, 0, 0);
+        SelfTestAccess::injectRaw (mc.midiHub(), MidiHub::kTypeOther, 0, 0, 0);
         mc.timerCallback();
     }
 
@@ -232,7 +233,7 @@ void upic::runMidiSettingsChecks (upic::SelfTest& t)
     }
     check (gainLearn != nullptr, "R5.10 the master gain's Learn button is found");
 
-    mc.midiHub().injectForTest (MidiHub::kTypeCc, 2, 7, 100);
+    SelfTestAccess::injectRaw (mc.midiHub(), MidiHub::kTypeCc, 2, 7, 100);
     mc.timerCallback();
     check (gainBind->getText() == "CC 7 ch 3",
            "R5.10 a learned CC names the control and the user's channel",
@@ -242,7 +243,7 @@ void upic::runMidiSettingsChecks (upic::SelfTest& t)
     // through the hub, and the row's text follows all the same
     auto* intBind = dynamic_cast<juce::Label*> (findByName (mc, "midiBindIntLab"));
     mc.midiHub().startLearn (MidiHub::Target::drawIntensity);
-    mc.midiHub().injectForTest (MidiHub::kTypeNoteOn, 0, 60, 64);
+    SelfTestAccess::injectRaw (mc.midiHub(), MidiHub::kTypeNoteOn, 0, 60, 64);
     mc.timerCallback();
     check (intBind != nullptr && intBind->getText() == "note 60 ch 1",
            "R5.10 a learned note names the key and the user's channel",
@@ -250,7 +251,7 @@ void upic::runMidiSettingsChecks (upic::SelfTest& t)
 
     // --- the cleared binding --------------------------------------------------
     mc.midiHub().clearBinding (MidiHub::Target::masterGain);
-    mc.midiHub().injectForTest (MidiHub::kTypeOther, 0, 0, 0);
+    SelfTestAccess::injectRaw (mc.midiHub(), MidiHub::kTypeOther, 0, 0, 0);
     mc.timerCallback();
     check (gainBind->getText() == "-",
            "R5.10 a cleared binding reads -", gainBind->getText());

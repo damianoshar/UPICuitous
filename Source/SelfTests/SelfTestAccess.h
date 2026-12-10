@@ -986,6 +986,68 @@ struct SelfTestAccess
         return 0;
     }
 
+    // --- the engine and the audio host -------------------------------------
+    static void prepareSource (upic::StandaloneAudioHost& host, double sampleRate, int blockSize)
+    {
+        host.prepareSource (sampleRate, blockSize, 0, 2);
+    }
+
+    static juce::AudioSource& source (const upic::StandaloneAudioHost& host)
+    {
+        return host.source_;
+    }
+
+    static double preparedSampleRate (const upic::StandaloneAudioHost& host)
+    {
+        return host.sampleRate_;
+    }
+
+    static int preparedBlockSize (const upic::StandaloneAudioHost& host)
+    {
+        return host.blockSize_;
+    }
+
+    static void setGuardLimit (UpicEngine& engine, int limit)
+    {
+        engine.guardMaxArcs = juce::jmax (0, limit);
+        engine.guardAdaptive = false;
+    }
+
+    static float guardGain (const UpicEngine& engine, int id)
+    {
+        return engine.guardGainOf (id);
+    }
+
+    static int activeVoiceCount (const UpicEngine& engine)
+    {
+        // The oscillator phase slots are not counted: the phase is
+        // free-running state that survives a reset on purpose (v1.15), so a
+        // stopped piece still has one. The sounding pools - sample, PM and
+        // live - are the ones a stuck voice would live in, and reset() empties
+        // them.
+        int count = 0;
+        for (const auto& s : engine.sampleVoices) if (s.id >= 0) ++count;
+        for (const auto& s : engine.pmVoices)     if (s.id >= 0) ++count;
+        for (const auto& s : engine.liveShift)    if (s.id >= 0) ++count;
+        return count;
+    }
+
+    static int activeVoiceCount (const MainComponent& mc)
+    {
+        return activeVoiceCount (mc.engine);
+    }
+
+    static void injectRaw (MidiHub& hub, int type, int channel, int number, int value)
+    {
+        hub.publishRaw (type, channel, number, value);
+    }
+
+    static void setHubSeams (MidiHub& hub, MidiHub::DeviceList list, MidiHub::Opener opener)
+    {
+        hub.deviceList = std::move (list);
+        hub.opener = std::move (opener);
+    }
+
 private:
     static const upic::Waveform* previewWaveform (const MainComponent& mc)
     {

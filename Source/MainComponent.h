@@ -570,8 +570,6 @@ public:
     bool loopPageForTest() const { return loopPage; }
     int currentPageForTest() const { return currentPage; }
 
-
-
     void modApplyForTest (int modId, int target, double depth)
     { setModOnSelection (modId, target, depth); }
     ScoreEditor& scoreEditorForTest() { return score; }
@@ -772,11 +770,6 @@ public:
     void sampleExtractFreezeStopAtForTest (double stopAtMs)
     { previewRouter.updateFreezeStop (stopAtMs); }
 
-
-
-
-
-
     void selectArcsForTest (const std::vector<int>& ids) { score.setSelectedArcs (ids); }
     // The same selection, but the toolbar's combos are brought in line with
     // it - the selection callback the score editor fires when the user
@@ -812,8 +805,6 @@ public:
         if (index < 0 || index >= (int) envelopes.size()) return {};
         return envelopes[(size_t) index].points;
     }
-
-
 
     // --- WP9: the multi-page workspace ---
     // Opens or closes the workspace. The workspace needs two pages to show
@@ -913,7 +904,6 @@ public:
     {
         return seekSerial.load (std::memory_order_relaxed);
     }
-    int activeVoiceCountForTest() const { return engine.activeVoiceCountForTest(); }
     void startPlaybackForTest() { startPlayback(); }
     void stopPlaybackForTest() { stopPlayback(); }
     void seekPlayheadForTest (double t) { seekPlayhead (t); }
@@ -1924,7 +1914,6 @@ private:
     uint64_t lastStatusLayoutMs = 0;          // v1.36: relayout cooldown
     juce::String lastTimeText;                // v1.36: clock label gate
     // --- end WP6.4 ---
-
 
     juce::ComboBox seqBox;
 

@@ -272,9 +272,9 @@ void upic::runWP10ArcChecks (upic::SelfTest& t)
         juce::AudioBuffer<float> buf (2, blk);
         eng.render (pg, 0.0, waves, envs, noSlots, buf.getWritePointer (0),
                     buf.getWritePointer (1), blk, 0.8f, 1.0, false);
-        check (eng.activeVoiceCountForTest() == arcs,
+        check (SelfTestAccess::activeVoiceCount (eng) == arcs,
                "WP10 the voice pools hold a full page",
-               juce::String (eng.activeVoiceCountForTest()));
+               juce::String (SelfTestAccess::activeVoiceCount (eng)));
     }
 
     // --- the guard can fade a whole page ----------------------------------
@@ -298,16 +298,16 @@ void upic::runWP10ArcChecks (upic::SelfTest& t)
         const int sr = 48000, blk = 512;
         UpicEngine eng; eng.prepare (sr, blk);
         eng.setOverloadGuardEnabled (true);
-        eng.setGuardLimitForTest (100);
+        SelfTestAccess::setGuardLimit (eng, 100);
         juce::AudioBuffer<float> buf (2, blk);
         eng.render (pg, 0.0, waves, envs, noSlots, buf.getWritePointer (0),
                     buf.getWritePointer (1), blk, 0.8f, 1.0, false);
-        check (eng.guardGainForTest (1) == 1.0f,
+        check (SelfTestAccess::guardGain (eng, 1) == 1.0f,
                "WP10 the guard keeps the loudest arc of a full page",
-               juce::String (eng.guardGainForTest (1), 3));
-        check (eng.guardGainForTest (arcs) == 0.0f,
+               juce::String (SelfTestAccess::guardGain (eng, 1), 3));
+        check (SelfTestAccess::guardGain (eng, arcs) == 0.0f,
                "WP10 the guard fades the quietest arc of a full page",
-               juce::String (eng.guardGainForTest (arcs), 3));
+               juce::String (SelfTestAccess::guardGain (eng, arcs), 3));
 
         // the next block skips the faded arcs: every one of them has to be
         // found in the guard's table, so a table that was too small for the

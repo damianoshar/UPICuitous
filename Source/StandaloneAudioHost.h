@@ -33,10 +33,16 @@
 // contract.
 //==============================================================================
 
+// The suites drive the adapter through this friend; its definition lives
+// with the tests (Source/SelfTests/SelfTestAccess.h).
+struct SelfTestAccess;
+
 namespace upic
 {
     class StandaloneAudioHost : public juce::AudioIODeviceCallback
     {
+        friend struct ::SelfTestAccess;
+
     public:
         explicit StandaloneAudioHost (juce::AudioSource& source);
         ~StandaloneAudioHost() override;
@@ -104,18 +110,6 @@ namespace upic
                                                const juce::AudioIODeviceCallbackContext& context) override;
 
         void audioDeviceStopped() override;
-
-        // --- the suite's doors ------------------------------------------------
-
-        /** The suite drives the adapter without a device: this is the
-            preparation the device's start would trigger. */
-        void prepareSourceForTest (double sampleRate, int blockSize);
-
-        /** The source the adapter drives - the app's component. */
-        juce::AudioSource& sourceForTest() const noexcept { return source_; }
-
-        double preparedSampleRateForTest() const noexcept { return sampleRate_; }
-        int preparedBlockSizeForTest() const noexcept { return blockSize_; }
 
     private:
         void prepareSource (double sampleRate, int blockSize,
@@ -423,11 +417,5 @@ namespace upic
         juce::AudioBuffer<float> buffer (channels_, numActive, numSamples);
         juce::AudioSourceChannelInfo info (&buffer, 0, numSamples);
         source_.getNextAudioBlock (info);
-    }
-
-    //==============================================================================
-    inline void StandaloneAudioHost::prepareSourceForTest (double sampleRate, int blockSize)
-    {
-        prepareSource (sampleRate, blockSize, 0, 2);
     }
 }

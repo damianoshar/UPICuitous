@@ -522,19 +522,19 @@ void upic::runTransportChecks (upic::SelfTest& t)
         const double dt = (double) blk / (double) sr;
 
         // past the arcs' 12 ms edge fade, so the blocks compare
-        e.setGuardLimitForTest (0);
+        SelfTestAccess::setGuardLimit (e, 0);
         renderAt (1.0);
         const float both = buf.getRMSLevel (0, 0, blk);
         const float stepRef = maxStep();
 
         // a limit of one: the quiet arc fades out, the loud one stays
-        e.setGuardLimitForTest (1);
+        SelfTestAccess::setGuardLimit (e, 1);
         renderAt (1.0 + dt);
         const float stepFade = maxStep();
-        check (e.guardGainForTest (2) == 0.0f && e.guardGainForTest (1) == 1.0f,
+        check (SelfTestAccess::guardGain (e, 2) == 0.0f && SelfTestAccess::guardGain (e, 1) == 1.0f,
                "the overload guard fades the quietest arc out and keeps the loud one",
-               "gains " + juce::String (e.guardGainForTest (1), 2) + " / "
-               + juce::String (e.guardGainForTest (2), 2));
+               "gains " + juce::String (SelfTestAccess::guardGain (e, 1), 2) + " / "
+               + juce::String (SelfTestAccess::guardGain (e, 2), 2));
         check (stepFade < stepRef + 0.05f,
                "the guard's fade is click-light",
                "step " + juce::String (stepFade, 3) + " vs " + juce::String (stepRef, 3));
@@ -548,10 +548,10 @@ void upic::runTransportChecks (upic::SelfTest& t)
                juce::String (one, 3) + " vs " + juce::String (both, 3));
 
         // the limit off: the arc fades back in and the energy returns
-        e.setGuardLimitForTest (0);
+        SelfTestAccess::setGuardLimit (e, 0);
         renderAt (1.0 + 3.0 * dt);
-        check (e.guardGainForTest (2) == 1.0f, "the guard lets the arc back in",
-               juce::String (e.guardGainForTest (2), 2));
+        check (SelfTestAccess::guardGain (e, 2) == 1.0f, "the guard lets the arc back in",
+               juce::String (SelfTestAccess::guardGain (e, 2), 2));
         renderAt (1.0 + 4.0 * dt);
         const float back = buf.getRMSLevel (0, 0, blk);
         check (std::abs (back - both) < both * 0.05f,
@@ -562,7 +562,7 @@ void upic::runTransportChecks (upic::SelfTest& t)
         // with a limit that would drop the quiet one in realtime. Both
         // engines start the offline pass with empty phase pools, so the
         // two files are sample-for-sample identical.
-        e.setGuardLimitForTest (1);
+        SelfTestAccess::setGuardLimit (e, 1);
         juce::AudioBuffer<float> off (2, (int) (0.5 * sr));
         e.renderPageOffline (pg, waves, envs, noSlots, off, sr, 0.8f);
         UpicEngine ref;
@@ -808,15 +808,15 @@ void upic::runTransportStateChecks (upic::SelfTest& t)
 
         SelfTestAccess::clickPlay (mc);
         render();
-        check (mc.activeVoiceCountForTest() > 0,
+        check (SelfTestAccess::activeVoiceCount (mc) > 0,
                "F1: playing allocates a PM voice",
-               juce::String (mc.activeVoiceCountForTest()) + " voice(s)");
+               juce::String (SelfTestAccess::activeVoiceCount (mc)) + " voice(s)");
 
         mc.stopPlaybackForTest();
         for (int b = 0; b < 4; ++b) render();
-        check (mc.activeVoiceCountForTest() == 0,
+        check (SelfTestAccess::activeVoiceCount (mc) == 0,
                "F1: Stopped leaves the voice pool empty",
-               juce::String (mc.activeVoiceCountForTest()) + " voice(s)");
+               juce::String (SelfTestAccess::activeVoiceCount (mc)) + " voice(s)");
     }
 
     // --- 100 rapid clicks with blocks interleaved ------------------------
@@ -854,10 +854,10 @@ void upic::runTransportStateChecks (upic::SelfTest& t)
                "F1: 100 rapid Play/Stop clicks keep a legal state",
                juce::String (illegal) + " illegal state(s)");
         check (mc.transportStateForTest() == TS::stopped
-               && mc.activeVoiceCountForTest() == 0,
+               && SelfTestAccess::activeVoiceCount (mc) == 0,
                "F1: 100 rapid clicks leave no stuck voice",
                stateName (mc.transportStateForTest()) + ", "
-                   + juce::String (mc.activeVoiceCountForTest()) + " voice(s)");
+                   + juce::String (SelfTestAccess::activeVoiceCount (mc)) + " voice(s)");
         check (finite,
                "F1: the stress run produced no NaN or infinity");
     }

@@ -28,6 +28,10 @@
 //==============================================================================
 class UpicEngine
 {
+    // The suites drive the engine through this friend; its definition lives
+    // with the tests (Source/SelfTests/SelfTestAccess.h).
+    friend struct SelfTestAccess;
+
 public:
     UpicEngine() = default;
 
@@ -45,7 +49,6 @@ public:
 
     void prepare(double sampleRate_, int blockSize = 0);
 
-
     // v1.33.4 (M21): the vocoder's working memory (~50 KB per voice plus
     // the FFT engine) is prepared here, on the message thread, before the
     // page that needs it starts. The audio thread only reads it: an
@@ -57,7 +60,6 @@ public:
     void prepareSampleVocoderMemory (int voices);
 
     void prepareLiveVocoderMemory (int voices);
-
 
     // v1.15: the oscillator phase is free-running state - clearing it makes
     // every arc jump back to phase 0 mid-flight, which is a click. Only the
@@ -83,7 +85,6 @@ public:
     static double scrubMaterialPos(const upic::Arc& arc, double t, double ref, double matDur,
                                    const upic::Page::SpaceMap& map);
 
-
     // v1.32: the arc's SOUNDING pitch. The drawn pitch goes through the
     // arc's frequency space: with a discrete temperament (the UPIC's
     // "discrete/non-discrete" function) the continuum becomes a staircase
@@ -105,7 +106,6 @@ public:
     static double arcPitch (const upic::Arc& arc, double t,
                                    upic::Page::SpaceMap map, double modFactor = 1.0);
 
-
     // v1.33.4 (U6-C): the cursor-based pitch. The render walks the samples
     // of a block in order, so the arc's segment can be followed instead of
     // searched for every sample.
@@ -126,7 +126,6 @@ public:
         int align = 0;
     };
 
-
     // Time scale for a sample voice. Mode 1 (granular stretch) uses the same
     // arc-length mapping in normal playback and scrub; mode 2 (phase vocoder)
     // only maps onto the arc in the scrub preview. Mode 3 (granular no
@@ -141,13 +140,11 @@ public:
     // v1.30: the LIVE tab's granular grain/hop length (5-500 ms).
     void setLiveGrainMs(int ms);
 
-
     // Host publishes the live input ring each block (audio thread): frames up
     // to writeEnd are valid (absolute count), stereo ringA/ringB (B may be
     // null for mono). active=false silences mode-2 arcs entirely.
     void setLiveInput(const float* ringA, const float* ringB, int size,
                       long long writeEnd, bool active);
-
 
     // v1.21 (wave 19): the reversed live ring - the same content, mirrored in
     // time (the capture's write head moves backwards). The arcs with
@@ -155,14 +152,12 @@ public:
     void setLiveReverse(const float* ringA, const float* ringB, int size,
                         long long writeEnd, bool active);
 
-
     // Live pitch algorithm for mode-2 voices (safe from the message thread):
     // 0 = granular (v1.5 default), 1 = tape, 2 = phase vocoder. A change
     // drops the live voices so each re-anchors on its next contact.
     void setLivePitchMode(int mode);
 
     int getLivePitchMode() const;
-
 
     // Sample pitch algorithm for mode-1 voices (safe from the message
     // thread): 0 = varispeed (default - the slot plays back faster/slower
@@ -175,14 +170,12 @@ public:
 
     int getSamplePitchMode() const;
 
-
     // v1.33.4 (M24): the effective pitch algorithm of an arc - the arc's own
     // override (v1.33.4 / H7), or the tab's setting. The DSP and the latency
     // reporting share this rule: the old latency code consulted only the
     // global setting, so a page whose arc overrides it (a vocoder arc on a
     // granular page) reported the wrong latency to the host.
     int effectiveMode (const upic::Arc& arc, int globalMode) const;
-
 
     // Realtime render: playhead in seconds (page-local), outputs stereo (same mono sum).
     // Cost model: each arc only touches its active sample range, with the
@@ -207,7 +200,6 @@ public:
                 const std::vector<upic::Envelope>* ampTables = nullptr,
                 const std::vector<upic::ArcRenderOverride>* overrides = nullptr,
                 const std::vector<upic::ChannelMix>* mix = nullptr);
-
 
     // v1.33.4 (H8): the offline render, in blocks.
     //
@@ -303,7 +295,6 @@ public:
                            const std::vector<upic::SampleSlot>& slots,
                            juce::AudioBuffer<float>& dest, double destSampleRate, float masterGain);
 
-
     //==========================================================================
     // v1.33.4 (U6-B): the overload guard.
     //
@@ -333,29 +324,11 @@ public:
 
     GuardState guardState() const noexcept;
 
-
     // The app and the plugin turn the guard on in their prepare; the raw
     // engine leaves it off, so a test renders exactly what the score says.
     void setOverloadGuardEnabled (bool on) noexcept;
     // WP6.3: -1 renders every channel; 0 = Main; i+1 = bank channel i.
     void setChannelFilter (int ch) noexcept { channelFilter = ch; }
-
-
-    // 0 = off, a positive number = that many arcs (the policy does not
-    // adapt). The default is the adaptive policy.
-    void setGuardLimitForTest (int limit);
-
-
-    // the gain the guard is applying to an arc (1.0 = untouched)
-    float guardGainForTest (int id) const noexcept;
-
-    // F1: how many SOUNDING voice slots are live (an id >= 0). The
-    // oscillator phase slots are free-running state and survive a reset on
-    // purpose, so they are not counted. The transport's stop fade must leave
-    // the sample/PM/live pools empty once the state is Stopped; the selftest
-    // checks that no voice is stuck after a rapid Play/Stop sequence.
-    int activeVoiceCountForTest() const noexcept;
-
 
 private:
     double sampleRate = 44100.0;
@@ -398,7 +371,6 @@ private:
     int  mixChannel = 0;
     int  channelFilter = -1;
     void addToMix (int n, float v);
-
 
     // live input view (published each block by the host; audio thread only)
     const float* liveRingA = nullptr;
@@ -445,27 +417,22 @@ private:
     bool guardEnabled = false;       // the app/plugin turn it on in prepare
     float guardLoad = 0.0f;          // smoothed render time / block time
     int guardMaxArcs = 0;            // 0 = no limit
-    bool guardAdaptive = true;       // false after setGuardLimitForTest()
+    bool guardAdaptive = true;       // false after the guard limit is fixed
     int guardSilenced = 0;           // arcs skipped in the last block
     float guardThreshold = -1.0f;    // the level of the last arc kept
     bool guardOffline = false;       // the offline render must not shed arcs
 
     static unsigned guardHash (int id) noexcept;
 
-
     float guardGainOf (int id) const noexcept;
-
 
     // The standard backward-shift deletion: a hole must not break the probe
     // chain of the slots that follow it.
     void guardRemoveAt (unsigned i) noexcept;
 
-
     void guardSetGain (int id, float gain) noexcept;
 
-
     static float guardGainAt (float g0, float gStep, int n) noexcept;
-
 
     // ---- v1.33.4 (M21): the voice pools ----
     //
@@ -482,11 +449,9 @@ private:
 
     static LiveSlot* liveSlotFor (std::vector<LiveSlot>& pool, int id);
 
-
     // The phase of an arc, creating the slot if the arc is new. The slot's
     // phase is free-running state (v1.15), so it survives a reset.
     double& phaseFor (int id);
-
 
     void releasePhaseSlots();
 
@@ -502,7 +467,6 @@ private:
 
     void releasePmSlots();
 
-
     // Take a free slot for an arc, or make a new one. The pool's storage is
     // reserved, so this does not allocate (unless the pool is full, which
     // the piece format's arc cap rules out).
@@ -512,18 +476,15 @@ private:
 
     PmSlot* acquirePmSlot (int id);
 
-
     double overflowPhase = 0.0; // the fallback when the phase pool is full
 
     static float edgeFade(double t, double arcStart, double arcEnd);
-
 
     // Varispeed material position for a scrub reset: integrate the arc's
     // pitch ratio from the arc start to `t`, so a falling pitch curve still
     // advances the sample forward instead of flipping direction.
     static double pitchScaledPos(const upic::Arc& arc, double t, double ref, double matDur,
                                  const upic::Page::SpaceMap& map);
-
 
     // Material read: mono mix of the slot at a position in seconds, wrapped
     // over the seamless loop, linear interpolation (shared by every mode).
@@ -532,7 +493,6 @@ private:
     // read (the material's last frame comes first), so every pitch mode
     // works on the mirrored material without touching the shifter.
     static float readMaterial(const upic::SampleSlot& smp, double pos, bool mirrored);
-
 
     // Mode-1 voice: pitch follows the arc's frequency curve (ratio = arcFreq
     // / refFreq). Varispeed (the original behaviour) advances the material
@@ -551,7 +511,6 @@ private:
                          double rate = 1.0, bool freeze = false,
                          float g0 = 1.0f, float gStep = 0.0f);
 
-
     // Live input follows the arc's pitch: the selected live shifter (granular
     // / tape / phase vocoder) reads the host ring; ratio = arcFreq/refFreq
     // like mode 1. Voice state anchors on first contact (fresh after
@@ -565,7 +524,6 @@ private:
                        double invSr, const upic::Envelope* e, const upic::Envelope* ampTable,
                        const ModContext& mod, const upic::Page::SpaceMap& map,
                        double rate = 1.0, float g0 = 1.0f, float gStep = 0.0f);
-
 
     // WP6.3: -1 renders every channel; 0 = Main; i+1 = bank channel i.
     static const upic::Waveform* findWave(const std::vector<upic::Waveform>& v, int id);
@@ -590,7 +548,6 @@ private:
 bool writeWavFile (const juce::File& target,
                           const juce::AudioBuffer<float>& buf,
                           double sr);
-
 
 //==============================================================================
 // v1.33.4 (H8): the page rendered straight into a WAV file, block by block.
@@ -651,7 +608,6 @@ bool writePageToWavFile (const juce::File& target,
                                 int channelBucket = -1,
                                 const std::function<bool (int percent)>& progress = {},
                                 bool mono = false);
-
 
 //==============================================================================
 // The result of a stem export: the files that were really written, and how
