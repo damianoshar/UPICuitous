@@ -136,8 +136,8 @@ the shell work and route the write through `documentForTest()`.
    gone. The waveform editor and the two table editors followed, and then the
    library managers (`LibraryManager`, and the `LibraryRepository` redirect,
    which needs no friend because its root is already a free function) and the
-   shell's fifty-seven library doors. The remaining read/binding hooks are what
-   is left.
+   shell's fifty-two library doors. The score canvas followed. The remaining
+   read/binding hooks are what is left.
 
 ## The guardrails
 

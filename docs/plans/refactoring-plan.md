@@ -10176,3 +10176,37 @@ are untouched.
 **The gate.** App selftest 4,305/4,305, legacy fixture `8BF28ABA7975`
 unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS,
 boundaries 37/37 checker tests and 7 rules / 0 violations (90 source files).
+
+### The score-canvas record: the geometry and the hit testing (2026-12-10)
+
+**The problem.** `ScoreEditor` still carried twenty-one test-only hooks. The
+canvas's geometry (`timeStripHitRect`, `zoneRect`, `zoneTime`, the zone drag),
+the drawing paths (`commitLine`, `commitStroke`, the last arc's points,
+staircase, frequencies and count), the zone menu and its sieve settings
+(`applyZoneMenu`, `remaindersText`, `zoneSieveM`, `zoneSieveR`, `zoneTimeGrid`,
+`zoneStickiness`), and the hit testing's four doors (`arcsNear`, `pickArc`,
+`pickZone`, `zoneHandleAt`) - 114 call sites.
+
+**The friend.** `ScoreEditor` now names `friend struct SelfTestAccess;` beside
+the five editing-tool friends. The header reproduces each body against the
+canvas's private `page`, `strokePts`, `commitLine`, `commitStroke`,
+`beginZoneDrag`, `dragZoneTo`, `applyZoneMenu` and `remaindersText`, and reads
+the zones' `t0`/`t1`, `m`, `remainders`, `timeGrid` and `stickiness` directly.
+The four hit-testing doors go through the public `hitTester()` seam, so they
+stay the hit tester's own contract (R045).
+
+**The rewrite.** 114 call sites in eight suites. `sc->zoneRectForTest (id)`
+became `SelfTestAccess::zoneRect (*sc, id)`, `rig.ed.arcsNearForTest (p)` became
+`SelfTestAccess::arcsNear (rig.ed, p)`, and the static
+`ScoreEditor::remaindersTextForTest (r)` became
+`SelfTestAccess::remaindersText (r)`. The few comment lines that named the old
+doors were reworded to the helpers; the check bodies, their names and their
+order are unchanged.
+
+**What stays.** `hitTester()` remains the editor's public seam, the deferred
+`selectWaveformForTest` / `selectEnvelopeForTest` drivers stay, and the panels'
+open/close doors are untouched.
+
+**The gate.** App selftest 4,305/4,305, legacy fixture `8BF28ABA7975`
+unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS,
+boundaries 37/37 checker tests and 7 rules / 0 violations (90 source files).
