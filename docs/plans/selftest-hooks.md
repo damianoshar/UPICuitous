@@ -147,10 +147,12 @@ the shell work and route the write through `documentForTest()`.
    preview-route seams, the overlay cards, the transport and MIDI scrub
    drivers, the audio mailbox, the toolbar cards and the role bindings. The
    file picker's two launcher seams and the OSC receiver's dead hook went with
-   them. `MainComponent.h` now names seven hooks only, and each is a sanctioned
-   door rather than a mirror of a production method: the page and the scrub the
-   screenshot harness drives, the playback start/stop and seek the plugin smoke
-   test drives, `inputTapPeakForTest`, and `loadFromURLForTest`.
+   them. The plugin smoke test's three doors followed: it includes
+   `Source/SelfTests/SelfTestAccess.h` and drives `startPlayback`, `stopPlayback`
+   and `inputTapPeak` through the friend - the header is self-contained, so the
+   smoke project still compiles no suites' translation units. `MainComponent.h`
+   now names four hooks only, and each is a door the screenshot harness needs:
+   the page, the sample-extract scrub, the playhead seek and the URL load.
 
 ## The guardrails
 

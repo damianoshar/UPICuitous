@@ -10360,3 +10360,35 @@ compiling the suites into the smoke project.
 **The gate.** App selftest 4,305/4,305, legacy fixture `8BF28ABA7975`
 unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS,
 boundaries 37/37 checker tests and 7 rules / 0 violations.
+
+### The smoke test's doors leave the header (2026-12-10)
+
+**The problem.** Three hooks still existed for the plugin smoke test:
+`startPlaybackForTest`, `stopPlaybackForTest` and `inputTapPeakForTest`. The
+prior phase kept them because `UPICuitousPluginSmokeTest.vcxproj` compiles
+only `Plugin/*.cpp` and `Source/MainComponent*.cpp` - no suites' translation
+units - so the smoke test could not call the friend.
+
+**What moved.** `SelfTestAccess` gained `startPlayback`, `stopPlayback` and
+`inputTapPeak`; the peak body moved verbatim from `MainComponentInput.cpp`,
+with its comment about the last block's samples. `PluginSmokeTest.cpp` now
+includes `../Source/SelfTests/SelfTestAccess.h`: the header is self-contained
+(it includes the production headers it names), so no source list or project
+file changed. The smoke test's `mainComponentForTest()` door on `PluginSession`
+stays - that is the session's own accessor, not a shell hook.
+
+**The rewrite.** Forty-four suite sites for the two transport drivers
+(`mc.startPlaybackForTest()` to `SelfTestAccess::startPlayback (mc)`), and
+fourteen smoke sites: ten transport calls, including the four chained
+`p1.getSession().mainComponentForTest().startPlaybackForTest()` receivers, and
+the four `inputTapPeakForTest` reads.
+
+**What stays.** `MainComponent.h` now names four hooks, all the screenshot
+harness's doors: `pageForTest`, `sampleExtractScrubForTest`,
+`seekPlayheadForTest` and `loadFromURLForTest`. `Source/Main.cpp` remains B7's
+one sanctioned caller; the suites call the same four doors directly.
+
+**The gate.** App selftest 4,305/4,305, legacy fixture `8BF28ABA7975`
+unchanged, plugin 0.38.0, smoke 39/39 (the smoke test now compiles the test
+header), pluginval strictness 5 SUCCESS, boundaries 37/37 checker tests and
+7 rules / 0 violations.
