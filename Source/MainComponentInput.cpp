@@ -186,26 +186,6 @@ bool MainComponent::tapLiveInput(const juce::AudioSourceChannelInfo& info)
     return monitoring.load();
 }
 
-//==============================================================================
-// v1.33.4 (M24): the peak the input tap saw on a channel. The plugin smoke
-// test uses it to prove that the host's right input channel reaches the app
-// even when the host's output is mono (the old code passed only the output
-// bus's view, so the right input channel was never seen).
-float MainComponent::inputTapPeakForTest (int channel) const
-{
-    if (channel < 0 || channel >= inScratch.getNumChannels())
-        return 0.0f;
-
-    float peak = 0.0f;
-    // only the samples of the LAST block count: the scratch is prepared for
-    // the largest block a host may send (M6), so the rest is stale.
-    const int count = juce::jmin (inScratch.getNumSamples(),
-                                  inScratchUsed.load (std::memory_order_relaxed));
-    for (int i = 0; i < count; ++i)
-        peak = juce::jmax (peak, std::abs (inScratch.getSample (channel, i)));
-    return peak;
-}
-
 void MainComponent::handoffCapture()
 {
     capturing = false;

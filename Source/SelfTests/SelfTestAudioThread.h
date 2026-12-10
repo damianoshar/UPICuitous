@@ -526,7 +526,7 @@ void upic::runThreadValueChecks (upic::SelfTest& t)
                juce::String ((int) SelfTestAccess::transportState (mc)));
 
         // the message thread asks for the stop - the fade starts
-        mc.stopPlaybackForTest();
+        SelfTestAccess::stopPlayback (mc);
         check (SelfTestAccess::stopPending (mc),
                "M6 the stop asks the audio thread to fade out");
 

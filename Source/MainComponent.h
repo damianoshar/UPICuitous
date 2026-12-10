@@ -543,10 +543,6 @@ public:
     void loadDeviceChoice();
     void saveDeviceChoice() const;
     static bool sessionSettingsArePersistent() { return sessionSettingsPersistent; }
-    // v1.33.4 (M24): the peak the input tap saw on a channel - the plugin
-    // smoke test checks that the host's right input channel reaches the app
-    // even when the host's output is mono.
-    float inputTapPeakForTest (int channel) const;
     // --- F1: the transport state machine (2026-11-17) ---
     // Stopped -> Starting (Play) -> Playing; Playing -> Stopping (Stop) ->
     // Stopped. Play while Starting/Playing is a no-op; Stop while Stopped/
@@ -558,8 +554,6 @@ public:
     // the engine reset, the playhead and the button; the machine says what
     // a request does and holds the one atomic.
     using TransportState = upic::TransportState;
-    void startPlaybackForTest() { startPlayback(); }
-    void stopPlaybackForTest() { stopPlayback(); }
     void seekPlayheadForTest (double t) { seekPlayhead (t); }
     // --- F4 (2026-11-17): the focus views --------------------------------
     // A focus view maximises one panel: the score, the wave editor or the

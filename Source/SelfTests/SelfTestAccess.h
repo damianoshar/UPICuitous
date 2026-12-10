@@ -1537,6 +1537,23 @@ struct SelfTestAccess
         return mc.playRate.load (std::memory_order_relaxed);
     }
 
+    static void startPlayback (MainComponent& mc) { mc.startPlayback(); }
+    static void stopPlayback (MainComponent& mc)  { mc.stopPlayback(); }
+    static float inputTapPeak (const MainComponent& mc, int channel)
+    {
+        if (channel < 0 || channel >= mc.inScratch.getNumChannels())
+            return 0.0f;
+
+        float peak = 0.0f;
+        // only the samples of the LAST block count: the scratch is prepared for
+        // the largest block a host may send (M6), so the rest is stale.
+        const int count = juce::jmin (mc.inScratch.getNumSamples(),
+                                      mc.inScratchUsed.load (std::memory_order_relaxed));
+        for (int i = 0; i < count; ++i)
+            peak = juce::jmax (peak, std::abs (mc.inScratch.getSample (channel, i)));
+        return peak;
+    }
+
     // --- the toolbar cards and the role bindings --------------------------
     static int toolbarCardCount (const MainComponent& mc) { return (int) mc.toolbarGroups.size(); }
     static juce::Rectangle<int> toolbarCardBounds (const MainComponent& mc, int i)

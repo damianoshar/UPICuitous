@@ -355,7 +355,7 @@ void upic::runUndoHistoryChecks (SelfTest& t)
         auto mcHolder = std::make_unique<MainComponent> (true);
         auto& mc = *mcHolder;
         mc.prepareToPlay (512, 44100.0);
-        mc.startPlaybackForTest();
+        SelfTestAccess::startPlayback (mc);
         const bool wasRunning = SelfTestAccess::transportState (mc) != MainComponent::TransportState::stopped;
         check (wasRunning, "the transport is running before the undo");
 

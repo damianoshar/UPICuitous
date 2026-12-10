@@ -551,7 +551,7 @@ void upic::runSequenceChecks (upic::SelfTest& t)
         // the ordinary transport Stop releases the sequence source
         SelfTestAccess::seqPlayToggle (mc);
         check (SelfTestAccess::seqPlayActive (mc), "sequences: sequence playback is armed");
-        mc.stopPlaybackForTest();
+        SelfTestAccess::stopPlayback (mc);
         check (! SelfTestAccess::seqPlayActive (mc),
                "sequences: the ordinary Stop returns to the internal transport");
     }

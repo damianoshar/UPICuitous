@@ -723,13 +723,13 @@ void upic::runTransportStateChecks (upic::SelfTest& t)
                "F1: a second Play while Playing is a no-op",
                juce::String (SelfTestAccess::engineResetCount (mc) - reset0) + " reset(s)");
 
-        mc.stopPlaybackForTest();
+        SelfTestAccess::stopPlayback (mc);
         check (SelfTestAccess::transportState (mc) == TS::stopping
                && SelfTestAccess::isPlaying (mc) && SelfTestAccess::stopPending (mc),
                "F1: Stop enters Stopping",
                stateName (SelfTestAccess::transportState (mc)));
 
-        mc.stopPlaybackForTest();
+        SelfTestAccess::stopPlayback (mc);
         check (SelfTestAccess::transportState (mc) == TS::stopping,
                "F1: a second Stop while Stopping is a no-op",
                stateName (SelfTestAccess::transportState (mc)));
@@ -747,7 +747,7 @@ void upic::runTransportStateChecks (upic::SelfTest& t)
                "peak " + juce::String (silentPeak, 6));
 
         const int seeksAtIdle = SelfTestAccess::seekCount (mc);
-        mc.stopPlaybackForTest();
+        SelfTestAccess::stopPlayback (mc);
         check (SelfTestAccess::transportState (mc) == TS::stopped
                && SelfTestAccess::seekCount (mc) == seeksAtIdle,
                "F1: Stop while Stopped is a no-op",
@@ -762,7 +762,7 @@ void upic::runTransportStateChecks (upic::SelfTest& t)
                "F1: the transport plays again for the cancel check",
                stateName (SelfTestAccess::transportState (mc)));
 
-        mc.stopPlaybackForTest();
+        SelfTestAccess::stopPlayback (mc);
         float stopLast = 0.0f;
         render (nullptr, &stopLast);
         check (stopLast > 0.1f && stopLast < 0.95f,
@@ -789,7 +789,7 @@ void upic::runTransportStateChecks (upic::SelfTest& t)
                "F1: the cancelled fade ramps back to Playing",
                stateName (SelfTestAccess::transportState (mc)));
 
-        mc.stopPlaybackForTest();
+        SelfTestAccess::stopPlayback (mc);
         for (int b = 0; b < 4; ++b) render();
         check (SelfTestAccess::transportState (mc) == TS::stopped,
                "F1: the transport settles after the cancel",
@@ -812,7 +812,7 @@ void upic::runTransportStateChecks (upic::SelfTest& t)
                "F1: playing allocates a PM voice",
                juce::String (SelfTestAccess::activeVoiceCount (mc)) + " voice(s)");
 
-        mc.stopPlaybackForTest();
+        SelfTestAccess::stopPlayback (mc);
         for (int b = 0; b < 4; ++b) render();
         check (SelfTestAccess::activeVoiceCount (mc) == 0,
                "F1: Stopped leaves the voice pool empty",
@@ -830,7 +830,7 @@ void upic::runTransportStateChecks (upic::SelfTest& t)
         for (int i = 0; i < 100; ++i)
         {
             if (i % 2 == 0) SelfTestAccess::clickPlay (mc);
-            else            mc.stopPlaybackForTest();
+            else            SelfTestAccess::stopPlayback (mc);
 
             if (! stateIsLegal (SelfTestAccess::transportState (mc)))
                 ++illegal;
@@ -847,7 +847,7 @@ void upic::runTransportStateChecks (upic::SelfTest& t)
         }
 
         // end on a Stop and let the last fade (and any start ramp) settle
-        mc.stopPlaybackForTest();
+        SelfTestAccess::stopPlayback (mc);
         for (int b = 0; b < 8; ++b) render();
 
         check (illegal == 0,
@@ -920,7 +920,7 @@ void upic::runTransportStateChecks (upic::SelfTest& t)
                "F1: the rewind renders from the page start",
                juce::String (SelfTestAccess::publishedPlayhead (mc), 4));
 
-        mc.stopPlaybackForTest();
+        SelfTestAccess::stopPlayback (mc);
         for (int b = 0; b < 4; ++b) render();
     }
 

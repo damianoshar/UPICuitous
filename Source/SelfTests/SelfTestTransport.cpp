@@ -65,14 +65,14 @@ void upic::runTransportPreviewCharacterizationChecks (upic::SelfTest& t)
     // (and settle) as far as the target needs.
     auto driveTo = [&] (TS target)
     {
-        mc.stopPlaybackForTest();
+        SelfTestAccess::stopPlayback (mc);
         settle (6);
         if (target == TS::stopped) return;
         SelfTestAccess::clickPlay (mc);
         if (target == TS::starting) return;
         settle (4);
         if (target == TS::playing) return;
-        mc.stopPlaybackForTest();   // stopping
+        SelfTestAccess::stopPlayback (mc);   // stopping
     };
 
     // --- every state is reachable ------------------------------------------
@@ -106,7 +106,7 @@ void upic::runTransportPreviewCharacterizationChecks (upic::SelfTest& t)
 
         driveTo (TS::stopped);
         const int seeks = SelfTestAccess::seekCount (mc);
-        mc.stopPlaybackForTest();
+        SelfTestAccess::stopPlayback (mc);
         check (SelfTestAccess::transportState (mc) == TS::stopped
                && ! SelfTestAccess::isPlaying (mc) && ! SelfTestAccess::stopPending (mc)
                && SelfTestAccess::seekCount (mc) == seeks,
@@ -124,7 +124,7 @@ void upic::runTransportPreviewCharacterizationChecks (upic::SelfTest& t)
                "R0 the table: Play from Starting is a no-op",
                stateName (SelfTestAccess::transportState (mc)));
 
-        mc.stopPlaybackForTest();
+        SelfTestAccess::stopPlayback (mc);
         check (SelfTestAccess::transportState (mc) == TS::stopping
                && SelfTestAccess::isPlaying (mc) && SelfTestAccess::stopPending (mc),
                "R0 the table: Stop from Starting begins the fade",
@@ -147,7 +147,7 @@ void upic::runTransportPreviewCharacterizationChecks (upic::SelfTest& t)
                "R0 the table: Play from Playing is a no-op",
                stateName (SelfTestAccess::transportState (mc)));
 
-        mc.stopPlaybackForTest();
+        SelfTestAccess::stopPlayback (mc);
         check (SelfTestAccess::transportState (mc) == TS::stopping
                && SelfTestAccess::isPlaying (mc) && SelfTestAccess::stopPending (mc),
                "R0 the table: Stop from Playing begins the fade",
@@ -167,8 +167,8 @@ void upic::runTransportPreviewCharacterizationChecks (upic::SelfTest& t)
                "R0 the table: Play from Stopping cancels the fade",
                stateName (SelfTestAccess::transportState (mc)));
 
-        mc.stopPlaybackForTest();
-        mc.stopPlaybackForTest();
+        SelfTestAccess::stopPlayback (mc);
+        SelfTestAccess::stopPlayback (mc);
         check (SelfTestAccess::transportState (mc) == TS::stopping,
                "R0 the table: Stop from Stopping is a no-op",
                stateName (SelfTestAccess::transportState (mc)));
@@ -192,7 +192,7 @@ void upic::runTransportPreviewCharacterizationChecks (upic::SelfTest& t)
                "R0 a freeze is refused while Playing",
                juce::String ((int) SelfTestAccess::audioPreviewRoute (mc)));
 
-        mc.stopPlaybackForTest();
+        SelfTestAccess::stopPlayback (mc);
         check (SelfTestAccess::transportState (mc) == TS::stopping,
                "R0 the fade is under way for the Stopping check",
                stateName (SelfTestAccess::transportState (mc)));
@@ -229,7 +229,7 @@ void upic::runTransportPreviewCharacterizationChecks (upic::SelfTest& t)
                juce::String ((int) SelfTestAccess::audioPreviewRoute (mc)));
 
         // Stop while Stopped is a no-op: the preview keeps the route.
-        mc.stopPlaybackForTest();
+        SelfTestAccess::stopPlayback (mc);
         check (SelfTestAccess::audioPreviewRoute (mc) == AudioPreviewRoute::scrub,
                "R0 Stop while Stopped leaves the preview route alone",
                juce::String ((int) SelfTestAccess::audioPreviewRoute (mc)));

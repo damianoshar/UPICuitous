@@ -71,7 +71,7 @@ namespace
     void settleStop (MainComponent& mc, const juce::AudioSourceChannelInfo& info,
                      juce::AudioBuffer<float>& out)
     {
-        mc.stopPlaybackForTest();
+        SelfTestAccess::stopPlayback (mc);
         for (int i = 0; i < 100 && SelfTestAccess::isPlaying (mc); ++i)
         {
             out.clear();
@@ -411,7 +411,7 @@ void upic::runPreviewRouterChecks (upic::SelfTest& t)
            "R6.3 an A/B toggle publishes a new extraction generation");
 
     // --- transport start ends every route ----------------------------------
-    mc.startPlaybackForTest();
+    SelfTestAccess::startPlayback (mc);
     check (SelfTestAccess::audioPreviewRoute (mc) == AudioPreviewRoute::none
            && SelfTestAccess::sampleExtractPreviewRoute (mc) == SampleExtractRoute::none
            && SelfTestAccess::sampleExtractPublishedRouteIsNone (mc)

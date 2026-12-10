@@ -127,7 +127,7 @@ void upic::runTransportMachineChecks (upic::SelfTest& t)
     SelfTestAccess::clickPlay (mc);
     checkState (TS::playing, "R6.1 Play while Playing is a no-op");
 
-    mc.stopPlaybackForTest();
+    SelfTestAccess::stopPlayback (mc);
     checkState (TS::stopping, "R6.1 Stop from Playing enters Stopping");
     check (SelfTestAccess::isPlaying (mc) && SelfTestAccess::stopPending (mc),
            "R6.1 Stopping is active with a stop pending");
@@ -140,13 +140,13 @@ void upic::runTransportMachineChecks (upic::SelfTest& t)
     render();
     checkState (TS::stopped, "R6.1 the stop fade completes on the third block");
 
-    mc.stopPlaybackForTest();
+    SelfTestAccess::stopPlayback (mc);
     checkState (TS::stopped, "R6.1 Stop while Stopped is a no-op");
 
     // The idle Stop is a no-op for the state and for the message playhead:
     // only the stop posted by the audio thread knows where the run landed.
     mc.seekPlayheadForTest (1.0);
-    mc.stopPlaybackForTest();
+    SelfTestAccess::stopPlayback (mc);
     check (SelfTestAccess::playhead (mc) == 1.0,
            "R6.1 Stop while Stopped leaves the message playhead alone",
            juce::String (SelfTestAccess::playhead (mc), 4));
@@ -156,13 +156,13 @@ void upic::runTransportMachineChecks (upic::SelfTest& t)
     SelfTestAccess::clickPlay (mc);
     settle (3);
     checkState (TS::playing, "R6.1 the transport plays again for the cancel check");
-    mc.stopPlaybackForTest();
+    SelfTestAccess::stopPlayback (mc);
     checkState (TS::stopping, "R6.1 the fade is under way for the cancel check");
     SelfTestAccess::clickPlay (mc);
     checkState (TS::playing, "R6.1 Play while Stopping cancels the fade at once");
-    mc.stopPlaybackForTest();
+    SelfTestAccess::stopPlayback (mc);
     checkState (TS::stopping, "R6.1 Stop begins the fade again");
-    mc.stopPlaybackForTest();
+    SelfTestAccess::stopPlayback (mc);
     checkState (TS::stopping, "R6.1 Stop while Stopping is a no-op");
     settle (3);
     checkState (TS::stopped, "R6.1 the cancelled run settles in Stopped");
@@ -175,7 +175,7 @@ void upic::runTransportMachineChecks (upic::SelfTest& t)
     mc.prepareToPlay (512, 44100.0);
     checkState (TS::playing, "R6.1 a preparation settles Starting to Playing");
 
-    mc.stopPlaybackForTest();
+    SelfTestAccess::stopPlayback (mc);
     checkState (TS::stopping, "R6.1 the transport is stopping before the preparation");
     mc.prepareToPlay (512, 44100.0);
     checkState (TS::stopped, "R6.1 a preparation settles Stopping to Stopped");
@@ -186,7 +186,7 @@ void upic::runTransportMachineChecks (upic::SelfTest& t)
     mc.prepareToPlay (512, 44100.0);
     checkState (TS::playing, "R6.1 a preparation leaves Playing alone");
 
-    mc.stopPlaybackForTest();
+    SelfTestAccess::stopPlayback (mc);
     settle (3);
     checkState (TS::stopped, "R6.1 the transport is stopped before the preparation");
     mc.prepareToPlay (512, 44100.0);
@@ -199,7 +199,7 @@ void upic::runTransportMachineChecks (upic::SelfTest& t)
     checkState (TS::starting, "R6.1 Play enters Starting at 8 kHz");
     render();
     checkState (TS::playing, "R6.1 the start fade completes in one block at 8 kHz");
-    mc.stopPlaybackForTest();
+    SelfTestAccess::stopPlayback (mc);
     checkState (TS::stopping, "R6.1 Stop enters Stopping at 8 kHz");
     render();
     checkState (TS::stopped, "R6.1 the stop fade completes in one block at 8 kHz");
@@ -349,30 +349,30 @@ void upic::runTransportMachineChecks (upic::SelfTest& t)
             switch (c.from)
             {
                 case TS::stopped:
-                    mc.stopPlaybackForTest();
+                    SelfTestAccess::stopPlayback (mc);
                     settle (3);
                     break;
                 case TS::starting:
-                    mc.stopPlaybackForTest();
+                    SelfTestAccess::stopPlayback (mc);
                     settle (3);
                     SelfTestAccess::clickPlay (mc);
                     break;
                 case TS::playing:
-                    mc.stopPlaybackForTest();
+                    SelfTestAccess::stopPlayback (mc);
                     settle (3);
                     SelfTestAccess::clickPlay (mc);
                     mc.prepareToPlay (512, 44100.0); // settles Starting -> Playing
                     break;
                 case TS::stopping:
-                    mc.stopPlaybackForTest();
+                    SelfTestAccess::stopPlayback (mc);
                     settle (3);
                     SelfTestAccess::clickPlay (mc);
-                    mc.stopPlaybackForTest();
+                    SelfTestAccess::stopPlayback (mc);
                     break;
             }
 
             if (c.play) SelfTestAccess::clickPlay (mc);
-            else       mc.stopPlaybackForTest();
+            else       SelfTestAccess::stopPlayback (mc);
 
             // the shell's state is the machine's state, and the shell walked
             // the machine's table

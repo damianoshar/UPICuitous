@@ -302,7 +302,7 @@ inline void runWP7IndependenceChecks (SelfTest& t)
             SelfTestAccess::sampleExtractFreeze (mc, 0.2);
             check (SelfTestAccess::audioPreviewRoute (mc) == AudioPreviewRoute::freeze,
                    "wp7 routes: the freeze route is armed before transport start");
-            mc.startPlaybackForTest();
+            SelfTestAccess::startPlayback (mc);
             check (SelfTestAccess::audioPreviewRoute (mc) == AudioPreviewRoute::none
                    && ! SelfTestAccess::scrubPreviewActive (mc)
                    && ! SelfTestAccess::scrubFreezeActive (mc),
@@ -310,7 +310,7 @@ inline void runWP7IndependenceChecks (SelfTest& t)
             mc.sampleExtractScrubForTest (0.2);
             check (SelfTestAccess::audioPreviewRoute (mc) == AudioPreviewRoute::none,
                    "wp7 routes: a running transport refuses an ordinary preview");
-            mc.stopPlaybackForTest();
+            SelfTestAccess::stopPlayback (mc);
             check (SelfTestAccess::audioPreviewRoute (mc) == AudioPreviewRoute::none
                    && ! SelfTestAccess::scrubPreviewActive (mc),
                    "wp7 routes: Stop does not revive the ordinary preview");
@@ -446,8 +446,8 @@ inline void runWP7IndependenceChecks (SelfTest& t)
             // Stop must not revive the ordinary preview either. The block
             // after the stop fade is silent.
             mc.sampleExtractScrubForTest (0.2);
-            mc.startPlaybackForTest();
-            mc.stopPlaybackForTest();
+            SelfTestAccess::startPlayback (mc);
+            SelfTestAccess::stopPlayback (mc);
             for (int i = 0; i < 200 && SelfTestAccess::isPlaying (mc); ++i)
                 mc.getNextAudioBlock (info);
             out.clear();

@@ -286,7 +286,7 @@ void upic::runAudioRuntimeChecks (upic::SelfTest& t)
                "R6.4 the preparation publishes the device's rate",
                juce::String (mc.getAudioSampleRate()));
 
-        mc.startPlaybackForTest();
+        SelfTestAccess::startPlayback (mc);
         juce::AudioBuffer<float> out (2, 512);
         juce::AudioSourceChannelInfo info (&out, 0, out.getNumSamples());
         double energy = 0.0;
@@ -417,7 +417,7 @@ void upic::runAudioRuntimeChecks (upic::SelfTest& t)
         check (mc.loadFromVar (juce::JSON::parse (onePagePiece)),
                "R6.4 the buffer fixture loads");
         mc.prepareToPlay (512, sr);
-        mc.startPlaybackForTest();
+        SelfTestAccess::startPlayback (mc);
 
         juce::AudioBuffer<float> out (2, 4096);
         juce::AudioSourceChannelInfo info (&out, 0, out.getNumSamples());
