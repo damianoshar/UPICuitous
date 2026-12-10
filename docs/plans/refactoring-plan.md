@@ -10134,3 +10134,45 @@ the open doors, like the other panels' open/close hooks.
 **The gate.** App selftest 4,305/4,305, legacy fixture `8BF28ABA7975`
 unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS,
 boundaries 37/37 checker tests and 7 rules / 0 violations (90 source files).
+
+### The library-manager record: the managers and the shell doors (2026-12-10)
+
+**The problem.** The user library kept three layers of test-only surface. The
+managers (`LibraryManager`, twelve hooks) exposed their private list, selection,
+mode and source counters. The repository (`upic::library_repository`, three
+hooks) exposed its root redirect. The shell re-exported fifty-two of those as
+`libraryWaveItemCountForTest`, `waveLibraryRenameModeForTest`,
+`libraryImportWaveTransactionForTest`, `refreshUserLibraryForTest` and so on -
+145 call sites in all.
+
+**The friend.** `LibraryManager` now names `friend struct SelfTestAccess;`, so
+the suite reads `activeItems()`, `selected`, `mode`, `currentSource`,
+`sourceChangeCount`, `userItems` and `pieceItems` through the header. The
+repository is a namespace, so it needs no friend: its root redirect is already
+a free function (`rootOverride()`) and the suite's `setLibraryRoot`,
+`clearLibraryRoot` and `libraryRootIsOverridden` call it from the test header.
+
+**The rewrite.** The shell's fifty-two doors are gone. The suite names a
+manager the way the library names asset kinds - `SelfTestAccess::libraryItemCount
+(mc, upic::UserAssetKind::Wave)` - and one `libraryManager (mc, kind)` switch
+maps the kind to `waveLib`, `envLib`, `ampTableEd.library`,
+`freqTableEd.library` or `seqPanel.library`. The transaction-exact imports keep
+the one `beginEdit` / `endEdit` boundary inside the helper
+(`libraryImportWaveTransaction (mc)` and its four siblings), and the publish
+doors call `mc.libraryPublishWave()` and friends. The filename, selection,
+source and mode reads moved to the manager-level helpers; the check bodies,
+their names and their order are unchanged.
+
+**The dead ones.** Thirteen had no caller and were dropped: the manager's
+`selectedIndexForTest`, `isUserSourceForTest`, `sourceChangeCountForTest` and
+`pieceItemCountForTest`; the shell's four `*UserItemCountForTest` reads (only
+the wave manager's user count was ever read) and the five plain
+`libraryImport*ForTest` doors (the suites use the transaction variants).
+
+**What stays.** `selectWaveformForTest` and `selectEnvelopeForTest` remain the
+document/editor drivers the pilot note defers, and the panels' open/close doors
+are untouched.
+
+**The gate.** App selftest 4,305/4,305, legacy fixture `8BF28ABA7975`
+unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS,
+boundaries 37/37 checker tests and 7 rules / 0 violations (90 source files).
