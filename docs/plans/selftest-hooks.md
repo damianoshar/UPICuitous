@@ -93,15 +93,16 @@ new `*ForTest` hook.
 
 The four remaining document-touching hooks (`selectWaveformForTest`,
 `selectEnvelopeForTest`, `selectArcsAndSyncForTest`, `setSampleSlotForTest`)
-are **not** mirrors - they also re-bind an editor and refresh the shell - so
-they stay as drivers for now. A later phase can split the document write from
-the shell work and route the write through `documentForTest()`.
+were **not** mirrors - they also re-bind an editor and refresh the shell - so
+they stayed drivers instead of being split. They moved to `SelfTestAccess`
+with the rest of the shell's drivers, as `selectWaveform`, `selectEnvelope`,
+`selectArcsAndSync` and `setSampleSlot`.
 
 ## The remaining cohorts
 
-1. **Snapshot publisher.** `snapshotPublisherForTest()` returns an object the
-   shell already owns; the suite can read it directly, as the document pilot
-   does. Small and safe.
+1. **Snapshot publisher.** `snapshotPublisherForTest()` returned an object the
+   shell already owns; it went with the shell's reading doors, and the suite
+   reads the production member through `SelfTestAccess::snapshotPublisher (mc)`.
 2. **The 157 `member_read` hooks.** These read `curPage()`, `channels`,
    `waveforms`, `sequences` and so on. The page's field mirrors - the
    duration, the spaces, the space definitions, the group fields, the group
@@ -128,7 +129,8 @@ the shell work and route the write through `documentForTest()`.
    the workspace drag, the arc-list callbacks and the two editor toggles - so
    the production header names nothing test-only but the one `friend`
    declaration. `sampleExtractScrubForTest` stays: the screenshot harness in
-   `Source/Main.cpp` drives it. The panels' own setters and drivers remain.
+   `Source/Main.cpp` drives it. The panels' own setters and drivers followed
+   into the same friend.
 4. **The 252 delegation bridges.** The shell re-exports a panel's hook. The
    panels now name `friend struct SelfTestAccess;` too: the mixer, group,
    sequence, performance and sample-extraction panels are done - their drivers
@@ -174,9 +176,10 @@ the shell work and route the write through `documentForTest()`.
   behaviour. The rule's other half - a `*ForTest` declaration outside a
   designated test-access header - has its header now
   (`Source/SelfTests/SelfTestAccess.h`, plus the read helpers in
-  `SelfTestPageAccess.h`); it can be enforced once the panels' hooks and the
-  shell's delegation bridges have moved in and the header's hook names are
-  gone.
+  `SelfTestPageAccess.h`); the panels' hooks and the shell's delegation
+  bridges have moved in, so a header-side check now needs only two
+  exemptions: the four harness doors and the preview-route atomics the audio
+  thread polls.
 - Every cohort is a gated phase: the app selftest, the legacy fixture, the
   plugin, the smoke test and pluginval must stay green, and no check may
   change its meaning.

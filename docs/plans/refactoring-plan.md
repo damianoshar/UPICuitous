@@ -10421,3 +10421,51 @@ session.
 **The gate.** App selftest 4,305/4,305, legacy fixture `8BF28ABA7975`
 unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS,
 boundaries 37/37 checker tests and 7 rules / 0 violations.
+
+### The leftover audit (2026-12-10)
+
+**The question.** After the last door left, the tree was scanned for anything
+test-only the hook phases had missed: `*ForTest` names, unreachable helpers,
+unused friends, stale test-facing comments and the teardown regression's
+observer.
+
+**The hook surface.** `Source/` and `Plugin/` name nine live `*ForTest`
+identifiers outside `Source/SelfTests/`, and all nine are the sanctioned
+surface: the four `MainComponent.h` doors (`pageForTest`,
+`sampleExtractScrubForTest`, `seekPlayheadForTest`, `loadFromURLForTest`) and
+the five `*ForTest`-named preview-route atomics the audio thread reads and
+writes; `audioPreviewRouteTestOverride` sits beside them for the same
+audio-thread reason. The only production callers are `Source/Main.cpp`'s four door calls
+and the six atomic uses in `MainComponentAudio.cpp`; B7 still passes. The
+test side's 176 `ForTest` mentions all resolve to those doors and atomics -
+two comments still named `setGuardLimitForTest` and `setCurrentPageForTest`,
+and now name the `SelfTestAccess` helpers instead.
+
+**The dead helper sweep.** `SelfTestAccess.h` defines 340 helpers under 327
+names; a call-graph closure from every external use and address-taken
+reference left none unreachable. Three helpers had no call sites at all -
+`sampleMaterialControlLabel`, `liveInputControlLabel` and `transformGroup` -
+and were removed (11 lines).
+
+**The friend audit.** All fourteen `friend struct SelfTestAccess`
+declarations are exercised through private members, so none is an unused
+grant. Thirteen headers name the friend directly; `StandaloneAudioHost.h`
+uses the global `::` form beside its forward declaration, the form MSVC needs
+there.
+
+**The observer field.** `AudioRuntime::Gate::closed` was the one remaining
+test-only field in production code: its release store was read only by the
+teardown regression. `closeGate()` already publishes the same instant through
+the gate's production `alive` flag, set false under the same lock, so the
+field and its store went. `SelfTestAccess` now aliases `alive` through
+`audioPreviewCallbackGateAliveFlag`, and the shutdown checks assert the same
+transitions against it.
+
+**The stale sweep.** No `*ForTest` files, `.orig`, `.bak`, `.rej` or `.tmp`
+files remain outside `Builds/`. The architecture note's future-tense cohorts
+(the four document drivers, the snapshot publisher, the panels' drivers and
+the header-side half of B7) were brought up to date.
+
+**The gate.** App selftest 4,305/4,305, legacy fixture `8BF28ABA7975`
+unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS,
+boundaries 37/37 checker tests and 7 rules / 0 violations.
