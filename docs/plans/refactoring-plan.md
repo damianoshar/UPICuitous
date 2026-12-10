@@ -10296,3 +10296,67 @@ shell's comments describe production members and stayed.
 **The gate.** App selftest 4,305/4,305, legacy fixture `8BF28ABA7975`
 unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS,
 boundaries 37/37 checker tests and 7 rules / 0 violations.
+
+### The shell's drive/write hooks leave the header (2026-12-10)
+
+**The problem.** After the reading doors left, `MainComponent.h` still carried
+the setters and the drivers: the panel and editor openers, the page and
+selection setters, the sample-slot install and the extraction's two render
+checks, the preview-route arbitration seams, the overlay cards, the transport
+and MIDI scrub drivers, the audio mailbox, the toolbar cards and the role
+bindings. Eighty-eight declarations, nine bodies in the three implementation
+files, the file picker's two launcher seams and the OSC receiver's one dead
+hook.
+
+**What moved.** All bodies moved to `SelfTestAccess` unchanged: the panel and
+editor openers (frequency table, amp table, channel, group, sequence,
+performance, sample extraction); the page and selection drivers
+(`setCurrentPage`, `pageCount`, `pageArcCount`, `waveformSample`,
+`selectWaveform`, `selectEnvelope`, `selectArcs`, `selectArcsAndSync`,
+`selectedArcCount`, `setTransformScope`, `modApply`, `envelopePoints`,
+`setWorkspaceSplit`); `setSampleSlot` with the loader's channel, length, rate,
+finiteness and total-byte limits; the extraction's cycle/active/route checks
+and `sampleExtractSnapshotUsesSourceChannel` /
+`sampleExtractRenderedMatchesIsolatedWave`; the preview-route seams (the
+override token, the skip-snapshot flag, the claim pause/resume, the seen route
+and generation, the published-route test and the gate's aliasing observer);
+the device manager and current device; the three overlays and their card
+rects; the transport's published playhead and the two serials; the MIDI poll
+and scrub; the mailbox drain and count; the toolbar cards; the material,
+sieve, frequency, sequence, channel, modulation, sample-material, live-input
+and phase-modulation role bindings; `voiceButtonBounds`; `focusActive`; and the
+file picker's `setFileLauncher`/`clearFileLauncher`.
+
+**The dead.** `transformScopeForTest` had no caller and went without a helper;
+`handleMessageForTest` on the OSC receiver was dead too. The file picker's
+launcher seam stays in `detail::launcherOverride()` - the helper is the only
+writer.
+
+**The rewrite.** 452 sites in thirty-eight suites, `mc.setCurrentPageForTest
+(2)` to `SelfTestAccess::setCurrentPage (mc, 2)`, `mc.overlayForTest ("audio")`
+to `SelfTestAccess::overlay (mc, "audio")`, `mc->deviceManagerForTest()` to
+`SelfTestAccess::deviceManager (*mc)`. `SampleExtractRoute` and
+`AudioPreviewRoute` are global enums; `MainComponent::TransformScope`,
+`MainComponent::FocusPanel` and `MainComponent::kAudioMessageSlots` need the
+shell's qualification inside the helpers. Six of the 452 are the file picker's
+free functions (`upic::file_picker::setLauncherForTest (l)` became
+`SelfTestAccess::setFileLauncher (l)`).
+
+**The comments.** The doc comments that described only a moved mirror went with
+it (the overlay hooks' `R1.3` banner, the WP6.4/WP8/WP9 test-accessor banners,
+the toolbar and role-binding notes, the mailbox notes). The comments that
+describe production members stayed.
+
+**What stays.** `MainComponent.h` now names seven hooks, and each is a
+sanctioned door rather than a mirror of a production method: `pageForTest` and
+`sampleExtractScrubForTest` for the screenshot harness in `Source/Main.cpp`,
+`startPlaybackForTest`, `stopPlaybackForTest` and `inputTapPeakForTest` for the
+plugin smoke test, `seekPlayheadForTest` for the screenshot harness, and
+`loadFromURLForTest` for its piece load. The smoke test's three calls stay
+because its project compiles only `Plugin/*.cpp` and
+`Source/MainComponent*.cpp` - not `Source/SelfTests`; moving them would mean
+compiling the suites into the smoke project.
+
+**The gate.** App selftest 4,305/4,305, legacy fixture `8BF28ABA7975`
+unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS,
+boundaries 37/37 checker tests and 7 rules / 0 violations.

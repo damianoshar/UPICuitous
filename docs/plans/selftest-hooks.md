@@ -141,8 +141,16 @@ the shell work and route the write through `documentForTest()`.
    `MidiHub`'s message and seam doors; the typedefs stay because the private
    seams need them). The shell's reading doors followed - the document and the
    banks, the router's and the runtime's state, the transport, the workspace and
-   the layout readings - so `MainComponent.h` now carries only the drivers and
-   the setters. The remaining drive/write hooks are what is left.
+   the layout readings - so `MainComponent.h` carried only the drivers and the
+   setters. Those followed: the panel and editor openers, the page and
+   selection drivers, the sample-slot install and the extraction's checks, the
+   preview-route seams, the overlay cards, the transport and MIDI scrub
+   drivers, the audio mailbox, the toolbar cards and the role bindings. The
+   file picker's two launcher seams and the OSC receiver's dead hook went with
+   them. `MainComponent.h` now names seven hooks only, and each is a sanctioned
+   door rather than a mirror of a production method: the page and the scrub the
+   screenshot harness drives, the playback start/stop and seek the plugin smoke
+   test drives, `inputTapPeakForTest`, and `loadFromURLForTest`.
 
 ## The guardrails
 
