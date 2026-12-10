@@ -566,6 +566,8 @@ beyond the single handoff path.
 ### Phase 9 - acceptance and hardening (ongoing)
 
 - Real-window pass for the new views (CompositionLab and the host workbench).
+  Automated captures at 1440/1280/1024 are recorded in
+  `real-window-visual-pass.md`; the aesthetic sign-off remains human.
 - Device and plugin passes for the host; profiling. The MSVC ASan host pass is
   recorded (`UPIC_ENABLE_ASAN`, `scripts/host-asan.ps1`, 4,786 / 0). The device
   pass (`--device-check` in both apps), the VST3 pluginval pass and the

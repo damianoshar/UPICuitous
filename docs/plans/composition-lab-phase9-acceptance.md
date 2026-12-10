@@ -1,8 +1,9 @@
 # Composition lab - Phase 9 acceptance record
 
 Date: 2026-12-09. This record covers the headless acceptance of the
-CompositionLab programme (Phases 0-9) and the hardening pass. The real-window
-visual verdict and the host's audio-device/plugin passes remain user-driven.
+CompositionLab programme (Phases 0-9) and the hardening pass. The device,
+VST3/pluginval and profiling passes are recorded, and live-window captures exist
+at three sizes; the human aesthetic verdict remains user-driven.
 
 Evidence tags: **[R]** reproduced in this workspace; **[C]** code-inspected;
 **[U]** user-driven, not yet done here.
@@ -57,6 +58,7 @@ Evidence tags: **[R]** reproduced in this workspace; **[C]** code-inspected;
 | Modulation provenance | engine test + `--modulation-check` | modulation records validate, round-trip and enter the identity [R] |
 | MusicXML notation | engine test + `--export-check` | phrase rehearsal/words marks and `<dynamics>` emitted; phrases leave the loss list [R] |
 | Host layers + identity | `UPICuitous.exe --document-check <handoff.json>` | loads the V8 handoff, prints the layers, projects 1 arc, 0 stale [R] |
+| Real-window captures | `scripts/capture-windows.ps1` | six live-window captures at 1440/1280/1024, PrintWindow + OCR [R]; aesthetics [U] |
 | Lab handoff writer | `CompositionLab.exe --handoff <out.json> --document <doc>` | writes the V8 document for the host [R] |
 
 The generator check prints the thirteen golden hashes; the modulation check reports
@@ -145,8 +147,10 @@ screenshots.
 
 ## 7. User-driven acceptance (not yet done)
 
-- **Visual pass**: open the screenshots and the live window; judge layout,
-  score legibility, staff rendering, the 3D viewport and the export report.
+- **Visual pass**: the automated live-window captures and OCR checks are in
+  `real-window-visual-pass.md`; the human pass still judges spacing, score
+  legibility, staff rendering, the 3D viewport, colour and the export report
+  (checklist in that document).
 - **Human plugin-host session**: the VST3 is built, validated by pluginval
   (strictness 5) and driven by the 38-check smoke test headlessly; opening it in
   a named host remains user-driven. The device and profiling passes are recorded
@@ -162,7 +166,7 @@ screenshots.
 - No claim of fidelity to the reference beyond the recorded design decisions
   (max-overlap condensation, proportional compression with clipping,
   non-destructive migration, grid basins, the buffer-based lab audition).
-- No real-window visual verdict and no device/plugin pass.
+- No human aesthetic verdict; the device, pluginval and profiling passes are recorded.
 - MIDI uses channel-per-note pitch bend for quarter tones (at most 16 simultaneous notes) and cannot express tuplets or phrases; MusicXML notates
   phrases and dynamics but not tuplets or articulations; both report the
   remaining losses.
@@ -190,6 +194,8 @@ cmake --build UPICuitous/build-asan --config RelWithDebInfo --target UPICuitous
 & $lab --image-check
 & $lab --device-check
 & $lab --profiling-check
+& UPICuitous/scripts/capture-windows.ps1 -ProcessName UPICuitous -Prefix host -Sizes 1440x900,1280x800,1024x700
+& UPICuitous/scripts/capture-windows.ps1 -ProcessName CompositionLab -Prefix lab -Sizes 1440x860,1280x800,1024x700
 cmake -S UPICuitous/Plugin -B UPICuitous/Builds/Plugin -G "Visual Studio 18 2026" -A x64
 cmake --build UPICuitous/Builds/Plugin --config Release --target UPICuitousPlugin_VST3 --parallel 4
 & UPICuitous/Tools/pluginval/pluginval.exe --validate `
