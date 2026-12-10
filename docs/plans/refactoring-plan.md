@@ -10254,3 +10254,45 @@ B7's sanction.
 **The gate.** App selftest 4,305/4,305, legacy fixture `8BF28ABA7975`
 unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS,
 boundaries 37/37 checker tests and 7 rules / 0 violations.
+
+### The shell's reading doors leave the header (2026-12-10)
+
+**The problem.** The shell's 187 hook occurrences were mostly one-line reads:
+`waveformsForTest()`, `isPlayingForTest()`, `playheadForTest()`,
+`documentForTest()`. Seventy-eight of them (seventy-six distinct bodies, two of
+them overloads of `documentForTest`, two dead) were the reads - 1,069 call
+sites in thirty-nine suites.
+
+**What moved.** `SelfTestAccess` now reads the shell the way the headers did:
+`document` (both the const and the non-const overload), the five banks, the
+publisher, the OSC receiver's four readings, the audio runtime's three
+generations and its own reference, the preview router's route, its ordinary
+generation, its coherence count and its six scrub/freeze snapshot fields, the
+extraction route and generation, the freeze window, the frequency table's page
+and space, the sequences' two flags, the scrub, the page and the score editor,
+the flash message, the two library use counts, the transform and convert-as
+commands, the workspace's seven readings, the two pitch modes, the playhead,
+the three transport readings and the machine's state, the drained-message
+count, the score timer's counter, and the ten layout readings (the permanent
+strip, the toolbar's rows and bounds, the score, the view bar, the voice label,
+the arc list, the workspace and its splitter, the focus panel, the UI scale).
+
+Two hooks were dead and went without a helper: `externalScrubActiveForTest` (the
+member is still read by the MIDI path) and `transformGroupForTest`.
+`loadFromURLForTest` stays: the screenshot harness in `Source/Main.cpp` calls
+it, under B7's one sanction.
+
+**The rewrite.** 1,069 sites, `mc.waveformsForTest()` to
+`SelfTestAccess::waveforms (mc)`, `mc.waveformUseCountForTest (id)` to
+`SelfTestAccess::waveformUseCount (mc, id)`. `TransportState` and `FocusPanel`
+are the shell's own nested types, so the two helpers return
+`MainComponent::TransportState` and `MainComponent::FocusPanel`.
+
+**The comments.** The doc comments that described only a moved door went with
+it (the document door, the banks, the publisher's own view, the preparation
+generations, the two `R6.3`/`R6.4` "the owner itself" notes). The rest of the
+shell's comments describe production members and stayed.
+
+**The gate.** App selftest 4,305/4,305, legacy fixture `8BF28ABA7975`
+unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS,
+boundaries 37/37 checker tests and 7 rules / 0 violations.
