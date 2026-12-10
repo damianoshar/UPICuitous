@@ -14,6 +14,7 @@
 #include <limits>
 #include "../MainComponent.h"
 #include "SelfTest.h"
+#include "SelfTestAccess.h"
 #include "../AllocCounter.h"
 #include "../PageCodec.h"
 #include "../SampleCodec.h"
@@ -493,7 +494,7 @@ void upic::runMaterialChecks (upic::SelfTest& t)
                        + juce::String (slotField ("fadeOut"), 3));
 
             // the trim: the two edges of the region in the material view
-            check (waveEd->setSampleRegionForTest (1000, 20000),
+            check (SelfTestAccess::setSampleRegion (*waveEd, 1000, 20000),
                    "M5: the material view can trim the material");
             check ((int) slotField ("loopStart") == 1000
                    && (int) slotField ("loopEnd") == 20000,

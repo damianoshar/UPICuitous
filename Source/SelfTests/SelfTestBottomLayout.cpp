@@ -79,8 +79,8 @@ void upic::runBottomLayoutCharacterizationChecks (upic::SelfTest& t)
         const auto window = windowOf (mc);
         const auto score = mc.scoreBoundsForTest();
         const auto viewBar = mc.viewBarBoundsForTest();
-        const auto wave = mc.waveEditorBoundsForTest();
-        const auto env = mc.envelopeEditorBoundsForTest();
+        const auto wave = SelfTestAccess::waveEditorBounds (mc);
+        const auto env = SelfTestAccess::envelopeEditorBounds (mc);
         const auto voice = mc.voiceLabelBoundsForTest();
         const auto waveLib = mc.waveLibraryBoundsForTest();
         const auto envLib = mc.envelopeLibraryBoundsForTest();
@@ -192,7 +192,7 @@ void upic::runBottomLayoutCharacterizationChecks (upic::SelfTest& t)
     {
         mc.setSize (1280, 800);
         const auto bothScore = mc.scoreBoundsForTest();
-        const auto bothWave = mc.waveEditorBoundsForTest();
+        const auto bothWave = SelfTestAccess::waveEditorBounds (mc);
 
         SelfTestAccess::setEditorsVisible (mc, false, false);
         const auto noScore = mc.scoreBoundsForTest();
@@ -208,7 +208,7 @@ void upic::runBottomLayoutCharacterizationChecks (upic::SelfTest& t)
                  + mc.viewBarBoundsForTest().toString());
 
         SelfTestAccess::setEditorsVisible (mc, true, false);
-        const auto oneWave = mc.waveEditorBoundsForTest();
+        const auto oneWave = SelfTestAccess::waveEditorBounds (mc);
         check (SelfTestAccess::waveEditorVisible (mc) && ! SelfTestAccess::envelopeEditorVisible (mc),
                "R1.2 the envelope editor can be hidden on its own");
         check (oneWave.getWidth() > bothWave.getWidth()
@@ -224,7 +224,7 @@ void upic::runBottomLayoutCharacterizationChecks (upic::SelfTest& t)
     {
         mc.setSize (1280, 800);
         const auto normalScore = mc.scoreBoundsForTest();
-        const auto normalWave = mc.waveEditorBoundsForTest();
+        const auto normalWave = SelfTestAccess::waveEditorBounds (mc);
 
         mc.setFocusedPanel (MainComponent::FocusPanel::score);
         const auto focusScore = mc.scoreBoundsForTest();
@@ -244,10 +244,10 @@ void upic::runBottomLayoutCharacterizationChecks (upic::SelfTest& t)
         check (SelfTestAccess::waveEditorVisible (mc) && ! SelfTestAccess::scoreVisible (mc)
                && ! SelfTestAccess::viewBarVisible (mc),
                "R1.2 the wave focus shows only the wave editor");
-        check (mc.waveEditorBoundsForTest().getHeight() > normalWave.getHeight(),
+        check (SelfTestAccess::waveEditorBounds (mc).getHeight() > normalWave.getHeight(),
                "R1.2 the wave focus gives the editor the whole area",
                normalWave.toString() + " -> "
-                 + mc.waveEditorBoundsForTest().toString());
+                 + SelfTestAccess::waveEditorBounds (mc).toString());
 
         mc.setFocusedPanel (MainComponent::FocusPanel::none);
     }
@@ -328,12 +328,12 @@ void upic::runBottomLayoutCharacterizationChecks (upic::SelfTest& t)
         mc.setSize (1280, 800);
         const auto score = mc.scoreBoundsForTest();
         const auto viewBar = mc.viewBarBoundsForTest();
-        const auto wave = mc.waveEditorBoundsForTest();
+        const auto wave = SelfTestAccess::waveEditorBounds (mc);
         const auto voice = mc.voiceLabelBoundsForTest();
         mc.resized();
         check (score == mc.scoreBoundsForTest()
                && viewBar == mc.viewBarBoundsForTest()
-               && wave == mc.waveEditorBoundsForTest()
+               && wave == SelfTestAccess::waveEditorBounds (mc)
                && voice == mc.voiceLabelBoundsForTest(),
                "R1.2 the bottom layout is the same when it is calculated again");
     }

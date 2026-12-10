@@ -355,7 +355,7 @@ inline void runWP7PanelChecks (SelfTest& t)
 
                 invalid.openSampleExtractForTest();
                 const uint64_t trimGeneration = invalid.sampleExtractPreviewGenerationForTest();
-                check (invalid.sampleTrimForTest (100, 80000),
+                check (SelfTestAccess::trimSample (invalid, 100, 80000),
                        "wp7 panel: the material can be trimmed");
                 check (! SelfTestAccess::sampleExtractPanelOpen (invalid)
                        && ! invalid.sampleExtractPreviewActiveForTest()

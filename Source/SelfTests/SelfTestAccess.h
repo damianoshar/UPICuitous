@@ -565,6 +565,48 @@ struct SelfTestAccess
                             preview->samples.size() * sizeof (float)) == 0;
     }
 
+    // --- the waveform editor's trim ---------------------------------------
+    static bool setSampleRegion (WaveformEditor& ed, int startFrame, int endFrame)
+    {
+        const juce::ScopedLock modelSl (ed.modelLock != nullptr ? *ed.modelLock : ed.dummyLock);
+        auto* s = ed.currentSampleMutable();
+        if (s == nullptr) return false;
+        const int n = s->totalFrames();
+        if (n <= 0) return false;
+        s->loopStart = juce::jlimit (0, n - 1, startFrame);
+        s->loopEnd = juce::jlimit (s->loopStart + 1, n, endFrame);
+        ed.repaint();
+        return true;
+    }
+
+    static bool trimSample (WaveformEditor& ed, int startFrame, int endFrame)
+    {
+        {
+            const juce::ScopedLock modelSl (ed.modelLock != nullptr ? *ed.modelLock : ed.dummyLock);
+            if (ed.currentSampleMutable() == nullptr) return false;
+        }
+        if (ed.onSampleEditStart && ! ed.onSampleEditStart()) return false;
+        const bool ok = setSampleRegion (ed, startFrame, endFrame);
+        if (ok && ed.onSampleChanged) ed.onSampleChanged();
+        if (ed.onSampleEditEnd) ed.onSampleEditEnd();
+        return ok;
+    }
+
+    static bool trimSample (MainComponent& mc, int startFrame, int endFrame)
+    {
+        return trimSample (mc.waveEd, startFrame, endFrame);
+    }
+
+    static juce::Rectangle<int> waveEditorBounds (const MainComponent& mc)
+    {
+        return mc.waveEd.getBounds();
+    }
+
+    static juce::Rectangle<int> envelopeEditorBounds (const MainComponent& mc)
+    {
+        return mc.envEd.getBounds();
+    }
+
 private:
     static const upic::Waveform* previewWaveform (const MainComponent& mc)
     {

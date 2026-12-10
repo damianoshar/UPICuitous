@@ -710,8 +710,6 @@ public:
     uint64_t sampleExtractPreviewGenerationForTest() const
     { return sampleExtractPreviewState.generation; }
     bool setSampleSlotForTest (int slotIndex, const juce::AudioBuffer<float>& data, double sampleRate);
-    bool sampleTrimForTest (int startFrame, int endFrame)
-    { return waveEd.trimSampleForTest (startFrame, endFrame); }
     void sampleMaterialModeForTest()
     {
         drawMatMode = 1;
@@ -1184,8 +1182,6 @@ public:
     juce::Rectangle<int> scoreBoundsForTest() const { return score.getBounds(); }
     float layoutScaleForTest() const { return appLaf.uiScale; }
     juce::Rectangle<int> viewBarBoundsForTest() const { return viewBar.getBounds(); }
-    juce::Rectangle<int> waveEditorBoundsForTest() const { return waveEd.getBounds(); }
-    juce::Rectangle<int> envelopeEditorBoundsForTest() const { return envEd.getBounds(); }
     juce::Rectangle<int> waveLibraryBoundsForTest() const { return waveLib.getBounds(); }
     juce::Rectangle<int> envelopeLibraryBoundsForTest() const { return envLib.getBounds(); }
     juce::Rectangle<int> voiceLabelBoundsForTest() const { return voiceLab.getBounds(); }
