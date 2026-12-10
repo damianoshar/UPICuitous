@@ -10105,3 +10105,32 @@ stay as the document/editor drivers the pilot note defers.
 **The gate.** App selftest 4,305/4,305, legacy fixture `8BF28ABA7975`
 unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS,
 boundaries 37/37 checker tests and 7 rules / 0 violations (90 source files).
+
+### The editor-driver record: the amplitude and frequency tables (2026-12-10)
+
+**The problem.** The two table editors kept the same re-export stack: tests
+called `mc.ampTableSelectForTest (i)` / `mc.commitFreqTableCurveForTest (pts)`,
+which forwarded to `ampTableEd.selectRowForTest (i)` and
+`freqTableEd.commitCurveForTest (pts)`. The amplitude editor had 6 hooks, the
+frequency editor 2, and the shell 9 re-exports (one dead) - 14 call sites.
+
+**The friends.** `AmpTableEditor` and `FreqTableEditor` now name
+`friend struct SelfTestAccess;`. The header reproduces the row selection (the
+name field, the library asset, the index callback), the curve draw, the
+New/Duplicate/Delete callbacks, and the frequency editor's commit paths.
+
+**The rewrite.** 14 call sites in two suites, e.g.
+`mc.ampTableSelectForTest (i)` became `SelfTestAccess::ampTableSelect (mc, i)`
+and `mc.commitFreqTableCurveForTest (pts)` became
+`SelfTestAccess::freqTableCommitCurve (mc, pts)`. The check bodies, their
+names and their order are unchanged.
+
+**The dead ones.** `AmpTableEditor::renameForTest` and the shell's
+`ampTableRenameForTest` had no caller and were dropped.
+
+**What stays.** `openAmpTableEditorForTest` and `openFreqTableForTest` remain
+the open doors, like the other panels' open/close hooks.
+
+**The gate.** App selftest 4,305/4,305, legacy fixture `8BF28ABA7975`
+unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS,
+boundaries 37/37 checker tests and 7 rules / 0 violations (90 source files).

@@ -133,8 +133,8 @@ the shell work and route the write through `documentForTest()`.
    panels now name `friend struct SelfTestAccess;` too: the mixer, group,
    sequence, performance and sample-extraction panels are done - their drivers
    live in `SelfTestAccess` and the shell's re-exports and the panel hooks are
-   gone. The waveform editor followed (its trim and the two editor bounds
-   doors); the amplitude/frequency table editors come next.
+   gone. The waveform editor and the two table editors followed. The library
+   managers and the remaining read/binding hooks are what is left.
 
 ## The guardrails
 
