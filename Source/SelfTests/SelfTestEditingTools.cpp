@@ -1,5 +1,6 @@
 #include <JuceHeader.h>
 #include "SelfTest.h"
+#include "SelfTestAccess.h"
 #include "../ScoreEditor.h"
 
 #include <cmath>
@@ -584,7 +585,7 @@ void upic::runEditingToolChecks (SelfTest& t)
         rig.ed.setTool (ScoreEditor::Draw);
 
         // the centre band: the scrub target, whatever the tool is
-        const auto band = rig.ed.timeStripHitRectForTest();
+        const auto band = SelfTestAccess::timeStripHitRect (rig.ed);
         const juce::Point<float> p (300.0f, band.getCentreY());
         down (rig, p);
         up (rig, p, p);

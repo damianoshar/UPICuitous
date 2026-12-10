@@ -1988,7 +1988,7 @@ void upic::runViewChecks (upic::SelfTest& t)
 
         auto countPoints = [] (ScoreEditor& ed) -> int
         {
-            return ed.lastArcPointCountForTest();
+            return SelfTestAccess::lastArcPointCount (ed);
         };
 
         // 1x

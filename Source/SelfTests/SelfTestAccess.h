@@ -845,6 +845,147 @@ struct SelfTestAccess
     static juce::Rectangle<int> waveLibraryBounds (const MainComponent& mc)     { return mc.waveLib.getBounds(); }
     static juce::Rectangle<int> envelopeLibraryBounds (const MainComponent& mc) { return mc.envLib.getBounds(); }
 
+    // --- the score canvas --------------------------------------------------
+    static juce::Rectangle<float> timeStripHitRect (const ScoreEditor& ed)
+    {
+        return ed.timeStripHitRect();
+    }
+
+    static juce::Rectangle<float> zoneRect (const ScoreEditor& ed, int id)
+    {
+        if (ed.page == nullptr) return {};
+        for (auto& z : ed.page->zones) if (z.id == id) return ed.zoneRect (z);
+        return {};
+    }
+
+    static double zoneTime (const ScoreEditor& ed, int id, int which)
+    {
+        if (ed.page == nullptr) return -1.0;
+        for (auto& z : ed.page->zones)
+            if (z.id == id) return which == 0 ? z.t0 : z.t1;
+        return -1.0;
+    }
+
+    static void beginZoneDrag (ScoreEditor& ed, juce::Point<float> pos)
+    {
+        ed.beginZoneDrag (pos);
+    }
+
+    static void dragZoneTo (ScoreEditor& ed, juce::Point<float> pos)
+    {
+        ed.dragZoneTo (pos);
+    }
+
+    static bool commitLine (ScoreEditor& ed, juce::Point<float> p0, juce::Point<float> p1)
+    {
+        return ed.commitLine (p0, p1);
+    }
+
+    static bool commitStroke (ScoreEditor& ed, const std::vector<juce::Point<float>>& points)
+    {
+        ed.strokePts.clear();
+        for (const auto& point : points)
+            ed.strokePts.push_back ({ point, 1.0f });
+        const bool added = ed.commitStroke();
+        ed.strokePts.clear();
+        return added;
+    }
+
+    static bool lastArcPointsSorted (const ScoreEditor& ed)
+    {
+        if (ed.page == nullptr || ed.page->arcs.empty()) return false;
+        const auto& pts = ed.page->arcs.back().points;
+        for (size_t i = 1; i < pts.size(); ++i)
+            if (pts[i].t < pts[i - 1].t) return false;
+        return true;
+    }
+
+    static bool lastArcHasStaircase (const ScoreEditor& ed)
+    {
+        if (ed.page == nullptr || ed.page->arcs.empty()) return false;
+        const auto& pts = ed.page->arcs.back().points;
+        for (size_t i = 1; i < pts.size(); ++i)
+            if (std::abs (pts[i].t - pts[i - 1].t) < 1e-9
+                && std::abs (pts[i].freq - pts[i - 1].freq) > 1e-9)
+                return true;
+        return false;
+    }
+
+    static std::vector<double> lastArcFreqs (const ScoreEditor& ed)
+    {
+        std::vector<double> f;
+        if (ed.page == nullptr || ed.page->arcs.empty()) return f;
+        for (auto& p : ed.page->arcs.back().points) f.push_back (p.freq);
+        return f;
+    }
+
+    static int lastArcPointCount (const ScoreEditor& ed)
+    {
+        if (ed.page == nullptr || ed.page->arcs.empty()) return 0;
+        return (int) ed.page->arcs.back().points.size();
+    }
+
+    static void applyZoneMenu (ScoreEditor& ed, int id, int action)
+    {
+        ed.applyZoneMenu (id, action);
+    }
+
+    static juce::String remaindersText (const std::vector<int>& r)
+    {
+        return ScoreEditor::remaindersText (r);
+    }
+
+    static int zoneSieveM (const ScoreEditor& ed, int id)
+    {
+        if (ed.page == nullptr) return -1;
+        for (auto& z : ed.page->zones) if (z.id == id) return z.m;
+        return -1;
+    }
+
+    static std::vector<int> zoneSieveR (const ScoreEditor& ed, int id)
+    {
+        if (ed.page == nullptr) return {};
+        for (auto& z : ed.page->zones) if (z.id == id) return z.remainders;
+        return {};
+    }
+
+    static double zoneTimeGrid (const ScoreEditor& ed, int id)
+    {
+        if (ed.page == nullptr) return -1.0;
+        for (auto& z : ed.page->zones) if (z.id == id) return z.timeGrid;
+        return -1.0;
+    }
+
+    static double zoneStickiness (const ScoreEditor& ed, int id)
+    {
+        if (ed.page == nullptr) return -2.0;
+        for (auto& z : ed.page->zones) if (z.id == id) return z.stickiness;
+        return -2.0;
+    }
+
+    static std::vector<int> arcsNear (const ScoreEditor& ed, juce::Point<float> pos, float maxD = -1.0f)
+    {
+        return ed.hitTester().arcsNear (pos, maxD);
+    }
+
+    static int pickArc (const ScoreEditor& ed, juce::Point<float> pos)
+    {
+        return ed.hitTester().pickArc (pos);
+    }
+
+    static int pickZone (const ScoreEditor& ed, juce::Point<float> pos)
+    {
+        return ed.hitTester().pickZone (pos);
+    }
+
+    static int zoneHandleAt (const ScoreEditor& ed, int zoneId, juce::Point<float> pos)
+    {
+        if (ed.page == nullptr) return 0;
+        for (const auto& z : ed.page->zones)
+            if (z.id == zoneId) return ed.hitTester().zoneHandleAt (z, pos);
+        return 0;
+    }
+
 private:
     static const upic::Waveform* previewWaveform (const MainComponent& mc)
     {

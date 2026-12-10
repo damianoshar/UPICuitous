@@ -11,6 +11,7 @@
 
 #include <JuceHeader.h>
 #include "SelfTest.h"
+#include "SelfTestAccess.h"
 #include "SelfTestPageAccess.h"
 #include "../MainComponent.h"
 #include "../AllocCounter.h"
@@ -528,7 +529,7 @@ void upic::runWP9WorkspaceChecks (upic::SelfTest& t)
         {
             // the gesture is a transaction, like a real drag
             second->onEditStart ("Draw");
-            drew = second->commitStrokeForTest ({ { 100.0f, 100.0f },
+            drew = SelfTestAccess::commitStroke (*second, { { 100.0f, 100.0f },
                                                   { 200.0f, 150.0f } });
             second->onEditEnd();
         }
@@ -550,7 +551,7 @@ void upic::runWP9WorkspaceChecks (upic::SelfTest& t)
         if (first != nullptr)
         {
             first->onEditStart ("Draw");
-            drew = first->commitStrokeForTest ({ { 120.0f, 120.0f },
+            drew = SelfTestAccess::commitStroke (*first, { { 120.0f, 120.0f },
                                                  { 220.0f, 170.0f } });
             first->onEditEnd();
         }
@@ -572,7 +573,7 @@ void upic::runWP9WorkspaceChecks (upic::SelfTest& t)
         if (second != nullptr)
         {
             second->onEditStart ("Draw");
-            drew = second->commitStrokeForTest ({ { 140.0f, 130.0f },
+            drew = SelfTestAccess::commitStroke (*second, { { 140.0f, 130.0f },
                                                   { 240.0f, 180.0f } });
             second->onEditEnd();
         }

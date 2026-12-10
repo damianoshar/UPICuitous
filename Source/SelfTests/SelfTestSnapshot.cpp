@@ -1,6 +1,7 @@
 #include <JuceHeader.h>
 #include "../MainComponent.h"
 #include "SelfTest.h"
+#include "SelfTestAccess.h"
 #include "../AllocCounter.h"
 #include "../PageCodec.h"
 #include "../EnvelopeCodec.h"
@@ -395,7 +396,7 @@ void upic::runSnapshotChecks (upic::SelfTest& t)
                            "the Sieve checkbox and fields reach the canvas",
                            juce::String (sc->getSieveOn() ? "on " : "off ")
                            + juce::String (sc->getSieveM()) + " {"
-                           + ScoreEditor::remaindersTextForTest (sc->getSieveR()) + "}");
+                           + SelfTestAccess::remaindersText (sc->getSieveR()) + "}");
                     // End-to-end: the checked box must change the drawn
                     // pitches. m12 {0} is the octave sieve: every point
                     // lands on a C. With the box off the same line is
@@ -405,9 +406,9 @@ void upic::runSnapshotChecks (upic::SelfTest& t)
                     sc->setStickiness (1.0);
                     me->setText ("12", juce::dontSendNotification); me->onTextChange();
                     re->setText ("0", juce::dontSendNotification); re->onTextChange();
-                    sc->commitLineForTest ({ sc->getWidth() * 0.15f, sc->getHeight() * 0.25f },
+                    SelfTestAccess::commitLine (*sc, { sc->getWidth() * 0.15f, sc->getHeight() * 0.25f },
                                             { sc->getWidth() * 0.75f, sc->getHeight() * 0.80f });
-                    const auto sieved = sc->lastArcFreqsForTest();
+                    const auto sieved = SelfTestAccess::lastArcFreqs (*sc);
                     bool allC = ! sieved.empty();
                     for (double f : sieved)
                     {
@@ -424,9 +425,9 @@ void upic::runSnapshotChecks (upic::SelfTest& t)
 
                     sb->setToggleState (false, juce::dontSendNotification); sb->onClick();
                     check (! sc->getSieveOn(), "unchecking the Sieve box turns the sieve off");
-                    sc->commitLineForTest ({ sc->getWidth() * 0.15f, sc->getHeight() * 0.25f },
+                    SelfTestAccess::commitLine (*sc, { sc->getWidth() * 0.15f, sc->getHeight() * 0.25f },
                                             { sc->getWidth() * 0.75f, sc->getHeight() * 0.80f });
-                    const auto freeFreqs = sc->lastArcFreqsForTest();
+                    const auto freeFreqs = SelfTestAccess::lastArcFreqs (*sc);
                     bool anyNonC = false;
                     for (double f : freeFreqs)
                     {
@@ -444,7 +445,7 @@ void upic::runSnapshotChecks (upic::SelfTest& t)
                     re->setText ("", juce::dontSendNotification); re->onTextChange();
                     check (sc->getSieveR() == std::vector<int>({ 0 }),
                            "an empty R field keeps the last valid sieve",
-                           ScoreEditor::remaindersTextForTest (sc->getSieveR()));
+                           SelfTestAccess::remaindersText (sc->getSieveR()));
                     re->setText ("0", juce::dontSendNotification); re->onTextChange();
                 }
             }
@@ -460,27 +461,27 @@ void upic::runSnapshotChecks (upic::SelfTest& t)
                     const int zid = sc->addZone (2.0, 4.0, 200.0, 800.0);
                     check (zid > 0, "a zone can be drawn");
                     // its rectangle on screen
-                    const auto zr = sc->zoneRectForTest (zid);
+                    const auto zr = SelfTestAccess::zoneRect (*sc, zid);
                     check (zr.getWidth() > 1.0f && zr.getHeight() > 1.0f,
                            "the zone has a rectangle");
 
                     // drag it by the middle: it moves
                     const juce::Point<float> mid (zr.getCentreX(), zr.getCentreY());
-                    sc->beginZoneDragForTest (mid);
-                    const double tBefore = sc->zoneTimeForTest (zid, 0);
-                    sc->dragZoneToForTest ({ mid.x + 40.0f, mid.y });
-                    const double tAfter = sc->zoneTimeForTest (zid, 0);
+                    SelfTestAccess::beginZoneDrag (*sc, mid);
+                    const double tBefore = SelfTestAccess::zoneTime (*sc, zid, 0);
+                    SelfTestAccess::dragZoneTo (*sc, { mid.x + 40.0f, mid.y });
+                    const double tAfter = SelfTestAccess::zoneTime (*sc, zid, 0);
                     check (std::abs (tAfter - tBefore) > 0.05,
                            "a zone can be dragged to a new place",
                            juce::String (tBefore, 2) + " s -> "
                            + juce::String (tAfter, 2) + " s");
 
                     // drag its right edge: it resizes
-                    const auto zr2 = sc->zoneRectForTest (zid);
+                    const auto zr2 = SelfTestAccess::zoneRect (*sc, zid);
                     const double wBefore = zr2.getWidth();
-                    sc->beginZoneDragForTest ({ zr2.getRight(), zr2.getCentreY() });
-                    sc->dragZoneToForTest ({ zr2.getRight() + 60.0f, zr2.getCentreY() });
-                    const double wAfter = sc->zoneRectForTest (zid).getWidth();
+                    SelfTestAccess::beginZoneDrag (*sc, { zr2.getRight(), zr2.getCentreY() });
+                    SelfTestAccess::dragZoneTo (*sc, { zr2.getRight() + 60.0f, zr2.getCentreY() });
+                    const double wAfter = SelfTestAccess::zoneRect (*sc, zid).getWidth();
                     check (wAfter > wBefore + 10.0f,
                            "a zone can be resized by its edge",
                            juce::String (wBefore, 0) + " -> "
@@ -501,34 +502,34 @@ void upic::runSnapshotChecks (upic::SelfTest& t)
                     sc->setStickiness (0.8);
                     const int zid = sc->addZone (1.0, 9.0, 120.0, 900.0);
                     check (zid > 0, "the zone-menu zone can be drawn");
-                    check (std::abs (sc->zoneStickinessForTest (zid) - 0.8) < 1e-9,
+                    check (std::abs (SelfTestAccess::zoneStickiness (*sc, zid) - 0.8) < 1e-9,
                            "a new zone inherits the global stick",
-                           juce::String (sc->zoneStickinessForTest (zid), 2));
+                           juce::String (SelfTestAccess::zoneStickiness (*sc, zid), 2));
 
                     // use the toolbar's current sieve
                     sc->setSieve (true, 5, { 1, 3 });
-                    sc->applyZoneMenuForTest (zid, ScoreEditor::zoneMenuSieveCurrent);
-                    check (sc->zoneSieveMForTest (zid) == 5
-                           && sc->zoneSieveRForTest (zid) == std::vector<int>({ 1, 3 }),
+                    SelfTestAccess::applyZoneMenu (*sc, zid, ScoreEditor::zoneMenuSieveCurrent);
+                    check (SelfTestAccess::zoneSieveM (*sc, zid) == 5
+                           && SelfTestAccess::zoneSieveR (*sc, zid) == std::vector<int>({ 1, 3 }),
                            "zone menu: use the current sieve reaches the zone");
 
                     // a sieve preset (Major is index 2)
-                    sc->applyZoneMenuForTest (zid, ScoreEditor::zoneMenuSievePreset + 2);
-                    check (sc->zoneSieveMForTest (zid) == 12
-                           && sc->zoneSieveRForTest (zid)
+                    SelfTestAccess::applyZoneMenu (*sc, zid, ScoreEditor::zoneMenuSievePreset + 2);
+                    check (SelfTestAccess::zoneSieveM (*sc, zid) == 12
+                           && SelfTestAccess::zoneSieveR (*sc, zid)
                                   == std::vector<int>({ 0, 2, 4, 5, 7, 9, 11 }),
                            "zone menu: a sieve preset reaches the zone",
-                           "m" + juce::String (sc->zoneSieveMForTest (zid)) + " {"
-                           + ScoreEditor::remaindersTextForTest (sc->zoneSieveRForTest (zid)) + "}");
+                           "m" + juce::String (SelfTestAccess::zoneSieveM (*sc, zid)) + " {"
+                           + SelfTestAccess::remaindersText (SelfTestAccess::zoneSieveR (*sc, zid)) + "}");
 
                     // a time grid (4/s is index 3)
-                    sc->applyZoneMenuForTest (zid, ScoreEditor::zoneMenuGridChoice + 3);
-                    check (std::abs (sc->zoneTimeGridForTest (zid) - 4.0) < 1e-9,
+                    SelfTestAccess::applyZoneMenu (*sc, zid, ScoreEditor::zoneMenuGridChoice + 3);
+                    check (std::abs (SelfTestAccess::zoneTimeGrid (*sc, zid) - 4.0) < 1e-9,
                            "zone menu: a time grid reaches the zone");
 
                     // stick 0% -> the page's global stick (1.0) is ignored
-                    sc->applyZoneMenuForTest (zid, ScoreEditor::zoneMenuStickChoice);
-                    check (std::abs (sc->zoneStickinessForTest (zid)) < 1e-9,
+                    SelfTestAccess::applyZoneMenu (*sc, zid, ScoreEditor::zoneMenuStickChoice);
+                    check (std::abs (SelfTestAccess::zoneStickiness (*sc, zid)) < 1e-9,
                            "zone menu: a stick value reaches the zone");
                     sc->setStickiness (1.0);
                     double tSec = 5.0, f = 450.0;
@@ -538,21 +539,21 @@ void upic::runSnapshotChecks (upic::SelfTest& t)
                            juce::String (f, 1) + " Hz");
 
                     // follow the global stick again -> the major sieve bites
-                    sc->applyZoneMenuForTest (zid, ScoreEditor::zoneMenuStickFollow);
-                    check (sc->zoneStickinessForTest (zid) < 0.0,
+                    SelfTestAccess::applyZoneMenu (*sc, zid, ScoreEditor::zoneMenuStickFollow);
+                    check (SelfTestAccess::zoneStickiness (*sc, zid) < 0.0,
                            "zone menu: follow the global stick");
                     tSec = 5.0; f = 450.0;
                     sc->quantizeXY (tSec, f);
                     check (std::abs (f - 440.0) < 0.6,
                            "follow-global uses the global stick",
                            juce::String (f, 1) + " Hz, stick "
-                           + juce::String (sc->zoneStickinessForTest (zid), 2)
-                           + ", m" + juce::String (sc->zoneSieveMForTest (zid))
-                           + " {" + ScoreEditor::remaindersTextForTest (sc->zoneSieveRForTest (zid)) + "}");
+                           + juce::String (SelfTestAccess::zoneStickiness (*sc, zid), 2)
+                           + ", m" + juce::String (SelfTestAccess::zoneSieveM (*sc, zid))
+                           + " {" + SelfTestAccess::remaindersText (SelfTestAccess::zoneSieveR (*sc, zid)) + "}");
 
                     // delete through the menu
-                    sc->applyZoneMenuForTest (zid, ScoreEditor::zoneMenuDelete);
-                    check (sc->zoneSieveMForTest (zid) == -1,
+                    SelfTestAccess::applyZoneMenu (*sc, zid, ScoreEditor::zoneMenuDelete);
+                    check (SelfTestAccess::zoneSieveM (*sc, zid) == -1,
                            "zone menu: delete removes the zone");
                     sc->setStickiness (1.0);
                     sc->setSieve (false, 12, { 0 });
@@ -573,14 +574,14 @@ void upic::runSnapshotChecks (upic::SelfTest& t)
                     sc->setSieve (true, 12, { 0 });
                     sc->setTimeGrid (2.0);
                     sc->setStickiness (1.0);
-                    sc->commitLineForTest ({ 60.0f, 60.0f }, { 340.0f, 300.0f });
-                    check (sc->lastArcPointsSortedForTest(),
+                    SelfTestAccess::commitLine (*sc, { 60.0f, 60.0f }, { 340.0f, 300.0f });
+                    check (SelfTestAccess::lastArcPointsSorted (*sc),
                            "a quantised line keeps its points in order");
-                    check (sc->lastArcHasStaircaseForTest(),
+                    check (SelfTestAccess::lastArcHasStaircase (*sc),
                            "a magnetised line is a staircase, not a ramp");
                     sc->setStickiness (0.5);
-                    sc->commitLineForTest ({ 60.0f, 60.0f }, { 340.0f, 300.0f });
-                    check (! sc->lastArcHasStaircaseForTest(),
+                    SelfTestAccess::commitLine (*sc, { 60.0f, 60.0f }, { 340.0f, 300.0f });
+                    check (! SelfTestAccess::lastArcHasStaircase (*sc),
                            "a soft stick leaves the line smooth (no fake steps)");
                     sc->setStickiness (1.0);
                     sc->setSieve (false, 12, { 0 });

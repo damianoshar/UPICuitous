@@ -542,22 +542,21 @@ inline void runWP7PanelChecks (SelfTest& t)
                 const int next0 = mc.pageForTest().nextArcId;
                 const int depth0 = mc.undoDepth();
                 editor.onEditStart ("Draw");
-                const bool shortStroke = editor.commitStrokeForTest ({ { 100.0f, 200.0f } });
+                const bool shortStroke = SelfTestAccess::commitStroke (editor, { { 100.0f, 200.0f } });
                 editor.onEditEnd();
                 check (! shortStroke && mc.pageForTest().nextArcId == next0
                        && (int) mc.pageForTest().arcs.size() == 0 && mc.undoDepth() == depth0,
                        "wp7 gestures: a refused stroke advances neither the id nor undo");
 
                 editor.onEditStart ("Draw a line");
-                const bool shortLine = editor.commitLineForTest (
-                    { 100.0f, 200.0f }, { 100.0f, 200.0f });
+                const bool shortLine = SelfTestAccess::commitLine (editor, { 100.0f, 200.0f }, { 100.0f, 200.0f });
                 editor.onEditEnd();
                 check (! shortLine && mc.pageForTest().nextArcId == next0
                        && (int) mc.pageForTest().arcs.size() == 0 && mc.undoDepth() == depth0,
                        "wp7 gestures: a refused line advances neither the id nor undo");
 
                 editor.onEditStart ("Draw");
-                const bool added = editor.commitStrokeForTest ({
+                const bool added = SelfTestAccess::commitStroke (editor, {
                     { 100.0f, 200.0f }, { 500.0f, 300.0f } });
                 editor.onEditEnd();
                 check (added && mc.pageForTest().nextArcId == next0 + 1

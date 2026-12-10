@@ -1,5 +1,6 @@
 #include <JuceHeader.h>
 #include "SelfTest.h"
+#include "SelfTestAccess.h"
 #include "../ScoreEditor.h"
 #include "../ScoreGridTheme.h"
 #include "../ScoreZoneTheme.h"
@@ -341,7 +342,7 @@ void upic::runScoreRenderChecks (SelfTest& t)
         rig.ed.setLayer (1); // no pitch guides in this layer
 
         const auto img = render (rig.ed);
-        const auto zr = rig.ed.zoneRectForTest (1);
+        const auto zr = SelfTestAccess::zoneRect (rig.ed, 1);
         const auto canvas = juce::Colour (0xff1e1e26);
         const auto fill = canvas.overlaidWith (juce::Colour (0x2a5ac8fa));
         const auto border = fill.overlaidWith (juce::Colour (0x805ac8fa));

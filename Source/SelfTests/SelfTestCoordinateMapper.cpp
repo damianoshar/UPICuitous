@@ -1,5 +1,6 @@
 #include <JuceHeader.h>
 #include "SelfTest.h"
+#include "SelfTestAccess.h"
 #include "../ScoreEditor.h"
 
 #include <cmath>
@@ -31,7 +32,7 @@
 // - the mapping clamps a cursor outside the page to the page's ends.
 //
 // The suite reaches the mapping through the editor's own doors
-// (timeToX(), xToTime(), freqToY(), yToFreq(), zoneRectForTest()), which
+// (timeToX(), xToTime(), freqToY(), yToFreq(), zoneRect()), which
 // is where the app reaches it too. The move gives the mapping a header of
 // its own; the checks themselves do not change.
 
@@ -148,7 +149,7 @@ void upic::runCoordinateMapperChecks (SelfTest& t)
     {
         Rig rig;
         const int id = rig.ed.addZone (5.0, 3.0, 800.0, 200.0);
-        const auto rect = rig.ed.zoneRectForTest (id);
+        const auto rect = SelfTestAccess::zoneRect (rig.ed, id);
 
         const float x0 = rig.ed.timeToX (3.0);
         const float x1 = rig.ed.timeToX (5.0);
