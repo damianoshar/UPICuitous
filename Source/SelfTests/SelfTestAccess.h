@@ -1150,7 +1150,6 @@ struct SelfTestAccess
     static int freqTablePage (const MainComponent& mc)              { return mc.freqTablePage; }
     static int freqTableSpace (const MainComponent& mc)             { return mc.freqTableSpace; }
     static int convertedTableSpace (const MainComponent& mc)        { return mc.convertedTableSpace; }
-    static int transformGroup (const MainComponent& mc)             { return mc.transformGroupId; }
     static bool transformArcs (MainComponent& mc, int op)           { return mc.transformArcs (op); }
     static bool convertAs (MainComponent& mc, int op)               { return mc.convertAs (op); }
     static bool seqRecording (const MainComponent& mc)              { return mc.seqRecording; }
@@ -1666,11 +1665,6 @@ struct SelfTestAccess
         if (role < 0 || role >= sampleMaterialControlCount (mc)) return nullptr;
         return mc.sampleMaterialControls[(size_t) role].control;
     }
-    static juce::Component* sampleMaterialControlLabel (const MainComponent& mc, int role)
-    {
-        if (role < 0 || role >= sampleMaterialControlCount (mc)) return nullptr;
-        return mc.sampleMaterialControls[(size_t) role].label;
-    }
     static int liveInputControlCount (const MainComponent& mc)
     {
         return (int) (sizeof (mc.liveInputControls) / sizeof (mc.liveInputControls[0]));
@@ -1679,11 +1673,6 @@ struct SelfTestAccess
     {
         if (role < 0 || role >= liveInputControlCount (mc)) return nullptr;
         return mc.liveInputControls[(size_t) role].control;
-    }
-    static juce::Component* liveInputControlLabel (const MainComponent& mc, int role)
-    {
-        if (role < 0 || role >= liveInputControlCount (mc)) return nullptr;
-        return mc.liveInputControls[(size_t) role].label;
     }
     static int phaseModulationControlCount (const MainComponent& mc)
     {
