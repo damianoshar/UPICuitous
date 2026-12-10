@@ -16,7 +16,7 @@ production classes expose for them.
 | Axis | What it is | Where it stands |
 |---|---|---|
 | Files | the `SelfTest*.cpp/.h` translation units | moved to `Source/SelfTests/` (`selftest-tree.md`) |
-| Hooks | the `*ForTest` members of production classes | this note; one cohort removed so far |
+| Hooks | the `*ForTest` members of production classes | all but four screenshot-harness doors removed; the inventory and the phases are below |
 
 ## The problem
 
@@ -150,9 +150,16 @@ the shell work and route the write through `documentForTest()`.
    them. The plugin smoke test's three doors followed: it includes
    `Source/SelfTests/SelfTestAccess.h` and drives `startPlayback`, `stopPlayback`
    and `inputTapPeak` through the friend - the header is self-contained, so the
-   smoke project still compiles no suites' translation units. `MainComponent.h`
-   now names four hooks only, and each is a door the screenshot harness needs:
-   the page, the sample-extract scrub, the playhead seek and the URL load.
+   smoke project still compiles no suites' translation units. The session's own
+   door followed too: `PluginSession::mainComponentForTest()` left
+   `Plugin/PluginSession.h` and `PluginSession.cpp`, `PluginSession` names the
+   same friend, and the smoke test's eleven session reads go through
+   `SelfTestAccess::mainComponent`. `MainComponent.h` now names four hooks only,
+   and each is a door the screenshot harness needs: the page, the sample-extract
+   scrub, the playhead seek and the URL load. Those four methods, called from
+   `Source/Main.cpp` and the suites, are the only `*ForTest` methods left in
+   production headers; the preview-route atomics in the same header stay,
+   because the audio thread polls them and they cannot move to the test side.
 
 ## The guardrails
 

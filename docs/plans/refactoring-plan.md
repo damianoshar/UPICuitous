@@ -10392,3 +10392,32 @@ one sanctioned caller; the suites call the same four doors directly.
 unchanged, plugin 0.38.0, smoke 39/39 (the smoke test now compiles the test
 header), pluginval strictness 5 SUCCESS, boundaries 37/37 checker tests and
 7 rules / 0 violations.
+
+### The plugin session's door leaves the header (2026-12-10)
+
+**The problem.** `PluginSession::mainComponentForTest()` was the last test-only
+accessor outside `MainComponent.h`: the smoke test reached the app component
+through it at eleven sites. It was the session's own door rather than a shell
+hook, so the previous phase left it in place.
+
+**What moved.** `SelfTestAccess` gained `mainComponent (upic::PluginSession&)`,
+which casts the session's production `component()` face to the app component;
+the test header includes `../../Plugin/PluginSession.h` for the session's
+complete type. The public declaration and its definition in `PluginSession.cpp`
+are gone. No friend was needed: the session already exposes the component the
+editor attaches, so the test-side helper uses that production accessor.
+
+**The rewrite.** Eleven smoke sites: the seven session reads (`main`, `safe`,
+`main2`, `m` twice and the two state loads) and the four chained `p1`/`p2`
+playback receivers now go through the helper.
+
+**What stays.** The four `*ForTest` methods in `MainComponent.h` are the
+screenshot harness's doors, called from `Source/Main.cpp` and the suites. The
+preview-route atomics beside them stay too: the audio thread polls them, so
+they cannot move to the test side. `PluginSession::component()` remains the
+production face the editor attaches; no test-only accessor remains in the
+session.
+
+**The gate.** App selftest 4,305/4,305, legacy fixture `8BF28ABA7975`
+unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS,
+boundaries 37/37 checker tests and 7 rules / 0 violations.
