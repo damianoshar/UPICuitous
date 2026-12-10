@@ -1,5 +1,6 @@
 #include <JuceHeader.h>
 #include "SelfTest.h"
+#include "SelfTestAccess.h"
 #include "../ApplicationPaths.h"
 #include "../FilePickerService.h"
 #include "../LibraryRepository.h"
@@ -42,7 +43,7 @@ void upic::runPlatformAdapterChecks (upic::SelfTest& t)
 
     // the library root is overridable for the library tests; clear it so the
     // check reads the production folder
-    upic::library_repository::clearRootForTest();
+    SelfTestAccess::clearLibraryRoot ();
     check (upic::library_repository::rootFolder() == appData.getChildFile ("Library"),
            "R7.3 the library folder is the app's application-data folder",
            upic::library_repository::rootFolder().getFullPathName());
@@ -87,7 +88,7 @@ void upic::runPlatformAdapterChecks (upic::SelfTest& t)
     check (upic::paths::recoveryDirectory() == upic::recoveryDirectory(),
            "R7.3 the recovery edge is the application paths' recovery folder");
 
-    upic::library_repository::clearRootForTest();
+    SelfTestAccess::clearLibraryRoot ();
     check (upic::paths::libraryDirectory() == upic::library_repository::rootFolder(),
            "R7.3 the library edge is the application paths' library folder");
 

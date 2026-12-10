@@ -16,6 +16,7 @@
 //==============================================================================
 
 #include "../MainComponent.h"
+#include "../LibraryRepository.h"
 
 struct SelfTestAccess
 {
@@ -658,6 +659,191 @@ struct SelfTestAccess
     {
         mc.freqTableEd.commitFlags();
     }
+
+    // --- the library managers ---------------------------------------------
+    static int libraryItemCount (const LibraryManager& lib)
+    {
+        return (int) lib.activeItems().size();
+    }
+
+    static int libraryUses (const LibraryManager& lib, int index)
+    {
+        const auto& list = lib.activeItems();
+        return index >= 0 && index < (int) list.size() ? list[(size_t) index].uses : -1;
+    }
+
+    static bool libraryIsRenameMode (const LibraryManager& lib)
+    {
+        return lib.mode == LibraryManager::Mode::rename;
+    }
+
+    static bool libraryIsDeleteMode (const LibraryManager& lib)
+    {
+        return lib.mode == LibraryManager::Mode::remove;
+    }
+
+    static int libraryUserItemCount (const LibraryManager& lib)
+    {
+        return (int) lib.userItems.size();
+    }
+
+    static int librarySelectedAssetId (const LibraryManager& lib)
+    {
+        return lib.selectedAssetId();
+    }
+
+    static juce::String librarySelectedFileName (const LibraryManager& lib)
+    {
+        return lib.selectedFileName();
+    }
+
+    static void librarySetSource (LibraryManager& lib, bool user)
+    {
+        lib.setSource (user ? LibraryManager::Source::User : LibraryManager::Source::Piece);
+    }
+
+    static void librarySelectIndex (LibraryManager& lib, int index)
+    {
+        lib.selected = index;
+        if (lib.selector != nullptr)
+            lib.selector->setSelectedId (index + 1, juce::dontSendNotification);
+        lib.updateButtons();
+    }
+
+    // The shell's five managers, chosen the way the user library names them.
+    static LibraryManager& libraryManager (MainComponent& mc, upic::UserAssetKind kind)
+    {
+        switch (kind)
+        {
+            case upic::UserAssetKind::Wave:      return mc.waveLib;
+            case upic::UserAssetKind::Envelope:  return mc.envLib;
+            case upic::UserAssetKind::AmpTable:  return mc.ampTableEd.library;
+            case upic::UserAssetKind::FreqTable: return mc.freqTableEd.library;
+            case upic::UserAssetKind::Sequence:  return mc.seqPanel.library;
+        }
+        return mc.waveLib;
+    }
+
+    static int libraryItemCount (MainComponent& mc, upic::UserAssetKind kind)
+    {
+        return libraryItemCount (libraryManager (mc, kind));
+    }
+
+    static int libraryUses (MainComponent& mc, upic::UserAssetKind kind, int index)
+    {
+        return libraryUses (libraryManager (mc, kind), index);
+    }
+
+    static bool libraryIsRenameMode (MainComponent& mc, upic::UserAssetKind kind)
+    {
+        return libraryIsRenameMode (libraryManager (mc, kind));
+    }
+
+    static bool libraryIsDeleteMode (MainComponent& mc, upic::UserAssetKind kind)
+    {
+        return libraryIsDeleteMode (libraryManager (mc, kind));
+    }
+
+    static int libraryUserItemCount (MainComponent& mc, upic::UserAssetKind kind)
+    {
+        return libraryUserItemCount (libraryManager (mc, kind));
+    }
+
+    static int librarySelectedAssetId (MainComponent& mc, upic::UserAssetKind kind)
+    {
+        return librarySelectedAssetId (libraryManager (mc, kind));
+    }
+
+    static juce::String librarySelectedFileName (MainComponent& mc, upic::UserAssetKind kind)
+    {
+        return librarySelectedFileName (libraryManager (mc, kind));
+    }
+
+    static void librarySetSource (MainComponent& mc, upic::UserAssetKind kind, bool user)
+    {
+        librarySetSource (libraryManager (mc, kind), user);
+    }
+
+    static void librarySelectIndex (MainComponent& mc, upic::UserAssetKind kind, int index)
+    {
+        librarySelectIndex (libraryManager (mc, kind), index);
+    }
+
+    // --- the library repository's redirect --------------------------------
+    static void setLibraryRoot (const juce::File& root)
+    {
+        upic::library_repository::rootOverride() = root;
+    }
+
+    static void clearLibraryRoot()
+    {
+        upic::library_repository::rootOverride() = juce::File();
+    }
+
+    static bool libraryRootIsOverridden()
+    {
+        return upic::library_repository::rootOverride() != juce::File();
+    }
+
+    // --- the shell's library commands -------------------------------------
+    static bool libraryPublishWave (MainComponent& mc)             { return mc.libraryPublishWave(); }
+    static bool libraryPublishEnvelope (MainComponent& mc)         { return mc.libraryPublishEnvelope(); }
+    static bool libraryPublishAmpTable (MainComponent& mc)         { return mc.libraryPublishAmpTable(); }
+    static bool libraryPublishFreqTable (MainComponent& mc)        { return mc.libraryPublishFreqTable(); }
+    static bool libraryPublishSequence (MainComponent& mc)         { return mc.libraryPublishSequence(); }
+
+    static bool libraryImportWaveTransaction (MainComponent& mc)
+    {
+        mc.beginEdit ("Import the wavetable");
+        const bool ok = mc.libraryImportWave();
+        mc.endEdit();
+        return ok;
+    }
+
+    static bool libraryImportEnvelopeTransaction (MainComponent& mc)
+    {
+        mc.beginEdit ("Import the envelope");
+        const bool ok = mc.libraryImportEnvelope();
+        mc.endEdit();
+        return ok;
+    }
+
+    static bool libraryImportAmpTableTransaction (MainComponent& mc)
+    {
+        mc.beginEdit ("Import the amplitude table");
+        const bool ok = mc.libraryImportAmpTable();
+        mc.endEdit();
+        return ok;
+    }
+
+    static bool libraryImportFreqTableTransaction (MainComponent& mc)
+    {
+        mc.beginEdit ("Import the frequency table");
+        const bool ok = mc.libraryImportFreqTable();
+        mc.endEdit();
+        return ok;
+    }
+
+    static bool libraryImportSequenceTransaction (MainComponent& mc)
+    {
+        mc.beginEdit ("Import the performance sequence");
+        const bool ok = mc.libraryImportSequence();
+        mc.endEdit();
+        return ok;
+    }
+
+    static void refreshUserLibrary (MainComponent& mc, upic::UserAssetKind kind)
+    {
+        mc.refreshUserLibraryBoxes (kind);
+    }
+
+    static juce::String lastUserLibraryFailureText (const MainComponent& mc)
+    {
+        return mc.lastUserLibraryFailureText;
+    }
+
+    static juce::Rectangle<int> waveLibraryBounds (const MainComponent& mc)     { return mc.waveLib.getBounds(); }
+    static juce::Rectangle<int> envelopeLibraryBounds (const MainComponent& mc) { return mc.envLib.getBounds(); }
 
 private:
     static const upic::Waveform* previewWaveform (const MainComponent& mc)

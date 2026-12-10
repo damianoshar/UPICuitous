@@ -21,6 +21,10 @@
 class LibraryManager : public juce::Component,
                        private juce::ComboBox::Listener
 {
+    // The suites read and drive the manager through this friend; its
+    // definition lives with the tests (Source/SelfTests/SelfTestAccess.h).
+    friend struct SelfTestAccess;
+
 public:
     struct Item
     {
@@ -259,30 +263,6 @@ public:
         showModeControls();
         resized();
         repaint();
-    }
-
-    // --- the selftest hooks ------------------------------------------------
-    int itemCountForTest() const { return (int) activeItems().size(); }
-    int selectedIndexForTest() const { return selected; }
-    int usesForTest (int index) const
-    {
-        const auto& list = activeItems();
-        return index >= 0 && index < (int) list.size() ? list[(size_t) index].uses : -1;
-    }
-    bool isRenameModeForTest() const { return mode == Mode::rename; }
-    bool isDeleteModeForTest() const { return mode == Mode::remove; }
-    // WP7
-    bool isUserSourceForTest() const { return currentSource == Source::User; }
-    int sourceChangeCountForTest() const { return sourceChangeCount; }
-    int userItemCountForTest() const { return (int) userItems.size(); }
-    int pieceItemCountForTest() const { return (int) pieceItems.size(); }
-    juce::String selectedFileNameForTest() const { return selectedFileName(); }
-    void setSourceForTest (bool user) { setSource (user ? Source::User : Source::Piece); }
-    void selectIndexForTest (int index)
-    {
-        selected = index;
-        if (selector != nullptr) selector->setSelectedId (selected + 1, juce::dontSendNotification);
-        updateButtons();
     }
 
     void paint (juce::Graphics& g) override

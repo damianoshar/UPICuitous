@@ -604,85 +604,6 @@ public:
         refreshBoxes();
         pushVoice();
     }
-    int selectedLibraryWaveForTest() const { return waveLib.selectedAssetId(); }
-    int selectedLibraryEnvelopeForTest() const { return envLib.selectedAssetId(); }
-    int libraryWaveItemCountForTest() const { return waveLib.itemCountForTest(); }
-    int libraryEnvelopeItemCountForTest() const { return envLib.itemCountForTest(); }
-    int libraryWaveUsesForTest (int index) const { return waveLib.usesForTest (index); }
-    int libraryEnvelopeUsesForTest (int index) const { return envLib.usesForTest (index); }
-    bool waveLibraryRenameModeForTest() const { return waveLib.isRenameModeForTest(); }
-    bool waveLibraryDeleteModeForTest() const { return waveLib.isDeleteModeForTest(); }
-    bool envLibraryRenameModeForTest() const { return envLib.isRenameModeForTest(); }
-    bool envLibraryDeleteModeForTest() const { return envLib.isDeleteModeForTest(); }
-    // WP7: the user-library half of the two managers. The tests switch the
-    // source, publish and import through the same paths the buttons use.
-    void libraryWaveSourceForTest (bool user) { waveLib.setSourceForTest (user); }
-    void libraryEnvelopeSourceForTest (bool user) { envLib.setSourceForTest (user); }
-    int libraryWaveUserItemCountForTest() const { return waveLib.userItemCountForTest(); }
-    int libraryEnvelopeUserItemCountForTest() const { return envLib.userItemCountForTest(); }
-    juce::String libraryWaveUserFileForTest() const { return waveLib.selectedFileNameForTest(); }
-    juce::String libraryEnvelopeUserFileForTest() const { return envLib.selectedFileNameForTest(); }
-    void libraryWaveSelectUserForTest (int index)
-    { waveLib.selectIndexForTest (index); }
-    void libraryEnvelopeSelectUserForTest (int index)
-    { envLib.selectIndexForTest (index); }
-    bool libraryPublishWaveForTest() { return libraryPublishWave(); }
-    bool libraryImportWaveForTest() { return libraryImportWave(); }
-    bool libraryPublishEnvelopeForTest() { return libraryPublishEnvelope(); }
-    bool libraryImportEnvelopeForTest() { return libraryImportEnvelope(); }
-    // Transaction-exact variants: these use the same one beginEdit/endEdit
-    // boundary as the manager's Import button.
-    bool libraryImportWaveTransactionForTest()
-    { beginEdit ("Import the wavetable"); const bool ok = libraryImportWave(); endEdit(); return ok; }
-    bool libraryImportEnvelopeTransactionForTest()
-    { beginEdit ("Import the envelope"); const bool ok = libraryImportEnvelope(); endEdit(); return ok; }
-    bool libraryImportAmpTableTransactionForTest()
-    { beginEdit ("Import the amplitude table"); const bool ok = libraryImportAmpTable(); endEdit(); return ok; }
-    bool libraryImportFreqTableTransactionForTest()
-    { beginEdit ("Import the frequency table"); const bool ok = libraryImportFreqTable(); endEdit(); return ok; }
-    bool libraryImportSequenceTransactionForTest()
-    { beginEdit ("Import the performance sequence"); const bool ok = libraryImportSequence(); endEdit(); return ok; }
-
-    void libraryAmpTableSourceForTest (bool user)
-    { ampTableEd.library.setSourceForTest (user); }
-    void libraryFreqTableSourceForTest (bool user)
-    { freqTableEd.library.setSourceForTest (user); }
-    void librarySequenceSourceForTest (bool user)
-    { seqPanel.library.setSourceForTest (user); }
-    int libraryAmpTableUserItemCountForTest() const
-    { return ampTableEd.library.userItemCountForTest(); }
-    int libraryFreqTableUserItemCountForTest() const
-    { return freqTableEd.library.userItemCountForTest(); }
-    int librarySequenceUserItemCountForTest() const
-    { return seqPanel.library.userItemCountForTest(); }
-    int libraryAmpTableItemCountForTest() const
-    { return ampTableEd.library.itemCountForTest(); }
-    int libraryFreqTableItemCountForTest() const
-    { return freqTableEd.library.itemCountForTest(); }
-    int librarySequenceItemCountForTest() const
-    { return seqPanel.library.itemCountForTest(); }
-    juce::String libraryAmpTableUserFileForTest() const
-    { return ampTableEd.library.selectedFileNameForTest(); }
-    juce::String libraryFreqTableUserFileForTest() const
-    { return freqTableEd.library.selectedFileNameForTest(); }
-    juce::String librarySequenceUserFileForTest() const
-    { return seqPanel.library.selectedFileNameForTest(); }
-    void libraryAmpTableSelectUserForTest (int index)
-    { ampTableEd.library.selectIndexForTest (index); }
-    void libraryFreqTableSelectUserForTest (int index)
-    { freqTableEd.library.selectIndexForTest (index); }
-    void librarySequenceSelectUserForTest (int index)
-    { seqPanel.library.selectIndexForTest (index); }
-    bool libraryPublishAmpTableForTest() { return libraryPublishAmpTable(); }
-    bool libraryPublishFreqTableForTest() { return libraryPublishFreqTable(); }
-    bool libraryPublishSequenceForTest() { return libraryPublishSequence(); }
-    bool libraryImportAmpTableForTest() { return libraryImportAmpTable(); }
-    bool libraryImportFreqTableForTest() { return libraryImportFreqTable(); }
-    bool libraryImportSequenceForTest() { return libraryImportSequence(); }
-    void refreshUserLibraryForTest (upic::UserAssetKind kind)
-    { refreshUserLibraryBoxes (kind); }
-    juce::String lastUserLibraryFailureTextForTest() const
-    { return lastUserLibraryFailureText; }
 
     void openSampleExtractForTest() { openSampleExtractPanel(); }
     void closeSampleExtractForTest() { closeSampleExtractPanel(); }
@@ -1171,8 +1092,6 @@ public:
     juce::Rectangle<int> scoreBoundsForTest() const { return score.getBounds(); }
     float layoutScaleForTest() const { return appLaf.uiScale; }
     juce::Rectangle<int> viewBarBoundsForTest() const { return viewBar.getBounds(); }
-    juce::Rectangle<int> waveLibraryBoundsForTest() const { return waveLib.getBounds(); }
-    juce::Rectangle<int> envelopeLibraryBoundsForTest() const { return envLib.getBounds(); }
     juce::Rectangle<int> voiceLabelBoundsForTest() const { return voiceLab.getBounds(); }
     juce::Rectangle<int> voiceButtonBoundsForTest (int i) const
     {

@@ -1,4 +1,5 @@
 #pragma once
+#include "SelfTestAccess.h"
 
 #include "SelfTestWP7Shared.h"
 
@@ -219,10 +220,10 @@ inline void runWP7LibraryChecks (SelfTest& t)
             {
                 auto mcHolder = std::make_unique<MainComponent> (true);
                 auto& mc = *mcHolder;
-                mc.refreshUserLibraryForTest (upic::UserAssetKind::Wave);
-                check (mc.lastUserLibraryFailureTextForTest().contains ("malformed.json"),
+                SelfTestAccess::refreshUserLibrary (mc, upic::UserAssetKind::Wave);
+                check (SelfTestAccess::lastUserLibraryFailureText (mc).contains ("malformed.json"),
                        "wp7 refusals: an invalid library file has a visible reason",
-                       mc.lastUserLibraryFailureTextForTest());
+                       SelfTestAccess::lastUserLibraryFailureText (mc));
             }
 
             writeRaw ("empty.json", "");

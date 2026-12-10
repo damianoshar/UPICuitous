@@ -33,10 +33,10 @@ inline void runWP7IndependenceChecks (SelfTest& t)
             check (mc.loadFromVar (testPiece (true, true)),
                    "wp7 independence: the piece loads");
             mc.selectWaveformForTest (5);
-            check (mc.libraryPublishWaveForTest(),
+            check (SelfTestAccess::libraryPublishWave (mc),
                    "wp7 independence: the wavetable publishes");
             mc.selectEnvelopeForTest (7);
-            check (mc.libraryPublishEnvelopeForTest(),
+            check (SelfTestAccess::libraryPublishEnvelope (mc),
                    "wp7 independence: the envelope publishes");
 
             const auto before = juce::JSON::toString (mc.pieceToVar(), false);

@@ -15,6 +15,7 @@
 #include <thread>
 
 #include "SelfTest.h"
+#include "SelfTestAccess.h"
 #include "../AllocCounter.h"
 #include "../MainComponent.h"
 #include "../SampleAnalysis.h"
@@ -62,7 +63,7 @@ namespace
         const auto folder = wp7Parent().getChildFile (name);
         folder.deleteRecursively();
         folder.createDirectory();
-        upic::library_repository::setRootForTest (folder);
+        SelfTestAccess::setLibraryRoot (folder);
     }
 
 #if JUCE_WINDOWS

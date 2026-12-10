@@ -10,6 +10,7 @@
 #include "SelfTestWP7Commands.h"
 #include "SelfTestWP7Independence.h"
 #include "SelfTestWP7Realtime.h"
+#include "SelfTestAccess.h"
 
 void upic::runWP7Checks (upic::SelfTest& t)
 {
@@ -31,7 +32,7 @@ void upic::runWP7Checks (upic::SelfTest& t)
         t.check (false, "wp7: no exception", "unknown exception");
     }
 
-    upic::library_repository::clearRootForTest();
+    SelfTestAccess::clearLibraryRoot ();
 
     wp7Parent().deleteRecursively();
 }

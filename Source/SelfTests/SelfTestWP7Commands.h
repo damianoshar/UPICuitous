@@ -42,23 +42,23 @@ inline void runWP7CommandsChecks (SelfTest& t)
                 const int depth0 = mc.undoDepth();
                 const int waves0 = (int) mc.waveformsForTest().size();
 
-                check (mc.libraryPublishWaveForTest(),
+                check (SelfTestAccess::libraryPublishWave (mc),
                        "wp7 publish: the wavetable publishes");
                 check (mc.undoDepth() == depth0
                        && juce::JSON::toString (mc.pieceToVar(), false) == before,
                        "wp7 publish: publishing changes neither the piece nor the undo stack");
 
-                mc.libraryWaveSourceForTest (true);
-                check (mc.libraryWaveUserItemCountForTest() == 1,
+                SelfTestAccess::librarySetSource (mc, upic::UserAssetKind::Wave, true);
+                check (SelfTestAccess::libraryUserItemCount (mc, upic::UserAssetKind::Wave) == 1,
                        "wp7 import: the user list holds the published wavetable",
-                       juce::String (mc.libraryWaveUserItemCountForTest()));
-                check (selectUser (mc.libraryWaveItemCountForTest(),
-                                   [&mc] (int i) { mc.libraryWaveSelectUserForTest (i); },
-                                   [&mc] { return mc.libraryWaveUserFileForTest(); },
+                       juce::String (SelfTestAccess::libraryUserItemCount (mc, upic::UserAssetKind::Wave)));
+                check (selectUser (SelfTestAccess::libraryItemCount (mc, upic::UserAssetKind::Wave),
+                                   [&mc] (int i) { SelfTestAccess::librarySelectIndex (mc, upic::UserAssetKind::Wave, i); },
+                                   [&mc] { return SelfTestAccess::librarySelectedFileName (mc, upic::UserAssetKind::Wave); },
                                    "Wave 5"),
                        "wp7 import: the published wavetable can be selected");
 
-                check (mc.libraryImportWaveTransactionForTest(),
+                check (SelfTestAccess::libraryImportWaveTransaction (mc),
                        "wp7 import: the wavetable imports");
                 check ((int) mc.waveformsForTest().size() == waves0 + 1
                        && mc.undoDepth() == depth0 + 1,
@@ -81,19 +81,19 @@ inline void runWP7CommandsChecks (SelfTest& t)
                        "wp7 import: undo restores the wavetable bank");
 
                 // Importing the same asset twice gives two distinct names.
-                mc.libraryWaveSourceForTest (true);
-                selectUser (mc.libraryWaveItemCountForTest(),
-                            [&mc] (int i) { mc.libraryWaveSelectUserForTest (i); },
-                            [&mc] { return mc.libraryWaveUserFileForTest(); },
+                SelfTestAccess::librarySetSource (mc, upic::UserAssetKind::Wave, true);
+                selectUser (SelfTestAccess::libraryItemCount (mc, upic::UserAssetKind::Wave),
+                            [&mc] (int i) { SelfTestAccess::librarySelectIndex (mc, upic::UserAssetKind::Wave, i); },
+                            [&mc] { return SelfTestAccess::librarySelectedFileName (mc, upic::UserAssetKind::Wave); },
                             "Wave 5");
-                check (mc.libraryImportWaveTransactionForTest(),
+                check (SelfTestAccess::libraryImportWaveTransaction (mc),
                        "wp7 import: the same wavetable imports twice");
-                mc.libraryWaveSourceForTest (true);
-                selectUser (mc.libraryWaveItemCountForTest(),
-                            [&mc] (int i) { mc.libraryWaveSelectUserForTest (i); },
-                            [&mc] { return mc.libraryWaveUserFileForTest(); },
+                SelfTestAccess::librarySetSource (mc, upic::UserAssetKind::Wave, true);
+                selectUser (SelfTestAccess::libraryItemCount (mc, upic::UserAssetKind::Wave),
+                            [&mc] (int i) { SelfTestAccess::librarySelectIndex (mc, upic::UserAssetKind::Wave, i); },
+                            [&mc] { return SelfTestAccess::librarySelectedFileName (mc, upic::UserAssetKind::Wave); },
                             "Wave 5");
-                check (mc.libraryImportWaveTransactionForTest(),
+                check (SelfTestAccess::libraryImportWaveTransaction (mc),
                        "wp7 import: the second copy imports");
                 int sameNameCount = 0;
                 for (int i = 0; i < (int) mc.waveformsForTest().size(); ++i)
@@ -103,9 +103,9 @@ inline void runWP7CommandsChecks (SelfTest& t)
                        juce::String (sameNameCount) + " names");
 
                 // A refusal is not an undo step.
-                mc.libraryWaveSourceForTest (true);
+                SelfTestAccess::librarySetSource (mc, upic::UserAssetKind::Wave, true);
                 const int depth1 = mc.undoDepth();
-                check (! mc.libraryImportWaveTransactionForTest()
+                check (! SelfTestAccess::libraryImportWaveTransaction (mc)
                        && mc.undoDepth() == depth1,
                        "wp7 import: a refused import adds no undo step");
             }
@@ -120,18 +120,18 @@ inline void runWP7CommandsChecks (SelfTest& t)
 
                 const int depth0 = mc.undoDepth();
                 const int envs0 = (int) mc.envelopesForTest().size();
-                check (mc.libraryPublishEnvelopeForTest(),
+                check (SelfTestAccess::libraryPublishEnvelope (mc),
                        "wp7 publish: the envelope publishes");
                 check (mc.undoDepth() == depth0,
                        "wp7 publish: publishing an envelope adds no undo step");
 
-                mc.libraryEnvelopeSourceForTest (true);
-                check (selectUser (mc.libraryEnvelopeItemCountForTest(),
-                                   [&mc] (int i) { mc.libraryEnvelopeSelectUserForTest (i); },
-                                   [&mc] { return mc.libraryEnvelopeUserFileForTest(); },
+                SelfTestAccess::librarySetSource (mc, upic::UserAssetKind::Envelope, true);
+                check (selectUser (SelfTestAccess::libraryItemCount (mc, upic::UserAssetKind::Envelope),
+                                   [&mc] (int i) { SelfTestAccess::librarySelectIndex (mc, upic::UserAssetKind::Envelope, i); },
+                                   [&mc] { return SelfTestAccess::librarySelectedFileName (mc, upic::UserAssetKind::Envelope); },
                                    "Env 7"),
                        "wp7 import: the published envelope can be selected");
-                check (mc.libraryImportEnvelopeTransactionForTest(),
+                check (SelfTestAccess::libraryImportEnvelopeTransaction (mc),
                        "wp7 import: the envelope imports");
                 check ((int) mc.envelopesForTest().size() == envs0 + 1
                        && mc.undoDepth() == depth0 + 1,
@@ -155,18 +155,18 @@ inline void runWP7CommandsChecks (SelfTest& t)
 
                 const int depth0 = mc.undoDepth();
                 const int count0 = (int) mc.ampTablesForTest().size();
-                check (mc.libraryPublishAmpTableForTest(),
+                check (SelfTestAccess::libraryPublishAmpTable (mc),
                        "wp7 publish: the amplitude table publishes");
                 check (mc.undoDepth() == depth0,
                        "wp7 publish: publishing a table adds no undo step");
 
-                mc.libraryAmpTableSourceForTest (true);
-                check (selectUser (mc.libraryAmpTableItemCountForTest(),
-                                   [&mc] (int i) { mc.libraryAmpTableSelectUserForTest (i); },
-                                   [&mc] { return mc.libraryAmpTableUserFileForTest(); },
+                SelfTestAccess::librarySetSource (mc, upic::UserAssetKind::AmpTable, true);
+                check (selectUser (SelfTestAccess::libraryItemCount (mc, upic::UserAssetKind::AmpTable),
+                                   [&mc] (int i) { SelfTestAccess::librarySelectIndex (mc, upic::UserAssetKind::AmpTable, i); },
+                                   [&mc] { return SelfTestAccess::librarySelectedFileName (mc, upic::UserAssetKind::AmpTable); },
                                    "Amp 4"),
                        "wp7 import: the published table can be selected");
-                check (mc.libraryImportAmpTableTransactionForTest(),
+                check (SelfTestAccess::libraryImportAmpTableTransaction (mc),
                        "wp7 import: the amplitude table imports");
                 check ((int) mc.ampTablesForTest().size() == count0 + 1
                        && mc.undoDepth() == depth0 + 1,
@@ -200,7 +200,7 @@ inline void runWP7CommandsChecks (SelfTest& t)
                        "wp7 freq: the drawn curve reaches the model");
 
                 const int depth0 = mc.undoDepth();
-                check (mc.libraryPublishFreqTableForTest(),
+                check (SelfTestAccess::libraryPublishFreqTable (mc),
                        "wp7 publish: the frequency table publishes");
                 check (mc.undoDepth() == depth0,
                        "wp7 publish: publishing a frequency table adds no undo step");
@@ -240,14 +240,14 @@ inline void runWP7CommandsChecks (SelfTest& t)
                 // Move the current page after the editor captured its
                 // destination: the import must still land on page 0, space 1.
                 mc.setCurrentPageForTest (1);
-                mc.libraryFreqTableSourceForTest (true);
-                check (selectUser (mc.libraryFreqTableItemCountForTest(),
-                                   [&mc] (int i) { mc.libraryFreqTableSelectUserForTest (i); },
-                                   [&mc] { return mc.libraryFreqTableUserFileForTest(); },
+                SelfTestAccess::librarySetSource (mc, upic::UserAssetKind::FreqTable, true);
+                check (selectUser (SelfTestAccess::libraryItemCount (mc, upic::UserAssetKind::FreqTable),
+                                   [&mc] (int i) { SelfTestAccess::librarySelectIndex (mc, upic::UserAssetKind::FreqTable, i); },
+                                   [&mc] { return SelfTestAccess::librarySelectedFileName (mc, upic::UserAssetKind::FreqTable); },
                                    "Page 1 space 2"),
                        "wp7 freq: the published table can be selected");
                 const int depth1 = mc.undoDepth();
-                check (mc.libraryImportFreqTableTransactionForTest(),
+                check (SelfTestAccess::libraryImportFreqTableTransaction (mc),
                        "wp7 freq: the table imports into the captured destination");
                 check (mc.undoDepth() == depth1 + 1,
                        "wp7 freq: a frequency-table import is one undo step");
@@ -268,12 +268,12 @@ inline void runWP7CommandsChecks (SelfTest& t)
                 // first one is left alone.
                 mc.setCurrentPageForTest (1);
                 mc.openFreqTableForTest (2);
-                mc.libraryFreqTableSourceForTest (true);
-                selectUser (mc.libraryFreqTableItemCountForTest(),
-                            [&mc] (int i) { mc.libraryFreqTableSelectUserForTest (i); },
-                            [&mc] { return mc.libraryFreqTableUserFileForTest(); },
+                SelfTestAccess::librarySetSource (mc, upic::UserAssetKind::FreqTable, true);
+                selectUser (SelfTestAccess::libraryItemCount (mc, upic::UserAssetKind::FreqTable),
+                            [&mc] (int i) { SelfTestAccess::librarySelectIndex (mc, upic::UserAssetKind::FreqTable, i); },
+                            [&mc] { return SelfTestAccess::librarySelectedFileName (mc, upic::UserAssetKind::FreqTable); },
                             "Page 1 space 2");
-                check (mc.libraryImportFreqTableTransactionForTest(),
+                check (SelfTestAccess::libraryImportFreqTableTransaction (mc),
                        "wp7 freq: a second destination imports");
                 check (mc.pageForTest (1).spaceDefs[(size_t) (2)].editable
                        && (int) mc.pageForTest (1).spaceDefs[(size_t) (2)].points.size() == 3,
@@ -283,9 +283,9 @@ inline void runWP7CommandsChecks (SelfTest& t)
                        "wp7 freq: the first destination is unchanged");
 
                 // A refusal (no user row) is not a transaction.
-                mc.libraryFreqTableSourceForTest (true);
+                SelfTestAccess::librarySetSource (mc, upic::UserAssetKind::FreqTable, true);
                 const int depth2 = mc.undoDepth();
-                check (! mc.libraryImportFreqTableTransactionForTest()
+                check (! SelfTestAccess::libraryImportFreqTableTransaction (mc)
                        && mc.undoDepth() == depth2,
                        "wp7 freq: a refused import adds no undo step");
             }
@@ -302,12 +302,12 @@ inline void runWP7CommandsChecks (SelfTest& t)
                 mc.openFreqTableForTest (1);
                 SelfTestAccess::freqTableCommitCurve (mc, { { 0.0f, (float) std::log2 (220.0) },
                       { 1.0f, (float) std::log2 (880.0) } });
-                check (mc.libraryPublishFreqTableForTest(),
+                check (SelfTestAccess::libraryPublishFreqTable (mc),
                        "wp7 freq stale: the source table publishes");
-                mc.libraryFreqTableSourceForTest (true);
-                check (selectUser (mc.libraryFreqTableItemCountForTest(),
-                                   [&mc] (int i) { mc.libraryFreqTableSelectUserForTest (i); },
-                                   [&mc] { return mc.libraryFreqTableUserFileForTest(); },
+                SelfTestAccess::librarySetSource (mc, upic::UserAssetKind::FreqTable, true);
+                check (selectUser (SelfTestAccess::libraryItemCount (mc, upic::UserAssetKind::FreqTable),
+                                   [&mc] (int i) { SelfTestAccess::librarySelectIndex (mc, upic::UserAssetKind::FreqTable, i); },
+                                   [&mc] { return SelfTestAccess::librarySelectedFileName (mc, upic::UserAssetKind::FreqTable); },
                                    "Page 1 space 2"),
                        "wp7 freq stale: the source table can be selected");
 
@@ -321,7 +321,7 @@ inline void runWP7CommandsChecks (SelfTest& t)
                 const int depth0 = mc.undoDepth();
                 SelfTestAccess::freqTableCommitCurve (mc, { { 0.0f, (float) std::log2 (330.0) },
                       { 1.0f, (float) std::log2 (660.0) } });
-                check (! mc.libraryImportFreqTableTransactionForTest()
+                check (! SelfTestAccess::libraryImportFreqTableTransaction (mc)
                        && mc.undoDepth() == depth0,
                        "wp7 freq stale: a stale commit and import are both refused");
 
@@ -338,7 +338,7 @@ inline void runWP7CommandsChecks (SelfTest& t)
                 check (! SelfTestAccess::freqTableOpen (mc)
                        && mc.freqTablePageForTest() == -1,
                        "wp7 freq stale: redo does not revive the old destination");
-                check (! mc.libraryImportFreqTableTransactionForTest()
+                check (! SelfTestAccess::libraryImportFreqTableTransaction (mc)
                        && mc.undoDepth() == depth0,
                        "wp7 freq stale: a redo-restored destination still refuses an import");
             }
@@ -354,18 +354,18 @@ inline void runWP7CommandsChecks (SelfTest& t)
 
                 const int depth0 = mc.undoDepth();
                 const int count0 = (int) mc.sequencesForTest().size();
-                check (mc.libraryPublishSequenceForTest(),
+                check (SelfTestAccess::libraryPublishSequence (mc),
                        "wp7 publish: the sequence publishes");
                 check (mc.undoDepth() == depth0,
                        "wp7 publish: publishing a sequence adds no undo step");
 
-                mc.librarySequenceSourceForTest (true);
-                check (selectUser (mc.librarySequenceItemCountForTest(),
-                                   [&mc] (int i) { mc.librarySequenceSelectUserForTest (i); },
-                                   [&mc] { return mc.librarySequenceUserFileForTest(); },
+                SelfTestAccess::librarySetSource (mc, upic::UserAssetKind::Sequence, true);
+                check (selectUser (SelfTestAccess::libraryItemCount (mc, upic::UserAssetKind::Sequence),
+                                   [&mc] (int i) { SelfTestAccess::librarySelectIndex (mc, upic::UserAssetKind::Sequence, i); },
+                                   [&mc] { return SelfTestAccess::librarySelectedFileName (mc, upic::UserAssetKind::Sequence); },
                                    "Seq 5"),
                        "wp7 import: the published sequence can be selected");
-                check (mc.libraryImportSequenceTransactionForTest(),
+                check (SelfTestAccess::libraryImportSequenceTransaction (mc),
                        "wp7 import: the sequence imports");
                 check ((int) mc.sequencesForTest().size() == count0 + 1
                        && mc.undoDepth() == depth0 + 1,
@@ -389,14 +389,14 @@ inline void runWP7CommandsChecks (SelfTest& t)
                                empty.name, juce::Colours::purple,
                                upic::performanceSequenceToVar (empty), error),
                            "wp7 import: the empty sequence publishes", error);
-                    mc.librarySequenceSourceForTest (true);
-                    check (selectUser (mc.librarySequenceItemCountForTest(),
-                                       [&mc] (int i) { mc.librarySequenceSelectUserForTest (i); },
-                                       [&mc] { return mc.librarySequenceUserFileForTest(); },
+                    SelfTestAccess::librarySetSource (mc, upic::UserAssetKind::Sequence, true);
+                    check (selectUser (SelfTestAccess::libraryItemCount (mc, upic::UserAssetKind::Sequence),
+                                       [&mc] (int i) { SelfTestAccess::librarySelectIndex (mc, upic::UserAssetKind::Sequence, i); },
+                                       [&mc] { return SelfTestAccess::librarySelectedFileName (mc, upic::UserAssetKind::Sequence); },
                                        "Empty Import"),
                            "wp7 import: the empty sequence can be selected");
                     const int emptyDepth = mc.undoDepth();
-                    check (mc.libraryImportSequenceTransactionForTest(),
+                    check (SelfTestAccess::libraryImportSequenceTransaction (mc),
                            "wp7 import: the empty sequence imports", error);
                     const int importedIndex = (int) mc.sequencesForTest().size() - 1;
                     check ((int) mc.sequencesForTest().size() == count0 + 1
@@ -440,24 +440,24 @@ inline void runWP7CommandsChecks (SelfTest& t)
                 const int count0 = (int) mc.sequencesForTest().size();
                 const int depth0 = mc.undoDepth();
 
-                mc.librarySequenceSourceForTest (true);
-                check (selectUser (mc.librarySequenceItemCountForTest(),
-                                   [&mc] (int i) { mc.librarySequenceSelectUserForTest (i); },
-                                   [&mc] { return mc.librarySequenceUserFileForTest(); },
+                SelfTestAccess::librarySetSource (mc, upic::UserAssetKind::Sequence, true);
+                check (selectUser (SelfTestAccess::libraryItemCount (mc, upic::UserAssetKind::Sequence),
+                                   [&mc] (int i) { SelfTestAccess::librarySelectIndex (mc, upic::UserAssetKind::Sequence, i); },
+                                   [&mc] { return SelfTestAccess::librarySelectedFileName (mc, upic::UserAssetKind::Sequence); },
                                    "Bad Page"),
                        "wp7 import: the missing-page sequence can be selected");
-                check (! mc.libraryImportSequenceTransactionForTest()
+                check (! SelfTestAccess::libraryImportSequenceTransaction (mc)
                        && (int) mc.sequencesForTest().size() == count0
                        && mc.undoDepth() == depth0,
                        "wp7 import: a sequence naming a missing page is refused");
 
-                mc.librarySequenceSourceForTest (true);
-                check (selectUser (mc.librarySequenceItemCountForTest(),
-                                   [&mc] (int i) { mc.librarySequenceSelectUserForTest (i); },
-                                   [&mc] { return mc.librarySequenceUserFileForTest(); },
+                SelfTestAccess::librarySetSource (mc, upic::UserAssetKind::Sequence, true);
+                check (selectUser (SelfTestAccess::libraryItemCount (mc, upic::UserAssetKind::Sequence),
+                                   [&mc] (int i) { SelfTestAccess::librarySelectIndex (mc, upic::UserAssetKind::Sequence, i); },
+                                   [&mc] { return SelfTestAccess::librarySelectedFileName (mc, upic::UserAssetKind::Sequence); },
                                    "Bad Position"),
                        "wp7 import: the invalid-position sequence can be selected");
-                check (! mc.libraryImportSequenceTransactionForTest()
+                check (! SelfTestAccess::libraryImportSequenceTransaction (mc)
                        && (int) mc.sequencesForTest().size() == count0
                        && mc.undoDepth() == depth0,
                        "wp7 import: a sequence pointing past its destination page is refused");
@@ -491,13 +491,13 @@ inline void runWP7CommandsChecks (SelfTest& t)
                        "wp7 caps: the sequence bank is full");
                 mc.openSeqPanelForTest();
                 const int depth0 = mc.undoDepth();
-                mc.libraryPublishSequenceForTest(); // the first sequence
-                mc.librarySequenceSourceForTest (true);
-                selectUser (mc.librarySequenceItemCountForTest(),
-                            [&mc] (int i) { mc.librarySequenceSelectUserForTest (i); },
-                            [&mc] { return mc.librarySequenceUserFileForTest(); },
+                SelfTestAccess::libraryPublishSequence (mc); // the first sequence
+                SelfTestAccess::librarySetSource (mc, upic::UserAssetKind::Sequence, true);
+                selectUser (SelfTestAccess::libraryItemCount (mc, upic::UserAssetKind::Sequence),
+                            [&mc] (int i) { SelfTestAccess::librarySelectIndex (mc, upic::UserAssetKind::Sequence, i); },
+                            [&mc] { return SelfTestAccess::librarySelectedFileName (mc, upic::UserAssetKind::Sequence); },
                             "Seq 1");
-                check (! mc.libraryImportSequenceTransactionForTest()
+                check (! SelfTestAccess::libraryImportSequenceTransaction (mc)
                        && mc.undoDepth() == depth0,
                        "wp7 caps: a full sequence bank refuses the import");
             }
@@ -518,13 +518,13 @@ inline void runWP7CommandsChecks (SelfTest& t)
                 mc.openAmpTableEditorForTest();
                 SelfTestAccess::ampTableSelect (mc, 0);
                 const int depth0 = mc.undoDepth();
-                mc.libraryPublishAmpTableForTest();
-                mc.libraryAmpTableSourceForTest (true);
-                selectUser (mc.libraryAmpTableItemCountForTest(),
-                            [&mc] (int i) { mc.libraryAmpTableSelectUserForTest (i); },
-                            [&mc] { return mc.libraryAmpTableUserFileForTest(); },
+                SelfTestAccess::libraryPublishAmpTable (mc);
+                SelfTestAccess::librarySetSource (mc, upic::UserAssetKind::AmpTable, true);
+                selectUser (SelfTestAccess::libraryItemCount (mc, upic::UserAssetKind::AmpTable),
+                            [&mc] (int i) { SelfTestAccess::librarySelectIndex (mc, upic::UserAssetKind::AmpTable, i); },
+                            [&mc] { return SelfTestAccess::librarySelectedFileName (mc, upic::UserAssetKind::AmpTable); },
                             "Amp 1");
-                check (! mc.libraryImportAmpTableTransactionForTest()
+                check (! SelfTestAccess::libraryImportAmpTableTransaction (mc)
                        && mc.undoDepth() == depth0,
                        "wp7 caps: a full table bank refuses the import");
             }

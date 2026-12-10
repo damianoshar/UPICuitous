@@ -82,8 +82,8 @@ void upic::runBottomLayoutCharacterizationChecks (upic::SelfTest& t)
         const auto wave = SelfTestAccess::waveEditorBounds (mc);
         const auto env = SelfTestAccess::envelopeEditorBounds (mc);
         const auto voice = mc.voiceLabelBoundsForTest();
-        const auto waveLib = mc.waveLibraryBoundsForTest();
-        const auto envLib = mc.envelopeLibraryBoundsForTest();
+        const auto waveLib = SelfTestAccess::waveLibraryBounds (mc);
+        const auto envLib = SelfTestAccess::envelopeLibraryBounds (mc);
         const bool bothEditors = SelfTestAccess::waveEditorVisible (mc)
                               && SelfTestAccess::envelopeEditorVisible (mc);
 

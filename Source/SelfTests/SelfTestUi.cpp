@@ -1128,8 +1128,8 @@ void upic::runLibraryUiChecks (upic::SelfTest& t)
         check (waveDel->isEnabled() && waveNew->isEnabled()
                && waveUnique->isEnabled(),
                "library UI: Delete and Make unique follow the selection");
-        check (mc.selectedLibraryWaveForTest() == 10
-               && mc.selectedLibraryEnvelopeForTest() == 20,
+        check (SelfTestAccess::librarySelectedAssetId (mc, upic::UserAssetKind::Wave) == 10
+               && SelfTestAccess::librarySelectedAssetId (mc, upic::UserAssetKind::Envelope) == 20,
                "library UI: the managers start on the model's selection");
     }
 
@@ -1167,7 +1167,7 @@ void upic::runLibraryUiChecks (upic::SelfTest& t)
     // --- Rename -----------------------------------------------------------
     {
         waveRename->onClick();
-        check (mc.waveLibraryRenameModeForTest()
+        check (SelfTestAccess::libraryIsRenameMode (mc, upic::UserAssetKind::Wave)
                && waveNameEd->isVisible() && waveNameOk->isVisible()
                && ! waveBox->isVisible() && ! waveNew->isVisible(),
                "library UI: Rename switches the row to the name editor");
@@ -1176,7 +1176,7 @@ void upic::runLibraryUiChecks (upic::SelfTest& t)
 
         waveNameEd->setText ("   ", false);
         waveNameOk->onClick();
-        check (mc.waveLibraryRenameModeForTest()
+        check (SelfTestAccess::libraryIsRenameMode (mc, upic::UserAssetKind::Wave)
                && (int) mc.waveformsForTest().size() == count0
                && mc.undoDepth() == depth0
                && mc.flashMessageForTest().isNotEmpty(),
@@ -1185,7 +1185,7 @@ void upic::runLibraryUiChecks (upic::SelfTest& t)
 
         waveNameEd->setText ("Wave 11", false);
         waveNameOk->onClick();
-        check (mc.waveLibraryRenameModeForTest()
+        check (SelfTestAccess::libraryIsRenameMode (mc, upic::UserAssetKind::Wave)
                && mc.undoDepth() == depth0
                && mc.flashMessageForTest().containsIgnoreCase ("already"),
                "library UI: a duplicate name keeps the editor open",
@@ -1193,7 +1193,7 @@ void upic::runLibraryUiChecks (upic::SelfTest& t)
 
         waveNameEd->setText ("  Lead  ", false);
         waveNameOk->onClick();
-        check (! mc.waveLibraryRenameModeForTest()
+        check (! SelfTestAccess::libraryIsRenameMode (mc, upic::UserAssetKind::Wave)
                && waveBox->isVisible() && ! waveNameEd->isVisible()
                && mc.undoDepth() == depth0 + 1,
                "library UI: a valid rename ends the mode in one undo step");
@@ -1205,7 +1205,7 @@ void upic::runLibraryUiChecks (upic::SelfTest& t)
         waveRename->onClick();
         waveNameEd->setText ("Nope", false);
         waveNameNo->onClick();
-        check (! mc.waveLibraryRenameModeForTest()
+        check (! SelfTestAccess::libraryIsRenameMode (mc, upic::UserAssetKind::Wave)
                && waveBox->isVisible()
                && mc.undoDepth() == depth0 + 1,
                "library UI: Cancel leaves the name and the undo stack alone");
@@ -1216,7 +1216,7 @@ void upic::runLibraryUiChecks (upic::SelfTest& t)
         const int count0 = (int) mc.waveformsForTest().size();
         const int depth0 = mc.undoDepth();
         waveDel->onClick();
-        check (! mc.waveLibraryDeleteModeForTest()
+        check (! SelfTestAccess::libraryIsDeleteMode (mc, upic::UserAssetKind::Wave)
                && (int) mc.waveformsForTest().size() == count0 - 1
                && mc.undoDepth() == depth0 + 1,
                "library UI: Delete of an unused wavetable needs no replacement",
@@ -1229,15 +1229,15 @@ void upic::runLibraryUiChecks (upic::SelfTest& t)
         check (selectItem (*waveBox, "10:"),
                "library UI: the used wavetable is selectable");
         check (mc.documentForTest().selection().wave == 10
-               && mc.selectedLibraryWaveForTest() == 10,
+               && SelfTestAccess::librarySelectedAssetId (mc, upic::UserAssetKind::Wave) == 10,
                "library UI: the selector reaches the model and the manager",
                juce::String (mc.documentForTest().selection().wave) + "/"
-               + juce::String (mc.selectedLibraryWaveForTest()));
+               + juce::String (SelfTestAccess::librarySelectedAssetId (mc, upic::UserAssetKind::Wave)));
 
         const int depth0 = mc.undoDepth();
         const int count0 = (int) mc.waveformsForTest().size();
         waveDel->onClick();
-        check (mc.waveLibraryDeleteModeForTest()
+        check (SelfTestAccess::libraryIsDeleteMode (mc, upic::UserAssetKind::Wave)
                && waveReplace->isVisible() && waveDelOk->isVisible()
                && ! waveBox->isVisible() && ! waveDel->isVisible(),
                "library UI: Delete of a used wavetable asks for a replacement");
@@ -1249,7 +1249,7 @@ void upic::runLibraryUiChecks (upic::SelfTest& t)
                "library UI: a replacement can be chosen");
 
         waveDelOk->onClick();
-        check (! mc.waveLibraryDeleteModeForTest()
+        check (! SelfTestAccess::libraryIsDeleteMode (mc, upic::UserAssetKind::Wave)
                && (int) mc.waveformsForTest().size() == count0 - 1
                && mc.undoDepth() == depth0 + 1,
                "library UI: the replacement delete is one undo step");
@@ -1270,10 +1270,10 @@ void upic::runLibraryUiChecks (upic::SelfTest& t)
         const int count0 = (int) mc.waveformsForTest().size();
         const int depth0 = mc.undoDepth();
         waveDel->onClick();
-        check (mc.waveLibraryDeleteModeForTest(),
+        check (SelfTestAccess::libraryIsDeleteMode (mc, upic::UserAssetKind::Wave),
                "library UI: the delete mode is open before the cancel");
         waveDelNo->onClick();
-        check (! mc.waveLibraryDeleteModeForTest()
+        check (! SelfTestAccess::libraryIsDeleteMode (mc, upic::UserAssetKind::Wave)
                && (int) mc.waveformsForTest().size() == count0
                && mc.undoDepth() == depth0,
                "library UI: Cancel leaves the bank and the undo stack alone");
@@ -1300,7 +1300,7 @@ void upic::runLibraryUiChecks (upic::SelfTest& t)
         bool named = false;
         for (int i = 0; i < (int) mc.envelopesForTest().size(); ++i)
             if (mc.envelopesForTest()[(size_t) (i)].name == "Shape") named = true;
-        check (! mc.envLibraryRenameModeForTest() && named,
+        check (! SelfTestAccess::libraryIsRenameMode (mc, upic::UserAssetKind::Envelope) && named,
                "library UI: the envelope rename reaches the model");
         check (envNameNo->isVisible() == false,
                "library UI: the envelope rename row is back to the selector");
@@ -1310,12 +1310,12 @@ void upic::runLibraryUiChecks (upic::SelfTest& t)
         const int depth1 = mc.undoDepth();
         const int count1 = (int) mc.envelopesForTest().size();
         envDel->onClick();
-        check (mc.envLibraryDeleteModeForTest() && envReplace->isVisible(),
+        check (SelfTestAccess::libraryIsDeleteMode (mc, upic::UserAssetKind::Envelope) && envReplace->isVisible(),
                "library UI: Delete of a used envelope asks for a replacement");
         check (selectItem (*envReplace, "22:"),
                "library UI: an envelope replacement can be chosen");
         envDelOk->onClick();
-        check (! mc.envLibraryDeleteModeForTest()
+        check (! SelfTestAccess::libraryIsDeleteMode (mc, upic::UserAssetKind::Envelope)
                && (int) mc.envelopesForTest().size() == count1 - 1
                && mc.undoDepth() == depth1 + 1,
                "library UI: the envelope replacement delete is one undo step");

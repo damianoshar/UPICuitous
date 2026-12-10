@@ -119,11 +119,11 @@ void upic::runLibraryModelChecks (upic::SelfTest& t)
                "library: the loaded bank has the piece's assets",
                juce::String ((int) mc.waveformsForTest().size()) + "/"
                + juce::String ((int) mc.envelopesForTest().size()));
-        check (mc.libraryWaveItemCountForTest() == 3
-               && mc.libraryEnvelopeItemCountForTest() == 3,
+        check (SelfTestAccess::libraryItemCount (mc, upic::UserAssetKind::Wave) == 3
+               && SelfTestAccess::libraryItemCount (mc, upic::UserAssetKind::Envelope) == 3,
                "library: the managers list every asset",
-               juce::String (mc.libraryWaveItemCountForTest()) + "/"
-               + juce::String (mc.libraryEnvelopeItemCountForTest()));
+               juce::String (SelfTestAccess::libraryItemCount (mc, upic::UserAssetKind::Wave)) + "/"
+               + juce::String (SelfTestAccess::libraryItemCount (mc, upic::UserAssetKind::Envelope)));
         check (mc.waveformUseCountForTest (10) == 4
                && mc.waveformUseCountForTest (11) == 0
                && mc.waveformUseCountForTest (12) == 0,
@@ -136,12 +136,12 @@ void upic::runLibraryModelChecks (upic::SelfTest& t)
                juce::String (mc.envelopeUseCountForTest (20)) + "/"
                + juce::String (mc.envelopeUseCountForTest (21)));
         check (mc.documentForTest().selection().wave == 10
-               && mc.selectedLibraryWaveForTest() == 10
+               && SelfTestAccess::librarySelectedAssetId (mc, upic::UserAssetKind::Wave) == 10
                && mc.documentForTest().selection().envelope == 20
-               && mc.selectedLibraryEnvelopeForTest() == 20,
+               && SelfTestAccess::librarySelectedAssetId (mc, upic::UserAssetKind::Envelope) == 20,
                "library: the managers follow the model's selection");
-        check (mc.libraryWaveUsesForTest (0) == 4
-               && mc.libraryEnvelopeUsesForTest (0) == 4,
+        check (SelfTestAccess::libraryUses (mc, upic::UserAssetKind::Wave, 0) == 4
+               && SelfTestAccess::libraryUses (mc, upic::UserAssetKind::Envelope, 0) == 4,
                "library: the manager rows show the use counts");
     }
 

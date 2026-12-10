@@ -477,7 +477,7 @@ inline void runWP7PanelChecks (SelfTest& t)
 
                 {
                     SelectorOwner owner;
-                    check (owner.manager.itemCountForTest() == 0,
+                    check (SelfTestAccess::libraryItemCount (owner.manager) == 0,
                            "wp7 lifetime: a manager can outlive its borrowed selector");
                 }
             }

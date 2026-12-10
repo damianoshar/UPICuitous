@@ -11,6 +11,7 @@
 
 #include <JuceHeader.h>
 #include "SelfTest.h"
+#include "SelfTestAccess.h"
 #include "../MainComponent.h"
 #include "../AllocCounter.h"
 #include "../LibraryRepository.h"
@@ -84,9 +85,9 @@ void upic::runWP10EnvelopeChecks (upic::SelfTest& t)
         check ((int) mc.envelopesForTest().size() == upic::limits::kMaxEnvelopes,
                "WP10 the whole bank is kept",
                juce::String ((int) mc.envelopesForTest().size()));
-        check (mc.libraryEnvelopeItemCountForTest() == upic::limits::kMaxEnvelopes,
+        check (SelfTestAccess::libraryItemCount (mc, upic::UserAssetKind::Envelope) == upic::limits::kMaxEnvelopes,
                "WP10 the library lists the whole bank",
-               juce::String (mc.libraryEnvelopeItemCountForTest()));
+               juce::String (SelfTestAccess::libraryItemCount (mc, upic::UserAssetKind::Envelope)));
         check (mc.envelopesForTest()[(size_t) (upic::limits::kMaxEnvelopes - 1)].id
                    == upic::limits::kMaxEnvelopes - 1
                && mc.envelopesForTest()[(size_t) (upic::limits::kMaxEnvelopes - 1)].name
@@ -466,9 +467,9 @@ void upic::runWP10WaveChecks (upic::SelfTest& t)
                              .getChildFile ("upic_wp10_wave_selftest");
         root.deleteRecursively();
         root.createDirectory();
-        const bool hadRoot = upic::library_repository::rootIsOverriddenForTest();
+        const bool hadRoot = SelfTestAccess::libraryRootIsOverridden ();
         const auto previousRoot = upic::library_repository::rootFolder();
-        upic::library_repository::setRootForTest (root);
+        SelfTestAccess::setLibraryRoot (root);
 
         auto payloadWith = [] (int n)
         {
@@ -510,9 +511,9 @@ void upic::runWP10WaveChecks (upic::SelfTest& t)
                juce::String (stored));
 
         if (hadRoot)
-            upic::library_repository::setRootForTest (previousRoot);
+            SelfTestAccess::setLibraryRoot (previousRoot);
         else
-            upic::library_repository::clearRootForTest();
+            SelfTestAccess::clearLibraryRoot ();
         root.deleteRecursively();
     }
 }
@@ -622,9 +623,9 @@ void upic::runWP10PageChecks (upic::SelfTest& t)
                              .getChildFile ("upic_wp10_page_selftest");
         root.deleteRecursively();
         root.createDirectory();
-        const bool hadRoot = upic::library_repository::rootIsOverriddenForTest();
+        const bool hadRoot = SelfTestAccess::libraryRootIsOverridden ();
         const auto previousRoot = upic::library_repository::rootFolder();
-        upic::library_repository::setRootForTest (root);
+        SelfTestAccess::setLibraryRoot (root);
 
         auto sequenceWith = [] (double lastPos)
         {
@@ -657,9 +658,9 @@ void upic::runWP10PageChecks (upic::SelfTest& t)
                "WP10 the library refuses a sequence past the hour", error);
 
         if (hadRoot)
-            upic::library_repository::setRootForTest (previousRoot);
+            SelfTestAccess::setLibraryRoot (previousRoot);
         else
-            upic::library_repository::clearRootForTest();
+            SelfTestAccess::clearLibraryRoot ();
         root.deleteRecursively();
     }
 }

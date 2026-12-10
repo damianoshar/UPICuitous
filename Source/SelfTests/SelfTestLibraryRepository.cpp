@@ -1,5 +1,6 @@
 #include <JuceHeader.h>
 #include "SelfTest.h"
+#include "SelfTestAccess.h"
 #include "../UserLibrary.h"
 #include "../LibraryRepository.h"
 
@@ -62,16 +63,16 @@ namespace
 
         RootGuard()
             : previous (upic::library_repository::rootFolder()),
-              wasOverridden (upic::library_repository::rootIsOverriddenForTest())
+              wasOverridden (SelfTestAccess::libraryRootIsOverridden ())
         {
         }
 
         ~RootGuard()
         {
             if (wasOverridden)
-                upic::library_repository::setRootForTest (previous);
+                SelfTestAccess::setLibraryRoot (previous);
             else
-                upic::library_repository::clearRootForTest();
+                SelfTestAccess::clearLibraryRoot ();
         }
     };
 
@@ -217,15 +218,15 @@ void upic::runLibraryRepositoryChecks (SelfTest& t)
     }
 
     const auto root = workFolder ("root");
-    upic::library_repository::setRootForTest (root);
-    check (upic::library_repository::rootIsOverriddenForTest()
+    SelfTestAccess::setLibraryRoot (root);
+    check (SelfTestAccess::libraryRootIsOverridden ()
            && upic::library_repository::rootFolder() == root,
            "R4.4 the root can be redirected", upic::library_repository::rootFolder().getFullPathName());
-    upic::library_repository::clearRootForTest();
-    check (! upic::library_repository::rootIsOverriddenForTest()
+    SelfTestAccess::clearLibraryRoot ();
+    check (! SelfTestAccess::libraryRootIsOverridden ()
            && upic::library_repository::rootFolder() == realRoot,
            "R4.4 the redirect can be cleared");
-    upic::library_repository::setRootForTest (root);
+    SelfTestAccess::setLibraryRoot (root);
 
     // --- a name becomes a file name -----------------------------------------
     {
@@ -348,14 +349,14 @@ void upic::runLibraryRepositoryChecks (SelfTest& t)
         const auto blocked = workFolder ("blocked_root");
         const auto file = blocked.getChildFile ("root file");
         file.replaceWithText ("not a folder");
-        upic::library_repository::setRootForTest (file);
+        SelfTestAccess::setLibraryRoot (file);
 
         juce::String error;
         const bool ok = upic::library_repository::publish (upic::UserAssetKind::Wave, 1, "Blocked",
                                                     juce::Colours::white, wavePayload(), error);
         check (! ok && error.startsWith ("The library folder could not be created: "),
                "R4.4 a folder that cannot be created is refused", error);
-        upic::library_repository::setRootForTest (root);
+        SelfTestAccess::setLibraryRoot (root);
     }
 
     {
@@ -595,7 +596,7 @@ void upic::runLibraryRepositoryChecks (SelfTest& t)
     // --- the next library id -------------------------------------------------
     {
         const auto secondRoot = workFolder ("second");
-        upic::library_repository::setRootForTest (secondRoot);
+        SelfTestAccess::setLibraryRoot (secondRoot);
 
         int skipped = 0;
         juce::StringArray failures;
@@ -625,13 +626,13 @@ void upic::runLibraryRepositoryChecks (SelfTest& t)
         // The sequence folder is not there yet in the second root? It is: the
         // publish above made it. Use a fresh root for the missing-folder case.
         const auto emptyRoot = workFolder ("empty");
-        upic::library_repository::setRootForTest (emptyRoot);
+        SelfTestAccess::setLibraryRoot (emptyRoot);
         juce::String error;
         check (! upic::library_repository::reveal (upic::UserAssetKind::Sequence, "", error)
                && error == "The user library folder does not exist yet"
                && ! upic::library_repository::revealFolder (upic::UserAssetKind::Sequence),
                "R4.4 a reveal of a folder that is not there is refused", error);
-        upic::library_repository::setRootForTest (root);
+        SelfTestAccess::setLibraryRoot (root);
     }
 
     {
