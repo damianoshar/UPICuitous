@@ -500,193 +500,9 @@ public:
 
     // v1.29: the OSC scrub receiver (phone/MobMuPlat).
     bool oscIsListening() const { return osc.isListening(); }
-    // WP7: the frequency table's destination is captured at open time. The
-    // test moves the current page afterwards to prove that an import still
-    // lands in the captured page/space.
-    void setCurrentPageForTest (int page)
-    {
-        currentPage = juce::jlimit (0, juce::jmax (0, (int) pages.size() - 1), page);
-    }
-    void openFreqTableForTest (int s) { showFreqTableEditor (s); }
-    void openAmpTableEditorForTest() { showAmpTableEditor(); }
-    // --- WP6.4 test accessors ---
-    void openChannelPanelForTest() { showChannelPanel(); }
-    void closeChannelPanelForTest() { closeChannelPanel(); }
-    // --- end WP6.4 ---
-
-    void openGroupPanelForTest() { showGroupPanel(); }
-    // WP4: the sequences.
-    void openSeqPanelForTest() { showSequencePanel(); }
-    // --- WP8: the performance view ---
-    void openPerfViewForTest() { showPerformanceView(); }
-    void closePerfViewForTest() { closePerformanceView(); }
-
-    void modApplyForTest (int modId, int target, double depth)
-    { setModOnSelection (modId, target, depth); }
-    int pageCountForTest() const { return (int) pages.size(); }
-    // --- F2/F3: the wavetable and envelope libraries ---
-    float waveformSampleForTest (int id, int i) const
-    {
-        for (const auto& w : waveforms)
-            if (w.id == id && i >= 0 && i < (int) w.samples.size())
-                return w.samples[(size_t) i];
-        return 0.0f;
-    }
-    // F2/F3: the library manager's own state (the UI checks) and the arc
-    // references (the delete tests).
-    void selectWaveformForTest (int id)
-    {
-        document.selection().wave = id;
-        waveEd.bind (&waveforms, &document.selection().wave, [this]{ markModelChanged(); });
-        refreshBoxes();
-        pushVoice();
-    }
-    void selectEnvelopeForTest (int id)
-    {
-        document.selection().envelope = id;
-        envEd.bind (&envelopes, &document.selection().envelope, [this]{ markModelChanged(); });
-        refreshBoxes();
-        pushVoice();
-    }
-
-    void openSampleExtractForTest() { openSampleExtractPanel(); }
-    void closeSampleExtractForTest() { closeSampleExtractPanel(); }
-    // WP7: the ordinary routes are cancelled on their own (a model
-    // replacement, a transport start). The helper must never take the
-    // extraction route with it.
-    void cancelOrdinaryPreviewRoutesForTest() { previewRouter.cancelOrdinary(); }
-    bool sampleExtractPreviewUsesCycleForTest() const
-    { return sampleExtractPanel != nullptr && sampleExtractPanel->isPreviewExtracted(); }
-    bool sampleExtractPreviewActiveForTest() const
-    { return sampleExtractPreviewState.route != SampleExtractRoute::none; }
-    bool setSampleSlotForTest (int slotIndex, const juce::AudioBuffer<float>& data, double sampleRate);
-    void sampleMaterialModeForTest()
-    {
-        drawMatMode = 1;
-        updateSampleView();
-    }
-    bool sampleExtractSnapshotUsesSourceChannelForTest (int channel, int frame) const;
-    bool sampleExtractRenderedMatchesIsolatedWaveForTest (
-        const juce::AudioBuffer<float>& rendered, int blockSize) const;
     void sampleExtractScrubForTest (double timeSec)
     {
         if (score.onScrubPreview) score.onScrubPreview (timeSec);
-    }
-
-    // WP7 route arbitration: force a route change immediately after the
-    // audio callback has taken its snapshot. This reproduces the former
-    // extraction/scrub race deterministically: the snapshot is still the old
-    // one, while the route token and the ordinary-route flags are already
-    // the new ones. -1 clears the override. The optional generation offset
-    // lets the test force an old snapshot/new extraction-generation pair.
-    void setAudioPreviewRouteOverrideForTest (int route, int generationOffset = 0)
-    {
-        const auto packed = route < 0
-            ? ~std::uint64_t { 0 }
-            : (static_cast<std::uint64_t> (static_cast<std::uint32_t> (route))
-               | (static_cast<std::uint64_t> (
-                      static_cast<std::uint32_t> (juce::jmax (0, generationOffset)))
-                  << 32));
-        audioPreviewRouteTestOverride.store (packed, std::memory_order_release);
-    }
-    // Selftest-only: make the next audio callback take the null-snapshot
-    // path. This changes no handover pointer and is safe even if a host
-    // callback is active; production code never retires a live snapshot
-    // from the message thread.
-    void setAudioPreviewSkipSnapshotForTest (bool skip)
-    {
-        audioPreviewSkipSnapshotForTest.store (skip, std::memory_order_relaxed);
-    }
-    // Selftest-only: pause the next ordinary route claim after it captures
-    // its lifecycle epoch. The host boundary can then run before the claim
-    // takes the route lock, making the stale-epoch rejection deterministic.
-    void pauseNextAudioPreviewRouteClaimForTest()
-    {
-        audioPreviewRouteClaimPausedFlagForTest.store (false, std::memory_order_relaxed);
-        audioPreviewRouteClaimResumeForTest.store (false, std::memory_order_relaxed);
-        audioPreviewRouteClaimPauseRequestedForTest.store (true, std::memory_order_release);
-    }
-    bool audioPreviewRouteClaimPausedForTest() const
-    {
-        return audioPreviewRouteClaimPausedFlagForTest.load (std::memory_order_acquire);
-    }
-    void resumeAudioPreviewRouteClaimForTest()
-    {
-        audioPreviewRouteClaimResumeForTest.store (true, std::memory_order_release);
-    }
-    AudioPreviewRoute audioPreviewRouteSeenForTest() const
-    {
-        return audioPreviewRouteFromToken (audioPreviewRouteTokenSeenForTest.load (
-            std::memory_order_acquire));
-    }
-    std::uint64_t audioPreviewRouteGenerationSeenForTest() const
-    {
-        return audioPreviewGenerationFromToken (audioPreviewRouteTokenSeenForTest.load (
-            std::memory_order_acquire));
-    }
-    bool sampleExtractPublishedRouteIsNoneForTest() const
-    {
-        const auto state = publishedSampleExtractSnapshotState.load (
-            std::memory_order_acquire);
-        return static_cast<SampleExtractRoute> (state & 3u)
-                 == SampleExtractRoute::none
-            && (state & 4u) == 0;
-    }
-    std::shared_ptr<std::atomic<bool>> audioPreviewCallbackGateClosedFlagForTest() const
-    {
-        // An aliasing shared_ptr: it keeps the gate alive and observes the
-        // gate's own "closed" flag, so the production code carries one
-        // allocation for the gate and no separate observer.
-        const auto gate = audioRuntime.gate();
-        if (gate == nullptr)
-            return {};
-
-        return std::shared_ptr<std::atomic<bool>> (gate, &gate->closed);
-    }
-    // R7.2: the device manager the app edits (the settings overlay) and the
-    // device it opened. The stand-alone audio host owns both; the plugin
-    // never opens a device.
-    juce::AudioDeviceManager* deviceManagerForTest()
-    {
-        return standaloneAudioHost != nullptr ? &standaloneAudioHost->deviceManager() : nullptr;
-    }
-    juce::AudioIODevice* currentAudioDeviceForTest()
-    {
-        return standaloneAudioHost != nullptr ? standaloneAudioHost->currentDevice() : nullptr;
-    }
-    void sampleExtractFreezeStopAtForTest (double stopAtMs)
-    { previewRouter.updateFreezeStop (stopAtMs); }
-
-    void selectArcsForTest (const std::vector<int>& ids) { score.setSelectedArcs (ids); }
-    // The same selection, but the toolbar's combos are brought in line with
-    // it - the selection callback the score editor fires when the user
-    // clicks an arc. The plain selectArcsForTest deliberately does NOT do
-    // that: the existing checks drive the model, not the toolbar.
-    void selectArcsAndSyncForTest (const std::vector<int>& ids)
-    {
-        score.setSelectedArcs (ids);
-        document.selection().arc = score.getSelectedArc();
-        document.selection().arcSelection = score.getSelectedArcs();
-        syncControlsToArc (document.selection().arc);
-    }
-    int selectedArcCountForTest() const { return (int) score.getSelectedArcs().size(); }
-
-    // --- WP8: the test hooks for the geometric transforms ---
-    void setTransformScopeForTest (int scope, int groupId)
-    {
-        transformScope = (TransformScope) scope;
-        transformGroupId = groupId;
-    }
-    int transformScopeForTest() const { return (int) transformScope; }
-
-    // --- WP9: the test hooks for the Convert As commands ---
-    // The number of the space whose table was drawn last (or -1).
-    // The points of an envelope, so a check can compare them.
-    std::vector<upic::EnvPoint> envelopePointsForTest (int index) const
-    {
-        const juce::ScopedLock l (dataLock);
-        if (index < 0 || index >= (int) envelopes.size()) return {};
-        return envelopes[(size_t) index].points;
     }
 
     // --- WP9: the multi-page workspace ---
@@ -697,15 +513,6 @@ public:
     // layout comes back.
     bool setWorkspaceOpen (bool on, const std::vector<int>& pageList = {},
                            double split = 0.5);
-    void setWorkspaceSplitForTest (double f) { workspace.setSplit (f); }
-    // A canvas of the workspace (0 is the app's own canvas).
-    // The number of the arcs on a page (the workspace's canvases edit their
-    // own pages, so a check can look at one without the other).
-    int pageArcCountForTest (int page) const
-    {
-        if (page < 0 || page >= (int) pages.size()) return -1;
-        return (int) pages[(size_t) page].arcs.size();
-    }
 
     // --- F5 (2026-11-17): the toolbar's disclosure sections --------------
     // Every group has a disclosure toggle captioned with the group's name
@@ -736,13 +543,6 @@ public:
     void loadDeviceChoice();
     void saveDeviceChoice() const;
     static bool sessionSettingsArePersistent() { return sessionSettingsPersistent; }
-    // The permanent strip's controls, for the layout checks.
-    // v1.33.4 (H7): the global pitch modes (they change the sound, so the
-    // selftest checks that they survive a save and a load)
-    double publishedPlayheadForTest() const
-    {
-        return playheadPublished.load (std::memory_order_relaxed);
-    }
     // v1.33.4 (M24): the peak the input tap saw on a channel - the plugin
     // smoke test checks that the host's right input channel reaches the app
     // even when the host's output is mono.
@@ -758,215 +558,9 @@ public:
     // the engine reset, the playhead and the button; the machine says what
     // a request does and holds the one atomic.
     using TransportState = upic::TransportState;
-    // v1.33.4 (H3): the stop the app asked for is still running (the
-    // fade-out) - the audio thread is the one that ends it.
-    // R6.1: the machine's own state, read straight from the machine. The
-    // shell's transport() must be this and nothing else.
-    int engineResetCountForTest() const
-    {
-        return engineResetSerial.load (std::memory_order_relaxed);
-    }
-    int seekCountForTest() const
-    {
-        return seekSerial.load (std::memory_order_relaxed);
-    }
     void startPlaybackForTest() { startPlayback(); }
     void stopPlaybackForTest() { stopPlayback(); }
     void seekPlayheadForTest (double t) { seekPlayhead (t); }
-    void injectOscMessageForTest (const juce::OSCMessage& m) { osc.handleMessageForTest (m); }
-    void updateExternalScrubForTest (double nowMs) { updateExternalScrub (nowMs); }
-    // M6: the audio thread's mailbox. The selftest has no message loop, so
-    // the timer that drains the mailbox never ticks: the test drains it by
-    // hand, exactly as the timer does.
-    void drainAudioMessagesForTest() { drainAudioMessages(); }
-    // How many records are waiting in the mailbox (the producer's count
-    // minus the consumer's).
-    int pendingAudioMessagesForTest() const
-    {
-        const int w = audioMessageWrite.load (std::memory_order_acquire);
-        const int r = audioMessageRead.load (std::memory_order_acquire);
-        return (w >= r) ? (w - r) : (w + kAudioMessageSlots - r);
-    }
-    // The number of records the mailbox has delivered to the message thread.
-
-    // v1.33.3: the toolbar cards, so the selftest can prove that every
-    // toolbar control sits on a card (a wrapped group used to leave the
-    // middle of its controls on the bare background).
-    int toolbarCardCountForTest() const { return (int) toolbarGroups.size(); }
-    juce::Rectangle<int> toolbarCardBoundsForTest (int i) const
-    {
-        return (i >= 0 && i < (int) toolbarGroups.size())
-                 ? toolbarGroups[(size_t) i].area : juce::Rectangle<int>();
-    }
-    // v1.34.1: a card by its group name, so the layout checks do not depend
-    // on where the packing put it.
-    juce::Rectangle<int> toolbarCardBoundsForGroupForTest (const juce::String& name) const
-    {
-        for (auto& c : toolbarGroups)
-            if (c.name == name) return c.area;
-        return {};
-    }
-    // The card's place in the toolbar's card list, so the selftest can check
-    // the ORDER the cards are in (-1 when the card is not there).
-    int toolbarCardIndexForGroupForTest (const juce::String& name) const
-    {
-        for (int i = 0; i < (int) toolbarGroups.size(); ++i)
-            if (toolbarGroups[(size_t) i].name == name) return i;
-        return -1;
-    }
-
-    // R5.6: the material inspector's binding - the roles the edge names and
-    // the widgets the app gave them. The suite pins the two against each
-    // other; the production code never reads the binding through this.
-    int materialControlCountForTest() const
-    {
-        return (int) (sizeof (materialControls) / sizeof (materialControls[0]));
-    }
-    juce::Component* materialControlForTest (int role) const
-    {
-        if (role < 0 || role >= materialControlCountForTest()) return nullptr;
-        return materialControls[(size_t) role].control;
-    }
-    juce::Component* materialControlLabelForTest (int role) const
-    {
-        if (role < 0 || role >= materialControlCountForTest()) return nullptr;
-        return materialControls[(size_t) role].label;
-    }
-
-    // R5.7: the sieve panel's and the frequency inspector's bindings - the
-    // roles the edges name and the widgets the app gave them. The suites pin
-    // the two against each other; the production code never reads the
-    // binding through this.
-    int sieveControlCountForTest() const
-    {
-        return (int) (sizeof (sieveControls) / sizeof (sieveControls[0]));
-    }
-    juce::Component* sieveControlForTest (int role) const
-    {
-        if (role < 0 || role >= sieveControlCountForTest()) return nullptr;
-        return sieveControls[(size_t) role].control;
-    }
-    juce::Component* sieveControlLabelForTest (int role) const
-    {
-        if (role < 0 || role >= sieveControlCountForTest()) return nullptr;
-        return sieveControls[(size_t) role].label;
-    }
-    int frequencyControlCountForTest() const
-    {
-        return (int) (sizeof (frequencyControls) / sizeof (frequencyControls[0]));
-    }
-    juce::Component* frequencyControlForTest (int role) const
-    {
-        if (role < 0 || role >= frequencyControlCountForTest()) return nullptr;
-        return frequencyControls[(size_t) role].control;
-    }
-    juce::Component* frequencyControlLabelForTest (int role) const
-    {
-        if (role < 0 || role >= frequencyControlCountForTest()) return nullptr;
-        return frequencyControls[(size_t) role].label;
-    }
-
-    // R5.8: the sequence card's bindings - the roles the edge names and the
-    // widgets the app gave them. The suite pins the two against each other.
-    int sequenceControlCountForTest() const
-    {
-        return (int) (sizeof (sequenceControls) / sizeof (sequenceControls[0]));
-    }
-    juce::Component* sequenceControlForTest (int role) const
-    {
-        if (role < 0 || role >= sequenceControlCountForTest()) return nullptr;
-        return sequenceControls[(size_t) role].control;
-    }
-    juce::Component* sequenceControlLabelForTest (int role) const
-    {
-        if (role < 0 || role >= sequenceControlCountForTest()) return nullptr;
-        return sequenceControls[(size_t) role].label;
-    }
-
-    // R5.9: the channel card's and the modulation card's bindings - the roles
-    // the edges name and the widgets the app gave them. The suites pin the
-    // two against each other.
-    int channelControlCountForTest() const
-    {
-        return (int) (sizeof (channelControls) / sizeof (channelControls[0]));
-    }
-    juce::Component* channelControlForTest (int role) const
-    {
-        if (role < 0 || role >= channelControlCountForTest()) return nullptr;
-        return channelControls[(size_t) role].control;
-    }
-    juce::Component* channelControlLabelForTest (int role) const
-    {
-        if (role < 0 || role >= channelControlCountForTest()) return nullptr;
-        return channelControls[(size_t) role].label;
-    }
-    int modulationControlCountForTest() const
-    {
-        return (int) (sizeof (modulationControls) / sizeof (modulationControls[0]));
-    }
-    // R5.10: the sample material, the live input and the phase modulation
-    // bindings. The suites pin the edge's roles against the app's widgets;
-    // the production code never reads the binding through this.
-    int sampleMaterialControlCountForTest() const
-    {
-        return (int) (sizeof (sampleMaterialControls) / sizeof (sampleMaterialControls[0]));
-    }
-    juce::Component* sampleMaterialControlForTest (int role) const
-    {
-        if (role < 0 || role >= sampleMaterialControlCountForTest()) return nullptr;
-        return sampleMaterialControls[(size_t) role].control;
-    }
-    juce::Component* sampleMaterialControlLabelForTest (int role) const
-    {
-        if (role < 0 || role >= sampleMaterialControlCountForTest()) return nullptr;
-        return sampleMaterialControls[(size_t) role].label;
-    }
-    int liveInputControlCountForTest() const
-    {
-        return (int) (sizeof (liveInputControls) / sizeof (liveInputControls[0]));
-    }
-    juce::Component* liveInputControlForTest (int role) const
-    {
-        if (role < 0 || role >= liveInputControlCountForTest()) return nullptr;
-        return liveInputControls[(size_t) role].control;
-    }
-    juce::Component* liveInputControlLabelForTest (int role) const
-    {
-        if (role < 0 || role >= liveInputControlCountForTest()) return nullptr;
-        return liveInputControls[(size_t) role].label;
-    }
-    int phaseModulationControlCountForTest() const
-    {
-        return (int) (sizeof (phaseModulationControls) / sizeof (phaseModulationControls[0]));
-    }
-
-    // --- R1.2: the panels below the toolbar ------------------------------
-    // The bottom half of the window, for the characterization suite that
-    // runs before its geometry moves out of resized().
-    juce::Rectangle<int> voiceButtonBoundsForTest (int i) const
-    {
-        switch (i)
-        {
-            case 0: return assignBtn.getBounds();
-            case 1: return delArcBtn.getBounds();
-            case 2: return muteArcBtn.getBounds();
-            case 3: return dupArcBtn.getBounds();
-            case 4: return selectAllBtn.getBounds();
-            default: return {};
-        }
-    }
-
-    // --- R1.3: the overlay cards -----------------------------------------
-    // The three in-app overlays (audio, MIDI + OSC settings, clear page)
-    // for the characterization suite that runs before their geometry moves
-    // out of layoutOverlays().
-    void showAudioOverlayForTest();
-    void showSettingsOverlayForTest();
-    void showClearOverlayForTest();
-    void closeOverlaysForTest();
-    juce::Component* overlayForTest (const juce::String& which);
-    juce::Rectangle<int> overlayCardRectForTest (const juce::String& which);
-
     // --- F4 (2026-11-17): the focus views --------------------------------
     // A focus view maximises one panel: the score, the wave editor or the
     // envelope editor. The permanent strip (Menu, Play/Stop, the tool and
@@ -975,7 +569,6 @@ public:
     // sizes, the scroll positions and the zoom levels are untouched.
     enum class FocusPanel : int { none = 0, score = 1, wave = 2, env = 3 };
     void setFocusedPanel (FocusPanel p);
-    bool focusActiveForTest() const { return focusedPanel != FocusPanel::none; }
 
     void paint(juce::Graphics& g) override;
     void resized() override;
@@ -2174,10 +1767,7 @@ public:
     //
     // The selftest drives the MIDI handling without a message loop (the
     // status timer never ticks there), so these two hooks are public.
-    void pollMidiForTest() { handleMidi(); }
-    void updateMidiScrubForTest() { updateMidiScrub(); }
     bool midiScrubRunning() const { return scrubActive; }
-    double playRateForTest() const { return playRate.load (std::memory_order_relaxed); }
     // Piece (de)serialization — public so the selftest can round-trip them.
     juce::var pieceToVar() const;
     // v1.33.4 (M28): the piece as a self-contained model, captured under the

@@ -68,7 +68,7 @@ namespace
     {
         std::vector<juce::String> names;
         for (auto* name : kCardOrder)
-            if (mc.toolbarCardIndexForGroupForTest (name) >= 0)
+            if (SelfTestAccess::toolbarCardIndexForGroup (mc, name) >= 0)
                 names.push_back (name);
         return names;
     }
@@ -109,7 +109,7 @@ void upic::runLayoutCharacterizationChecks (upic::SelfTest& t)
         int previousIndex = -1;
         for (const auto& name : names)
         {
-            const int idx = mc.toolbarCardIndexForGroupForTest (name);
+            const int idx = SelfTestAccess::toolbarCardIndexForGroup (mc, name);
             if (idx <= previousIndex)
             {
                 orderOk = false;
@@ -128,8 +128,8 @@ void upic::runLayoutCharacterizationChecks (upic::SelfTest& t)
         detail.clear();
         for (int i = 0; i + 1 < (int) names.size(); ++i)
         {
-            const auto a = mc.toolbarCardBoundsForGroupForTest (names[(size_t) i]);
-            const auto b = mc.toolbarCardBoundsForGroupForTest (names[(size_t) i + 1]);
+            const auto a = SelfTestAccess::toolbarCardBoundsForGroup (mc, names[(size_t) i]);
+            const auto b = SelfTestAccess::toolbarCardBoundsForGroup (mc, names[(size_t) i + 1]);
             const bool ok = ! a.isEmpty() && ! b.isEmpty()
                           && (a.getY() < b.getY()
                               || (a.getY() == b.getY() && a.getX() < b.getX()));
@@ -152,7 +152,7 @@ void upic::runLayoutCharacterizationChecks (upic::SelfTest& t)
             juce::String snapDetail;
             for (const auto& band : kBandEdges)
             {
-                const auto first = mc.toolbarCardBoundsForGroupForTest (band.first);
+                const auto first = SelfTestAccess::toolbarCardBoundsForGroup (mc, band.first);
                 if (first.isEmpty() || first.getX() != left)
                 {
                     snapped = false;
@@ -168,8 +168,8 @@ void upic::runLayoutCharacterizationChecks (upic::SelfTest& t)
             juce::String rowDetail;
             for (int b = 1; b < (int) juce::numElementsInArray (kBandEdges); ++b)
             {
-                const auto first = mc.toolbarCardBoundsForGroupForTest (kBandEdges[b].first);
-                const auto prev = mc.toolbarCardBoundsForGroupForTest (kBandEdges[b - 1].last);
+                const auto first = SelfTestAccess::toolbarCardBoundsForGroup (mc, kBandEdges[b].first);
+                const auto prev = SelfTestAccess::toolbarCardBoundsForGroup (mc, kBandEdges[b - 1].last);
                 if (first.isEmpty() || prev.isEmpty() || first.getY() <= prev.getY())
                 {
                     newRow = false;
@@ -186,14 +186,14 @@ void upic::runLayoutCharacterizationChecks (upic::SelfTest& t)
         // --- the cards do not overlap ---------------------------------------
         bool noOverlap = true;
         detail.clear();
-        const int cards = mc.toolbarCardCountForTest();
+        const int cards = SelfTestAccess::toolbarCardCount (mc);
         for (int i = 0; i < cards && noOverlap; ++i)
         {
-            const auto a = mc.toolbarCardBoundsForTest (i);
+            const auto a = SelfTestAccess::toolbarCardBounds (mc, i);
             if (a.isEmpty()) continue;
             for (int k = i + 1; k < cards; ++k)
             {
-                const auto b = mc.toolbarCardBoundsForTest (k);
+                const auto b = SelfTestAccess::toolbarCardBounds (mc, k);
                 if (b.isEmpty()) continue;
                 if (a.intersects (b))
                 {
@@ -214,7 +214,7 @@ void upic::runLayoutCharacterizationChecks (upic::SelfTest& t)
         detail.clear();
         for (int i = 0; i < cards; ++i)
         {
-            const auto c = mc.toolbarCardBoundsForTest (i);
+            const auto c = SelfTestAccess::toolbarCardBounds (mc, i);
             if (c.isEmpty()) continue;
             if (! window.contains (c) || ! toolbar.contains (c))
             {
@@ -241,7 +241,7 @@ void upic::runLayoutCharacterizationChecks (upic::SelfTest& t)
                 ++toolbarControls;
                 bool on = false;
                 for (int k = 0; k < cards && ! on; ++k)
-                    if (mc.toolbarCardBoundsForTest (k).contains (c->getBounds()))
+                    if (SelfTestAccess::toolbarCardBounds (mc, k).contains (c->getBounds()))
                         on = true;
                 if (! on)
                 {
@@ -259,15 +259,15 @@ void upic::runLayoutCharacterizationChecks (upic::SelfTest& t)
     {
         mc.setSize (1280, 800);
         std::vector<juce::Rectangle<int>> first;
-        for (int i = 0; i < mc.toolbarCardCountForTest(); ++i)
-            first.push_back (mc.toolbarCardBoundsForTest (i));
+        for (int i = 0; i < SelfTestAccess::toolbarCardCount (mc); ++i)
+            first.push_back (SelfTestAccess::toolbarCardBounds (mc, i));
 
         mc.resized();
         bool same = true;
         juce::String detail;
-        for (int i = 0; i < mc.toolbarCardCountForTest(); ++i)
+        for (int i = 0; i < SelfTestAccess::toolbarCardCount (mc); ++i)
         {
-            const auto again = mc.toolbarCardBoundsForTest (i);
+            const auto again = SelfTestAccess::toolbarCardBounds (mc, i);
             if (i < (int) first.size() && again != first[(size_t) i])
             {
                 same = false;
@@ -282,9 +282,9 @@ void upic::runLayoutCharacterizationChecks (upic::SelfTest& t)
         mc.setSize (1280, 800);
         bool sameAfter = true;
         detail.clear();
-        for (int i = 0; i < mc.toolbarCardCountForTest(); ++i)
+        for (int i = 0; i < SelfTestAccess::toolbarCardCount (mc); ++i)
         {
-            const auto again = mc.toolbarCardBoundsForTest (i);
+            const auto again = SelfTestAccess::toolbarCardBounds (mc, i);
             if (i < (int) first.size() && again != first[(size_t) i])
             {
                 sameAfter = false;

@@ -1864,7 +1864,6 @@ void MainComponent::resized()
         score.setBounds (canvas);
     }
 
-
     // v1.30 (5.3 refactor): the overlay cards have their own method.
     layoutOverlays (s);
 
@@ -2241,50 +2240,4 @@ void MainComponent::layoutOverlays (float s)
         clearCancelBtn.setBounds (toJuceRect (card.cancel));
         clearConfirmBtn.setBounds (toJuceRect (card.confirm));
     }
-}
-
-//==============================================================================
-// R1.3: the overlay hooks for the characterization suite.
-//
-// The overlays are opened the way the user opens them (the same methods the
-// buttons call), so the suite sees the production layout and not a test-only
-// arrangement.
-//==============================================================================
-void MainComponent::showAudioOverlayForTest()
-{
-    showAudioSettings();
-}
-
-void MainComponent::showSettingsOverlayForTest()
-{
-    showSettings();
-}
-
-void MainComponent::showClearOverlayForTest()
-{
-    showClearWarning();
-}
-
-void MainComponent::closeOverlaysForTest()
-{
-    closeAudioSettings();
-    closeSettings();
-    closeClearWarning();
-}
-
-juce::Component* MainComponent::overlayForTest (const juce::String& which)
-{
-    if (which == "audio")    return &audioOverlay;
-    if (which == "settings") return &settingsOverlay;
-    if (which == "clear")    return &clearOverlay;
-    return nullptr;
-}
-
-juce::Rectangle<int> MainComponent::overlayCardRectForTest (const juce::String& which)
-{
-    if (which == "audio" || which == "settings")
-        return audioOverlay.cardRect();
-    if (which == "clear")
-        return clearOverlay.cardRect();
-    return {};
 }

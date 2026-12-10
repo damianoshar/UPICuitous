@@ -68,9 +68,6 @@ public:
     void oscMessageReceived (const juce::OSCMessage& message) override;
     void oscBundleReceived (const juce::OSCBundle& bundle) override;
 
-    // For the selftest: run a message through the same path as a real one.
-    void handleMessageForTest (const juce::OSCMessage& m) { handleMessage (m); }
-
 private:
     void handleMessage (const juce::OSCMessage& message);
 

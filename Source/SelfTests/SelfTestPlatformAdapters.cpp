@@ -109,7 +109,7 @@ void upic::runPlatformAdapterChecks (upic::SelfTest& t)
         const auto start = juce::File::getSpecialLocation (juce::File::tempDirectory);
         upic::file_picker::Request seen;
         int calls = 0;
-        upic::file_picker::setLauncherForTest (
+        SelfTestAccess::setFileLauncher (
             [&seen, &calls] (const upic::file_picker::Request& r,
                              upic::file_picker::Completion)
             {
@@ -145,7 +145,7 @@ void upic::runPlatformAdapterChecks (upic::SelfTest& t)
 
         // the completion gets the URL the chooser returned, unchanged
         juce::URL delivered;
-        upic::file_picker::setLauncherForTest (
+        SelfTestAccess::setFileLauncher (
             [] (const upic::file_picker::Request&, upic::file_picker::Completion done)
             {
                 if (done) done (juce::URL ("content://com.example.documents/document/7"));
@@ -158,7 +158,7 @@ void upic::runPlatformAdapterChecks (upic::SelfTest& t)
 
         // a cancelled chooser is an invalid URL, not a local file
         juce::URL cancelled ("file:///x");
-        upic::file_picker::setLauncherForTest (
+        SelfTestAccess::setFileLauncher (
             [] (const upic::file_picker::Request&, upic::file_picker::Completion done)
             {
                 if (done) done ({});
@@ -168,14 +168,14 @@ void upic::runPlatformAdapterChecks (upic::SelfTest& t)
         check (! cancelled.isWellFormed(),
                "R7.3 a cancelled chooser hands the shell no destination");
 
-        upic::file_picker::clearLauncherForTest();
+        SelfTestAccess::clearFileLauncher();
     }
 
     // --- the shell's dialogs go through the picker ------------------------
     {
         upic::file_picker::Request seen;
         int calls = 0;
-        upic::file_picker::setLauncherForTest (
+        SelfTestAccess::setFileLauncher (
             [&seen, &calls] (const upic::file_picker::Request& r,
                              upic::file_picker::Completion)
             {
@@ -208,6 +208,6 @@ void upic::runPlatformAdapterChecks (upic::SelfTest& t)
                "R7.3 the shell's tuning dialog goes through the file picker",
                seen.title + " | " + seen.pattern);
 
-        upic::file_picker::clearLauncherForTest();
+        SelfTestAccess::clearFileLauncher();
     }
 }

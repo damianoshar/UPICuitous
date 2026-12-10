@@ -65,7 +65,7 @@ namespace
     // not a cell, and a caption is not a cell either.
     std::vector<Cell> cardCells (MainComponent& mc, const juce::String& group)
     {
-        const auto card = mc.toolbarCardBoundsForGroupForTest (group);
+        const auto card = SelfTestAccess::toolbarCardBoundsForGroup (mc, group);
 
         std::vector<Cell> cells;
         for (int i = 0; i < mc.getNumChildComponents(); ++i)
@@ -375,10 +375,10 @@ void upic::runSievePanelChecks (upic::SelfTest& t)
 
         bool allBound = true;
         for (auto role : sp::allControls())
-            if (mc.sieveControlForTest ((int) role) == nullptr) allBound = false;
-        check (allBound && mc.sieveControlCountForTest() == (int) sp::Control::count,
+            if (SelfTestAccess::sieveControl (mc, (int) role) == nullptr) allBound = false;
+        check (allBound && SelfTestAccess::sieveControlCount (mc) == (int) sp::Control::count,
                "R5.7 every sieve role is bound to a widget",
-               juce::String (mc.sieveControlCountForTest()) + " roles");
+               juce::String (SelfTestAccess::sieveControlCount (mc)) + " roles");
 
         // the app's cards are the edge's cell lists
         const auto& panel = sp::describe();
@@ -387,7 +387,7 @@ void upic::runSievePanelChecks (upic::SelfTest& t)
             std::vector<juce::String> texts;
             for (auto& c : cells)
             {
-                auto* w = mc.sieveControlForTest ((int) c.control);
+                auto* w = SelfTestAccess::sieveControl (mc, (int) c.control);
                 if (w == nullptr) continue;
                 texts.push_back (w->getName() + "|" + kindOf (w));
             }
@@ -413,8 +413,8 @@ void upic::runSievePanelChecks (upic::SelfTest& t)
         bool kindsOk = true;
         auto checkCell = [&] (const sp::Cell& c)
         {
-            auto* w = mc.sieveControlForTest ((int) c.control);
-            auto* l = mc.sieveControlLabelForTest ((int) c.control);
+            auto* w = SelfTestAccess::sieveControl (mc, (int) c.control);
+            auto* l = SelfTestAccess::sieveControlLabel (mc, (int) c.control);
             if (w == nullptr) { kindsOk = false; return; }
             if (c.kind == sp::Kind::Knob && dynamic_cast<upic::Knob*> (w) == nullptr)
                 kindsOk = false;

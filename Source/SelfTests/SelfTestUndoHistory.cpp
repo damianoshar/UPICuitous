@@ -326,7 +326,7 @@ void upic::runUndoHistoryChecks (SelfTest& t)
         auto mcHolder = std::make_unique<MainComponent> (true);
         auto& mc = *mcHolder;
         mc.loadFromVar (juce::JSON::parse (twoWavePiece));
-        mc.selectWaveformForTest (2);
+        SelfTestAccess::selectWaveform (mc, 2);
         check (SelfTestAccess::document (mc).selection().wave == 2,
                "the wave is selected", juce::String (SelfTestAccess::document (mc).selection().wave));
 
@@ -343,7 +343,7 @@ void upic::runUndoHistoryChecks (SelfTest& t)
         auto& mc = *mcHolder;
         mc.loadFromVar (juce::JSON::parse (oneWavePiece));
         edit (mc, "The edit", twoWavePiece);      // the bank now has two waves
-        mc.selectWaveformForTest (2);
+        SelfTestAccess::selectWaveform (mc, 2);
         mc.undo();                                // the one-wave piece comes back
         check (SelfTestAccess::document (mc).selection().wave == 1,
                "the undo falls back to the first wave when the selected one is gone",

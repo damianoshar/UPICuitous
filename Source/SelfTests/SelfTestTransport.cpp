@@ -96,20 +96,20 @@ void upic::runTransportPreviewCharacterizationChecks (upic::SelfTest& t)
     // stopped: Play starts a fresh run (a reset), Stop is a no-op
     {
         driveTo (TS::stopped);
-        const int reset0 = mc.engineResetCountForTest();
+        const int reset0 = SelfTestAccess::engineResetCount (mc);
         SelfTestAccess::clickPlay (mc);
         check (SelfTestAccess::transportState (mc) == TS::starting
                && SelfTestAccess::isPlaying (mc) && ! SelfTestAccess::stopPending (mc)
-               && mc.engineResetCountForTest() == reset0 + 1,
+               && SelfTestAccess::engineResetCount (mc) == reset0 + 1,
                "R0 the table: Play from Stopped starts a fresh run",
                stateName (SelfTestAccess::transportState (mc)));
 
         driveTo (TS::stopped);
-        const int seeks = mc.seekCountForTest();
+        const int seeks = SelfTestAccess::seekCount (mc);
         mc.stopPlaybackForTest();
         check (SelfTestAccess::transportState (mc) == TS::stopped
                && ! SelfTestAccess::isPlaying (mc) && ! SelfTestAccess::stopPending (mc)
-               && mc.seekCountForTest() == seeks,
+               && SelfTestAccess::seekCount (mc) == seeks,
                "R0 the table: Stop from Stopped is a no-op",
                stateName (SelfTestAccess::transportState (mc)));
     }
@@ -117,10 +117,10 @@ void upic::runTransportPreviewCharacterizationChecks (upic::SelfTest& t)
     // starting: Play is a no-op, Stop begins the fade
     {
         driveTo (TS::starting);
-        const int reset0 = mc.engineResetCountForTest();
+        const int reset0 = SelfTestAccess::engineResetCount (mc);
         SelfTestAccess::clickPlay (mc);
         check (SelfTestAccess::transportState (mc) == TS::starting
-               && mc.engineResetCountForTest() == reset0,
+               && SelfTestAccess::engineResetCount (mc) == reset0,
                "R0 the table: Play from Starting is a no-op",
                stateName (SelfTestAccess::transportState (mc)));
 
@@ -139,11 +139,11 @@ void upic::runTransportPreviewCharacterizationChecks (upic::SelfTest& t)
     // playing: Play is a no-op, Stop begins the fade
     {
         driveTo (TS::playing);
-        const int reset0 = mc.engineResetCountForTest();
+        const int reset0 = SelfTestAccess::engineResetCount (mc);
         SelfTestAccess::clickPlay (mc);
         check (SelfTestAccess::transportState (mc) == TS::playing
                && ! SelfTestAccess::stopPending (mc)
-               && mc.engineResetCountForTest() == reset0,
+               && SelfTestAccess::engineResetCount (mc) == reset0,
                "R0 the table: Play from Playing is a no-op",
                stateName (SelfTestAccess::transportState (mc)));
 
@@ -157,13 +157,13 @@ void upic::runTransportPreviewCharacterizationChecks (upic::SelfTest& t)
     // stopping: Play cancels the fade without re-anchoring, Stop is a no-op
     {
         driveTo (TS::stopping);
-        const int reset0 = mc.engineResetCountForTest();
-        const int seeks = mc.seekCountForTest();
+        const int reset0 = SelfTestAccess::engineResetCount (mc);
+        const int seeks = SelfTestAccess::seekCount (mc);
         SelfTestAccess::clickPlay (mc);
         check (SelfTestAccess::transportState (mc) == TS::playing
                && ! SelfTestAccess::stopPending (mc)
-               && mc.engineResetCountForTest() == reset0
-               && mc.seekCountForTest() == seeks,
+               && SelfTestAccess::engineResetCount (mc) == reset0
+               && SelfTestAccess::seekCount (mc) == seeks,
                "R0 the table: Play from Stopping cancels the fade",
                stateName (SelfTestAccess::transportState (mc)));
 

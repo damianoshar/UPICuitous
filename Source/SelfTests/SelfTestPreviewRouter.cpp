@@ -330,8 +330,7 @@ void upic::runPreviewRouterChecks (upic::SelfTest& t)
            "R6.3 a scrub interrupts the freeze and clears its tail");
 
     // The stale freeze's tail must not reach the scrub that replaced it.
-    mc.sampleExtractFreezeStopAtForTest (
-        juce::Time::getMillisecondCounterHiRes() + 500.0);
+    SelfTestAccess::sampleExtractFreezeStopAt (mc, juce::Time::getMillisecondCounterHiRes() + 500.0);
     check (SelfTestAccess::audioPreviewRoute (mc) == AudioPreviewRoute::scrub
            && SelfTestAccess::ordinaryPreviewGeneration (mc) == scrubAgainGeneration
            && SelfTestAccess::scrubFreezeStopAt (mc) == 0.0,
@@ -361,7 +360,7 @@ void upic::runPreviewRouterChecks (upic::SelfTest& t)
     mc.sampleExtractScrubForTest (0.2);
     check (SelfTestAccess::audioPreviewRoute (mc) == AudioPreviewRoute::scrub,
            "R6.3 the scrub is armed before the ordinary cancel");
-    mc.cancelOrdinaryPreviewRoutesForTest();
+    SelfTestAccess::cancelOrdinaryPreviewRoutes (mc);
     check (SelfTestAccess::audioPreviewRoute (mc) == AudioPreviewRoute::none
            && ! SelfTestAccess::scrubPreviewActive (mc)
            && ! SelfTestAccess::scrubFreezeActive (mc)
@@ -370,16 +369,16 @@ void upic::runPreviewRouterChecks (upic::SelfTest& t)
 
     // --- the extraction source is its own route ----------------------------
     const auto sine = sineBuffer (441.0, 88200, sr);
-    check (mc.setSampleSlotForTest (0, sine, sr),
+    check (SelfTestAccess::setSampleSlot (mc, 0, sine, sr),
            "R6.3 the extraction material is installed");
-    mc.openSampleExtractForTest();
+    SelfTestAccess::openSampleExtract (mc);
     SelfTestAccess::sampleExtractDetect (mc);
     SelfTestAccess::sampleExtractPreview (mc);
     const auto extractionGeneration = SelfTestAccess::sampleExtractPreviewGeneration (mc);
     check (SelfTestAccess::audioPreviewRoute (mc) == AudioPreviewRoute::sampleExtract
            && SelfTestAccess::audioPreviewRouteGeneration (mc) == extractionGeneration
            && SelfTestAccess::sampleExtractPreviewRoute (mc) == SampleExtractRoute::extracted
-           && ! mc.sampleExtractPublishedRouteIsNoneForTest(),
+           && ! SelfTestAccess::sampleExtractPublishedRouteIsNone (mc),
            "R6.3 the extraction preview owns the token with its snapshot generation",
            juce::String (extractionGeneration));
 
@@ -387,7 +386,7 @@ void upic::runPreviewRouterChecks (upic::SelfTest& t)
     mc.sampleExtractScrubForTest (0.3);
     check (SelfTestAccess::audioPreviewRoute (mc) == AudioPreviewRoute::scrub
            && SelfTestAccess::sampleExtractPreviewRoute (mc) == SampleExtractRoute::none
-           && mc.sampleExtractPublishedRouteIsNoneForTest(),
+           && SelfTestAccess::sampleExtractPublishedRouteIsNone (mc),
            "R6.3 a scrub cancels the extraction route and publishes none");
 
     // An extraction claim clears the ordinary record instead of mixing.
@@ -415,7 +414,7 @@ void upic::runPreviewRouterChecks (upic::SelfTest& t)
     mc.startPlaybackForTest();
     check (SelfTestAccess::audioPreviewRoute (mc) == AudioPreviewRoute::none
            && SelfTestAccess::sampleExtractPreviewRoute (mc) == SampleExtractRoute::none
-           && mc.sampleExtractPublishedRouteIsNoneForTest()
+           && SelfTestAccess::sampleExtractPublishedRouteIsNone (mc)
            && ! SelfTestAccess::scrubPreviewActive (mc)
            && ! SelfTestAccess::scrubFreezeActive (mc),
            "R6.3 Play ends the extraction and the ordinary routes");
@@ -429,7 +428,7 @@ void upic::runPreviewRouterChecks (upic::SelfTest& t)
         check (pageMc.loadFromVar (juce::JSON::parse (twoPagePiece)),
                "R6.3 the two-page fixture loads");
         pageMc.prepareToPlay (512, sr);
-        check (pageMc.pageCountForTest() == 2,
+        check (SelfTestAccess::pageCount (pageMc) == 2,
                "R6.3 the two-page fixture has two pages");
 
         SelfTestAccess::sampleExtractFreeze (pageMc, 0.25);
@@ -453,9 +452,9 @@ void upic::runPreviewRouterChecks (upic::SelfTest& t)
 
         out.clear();
         pageMc.getNextAudioBlock (info);
-        check (pageMc.audioPreviewRouteSeenForTest() == AudioPreviewRoute::freeze,
+        check (SelfTestAccess::audioPreviewRouteSeen (pageMc) == AudioPreviewRoute::freeze,
                "R6.3 the audio thread still sees the freeze after the page change",
-               juce::String ((int) pageMc.audioPreviewRouteSeenForTest()));
+               juce::String ((int) SelfTestAccess::audioPreviewRouteSeen (pageMc)));
     }
 
     // --- the device/host boundary ends every route -------------------------
@@ -478,7 +477,7 @@ void upic::runPreviewRouterChecks (upic::SelfTest& t)
     mc.releaseResources();
     check (SelfTestAccess::audioPreviewRoute (mc) == AudioPreviewRoute::none
            && SelfTestAccess::sampleExtractPreviewRoute (mc) == SampleExtractRoute::none
-           && mc.sampleExtractPublishedRouteIsNoneForTest(),
+           && SelfTestAccess::sampleExtractPublishedRouteIsNone (mc),
            "R6.3 a host release ends the extraction route and publishes none");
     mc.prepareToPlay (512, sr);
     SelfTestAccess::sampleExtractPreview (mc);
@@ -493,7 +492,7 @@ void upic::runPreviewRouterChecks (upic::SelfTest& t)
                "R6.3 the shutdown fixture loads");
         doomed.prepareToPlay (512, sr);
         SelfTestAccess::sampleExtractFreeze (doomed, 0.25);
-        auto gate = doomed.audioPreviewCallbackGateClosedFlagForTest();
+        auto gate = SelfTestAccess::audioPreviewCallbackGateClosedFlag (doomed);
         check (gate != nullptr && ! gate->load (std::memory_order_acquire)
                && SelfTestAccess::audioPreviewRoute (doomed) == AudioPreviewRoute::freeze,
                "R6.3 the shutdown fixture holds an armed route");

@@ -181,8 +181,8 @@ void upic::runWP10EnvelopeChecks (upic::SelfTest& t)
         check ((int) SelfTestAccess::envelopes (mc).size() == upic::limits::kMaxEnvelopes,
                "WP10 the worst-case bank keeps every envelope",
                juce::String ((int) SelfTestAccess::envelopes (mc).size()));
-        const auto first = mc.envelopePointsForTest (0);
-        const auto last = mc.envelopePointsForTest (upic::limits::kMaxEnvelopes - 1);
+        const auto first = SelfTestAccess::envelopePoints (mc, 0);
+        const auto last = SelfTestAccess::envelopePoints (mc, upic::limits::kMaxEnvelopes - 1);
         check ((int) first.size() == upic::limits::kMaxPointsPerEnvelope
                && (int) last.size() == upic::limits::kMaxPointsPerEnvelope,
                "WP10 the worst-case bank keeps every point",
@@ -397,15 +397,15 @@ void upic::runWP10WaveChecks (upic::SelfTest& t)
         check (mc.loadFromVar (upic::pieceToVar (m)),
                "WP10 the piece with a 4096-sample wave loads");
         check ((int) SelfTestAccess::waveforms (mc).size() == 7
-               && mc.waveformSampleForTest (6, 0) == 0.0f
-               && std::abs (mc.waveformSampleForTest (6, 2048) - 2048.0f / 4095.0f) < 2.0e-3f
-               && std::abs (mc.waveformSampleForTest (6, upic::kMaxWaveSize - 1) - 1.0f) < 1.0e-6f,
+               && SelfTestAccess::waveformSample (mc, 6, 0) == 0.0f
+               && std::abs (SelfTestAccess::waveformSample (mc, 6, 2048) - 2048.0f / 4095.0f) < 2.0e-3f
+               && std::abs (SelfTestAccess::waveformSample (mc, 6, upic::kMaxWaveSize - 1) - 1.0f) < 1.0e-6f,
                "WP10 the piece keeps every sample of the 4096-sample wave",
-               juce::String (mc.waveformSampleForTest (6, upic::kMaxWaveSize - 1), 4));
+               juce::String (SelfTestAccess::waveformSample (mc, 6, upic::kMaxWaveSize - 1), 4));
 
         const auto fresh = upic::defaultWaveforms();
         check ((int) fresh.size() >= 1
-               && std::abs (mc.waveformSampleForTest (0, upic::kWaveSize - 1)
+               && std::abs (SelfTestAccess::waveformSample (mc, 0, upic::kWaveSize - 1)
                             - fresh[0].samples[(size_t) upic::kWaveSize - 1]) < 1.0e-6f,
                "WP10 the default waves keep their own samples");
     }

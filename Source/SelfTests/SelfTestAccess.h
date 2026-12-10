@@ -17,6 +17,7 @@
 
 #include "../MainComponent.h"
 #include "../LibraryRepository.h"
+#include "../FilePickerService.h"
 
 struct SelfTestAccess
 {
@@ -1197,6 +1198,498 @@ struct SelfTestAccess
         return mc.workspaceSplitter.getBounds();
     }
     static MainComponent::FocusPanel focusedPanel (const MainComponent& mc)                    { return mc.focusedPanel; }
+
+    // --- the panels and the editors ---------------------------------------
+    static void openFreqTable (MainComponent& mc, int s)          { mc.showFreqTableEditor (s); }
+    static void openAmpTableEditor (MainComponent& mc)            { mc.showAmpTableEditor(); }
+    static void openChannelPanel (MainComponent& mc)              { mc.showChannelPanel(); }
+    static void closeChannelPanel (MainComponent& mc)             { mc.closeChannelPanel(); }
+    static void openGroupPanel (MainComponent& mc)                { mc.showGroupPanel(); }
+    static void openSeqPanel (MainComponent& mc)                  { mc.showSequencePanel(); }
+    static void openPerfView (MainComponent& mc)                  { mc.showPerformanceView(); }
+    static void closePerfView (MainComponent& mc)                 { mc.closePerformanceView(); }
+    static void openSampleExtract (MainComponent& mc)             { mc.openSampleExtractPanel(); }
+    static void closeSampleExtract (MainComponent& mc)            { mc.closeSampleExtractPanel(); }
+    static void modApply (MainComponent& mc, int modId, int target, double depth)
+    {
+        mc.setModOnSelection (modId, target, depth);
+    }
+
+    // --- the page, the banks and the selection ----------------------------
+    static int pageCount (const MainComponent& mc)                { return (int) mc.pages.size(); }
+    static int pageArcCount (const MainComponent& mc, int page)
+    {
+        if (page < 0 || page >= (int) mc.pages.size()) return -1;
+        return (int) mc.pages[(size_t) page].arcs.size();
+    }
+    static float waveformSample (const MainComponent& mc, int id, int i)
+    {
+        for (const auto& w : mc.waveforms)
+            if (w.id == id && i >= 0 && i < (int) w.samples.size())
+                return w.samples[(size_t) i];
+        return 0.0f;
+    }
+    static std::vector<upic::EnvPoint> envelopePoints (const MainComponent& mc, int index)
+    {
+        const juce::ScopedLock l (mc.dataLock);
+        if (index < 0 || index >= (int) mc.envelopes.size()) return {};
+        return mc.envelopes[(size_t) index].points;
+    }
+    static void setCurrentPage (MainComponent& mc, int page)
+    {
+        mc.currentPage = juce::jlimit (0, juce::jmax (0, (int) mc.pages.size() - 1), page);
+    }
+    static void selectWaveform (MainComponent& mc, int id)
+    {
+        mc.document.selection().wave = id;
+        mc.waveEd.bind (&mc.waveforms, &mc.document.selection().wave,
+                        [&mc] { mc.markModelChanged(); });
+        mc.refreshBoxes();
+        mc.pushVoice();
+    }
+    static void selectEnvelope (MainComponent& mc, int id)
+    {
+        mc.document.selection().envelope = id;
+        mc.envEd.bind (&mc.envelopes, &mc.document.selection().envelope,
+                       [&mc] { mc.markModelChanged(); });
+        mc.refreshBoxes();
+        mc.pushVoice();
+    }
+    static void selectArcs (MainComponent& mc, const std::vector<int>& ids)
+    {
+        mc.score.setSelectedArcs (ids);
+    }
+    static void selectArcsAndSync (MainComponent& mc, const std::vector<int>& ids)
+    {
+        mc.score.setSelectedArcs (ids);
+        mc.document.selection().arc = mc.score.getSelectedArc();
+        mc.document.selection().arcSelection = mc.score.getSelectedArcs();
+        mc.syncControlsToArc (mc.document.selection().arc);
+    }
+    static int selectedArcCount (const MainComponent& mc)
+    {
+        return (int) mc.score.getSelectedArcs().size();
+    }
+    static void setTransformScope (MainComponent& mc, int scope, int groupId)
+    {
+        mc.transformScope = (MainComponent::TransformScope) scope;
+        mc.transformGroupId = groupId;
+    }
+    static bool setSampleSlot (MainComponent& mc, int slotIndex,
+                               const juce::AudioBuffer<float>& data, double sampleRate)
+    {
+        if (slotIndex < 0 || slotIndex >= (int) mc.sampleSlots.size()) return false;
+        if (data.getNumChannels() < 1 || data.getNumChannels() > 2) return false;
+        if (data.getNumSamples() <= 0
+            || data.getNumSamples() > upic::limits::kMaxFramesPerSample) return false;
+        if (! (sampleRate >= 1000.0 && sampleRate <= upic::limits::kMaxSampleRate)) return false;
+        if ((double) data.getNumSamples() / sampleRate > upic::limits::kMaxSampleSeconds)
+            return false;
+
+        for (int c = 0; c < data.getNumChannels(); ++c)
+            for (int i = 0; i < data.getNumSamples(); ++i)
+                if (! std::isfinite (data.getSample (c, i))) return false;
+
+        const juce::int64 newBytes = (juce::int64) data.getNumSamples()
+                                   * (juce::int64) data.getNumChannels()
+                                   * (juce::int64) sizeof (float);
+        {
+            const juce::ScopedLock l (mc.dataLock);
+            juce::int64 totalBytes = 0;
+            for (size_t i = 0; i < mc.sampleSlots.size(); ++i)
+            {
+                if ((int) i == slotIndex || ! mc.sampleSlots[i].loaded()) continue;
+                totalBytes += (juce::int64) mc.sampleSlots[i].data->getNumSamples()
+                            * (juce::int64) mc.sampleSlots[i].data->getNumChannels()
+                            * (juce::int64) sizeof (float);
+            }
+            if (totalBytes + newBytes > (juce::int64) upic::limits::kMaxTotalSampleBytes)
+                return false;
+
+            // WP7: the suite's install follows the production replacement path.
+            mc.invalidateSampleExtractSource();
+
+            auto& slot = mc.sampleSlots[(size_t) slotIndex];
+            slot.data = std::make_shared<const juce::AudioBuffer<float>> (data);
+            slot.sampleRate = sampleRate;
+            slot.resetEdits();
+        }
+
+        mc.document.selection().sampleSlot = slotIndex;
+        mc.score.sampleDurations[mc.sampleSlots[(size_t) slotIndex].id] =
+            mc.sampleSlots[(size_t) slotIndex].durationSec();
+        mc.markModelChanged();
+        mc.publishModelSnapshot();
+        mc.updateSampleView();
+        return true;
+    }
+
+    // --- the sample extraction and the preview routes ---------------------
+    static bool sampleExtractPreviewUsesCycle (const MainComponent& mc)
+    {
+        return mc.sampleExtractPanel != nullptr
+            && mc.sampleExtractPanel->isPreviewExtracted();
+    }
+    static bool sampleExtractPreviewActive (const MainComponent& mc)
+    {
+        return mc.sampleExtractPreviewState.route != SampleExtractRoute::none;
+    }
+    static void sampleMaterialMode (MainComponent& mc)
+    {
+        mc.drawMatMode = 1;
+        mc.updateSampleView();
+    }
+    static void cancelOrdinaryPreviewRoutes (MainComponent& mc)
+    {
+        mc.previewRouter.cancelOrdinary();
+    }
+    static void setAudioPreviewRouteOverride (MainComponent& mc, int route,
+                                              int generationOffset = 0)
+    {
+        const auto packed = route < 0
+            ? ~std::uint64_t { 0 }
+            : (static_cast<std::uint64_t> (static_cast<std::uint32_t> (route))
+               | (static_cast<std::uint64_t> (
+                      static_cast<std::uint32_t> (juce::jmax (0, generationOffset)))
+                  << 32));
+        mc.audioPreviewRouteTestOverride.store (packed, std::memory_order_release);
+    }
+    static void setAudioPreviewSkipSnapshot (MainComponent& mc, bool skip)
+    {
+        mc.audioPreviewSkipSnapshotForTest.store (skip, std::memory_order_relaxed);
+    }
+    static void pauseNextAudioPreviewRouteClaim (MainComponent& mc)
+    {
+        mc.audioPreviewRouteClaimPausedFlagForTest.store (false, std::memory_order_relaxed);
+        mc.audioPreviewRouteClaimResumeForTest.store (false, std::memory_order_relaxed);
+        mc.audioPreviewRouteClaimPauseRequestedForTest.store (true, std::memory_order_release);
+    }
+    static bool audioPreviewRouteClaimPaused (const MainComponent& mc)
+    {
+        return mc.audioPreviewRouteClaimPausedFlagForTest.load (std::memory_order_acquire);
+    }
+    static void resumeAudioPreviewRouteClaim (MainComponent& mc)
+    {
+        mc.audioPreviewRouteClaimResumeForTest.store (true, std::memory_order_release);
+    }
+    static AudioPreviewRoute audioPreviewRouteSeen (const MainComponent& mc)
+    {
+        return audioPreviewRouteFromToken (mc.audioPreviewRouteTokenSeenForTest.load (
+            std::memory_order_acquire));
+    }
+    static std::uint64_t audioPreviewRouteGenerationSeen (const MainComponent& mc)
+    {
+        return audioPreviewGenerationFromToken (mc.audioPreviewRouteTokenSeenForTest.load (
+            std::memory_order_acquire));
+    }
+    static bool sampleExtractPublishedRouteIsNone (const MainComponent& mc)
+    {
+        const auto state = mc.publishedSampleExtractSnapshotState.load (
+            std::memory_order_acquire);
+        return static_cast<SampleExtractRoute> (state & 3u)
+                 == SampleExtractRoute::none
+            && (state & 4u) == 0;
+    }
+    static std::shared_ptr<std::atomic<bool>> audioPreviewCallbackGateClosedFlag (const MainComponent& mc)
+    {
+        // An aliasing shared_ptr: it keeps the gate alive and observes the
+        // gate's own "closed" flag, so the production code carries one
+        // allocation for the gate and no separate observer.
+        const auto gate = mc.audioRuntime.gate();
+        if (gate == nullptr)
+            return {};
+
+        return std::shared_ptr<std::atomic<bool>> (gate, &gate->closed);
+    }
+    static juce::AudioDeviceManager* deviceManager (MainComponent& mc)
+    {
+        return mc.standaloneAudioHost != nullptr
+             ? &mc.standaloneAudioHost->deviceManager() : nullptr;
+    }
+    static juce::AudioIODevice* currentAudioDevice (MainComponent& mc)
+    {
+        return mc.standaloneAudioHost != nullptr
+             ? mc.standaloneAudioHost->currentDevice() : nullptr;
+    }
+    static void sampleExtractFreezeStopAt (MainComponent& mc, double stopAtMs)
+    {
+        mc.previewRouter.updateFreezeStop (stopAtMs);
+    }
+    static bool sampleExtractSnapshotUsesSourceChannel (const MainComponent& mc,
+                                                        int channel, int frame)
+    {
+        if (mc.sampleExtractPanel == nullptr
+            || mc.publishedSampleExtractPreview.slots.size() != 1)
+            return false;
+
+        const auto& previewSlot = mc.publishedSampleExtractPreview.slots.front();
+        if (! previewSlot.loaded() || previewSlot.data == nullptr
+            || previewSlot.data->getNumChannels() != 1)
+            return false;
+
+        const auto& source = mc.sampleExtractPanel->sourceSlot();
+        if (! source.loaded() || source.data == nullptr
+            || channel < 0 || channel >= source.data->getNumChannels()
+            || frame < 0 || frame >= source.regionFrames())
+            return false;
+
+        const int sourceFrame = source.regionStart() + frame;
+        if (sourceFrame < 0 || sourceFrame >= source.totalFrames())
+            return false;
+
+        // The original A/B side must contain one copy of the selected source
+        // channel. It must not be a stereo average (which can cancel an
+        // antiphase pair) and it must not come from the other channel.
+        return previewSlot.data->getSample (0, frame)
+                 == source.data->getSample (channel, sourceFrame);
+    }
+    static bool sampleExtractRenderedMatchesIsolatedWave (const MainComponent& mc,
+                                                          const juce::AudioBuffer<float>& rendered,
+                                                          int blockSize)
+    {
+        const auto& published = mc.publishedSampleExtractPreview;
+        if (blockSize <= 0
+            || published.state.route != SampleExtractRoute::extracted
+            || published.page == nullptr
+            || published.waves.size() != 1
+            || rendered.getNumChannels() <= 0
+            || rendered.getNumSamples() < blockSize)
+            return false;
+
+        // Render an independent reference from the isolated vector. This does
+        // not use wavesForSampleExtractRoute(), so a renderer that regressed to
+        // the piece's same-id wave produces a different signal and fails here.
+        UpicEngine reference;
+        reference.prepare (mc.audioSampleRate(), blockSize);
+        reference.setScrubPreview (true);
+
+        std::vector<float> left ((size_t) blockSize, 0.0f);
+        std::vector<float> right ((size_t) blockSize, 0.0f);
+        reference.render (*published.page, 0.0,
+                          published.waves,
+                          published.envelopes,
+                          published.slots,
+                          left.data(), right.data(), blockSize, 1.0f, 1.0, false);
+
+        const float mg = mc.masterGain.load (std::memory_order_relaxed);
+        constexpr float tolerance = 1.0e-6f;
+        for (int i = 0; i < blockSize; ++i)
+        {
+            if (std::abs (rendered.getSample (0, i) - left[(size_t) i] * mg) > tolerance)
+                return false;
+            if (rendered.getNumChannels() > 1
+                && std::abs (rendered.getSample (1, i) - right[(size_t) i] * mg) > tolerance)
+                return false;
+        }
+        return true;
+    }
+
+    // --- the overlays -----------------------------------------------------
+    static void showAudioOverlay (MainComponent& mc)   { mc.showAudioSettings(); }
+    static void showSettingsOverlay (MainComponent& mc) { mc.showSettings(); }
+    static void showClearOverlay (MainComponent& mc)   { mc.showClearWarning(); }
+    static void closeOverlays (MainComponent& mc)
+    {
+        mc.closeAudioSettings();
+        mc.closeSettings();
+        mc.closeClearWarning();
+    }
+    static juce::Component* overlay (MainComponent& mc, const juce::String& which)
+    {
+        if (which == "audio")    return &mc.audioOverlay;
+        if (which == "settings") return &mc.settingsOverlay;
+        if (which == "clear")    return &mc.clearOverlay;
+        return nullptr;
+    }
+    static juce::Rectangle<int> overlayCardRect (MainComponent& mc, const juce::String& which)
+    {
+        if (which == "audio" || which == "settings")
+            return mc.audioOverlay.cardRect();
+        if (which == "clear")
+            return mc.clearOverlay.cardRect();
+        return {};
+    }
+
+    // --- the transport, the MIDI scrub and the audio mailbox --------------
+    static double publishedPlayhead (const MainComponent& mc)
+    {
+        return mc.playheadPublished.load (std::memory_order_relaxed);
+    }
+    static int engineResetCount (const MainComponent& mc)
+    {
+        return mc.engineResetSerial.load (std::memory_order_relaxed);
+    }
+    static int seekCount (const MainComponent& mc)
+    {
+        return mc.seekSerial.load (std::memory_order_relaxed);
+    }
+    static void drainAudioMessages (MainComponent& mc) { mc.drainAudioMessages(); }
+    static int pendingAudioMessages (const MainComponent& mc)
+    {
+        const int w = mc.audioMessageWrite.load (std::memory_order_acquire);
+        const int r = mc.audioMessageRead.load (std::memory_order_acquire);
+        return (w >= r) ? (w - r) : (w + MainComponent::kAudioMessageSlots - r);
+    }
+    static void pollMidi (MainComponent& mc)      { mc.handleMidi(); }
+    static void updateMidiScrub (MainComponent& mc) { mc.updateMidiScrub(); }
+    static double playRate (const MainComponent& mc)
+    {
+        return mc.playRate.load (std::memory_order_relaxed);
+    }
+
+    // --- the toolbar cards and the role bindings --------------------------
+    static int toolbarCardCount (const MainComponent& mc) { return (int) mc.toolbarGroups.size(); }
+    static juce::Rectangle<int> toolbarCardBounds (const MainComponent& mc, int i)
+    {
+        return (i >= 0 && i < (int) mc.toolbarGroups.size())
+                 ? mc.toolbarGroups[(size_t) i].area : juce::Rectangle<int>();
+    }
+    static juce::Rectangle<int> toolbarCardBoundsForGroup (const MainComponent& mc,
+                                                           const juce::String& name)
+    {
+        for (auto& c : mc.toolbarGroups)
+            if (c.name == name) return c.area;
+        return {};
+    }
+    static int toolbarCardIndexForGroup (const MainComponent& mc, const juce::String& name)
+    {
+        for (int i = 0; i < (int) mc.toolbarGroups.size(); ++i)
+            if (mc.toolbarGroups[(size_t) i].name == name) return i;
+        return -1;
+    }
+    static int materialControlCount (const MainComponent& mc)
+    {
+        return (int) (sizeof (mc.materialControls) / sizeof (mc.materialControls[0]));
+    }
+    static juce::Component* materialControl (const MainComponent& mc, int role)
+    {
+        if (role < 0 || role >= materialControlCount (mc)) return nullptr;
+        return mc.materialControls[(size_t) role].control;
+    }
+    static juce::Component* materialControlLabel (const MainComponent& mc, int role)
+    {
+        if (role < 0 || role >= materialControlCount (mc)) return nullptr;
+        return mc.materialControls[(size_t) role].label;
+    }
+    static int sieveControlCount (const MainComponent& mc)
+    {
+        return (int) (sizeof (mc.sieveControls) / sizeof (mc.sieveControls[0]));
+    }
+    static juce::Component* sieveControl (const MainComponent& mc, int role)
+    {
+        if (role < 0 || role >= sieveControlCount (mc)) return nullptr;
+        return mc.sieveControls[(size_t) role].control;
+    }
+    static juce::Component* sieveControlLabel (const MainComponent& mc, int role)
+    {
+        if (role < 0 || role >= sieveControlCount (mc)) return nullptr;
+        return mc.sieveControls[(size_t) role].label;
+    }
+    static int frequencyControlCount (const MainComponent& mc)
+    {
+        return (int) (sizeof (mc.frequencyControls) / sizeof (mc.frequencyControls[0]));
+    }
+    static juce::Component* frequencyControl (const MainComponent& mc, int role)
+    {
+        if (role < 0 || role >= frequencyControlCount (mc)) return nullptr;
+        return mc.frequencyControls[(size_t) role].control;
+    }
+    static juce::Component* frequencyControlLabel (const MainComponent& mc, int role)
+    {
+        if (role < 0 || role >= frequencyControlCount (mc)) return nullptr;
+        return mc.frequencyControls[(size_t) role].label;
+    }
+    static int sequenceControlCount (const MainComponent& mc)
+    {
+        return (int) (sizeof (mc.sequenceControls) / sizeof (mc.sequenceControls[0]));
+    }
+    static juce::Component* sequenceControl (const MainComponent& mc, int role)
+    {
+        if (role < 0 || role >= sequenceControlCount (mc)) return nullptr;
+        return mc.sequenceControls[(size_t) role].control;
+    }
+    static juce::Component* sequenceControlLabel (const MainComponent& mc, int role)
+    {
+        if (role < 0 || role >= sequenceControlCount (mc)) return nullptr;
+        return mc.sequenceControls[(size_t) role].label;
+    }
+    static int channelControlCount (const MainComponent& mc)
+    {
+        return (int) (sizeof (mc.channelControls) / sizeof (mc.channelControls[0]));
+    }
+    static juce::Component* channelControl (const MainComponent& mc, int role)
+    {
+        if (role < 0 || role >= channelControlCount (mc)) return nullptr;
+        return mc.channelControls[(size_t) role].control;
+    }
+    static juce::Component* channelControlLabel (const MainComponent& mc, int role)
+    {
+        if (role < 0 || role >= channelControlCount (mc)) return nullptr;
+        return mc.channelControls[(size_t) role].label;
+    }
+    static int modulationControlCount (const MainComponent& mc)
+    {
+        return (int) (sizeof (mc.modulationControls) / sizeof (mc.modulationControls[0]));
+    }
+    static int sampleMaterialControlCount (const MainComponent& mc)
+    {
+        return (int) (sizeof (mc.sampleMaterialControls) / sizeof (mc.sampleMaterialControls[0]));
+    }
+    static juce::Component* sampleMaterialControl (const MainComponent& mc, int role)
+    {
+        if (role < 0 || role >= sampleMaterialControlCount (mc)) return nullptr;
+        return mc.sampleMaterialControls[(size_t) role].control;
+    }
+    static juce::Component* sampleMaterialControlLabel (const MainComponent& mc, int role)
+    {
+        if (role < 0 || role >= sampleMaterialControlCount (mc)) return nullptr;
+        return mc.sampleMaterialControls[(size_t) role].label;
+    }
+    static int liveInputControlCount (const MainComponent& mc)
+    {
+        return (int) (sizeof (mc.liveInputControls) / sizeof (mc.liveInputControls[0]));
+    }
+    static juce::Component* liveInputControl (const MainComponent& mc, int role)
+    {
+        if (role < 0 || role >= liveInputControlCount (mc)) return nullptr;
+        return mc.liveInputControls[(size_t) role].control;
+    }
+    static juce::Component* liveInputControlLabel (const MainComponent& mc, int role)
+    {
+        if (role < 0 || role >= liveInputControlCount (mc)) return nullptr;
+        return mc.liveInputControls[(size_t) role].label;
+    }
+    static int phaseModulationControlCount (const MainComponent& mc)
+    {
+        return (int) (sizeof (mc.phaseModulationControls) / sizeof (mc.phaseModulationControls[0]));
+    }
+    static juce::Rectangle<int> voiceButtonBounds (const MainComponent& mc, int i)
+    {
+        switch (i)
+        {
+            case 0: return mc.assignBtn.getBounds();
+            case 1: return mc.delArcBtn.getBounds();
+            case 2: return mc.muteArcBtn.getBounds();
+            case 3: return mc.dupArcBtn.getBounds();
+            case 4: return mc.selectAllBtn.getBounds();
+            default: return {};
+        }
+    }
+    static bool focusActive (const MainComponent& mc)
+    {
+        return mc.focusedPanel != MainComponent::FocusPanel::none;
+    }
+    static void setWorkspaceSplit (MainComponent& mc, double f) { mc.workspace.setSplit (f); }
+
+    // --- the file picker --------------------------------------------------
+    static void setFileLauncher (upic::file_picker::Launcher launcher)
+    {
+        upic::file_picker::detail::launcherOverride() = std::move (launcher);
+    }
+    static void clearFileLauncher()
+    {
+        upic::file_picker::detail::launcherOverride() = {};
+    }
 
 private:
     static const upic::Waveform* previewWaveform (const MainComponent& mc)

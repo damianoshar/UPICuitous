@@ -9,13 +9,14 @@
 // hooks' own: -2 for an arc field whose arc does not exist, -1 for the rest,
 // and an empty vector for the points.
 
+#include "SelfTestAccess.h"
 #include "../MainComponent.h"
 
 namespace upic::selftest
 {
     inline const Arc* arcById (const MainComponent& mc, int page, int arcId)
     {
-        if (page >= 0 && page >= mc.pageCountForTest())
+        if (page >= 0 && page >= SelfTestAccess::pageCount (mc))
             return nullptr;
 
         for (const auto& a : mc.pageForTest (page).arcs)

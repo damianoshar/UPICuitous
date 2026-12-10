@@ -548,9 +548,9 @@ void upic::runThreadValueChecks (upic::SelfTest& t)
                juce::String (upic::allocCount) + " allocation(s)");
         check (SelfTestAccess::transportState (mc) == MainComponent::TransportState::stopped,
                "M6 the audio thread finished the stop fade");
-        check (mc.pendingAudioMessagesForTest() == 1,
+        check (SelfTestAccess::pendingAudioMessages (mc) == 1,
                "M6 the stop waits in the mailbox for the message thread",
-               juce::String (mc.pendingAudioMessagesForTest()) + " pending");
+               juce::String (SelfTestAccess::pendingAudioMessages (mc)) + " pending");
     }
 
     // 6a-9. M6: the mailbox really delivers. The audio thread moves to the
@@ -597,7 +597,7 @@ void upic::runThreadValueChecks (upic::SelfTest& t)
         // the page change happens on the audio thread: it must not allocate
         upic::allocCount = 0;
         upic::allocCounting = true;
-        for (int i = 0; i < 24 && mc.pendingAudioMessagesForTest() == 0; ++i)
+        for (int i = 0; i < 24 && SelfTestAccess::pendingAudioMessages (mc) == 0; ++i)
         {
             out.clear();
             mc.getNextAudioBlock (info);
@@ -606,10 +606,10 @@ void upic::runThreadValueChecks (upic::SelfTest& t)
         check (upic::allocCount == 0,
                "M6 the page change does not allocate on the audio thread",
                juce::String (upic::allocCount) + " allocation(s)");
-        check (mc.pendingAudioMessagesForTest() == 1,
+        check (SelfTestAccess::pendingAudioMessages (mc) == 1,
                "M6 the page change waits in the mailbox",
-               juce::String (mc.pendingAudioMessagesForTest()) + " pending, playhead "
-                 + juce::String (mc.publishedPlayheadForTest(), 4)
+               juce::String (SelfTestAccess::pendingAudioMessages (mc)) + " pending, playhead "
+                 + juce::String (SelfTestAccess::publishedPlayhead (mc), 4)
                  + ", state " + juce::String ((int) SelfTestAccess::transportState (mc)));
 
         // the message thread has not adopted the page yet
@@ -617,13 +617,13 @@ void upic::runThreadValueChecks (upic::SelfTest& t)
                "M6 the message thread has not adopted the page yet",
                juce::String (mc.pageForTest().durationSec, 3) + " s");
 
-        mc.drainAudioMessagesForTest();
+        SelfTestAccess::drainAudioMessages (mc);
         check (SelfTestAccess::drainedAudioMessages (mc) >= 1,
                "M6 the mailbox delivered the message",
                juce::String (SelfTestAccess::drainedAudioMessages (mc)) + " drained");
-        check (mc.pendingAudioMessagesForTest() == 0,
+        check (SelfTestAccess::pendingAudioMessages (mc) == 0,
                "M6 the mailbox is empty after the drain",
-               juce::String (mc.pendingAudioMessagesForTest()) + " pending");
+               juce::String (SelfTestAccess::pendingAudioMessages (mc)) + " pending");
         check (std::abs (mc.pageForTest().durationSec - 2.0) < 1.0e-6,
                "M6 the message thread adopted the audio thread's page",
                juce::String (mc.pageForTest().durationSec, 3) + " s");

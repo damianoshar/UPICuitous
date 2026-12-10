@@ -154,9 +154,9 @@ void upic::runSnapshotChecks (upic::SelfTest& t)
                 // v1.35: the cards are split into four bands, so the first
                 // band's File and Transport are the pair that share a row.
                 auto* loop = find ("loopBtn");
-                const auto fileCard = mc.toolbarCardBoundsForGroupForTest ("file");
-                const auto transportCard = mc.toolbarCardBoundsForGroupForTest ("transport");
-                const auto pagesCard = mc.toolbarCardBoundsForGroupForTest ("pages");
+                const auto fileCard = SelfTestAccess::toolbarCardBoundsForGroup (mc, "file");
+                const auto transportCard = SelfTestAccess::toolbarCardBoundsForGroup (mc, "transport");
+                const auto pagesCard = SelfTestAccess::toolbarCardBoundsForGroup (mc, "pages");
                 check (play != nullptr && loop != nullptr && page != nullptr
                        && play->getBounds().getBottom() <= transportCard.getY()
                        && ! fileCard.isEmpty() && ! transportCard.isEmpty()
@@ -213,7 +213,7 @@ void upic::runSnapshotChecks (upic::SelfTest& t)
                 // group ends up floating on the bare background.
                 {
                     const auto tb = SelfTestAccess::toolbarBounds (mc);
-                    const int nCards = mc.toolbarCardCountForTest();
+                    const int nCards = SelfTestAccess::toolbarCardCount (mc);
                     bool allOnCards = true;
                     juce::String loose;
                     int toolbarControls = 0;
@@ -225,7 +225,7 @@ void upic::runSnapshotChecks (upic::SelfTest& t)
                         ++toolbarControls;
                         bool on = false;
                         for (int k = 0; k < nCards && ! on; ++k)
-                            if (mc.toolbarCardBoundsForTest (k).contains (c->getBounds()))
+                            if (SelfTestAccess::toolbarCardBounds (mc, k).contains (c->getBounds()))
                                 on = true;
                         if (! on)
                         {
@@ -244,9 +244,9 @@ void upic::runSnapshotChecks (upic::SelfTest& t)
                 // of the row, and the label keeps the whole string.
                 {
                     mc.setSize (1920, 1080);
-                    const auto transport = mc.toolbarCardBoundsForGroupForTest ("transport");
-                    const auto levels = mc.toolbarCardBoundsForGroupForTest ("levels");
-                    const auto status = mc.toolbarCardBoundsForGroupForTest ("status");
+                    const auto transport = SelfTestAccess::toolbarCardBoundsForGroup (mc, "transport");
+                    const auto levels = SelfTestAccess::toolbarCardBoundsForGroup (mc, "levels");
+                    const auto status = SelfTestAccess::toolbarCardBoundsForGroup (mc, "status");
                     check (transport.getHeight() > 0 && levels.getHeight() > 0
                            && transport.getHeight() < levels.getHeight(),
                            "v1.34.1 the compact cards are shorter than the knob cards",
@@ -282,7 +282,7 @@ void upic::runSnapshotChecks (upic::SelfTest& t)
                         const juce::String wasText = statusLabel->getText();
                         statusLabel->setText (longText, juce::dontSendNotification);
                         mc.resized();
-                        const auto card2 = mc.toolbarCardBoundsForGroupForTest ("status");
+                        const auto card2 = SelfTestAccess::toolbarCardBoundsForGroup (mc, "status");
                         const int need2 = juce::GlyphArrangement::getStringWidthInt (
                             mc.getLookAndFeel().getLabelFont (*statusLabel), longText);
                         check (card2.getWidth() >= need2 - 24
@@ -310,8 +310,8 @@ void upic::runSnapshotChecks (upic::SelfTest& t)
                         juce::String detail;
                         for (int i = 0; i + 1 < (int) juce::numElementsInArray (order); ++i)
                         {
-                            const auto a = mc.toolbarCardBoundsForGroupForTest (order[i]);
-                            const auto b = mc.toolbarCardBoundsForGroupForTest (order[i + 1]);
+                            const auto a = SelfTestAccess::toolbarCardBoundsForGroup (mc, order[i]);
+                            const auto b = SelfTestAccess::toolbarCardBoundsForGroup (mc, order[i + 1]);
                             const bool ok = ! a.isEmpty() && ! b.isEmpty()
                                           && (a.getY() < b.getY()
                                               || (a.getY() == b.getY() && a.getX() < b.getX()));
@@ -1554,10 +1554,10 @@ void upic::runSnapshotChecks (upic::SelfTest& t)
                     mcCap.setSize (1280, 800);
                     mcCap.loadFromVar (juce::JSON::parse (pieceWithPages (101)));
                     const auto msg = SelfTestAccess::flashMessage (mcCap);
-                    check (mcCap.pageCountForTest() == upic::limits::kMaxPages
+                    check (SelfTestAccess::pageCount (mcCap) == upic::limits::kMaxPages
                            && msg.contains ("1 page") && msg.contains ("bigger than"),
                            "a piece with 101 pages says which page did not fit",
-                           juce::String (mcCap.pageCountForTest()) + " pages - " + msg);
+                           juce::String (SelfTestAccess::pageCount (mcCap)) + " pages - " + msg);
                 }
 
                 // and the editor refuses the page that does not fit
@@ -1576,10 +1576,10 @@ void upic::runSnapshotChecks (upic::SelfTest& t)
                     auto* addBtn = dynamic_cast<juce::TextButton*>(findByNameH13 (mcCap, "pageAddBtn"));
                     if (addBtn != nullptr) addBtn->onClick();
                     const auto msg = SelfTestAccess::flashMessage (mcCap);
-                    check (mcCap.pageCountForTest() == upic::limits::kMaxPages
+                    check (SelfTestAccess::pageCount (mcCap) == upic::limits::kMaxPages
                            && msg.contains ("100 pages"),
                            "the editor refuses the page that does not fit",
-                           juce::String (mcCap.pageCountForTest()) + " pages - " + msg);
+                           juce::String (SelfTestAccess::pageCount (mcCap)) + " pages - " + msg);
                 }
 
                 // the points of an arc are capped too
@@ -1770,17 +1770,17 @@ void upic::runSnapshotChecks (upic::SelfTest& t)
                 // a file that is not a piece at all
                 const bool loaded = mcM25.loadFromVar (juce::JSON::parse ("{\"foo\":1}"));
                 check (! loaded && (int) mcM25.pageForTest().arcs.size() == arcsBefore
-                       && mcM25.pageCountForTest() == 1,
+                       && SelfTestAccess::pageCount (mcM25) == 1,
                        "a file that is not a piece does not wipe the composition",
                        juce::String ((int) mcM25.pageForTest().arcs.size()) + " arcs, "
-                           + juce::String (mcM25.pageCountForTest()) + " pages");
+                           + juce::String (SelfTestAccess::pageCount (mcM25)) + " pages");
                 // and an empty state
                 const bool loadedVoid = mcM25.loadFromVar (juce::var());
                 check (! loadedVoid && (int) mcM25.pageForTest().arcs.size() == arcsBefore
-                       && mcM25.pageCountForTest() == 1,
+                       && SelfTestAccess::pageCount (mcM25) == 1,
                        "an empty state does not wipe the composition",
                        juce::String ((int) mcM25.pageForTest().arcs.size()) + " arcs, "
-                           + juce::String (mcM25.pageCountForTest()) + " pages");
+                           + juce::String (SelfTestAccess::pageCount (mcM25)) + " pages");
                 // a piece with no pages is not a piece either
                 const bool loadedEmpty = mcM25.loadFromVar (juce::JSON::parse ("{\"pages\":[]}"));
                 check (! loadedEmpty && (int) mcM25.pageForTest().arcs.size() == arcsBefore,

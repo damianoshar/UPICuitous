@@ -94,40 +94,40 @@ void upic::runMidiScrubChecks (upic::SelfTest& t)
             mc.midiHub().setBinding (MidiHub::Target::scrub, b);
         }
         mc.injectMidiMessage (juce::MidiMessage::noteOn (1, 64, 100.0f / 127.0f));
-        mc.pollMidiForTest();
+        SelfTestAccess::pollMidi (mc);
         check (mc.midiScrubRunning(), "the note starts the jog");
-        mc.updateMidiScrubForTest();
-        check (std::abs (mc.playRateForTest() - 1.0) > 0.1,
+        SelfTestAccess::updateMidiScrub (mc);
+        check (std::abs (SelfTestAccess::playRate (mc) - 1.0) > 0.1,
                "the note drives the transport's speed",
-               juce::String (mc.playRateForTest(), 3));
+               juce::String (SelfTestAccess::playRate (mc), 3));
         check (SelfTestAccess::isPlaying (mc), "the jog starts the transport");
 
         // and the note's release does not stop it right away: the note
         // moves the playhead, it is not a play button
         mc.injectMidiMessage (juce::MidiMessage::noteOff (1, 64));
-        mc.pollMidiForTest();
+        SelfTestAccess::pollMidi (mc);
         check (SelfTestAccess::isPlaying (mc),
                "the release of a scrub note does not stop the transport");
 
         // a note can move the playhead backwards too (it is signed): a
         // low velocity scrubs backwards
         mc.injectMidiMessage (juce::MidiMessage::noteOn (1, 64, 20.0f / 127.0f));
-        mc.pollMidiForTest();
-        mc.updateMidiScrubForTest();
-        check (mc.playRateForTest() < 0.0,
+        SelfTestAccess::pollMidi (mc);
+        SelfTestAccess::updateMidiScrub (mc);
+        check (SelfTestAccess::playRate (mc) < 0.0,
                "a scrub note moves the playhead backwards as well",
-               juce::String (mc.playRateForTest(), 3));
+               juce::String (SelfTestAccess::playRate (mc), 3));
 
         // the release ends the jog and the speed goes back to normal
         mc.injectMidiMessage (juce::MidiMessage::noteOff (1, 64));
-        mc.pollMidiForTest();
+        SelfTestAccess::pollMidi (mc);
         for (int i = 0; i < 200 && mc.midiScrubRunning(); ++i)
-            mc.updateMidiScrubForTest();
+            SelfTestAccess::updateMidiScrub (mc);
         check (! mc.midiScrubRunning(),
                "the jog ends when the note is released");
-        check (std::abs (mc.playRateForTest() - 1.0) < 1e-6,
+        check (std::abs (SelfTestAccess::playRate (mc) - 1.0) < 1e-6,
                "the transport's speed is back to normal",
-               juce::String (mc.playRateForTest(), 3));
+               juce::String (SelfTestAccess::playRate (mc), 3));
 
         // a CC bound to "Scrub" is the signed jog: the value around the
         // centre sets the speed, and the speed goes back when the jog ends
@@ -137,32 +137,32 @@ void upic::runMidiScrubChecks (upic::SelfTest& t)
             mc.midiHub().setBinding (MidiHub::Target::scrub, b);
         }
         mc.injectMidiMessage (juce::MidiMessage::controllerEvent (1, 7, 127));
-        mc.pollMidiForTest();
+        SelfTestAccess::pollMidi (mc);
         check (mc.midiScrubRunning(), "the jog is running");
         // a relative CC (a jog wheel) keeps sending its value, so the jog
         // runs at the control's speed
         for (int i = 0; i < 10; ++i)
         {
             mc.injectMidiMessage (juce::MidiMessage::controllerEvent (1, 7, 127));
-            mc.pollMidiForTest();
-            mc.updateMidiScrubForTest();
+            SelfTestAccess::pollMidi (mc);
+            SelfTestAccess::updateMidiScrub (mc);
         }
-        check (mc.playRateForTest() > 1.0,
+        check (SelfTestAccess::playRate (mc) > 1.0,
                "the jog drives the transport's speed",
-               juce::String (mc.playRateForTest(), 3));
+               juce::String (SelfTestAccess::playRate (mc), 3));
 
         // the control comes back to the centre: the jog winds down
         for (int i = 0; i < 200 && mc.midiScrubRunning(); ++i)
         {
             mc.injectMidiMessage (juce::MidiMessage::controllerEvent (1, 7, 64));
-            mc.pollMidiForTest();
-            mc.updateMidiScrubForTest();
+            SelfTestAccess::pollMidi (mc);
+            SelfTestAccess::updateMidiScrub (mc);
         }
         check (! mc.midiScrubRunning(),
                "the jog ends when the control comes back to the centre");
-        check (std::abs (mc.playRateForTest() - 1.0) < 1e-6,
+        check (std::abs (SelfTestAccess::playRate (mc) - 1.0) < 1e-6,
                "the transport's speed is back to normal",
-               juce::String (mc.playRateForTest(), 3));
+               juce::String (SelfTestAccess::playRate (mc), 3));
         // the host's transport yields to the jog: the two must not fight
         // over the playhead (the design note for UPIC-28)
         {
@@ -174,8 +174,8 @@ void upic::runMidiScrubChecks (upic::SelfTest& t)
             b.bound = true; b.note = false; b.number = 7; b.channel = 0;
             mc2.midiHub().setBinding (MidiHub::Target::scrub, b);
             mc2.injectMidiMessage (juce::MidiMessage::controllerEvent (1, 7, 127));
-            mc2.pollMidiForTest();
-            mc2.updateMidiScrubForTest();
+            SelfTestAccess::pollMidi (mc2);
+            SelfTestAccess::updateMidiScrub (mc2);
             check (mc2.midiScrubRunning() && SelfTestAccess::isPlaying (mc2),
                    "the jog starts the transport");
             mc2.setFollowHostTransport (true);

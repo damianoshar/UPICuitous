@@ -256,7 +256,7 @@ void upic::runGroupChecks (upic::SelfTest& t)
         const juce::String json = R"({"currentPage":0,"pages":[{"duration":2.0,"arcs":[{"id":1,"waveformId":0,"envelopeId":0,"points":[{"t":0,"f":440},{"t":2,"f":440}]},{"id":2,"waveformId":0,"envelopeId":0,"points":[{"t":0,"f":330},{"t":2,"f":330}]}]}]})";
         check (mc.loadFromVar (juce::JSON::parse (json)), "groups: the test piece loads");
 
-        mc.openGroupPanelForTest();
+        SelfTestAccess::openGroupPanel (mc);
         check (SelfTestAccess::groupPanelOpen (mc), "groups: the panel opens");
 
         SelfTestAccess::groupNew (mc);
@@ -264,7 +264,7 @@ void upic::runGroupChecks (upic::SelfTest& t)
         check (SelfTestAccess::document (mc).selection().group == mc.pageForTest().groups[(size_t) (0)].id,
                "groups: the new group is selected");
 
-        mc.selectArcsForTest ({ 1, 2 });
+        SelfTestAccess::selectArcs (mc, { 1, 2 });
         SelfTestAccess::groupAddSel (mc);
         check ((int) mc.pageForTest().groups[(size_t) (0)].arcIds.size() == 2,
                "groups: the selection joins the group");
@@ -287,18 +287,18 @@ void upic::runGroupChecks (upic::SelfTest& t)
                && mc.pageForTest().groups[(size_t) (0)].waveformId == 2,
                "groups: the panel's controls reach the model");
 
-        mc.selectArcsForTest ({ 1 });
+        SelfTestAccess::selectArcs (mc, { 1 });
         SelfTestAccess::groupRemoveSel (mc);
         check ((int) mc.pageForTest().groups[(size_t) (0)].arcIds.size() == 1,
                "groups: Remove takes the selection out");
         SelfTestAccess::groupSelectMembers (mc);
-        check (mc.selectedArcCountForTest() == 1,
+        check (SelfTestAccess::selectedArcCount (mc) == 1,
                "groups: Select selects the members");
 
         // one group per arc: a second group takes the arc, the first keeps
         // the arc that stayed with it
         SelfTestAccess::groupNew (mc);
-        mc.selectArcsForTest ({ 1 });
+        SelfTestAccess::selectArcs (mc, { 1 });
         SelfTestAccess::groupAddSel (mc);
         check ((int) mc.pageForTest().groups[(size_t) (0)].arcIds.size() == 1 && (int) mc.pageForTest().groups[(size_t) (1)].arcIds.size() == 1
                && upic::selftest::arcGroupId (mc, 1) == mc.pageForTest().groups[(size_t) (1)].id
@@ -347,9 +347,9 @@ void upic::runGroupChecks (upic::SelfTest& t)
         check (mc.loadFromVar (juce::JSON::parse (json)),
                "M7 the piece with two mixer channels loads");
 
-        mc.openGroupPanelForTest();
+        SelfTestAccess::openGroupPanel (mc);
         SelfTestAccess::groupNew (mc);
-        mc.selectArcsForTest ({ 1 });
+        SelfTestAccess::selectArcs (mc, { 1 });
         SelfTestAccess::groupAddSel (mc);
         check ((int) mc.pageForTest().groups[(size_t) (0)].arcIds.size() == 1,
                "M7 the arc joins the group");
@@ -371,7 +371,7 @@ void upic::runGroupChecks (upic::SelfTest& t)
 
         // deleting the channel takes the group's override with it: the
         // group must not keep a reference to a channel that is not there
-        mc.openChannelPanelForTest();
+        SelfTestAccess::openChannelPanel (mc);
         SelfTestAccess::channelSelect (mc, 1);          // the channel with the id 7
         SelfTestAccess::channelDelete (mc);
         check (mc.pageForTest().groups[(size_t) (0)].channelId == -1,
@@ -435,7 +435,7 @@ void upic::runSequenceChecks (upic::SelfTest& t)
         check (! mc.pieceToVar().hasProperty ("sequences"),
                "sequences: a piece without sequences writes no key");
 
-        mc.openSeqPanelForTest();
+        SelfTestAccess::openSeqPanel (mc);
         check (SelfTestAccess::seqPanelOpen (mc), "sequences: the panel opens");
 
         SelfTestAccess::seqRecordToggle (mc);
@@ -490,7 +490,7 @@ void upic::runSequenceChecks (upic::SelfTest& t)
         auto& mc = *mcHolder;
         const juce::String json = R"({"currentPage":0,"pages":[{"duration":2.0,"arcs":[]}]})";
         check (mc.loadFromVar (juce::JSON::parse (json)), "sequences: the edit piece loads");
-        mc.openSeqPanelForTest();
+        SelfTestAccess::openSeqPanel (mc);
         SelfTestAccess::seqRecordToggle (mc);
         SelfTestAccess::seqAppend (mc, 0.5, 0, 0.5);
         SelfTestAccess::seqAppend (mc, 1.0, 0, 1.0);

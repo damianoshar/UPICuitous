@@ -256,7 +256,7 @@ void upic::runTransportMachineChecks (upic::SelfTest& t)
 
         // The audio thread's stop message is what carries the end position
         // back to the message playhead (the fromAudio arm of Stop).
-        mc.drainAudioMessagesForTest();
+        SelfTestAccess::drainAudioMessages (mc);
         check (SelfTestAccess::playhead (mc) >= 0.099,
                "R6.1 the page's end syncs the message playhead",
                juce::String (SelfTestAccess::playhead (mc), 4));

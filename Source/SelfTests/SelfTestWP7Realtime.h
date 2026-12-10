@@ -35,11 +35,11 @@ inline void runWP7RealtimeChecks (SelfTest& t)
             auto& mc = *mcHolder;
             mc.setSize (1280, 800);
             mc.prepareToPlay (512, sr);
-            check (mc.setSampleSlotForTest (0, sine, sr),
+            check (SelfTestAccess::setSampleSlot (mc, 0, sine, sr),
                    "wp7 realtime: the preview material is installed");
-            mc.openSampleExtractForTest();
+            SelfTestAccess::openSampleExtract (mc);
             SelfTestAccess::sampleExtractPreview (mc);
-            check (mc.sampleExtractPreviewActiveForTest(),
+            check (SelfTestAccess::sampleExtractPreviewActive (mc),
                    "wp7 realtime: the extracted preview is armed");
 
             juce::AudioBuffer<float> out (2, 512);
@@ -126,22 +126,22 @@ inline void runWP7RealtimeChecks (SelfTest& t)
                    "wp7 realtime: the extracted route is armed before the scrub");
             mc.sampleExtractScrubForTest (0.1);
             check (SelfTestAccess::sampleExtractPreviewRoute (mc) == SampleExtractRoute::none
-                   && ! mc.sampleExtractPreviewActiveForTest(),
+                   && ! SelfTestAccess::sampleExtractPreviewActive (mc),
                    "wp7 realtime: a scrub cancels the exclusive extraction route");
 
             // A device/host restart must cancel the private extraction
             // transport before another preparation lifecycle can run.
-            mc.openSampleExtractForTest();
-            check (mc.sampleExtractPreviewActiveForTest(),
+            SelfTestAccess::openSampleExtract (mc);
+            check (SelfTestAccess::sampleExtractPreviewActive (mc),
                    "wp7 realtime: the extraction route can be armed before a device restart");
             const uint64_t restartGeneration = SelfTestAccess::sampleExtractPreviewGeneration (mc);
             mc.releaseResources();
             check (SelfTestAccess::sampleExtractPreviewRoute (mc) == SampleExtractRoute::none
-                   && ! mc.sampleExtractPreviewActiveForTest()
+                   && ! SelfTestAccess::sampleExtractPreviewActive (mc)
                    && SelfTestAccess::sampleExtractPreviewGeneration (mc) > restartGeneration,
                    "wp7 realtime: a device restart cancels and advances the extraction generation");
 
-            mc.closeSampleExtractForTest();
+            SelfTestAccess::closeSampleExtract (mc);
         }
 }
 }

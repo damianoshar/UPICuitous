@@ -189,20 +189,20 @@ void upic::runSampleMaterialChecks (upic::SelfTest& t)
 
     // --- the app follows the edge (R5.10) -------------------------------------
     namespace sm = upic::sample_material;
-    check (mc.sampleMaterialControlCountForTest() == (int) sm::allControls().size(),
+    check (SelfTestAccess::sampleMaterialControlCount (mc) == (int) sm::allControls().size(),
            "R5.10 every role of the edge is bound",
-           juce::String (mc.sampleMaterialControlCountForTest()) + " / "
+           juce::String (SelfTestAccess::sampleMaterialControlCount (mc)) + " / "
              + juce::String ((int) sm::allControls().size()));
 
     bool rolesBound = true;
     for (auto role : sm::allControls())
-        if (mc.sampleMaterialControlForTest ((int) role) == nullptr) rolesBound = false;
+        if (SelfTestAccess::sampleMaterialControl (mc, (int) role) == nullptr) rolesBound = false;
     check (rolesBound, "R5.10 every role of the edge has a widget");
 
-    check (mc.sampleMaterialControlForTest ((int) sm::Control::Slot) == slot
-           && mc.sampleMaterialControlForTest ((int) sm::Control::Level) == level
-           && mc.sampleMaterialControlForTest ((int) sm::Control::Pitch) == pitch
-           && mc.sampleMaterialControlForTest ((int) sm::Control::Extract) == extract,
+    check (SelfTestAccess::sampleMaterialControl (mc, (int) sm::Control::Slot) == slot
+           && SelfTestAccess::sampleMaterialControl (mc, (int) sm::Control::Level) == level
+           && SelfTestAccess::sampleMaterialControl (mc, (int) sm::Control::Pitch) == pitch
+           && SelfTestAccess::sampleMaterialControl (mc, (int) sm::Control::Extract) == extract,
            "R5.10 the roles point at the panel's own widgets");
 
     bool edgeTooltips = true;
@@ -210,7 +210,7 @@ void upic::runSampleMaterialChecks (upic::SelfTest& t)
     {
         const char* tip = sm::tooltip (role);
         if (tip == nullptr || *tip == '\0') continue;
-        auto* control = mc.sampleMaterialControlForTest ((int) role);
+        auto* control = SelfTestAccess::sampleMaterialControl (mc, (int) role);
         // a knob shows its value under the tooltip, so the edge's words are
         // the head of it
         edgeTooltips = edgeTooltips && control != nullptr

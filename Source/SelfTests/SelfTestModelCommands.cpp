@@ -216,7 +216,7 @@ void upic::runModelCommandChecks (SelfTest& t)
         auto& mc = *mcHolder;
         check (mc.loadFromVar (oneArcPiece (0)),
                "the stepped pitch: the piece loads");
-        mc.selectArcsForTest ({ 1 });
+        SelfTestAccess::selectArcs (mc, { 1 });
 
         auto* btn = findButton (mc, "stepBtn");
         check (btn != nullptr, "the stepped pitch: the control is there");
@@ -313,7 +313,7 @@ void upic::runModelCommandChecks (SelfTest& t)
         for (int i = 0; i < data.getNumSamples(); ++i)
             data.setSample (0, i, std::sin (2.0f * juce::MathConstants<float>::pi
                                             * 220.0f * (float) i / 44100.0f));
-        check (mc.setSampleSlotForTest (0, data, 44100.0),
+        check (SelfTestAccess::setSampleSlot (mc, 0, data, 44100.0),
                "the material: the slot loads");
 
         {
@@ -363,7 +363,7 @@ void upic::runModelCommandChecks (SelfTest& t)
         auto& mc = *mcHolder;
         check (mc.loadFromVar (oneArcPiece (0)),
                "the modulation: the piece loads");
-        mc.selectArcsForTest ({ 1 });
+        SelfTestAccess::selectArcs (mc, { 1 });
 
         auto* use = findCombo (mc, "modUseBox");
         check (use != nullptr, "the modulation: the wave use control is there");
@@ -419,7 +419,7 @@ void upic::runModelCommandChecks (SelfTest& t)
         auto& mc = *mcHolder;
         check (mc.loadFromVar (oneArcPiece (0)),
                "the step divisions: the piece loads");
-        mc.selectArcsForTest ({ 1 });
+        SelfTestAccess::selectArcs (mc, { 1 });
 
         // the divisions only mean something when the arc is stepped
         auto* step = findButton (mc, "stepBtn");
@@ -453,7 +453,7 @@ void upic::runModelCommandChecks (SelfTest& t)
         auto& mc = *mcHolder;
         check (mc.loadFromVar (oneArcPiece (0)),
                "the arc's frequency space: the piece loads");
-        mc.selectArcsForTest ({ 1 });
+        SelfTestAccess::selectArcs (mc, { 1 });
 
         auto* box = findCombo (mc, "spaceBox");
         check (box != nullptr, "the arc's frequency space: the control is there");

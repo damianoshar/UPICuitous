@@ -269,7 +269,7 @@ void upic::runWP8CommandChecks (upic::SelfTest& t)
     const auto before3 = upic::selftest::arcPoints (mc, 3);
 
     // --- the scope is the group -----------------------------------------
-    mc.setTransformScopeForTest (1, 1);   // the group G1
+    SelfTestAccess::setTransformScope (mc, 1, 1);   // the group G1
     const int depthBefore = mc.undoDepth();
     check (SelfTestAccess::transformArcs (mc, MainComponent::transformRotateLeft),
            "WP8 the transform command runs");
@@ -291,8 +291,8 @@ void upic::runWP8CommandChecks (upic::SelfTest& t)
            "WP8 the undo takes the step back");
 
     // --- nothing to transform --------------------------------------------
-    mc.setTransformScopeForTest (0, -1);   // the selection
-    mc.selectArcsForTest ({});
+    SelfTestAccess::setTransformScope (mc, 0, -1);   // the selection
+    SelfTestAccess::selectArcs (mc, {});
     const int depthNow = mc.undoDepth();
     check (! SelfTestAccess::transformArcs (mc, MainComponent::transformRotateLeft),
            "WP8 the command refuses when nothing is selected");
@@ -302,7 +302,7 @@ void upic::runWP8CommandChecks (upic::SelfTest& t)
            "WP8 a refused command changes nothing");
 
     // --- the repeat adds copies with their own ids -----------------------
-    mc.setTransformScopeForTest (1, 1);   // the group G1
+    SelfTestAccess::setTransformScope (mc, 1, 1);   // the group G1
     const int arcsBefore = (int) mc.pageForTest().arcs.size();
     const int idBefore = mc.pageForTest().nextArcId;
     check (SelfTestAccess::transformArcs (mc, MainComponent::transformRepeatUp),
@@ -353,7 +353,7 @@ void upic::runWP8PerformanceViewChecks (upic::SelfTest& t)
     // --- the view opens on the current page ------------------------------
     check (! SelfTestAccess::perfViewOpen (mc),
            "WP8 the performance view starts closed");
-    mc.openPerfViewForTest();
+    SelfTestAccess::openPerfView (mc);
     check (SelfTestAccess::perfViewOpen (mc),
            "WP8 the performance view opens");
     check (SelfTestAccess::perfSelectedPage (mc) == SelfTestAccess::currentPage (mc),
@@ -378,13 +378,13 @@ void upic::runWP8PerformanceViewChecks (upic::SelfTest& t)
            "WP8 the performance view's scrub switch is the app's scrub switch",
            juce::String (SelfTestAccess::scrubAudition (mc) ? "on" : "off"));
     SelfTestAccess::perfSetReverse (mc, true);
-    check (mc.playRateForTest() < 0.0,
+    check (SelfTestAccess::playRate (mc) < 0.0,
            "WP8 the performance view's reverse switch is the app's reverse switch",
-           juce::String (mc.playRateForTest()));
+           juce::String (SelfTestAccess::playRate (mc)));
     SelfTestAccess::perfSetReverse (mc, false);
-    check (mc.playRateForTest() > 0.0,
+    check (SelfTestAccess::playRate (mc) > 0.0,
            "WP8 the performance view's reverse switch turns reverse off",
-           juce::String (mc.playRateForTest()));
+           juce::String (SelfTestAccess::playRate (mc)));
     const bool loopBefore = SelfTestAccess::loopPage (mc);
     SelfTestAccess::perfSetLoop (mc, ! loopBefore);
     check (SelfTestAccess::loopPage (mc) == ! loopBefore,
@@ -447,7 +447,7 @@ void upic::runWP8PerformanceViewChecks (upic::SelfTest& t)
            juce::String (SelfTestAccess::perfTrajectoryPoints (mc)));
 
     // --- the view closes ----------------------------------------------------
-    mc.closePerfViewForTest();
+    SelfTestAccess::closePerfView (mc);
     check (! SelfTestAccess::perfViewOpen (mc),
            "WP8 the performance view closes");
 }

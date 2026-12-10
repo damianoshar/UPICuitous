@@ -32,10 +32,10 @@ inline void runWP7IndependenceChecks (SelfTest& t)
             auto& mc = *mcHolder;
             check (mc.loadFromVar (testPiece (true, true)),
                    "wp7 independence: the piece loads");
-            mc.selectWaveformForTest (5);
+            SelfTestAccess::selectWaveform (mc, 5);
             check (SelfTestAccess::libraryPublishWave (mc),
                    "wp7 independence: the wavetable publishes");
-            mc.selectEnvelopeForTest (7);
+            SelfTestAccess::selectEnvelope (mc, 7);
             check (SelfTestAccess::libraryPublishEnvelope (mc),
                    "wp7 independence: the envelope publishes");
 
@@ -66,13 +66,13 @@ inline void runWP7IndependenceChecks (SelfTest& t)
             check (mc.loadFromVar (minimalPiece()),
                    "wp7 routes: the empty-score fixture loads");
             mc.prepareToPlay (512, sr);
-            check (mc.setSampleSlotForTest (0, sine, sr),
+            check (SelfTestAccess::setSampleSlot (mc, 0, sine, sr),
                    "wp7 routes: the preview material is installed");
 
-            mc.openSampleExtractForTest();
+            SelfTestAccess::openSampleExtract (mc);
             SelfTestAccess::sampleExtractDetect (mc);
             SelfTestAccess::sampleExtractPreview (mc);
-            check (mc.sampleExtractPreviewUsesCycleForTest()
+            check (SelfTestAccess::sampleExtractPreviewUsesCycle (mc)
                    && SelfTestAccess::audioPreviewRoute (mc) == AudioPreviewRoute::sampleExtract
                    && SelfTestAccess::audioPreviewRouteGeneration (mc)
                         == SelfTestAccess::sampleExtractPreviewGeneration (mc),
@@ -98,11 +98,10 @@ inline void runWP7IndependenceChecks (SelfTest& t)
 
             // The forced scrub route is applied after the snapshot is taken.
             // It must not render the extraction payload from that snapshot.
-            mc.setAudioPreviewRouteOverrideForTest (
-                static_cast<int> (AudioPreviewRoute::scrub));
+            SelfTestAccess::setAudioPreviewRouteOverride (mc, static_cast<int> (AudioPreviewRoute::scrub));
             out.clear();
             mc.getNextAudioBlock (info);
-            check (mc.audioPreviewRouteSeenForTest() == AudioPreviewRoute::scrub
+            check (SelfTestAccess::audioPreviewRouteSeen (mc) == AudioPreviewRoute::scrub
                    && peakOf() <= 1.0e-6f,
                    "wp7 routes: a scrub route excludes the extraction material",
                    juce::String (peakOf(), 7) + " peak");
@@ -110,18 +109,17 @@ inline void runWP7IndependenceChecks (SelfTest& t)
             // The same transition, but with an extraction generation that is
             // one newer than the snapshot. The generation gate must reject it.
             const auto generation = SelfTestAccess::sampleExtractPreviewGeneration (mc);
-            mc.setAudioPreviewRouteOverrideForTest (
-                static_cast<int> (AudioPreviewRoute::sampleExtract), 1);
+            SelfTestAccess::setAudioPreviewRouteOverride (mc, static_cast<int> (AudioPreviewRoute::sampleExtract), 1);
             out.clear();
             mc.getNextAudioBlock (info);
-            check (mc.audioPreviewRouteSeenForTest() == AudioPreviewRoute::sampleExtract
-                   && mc.audioPreviewRouteGenerationSeenForTest() == generation + 1
+            check (SelfTestAccess::audioPreviewRouteSeen (mc) == AudioPreviewRoute::sampleExtract
+                   && SelfTestAccess::audioPreviewRouteGenerationSeen (mc) == generation + 1
                    && peakOf() <= 1.0e-6f,
                    "wp7 routes: a stale extraction generation renders nothing",
-                   juce::String (mc.audioPreviewRouteGenerationSeenForTest())
+                   juce::String (SelfTestAccess::audioPreviewRouteGenerationSeen (mc))
                    + " / " + juce::String (peakOf(), 7));
 
-            mc.setAudioPreviewRouteOverrideForTest (-1);
+            SelfTestAccess::setAudioPreviewRouteOverride (mc, -1);
             out.clear();
             mc.getNextAudioBlock (info);
             check (peakOf() > 0.001f,
@@ -135,12 +133,12 @@ inline void runWP7IndependenceChecks (SelfTest& t)
                    && SelfTestAccess::audioPreviewRoute (mc) == AudioPreviewRoute::scrub
                    && SelfTestAccess::audioPreviewRouteGeneration (mc)
                         == SelfTestAccess::ordinaryPreviewGeneration (mc)
-                   && mc.sampleExtractPublishedRouteIsNoneForTest(),
+                   && SelfTestAccess::sampleExtractPublishedRouteIsNone (mc),
                    "wp7 routes: a scrub cancels extraction and claims the route");
 
             // Closing the extraction panel must not release the ordinary
             // route that replaced it.
-            mc.closeSampleExtractForTest();
+            SelfTestAccess::closeSampleExtract (mc);
             check (SelfTestAccess::audioPreviewRoute (mc) == AudioPreviewRoute::scrub,
                    "wp7 routes: closing extraction does not steal the scrub route");
 
@@ -164,8 +162,7 @@ inline void runWP7IndependenceChecks (SelfTest& t)
             // Expiry belongs to one freeze generation. A later tail update
             // must re-adopt the held freeze even if an older block expired
             // the previous generation just before the update was published.
-            mc.sampleExtractFreezeStopAtForTest (
-                juce::Time::getMillisecondCounterHiRes() + 1.0);
+            SelfTestAccess::sampleExtractFreezeStopAt (mc, juce::Time::getMillisecondCounterHiRes() + 1.0);
             const auto expiringGeneration = SelfTestAccess::ordinaryPreviewGeneration (mc);
             juce::Thread::sleep (5);
             out.clear();
@@ -173,8 +170,7 @@ inline void runWP7IndependenceChecks (SelfTest& t)
             check (SelfTestAccess::audioFreezeExpired (mc)
                    && SelfTestAccess::audioFreezeGeneration (mc) == expiringGeneration,
                    "wp7 routes: freeze expiry is tagged with its generation");
-            mc.sampleExtractFreezeStopAtForTest (
-                juce::Time::getMillisecondCounterHiRes() + 1000.0);
+            SelfTestAccess::sampleExtractFreezeStopAt (mc, juce::Time::getMillisecondCounterHiRes() + 1000.0);
             out.clear();
             mc.getNextAudioBlock (info);
             check (! SelfTestAccess::audioFreezeExpired (mc)
@@ -185,8 +181,7 @@ inline void runWP7IndependenceChecks (SelfTest& t)
 
             // Invalidating the captured extraction source is also an
             // extraction-only cancellation; the freeze keeps the token.
-            check (mc.setSampleSlotForTest (
-                       0, sineBuffer (330.0, 8192, sr), sr),
+            check (SelfTestAccess::setSampleSlot (mc, 0, sineBuffer (330.0, 8192, sr), sr),
                    "wp7 routes: the replacement material is installed");
             check (SelfTestAccess::audioPreviewRoute (mc) == AudioPreviewRoute::freeze,
                    "wp7 routes: invalidating extraction does not steal the freeze route");
@@ -209,7 +204,7 @@ inline void runWP7IndependenceChecks (SelfTest& t)
                 messages != nullptr && messages->isThisTheMessageThread())
                 messages->runDispatchLoopUntil (20);
 #endif
-            mc.openSampleExtractForTest();
+            SelfTestAccess::openSampleExtract (mc);
             SelfTestAccess::sampleExtractDetect (mc);
             SelfTestAccess::sampleExtractPreview (mc);
             check (SelfTestAccess::sampleExtractPreviewRoute (mc)
@@ -355,19 +350,19 @@ inline void runWP7IndependenceChecks (SelfTest& t)
             // claim at that exact point, run the boundary on a host thread,
             // and let the claim continue: it must refuse rather than re-arm
             // a route after preparation/release has closed the gate.
-            mc.pauseNextAudioPreviewRouteClaimForTest();
+            SelfTestAccess::pauseNextAudioPreviewRouteClaim (mc);
             std::atomic<bool> boundarySawPause { false };
             std::thread boundary ([&mc, &boundarySawPause]
             {
                 const auto deadline = juce::Time::getMillisecondCounterHiRes() + 2000.0;
-                while (! mc.audioPreviewRouteClaimPausedForTest()
+                while (! SelfTestAccess::audioPreviewRouteClaimPaused (mc)
                        && juce::Time::getMillisecondCounterHiRes() < deadline)
                     juce::Thread::sleep (1);
                 boundarySawPause.store (
-                    mc.audioPreviewRouteClaimPausedForTest(),
+                    SelfTestAccess::audioPreviewRouteClaimPaused (mc),
                     std::memory_order_release);
                 mc.releaseResources();
-                mc.resumeAudioPreviewRouteClaimForTest();
+                SelfTestAccess::resumeAudioPreviewRouteClaim (mc);
             });
             mc.sampleExtractScrubForTest (0.25);
             boundary.join();
@@ -388,20 +383,19 @@ inline void runWP7IndependenceChecks (SelfTest& t)
             // The forced extraction route must also be safe before the audio
             // reader owns a snapshot. It may select the route, but it cannot
             // dereference a missing snapshot or render stale material.
-            mc.setAudioPreviewSkipSnapshotForTest (true);
-            mc.setAudioPreviewRouteOverrideForTest (
-                static_cast<int> (AudioPreviewRoute::sampleExtract));
+            SelfTestAccess::setAudioPreviewSkipSnapshot (mc, true);
+            SelfTestAccess::setAudioPreviewRouteOverride (mc, static_cast<int> (AudioPreviewRoute::sampleExtract));
             out.clear();
             mc.getNextAudioBlock (info);
-            check (mc.audioPreviewRouteSeenForTest()
+            check (SelfTestAccess::audioPreviewRouteSeen (mc)
                        == AudioPreviewRoute::sampleExtract
-                   && mc.audioPreviewRouteGenerationSeenForTest() == 0
+                   && SelfTestAccess::audioPreviewRouteGenerationSeen (mc) == 0
                    && peakOf() <= 1.0e-6f,
                    "wp7 routes: a forced extraction route is null-safe without a snapshot",
-                   juce::String (mc.audioPreviewRouteGenerationSeenForTest())
+                   juce::String (SelfTestAccess::audioPreviewRouteGenerationSeen (mc))
                    + " / " + juce::String (peakOf(), 7));
-            mc.setAudioPreviewRouteOverrideForTest (-1);
-            mc.setAudioPreviewSkipSnapshotForTest (false);
+            SelfTestAccess::setAudioPreviewRouteOverride (mc, -1);
+            SelfTestAccess::setAudioPreviewSkipSnapshot (mc, false);
         }
 
         //======================================================================
@@ -465,15 +459,14 @@ inline void runWP7IndependenceChecks (SelfTest& t)
             // The ordinary cancellation is the ordinary routes' business
             // only: an armed extraction preview keeps its route and its
             // material.
-            check (mc.setSampleSlotForTest (
-                       0, sineBuffer (441.0, 88200, sr), sr),
+            check (SelfTestAccess::setSampleSlot (mc, 0, sineBuffer (441.0, 88200, sr), sr),
                    "wp7 route audio: the extraction material is installed");
-            mc.openSampleExtractForTest();
+            SelfTestAccess::openSampleExtract (mc);
             SelfTestAccess::sampleExtractDetect (mc);
             SelfTestAccess::sampleExtractPreview (mc);
             check (SelfTestAccess::audioPreviewRoute (mc) == AudioPreviewRoute::sampleExtract,
                    "wp7 route audio: the extraction route is armed");
-            mc.cancelOrdinaryPreviewRoutesForTest();
+            SelfTestAccess::cancelOrdinaryPreviewRoutes (mc);
             out.clear();
             mc.getNextAudioBlock (info);
             check (SelfTestAccess::audioPreviewRoute (mc) == AudioPreviewRoute::sampleExtract
@@ -583,7 +576,7 @@ inline void runWP7IndependenceChecks (SelfTest& t)
         {
             auto mcHolder = std::make_unique<MainComponent> (true);
             const auto gateClosed =
-                mcHolder->audioPreviewCallbackGateClosedFlagForTest();
+                SelfTestAccess::audioPreviewCallbackGateClosedFlag (*mcHolder);
             std::thread hostRelease ([&mcHolder] { mcHolder->releaseResources(); });
             hostRelease.join();
 

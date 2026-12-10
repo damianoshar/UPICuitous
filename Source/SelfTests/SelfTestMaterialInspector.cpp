@@ -101,7 +101,7 @@ namespace
     // bottom, then the column).
     std::vector<Cell> materialCard (MainComponent& mc)
     {
-        const auto card = mc.toolbarCardBoundsForGroupForTest ("material");
+        const auto card = SelfTestAccess::toolbarCardBoundsForGroup (mc, "material");
 
         std::vector<juce::Component*> inCard;
         for (int i = 0; i < mc.getNumChildComponents(); ++i)
@@ -212,8 +212,8 @@ namespace
         for (auto* cell : ordered)
         {
             if (out.isNotEmpty()) out += ", ";
-            out += fingerprintOf (mc.materialControlForTest ((int) cell->control),
-                                  mc.materialControlLabelForTest ((int) cell->control));
+            out += fingerprintOf (SelfTestAccess::materialControl (mc, (int) cell->control),
+                                  SelfTestAccess::materialControlLabel (mc, (int) cell->control));
         }
         return out;
     }
@@ -336,7 +336,7 @@ void upic::runMaterialInspectorChecks (upic::SelfTest& t)
             int wrong = 0;
             for (auto role : upic::material_inspector::allControls())
             {
-                auto* widget = mc.materialControlForTest ((int) role);
+                auto* widget = SelfTestAccess::materialControl (mc, (int) role);
                 if (widget == nullptr) continue;
                 if (widget->isVisible() != edge.shows (role)) ++wrong;
             }
@@ -531,7 +531,7 @@ void upic::runMaterialInspectorChecks (upic::SelfTest& t)
         // every role is bound to a widget of the app
         int unbound = 0;
         for (auto role : mi::allControls())
-            if (mc.materialControlForTest ((int) role) == nullptr) ++unbound;
+            if (SelfTestAccess::materialControl (mc, (int) role) == nullptr) ++unbound;
         check (unbound == 0, "R5.6 every material control is bound",
                juce::String (unbound));
 

@@ -103,7 +103,7 @@ void upic::runStandaloneAudioChecks (upic::SelfTest& t)
         auto mcHolder = std::make_unique<MainComponent>();   // stand-alone: opens the device
         auto& mc = *mcHolder;
 
-        auto* manager = mc.deviceManagerForTest();
+        auto* manager = SelfTestAccess::deviceManager (mc);
         check (manager != nullptr,
                "R7.2 the stand-alone app owns a device manager");
 
@@ -116,8 +116,8 @@ void upic::runStandaloneAudioChecks (upic::SelfTest& t)
         }
 
         // the settings overlay edits the app's own manager - not a copy of it
-        mc.showAudioOverlayForTest();
-        auto* overlay = mc.overlayForTest ("audio");
+        SelfTestAccess::showAudioOverlay (mc);
+        auto* overlay = SelfTestAccess::overlay (mc, "audio");
         auto* selector = overlay != nullptr ? findDeviceSelector (*overlay) : nullptr;
         check (selector != nullptr && manager != nullptr
                && &selector->deviceManager == manager,
@@ -126,9 +126,9 @@ void upic::runStandaloneAudioChecks (upic::SelfTest& t)
         const auto inputsBefore = manager != nullptr
             ? manager->getAudioDeviceSetup().inputChannels.countNumberOfSetBits() : -1;
 
-        mc.closeOverlaysForTest();
+        SelfTestAccess::closeOverlays (mc);
         check (manager != nullptr
-               && mc.deviceManagerForTest() == manager
+               && SelfTestAccess::deviceManager (mc) == manager
                && manager->getAudioDeviceSetup().inputChannels.countNumberOfSetBits() == inputsBefore
                && overlay != nullptr
                && findDeviceSelector (*overlay) == nullptr,
@@ -140,7 +140,7 @@ void upic::runStandaloneAudioChecks (upic::SelfTest& t)
         auto mcHolder = std::make_unique<MainComponent> (true);   // plugin mode: no device
         auto& mc = *mcHolder;
 
-        auto* manager = mc.deviceManagerForTest();
+        auto* manager = SelfTestAccess::deviceManager (mc);
         const bool noDevice = manager == nullptr
                            || manager->getCurrentAudioDevice() == nullptr;
         const bool noChannels = manager == nullptr
@@ -237,7 +237,7 @@ void upic::runStandaloneAudioChecks (upic::SelfTest& t)
                && &SelfTestAccess::source (*host) == static_cast<juce::AudioSource*> (&mc),
                "R7.2 the host drives the app's own audio source");
         check (host != nullptr
-               && mc.deviceManagerForTest() == &host->deviceManager(),
+               && SelfTestAccess::deviceManager (mc) == &host->deviceManager(),
                "R7.2 the app's device manager is the host's own");
     }
 
@@ -345,7 +345,7 @@ void upic::runStandaloneAudioChecks (upic::SelfTest& t)
                askedFor);
 
         // a device type that is gone opens no device
-        check (mc.currentAudioDeviceForTest() == nullptr,
+        check (SelfTestAccess::currentAudioDevice (mc) == nullptr,
                "UPIC-278 a device type that is gone opens no device");
 
         // the choice the app would remember

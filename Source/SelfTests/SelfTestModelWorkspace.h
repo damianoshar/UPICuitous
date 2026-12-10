@@ -290,7 +290,7 @@ void upic::runWP9ConvertChecks (upic::SelfTest& t)
     check (mc.loadFromVar (juce::JSON::parse (json)),
            "WP9 the piece with two arcs loads");
 
-    mc.selectArcsAndSyncForTest ({ 1 });
+    SelfTestAccess::selectArcsAndSync (mc, { 1 });
     const auto arcBefore = upic::selftest::arcPoints (mc, 1);
 
     // --- the selection as a wavetable -------------------------------------------
@@ -311,8 +311,8 @@ void upic::runWP9ConvertChecks (upic::SelfTest& t)
 
         // the new wavetable's shape is the selection's shape (the arc rises)
         const int id = SelfTestAccess::document (mc).selection().wave;
-        const float first = mc.waveformSampleForTest (id, 0);
-        const float last = mc.waveformSampleForTest (id, upic::kWaveSize - 1);
+        const float first = SelfTestAccess::waveformSample (mc, id, 0);
+        const float last = SelfTestAccess::waveformSample (mc, id, upic::kWaveSize - 1);
         check (last > first,
                "WP9 the new wavetable carries the selection's shape",
                juce::String (first, 3) + " -> " + juce::String (last, 3));
@@ -332,7 +332,7 @@ void upic::runWP9ConvertChecks (upic::SelfTest& t)
     {
         // the undo above took the selection with it (the selection is not
         // part of the piece), so the arc is selected again
-        mc.selectArcsAndSyncForTest ({ 1 });
+        SelfTestAccess::selectArcsAndSync (mc, { 1 });
         const int envsBefore = (int) SelfTestAccess::envelopes (mc).size();
         const int depthBefore = mc.undoDepth();
 
@@ -344,7 +344,7 @@ void upic::runWP9ConvertChecks (upic::SelfTest& t)
         check (upic::selftest::arcPoints (mc, 1) == arcBefore,
                "WP9 the arc stays the arc");
 
-        const auto pts = mc.envelopePointsForTest ((int) SelfTestAccess::envelopes (mc).size() - 1);
+        const auto pts = SelfTestAccess::envelopePoints (mc, (int) SelfTestAccess::envelopes (mc).size() - 1);
         check (pts.size() >= 2 && pts.front().x <= 1.0e-6f
                && pts.back().x >= 1.0f - 1.0e-6f,
                "WP9 the new envelope covers the unit axis",
@@ -366,7 +366,7 @@ void upic::runWP9ConvertChecks (upic::SelfTest& t)
 
     // --- the selection as a frequency table ---------------------------------------
     {
-        mc.selectArcsAndSyncForTest ({ 1 });
+        SelfTestAccess::selectArcsAndSync (mc, { 1 });
         const int depthBefore = mc.undoDepth();
         check (SelfTestAccess::convertAs (mc, MainComponent::convertSelectionAsTable),
                "WP9 the selection becomes a frequency table");
@@ -401,8 +401,8 @@ void upic::runWP9ConvertChecks (upic::SelfTest& t)
 
     // --- the wavetable as an envelope ---------------------------------------------
     {
-        mc.selectWaveformForTest (0);       // the sine wave
-        const float sampleBefore = mc.waveformSampleForTest (0, 10);
+        SelfTestAccess::selectWaveform (mc, 0);       // the sine wave
+        const float sampleBefore = SelfTestAccess::waveformSample (mc, 0, 10);
         const int wavesBefore = (int) SelfTestAccess::waveforms (mc).size();
         const int envsBefore = (int) SelfTestAccess::envelopes (mc).size();
 
@@ -413,14 +413,14 @@ void upic::runWP9ConvertChecks (upic::SelfTest& t)
                juce::String ((int) SelfTestAccess::envelopes (mc).size() - envsBefore));
         check ((int) SelfTestAccess::waveforms (mc).size() == wavesBefore,
                "WP9 the conversion leaves the wavetable bank alone");
-        check (mc.waveformSampleForTest (0, 10) == sampleBefore,
+        check (SelfTestAccess::waveformSample (mc, 0, 10) == sampleBefore,
                "WP9 the wavetable stays the wavetable");
     }
 
     // --- the envelope as a wavetable ----------------------------------------------
     {
-        mc.selectEnvelopeForTest (0);       // the flat envelope
-        const auto ptsBefore = mc.envelopePointsForTest (0);
+        SelfTestAccess::selectEnvelope (mc, 0);       // the flat envelope
+        const auto ptsBefore = SelfTestAccess::envelopePoints (mc, 0);
         const int wavesBefore = (int) SelfTestAccess::waveforms (mc).size();
         const int envsBefore = (int) SelfTestAccess::envelopes (mc).size();
 
@@ -433,7 +433,7 @@ void upic::runWP9ConvertChecks (upic::SelfTest& t)
                "WP9 the conversion leaves the envelope bank alone");
 
         // the envelope's own points are untouched
-        const auto ptsAfter = mc.envelopePointsForTest (0);
+        const auto ptsAfter = SelfTestAccess::envelopePoints (mc, 0);
         bool same = ptsAfter.size() == ptsBefore.size();
         for (size_t i = 0; same && i < ptsAfter.size(); ++i)
             same = ptsAfter[i].x == ptsBefore[i].x && ptsAfter[i].y == ptsBefore[i].y;
@@ -442,7 +442,7 @@ void upic::runWP9ConvertChecks (upic::SelfTest& t)
 
     // --- a refusal ------------------------------------------------------------------
     {
-        mc.selectArcsAndSyncForTest ({});
+        SelfTestAccess::selectArcsAndSync (mc, {});
         const int wavesBefore = (int) SelfTestAccess::waveforms (mc).size();
         const int envsBefore = (int) SelfTestAccess::envelopes (mc).size();
         const int depthBefore = mc.undoDepth();
@@ -491,9 +491,9 @@ void upic::runWP9WorkspaceChecks (upic::SelfTest& t)
     mc.setSize (1280, 800);
     check (mc.loadFromVar (juce::JSON::parse (twoPages)),
            "WP9 the piece with two pages loads");
-    check (mc.pageCountForTest() == 2,
+    check (SelfTestAccess::pageCount (mc) == 2,
            "WP9 the piece has two pages",
-           juce::String (mc.pageCountForTest()));
+           juce::String (SelfTestAccess::pageCount (mc)));
 
     // --- the workspace opens ----------------------------------------------------
     const int pageBefore = SelfTestAccess::currentPage (mc);
@@ -516,13 +516,13 @@ void upic::runWP9WorkspaceChecks (upic::SelfTest& t)
     check (SelfTestAccess::currentPage (mc) == pageBefore,
            "WP9 the workspace does not change the playing page",
            juce::String (SelfTestAccess::currentPage (mc)));
-    check (mc.pageCountForTest() == 2,
+    check (SelfTestAccess::pageCount (mc) == 2,
            "WP9 the workspace adds no page");
 
     // --- the canvases edit their own pages -----------------------------------------
     {
-        const int p0 = mc.pageArcCountForTest (0);
-        const int p1 = mc.pageArcCountForTest (1);
+        const int p0 = SelfTestAccess::pageArcCount (mc, 0);
+        const int p1 = SelfTestAccess::pageArcCount (mc, 1);
         auto* second = SelfTestAccess::workspaceCanvas (mc, 1);
         bool drew = false;
         if (second != nullptr)
@@ -534,18 +534,18 @@ void upic::runWP9WorkspaceChecks (upic::SelfTest& t)
             second->onEditEnd();
         }
         check (drew, "WP9 the second canvas draws");
-        check (mc.pageArcCountForTest (1) == p1 + 1,
+        check (SelfTestAccess::pageArcCount (mc, 1) == p1 + 1,
                "WP9 the stroke lands on the second canvas's page",
-               juce::String (mc.pageArcCountForTest (1) - p1));
-        check (mc.pageArcCountForTest (0) == p0,
+               juce::String (SelfTestAccess::pageArcCount (mc, 1) - p1));
+        check (SelfTestAccess::pageArcCount (mc, 0) == p0,
                "WP9 the other page is untouched",
-               juce::String (mc.pageArcCountForTest (0) - p0));
+               juce::String (SelfTestAccess::pageArcCount (mc, 0) - p0));
     }
 
     // --- the app's own canvas edits its own page ---------------------------------
     {
-        const int p0 = mc.pageArcCountForTest (0);
-        const int p1 = mc.pageArcCountForTest (1);
+        const int p0 = SelfTestAccess::pageArcCount (mc, 0);
+        const int p1 = SelfTestAccess::pageArcCount (mc, 1);
         auto* first = SelfTestAccess::workspaceCanvas (mc, 0);
         bool drew = false;
         if (first != nullptr)
@@ -556,17 +556,17 @@ void upic::runWP9WorkspaceChecks (upic::SelfTest& t)
             first->onEditEnd();
         }
         check (drew, "WP9 the app's canvas draws");
-        check (mc.pageArcCountForTest (0) == p0 + 1,
+        check (SelfTestAccess::pageArcCount (mc, 0) == p0 + 1,
                "WP9 the stroke lands on the app's page",
-               juce::String (mc.pageArcCountForTest (0) - p0));
-        check (mc.pageArcCountForTest (1) == p1,
+               juce::String (SelfTestAccess::pageArcCount (mc, 0) - p0));
+        check (SelfTestAccess::pageArcCount (mc, 1) == p1,
                "WP9 the other page is still untouched",
-               juce::String (mc.pageArcCountForTest (1) - p1));
+               juce::String (SelfTestAccess::pageArcCount (mc, 1) - p1));
     }
 
     // --- the stroke is one undo step ------------------------------------------------
     {
-        const int before = mc.pageArcCountForTest (1);
+        const int before = SelfTestAccess::pageArcCount (mc, 1);
         const int depth = mc.undoDepth();
         auto* second = SelfTestAccess::workspaceCanvas (mc, 1);
         bool drew = false;
@@ -582,9 +582,9 @@ void upic::runWP9WorkspaceChecks (upic::SelfTest& t)
                "WP9 the stroke is one undo step",
                juce::String (mc.undoDepth() - depth));
         mc.undo();
-        check (mc.pageArcCountForTest (1) == before,
+        check (SelfTestAccess::pageArcCount (mc, 1) == before,
                "WP9 the undo takes the stroke back",
-               juce::String (mc.pageArcCountForTest (1) - before));
+               juce::String (SelfTestAccess::pageArcCount (mc, 1) - before));
         check (SelfTestAccess::workspaceOpen (mc),
                "WP9 the workspace survives the undo");
     }
@@ -612,7 +612,7 @@ void upic::runWP9WorkspaceChecks (upic::SelfTest& t)
 
     // --- the layout travels with the piece ------------------------------------------------
     {
-        mc.setWorkspaceSplitForTest (0.6);
+        SelfTestAccess::setWorkspaceSplit (mc, 0.6);
         const auto var = mc.pieceToVar();
         const auto w = var.getProperty ("workspace", juce::var());
         check (w.isObject(),

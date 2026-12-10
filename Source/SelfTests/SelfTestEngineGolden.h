@@ -538,7 +538,7 @@ void upic::runChannelRoutingChecks (upic::SelfTest& t)
                juce::String (audible, 3) + " peak");
 
         // the mixer's mute must silence the live output
-        mc.openChannelPanelForTest();
+        SelfTestAccess::openChannelPanel (mc);
         SelfTestAccess::channelSelect (mc, 0);
         SelfTestAccess::channelMute (mc, true);
         check (SelfTestAccess::channels (mc)[(size_t) (0)].muted,
@@ -554,7 +554,7 @@ void upic::runChannelRoutingChecks (upic::SelfTest& t)
         check (unmuted > 0.01f,
                "live mixer: undo brings the channel back",
                juce::String (unmuted, 3) + " peak");
-        mc.closeChannelPanelForTest();
+        SelfTestAccess::closeChannelPanel (mc);
     }
 
     // the render allocates nothing on the audio path

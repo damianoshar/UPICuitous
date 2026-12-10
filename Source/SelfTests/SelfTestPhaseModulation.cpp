@@ -193,10 +193,10 @@ void upic::runPhaseModulationChecks (upic::SelfTest& t)
     check (sc != nullptr, "R5.10 the score editor is there");
     if (sc != nullptr) sc->setLayer (3);
 
-    mc.selectArcsAndSyncForTest ({ 1 });
-    check (mc.selectedArcCountForTest() == 1,
+    SelfTestAccess::selectArcsAndSync (mc, { 1 });
+    check (SelfTestAccess::selectedArcCount (mc) == 1,
            "R5.10 the PM arc is selected on the PM layer",
-           juce::String (mc.selectedArcCountForTest()));
+           juce::String (SelfTestAccess::selectedArcCount (mc)));
 
     struct PresetCase
     {
@@ -286,9 +286,9 @@ void upic::runPhaseModulationChecks (upic::SelfTest& t)
 
     // --- the app follows the edge (R5.10) -------------------------------------
     namespace pm = upic::phase_modulation;
-    check (mc.phaseModulationControlCountForTest() == (int) pm::allControls().size(),
+    check (SelfTestAccess::phaseModulationControlCount (mc) == (int) pm::allControls().size(),
            "R5.10 every role of the edge is bound",
-           juce::String (mc.phaseModulationControlCountForTest()) + " / "
+           juce::String (SelfTestAccess::phaseModulationControlCount (mc)) + " / "
              + juce::String ((int) pm::allControls().size()));
 
     bool rolesBound = true;

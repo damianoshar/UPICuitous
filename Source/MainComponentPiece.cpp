@@ -266,7 +266,6 @@ void MainComponent::commitPieceModel (const upic::PieceModel& m,
     markPieceSaved();
 }
 
-
 juce::String MainComponent::pieceStateText()
 {
     // v1.33.4 (M28): pieceToVar() captures the model under the lock and the
@@ -564,59 +563,6 @@ bool MainComponent::decodeSampleFile (const juce::File& f, SampleImport& out, ju
         error = "Could not load the audio file";
         return false;
     }
-}
-
-// The selftest installs synthetic material through the same limits as a
-// decoded file. A test-only hook must not be able to create state that the
-// production loader would refuse.
-bool MainComponent::setSampleSlotForTest (int slotIndex,
-                                          const juce::AudioBuffer<float>& data,
-                                          double sampleRate)
-{
-    if (slotIndex < 0 || slotIndex >= (int) sampleSlots.size()) return false;
-    if (data.getNumChannels() < 1 || data.getNumChannels() > 2) return false;
-    if (data.getNumSamples() <= 0
-        || data.getNumSamples() > upic::limits::kMaxFramesPerSample) return false;
-    if (! (sampleRate >= 1000.0 && sampleRate <= upic::limits::kMaxSampleRate)) return false;
-    if ((double) data.getNumSamples() / sampleRate > upic::limits::kMaxSampleSeconds)
-        return false;
-
-    for (int c = 0; c < data.getNumChannels(); ++c)
-        for (int i = 0; i < data.getNumSamples(); ++i)
-            if (! std::isfinite (data.getSample (c, i))) return false;
-
-    const juce::int64 newBytes = (juce::int64) data.getNumSamples()
-                               * (juce::int64) data.getNumChannels()
-                               * (juce::int64) sizeof (float);
-    {
-        const juce::ScopedLock l (dataLock);
-        juce::int64 totalBytes = 0;
-        for (size_t i = 0; i < sampleSlots.size(); ++i)
-        {
-            if ((int) i == slotIndex || ! sampleSlots[i].loaded()) continue;
-            totalBytes += (juce::int64) sampleSlots[i].data->getNumSamples()
-                        * (juce::int64) sampleSlots[i].data->getNumChannels()
-                        * (juce::int64) sizeof (float);
-        }
-        if (totalBytes + newBytes > (juce::int64) upic::limits::kMaxTotalSampleBytes)
-            return false;
-
-        // WP7: the test hook follows the production replacement path.
-        invalidateSampleExtractSource();
-
-        auto& slot = sampleSlots[(size_t) slotIndex];
-        slot.data = std::make_shared<const juce::AudioBuffer<float>> (data);
-        slot.sampleRate = sampleRate;
-        slot.resetEdits();
-    }
-
-    document.selection().sampleSlot = slotIndex;
-    score.sampleDurations[sampleSlots[(size_t) slotIndex].id] =
-        sampleSlots[(size_t) slotIndex].durationSec();
-    markModelChanged();
-    publishModelSnapshot();
-    updateSampleView();
-    return true;
 }
 
 // The install, on the message thread: the model is read by the audio thread,

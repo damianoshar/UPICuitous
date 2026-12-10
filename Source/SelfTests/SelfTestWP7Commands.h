@@ -36,7 +36,7 @@ inline void runWP7CommandsChecks (SelfTest& t)
             auto& mc = *mcHolder;
                 const auto piece = testPiece (false, false);
                 check (mc.loadFromVar (piece), "wp7 import: the wave piece loads");
-                mc.selectWaveformForTest (5);
+                SelfTestAccess::selectWaveform (mc, 5);
 
                 const auto before = juce::JSON::toString (mc.pieceToVar(), false);
                 const int depth0 = mc.undoDepth();
@@ -116,7 +116,7 @@ inline void runWP7CommandsChecks (SelfTest& t)
             auto& mc = *mcHolder;
                 check (mc.loadFromVar (testPiece (false, false)),
                        "wp7 import: the envelope piece loads");
-                mc.selectEnvelopeForTest (7);
+                SelfTestAccess::selectEnvelope (mc, 7);
 
                 const int depth0 = mc.undoDepth();
                 const int envs0 = (int) SelfTestAccess::envelopes (mc).size();
@@ -150,7 +150,7 @@ inline void runWP7CommandsChecks (SelfTest& t)
             auto& mc = *mcHolder;
                 check (mc.loadFromVar (testPiece (true, false)),
                        "wp7 import: the amplitude-table piece loads");
-                mc.openAmpTableEditorForTest();
+                SelfTestAccess::openAmpTableEditor (mc);
                 SelfTestAccess::ampTableSelect (mc, 0);
 
                 const int depth0 = mc.undoDepth();
@@ -186,8 +186,8 @@ inline void runWP7CommandsChecks (SelfTest& t)
                 check (mc.loadFromVar (testPiece (false, false)),
                        "wp7 freq: the two-page piece loads");
 
-                mc.setCurrentPageForTest (0);
-                mc.openFreqTableForTest (1);
+                SelfTestAccess::setCurrentPage (mc, 0);
+                SelfTestAccess::openFreqTable (mc, 1);
                 check (SelfTestAccess::freqTablePage (mc) == 0
                        && SelfTestAccess::freqTableSpace (mc) == 1,
                        "wp7 freq: the destination is captured when the editor opens");
@@ -239,7 +239,7 @@ inline void runWP7CommandsChecks (SelfTest& t)
 
                 // Move the current page after the editor captured its
                 // destination: the import must still land on page 0, space 1.
-                mc.setCurrentPageForTest (1);
+                SelfTestAccess::setCurrentPage (mc, 1);
                 SelfTestAccess::librarySetSource (mc, upic::UserAssetKind::FreqTable, true);
                 check (selectUser (SelfTestAccess::libraryItemCount (mc, upic::UserAssetKind::FreqTable),
                                    [&mc] (int i) { SelfTestAccess::librarySelectIndex (mc, upic::UserAssetKind::FreqTable, i); },
@@ -266,8 +266,8 @@ inline void runWP7CommandsChecks (SelfTest& t)
 
                 // A second destination is filled from the same file, and the
                 // first one is left alone.
-                mc.setCurrentPageForTest (1);
-                mc.openFreqTableForTest (2);
+                SelfTestAccess::setCurrentPage (mc, 1);
+                SelfTestAccess::openFreqTable (mc, 2);
                 SelfTestAccess::librarySetSource (mc, upic::UserAssetKind::FreqTable, true);
                 selectUser (SelfTestAccess::libraryItemCount (mc, upic::UserAssetKind::FreqTable),
                             [&mc] (int i) { SelfTestAccess::librarySelectIndex (mc, upic::UserAssetKind::FreqTable, i); },
@@ -298,8 +298,8 @@ inline void runWP7CommandsChecks (SelfTest& t)
                 auto& mc = *mcHolder;
                 check (mc.loadFromVar (testPiece (false, false)),
                        "wp7 freq stale: the source piece loads");
-                mc.setCurrentPageForTest (0);
-                mc.openFreqTableForTest (1);
+                SelfTestAccess::setCurrentPage (mc, 0);
+                SelfTestAccess::openFreqTable (mc, 1);
                 SelfTestAccess::freqTableCommitCurve (mc, { { 0.0f, (float) std::log2 (220.0) },
                       { 1.0f, (float) std::log2 (880.0) } });
                 check (SelfTestAccess::libraryPublishFreqTable (mc),
@@ -489,7 +489,7 @@ inline void runWP7CommandsChecks (SelfTest& t)
                        "wp7 caps: the full sequence piece loads");
                 check ((int) SelfTestAccess::sequences (mc).size() == upic::limits::kMaxSequences,
                        "wp7 caps: the sequence bank is full");
-                mc.openSeqPanelForTest();
+                SelfTestAccess::openSeqPanel (mc);
                 const int depth0 = mc.undoDepth();
                 SelfTestAccess::libraryPublishSequence (mc); // the first sequence
                 SelfTestAccess::librarySetSource (mc, upic::UserAssetKind::Sequence, true);
@@ -515,7 +515,7 @@ inline void runWP7CommandsChecks (SelfTest& t)
             auto& mc = *mcHolder;
                 check (mc.loadFromVar (upic::pieceToVar (m)),
                        "wp7 caps: the full table piece loads");
-                mc.openAmpTableEditorForTest();
+                SelfTestAccess::openAmpTableEditor (mc);
                 SelfTestAccess::ampTableSelect (mc, 0);
                 const int depth0 = mc.undoDepth();
                 SelfTestAccess::libraryPublishAmpTable (mc);

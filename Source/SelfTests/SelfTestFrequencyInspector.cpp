@@ -72,7 +72,7 @@ namespace
     // not a cell, and a caption is not a cell either.
     std::vector<Cell> cardCells (MainComponent& mc, const juce::String& group)
     {
-        const auto card = mc.toolbarCardBoundsForGroupForTest (group);
+        const auto card = SelfTestAccess::toolbarCardBoundsForGroup (mc, group);
 
         std::vector<Cell> cells;
         for (int i = 0; i < mc.getNumChildComponents(); ++i)
@@ -149,7 +149,7 @@ namespace
     {
         auto* c = findByName (mc, name);
         if (c == nullptr || ! c->isVisible()) return false;
-        const auto card = mc.toolbarCardBoundsForGroupForTest (group);
+        const auto card = SelfTestAccess::toolbarCardBoundsForGroup (mc, group);
         return card.contains (c->getBounds().getCentre());
     }
 }
@@ -314,10 +314,10 @@ void upic::runFrequencyInspectorChecks (upic::SelfTest& t)
 
         bool allBound = true;
         for (auto role : fi::allControls())
-            if (mc.frequencyControlForTest ((int) role) == nullptr) allBound = false;
-        check (allBound && mc.frequencyControlCountForTest() == (int) fi::Control::count,
+            if (SelfTestAccess::frequencyControl (mc, (int) role) == nullptr) allBound = false;
+        check (allBound && SelfTestAccess::frequencyControlCount (mc) == (int) fi::Control::count,
                "R5.7 every frequency role is bound to a widget",
-               juce::String (mc.frequencyControlCountForTest()) + " roles");
+               juce::String (SelfTestAccess::frequencyControlCount (mc)) + " roles");
 
         // the app's cards are the edge's cell lists
         const auto& freq = fi::describe();
@@ -326,7 +326,7 @@ void upic::runFrequencyInspectorChecks (upic::SelfTest& t)
             std::vector<juce::String> texts;
             for (auto& c : cells)
             {
-                auto* w = mc.frequencyControlForTest ((int) c.control);
+                auto* w = SelfTestAccess::frequencyControl (mc, (int) c.control);
                 if (w == nullptr) continue;
                 texts.push_back (w->getName() + "|" + kindOf (w));
             }
@@ -352,8 +352,8 @@ void upic::runFrequencyInspectorChecks (upic::SelfTest& t)
         bool kindsOk = true;
         auto checkCell = [&] (const fi::Cell& c)
         {
-            auto* w = mc.frequencyControlForTest ((int) c.control);
-            auto* l = mc.frequencyControlLabelForTest ((int) c.control);
+            auto* w = SelfTestAccess::frequencyControl (mc, (int) c.control);
+            auto* l = SelfTestAccess::frequencyControlLabel (mc, (int) c.control);
             if (w == nullptr) { kindsOk = false; return; }
             if (c.kind == fi::Kind::Knob && dynamic_cast<upic::Knob*> (w) == nullptr)
                 kindsOk = false;

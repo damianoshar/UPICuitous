@@ -70,7 +70,7 @@ namespace
     // not a cell, and a caption is not a cell either.
     std::vector<Cell> cardCells (MainComponent& mc, const juce::String& group)
     {
-        const auto card = mc.toolbarCardBoundsForGroupForTest (group);
+        const auto card = SelfTestAccess::toolbarCardBoundsForGroup (mc, group);
 
         std::vector<Cell> cells;
         for (int i = 0; i < mc.getNumChildComponents(); ++i)
@@ -202,9 +202,9 @@ void upic::runModulationControlsChecks (upic::SelfTest& t)
            "R5.9 the modulation's controls say what they do", tooltipOf (modBox));
 
     // --- the edge and the app's widgets are the same card -------------------
-    bool allBound = mc.modulationControlCountForTest() == (int) moc::Control::count;
+    bool allBound = SelfTestAccess::modulationControlCount (mc) == (int) moc::Control::count;
     bool sameWidgets = true;
-    for (int role = 0; role < mc.modulationControlCountForTest(); ++role)
+    for (int role = 0; role < SelfTestAccess::modulationControlCount (mc); ++role)
     {
         auto* w = SelfTestAccess::modulationControl (mc, role);
         if (w == nullptr) { allBound = false; continue; }
@@ -217,7 +217,7 @@ void upic::runModulationControlsChecks (upic::SelfTest& t)
         }
     }
     check (allBound, "R5.9 every modulation role is bound to a widget",
-           juce::String (mc.modulationControlCountForTest()) + " roles");
+           juce::String (SelfTestAccess::modulationControlCount (mc)) + " roles");
     check (sameWidgets
            && SelfTestAccess::modulationControlLabel (mc, (int) moc::Control::Modulator) == modLab
            && SelfTestAccess::modulationControlLabel (mc, (int) moc::Control::Target) == tgtLab
@@ -236,7 +236,7 @@ void upic::runModulationControlsChecks (upic::SelfTest& t)
            "R5.9 the card is the edge's cell list, in the edge's order", fromEdge);
 
     bool wordsMatch = true;
-    for (int role = 0; role < mc.modulationControlCountForTest(); ++role)
+    for (int role = 0; role < SelfTestAccess::modulationControlCount (mc); ++role)
         if (juce::String (moc::tooltip ((moc::Control) role))
             != tooltipOf (SelfTestAccess::modulationControl (mc, role)))
             wordsMatch = false;
@@ -316,7 +316,7 @@ void upic::runModulationControlsChecks (upic::SelfTest& t)
            juce::String (tgtBox->getNumItems()) + " items");
 
     // --- the card follows the selection --------------------------------------
-    mc.selectArcsAndSyncForTest ({ 1 });
+    SelfTestAccess::selectArcsAndSync (mc, { 1 });
     check (modBox->getSelectedId() == 4
            && std::abs (depSl->getValue() - 0.25) < 1e-9,
            "R5.9 the card shows the selected arc's modulator and depth",
@@ -324,7 +324,7 @@ void upic::runModulationControlsChecks (upic::SelfTest& t)
              + juce::String (depSl->getValue(), 3));
 
     // with no selection the modulator is None and the depth falls back
-    mc.selectArcsAndSyncForTest ({});
+    SelfTestAccess::selectArcsAndSync (mc, {});
     check (modBox->getSelectedId() == 1
            && std::abs (depSl->getValue() - 0.5) < 1e-9,
            "R5.9 the depth falls back to a middle value",
@@ -332,7 +332,7 @@ void upic::runModulationControlsChecks (upic::SelfTest& t)
 
     // --- the commands --------------------------------------------------------
     // arc 2 is straight: the card says None
-    mc.selectArcsAndSyncForTest ({ 2 });
+    SelfTestAccess::selectArcsAndSync (mc, { 2 });
     check (modBox->getSelectedId() == 1,
            "R5.9 an arc without a modulator says None",
            juce::String (modBox->getSelectedId()));
@@ -375,7 +375,7 @@ void upic::runModulationControlsChecks (upic::SelfTest& t)
 
     // --- a cycle is refused --------------------------------------------------
     // arc 1 is bent by arc 3, so arc 3 cannot be bent by arc 1.
-    mc.selectArcsAndSyncForTest ({ 3 });
+    SelfTestAccess::selectArcsAndSync (mc, { 3 });
     check (modBox->getSelectedId() == 1,
            "R5.9 the straight arc says None again",
            juce::String (modBox->getSelectedId()));

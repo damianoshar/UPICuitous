@@ -1585,15 +1585,15 @@ void upic::runInterfaceChecks (upic::SelfTest& t)
 
         if (mc.loadFromVar (upic::pieceToVar (m)))
         {
-            mc.selectArcsForTest ({ 1 });
+            SelfTestAccess::selectArcs (mc, { 1 });
             const int arcsBefore = (int) mc.pageForTest().arcs.size();
             if (sel != nullptr) sel->onClick();
-            check (arcsBefore == 2 && mc.selectedArcCountForTest() == arcsBefore,
+            check (arcsBefore == 2 && SelfTestAccess::selectedArcCount (mc) == arcsBefore,
                    "v1.34.4 the Voice Select all button selects every arc",
-                   juce::String (mc.selectedArcCountForTest()) + " of "
+                   juce::String (SelfTestAccess::selectedArcCount (mc)) + " of "
                      + juce::String (arcsBefore));
             // Duplicate copies the selection - one arc selected, one copy
-            mc.selectArcsForTest ({ 1 });
+            SelfTestAccess::selectArcs (mc, { 1 });
             if (dup != nullptr) dup->onClick();
             check ((int) mc.pageForTest().arcs.size() == arcsBefore + 1,
                    "v1.34.4 the Voice Duplicate button copies the selection",
@@ -1620,7 +1620,7 @@ void upic::runInterfaceChecks (upic::SelfTest& t)
         bool ok = true;
         for (auto* name : expected)
         {
-            const int idx = mc.toolbarCardIndexForGroupForTest (name);
+            const int idx = SelfTestAccess::toolbarCardIndexForGroup (mc, name);
             if (idx < 0)
             {
                 ok = false;
@@ -1642,14 +1642,14 @@ void upic::runInterfaceChecks (upic::SelfTest& t)
         juce::String lastName;
         for (auto* name : expected)
         {
-            const int idx = mc.toolbarCardIndexForGroupForTest (name);
+            const int idx = SelfTestAccess::toolbarCardIndexForGroup (mc, name);
             if (idx > lastIdx) { lastIdx = idx; lastName = name; }
         }
         check (lastName == "status",
                "M3 the status card is the last one",
                lastName + " at " + juce::String (lastIdx)
                  + ", status at "
-                 + juce::String (mc.toolbarCardIndexForGroupForTest ("status")));
+                 + juce::String (SelfTestAccess::toolbarCardIndexForGroup (mc, "status")));
     }
 }
 
@@ -1781,9 +1781,9 @@ void upic::runFocusChecks (upic::SelfTest& t)
         auto* b = dynamic_cast<juce::Button*> (find (n));
         if (b == nullptr) { check (false, juce::String("F4 the ") + n + " is there"); continue; }
         b->onClick();
-        const bool focused = mc.focusActiveForTest();
+        const bool focused = SelfTestAccess::focusActive (mc);
         b->onClick();
-        check (focused && ! mc.focusActiveForTest(),
+        check (focused && ! SelfTestAccess::focusActive (mc),
                juce::String("F4 the ") + n + " enters and leaves its focus");
     }
 

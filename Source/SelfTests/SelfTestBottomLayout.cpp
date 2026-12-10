@@ -69,7 +69,7 @@ void upic::runBottomLayoutCharacterizationChecks (upic::SelfTest& t)
     mc.setSize (1280, 800);
     check (mc.loadFromVar (juce::JSON::parse (piece)),
            "R1.2 the bottom layout's piece loads",
-           juce::String (mc.pageCountForTest()) + " page(s)");
+           juce::String (SelfTestAccess::pageCount (mc)) + " page(s)");
 
     // --- every viewport: the panels tile the window -------------------------
     for (const auto& vp : kBottomViewports)
@@ -138,7 +138,7 @@ void upic::runBottomLayoutCharacterizationChecks (upic::SelfTest& t)
         bool allVoice = ! voice.isEmpty() && window.contains (voice);
         for (int i = 0; i < 5; ++i)
         {
-            vb[i] = mc.voiceButtonBoundsForTest (i);
+            vb[i] = SelfTestAccess::voiceButtonBounds (mc, i);
             allVoice = allVoice && ! vb[i].isEmpty() && window.contains (vb[i]);
         }
 
@@ -201,10 +201,10 @@ void upic::runBottomLayoutCharacterizationChecks (upic::SelfTest& t)
                bothScore.toString() + " -> " + noScore.toString());
         check (! SelfTestAccess::waveEditorVisible (mc) && ! SelfTestAccess::envelopeEditorVisible (mc),
                "R1.2 both editors can be hidden on their own");
-        check (mc.voiceButtonBoundsForTest (0).getY() >= noScore.getBottom()
+        check (SelfTestAccess::voiceButtonBounds (mc, 0).getY() >= noScore.getBottom()
                && SelfTestAccess::viewBarBounds (mc).getY() >= noScore.getBottom(),
                "R1.2 with no editors the voice strip sits under the canvas",
-               mc.voiceButtonBoundsForTest (0).toString() + " / "
+               SelfTestAccess::voiceButtonBounds (mc, 0).toString() + " / "
                  + SelfTestAccess::viewBarBounds (mc).toString());
 
         SelfTestAccess::setEditorsVisible (mc, true, false);
@@ -309,7 +309,7 @@ void upic::runBottomLayoutCharacterizationChecks (upic::SelfTest& t)
                  ? c0->getBounds().toString() + " / " + c1->getBounds().toString()
                  : juce::String ("missing canvas"));
 
-        mc.setWorkspaceSplitForTest (0.3);
+        SelfTestAccess::setWorkspaceSplit (mc, 0.3);
         mc.resized();
         const auto splitter2 = SelfTestAccess::workspaceSplitterBounds (mc);
         check (splitter2.getX() == ws.getX()

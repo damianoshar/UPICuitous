@@ -121,7 +121,7 @@ void upic::runSelectionChecks (SelfTest& t)
         auto& mc = *mcHolder;
         // the selection is on the second wavetable of the fresh bank when
         // the piece is loaded
-        mc.selectWaveformForTest (1);
+        SelfTestAccess::selectWaveform (mc, 1);
         check (SelfTestAccess::document (mc).selection().wave == 1,
                "the wavetable can be selected before the load",
                juce::String (SelfTestAccess::document (mc).selection().wave));
@@ -157,7 +157,7 @@ void upic::runSelectionChecks (SelfTest& t)
         auto mcHolder = std::make_unique<MainComponent> (true);
         auto& mc = *mcHolder;
         mc.loadFromVar (upic::pieceToVar (makeBankPiece()));
-        mc.selectWaveformForTest (10);
+        SelfTestAccess::selectWaveform (mc, 10);
         check (SelfTestAccess::document (mc).selection().wave == 10,
                "the wavetable is selected before the delete",
                juce::String (SelfTestAccess::document (mc).selection().wave));
@@ -174,7 +174,7 @@ void upic::runSelectionChecks (SelfTest& t)
         auto mcHolder = std::make_unique<MainComponent> (true);
         auto& mc = *mcHolder;
         mc.loadFromVar (upic::pieceToVar (makeBankPiece()));
-        mc.selectEnvelopeForTest (20);
+        SelfTestAccess::selectEnvelope (mc, 20);
         check (SelfTestAccess::document (mc).selection().envelope == 20,
                "the envelope is selected before the delete",
                juce::String (SelfTestAccess::document (mc).selection().envelope));
@@ -196,8 +196,8 @@ void upic::runSelectionChecks (SelfTest& t)
         first.loadFromVar (upic::pieceToVar (makeBankPiece()));
         second.loadFromVar (upic::pieceToVar (makeBankPiece()));
 
-        first.selectWaveformForTest (11);
-        first.selectEnvelopeForTest (21);
+        SelfTestAccess::selectWaveform (first, 11);
+        SelfTestAccess::selectEnvelope (first, 21);
         check (SelfTestAccess::document (first).selection().wave == 11
                && SelfTestAccess::document (first).selection().envelope == 21,
                "the first document selects its own items",

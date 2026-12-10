@@ -79,7 +79,7 @@ namespace
     // not a cell, and a caption is not a cell either.
     std::vector<Cell> cardCells (MainComponent& mc, const juce::String& group)
     {
-        const auto card = mc.toolbarCardBoundsForGroupForTest (group);
+        const auto card = SelfTestAccess::toolbarCardBoundsForGroup (mc, group);
 
         std::vector<Cell> cells;
         for (int i = 0; i < mc.getNumChildComponents(); ++i)
@@ -200,11 +200,11 @@ void upic::runSequenceTransportChecks (upic::SelfTest& t)
            cardText (cardCells (mc, "seq")));
 
     // --- the edge and the app's widgets are the same card -------------------
-    bool allBound = mc.sequenceControlCountForTest() == (int) st::Control::count;
+    bool allBound = SelfTestAccess::sequenceControlCount (mc) == (int) st::Control::count;
     bool sameWidgets = true;
-    for (int role = 0; role < mc.sequenceControlCountForTest(); ++role)
+    for (int role = 0; role < SelfTestAccess::sequenceControlCount (mc); ++role)
     {
-        auto* w = mc.sequenceControlForTest (role);
+        auto* w = SelfTestAccess::sequenceControl (mc, role);
         if (w == nullptr) { allBound = false; continue; }
         switch ((st::Control) role)
         {
@@ -217,15 +217,15 @@ void upic::runSequenceTransportChecks (upic::SelfTest& t)
         }
     }
     check (allBound, "R5.8 every sequence role is bound to a widget",
-           juce::String (mc.sequenceControlCountForTest()) + " roles");
+           juce::String (SelfTestAccess::sequenceControlCount (mc)) + " roles");
     check (sameWidgets
-           && mc.sequenceControlLabelForTest ((int) st::Control::Sequence) == seqLab,
+           && SelfTestAccess::sequenceControlLabel (mc, (int) st::Control::Sequence) == seqLab,
            "R5.8 the roles are the card's own controls");
 
     juce::String fromEdge;
     for (auto& cell : st::describe().card)
     {
-        auto* w = mc.sequenceControlForTest ((int) cell.control);
+        auto* w = SelfTestAccess::sequenceControl (mc, (int) cell.control);
         if (w == nullptr) continue;
         if (fromEdge.isNotEmpty()) fromEdge += ", ";
         fromEdge += w->getName() + "|" + kindOf (w);
@@ -235,9 +235,9 @@ void upic::runSequenceTransportChecks (upic::SelfTest& t)
            fromEdge);
 
     bool wordsMatch = true;
-    for (int role = 0; role < mc.sequenceControlCountForTest(); ++role)
+    for (int role = 0; role < SelfTestAccess::sequenceControlCount (mc); ++role)
         if (juce::String (st::tooltip ((st::Control) role))
-            != tooltipOf (mc.sequenceControlForTest (role)))
+            != tooltipOf (SelfTestAccess::sequenceControl (mc, role)))
             wordsMatch = false;
     check (wordsMatch, "R5.8 the card's tooltips are the edge's wording",
            tooltipOf (seqBox));

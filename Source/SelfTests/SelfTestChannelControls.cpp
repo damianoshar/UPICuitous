@@ -68,7 +68,7 @@ namespace
     // not a cell, and a caption is not a cell either.
     std::vector<Cell> cardCells (MainComponent& mc, const juce::String& group)
     {
-        const auto card = mc.toolbarCardBoundsForGroupForTest (group);
+        const auto card = SelfTestAccess::toolbarCardBoundsForGroup (mc, group);
 
         std::vector<Cell> cells;
         for (int i = 0; i < mc.getNumChildComponents(); ++i)
@@ -177,11 +177,11 @@ void upic::runChannelControlsChecks (upic::SelfTest& t)
            "R5.9 the channel's controls say what they do", tooltipOf (chBox));
 
     // --- the edge and the app's widgets are the same card -------------------
-    bool allBound = mc.channelControlCountForTest() == (int) cc::Control::count;
+    bool allBound = SelfTestAccess::channelControlCount (mc) == (int) cc::Control::count;
     bool sameWidgets = true;
-    for (int role = 0; role < mc.channelControlCountForTest(); ++role)
+    for (int role = 0; role < SelfTestAccess::channelControlCount (mc); ++role)
     {
-        auto* w = mc.channelControlForTest (role);
+        auto* w = SelfTestAccess::channelControl (mc, role);
         if (w == nullptr) { allBound = false; continue; }
         switch ((cc::Control) role)
         {
@@ -191,15 +191,15 @@ void upic::runChannelControlsChecks (upic::SelfTest& t)
         }
     }
     check (allBound, "R5.9 every channel role is bound to a widget",
-           juce::String (mc.channelControlCountForTest()) + " roles");
+           juce::String (SelfTestAccess::channelControlCount (mc)) + " roles");
     check (sameWidgets
-           && mc.channelControlLabelForTest ((int) cc::Control::Channel) == chLab,
+           && SelfTestAccess::channelControlLabel (mc, (int) cc::Control::Channel) == chLab,
            "R5.9 the roles are the card's own controls");
 
     juce::String fromEdge;
     for (auto& cell : cc::describe().card)
     {
-        auto* w = mc.channelControlForTest ((int) cell.control);
+        auto* w = SelfTestAccess::channelControl (mc, (int) cell.control);
         if (w == nullptr) continue;
         if (fromEdge.isNotEmpty()) fromEdge += ", ";
         fromEdge += w->getName() + "|" + kindOf (w);
@@ -208,9 +208,9 @@ void upic::runChannelControlsChecks (upic::SelfTest& t)
            "R5.9 the card is the edge's cell list, in the edge's order", fromEdge);
 
     bool wordsMatch = true;
-    for (int role = 0; role < mc.channelControlCountForTest(); ++role)
+    for (int role = 0; role < SelfTestAccess::channelControlCount (mc); ++role)
         if (juce::String (cc::tooltip ((cc::Control) role))
-            != tooltipOf (mc.channelControlForTest (role)))
+            != tooltipOf (SelfTestAccess::channelControl (mc, role)))
             wordsMatch = false;
     check (wordsMatch, "R5.9 the card's tooltips are the edge's wording",
            tooltipOf (chBox));
@@ -258,7 +258,7 @@ void upic::runChannelControlsChecks (upic::SelfTest& t)
            juce::String (chBox->getNumItems()) + " items");
 
     // --- the routing ---------------------------------------------------------
-    mc.selectArcsAndSyncForTest ({ 1 });
+    SelfTestAccess::selectArcsAndSync (mc, { 1 });
     const int channelId = SelfTestAccess::channels (mc)[(size_t) (0)].id;
     const int undoBefore = mc.undoDepth();
 

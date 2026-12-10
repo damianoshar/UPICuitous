@@ -217,21 +217,21 @@ void upic::runLiveInputChecks (upic::SelfTest& t)
 
     // --- the app follows the edge (R5.10) -------------------------------------
     namespace li = upic::live_input;
-    check (mc.liveInputControlCountForTest() == (int) li::allControls().size(),
+    check (SelfTestAccess::liveInputControlCount (mc) == (int) li::allControls().size(),
            "R5.10 every role of the edge is bound",
-           juce::String (mc.liveInputControlCountForTest()) + " / "
+           juce::String (SelfTestAccess::liveInputControlCount (mc)) + " / "
              + juce::String ((int) li::allControls().size()));
 
     bool rolesBound = true;
     for (auto role : li::allControls())
-        if (mc.liveInputControlForTest ((int) role) == nullptr) rolesBound = false;
+        if (SelfTestAccess::liveInputControl (mc, (int) role) == nullptr) rolesBound = false;
     check (rolesBound, "R5.10 every role of the edge has a widget");
 
-    check (mc.liveInputControlForTest ((int) li::Control::Capture) == cap
-           && mc.liveInputControlForTest ((int) li::Control::InputGain) == gain
-           && mc.liveInputControlForTest ((int) li::Control::WaveFromSlot) == waveBtn
-           && mc.liveInputControlForTest ((int) li::Control::Pitch) == livePitch
-           && mc.liveInputControlForTest ((int) li::Control::Grain) == liveGrain,
+    check (SelfTestAccess::liveInputControl (mc, (int) li::Control::Capture) == cap
+           && SelfTestAccess::liveInputControl (mc, (int) li::Control::InputGain) == gain
+           && SelfTestAccess::liveInputControl (mc, (int) li::Control::WaveFromSlot) == waveBtn
+           && SelfTestAccess::liveInputControl (mc, (int) li::Control::Pitch) == livePitch
+           && SelfTestAccess::liveInputControl (mc, (int) li::Control::Grain) == liveGrain,
            "R5.10 the roles point at the panel's own widgets");
 
     bool edgeTooltips = true;
@@ -239,7 +239,7 @@ void upic::runLiveInputChecks (upic::SelfTest& t)
     {
         const char* tip = li::tooltip (role);
         if (tip == nullptr || *tip == '\0') continue;
-        auto* control = mc.liveInputControlForTest ((int) role);
+        auto* control = SelfTestAccess::liveInputControl (mc, (int) role);
         edgeTooltips = edgeTooltips && control != nullptr
                        && tooltipOf (control).startsWith (tip);
     }

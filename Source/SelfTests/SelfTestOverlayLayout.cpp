@@ -1,6 +1,7 @@
 #include <JuceHeader.h>
 #include "../MainComponent.h"
 #include "SelfTest.h"
+#include "SelfTestAccess.h"
 
 #include <functional>
 
@@ -91,8 +92,8 @@ void upic::runOverlayLayoutCharacterizationChecks (upic::SelfTest& t)
         const auto window = juce::Rectangle<int> (0, 0, mc.getWidth(), mc.getHeight());
 
         // --- the MIDI + OSC settings card ---------------------------------
-        mc.showSettingsOverlayForTest();
-        auto* settings = mc.overlayForTest ("settings");
+        SelfTestAccess::showSettingsOverlay (mc);
+        auto* settings = SelfTestAccess::overlay (mc, "settings");
         check (settings != nullptr && settings->isVisible(),
                "R1.3 the settings overlay opens at " + at + " size");
 
@@ -102,7 +103,7 @@ void upic::runOverlayLayoutCharacterizationChecks (upic::SelfTest& t)
                    "R1.3 the settings overlay's backdrop covers the window at " + at + " size",
                    settings->getBounds().toString());
 
-            const auto card = mc.overlayCardRectForTest ("settings");
+            const auto card = SelfTestAccess::overlayCardRect (mc, "settings");
             const auto okBtn = boundsOf (*settings, "settingsOkBtn");
             const auto apply = boundsOf (*settings, "oscApplyBtn");
 
@@ -214,17 +215,17 @@ void upic::runOverlayLayoutCharacterizationChecks (upic::SelfTest& t)
                    "R1.3 the settings card is the same when it is calculated again at " + at + " size",
                    okBefore.toString() + " / " + devBefore.toString());
         }
-        mc.closeOverlaysForTest();
+        SelfTestAccess::closeOverlays (mc);
 
         // --- the "clear page?" card ---------------------------------------
-        mc.showClearOverlayForTest();
-        auto* clear = mc.overlayForTest ("clear");
+        SelfTestAccess::showClearOverlay (mc);
+        auto* clear = SelfTestAccess::overlay (mc, "clear");
         check (clear != nullptr && clear->isVisible(),
                "R1.3 the clear overlay opens at " + at + " size");
 
         if (clear != nullptr)
         {
-            const auto card = mc.overlayCardRectForTest ("clear");
+            const auto card = SelfTestAccess::overlayCardRect (mc, "clear");
             const auto cancel = boundsOf (*clear, "clearCancelBtn");
             const auto confirm = boundsOf (*clear, "clearConfirmBtn");
 
@@ -235,23 +236,23 @@ void upic::runOverlayLayoutCharacterizationChecks (upic::SelfTest& t)
                    "R1.3 the clear card's buttons stay inside the card at " + at + " size",
                    card.toString() + " / " + cancel.toString() + " / " + confirm.toString());
         }
-        mc.closeOverlaysForTest();
+        SelfTestAccess::closeOverlays (mc);
 
         // --- the audio device card ----------------------------------------
-        mc.showAudioOverlayForTest();
-        auto* audio = mc.overlayForTest ("audio");
+        SelfTestAccess::showAudioOverlay (mc);
+        auto* audio = SelfTestAccess::overlay (mc, "audio");
         check (audio != nullptr && audio->isVisible(),
                "R1.3 the audio overlay opens at " + at + " size");
 
         if (audio != nullptr)
         {
-            const auto card = mc.overlayCardRectForTest ("audio");
+            const auto card = SelfTestAccess::overlayCardRect (mc, "audio");
             const auto okBtn = boundsOf (*audio, "OK");
 
             check (card.contains (okBtn) && okBtn.getRight() <= card.getRight(),
                    "R1.3 the audio card's OK button sits at the card's bottom right at " + at + " size",
                    card.toString() + " / " + okBtn.toString());
         }
-        mc.closeOverlaysForTest();
+        SelfTestAccess::closeOverlays (mc);
     }
 }
