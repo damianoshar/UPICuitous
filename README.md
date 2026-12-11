@@ -571,7 +571,7 @@ The checks live in `Source/SelfTests/` - the runner (`SelfTest.cpp`) and
 the checks by area. `--selftest` is still a mode of the app, so the
 standalone build links them; the VST3 target does not.
 
-`UPICuitous.exe --selftest` runs 4,788 headless checks (DSP, pitch math,
+`UPICuitous.exe --selftest` runs 4,796 headless checks (DSP, pitch math,
 all seven pitch modes, click guard, JSON round-trip, UI layout sweep,
 tab wiring, latency rules, the lock-free model snapshot, the sample
 reverse read, the live reverse, the live grain size, the forced live

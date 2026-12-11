@@ -3887,8 +3887,79 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
                      && wb.staleGuerreroArcCount() == 0,
                  "Guerrero workbench: projecting threads inserts a fresh arc",
                  juce::String (SelfTestAccess::pageArcCount (wb, SelfTestAccess::currentPage (wb)) - arcsBefore));
-        t.check (! workbench.triggerAction (9),
+        t.check (! workbench.triggerAction (11),
                  "Guerrero workbench: an unknown action does nothing");
+
+        // --- M6: the document row (the Guerrero file commands) --------------
+        // The app's File menu used to keep these; the workbench now carries
+        // them as buttons that call the host's own commands.
+        t.check (upic::GuerreroWorkbench::kActionCount == 11,
+                 "Guerrero workbench: the action bar has eleven actions");
+
+        // The freeze button is the toggle, end to end: the freshly projected
+        // arc is held, then released. (The real callbacks are bound here.)
+        t.check (! wb.hasFrozenGuerreroArcs(),
+                 "Guerrero workbench: a fresh projection starts unfrozen");
+        t.check (workbench.triggerAction (9) && wb.hasFrozenGuerreroArcs(),
+                 "Guerrero workbench: Freeze holds the projection");
+        t.check (workbench.triggerAction (9) && ! wb.hasFrozenGuerreroArcs(),
+                 "Guerrero workbench: Unfreeze releases it");
+
+        // Every document action is bound: the counters prove one call each.
+        int loads = 0, saves = 0, undos = 0, redos = 0, freezes = 0, adopts = 0;
+        auto savedLoad   = workbench.onLoadDocument;
+        auto savedSave   = workbench.onSaveDocument;
+        auto savedUndo   = workbench.onUndoDocument;
+        auto savedRedo   = workbench.onRedoDocument;
+        auto savedFreeze = workbench.onFreezeProjection;
+        auto savedAdopt  = workbench.onAdoptArcs;
+
+        workbench.onLoadDocument     = [&loads]  { ++loads; };
+        workbench.onSaveDocument     = [&saves]  { ++saves; };
+        workbench.onUndoDocument     = [&undos]  { ++undos; };
+        workbench.onRedoDocument     = [&redos]  { ++redos; };
+        workbench.onFreezeProjection = [&freezes] { ++freezes; };
+        workbench.onAdoptArcs        = [&adopts] { ++adopts; };
+
+        const bool allBound = workbench.triggerAction (5) && workbench.triggerAction (6)
+                           && workbench.triggerAction (7) && workbench.triggerAction (8)
+                           && workbench.triggerAction (9) && workbench.triggerAction (10);
+        t.check (allBound && loads == 1 && saves == 1 && undos == 1 && redos == 1
+                     && freezes == 1 && adopts == 1,
+                 "Guerrero workbench: every document action is bound and runs once",
+                 juce::String (loads) + juce::String (saves) + juce::String (undos)
+                     + juce::String (redos) + juce::String (freezes) + juce::String (adopts));
+
+        workbench.onLoadDocument     = savedLoad;
+        workbench.onSaveDocument     = savedSave;
+        workbench.onUndoDocument     = savedUndo;
+        workbench.onRedoDocument     = savedRedo;
+        workbench.onFreezeProjection = savedFreeze;
+        workbench.onAdoptArcs        = savedAdopt;
+
+        // The enable states follow the document and the page: Save/Undo/Redo
+        // are not offered for an empty document, and Re-bake only when there
+        // is something stale to replace.
+        workbench.setStatus (upic::GuerreroWorkbench::statusFor (document, 3, true));
+        t.check (workbench.actionButton (6).isEnabled()
+                     && workbench.actionButton (3).isEnabled()
+                     && workbench.actionButton (3).getButtonText().contains ("3")
+                     && workbench.actionButton (9).getButtonText() == "Unfreeze",
+                 "Guerrero workbench: a stale, frozen page offers Save, Re-bake (3) and Unfreeze",
+                 workbench.actionButton (3).getButtonText());
+
+        workbench.setStatus (upic::GuerreroWorkbench::statusFor (document, 0, false));
+        t.check (! workbench.actionButton (3).isEnabled()
+                     && workbench.actionButton (9).getButtonText() == "Freeze"
+                     && workbench.actionButton (7).isEnabled() == document.canUndo()
+                     && workbench.actionButton (8).isEnabled() == document.canRedo(),
+                 "Guerrero workbench: a fresh page disables Re-bake and reads Freeze");
+        t.check (workbench.actionButton (5).isEnabled(),
+                 "Guerrero workbench: Load is always offered");
+
+        // Restore the status the rest of the suite expects.
+        workbench.setStatus (upic::GuerreroWorkbench::statusFor (
+            document, wb.staleGuerreroArcCount(), wb.hasFrozenGuerreroArcs()));
 
         // --- Polish: curve add/delete, send-to-voices, the preview strip ----
         const auto polishBase = document.revision();

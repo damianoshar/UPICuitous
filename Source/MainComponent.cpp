@@ -616,35 +616,10 @@ void MainComponent::buildLiveControls()
         m.addItem (4, "Render stems...");
         m.addItem (14, "Export score... (issues)");
         m.addItem (16, "Guerrero workbench...");
-        m.addItem (408, "Freeze the Guerrero projection");
-        m.addItem (409, "Unfreeze the Guerrero projection");
-        m.addItem (410, "Adopt the page's unbound Guerrero arcs");
         m.addSeparator();
         m.addItem (5, "Audio settings...");
         m.addItem (6, "MIDI + OSC settings...");
         m.addItem (7, "Clear page...");
-        // P0: the canonical Guerrero composition document. It is separate from
-        // the UPIC piece; the entries are absent in a build without the engine.
-#if GUERRERO_INTEGRATION
-        m.addSeparator();
-        m.addItem (400, "Load Guerrero composition...");
-        m.addItem (401, "Save Guerrero composition...");
-        m.addItem (402, "Project Guerrero composition into this page");
-        m.addItem (403, "Project the Guerrero form into this page");
-        m.addItem (404, "Project Guerrero events as arcs (approximate)");
-        if (guerreroDocument.canUndo())
-            m.addItem (405, "Undo Guerrero document change");
-        if (guerreroDocument.canRedo())
-            m.addItem (406, "Redo Guerrero document change");
-        // P0.1g: the stale state of a projection. The entry is there only
-        // when there is something to bake.
-        {
-            const int stale = staleGuerreroArcCount();
-            if (stale > 0)
-                m.addItem (407, "Re-bake the stale Guerrero projection ("
-                            + juce::String (stale) + " arc(s))");
-        }
-#endif
         // M4: the tuning - the scale the drawing snaps to. The arcs hold
         // frequencies, so a tuning does not retune what is already drawn.
         m.addSeparator();
@@ -719,9 +694,6 @@ void MainComponent::buildLiveControls()
                     case 4: sp->exportStems(); break;
                     case 14: sp->showExportInspector(); break;
                     case 16: sp->showGuerreroWorkbench(); break;
-                    case 408: sp->freezeGuerreroProjection (true); break;
-                    case 409: sp->freezeGuerreroProjection (false); break;
-                    case 410: sp->adoptUnboundGuerreroArcs(); break;
                     case 5: sp->showAudioSettings(); break;
                     case 6: sp->showSettings(); break;
                     case 7: sp->showClearWarning(); break;
@@ -732,16 +704,6 @@ void MainComponent::buildLiveControls()
                              break;                    // v1.33.4 (H3)
                     case 12: sp->importScalaTuning(); break;  // M4
                     case 13: sp->applyTuning (upic::Tuning{}); break;  // M4
-#if GUERRERO_INTEGRATION
-                    case 400: sp->loadGuerreroDocumentWithDialog(); break;
-                    case 401: sp->saveGuerreroDocumentWithDialog(); break;
-                    case 402: sp->projectGuerreroComposition(); break;
-                    case 403: sp->projectGuerreroForm(); break;
-                    case 404: sp->projectGuerreroEvents(); break;
-                    case 405: sp->undoGuerreroDocument(); break;
-                    case 406: sp->redoGuerreroDocument(); break;
-                    case 407: sp->rebakeGuerreroDocument(); break;
-#endif
                     default:
                         // WP8: the transform menu's items are 200 and up.
                         // WP9: the convert menu's items are 300 and up.

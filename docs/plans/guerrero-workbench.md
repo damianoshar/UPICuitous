@@ -1,6 +1,6 @@
 # The Guerrero workbench
 
-**Status:** M1–M5, the polish, the event editor + A/B/C material assignment, the technique slots (articulation/flags) and the event notation canvas are implemented. Remaining: the P3 real-window pass is partial; the workbench items passed on `44cc445` (see `p3-window-record.md` and `p3-acceptance.md`).
+**Status:** M1–M6, the polish, the event editor + A/B/C material assignment, the technique slots (articulation/flags) and the event notation canvas are implemented. Remaining: the P3 real-window pass is partial; the workbench items passed on `44cc445` (see `p3-window-record.md` and `p3-acceptance.md`).
 
 The implementation plan for H9, the A3–A6 editing surface. It is a plan, not a
 claim that the surface exists: nothing here is implemented yet except the
@@ -21,9 +21,10 @@ Source/GuerreroWorkbench.h/.cpp   a full-window overlay owned by MainComponent
         |                         (like settingsOverlay), with its own tab strip
         |
         +-- the document header: identity, revision, undo/redo, load/save
-        +-- the five tabs: Geometry | Rhythm | Voices | Masses | Form
+        +-- the six tabs: Geometry | Rhythm | Voices | Masses | Form | Layers
         +-- the inspector: the selected object, its provenance, its validation
-        +-- the action bar: validate, project, re-bake, export
+        +-- the projection row: threads, form, events, re-bake, export
+        +-- the document row: load, save, undo, redo, freeze, adopt
 ```
 
 The overlay rather than a new material tab: the score's tabs (Osc/Sample/Live/PM)
@@ -165,7 +166,8 @@ Each milestone is independently testable headless; the UI is opened by a
 | **M2 — geometry + rhythm** | Curve list and knot editing; the rhythm grid and yacente editors; the resultant and material previews. | A knot edit is one undo; a refusal changes nothing; the material preview matches the options. |
 | **M3 — voices + masses** | Transform stacks; send-to-voices; mass editing and the realisation preview. | A transform is one revision; the preview count matches; an out-of-window mass is refused. |
 | **M4 — form + textures + provenance** | The plan, the sections, the schedule editor, the preset, the provenance view/export. | The preset is 188 and valid; a bad schedule is refused; the provenance round-trips. |
-| **M5 — projections + export** | The action bar wired to the existing commands; the stale badge and re-bake. | Projecting from the workbench inserts the same arcs as the File menu; re-bake clears the badge. |
+| **M5 — projections + export** | The action bar wired to the existing commands; the stale badge and re-bake. | Projecting from the workbench inserts the same arcs as the host's own commands; re-bake clears the badge. |
+| **M6 — the document row** | The Guerrero file commands move out of the app's File menu and into a second action row: load, save, undo, redo, freeze/unfreeze and adopt; the states follow the document and the page. | Load answers the picker and reloads the lists; Save is offered only with a document; Undo/Redo follow the history; Freeze toggles and re-labels; Adopt clears the unbound arcs. |
 
 ## 8. Non-goals and open decisions
 

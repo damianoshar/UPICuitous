@@ -334,14 +334,15 @@ namespace upic
     }
 
     GuerreroWorkbench::Status GuerreroWorkbench::statusFor (const GuerreroDocument& document,
-                                                           int staleArcs)
+                                                           int staleArcs,
+                                                           bool frozen)
     {
         Status s;
 
         if (! document.hasDocument())
         {
             s.document = "Document: no Guerrero composition loaded "
-                         "(File > Load Guerrero composition...)";
+                         "(press Load... below)";
         }
         else
         {
@@ -358,8 +359,14 @@ namespace upic
 
         s.projection = staleArcs > 0
             ? "Projection: " + juce::String (staleArcs)
-              + " stale arc(s) - re-bake from the File menu"
+              + " stale arc(s) - press Re-bake to replace them"
             : "Projection: no stale arcs on this page";
+
+        s.staleArcs = staleArcs;
+        s.frozen = frozen;
+        s.hasDocument = document.hasDocument();
+        s.canUndo = document.canUndo();
+        s.canRedo = document.canRedo();
 
         return s;
     }
@@ -877,6 +884,35 @@ namespace upic
         actionExport.setButtonText ("Export...");
         actionExport.onClick = [this] { triggerAction (4); };
         addAndMakeVisible (actionExport);
+
+        // The document row (M6). These are the Guerrero commands that used to
+        // sit in the app's File menu; the workbench is where the document is,
+        // so they live beside the projections it drives.
+        actionLoad.setButtonText ("Load...");
+        actionLoad.onClick = [this] { triggerAction (5); };
+        addAndMakeVisible (actionLoad);
+
+        actionSave.setButtonText ("Save...");
+        actionSave.onClick = [this] { triggerAction (6); };
+        addAndMakeVisible (actionSave);
+
+        actionUndo.setButtonText ("Undo");
+        actionUndo.onClick = [this] { triggerAction (7); };
+        addAndMakeVisible (actionUndo);
+
+        actionRedo.setButtonText ("Redo");
+        actionRedo.onClick = [this] { triggerAction (8); };
+        addAndMakeVisible (actionRedo);
+
+        actionFreeze.setButtonText ("Freeze");
+        actionFreeze.onClick = [this] { triggerAction (9); };
+        addAndMakeVisible (actionFreeze);
+
+        actionAdopt.setButtonText ("Adopt arcs");
+        actionAdopt.onClick = [this] { triggerAction (10); };
+        addAndMakeVisible (actionAdopt);
+
+        updateActionStates();
 
         setWantsKeyboardFocus (true);
         setTab (0);
@@ -1424,6 +1460,8 @@ namespace upic
 
     void GuerreroWorkbench::refreshFromDocument()
     {
+        updateActionStates();
+
         curveBox.clear (juce::dontSendNotification);
         threadBox.clear (juce::dontSendNotification);
         voiceBox.clear (juce::dontSendNotification);
@@ -2477,6 +2515,12 @@ namespace upic
             case 2: action = &onProjectEvents; break;
             case 3: action = &onRebake; break;
             case 4: action = &onExport; break;
+            case 5: action = &onLoadDocument; break;
+            case 6: action = &onSaveDocument; break;
+            case 7: action = &onUndoDocument; break;
+            case 8: action = &onRedoDocument; break;
+            case 9: action = &onFreezeProjection; break;
+            case 10: action = &onAdoptArcs; break;
             default: return false;
         }
 
@@ -2485,6 +2529,51 @@ namespace upic
 
         (*action)();
         return true;
+    }
+
+    juce::TextButton& GuerreroWorkbench::actionButton (int index)
+    {
+        switch (index)
+        {
+            case 0: return actionThreads;
+            case 1: return actionForm;
+            case 2: return actionEvents;
+            case 3: return actionRebake;
+            case 4: return actionExport;
+            case 5: return actionLoad;
+            case 6: return actionSave;
+            case 7: return actionUndo;
+            case 8: return actionRedo;
+            case 9: return actionFreeze;
+            default: return actionAdopt;
+        }
+    }
+
+    void GuerreroWorkbench::updateActionStates()
+    {
+        const bool hasDoc = document != nullptr && document->hasDocument();
+
+        // Load is always offered: it is how a document gets here in the first
+        // place. Everything else needs something to act on.
+        actionLoad.setEnabled (true);
+        actionSave.setEnabled (hasDoc);
+        actionUndo.setEnabled (hasDoc && document->canUndo());
+        actionRedo.setEnabled (hasDoc && document->canRedo());
+        actionFreeze.setEnabled (hasDoc);
+        actionAdopt.setEnabled (hasDoc);
+        actionThreads.setEnabled (hasDoc);
+        actionForm.setEnabled (hasDoc);
+        actionEvents.setEnabled (hasDoc);
+
+        // The freeze button is the toggle, so its label says which way it goes.
+        actionFreeze.setButtonText (status.frozen ? "Unfreeze" : "Freeze");
+
+        // The re-bake carries the count it would replace, like the File entry
+        // it replaces; with nothing stale there is nothing to press it for.
+        actionRebake.setEnabled (status.staleArcs > 0);
+        actionRebake.setButtonText (status.staleArcs > 0
+            ? "Re-bake (" + juce::String (status.staleArcs) + ")"
+            : "Re-bake");
     }
 
     bool GuerreroWorkbench::addCurve (int kind, juce::String& error)
@@ -2740,6 +2829,7 @@ namespace upic
         status = std::move (newStatus);
         documentLine.setText (status.document, juce::dontSendNotification);
         projectionLine.setText (status.projection, juce::dontSendNotification);
+        updateActionStates();
     }
 
     juce::String GuerreroWorkbench::statusText() const
@@ -3227,13 +3317,26 @@ namespace upic
         documentLine.setBounds (statusArea.removeFromTop (24));
         projectionLine.setBounds (statusArea);
 
-        auto actionRow = panel.removeFromBottom (30);
-        const int actionWidth = juce::jmin (130, actionRow.getWidth() / 5);
-        actionThreads.setBounds (actionRow.removeFromLeft (actionWidth).reduced (2, 2));
-        actionForm.setBounds (actionRow.removeFromLeft (actionWidth).reduced (2, 2));
-        actionEvents.setBounds (actionRow.removeFromLeft (actionWidth).reduced (2, 2));
-        actionRebake.setBounds (actionRow.removeFromLeft (actionWidth).reduced (2, 2));
-        actionExport.setBounds (actionRow.removeFromLeft (actionWidth).reduced (2, 2));
+        // The action bars: the projection row, then the document row beneath it
+        // (nearest the status lines). Two rows, not one: eleven buttons on a
+        // single 1024-wide line would clip "Project threads".
+        auto documentRow = panel.removeFromBottom (30);
+        auto projectionRow = panel.removeFromBottom (30);
+
+        const int documentWidth = juce::jmin (160, documentRow.getWidth() / 6);
+        actionLoad.setBounds (documentRow.removeFromLeft (documentWidth).reduced (2, 2));
+        actionSave.setBounds (documentRow.removeFromLeft (documentWidth).reduced (2, 2));
+        actionUndo.setBounds (documentRow.removeFromLeft (documentWidth).reduced (2, 2));
+        actionRedo.setBounds (documentRow.removeFromLeft (documentWidth).reduced (2, 2));
+        actionFreeze.setBounds (documentRow.removeFromLeft (documentWidth).reduced (2, 2));
+        actionAdopt.setBounds (documentRow.removeFromLeft (documentWidth).reduced (2, 2));
+
+        const int projectionWidth = juce::jmin (150, projectionRow.getWidth() / 5);
+        actionThreads.setBounds (projectionRow.removeFromLeft (projectionWidth).reduced (2, 2));
+        actionForm.setBounds (projectionRow.removeFromLeft (projectionWidth).reduced (2, 2));
+        actionEvents.setBounds (projectionRow.removeFromLeft (projectionWidth).reduced (2, 2));
+        actionRebake.setBounds (projectionRow.removeFromLeft (projectionWidth).reduced (2, 2));
+        actionExport.setBounds (projectionRow.removeFromLeft (projectionWidth).reduced (2, 2));
 
         auto content = panel.reduced (12);
 

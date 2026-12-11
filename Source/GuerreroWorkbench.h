@@ -37,11 +37,20 @@ namespace upic
         {
             juce::String document;
             juce::String projection;
+
+            // The action row reads these: whether the document can be saved or
+            // undone, and whether there is anything to re-bake.
+            int  staleArcs = 0;
+            bool frozen = false;
+            bool hasDocument = false;
+            bool canUndo = false;
+            bool canRedo = false;
         };
 
         // The two status lines, built from the document and the page's stale
         // arc count. Pure, so the self-test checks the text without a window.
-        static Status statusFor (const GuerreroDocument& document, int staleArcs);
+        static Status statusFor (const GuerreroDocument& document, int staleArcs,
+                                 bool frozen = false);
 
         // The read-only Layers tab summary: chords, second layer, meters,
         // phrases, rhythm grids, segments and reduction records.
@@ -79,9 +88,23 @@ namespace upic
         std::function<void()> onProjectThreads, onProjectForm, onProjectEvents;
         std::function<void()> onRebake, onExport;
 
-        // Trigger one action (0 threads, 1 form, 2 events, 3 re-bake,
-        // 4 export). Returns false when no action is bound.
+        // M6: the document row. The Guerrero file commands and the document
+        // history live here now - the app's File menu keeps only the entry that
+        // opens the workbench - and they call the host's existing commands.
+        std::function<void()> onLoadDocument, onSaveDocument;
+        std::function<void()> onUndoDocument, onRedoDocument;
+        std::function<void()> onFreezeProjection;   // toggles, the label follows Status::frozen
+        std::function<void()> onAdoptArcs;
+
+        // Trigger one action: 0 threads, 1 form, 2 events, 3 re-bake,
+        // 4 export, 5 load, 6 save, 7 undo, 8 redo, 9 freeze/unfreeze,
+        // 10 adopt. Returns false when no action is bound.
         bool triggerAction (int index);
+
+        static constexpr int kActionCount = 11;
+
+        // The action bar's button, for the self-test's text and enable checks.
+        juce::TextButton& actionButton (int index);
 
         //--------------------------------------------------------------------------
         // M2 doors. The tab buttons call these; the self-test calls them too.
@@ -207,6 +230,9 @@ namespace upic
 
     private:
         void refreshFromDocument();
+        // Enables the action row from the status: save/undo/redo need a
+        // document and a history, re-bake needs something stale.
+        void updateActionStates();
         void layoutGeometry (juce::Rectangle<int> area);
         void layoutRhythm (juce::Rectangle<int> area);
         bool hasCurvePreview() const;
@@ -304,6 +330,10 @@ namespace upic
 
         // The action bar (M5)
         juce::TextButton actionThreads, actionForm, actionEvents, actionRebake, actionExport;
+
+        // The document row (M6): the Guerrero file commands and the history
+        juce::TextButton actionLoad, actionSave, actionUndo, actionRedo,
+                         actionFreeze, actionAdopt;
 
         // Form, textures and provenance (M4)
         juce::ComboBox sectionBox;

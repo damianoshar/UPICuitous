@@ -1972,10 +1972,20 @@ public:
     int rebindGuerreroProjection();
     int adoptUnboundGuerreroArcs();
 
-    // P2/H9 M1: the workbench shell (the document header, the five tabs, the
-    // inspector/status and the stale-projection count). It edits nothing yet.
+    // True when at least one bound projection is frozen. The workbench's
+    // freeze button is a toggle: it unfreezes when everything is held.
+    bool hasFrozenGuerreroArcs();
+
+    // P2/H9: the workbench overlay (the document header, the six tabs, the
+    // inspector/status and the two action rows). It edits the canonical
+    // Guerrero document, so every change is one validated, undoable revision.
     void showGuerreroWorkbench();
     void closeGuerreroWorkbench();
+
+    // Rebuild the workbench's status and its action row from the current
+    // document and page. Called when it opens, after its edits, and when a
+    // file command it started finishes.
+    void refreshGuerreroWorkbench();
 
     // Remove and destroy the parameter dialog if one is open. Safe to call
     // when nothing is open.

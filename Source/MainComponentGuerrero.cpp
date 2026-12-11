@@ -465,6 +465,19 @@ int MainComponent::rebindGuerreroProjection()
     return changed;
 }
 
+// The workbench's freeze button is a toggle: a page whose bound projections
+// are all held is offered "Unfreeze", anything else "Freeze".
+bool MainComponent::hasFrozenGuerreroArcs()
+{
+    const juce::ScopedLock l (dataLock);
+    for (const auto& a : curPage().arcs)
+        if (a.documentBinding.bound
+            && a.documentBinding.projection != (int) upic::GuerreroProjectionKind::adopted
+            && a.documentBinding.frozen)
+            return true;
+    return false;
+}
+
 int MainComponent::adoptUnboundGuerreroArcs()
 {
     const auto identity = guerreroDocument.identity();
@@ -651,6 +664,10 @@ void MainComponent::loadGuerreroDocumentWithDialog()
 
             const auto& c = sp->guerreroDocument.composition();
             sp->publishGuerreroSchedule();
+            // The workbench (when it is the one that asked) reloads its lists
+            // and its status from the document that just arrived.
+            sp->guerreroWorkbench.setDocument (&sp->guerreroDocument);
+            sp->refreshGuerreroWorkbench();
             sp->flash ("Loaded the Guerrero composition: "
                        + juce::String ((int) c.envelopes.size()) + " envelopes, "
                        + juce::String ((int) c.threads.size()) + " threads, "
@@ -693,11 +710,7 @@ void MainComponent::showGuerreroWorkbench()
 {
     guerreroWorkbench.setDocument (&guerreroDocument);
 
-    std::function<void()> refresh = [this]
-    {
-        guerreroWorkbench.setStatus (upic::GuerreroWorkbench::statusFor (
-            guerreroDocument, staleGuerreroArcCount()));
-    };
+    std::function<void()> refresh = [this] { refreshGuerreroWorkbench(); };
 
     guerreroWorkbench.onDocumentEdited = [this, refresh]
     {
@@ -714,13 +727,48 @@ void MainComponent::showGuerreroWorkbench()
     guerreroWorkbench.onRebake         = [this, refresh] { rebakeGuerreroDocument(); refresh(); };
     guerreroWorkbench.onExport         = [this] { showExportInspector(); };
 
-    guerreroWorkbench.setStatus (upic::GuerreroWorkbench::statusFor (
-        guerreroDocument, staleGuerreroArcCount()));
+    // M6: the document row. The file commands and the history are the host's;
+    // the load runs through the asynchronous picker, so the status is rebuilt
+    // when the picker answers (see loadGuerreroDocumentWithDialog).
+    guerreroWorkbench.onLoadDocument = [this] { loadGuerreroDocumentWithDialog(); };
+    guerreroWorkbench.onSaveDocument = [this] { saveGuerreroDocumentWithDialog(); };
+    guerreroWorkbench.onUndoDocument = [this, refresh]
+    {
+        // The history moves the document, so the lists reload as well as the
+        // status. A no-op undo leaves a half-typed editor alone.
+        const bool can = guerreroDocument.canUndo();
+        undoGuerreroDocument();
+        if (can)
+            guerreroWorkbench.setDocument (&guerreroDocument);
+        refresh();
+    };
+    guerreroWorkbench.onRedoDocument = [this, refresh]
+    {
+        const bool can = guerreroDocument.canRedo();
+        redoGuerreroDocument();
+        if (can)
+            guerreroWorkbench.setDocument (&guerreroDocument);
+        refresh();
+    };
+    guerreroWorkbench.onFreezeProjection = [this, refresh]
+    {
+        freezeGuerreroProjection (! hasFrozenGuerreroArcs());
+        refresh();
+    };
+    guerreroWorkbench.onAdoptArcs = [this, refresh] { adoptUnboundGuerreroArcs(); refresh(); };
+
+    refreshGuerreroWorkbench();
     guerreroWorkbench.onClose = [this] { closeGuerreroWorkbench(); };
     guerreroWorkbench.setBounds (getLocalBounds());
     guerreroWorkbench.setVisible (true);
     guerreroWorkbench.toFront (true);
     guerreroWorkbench.grabKeyboardFocus();
+}
+
+void MainComponent::refreshGuerreroWorkbench()
+{
+    guerreroWorkbench.setStatus (upic::GuerreroWorkbench::statusFor (
+        guerreroDocument, staleGuerreroArcCount(), hasFrozenGuerreroArcs()));
 }
 
 void MainComponent::closeGuerreroWorkbench()
