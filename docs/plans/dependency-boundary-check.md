@@ -19,7 +19,7 @@ can come later, and then the check is the thing that says the two agree.
 
 ## What is checked
 
-`scripts/check-boundaries.ps1` runs five rules.
+`scripts/check-boundaries.ps1` runs seven rules.
 
 | Rule | Says | Why |
 |---|---|---|
@@ -28,6 +28,8 @@ can come later, and then the check is the thing that says the two agree.
 | **B3** | `UPICuitous.jucer` lists every `Source/*.cpp` on disk | the Projucer project is the committed source of truth for the file list. A new `.cpp` it does not know is not compiled by the app project - and the gate would pass without ever building it. |
 | **B4** | the plugin's two CMake targets carry the same, complete source list | the VST3 and its smoke test build the same sources. A new engine or a new `MainComponent*.cpp` that is missing from one of them is a plugin that does not have the code it needs. |
 | **B5** | the generated Visual Studio project lists every `Source/*.cpp` | the same trap as B3, on the machine that runs the gate. `Builds/VisualStudio2026` is generated and not in the repository, so this rule only runs where the project has been generated. |
+| **B6** | the Android build compiles every `Source/*.cpp` on disk | the Android list is generated from the `.jucer` and committed; a stale list links an APK with holes (the 21 undefined symbols the Audit F1 link found). The committed snapshot may lag, but the CI sync rewrites it before the build. |
+| **B7** | no production translation unit calls a `*ForTest` accessor | the test hooks are the seam that is shrinking; a production `.cpp` that calls one is production behaviour reaching into the test surface. The offscreen screenshot harness in `Source/Main.cpp` is the one sanctioned caller - documentation tooling, and its four doors are the only public way to load a piece and move the playhead without a message loop. |
 
 B1 and B2 cover five groups, each with its own permitted project headers:
 
@@ -89,7 +91,7 @@ name says it belongs to the shell or to an engine (`MainComponent*.cpp`,
 ## The checker's own contract
 
 A rule that cannot be shown to fire is not a rule the gate can rely on. The
-checker therefore tests itself before it checks the tree - 20 cases, in
+checker therefore tests itself before it checks the tree - 37 cases, in
 `scripts/check-boundaries.ps1`:
 
 - each forbidden include fires (the JUCE umbrella header, quoted and not; a
@@ -101,9 +103,14 @@ checker therefore tests itself before it checks the tree - 20 cases, in
   cannot silently fall out of the boundary;
 - each manifest rule fires on a broken manifest and stays quiet on a
   complete one;
+- B7 fires on a hook call through `.` or `->`, and stays quiet on a hook
+  definition, on a hook named in a comment, on a production file with no call
+  and on the sanctioned screenshot harness;
 - each manifest *reader* finds what it should: the `.jucer` entries under
   `Source/`, the right CMake target's source list across the lines, the
-  Visual Studio project's `Source/` entries.
+  Visual Studio project's `Source/` entries, and the Android app's compile
+  units, including a file in a subdirectory (a tree without the generated
+  project is skipped).
 
 The self-test runs on every gate run, so a checker that stops detecting
 anything fails the gate instead of passing it.
@@ -123,7 +130,9 @@ build. The gate's step is:
     B3 the Projucer project lists all 90 source files
     B4 the plugin's two targets carry the same 20 source files
     B5 the generated Visual Studio project lists all 90 source files
-    dependency boundaries: 5 rules, 0 violations
+    B6 the Android build compiles all 90 source files
+    B7 no production translation unit calls a *ForTest accessor (the screenshot harness in Main.cpp is the one entry point)
+    dependency boundaries: 7 rules, 0 violations
 ```
 
 A violation names the file, the line and the rule, and the gate stops:
@@ -136,6 +145,13 @@ FAILED: the dependency-boundary check failed
 
 ## What is not covered yet
 
+- **B7 scans calls in the app's `.cpp` files, not header bodies.** A hook that
+  delegates to another hook is the seam itself, not production behaviour, and
+  the shell's header is where that seam lives while it shrinks. The rule's
+  other half - a `*ForTest` declaration outside a designated test-access
+  header - has its header now (`Source/SelfTests/SelfTestAccess.h` and
+  `SelfTestPageAccess.h`); it can be enforced once the panels' hooks and the
+  shell's delegation bridges have moved in.
 - **The plugin still links the desktop shell.** R7.1 removed
   `MainComponent.h` from the processor and the editor - they reach the
   application through `PluginSession` - but the session's implementation still

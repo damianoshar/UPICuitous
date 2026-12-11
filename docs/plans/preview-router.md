@@ -195,7 +195,7 @@ ordinary record and the token cannot be arbitrated separately.
 
 ## The suite
 
-The router's own suite (`Source/SelfTestPreviewRouter.cpp`) grew by 42 checks
+The router's own suite (`Source/SelfTests/SelfTestPreviewRouter.cpp`) grew by 42 checks
 at the characterization and 21 with the move, from 0 checks to 63.
 
 The characterization wrote the routes' facts down at the level the owner would

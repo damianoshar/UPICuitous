@@ -106,7 +106,7 @@ g.drawRect (mr, 1.0f);
 
 ## The suite
 
-The score render's own suite (`Source/SelfTestScoreRender.cpp`) is the
+The score render's own suite (`Source/SelfTests/SelfTestScoreRender.cpp`) is the
 gesture's contract: it grew by five checks at the characterization and seven
 with the move, from 61 checks to 73.
 

@@ -109,7 +109,7 @@ they are left where they can still be reached by the window.
 
 ## The suite
 
-`Source/SelfTestRecoveryRepository.cpp` is the storage's own contract: 21
+`Source/SelfTests/SelfTestRecoveryRepository.cpp` is the storage's own contract: 21
 checks that pin what the repository does.
 
 - where the snapshots live (the user's own data folder);
@@ -138,7 +138,7 @@ touches the user's own data folder.
 - **The recovery's periodic write has no suite of its own.** The interval,
   the epoch check and the unsaved check are the service's, and the suite
   covers the storage under them. The behaviour of the service is pinned by
-  the crash-recovery checks in `Source/SelfTestFiles.cpp` and by the app's
+  the crash-recovery checks in `Source/SelfTests/SelfTestFiles.cpp` and by the app's
   own use of it.
 - **The snapshot's format still holds JUCE values** - that is the rest of
   the review's R020, and the plan defers it (§2).

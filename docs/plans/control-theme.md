@@ -125,7 +125,7 @@ and are not in this slice.
 
 ## The suite
 
-The controls' own suite (`Source/SelfTestControlTheme.cpp`) grew by 27 checks
+The controls' own suite (`Source/SelfTests/SelfTestControlTheme.cpp`) grew by 27 checks
 at the characterization and four with the move, from 0 checks to 31.
 
 It reads the controls through the components that own them:

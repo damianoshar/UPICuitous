@@ -84,7 +84,7 @@ depending on the machine's fonts.
 
 ## The gate
 
-`Source/SelfTestLayout.cpp` (R0.1, 40 checks since v1.35) is the contract: the
+`Source/SelfTests/SelfTestLayout.cpp` (R0.1, 40 checks since v1.35) is the contract: the
 card rank order, the placement order, no overlap, the cards and controls
 inside the window and the toolbar, determinism across a repeated layout and a
 resize round trip, the document untouched, the permanent strip at five

@@ -86,7 +86,7 @@ are the definition's behaviour, not its file format, so they stayed in
 
 ## The suite
 
-`Source/SelfTestFreqSpaceCodec.cpp` is the frequency space definition's own
+`Source/SelfTests/SelfTestFreqSpaceCodec.cpp` is the frequency space definition's own
 contract: 47 checks that reach the definition through the domain's headers
 alone - no `MainComponent`, no window, no component tree. It pins:
 

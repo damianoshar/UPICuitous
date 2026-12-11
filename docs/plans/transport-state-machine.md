@@ -146,7 +146,7 @@ told what the request does, so the shell knows whether this is a fresh run
 
 ## The suite
 
-The transport's own suite (`Source/SelfTestTransportMachine.cpp`) grew by 41
+The transport's own suite (`Source/SelfTests/SelfTestTransportMachine.cpp`) grew by 41
 checks at the characterization and 27 with the move, from 0 checks to 68.
 
 The characterization wrote the machine's facts down at the level the machine

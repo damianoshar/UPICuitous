@@ -71,7 +71,7 @@ so - so the assertion never fired and nothing changes.
 
 ## The suite
 
-`Source/SelfTestDomain.cpp` is the domain's own suite - 61 checks. It
+`Source/SelfTests/SelfTestDomain.cpp` is the domain's own suite - 61 checks. It
 exercises the domain through the domain's headers alone - no `MainComponent`,
 no window, no component tree (the harness it reports through is still the
 app's). It pins:

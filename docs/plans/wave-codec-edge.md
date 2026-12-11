@@ -65,7 +65,7 @@ digitising of a recording into a wave - stayed too, for the same reason.
 
 ## The suite
 
-`Source/SelfTestWaveCodec.cpp` is the wave's own contract: 29 checks that
+`Source/SelfTests/SelfTestWaveCodec.cpp` is the wave's own contract: 29 checks that
 reach the wave through the domain's headers alone - no `MainComponent`, no
 window, no component tree. It pins:
 

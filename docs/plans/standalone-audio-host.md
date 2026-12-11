@@ -85,7 +85,7 @@ device (release) and starts it (prepare).
 
 ## The suite
 
-`Source/SelfTestStandaloneAudio.cpp` grew from 0 to 7 checks at the
+`Source/SelfTests/SelfTestStandaloneAudio.cpp` grew from 0 to 7 checks at the
 characterization and to 16 with the move (4,229 -> 4,236 -> 4,245).
 
 The characterization wrote the device's facts down at the app level: the
@@ -123,4 +123,4 @@ business.
 - `Source/StandaloneAudioHost.h` - the adapter (header-only: the Android CMake
   list cannot be edited, so the `.jucer` lists it as a header and every build
   system sees it).
-- `Source/SelfTestStandaloneAudio.cpp` - the suite.
+- `Source/SelfTests/SelfTestStandaloneAudio.cpp` - the suite.

@@ -35,7 +35,17 @@ jobs:
         run: cmake --build Builds/App --config Release --target UPICuitous --parallel
 
       - name: Self-test
-        run: .\Builds\App\UPICuitous_artefacts\Release\UPICuitous.exe --selftest
+        shell: pwsh
+        run: |
+          # the app is a Windows GUI subsystem binary, so the call operator
+          # does not wait for it - the step would move on while the checks
+          # were still running, and a failing selftest would not fail the
+          # job. Start-Process waits and gives the step the real exit code
+          # (the selftest exits 1 when a check fails).
+          $app = ".\Builds\App\UPICuitous_artefacts\Release\UPICuitous.exe"
+          $p = Start-Process -FilePath $app -ArgumentList "--selftest" -Wait -PassThru
+          Write-Host "the selftest exited $($p.ExitCode)"
+          if ($p.ExitCode -ne 0) { throw "the selftest failed (exit $($p.ExitCode))" }
 
       - name: Configure VST3 plugin
         run: cmake -S Plugin -B Builds/Plugin -G "Visual Studio 18 2026" -A x64
@@ -48,6 +58,19 @@ jobs:
 
       - name: Run plugin smoke test
         run: .\Builds\Plugin\UPICuitousPluginSmokeTest_artefacts\Release\UPICuitousPluginSmokeTest.exe
+
+      - name: Check the README's numbers
+        # The README quotes the version, the number of the headless checks
+        # and the number of the smoke checks. The script that writes those
+        # numbers is the only thing that may change them, and this step
+        # proves that the file still agrees with the tree - so a new check
+        # cannot leave the document behind (M32).
+        shell: pwsh
+        run: |
+          $smoke = ".\Builds\Plugin\UPICuitousPluginSmokeTest_artefacts\Release\UPICuitousPluginSmokeTest.exe"
+          & $smoke | Out-File -Encoding utf8 smoke.log
+          if ($LASTEXITCODE -ne 0) { throw "the smoke test failed" }
+          ./scripts/update_release_numbers.ps1 -Check -SmokeLog smoke.log
 
       - name: Fetch pluginval
         run: powershell -ExecutionPolicy Bypass -File scripts/fetch_pluginval.ps1

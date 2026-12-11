@@ -31,6 +31,10 @@
 // boundary.
 class MidiHub
 {
+    // The suites drive the hub through this friend; its definition lives
+    // with the tests (Source/SelfTests/SelfTestAccess.h).
+    friend struct SelfTestAccess;
+
 public:
     // What a MIDI control can drive. The scrub transport will add its own
     // (an action, not a parameter) later.
@@ -247,32 +251,11 @@ public:
         return juce::jlimit (0.0f, 1.0f, (float) a.value / 127.0f);
     }
 
-    //--- the test hook --------------------------------------------------
-    // Injects a message as if it had come from the device. The channel is
-    // the app's channel index (0..15) - the same convention the binding
-    // and the monitor use.
-    void injectForTest (int type, int channel, int number, int value)
-    {
-        publishRaw (type, channel, number, value);
-    }
-
     // Injects a JUCE message the way the device and the plugin host do, so
     // that the channel conversion is the one the app really uses.
     void injectMessage (const juce::MidiMessage& m)
     {
         publish (m);
-    }
-
-    // The selftest replaces the device list and the opener, so that "the hub
-    // opens the device it was asked for, by identifier, and starts it" can
-    // be checked without a MIDI device.
-    using DeviceList = std::function<juce::Array<juce::MidiDeviceInfo>()>;
-    using Opener = std::function<std::unique_ptr<Device>(const juce::String& identifier,
-                                                           juce::MidiInputCallback* callback)>;
-    void setSeamsForTest (DeviceList l, Opener o)
-    {
-        deviceList = std::move (l);
-        opener = std::move (o);
     }
 
     static constexpr int kTypeCc = 0, kTypeNoteOn = 1, kTypeNoteOff = 2, kTypeOther = 3;
@@ -401,6 +384,9 @@ private:
     juce::String openId;
 
     // The device list and the opener (the seams the selftest replaces).
+    using DeviceList = std::function<juce::Array<juce::MidiDeviceInfo>()>;
+    using Opener = std::function<std::unique_ptr<Device>(const juce::String& identifier,
+                                                         juce::MidiInputCallback* callback)>;
     DeviceList deviceList = [] { return juce::MidiInput::getAvailableDevices(); };
     Opener opener = [] (const juce::String& identifier, juce::MidiInputCallback* cb)
         -> std::unique_ptr<Device>

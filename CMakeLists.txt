@@ -123,7 +123,7 @@ else()
     list(REMOVE_ITEM UPIC_SOURCES
         "${CMAKE_CURRENT_SOURCE_DIR}/Source/GuerreroUpicAdapter.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/Source/GuerreroUpicAdapter.h"
-        "${CMAKE_CURRENT_SOURCE_DIR}/Source/SelfTestGuerrero.cpp")
+        "${CMAKE_CURRENT_SOURCE_DIR}/Source/SelfTests/SelfTestGuerrero.cpp")
     target_compile_definitions(UPICuitous PRIVATE GUERRERO_INTEGRATION=0)
     set(GUERRERO_AVAILABLE FALSE)
 endif()

@@ -114,7 +114,7 @@ drawHintRight (help, 10.0f, juce::Colour (upic::score_chrome_theme::kHintSub), .
 
 ## The suite
 
-The score render's own suite (`Source/SelfTestScoreRender.cpp`) is the
+The score render's own suite (`Source/SelfTests/SelfTestScoreRender.cpp`) is the
 chrome's contract: it grew by six checks at the characterization and nine
 with the move, from 38 checks to 53.
 

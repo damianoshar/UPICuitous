@@ -74,4 +74,4 @@ rules still live in the canvas.
 - `Source/ScoreEditor.cpp` - the four definitions are gone; the gesture and
   the doors call `hitTester()`.
 - `Source/ScoreEditingTools.h` - the tools call `editor.hitTester()`.
-- `Source/SelfTestScoreHitTest.cpp` - unchanged.
+- `Source/SelfTests/SelfTestScoreHitTest.cpp` - unchanged.

@@ -91,7 +91,7 @@ g.setColour (juce::Colour (upic::score_guide_theme::kZoneTimeGrid));
 
 ## The suite
 
-The score render's own suite (`Source/SelfTestScoreRender.cpp`) is the guides'
+The score render's own suite (`Source/SelfTests/SelfTestScoreRender.cpp`) is the guides'
 contract: it grew by three checks at the characterization and five with the
 move, from 53 checks to 61.
 

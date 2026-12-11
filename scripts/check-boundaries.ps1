@@ -15,6 +15,7 @@
       B4  the plugin's two CMake targets carry the same, complete source list
       B5  the generated Visual Studio project lists every source file on disk
       B6  the Android build compiles every source file on disk
+      B7  no production translation unit calls a *ForTest accessor
 
     B3 and B5 catch the silent omission: a new .cpp that the Projucer does
     not know about is not compiled by the app project, so the gate would pass
@@ -28,6 +29,15 @@
     .jucer (scripts/fix_android.ps1 -SyncSources does the sync, and
     scripts/android_sources.ps1 knows how), because the committed snapshot of
     a generated file is allowed to lag - the build never uses a lagging list.
+
+    B7 keeps the test hooks out of production behaviour: a .cpp translation
+    unit must not call a *ForTest accessor. The hooks stay in the headers for
+    the suites in Source/SelfTests/; the offscreen screenshot harness in
+    Main.cpp is the one sanctioned caller, because it is documentation
+    tooling and the doors it uses are the only public way to load a piece and
+    move the playhead without a message loop. Header bodies are not scanned: a
+    hook that delegates to another hook is the seam itself, not production
+    behaviour.
 
     The check is a source-level check on purpose: it runs in a second, it
     needs no build, and it works on a tree that does not compile yet.
@@ -222,8 +232,13 @@ function Get-SourceCppFiles([string] $repoRoot) {
     $out = @()
     $dir = Join-Path $repoRoot "Source"
     if (-not (Test-Path $dir)) { return $out }
-    foreach ($f in (Get-ChildItem $dir -File -Filter "*.cpp" | Sort-Object Name)) {
-        $out += "Source/" + $f.Name
+    # Recurse: the selftests live in Source/SelfTests. The .vs directory is
+    # an editor cache, not part of the tree.
+    foreach ($f in (Get-ChildItem $dir -Recurse -File -Filter "*.cpp" |
+                    Where-Object { $_.FullName -notmatch '[\\/]\.' } |
+                    Sort-Object FullName)) {
+        $rel = $f.FullName.Substring($dir.Length + 1) -replace '\\', '/'
+        $out += "Source/" + $rel
     }
     return $out
 }
@@ -269,9 +284,12 @@ function Get-CMakeTargetSources([string] $repoRoot, [string] $target) {
 
 function Get-VisualStudioSourceFilesFromText([string] $text) {
     $out = @()
+    # The generated project may put a source in a subdirectory
+    # (Source\SelfTests\SelfTest.cpp); the manifest compares leaf names.
     foreach ($m in [regex]::Matches($text,
-             'ClCompile Include="\.\.[\\/]\.\.[\\/]Source[\\/]([A-Za-z0-9_]+\.cpp)"')) {
-        $out += $m.Groups[1].Value
+             'ClCompile Include="\.\.[\\/]\.\.[\\/]Source[\\/]([^"]+\.cpp)"')) {
+        $leaf = [IO.Path]::GetFileName(($m.Groups[1].Value -replace '\\', '/'))
+        $out += $leaf
     }
     return @($out | Sort-Object -Unique)
 }
@@ -311,7 +329,11 @@ function Get-TreeManifest([string] $repoRoot) {
         $androidReadable = Test-UpicAndroidSourceList $androidText
         if ($androidReadable) {
             $synced = Sync-UpicAndroidSourceList $androidText $jucerEntries
-            $androidSources = @(Get-UpicAndroidSourceEntries $synced | Where-Object { $_ -like '*.cpp' })
+            # the manifest compares leaf names; a test source may sit in a
+            # subdirectory (Source/SelfTests/...)
+            $androidSources = @(Get-UpicAndroidSourceEntries $synced |
+                                Where-Object { $_ -like '*.cpp' } |
+                                ForEach-Object { [IO.Path]::GetFileName(($_ -replace '\\', '/')) })
         }
     }
 
@@ -384,6 +406,32 @@ function Find-ManifestViolations($manifest) {
         }
         foreach ($n in @($manifest.AndroidSources | Where-Object { $names -notcontains $_ })) {
             $violations += "B6 the Android build compiles every source file: the Android build lists Source/$n, which is not on disk"
+        }
+    }
+    return $violations
+}
+
+function Find-TestHookCallViolations([hashtable] $contents, [string[]] $allowed) {
+    # B7: production behaviour must not reach a test hook. A call is a member
+    # access by a receiver ('.' or '->') to a name ending in ForTest; a
+    # definition (Class::name) and an inline declaration are not calls. The
+    # offscreen screenshot harness in Main.cpp is the one sanctioned entry
+    # point: it is documentation tooling, and the doors it uses are the only
+    # public way to load a piece and move the playhead off the message loop.
+    $violations = @()
+    $rx = [regex] '(?:\.|->)\s*(\w+ForTest)\s*\('
+    foreach ($rel in ($contents.Keys | Sort-Object)) {
+        if ($allowed -contains $rel) { continue }
+        $lineNo = 0
+        foreach ($line in ($contents[$rel] -split "`n")) {
+            $lineNo++
+            # a hook named in a line comment is not a call; block comments and
+            # string literals are left alone (the rule is about the code)
+            $code = ($line -split '//', 2)[0]
+            $m = $rx.Match($code)
+            if ($m.Success) {
+                $violations += "B7 no production translation unit calls a *ForTest accessor: $rel($lineNo) calls $($m.Groups[1].Value)()"
+            }
         }
     }
     return $violations
@@ -565,6 +613,25 @@ set_source_files_properties(
     $results += @{ Name = "the sync is idempotent"
                    Ok = ((Sync-UpicAndroidSourceList $synced $entries) -eq $synced) }
 
+    # a file in a subdirectory (Source/SelfTests) keeps its path in the list
+    $jucerSub = @'
+<JUCERPROJECT name="UPICuitous">
+  <SOURCES>
+    <GROUP>
+      <FILE id="a1" name="SelfTest.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTest.cpp"/>
+      <FILE id="a2" name="UpicModel.h" compile="0" resource="0" file="Source/UpicModel.h"/>
+    </GROUP>
+  </SOURCES>
+</JUCERPROJECT>
+'@
+    $subEntries = @(Get-UpicJucerSourceEntries $jucerSub)
+    $subSynced = Sync-UpicAndroidSourceList $androidText $subEntries
+    $results += @{ Name = "the Android source list keeps a subdirectory path"
+                   Ok = ($subSynced -match '"\.\./\.\./\.\./Source/SelfTests/SelfTest\.cpp"') }
+    $v = @(Get-UpicAndroidSourceEntries $subSynced | Where-Object { $_ -like '*.cpp' })
+    $results += @{ Name = "the Android reader returns the subdirectory path"
+                   Ok = ($v.Count -eq 1 -and $v -contains "SelfTests/SelfTest.cpp") }
+
     $cmakeText = @'
 target_sources(UPICuitousPlugin PRIVATE
     PluginProcessor.cpp
@@ -591,6 +658,46 @@ target_sources(UPICuitousPluginSmokeTest PRIVATE
     $v = @(Get-VisualStudioSourceFilesFromText $vcxText)
     $results += @{ Name = "the Visual Studio reader finds the Source entries"
                    Ok = ($v.Count -eq 2 -and $v -contains "MainComponent.cpp") }
+
+    $vcxSub = @'
+  <ItemGroup>
+    <ClCompile Include="..\..\Source\SelfTests\SelfTest.cpp" />
+  </ItemGroup>
+'@
+    $v = @(Get-VisualStudioSourceFilesFromText $vcxSub)
+    $results += @{ Name = "the Visual Studio reader finds a file in a subdirectory"
+                   Ok = ($v.Count -eq 1 -and $v -contains "SelfTest.cpp") }
+
+    # B7: production behaviour must not reach a test hook
+    $hookClean = @{ "Source/Engine.cpp" = "void run() { mc.go(); }`n" }
+    $v = @(Find-TestHookCallViolations $hookClean @())
+    $results += @{ Name = "a production file with no hook call has no violation"
+                   Ok = ($v.Count -eq 0) }
+
+    $hookArrow = @{ "Source/Engine.cpp" = "mc->loadForTest (url);`n" }
+    $v = @(Find-TestHookCallViolations $hookArrow @())
+    $results += @{ Name = "a production file that calls a hook through -> is a violation"
+                   Ok = ($v.Count -eq 1) }
+
+    $hookMember = @{ "Source/Engine.cpp" = "if (mc.goForTest()) return;`n" }
+    $v = @(Find-TestHookCallViolations $hookMember @())
+    $results += @{ Name = "a production file that calls a hook through . is a violation"
+                   Ok = ($v.Count -eq 1) }
+
+    $hookAllowed = @{ "Source/Main.cpp" = "mc->loadForTest (url);`n" }
+    $v = @(Find-TestHookCallViolations $hookAllowed @("Source/Main.cpp"))
+    $results += @{ Name = "the sanctioned harness file may call a hook"
+                   Ok = ($v.Count -eq 0) }
+
+    $hookDef = @{ "Source/Engine.cpp" = "void Engine::runForTest (int x) { }`n" }
+    $v = @(Find-TestHookCallViolations $hookDef @())
+    $results += @{ Name = "a hook definition is not a call"
+                   Ok = ($v.Count -eq 0) }
+
+    $hookComment = @{ "Source/Engine.cpp" = "// mc->loadForTest (url) is called by the suite`n" }
+    $v = @(Find-TestHookCallViolations $hookComment @())
+    $results += @{ Name = "a hook named in a comment is not a call"
+                   Ok = ($v.Count -eq 0) }
 
     $failed = 0
     foreach ($r in $results) {
@@ -631,6 +738,18 @@ foreach ($g in $juceFreeGroups) {
 }
 $violations += Find-ManifestViolations $manifest
 
+# B7: no production translation unit calls a *ForTest accessor. The only
+# allowed caller is the offscreen screenshot harness in Main.cpp.
+$productionCpp = @{}
+foreach ($rel in $manifest.SourceCpp) {
+    if ($rel -like "Source/SelfTests/*") { continue }
+    $p = Join-Path $root ($rel -replace '/', '\')
+    if (Test-Path $p) {
+        $productionCpp[$rel] = [IO.File]::ReadAllText($p, [Text.Encoding]::UTF8)
+    }
+}
+$violations += Find-TestHookCallViolations $productionCpp @("Source/Main.cpp")
+
 if ($violations.Count -gt 0) {
     Write-Host "dependency-boundary violations:" -ForegroundColor Red
     foreach ($v in $violations) { Write-Host "  $v" -ForegroundColor Red }
@@ -656,5 +775,6 @@ if ($manifest.AndroidPresent) {
 else {
     Write-Host "    B6 the generated Android project: not here (skipped)"
 }
-Write-Host "    dependency boundaries: 6 rules, 0 violations" -ForegroundColor Green
+Write-Host "    B7 no production translation unit calls a *ForTest accessor (the screenshot harness in Main.cpp is the one entry point)"
+Write-Host "    dependency boundaries: 7 rules, 0 violations" -ForegroundColor Green
 exit 0

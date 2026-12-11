@@ -182,7 +182,7 @@ const int idx2 = juce::jlimit (0, (int) channels.size() - 1,
 
 ## The suite
 
-`Source/SelfTestChannelControls.cpp` is the channel card's contract: 26
+`Source/SelfTests/SelfTestChannelControls.cpp` is the channel card's contract: 26
 checks that drive the real component - they press the card's button, pick
 from the card's dropdown and read the app's state.
 

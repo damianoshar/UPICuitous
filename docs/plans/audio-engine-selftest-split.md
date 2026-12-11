@@ -10,8 +10,8 @@ and `SelfTestEngine.cpp` into subsystem headers as it is after that phase.
 
 ## Why header-only
 
-The Android CMake list names `Source/SelfTestAudio.cpp` and
-`Source/SelfTestEngine.cpp` as the audio and engine test translation units
+The Android CMake list names `Source/SelfTests/SelfTestAudio.cpp` and
+`Source/SelfTests/SelfTestEngine.cpp` as the audio and engine test translation units
 and cannot be edited in this wave. A new `Source/*.cpp` would be invisible to
 that build, so the split is header-only: each `.cpp` includes its five
 headers and remains the one translation unit. The `.jucer` lists the
@@ -79,11 +79,11 @@ before.
 
 ## Files
 
-- `Source/SelfTestAudio.cpp` - the 13-line aggregator.
-- `Source/SelfTestAudioThread.h`, `SelfTestAudioLive.h`,
+- `Source/SelfTests/SelfTestAudio.cpp` - the 13-line aggregator.
+- `Source/SelfTests/SelfTestAudioThread.h`, `SelfTestAudioLive.h`,
   `SelfTestAudioRealtime.h`, `SelfTestAudioTransport.h`,
   `SelfTestAudioMaterial.h` - the five audio headers.
-- `Source/SelfTestEngine.cpp` - the 13-line aggregator.
-- `Source/SelfTestEngineShared.h`, `SelfTestEngineDsp.h`,
+- `Source/SelfTests/SelfTestEngine.cpp` - the 13-line aggregator.
+- `Source/SelfTests/SelfTestEngineShared.h`, `SelfTestEngineDsp.h`,
   `SelfTestEngineCursor.h`, `SelfTestEngineContinuity.h`,
   `SelfTestEngineGolden.h` - the five engine headers.

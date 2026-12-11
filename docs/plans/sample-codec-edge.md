@@ -82,7 +82,7 @@ edge of its own, and it is not this one.
 
 ## The suite
 
-`Source/SelfTestSampleCodec.cpp` is the sample slot's own contract: 71
+`Source/SelfTests/SelfTestSampleCodec.cpp` is the sample slot's own contract: 71
 checks that reach the slot through the domain's headers alone - no
 `MainComponent`, no window, no component tree. It pins:
 

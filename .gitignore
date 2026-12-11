@@ -51,6 +51,13 @@ Builds/MacOSX/
 # Release artifacts (build outputs)
 release-artifacts/
 
+# The old tracked source archive. It was last regenerated in November 2025
+# and carried a version name that no longer matched the app, so it looked
+# current while missing most of the tree (M31). The repository IS the source
+# and every release publishes its own assets, so the archive is not tracked
+# any more. A local copy stays on disk; it is simply not part of git.
+upic-clone-juce-release-*.zip
+
 # Generated JUCE library code (recreated by Projucer/CMake)
 JuceLibraryCode/
 

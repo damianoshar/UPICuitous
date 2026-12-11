@@ -57,7 +57,7 @@ before the phase.
 
 ## The suite
 
-`Source/SelfTestArc.cpp` is the arc's own contract: 87 checks that reach
+`Source/SelfTests/SelfTestArc.cpp` is the arc's own contract: 87 checks that reach
 the arc through the domain's headers alone - no `MainComponent`, no
 window, no component tree. It pins:
 

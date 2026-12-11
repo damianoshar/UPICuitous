@@ -132,7 +132,7 @@ waits for the release, so a drag is one change, not hundreds.
 
 ## The suite
 
-`Source/SelfTestGestureTransactions.cpp` is the transaction's own contract:
+`Source/SelfTests/SelfTestGestureTransactions.cpp` is the transaction's own contract:
 45 checks that drive the editor with synthesised mouse events and watch the
 document's own transaction (`Source/CommandDispatcher.h`).
 

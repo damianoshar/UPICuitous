@@ -112,7 +112,7 @@ add_library( ${BINARY_NAME}
     "../../../Source/GuerreroDialog.h"
     "../../../Source/GuerreroImport.h"
     "../../../Source/GuerreroProvenanceIO.h"
-    "../../../Source/SelfTestGuerrero.cpp"
+    "../../../Source/SelfTests/SelfTestGuerrero.cpp"
     "../../../Source/SelfTestAudio.cpp"
     "../../../Source/SelfTestAudioThread.h"
     "../../../Source/SelfTestAudioLive.h"

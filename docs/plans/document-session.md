@@ -198,7 +198,7 @@ is still how it reports a change (it calls the session's `reportChange()`).
 - a command that changes nothing is not an undo step and moves no counter;
 - a command that is still open when the next one begins is closed first.
 
-The suite that pins the rule is `Source/SelfTestCommands.cpp`; see below.
+The suite that pins the rule is `Source/SelfTests/SelfTestCommands.cpp`; see below.
 
 ### R3.5 - the edits
 
@@ -229,7 +229,7 @@ restore, a recovery) and the test door that installs a sample slot. A
 change outside a command is legal - R3.4 defined what it means.
 
 The suite that pins the new contract is
-`Source/SelfTestModelCommands.cpp`; see below.
+`Source/SelfTests/SelfTestModelCommands.cpp`; see below.
 
 ## Why the revision and the epoch are two counters
 
@@ -290,7 +290,7 @@ added).
 
 ## The suites
 
-`Source/SelfTestDocumentSession.cpp` is the document session's own
+`Source/SelfTests/SelfTestDocumentSession.cpp` is the document session's own
 contract for the state: 30 checks. It pins:
 
 - a fresh document: revision 0, epoch 0, no unsaved changes;
@@ -309,7 +309,7 @@ contract for the state: 30 checks. It pins:
   epoch, and they leave the piece unsaved;
 - two documents do not share a state.
 
-`Source/SelfTestUndoHistory.cpp` is the history's own contract: 59 checks.
+`Source/SelfTests/SelfTestUndoHistory.cpp` is the history's own contract: 59 checks.
 It pins:
 
 - a fresh document: nothing to undo, nothing to redo, no labels;
@@ -328,7 +328,7 @@ It pins:
   there, and falls back to the first wave when it is gone;
 - the transport: the undo does not silence the app.
 
-`Source/SelfTestSelection.cpp` is the selection's own contract: 27 checks.
+`Source/SelfTests/SelfTestSelection.cpp` is the selection's own contract: 27 checks.
 It pins:
 
 - a fresh document: the first wavetable and the first envelope are
@@ -345,7 +345,7 @@ It pins:
 - two documents keep their own selection;
 - a load leaves no arc selected.
 
-`Source/SelfTestCommands.cpp` is the command dispatcher's own contract: 29
+`Source/SelfTests/SelfTestCommands.cpp` is the command dispatcher's own contract: 29
 checks. It pins:
 
 - a change outside a command: the revision and the epoch move by one, the
@@ -360,7 +360,7 @@ checks. It pins:
 - two documents: independent;
 - an undo: a change that leaves the piece unsaved.
 
-`Source/SelfTestModelCommands.cpp` is the edits' own contract: 140 checks.
+`Source/SelfTests/SelfTestModelCommands.cpp` is the edits' own contract: 140 checks.
 It pins, for each of the nineteen edits the suite can drive:
 
 - the edit changes the document once (the revision advances by one);

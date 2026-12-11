@@ -2,7 +2,7 @@
 #include "MainComponent.h"
 #include "AndroidBars.h"
 #include "RecoveryRepository.h"
-#include "SelfTest.h"
+#include "SelfTests/SelfTest.h"
 
 #include "guerrero/core/CompositionIO.h"
 
@@ -85,7 +85,7 @@ static int writeScreenshot (const juce::String& commandLine)
 
     if (playhead >= 0.0)
     {
-        const double t = juce::jlimit (0.0, mc->pageDurationForTest(), playhead);
+        const double t = juce::jlimit (0.0, mc->pageForTest().durationSec, playhead);
         mc->seekPlayheadForTest (t);
         // the sample material's time bar follows the scrub position
         mc->sampleExtractScrubForTest (t);
@@ -160,96 +160,6 @@ static int checkHandoffDocument (const juce::String& commandLine)
     return projected > 0 ? 0 : 1;
 }
 
-//==============================================================================
-// The golden dump: a piece rendered offline at a given rate, with the
-// frequency contour beside it.
-//
-//   UPICuitous.exe --golden-dump <piece.upic.json> <out.wav> [sampleRate] [trace.csv]
-//
-// The render is the engine's own offline path, so the file is exactly what
-// the engine produces for that piece.  The FPGA RTL is checked against it:
-// the RTL plays the same score and the two renders are compared.
-//
-// The trace is the reference's frequency contour - the arcs' own frequency
-// at every millisecond - so a comparison can tell a pitch error apart from
-// a timing error.  It is optional.
-//
-// Returns 0 when the file was written.
-static int writeGoldenDump (const juce::String& commandLine)
-{
-    const auto args = juce::StringArray::fromTokens (commandLine, true);
-    const int i = args.indexOf ("--golden-dump");
-    if (i < 0 || i + 2 >= args.size())
-        return 1;
-
-    const juce::File piece (args[i + 1]);
-    const juce::File out (args[i + 2]);
-    const double sr = (i + 3 < args.size()) ? args[i + 3].getDoubleValue() : 48000.0;
-    const juce::File trace = (i + 4 < args.size()) ? juce::File (args[i + 4]) : juce::File();
-
-    if (! piece.existsAsFile())
-        return 2;
-    if (sr <= 0.0)
-        return 5;
-
-    // The loaded piece is "changed", so the app must not leave a recovery
-    // snapshot behind - a dump must not offer itself at the next start.
-    MainComponent::setRecoveryAllowed (false);
-
-    auto mc = std::make_unique<MainComponent> ();
-    if (! mc->loadFromURLForTest (juce::URL (piece)))
-        return 3;
-
-    auto model = mc->captureExportModel();
-    model.sr = sr;
-
-    if (! writePageToWavFile (out, model.page, model.waves, model.envs, model.slots,
-                              model.sr, model.masterGain, model.samplePitchMode,
-                              model.sampleGrainMs, model.liveGrainMs,
-                              &model.ampTables, &model.channels, -1, {}))
-        return 4;
-
-    // The frequency contour: the loudest arc's frequency at every
-    // millisecond of the page.  An arc that is not sounding at that time
-    // does not count, so a rest reads as a zero.
-    if (trace != juce::File())
-    {
-        trace.deleteFile();
-        if (auto stream = trace.createOutputStream())
-        {
-            const double dur = model.page.durationSec;
-            const int steps = (int) std::ceil (dur * 1000.0);
-            stream->setPosition (0);
-            stream->truncate();
-            stream->writeText ("t_ms,arc_id,freq\n", false, false, nullptr);
-
-            for (int k = 0; k <= steps; ++k)
-            {
-                const double t = (double) k / 1000.0;
-                int bestArc = 0;
-                double bestFreq = 0.0;
-                for (const auto& arc : model.page.arcs)
-                {
-                    if (arc.muted) continue;
-                    if (t < arc.startTime() || t > arc.endTime()) continue;
-                    const double f = arc.freqAt (t);
-                    if (f > bestFreq)
-                    {
-                        bestFreq = f;
-                        bestArc = arc.id;
-                    }
-                }
-                stream->writeText (juce::String (t, 3) + "," + juce::String (bestArc)
-                                   + "," + juce::String (bestFreq, 4) + "\n",
-                                   false, false, nullptr);
-            }
-            stream->flush();
-        }
-    }
-
-    return 0;
-}
-
 class UpicApplication : public juce::JUCEApplication
 {
 public:
@@ -273,16 +183,6 @@ public:
         {
             if (checkHandoffDocument (commandLine) != 0)
                 std::exit (1);
-            quit();
-            return;
-        }
-        if (commandLine.contains("--golden-dump"))
-        {
-            // The golden render: a piece rendered offline at a given rate,
-            // so the FPGA RTL can be checked against the engine's own
-            // output.  Nothing is shown, so the desktop is never disturbed.
-            if (writeGoldenDump (commandLine) != 0)
-                std::exit(1);
             quit();
             return;
         }

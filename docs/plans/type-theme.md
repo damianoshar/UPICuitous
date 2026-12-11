@@ -139,7 +139,7 @@ the checker's list is R8's business, and the suite pins the header instead.
 
 ## The suite
 
-The type's own suite (`Source/SelfTestTypeTheme.cpp`) grew by 34 checks at
+The type's own suite (`Source/SelfTests/SelfTestTypeTheme.cpp`) grew by 34 checks at
 the characterization and 9 with the move, from 0 checks to 43.
 
 It reads the app's type through the fonts themselves, not through pixels.

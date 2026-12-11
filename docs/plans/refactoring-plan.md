@@ -312,7 +312,7 @@ used (`juce::jmax`, `juce::jmin`, `juce::jlimit`) are the standard library's,
 with the same expressions and therefore the same results.
 
 **The contract.** A suite of the domain's own, written before the move:
-`Source/SelfTestDomain.cpp`, 61 checks that exercise the domain through the
+`Source/SelfTests/SelfTestDomain.cpp`, 61 checks that exercise the domain through the
 domain's headers alone - no `MainComponent`, no window, no component tree.
 
 **Gate.** The suite passes unchanged, the rest of the selftest is untouched,
@@ -333,7 +333,7 @@ gets. The bodies are the old members, body for body. The plan keeps the
 JUCE value types at the codec edge (R2).
 
 **The contract.** A suite of the arc's own, written before the move:
-`Source/SelfTestArc.cpp`, 87 checks that reach the arc through the
+`Source/SelfTests/SelfTestArc.cpp`, 87 checks that reach the arc through the
 domain's headers alone - no `MainComponent`, no window, no component tree.
 It pins the transformations, the interpolation and the codec, including
 the file's short keys.
@@ -357,7 +357,7 @@ direction is the point: the geometry knows the arc, the arc does not know
 the geometry. This is the review's R012.
 
 **The contract.** A suite of the geometry's own, written before the move:
-`Source/SelfTestArcGeometry.cpp`, 58 checks that reach the geometry
+`Source/SelfTests/SelfTestArcGeometry.cpp`, 58 checks that reach the geometry
 through the domain's headers alone - no `MainComponent`, no window, no
 component tree. It pins the frame, the bounds, the pitch centre, the
 write-back rule and each transform with its edges and its invariants.
@@ -383,7 +383,7 @@ the time map. The JUCE the page still sees comes from the types it holds
 code - that is the next step of the wave.
 
 **The contract.** A suite of the edge's own, written before the move:
-`Source/SelfTestPageCodec.cpp`, 73 checks that reach the page through the
+`Source/SelfTests/SelfTestPageCodec.cpp`, 73 checks that reach the page through the
 domain's headers alone. It pins the keys and their order, the optional
 keys, the clamps, the ids, the caps, the group's membership and the round
 trip.
@@ -408,7 +408,7 @@ colour stay JUCE's: the plan defers replacing the domain's value types
 one of the gate's JUCE-free groups.
 
 **The contract.** A suite of the group's own, written before the move:
-`Source/SelfTestArcGroup.cpp`, 43 checks that reach the group through the
+`Source/SelfTests/SelfTestArcGroup.cpp`, 43 checks that reach the group through the
 domain's headers alone. It pins the keys and their order, the optional keys,
 the id, the name, the colour, the membership, the clamps and the round trip.
 
@@ -436,7 +436,7 @@ the table's file format *is* the envelope's, and the table's four call sites
 move with it.
 
 **The contract.** A suite of the envelope's own, written before the move:
-`Source/SelfTestEnvelopeCodec.cpp`, 31 checks that reach the envelope
+`Source/SelfTests/SelfTestEnvelopeCodec.cpp`, 31 checks that reach the envelope
 through the domain's headers alone. It pins the keys and their order, the
 defaults the file uses (which are not the defaults the data uses), the id
 (which is not clamped at all), the points and their clamps, the cap and the
@@ -467,7 +467,7 @@ domain's value types (§2), so `Waveform.h` still asks for the JUCE header
 and the wave is not one of the gate's JUCE-free groups.
 
 **The contract.** A suite of the wave's own, written before the move:
-`Source/SelfTestWaveCodec.cpp`, 29 checks that reach the wave through the
+`Source/SelfTests/SelfTestWaveCodec.cpp`, 29 checks that reach the wave through the
 domain's headers alone. It pins the keys and their order, the defaults the
 file uses (which are not the defaults the data uses), the id (which is not
 clamped at all), the table (its length, its cap, and the fact that its
@@ -493,7 +493,7 @@ the colour stay JUCE's: the plan defers replacing the domain's value types
 one of the gate's JUCE-free groups.
 
 **The contract.** A suite of the channel's own, written before the move:
-`Source/SelfTestChannelCodec.cpp`, 54 checks that reach the channel through
+`Source/SelfTests/SelfTestChannelCodec.cpp`, 54 checks that reach the channel through
 the domain's headers alone. It pins the keys and their order (and the ones
 that are left out when they are at their default), the clamps (the id is
 clamped, unlike the envelope's and the wave's), the name and its 64-character
@@ -534,7 +534,7 @@ left half the format behind.
 `juce::File` and decodes it. Reading a file is an edge of its own.
 
 **The contract.** A suite of the sample slot's own, written before the move:
-`Source/SelfTestSampleCodec.cpp`, 71 checks that reach the slot through the
+`Source/SelfTests/SelfTestSampleCodec.cpp`, 71 checks that reach the slot through the
 domain's headers alone. It pins the keys and their order (and the ones that
 come only when they carry something), the clamps, the defaults the file uses
 (which are not the defaults the data uses), the two size checks the payload
@@ -563,7 +563,7 @@ helpers read a Scala file. Reading a file is an edge of its own - the same
 way the sample's file reading is.
 
 **The contract.** A suite of the tuning's own, written before the move:
-`Source/SelfTestTuningCodec.cpp`, 46 checks that reach the tuning through the
+`Source/SelfTests/SelfTestTuningCodec.cpp`, 46 checks that reach the tuning through the
 domain's headers alone. It pins the keys and their order, the clamps, the
 rules a scale has to follow (the base is 0 cents, the degrees must rise,
 they live in one octave, there are at most 256 of them) and the rule that a
@@ -588,7 +588,7 @@ library, the quantisation that uses the zones and the freehand curve
 simplification.
 
 **The contract.** A suite of the sieve zone's own, written before the move:
-`Source/SelfTestSieveCodec.cpp`, 65 checks that reach the zone through the
+`Source/SelfTests/SelfTestSieveCodec.cpp`, 65 checks that reach the zone through the
 domain's headers alone. It pins the keys and their order (and the two that
 come only when they carry something), the order independence of the times
 and the frequencies, the clamps, the defaults the file uses (which are not
@@ -621,7 +621,7 @@ include order of the files that happened to include it first. It now asks
 for it itself - a fix the phase's suite found.
 
 **The contract.** A suite of the performance sequence's own, written before
-the move: `Source/SelfTestPerformanceCodec.cpp`, 48 checks that reach the
+the move: `Source/SelfTests/SelfTestPerformanceCodec.cpp`, 48 checks that reach the
 sequence through the domain's headers alone. It pins the keys and their
 order (and the one that comes only when the sequence does not loop), the
 point's own three keys, the clamps, the cut of the name, the sort of the
@@ -651,7 +651,7 @@ are written - it is the format, and the writer's only use of it was the
 table.
 
 **The contract.** A suite of the definition's own, written before the move:
-`Source/SelfTestFreqSpaceCodec.cpp`, 47 checks that reach the definition
+`Source/SelfTests/SelfTestFreqSpaceCodec.cpp`, 47 checks that reach the definition
 through the domain's headers alone. It pins the keys and their order (and
 the ones that come only when they carry something), the point's own two
 keys, the Hz the points carry, the clamps, the rules a table has to follow
@@ -695,7 +695,7 @@ thread's "the model moved" signal. One thread must not have to know about
 the other's users.
 
 **The contract.** A suite of the session's own, written before the move:
-`Source/SelfTestDocumentSession.cpp`, 30 checks that read the document's
+`Source/SelfTests/SelfTestDocumentSession.cpp`, 30 checks that read the document's
 state through one door. It pins the fresh document, what one model change
 does, what a change that does not affect the piece does, what saving does,
 the undo rule the revision backs, that an undo and a redo are model
@@ -726,7 +726,7 @@ the session's two doors in its constructor - `capturePieceModel()` and
 undone piece gets the same checks and the same limits as a loaded one.
 
 **The contract.** A suite of the history's own, written before the move:
-`Source/SelfTestUndoHistory.cpp`, 59 checks. It pins the fresh document, one
+`Source/SelfTests/SelfTestUndoHistory.cpp`, 59 checks. It pins the fresh document, one
 edit, the undo, the redo, an undo with nothing to undo, the new branch, the
 open transaction, the two bounds, the selection and the transport.
 
@@ -756,7 +756,7 @@ The selection's *meaning* did not change: the same defaults, the same
 fallbacks, the same loader behaviour.
 
 **The contract.** A suite of the selection's own, written before the move:
-`Source/SelfTestSelection.cpp`, 27 checks. It pins the fresh document, what
+`Source/SelfTests/SelfTestSelection.cpp`, 27 checks. It pins the fresh document, what
 a load does to the selection, what deleting the selected item does to it,
 that two documents keep their own selection, and that a load leaves no arc
 selected.
@@ -821,7 +821,7 @@ be noticed, or the app would forget that the piece on the disk is older
 than the one on the screen.
 
 **The contract.** A suite of the command's own, written before the move:
-`Source/SelfTestCommands.cpp`, 29 checks. It pins a change outside a
+`Source/SelfTests/SelfTestCommands.cpp`, 29 checks. It pins a change outside a
 command, a change that does not affect the piece, one command, a command
 with two changes, a command that changes nothing, two commands, a
 command that was never closed, two documents and the undo.
@@ -917,7 +917,7 @@ changes the piece's layout but does not mark the model today, and this
 phase does not add a mark. A change outside a command is legal; R3.4
 defined what it means.
 
-**The contract.** `Source/SelfTestModelCommands.cpp`, written before the
+**The contract.** `Source/SelfTests/SelfTestModelCommands.cpp`, written before the
 move. It drives the edits through the shell's own doors (the named
 controls, the public methods, and the three doors added with the move -
 the workspace split's drag and the arc list's two per-arc controls), the
@@ -987,7 +987,7 @@ than a single success flag (§32). The plan defers the type migration
 that did not make it in, the parts that were adjusted) and the counts
 behind them. The wording of the messages does not change by a character.
 
-**The contract.** `Source/SelfTestPieceCodec.cpp`, written before the
+**The contract.** `Source/SelfTests/SelfTestPieceCodec.cpp`, written before the
 move. It pins what the loader does to a document today: what it refuses
 (a document that is not a piece is refused, and the piece is left alone),
 the defaults an old document gets, the clamps the numbers get, the sieve
@@ -1055,7 +1055,7 @@ broken JSON, unreadable), and `DocumentReadResult` and
 `DocumentWriteResult` carry the document or the reason. The wording of the
 messages does not change by a character.
 
-**The contract.** `Source/SelfTestDocumentIO.cpp`, written before the move.
+**The contract.** `Source/SelfTests/SelfTestDocumentIO.cpp`, written before the move.
 It pins what the adapter does today: the writer's refusal and its
 message, the write and what it says, the round trip, the failed write and
 the file that was there, the reader's refusals and their messages, and the
@@ -1101,7 +1101,7 @@ methods, body for body: the property names, the 8 MB piece cap, the
 of the checks and the wording of every refusal do not change by a
 character.
 
-**The contract.** `Source/SelfTestRecoveryRepository.cpp`, written before
+**The contract.** `Source/SelfTests/SelfTestRecoveryRepository.cpp`, written before
 the move. It pins where the snapshots live, the shape of a snapshot (the
 piece file, the sidecar's name, the piece JSON that points at it), the
 sidecars that are not used any more, the round trip, the cleanup and every
@@ -1151,7 +1151,7 @@ selected name becomes a file in the kind's own folder - moved inside the
 edge; it still does not guard the name (the listing produced it), while the
 reveal path still does.
 
-**The contract.** `Source/SelfTestLibraryRepository.cpp`, written before the
+**The contract.** `Source/SelfTests/SelfTestLibraryRepository.cpp`, written before the
 move, 47 checks. It pins where the library lives, the four folders and the
 shared table folder, the slug rules, the envelope and the atomic write, the
 publish refusals, the read refusals, the listing (the skipped files and the
@@ -1199,7 +1199,7 @@ the labels) and the wording of the hint lines do not change by a character.
 The `View` carries the mapping that used to live in the editor's five
 methods; the formulas are the same, body for body.
 
-**The contract.** `Source/SelfTestScoreRender.cpp`, written before the move,
+**The contract.** `Source/SelfTests/SelfTestScoreRender.cpp`, written before the move,
 18 checks. It paints the canvas off-screen into a `juce::Image` and pins the
 picture: the background and the frame, the grid (on and off), the A440 and C
 lines, the sample layer's Ref line, the arc's dot, the layer rule, the
@@ -1245,7 +1245,7 @@ for body: the clamping of a cursor outside the page, the deliberate
 along the border) and the sorting of a zone's corners do not change by a
 character.
 
-**The contract.** `Source/SelfTestCoordinateMapper.cpp`, written before the
+**The contract.** `Source/SelfTests/SelfTestCoordinateMapper.cpp`, written before the
 move, 14 checks. It reaches the mapping through the editor's own doors
 (`timeToX()`, `xToTime()`, `freqToY()`, `yToFreq()`, `zoneRectForTest()`) and
 pins: where time 0 and the page's end are on the screen, the round trips (a
@@ -1290,7 +1290,7 @@ for body: the 12-pixel grab band (20 for a touch), the nearest-first
 ordering, the layer rule, the 4-pixel slack on a zone's border, the
 topmost zone first and the eight handles do not change by a character.
 
-**The contract.** `Source/SelfTestScoreHitTest.cpp`, written before the
+**The contract.** `Source/SelfTests/SelfTestScoreHitTest.cpp`, written before the
 move, 34 checks. It reaches the hit testing through the editor's own doors
 (`arcsNearForTest()`, `pickArcForTest()`, `pickZoneForTest()`,
 `zoneHandleAtForTest()`) and, for the last group, through the editor's real
@@ -1344,7 +1344,7 @@ during a drag needs a toolbar click, which needs the pointer to be released
 first, so this cannot be reached by hand - it is the review's model made
 explicit.
 
-**The contract.** `Source/SelfTestEditingTools.cpp`, written before the
+**The contract.** `Source/SelfTests/SelfTestEditingTools.cpp`, written before the
 move, 45 checks. It drives the editor with synthesised mouse events - the
 way the app's own UI tests do it - and pins: the freehand stroke (one arc,
 the points sorted by time, the release's point part of the stroke, the
@@ -1400,7 +1400,7 @@ behind. And a gesture that changed nothing - a click that only takes an arc,
 a click that only takes a zone - still committed a step, because the release
 reported a change that had not happened.
 
-**The contract.** `Source/SelfTestGestureTransactions.cpp`, written before the
+**The contract.** `Source/SelfTests/SelfTestGestureTransactions.cpp`, written before the
 move, 45 checks. It drives the editor with synthesised mouse events and
 watches the document's own transaction (`Source/CommandDispatcher.h`): the
 stroke's transaction (it opens at the press with its label, it closes at the
@@ -1468,7 +1468,7 @@ description, and the app binds the roles to its widgets - so a control
 cannot be shown without a cell, and cannot sit in the card without being
 shown.
 
-**The contract.** `Source/SelfTestMaterialInspector.cpp`, written before the
+**The contract.** `Source/SelfTests/SelfTestMaterialInspector.cpp`, written before the
 move, 50 checks. It drives the real component: it clicks the four tab
 buttons and reads the card the layout built.
 
@@ -1569,9 +1569,9 @@ magnets only.
 
 **The contract.** Two suites, written before the move:
 
-- `Source/SelfTestSievePanel.cpp` - 28 checks at the characterization, 42
+- `Source/SelfTests/SelfTestSievePanel.cpp` - 28 checks at the characterization, 42
   after the move;
-- `Source/SelfTestFrequencyInspector.cpp` - 21 checks at the characterization,
+- `Source/SelfTests/SelfTestFrequencyInspector.cpp` - 21 checks at the characterization,
   29 after the move.
 
 Both drive the real component: they type into the fields, pick from the
@@ -1684,7 +1684,7 @@ card's and the panel's old one, and the Loop tooltip is the card's and the
 panel's old one.
 
 **The contract.** One suite, written before the move,
-`Source/SelfTestSequenceTransport.cpp` - 33 checks at the characterization, 45
+`Source/SelfTests/SelfTestSequenceTransport.cpp` - 33 checks at the characterization, 45
 after the move.
 
 It drives the real component: it presses the card's buttons, the panel's
@@ -1786,8 +1786,8 @@ offer the same items with the same ids, the depth covers the same domain, and
 the routing and the assignment are the old commands, body for body.
 
 **The contract.** Two suites, written before the move,
-`Source/SelfTestChannelControls.cpp` (19 checks at the characterization, 26
-after the move) and `Source/SelfTestModulationControls.cpp` (22 checks at the
+`Source/SelfTests/SelfTestChannelControls.cpp` (19 checks at the characterization, 26
+after the move) and `Source/SelfTests/SelfTestModulationControls.cpp` (22 checks at the
 characterization, 38 after the move).
 
 They drive the real component: they press the card's buttons, pick from the
@@ -1920,10 +1920,10 @@ the PM presets write the same voices, and the buttons say what they said. The
 golden render and the v0.29 fixture say so.
 
 **The contract.** Four suites, written before the move,
-`Source/SelfTestMidiSettings.cpp` (23 checks at the characterization, 28
-after the move), `Source/SelfTestSampleMaterial.cpp` (18 checks, 26),
-`Source/SelfTestLiveInput.cpp` (21 checks, 31) and
-`Source/SelfTestPhaseModulation.cpp` (17 checks, 26).
+`Source/SelfTests/SelfTestMidiSettings.cpp` (23 checks at the characterization, 28
+after the move), `Source/SelfTests/SelfTestSampleMaterial.cpp` (18 checks, 26),
+`Source/SelfTests/SelfTestLiveInput.cpp` (21 checks, 31) and
+`Source/SelfTests/SelfTestPhaseModulation.cpp` (17 checks, 26).
 
 They drive the real component: they press the buttons, pick from the dropdowns
 the user picks from, inject the hub's messages and read the app's piece. They
@@ -2028,7 +2028,7 @@ where they sat, the backdrop still closes seven of the eight shells, and the
 golden render and the v0.29 fixture say so.
 
 **The contract.** One suite, written before the move,
-`Source/SelfTestOverlayCard.cpp` (23 checks at the characterization, 38 after
+`Source/SelfTests/SelfTestOverlayCard.cpp` (23 checks at the characterization, 38 after
 the move).
 
 It pins:
@@ -2108,7 +2108,7 @@ card's outermost pixel exactly. The edge says the same thing once
 and the v0.29 fixture say so.
 
 **The contract.** One suite, written before the move,
-`Source/SelfTestCardTheme.cpp` (17 checks at the characterization, 26 after the
+`Source/SelfTests/SelfTestCardTheme.cpp` (17 checks at the characterization, 26 after the
 move).
 
 It paints each shell off-screen and reads the pixels - no window, no device and
@@ -2180,7 +2180,7 @@ and double-click inverses give the same points, and the golden render and the
 v0.29 fixture say so.
 
 **The contract.** One suite, written before the move,
-`Source/SelfTestCurvePlot.cpp` (18 checks at the characterization, 24 after
+`Source/SelfTests/SelfTestCurvePlot.cpp` (18 checks at the characterization, 24 after
 the move).
 
 It paints each editor off-screen and reads the pixels - no window, no device
@@ -2270,7 +2270,7 @@ same pixels.
 render and the v0.29 fixture say so.
 
 **The contract.** One suite, written before the move,
-`Source/SelfTestCanvasTheme.cpp` (18 checks at the characterization, 28 after
+`Source/SelfTests/SelfTestCanvasTheme.cpp` (18 checks at the characterization, 28 after
 the move).
 
 It paints each surface off-screen and reads the pixels - no window, no device
@@ -2350,7 +2350,7 @@ by name. The surface, the frame and the selected row are the same pixels.
 and the v0.29 fixture say so.
 
 **The contract.** One suite, written before the move,
-`Source/SelfTestListTheme.cpp` (13 checks at the characterization, 24 after
+`Source/SelfTests/SelfTestListTheme.cpp` (13 checks at the characterization, 24 after
 the move).
 
 It paints each shell off-screen and reads the pixels - no window, no device
@@ -2427,7 +2427,7 @@ the edge only says what each role is.
 **The behaviour is unchanged.** The grid looks the same, and the golden render
 and the v0.29 fixture say so.
 
-**The contract.** The score render's suite (`Source/SelfTestScoreRender.cpp`)
+**The contract.** The score render's suite (`Source/SelfTests/SelfTestScoreRender.cpp`)
 grew by three checks at the characterization and seven with the move, from 18
 to 28.
 
@@ -2499,7 +2499,7 @@ and how thick the frame is; the edge only says what each role is.
 **The behaviour is unchanged.** The zones look the same, and the golden render
 and the v0.29 fixture say so.
 
-**The contract.** The score render's suite (`Source/SelfTestScoreRender.cpp`)
+**The contract.** The score render's suite (`Source/SelfTests/SelfTestScoreRender.cpp`)
 grew by four checks at the characterization and six with the move, from 28 to
 38.
 
@@ -2582,7 +2582,7 @@ the canvas by the renderer.
 **The behaviour is unchanged.** The chrome looks the same, and the golden
 render and the v0.29 fixture say so.
 
-**The contract.** The score render's suite (`Source/SelfTestScoreRender.cpp`)
+**The contract.** The score render's suite (`Source/SelfTests/SelfTestScoreRender.cpp`)
 grew by six checks at the characterization and nine with the move, from 38 to
 53.
 
@@ -2653,7 +2653,7 @@ blends them over what is behind them.
 **The behaviour is unchanged.** The guides look the same, and the golden render
 and the v0.29 fixture say so.
 
-**The contract.** The score render's suite (`Source/SelfTestScoreRender.cpp`)
+**The contract.** The score render's suite (`Source/SelfTests/SelfTestScoreRender.cpp`)
 grew by three checks at the characterization and five with the move, from 53 to
 61.
 
@@ -2730,7 +2730,7 @@ the waves' side of the line and is not the theme's.
 **The behaviour is unchanged.** The gesture looks the same, and the golden
 render and the v0.29 fixture say so.
 
-**The contract.** The score render's suite (`Source/SelfTestScoreRender.cpp`)
+**The contract.** The score render's suite (`Source/SelfTests/SelfTestScoreRender.cpp`)
 grew by five checks at the characterization and seven with the move, from 61 to
 73.
 
@@ -2814,7 +2814,7 @@ roles.
 **The behaviour is unchanged.** The look is the same, and the golden render
 and the v0.29 fixture say so.
 
-**The contract.** The registry's own suite (`Source/SelfTestThemeRegistry.cpp`)
+**The contract.** The registry's own suite (`Source/SelfTests/SelfTestThemeRegistry.cpp`)
 grew by nineteen checks at the characterization and four with the move, from 0
 to 23.
 
@@ -2875,7 +2875,7 @@ status line stays on one line and the knob's fallback track is the slider's
 own area. The golden render and the v0.29 fixture say so.
 
 **The contract.** The look and feel's own suite
-(`Source/SelfTestLookAndFeel.cpp`) grew by twelve checks at the
+(`Source/SelfTests/SelfTestLookAndFeel.cpp`) grew by twelve checks at the
 characterization and one with the move, from 0 to 13.
 
 It reads the look and feel through the one door there is - the one the window
@@ -2944,7 +2944,7 @@ first is the typography's and the others are the other surfaces'.
 golden render and the v0.29 fixture say so.
 
 **The contract.** The controls' own suite
-(`Source/SelfTestControlTheme.cpp`) grew by 27 checks at the characterization
+(`Source/SelfTests/SelfTestControlTheme.cpp`) grew by 27 checks at the characterization
 and four with the move, from 0 to 31.
 
 It reads the controls through the components that own them:
@@ -3015,7 +3015,7 @@ editors' captions belong to those editors.
 **The behaviour is unchanged.** The text is painted in the same colours, and
 the golden render and the v0.29 fixture say so.
 
-**The contract.** The text's own suite (`Source/SelfTestTextTheme.cpp`) grew
+**The contract.** The text's own suite (`Source/SelfTests/SelfTestTextTheme.cpp`) grew
 by 15 checks at the characterization and three with the move, from 0 to 18.
 
 It reads the text through the components that own it:
@@ -3089,7 +3089,7 @@ window's background (`upic::uiBackground()`), not a role of its own.
 **The behaviour is unchanged.** The panel paints the same colours, and the
 golden render and the v0.29 fixture say so.
 
-**The contract.** The arc list's own suite (`Source/SelfTestArcListTheme.cpp`)
+**The contract.** The arc list's own suite (`Source/SelfTests/SelfTestArcListTheme.cpp`)
 grew by 18 checks at the characterization and one with the move, from 0 to
 19.
 
@@ -3174,7 +3174,7 @@ scale.
 **The behaviour is unchanged.** The app paints the same type, and the golden
 render and the v0.29 fixture say so.
 
-**The contract.** The type's own suite (`Source/SelfTestTypeTheme.cpp`) grew
+**The contract.** The type's own suite (`Source/SelfTests/SelfTestTypeTheme.cpp`) grew
 by 34 checks at the characterization and 9 with the move, from 0 to 43.
 
 The suite reads the type through the fonts themselves, not through pixels.
@@ -3292,7 +3292,7 @@ end the page again. So `play()` takes a preparation callback, runs it first
 and tells it what the request does (a fresh run rewinds and re-anchors; a
 cancelled fade does neither). The machine's `stop()` is the plain request.
 
-**The contract.** The transport's own suite (`Source/SelfTestTransportMachine.cpp`)
+**The contract.** The transport's own suite (`Source/SelfTests/SelfTestTransportMachine.cpp`)
 grew by 41 checks at the characterization and 27 with the move, from 0 to 68.
 
 The characterization wrote the machine's facts down at the level the machine
@@ -3364,7 +3364,7 @@ facts and the count sat ninety lines further down, at the other end of the
 class.
 
 **The contract.** The publisher's own suite
-(`Source/SelfTestSnapshotPublisher.cpp`) grew by 20 checks at the
+(`Source/SelfTests/SelfTestSnapshotPublisher.cpp`) grew by 20 checks at the
 characterization and 25 with the move, from 0 to 45.
 
 The characterization wrote the publication's facts down at the level the owner
@@ -3445,7 +3445,7 @@ shell's lambda: a scrub with no armed extraction preview does not publish a
 snapshot.
 
 **The contract.** The router's own suite
-(`Source/SelfTestPreviewRouter.cpp`) grew by 42 checks at the characterization
+(`Source/SelfTests/SelfTestPreviewRouter.cpp`) grew by 42 checks at the characterization
 and 21 with the move, from 0 to 63.
 
 The characterization wrote the routes' facts down at the level the owner would
@@ -3528,7 +3528,7 @@ equally narrow - a queued message-thread callback captures the shared gate,
 locks it, and checks `alive`; the destructor closes it under the same lock
 before any member is torn down.
 
-**The contract.** The runtime's own suite (`Source/SelfTestAudioRuntime.cpp`)
+**The contract.** The runtime's own suite (`Source/SelfTests/SelfTestAudioRuntime.cpp`)
 grew by 25 checks at the characterization and 19 with the move, from 0 to 44.
 
 The characterization wrote the facts down at the app level: a fresh shell has
@@ -3709,7 +3709,7 @@ the first open prepares the source exactly once - the old `initialise` ->
 player had no source during the first start. In plugin mode the host exists -
 the settings card needs a manager to show - but it never opens a device.
 
-**The contract.** `Source/SelfTestStandaloneAudio.cpp` grew from 0 to 7 checks
+**The contract.** `Source/SelfTests/SelfTestStandaloneAudio.cpp` grew from 0 to 7 checks
 at the characterization and to 16 with the move (4,229 -> 4,236 -> 4,245).
 
 The characterization wrote the device's facts down at the app level: the
@@ -3791,7 +3791,7 @@ The service reads `getURLResult()` once, so a call site cannot regress to
 selection: the default launcher captures the `shared_ptr` in JUCE's
 callback, the same rule the old call sites wrote out eight times.
 
-**The contract.** `Source/SelfTestPlatformAdapters.cpp` grew from 0 to 9
+**The contract.** `Source/SelfTests/SelfTestPlatformAdapters.cpp` grew from 0 to 9
 checks at the characterization and to 22 with the move (4,245 -> 4,254 ->
 4,267).
 
@@ -3837,7 +3837,7 @@ options) come later: the plan adapts them because the Windows gate builds
 through MSBuild, and the boundary check (R8.1) is the gate's enforcement. The
 suite split is the next half of R8 that the Windows gate can verify.
 
-**What moves.** The 4,831-line `Source/SelfTestModel.cpp` becomes a 16-line
+**What moves.** The 4,831-line `Source/SelfTests/SelfTestModel.cpp` becomes a 16-line
 aggregator over eight subsystem headers:
 
 - `SelfTestModelPitch.h` - the transform, the model math and the sieve (927
@@ -3887,7 +3887,7 @@ self-tests"). The review's R079-R085 (the CMake targets and the build
 options) stay later for the reason in §6.60: the Windows gate builds through
 MSBuild, and the boundary check (R8.1) is the gate's enforcement.
 
-**What moves.** `Source/SelfTestAudio.cpp` (2,982 lines) becomes a 13-line
+**What moves.** `Source/SelfTests/SelfTestAudio.cpp` (2,982 lines) becomes a 13-line
 aggregator over five headers:
 
 - `SelfTestAudioThread.h` - the audio thread (no allocation) and the
@@ -3902,7 +3902,7 @@ aggregator over five headers:
 - `SelfTestAudioMaterial.h` - the material's Ref and the material's own
   edits (496).
 
-`Source/SelfTestEngine.cpp` (1,585 lines) becomes a 13-line aggregator over
+`Source/SelfTests/SelfTestEngine.cpp` (1,585 lines) becomes a 13-line aggregator over
 five headers:
 
 - `SelfTestEngineShared.h` - the shared `withSlotRef` fixture (11);
@@ -3951,7 +3951,7 @@ behaviour"). Unlike R8.2/R8.3, the WP7 suite was one 2,717-line function
 with seven numbered section blocks, so the split extracts the blocks into
 six inline functions rather than moving whole top-level functions.
 
-**What moves.** `Source/SelfTestWP7.cpp` becomes a 37-line aggregator over a
+**What moves.** `Source/SelfTests/SelfTestWP7.cpp` becomes a 37-line aggregator over a
 shared fixture header and six behaviour headers:
 
 - `SelfTestWP7Shared.h` - the Windows include, the JUCE includes, the
@@ -4148,7 +4148,7 @@ Taken from the review's own §62 "patterns to avoid", plus the adaptations in
 | R5 UI decomposition | **R5.1, R5.2, R5.3, R5.4, R5.5, R5.6, R5.7, R5.8, R5.9, R5.10, R5.11, R5.12, R5.13, R5.14, R5.15, R5.16, R5.17, R5.18, R5.19, R5.20, R5.21, R5.22, R5.23, R5.24, R5.25 and R5.26 shipped** | `bf1ad70`, `e7dd14c`, `c2437c2`, `3b23d62`, `be94fc2`, `a563576`, `a3b3eb0`, `1d6ad4d`, `40f93dd`, `caaf6cd`, `4793e09`, `c960480`, `2cd45f1`, `39e7cbb`, `c84a287`, `9dbd160`, `3148d5d`, `60b7224`, `27c85a6`, `1112dc3`, `7ce31c9`, `cb6595c`, `14a2c83`, `4ba1c49`, `53f3ca0`, `167fa8e`, `d9e534d`, `4e73ff4`, `70ec20c`, `06413aa`, `8cd1a87`, `c375f08`, `fa16099`, `23fe4e7`, `b00f58b`, `b40f2f8`, `fdc20f0`, `c0938e5`, `5e126c4`, `72524c4`, `cfc5811`, `13e3998`, `c24fbc9`, `2396674`, `dedc62c`, `f4ed294`, `f1de4fd`, `545400d`, `c536d1d`, `70ffc34`, `90b5dfb`, `617992d`, `54d565d` | app selftest 4,009/4,009, the score canvas's render lives at an edge of its own (`Source/ScoreRenderer.h`) - the frame, the grid, the zones, the arcs, the gesture and the playhead - while the editor keeps the gesture, the selection and the commands; the canvas's coordinates live at an edge of their own (`Source/ScoreCoordinateMapper.h`) and the hit testing at another (`Source/ScoreHitTester.h`), so the drawing and the hit testing share one mapping; each drawing mode has its own controller (`Source/ScoreEditingTools.h`), so the mouse handlers no longer accumulate a condition per mode; each gesture has an explicit transaction (`Source/ScoreGestureTransaction.h`), so it ends in a command or in nothing - never in a dangling command; and the material inspector's contents live in one description (`Source/MaterialInspector.h`), so the material card and the visibility rules can no longer disagree. R5.7 gives the sieve and the frequency controls descriptions of their own (`Source/SievePanel.h`, `Source/FrequencyInspector.h`) and a shared cell vocabulary (`Source/InspectorCell.h`), so the time grid's divisions, the remainder list's text format and the ambitus's "Custom" item id are each written down once. R5.8 gives the sequence card and the performance transport one description of their own (`Source/SequenceTransport.h`), so the card's cells, the three surfaces' wording, the press rule, the tempo's domain and the page-duration fallback are each written down once. R5.9 gives the channel and the modulation controls descriptions of their own (`Source/ChannelControls.h`, `Source/ModulationControls.h`), so the two cards' cells, the channel list's item ids, the modulation list's items and ids, the target rule and the depth's domain are each written down once. R5.10 gives the MIDI settings, the sample material, the live input and the phase modulation descriptions of their own (`Source/MidiSettings.h`, `Source/SampleMaterial.h`, `Source/LiveInput.h`, `Source/PhaseModulation.h`), so the four learn rows' captions, the device list's item ids, the slot list's item ids, the pitch lists' items and ids, the level's and the input gain's domains, the operator counts, the six presets and the three knobs' domains are each written down once. R5.11 gives the overlay card shell one description (`Source/OverlayCard.h`), so the eight shells' card rectangle, their card's maximum size and the content's padding are each written down once. R5.12 gives the card shell one look (`Source/CardTheme.h`), so the eight shells' backdrop, card, border and corner radius are each written down once. R5.13 gives the curve editors one mapping (`Source/CurvePlot.h`), so the unit square, its inverse and the freehand rule are each written down once. R5.14 gives the canvases one look (`Source/CanvasTheme.h`), so the overlay and inspector surfaces' fill and border are each written down once. R5.15 gives the lists one look (`Source/ListTheme.h`), so the three lists' surface, border and selected row are each written down once. R5.16 gives the score's grid one look (`Source/ScoreGridTheme.h`), so the score canvas's five grid roles are each written down once. R5.17 gives the sieve zones one look (`Source/ScoreZoneTheme.h`), so the score canvas's four zone roles are each written down once. R5.18 gives the score's chrome one look (`Source/ScoreChromeTheme.h`), so the score canvas's six chrome roles are each written down once. R5.19 gives the score's guides one look (`Source/ScoreGuideTheme.h`), so the score canvas's three sieve-guide roles are each written down once. R5.20 gives the score's gesture one look (`Source/ScoreGestureTheme.h`), so the score canvas's three gesture roles are each written down once - the score's palette is now whole. R5.21 gives the app's whole look one owner (`Source/ThemeRegistry.h`), so every named role is written down once per theme, and a second theme is a table rather than a hunt through the renderer. R5.22 gives the app's look and feel an edge of its own (`Source/UpicLookAndFeel.h`), so the fonts, the icons and the knob's fallback track live in a file of their own instead of inside the window's shell. R5.23 gives the controls' look one owner (`Source/ControlTheme.h` over the registry's ninth slice), so the sliders, the button's face, the knob's disc and the knob's value editor are each written down once per theme. R5.24 gives the app's text one owner (`Source/TextTheme.h` over the registry's tenth slice), so the window's labels, the panels' labels, the lists' row text, the status line and the hints are each written down once per theme. R5.25 gives the arc list's palette one owner (`Source/ArcListTheme.h` over the registry's eleventh slice), so the panel's frame, the column header, the selected row's wash, the rows' titles and their columns, the Rev box and the mode box are each written down once per theme. R5.26 gives the app's type one owner (`Source/TypeTheme.h` over the registry's twelfth slice), so the panels' titles, the sections' labels, the rows' text, the hints, the plots' captions, the score canvas' labels, the knob's caption and the toggles' and the buttons' design sizes are each written down once per theme. The render's own suite 73/73, the mapper's own suite 14/14, the registry's own suite 27/27, the look and feel's own suite 13/13, the controls' own suite 31/31, the text's own suite 18/18, the arc list's own suite 19/19, the type's own suite 43/43, the hit tester's own suite 34/34, the tools' own suite 45/45, the transactions' own suite 45/45, the inspector's own suite 50/50, the sieve panel's own suite 42/42, the frequency inspector's own suite 29/29, the sequence transport's own suite 45/45, the channel controls' own suite 26/26, the modulation controls' own suite 38/38, the MIDI settings' own suite 28/28, the sample material's own suite 26/26, the live input's own suite 31/31, the phase modulation's own suite 26/26, the overlay card's own suite 38/38, the card theme's own suite 26/26, the curve plot's own suite 24/24, the canvas theme's own suite 28/28, the list theme's own suite 24/24, golden render `0x6d7571bdd80e3cd9` unchanged, legacy fixture `8BF28ABA7975` unchanged, plugin 0.38.0, smoke 22/22, pluginval strictness 5 SUCCESS. |
 | R6 Real-time audio | **shipped** | `aca31d9`, `b6e1662`, `94c03eb`, `7d0960b`, `0e0ef34`, `81ba0d5`, `a9f3156`, `de8609b` | app selftest 4,229/4,229, the transport's state and the table that moves it live at an edge of their own (`Source/TransportStateMachine.h`) - the four states, the two requests and the five edges - and the shell keeps the gain envelope, the engine reset, the playhead, the button and the mailbox; the transport's own suite 68/68, the machine's table walked on its own and the app walked through the same table agree cell by cell; the snapshot publication has an owner too (`Source/SnapshotPublisher.h`) - the handover, the policy (the epoch signal and the 2 s safety net) and the count - and the shell keeps the snapshot's content, the load and the capture that publish at once; the publisher's own suite 45/45, the publisher's policy walked on its own and the app walked through the same policy agree; the preview routes have an owner too (`Source/PreviewRouter.h`) - the token, the ordinary record and the arbitration table - and the shell keeps when a source claims, the transport question and the extraction panel; the router's own suite 63/63, the router's table walked on its own and the app walked through the same table agree; the audio runtime has an owner too (`Source/AudioRuntime.h`) - the preparation request/publication generations and the deferred-work gate - and the shell keeps the engine preparation, the host-thread deferral through JUCE's message queue, the callback body and the preview lifecycle boundary; the runtime's own suite 44/44, the runtime's generations and gate walked on its own and the app walked through the same generation contract agree, golden render `0x6d7571bdd80e3cd9` unchanged, legacy fixture `8BF28ABA7975` unchanged, plugin 0.38.0, smoke 22/22, pluginval strictness 5 SUCCESS, boundaries 5 rules / 0 violations (88 source files). |
 | R7 Plugin and platform | **R7.1 + R7.2 + R7.3 shipped** | `7f22f1a`, `427b50c`, `6bbb4d9`, `91c5bd5`, `3b7b5d6`, `3f0d7a5` | app selftest 4,267/4,267, the plugin's session has an owner of its own (`Plugin/PluginSession.h`) - the host's preparation and release, one host block (the MIDI, the transport, the bus channels and the render), the host state and its untrusted-blob checks, the latency callback and the component the editor attaches - while the processor keeps the JUCE host adapter (the bus layout, the playhead, the bus views and `createEditor`) and the shell keeps the application; the processor and the editor no longer include `MainComponent.h`, and only `PluginSession.cpp` does; the smoke test grew from 22 checks to 39 (15 at the characterization, 2 with the move) and covers processing with no editor, editor open/close during playback, state restore, repeated preparation/release, sample-rate and block-size changes, two independent instances and the editor's attachment; the stand-alone app's audio device has an adapter of its own (`Source/StandaloneAudioHost.h`) - the manager, the open and the close, the device callback and the prepare/release - while `MainComponent` is a `juce::AudioSource` and no longer inherits `juce::AudioAppComponent`; the settings overlay, the input count and the live-input reopen go through the host; the suite grew by 7 checks at the characterization and 9 with the move (4,229 -> 4,236 -> 4,245); the file and device platform APIs have edges of their own (`Source/ApplicationPaths.h`, `Source/FilePickerService.h`) - the app's folders, the chooser's request, lifetime and URL result, and the MIDI device list - while the shell keeps its words, the provider copy, the extension rule and the jobs; `PickedFile` and `MidiHub` stay as the platform file service and the MIDI device adapter; the suite grew by 9 checks at the characterization and 13 with the move (4,245 -> 4,254 -> 4,267); golden render `0x6d7571bdd80e3cd9` unchanged, legacy fixture `8BF28ABA7975` unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS, boundaries 5 rules / 0 violations (90 source files). |
-| R8 Build and tests | **R8.1 + R8.2 + R8.3 + R8.4 shipped** | `3c3293f`, `277b5c4`, `948e584`, `e953021`, `0744ba8`, `a8f08b8`, `6ab8870` | dependency boundaries 5 rules / 20 self-tests over five JUCE-free groups, the gate fails on a forbidden include, on a source the `.jucer` does not know and on a source missing from the plugin's list, app selftest 4,267/4,267, the model's 4,831-line self-test is split into eight subsystem headers over a 16-line aggregator (`Source/SelfTestModel*.h`), the audio's 2,982-line and engine's 1,585-line self-tests are split into five headers each over 13-line aggregators (`Source/SelfTestAudio*.h`, `Source/SelfTestEngine*.h`), the WP7's 2,717-line self-test is split into six behaviour headers plus a shared fixture over a 37-line aggregator (`Source/SelfTestWP7*.h`), the check bodies, names and order unchanged, all 4,267 PASS names identical before and after each split, the splits are header-only because the Android source list names the owning `.cpp` files, legacy fixture `8BF28ABA7975` unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS, boundaries 5 rules / 0 violations (90 source files). |
+| R8 Build and tests | **R8.1 + R8.2 + R8.3 + R8.4 shipped** | `3c3293f`, `277b5c4`, `948e584`, `e953021`, `0744ba8`, `a8f08b8`, `6ab8870` | dependency boundaries 5 rules / 20 self-tests over five JUCE-free groups, the gate fails on a forbidden include, on a source the `.jucer` does not know and on a source missing from the plugin's list, app selftest 4,267/4,267, the model's 4,831-line self-test is split into eight subsystem headers over a 16-line aggregator (`Source/SelfTests/SelfTestModel*.h`), the audio's 2,982-line and engine's 1,585-line self-tests are split into five headers each over 13-line aggregators (`Source/SelfTests/SelfTestAudio*.h`, `Source/SelfTests/SelfTestEngine*.h`), the WP7's 2,717-line self-test is split into six behaviour headers plus a shared fixture over a 37-line aggregator (`Source/SelfTests/SelfTestWP7*.h`), the check bodies, names and order unchanged, all 4,267 PASS names identical before and after each split, the splits are header-only because the Android source list names the owning `.cpp` files, legacy fixture `8BF28ABA7975` unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS, boundaries 5 rules / 0 violations (90 source files). |
 | R9 Integration and cleanup | **R9.1 + R9.2 shipped** | `149350b`, `9b5f55b`; docs `0f4346f` | app selftest 4,267/4,267, the four `ScoreEditor` hit-test forwards (`arcsNear`, `pickArc`, `pickZone`, `zoneHandleAt`) are gone, `ScoreEditor::hitTester()` is public, the tools, the editor's gesture and the four self-test doors ask it directly, the hit tester's own suite 34/34, the answers body for body unchanged, the PASS names and order identical before and after, golden render `0x6d7571bdd80e3cd9` unchanged, legacy fixture `8BF28ABA7975` unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS, boundaries 5 rules / 0 violations (90 source files). The architecture decisions and migration guide are published in `UPICuitous-docs/docs/architecture/` (13 files, six ADRs, the boundary note brought up to date, a link check clean), R074 (shared interchange fixtures) is deferred (it depends on the Guerrero/GENDY contracts, R072/R073), R100 ("Copy filtered backlog") is the review's planning-checklist meta-item, not a deliverable. |
 | Audit F1 + F3 - the Android build | **shipped** | `d3869aa` | the Android build's source list is derived from the `.jucer` instead of read out of a stale snapshot (`scripts/android_sources.ps1`, `scripts/fix_android.ps1 -SyncSources`), the Android job and the release job sync it before they build, the boundary check grew a B6 rule ("the Android build compiles every source file on disk") and the check now runs in the CI (a `boundaries` job and the Windows job), the checker's own tests grew from 20 to 28, the debug APK builds and links again (the 21 symbols the link was missing are defined), golden render `0x6d7571bdd80e3cd9` unchanged, legacy fixture `8BF28ABA7975` unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS, boundaries 6 rules / 0 violations (90 source files). |
 | UPIC-278 - the device settings | **shipped** | `a59cea2`, `5d3f649` | the app remembers the audio device and the MIDI input, so a restart does not cost the two choices again: the choice has a shape of its own (`Source/DeviceSettings.h` - the type, the output, the input and the MIDI identifier, the store's codec and the decision about what can still be used), the audio half travels as the platform's own `DEVICESETUP` state and the MIDI half by its identifier, the choices live in the store the session settings already use under their own key ("devices"), the restore happens before the first open (the saved device is the one that opens) and the save at the three points where the choice can change; the live-input re-open no longer resets the device to the type's default (it re-opens with the setup of the device that is open) - measured on a four-output machine, the old call lost the choice and the new one keeps it; the selftest never opens a saved device (the persistence is off there, and the suite proves it); the suite grew by 14 checks (4,267 -> 4,281), golden render `0x6d7571bdd80e3cd9` unchanged, legacy fixture `8BF28ABA7975` unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS, boundaries 6 rules / 0 violations (90 source files). See [`device-settings-edge.md`](device-settings-edge.md). |
@@ -4170,9 +4170,9 @@ Three characterization suites, 61 new checks, no production-code change:
 
 | Suite | File | Checks | Pins |
 |---|---|---|---|
-| Layout | `Source/SelfTestLayout.cpp` | 30 | The card rank order and placement at five viewports (1600×1000, 1280×800, 1024×700, 800×600, 460×360), no overlap, the cards inside the window and the toolbar, every toolbar control on a card, determinism (twice, and after a resize and back), the document untouched, the permanent strip at every size. |
-| Document | `Source/SelfTestDocument.cpp` | 10 | A piece with every optional feature (WP2 table, WP4 sequence, WP5 modulation, WP6 channel, M4 tuning, WP9 workspace) keeps its banks and the arcs' material names through load and save, the canonical form is stable across save/load/save, a non-piece is rejected without touching the active piece, and a plain piece does not grow the optional properties. |
-| Transport and preview | `Source/SelfTestTransport.cpp` | 21 | Play and Stop from each of the four states (including the no-ops and the cancelled fade), previews refused while the transport is not stopped, one route at a time, a stale cancel cannot release a newer route, Play from Stopped cancels the routes. |
+| Layout | `Source/SelfTests/SelfTestLayout.cpp` | 30 | The card rank order and placement at five viewports (1600×1000, 1280×800, 1024×700, 800×600, 460×360), no overlap, the cards inside the window and the toolbar, every toolbar control on a card, determinism (twice, and after a resize and back), the document untouched, the permanent strip at every size. |
+| Document | `Source/SelfTests/SelfTestDocument.cpp` | 10 | A piece with every optional feature (WP2 table, WP4 sequence, WP5 modulation, WP6 channel, M4 tuning, WP9 workspace) keeps its banks and the arcs' material names through load and save, the canonical form is stable across save/load/save, a non-piece is rejected without touching the active piece, and a plain piece does not grow the optional properties. |
+| Transport and preview | `Source/SelfTests/SelfTestTransport.cpp` | 21 | Play and Stop from each of the four states (including the no-ops and the cancelled fade), previews refused while the transport is not stopped, one route at a time, a stale cancel cannot release a newer route, Play from Stopped cancels the routes. |
 
 Test family after R0: 14 files, 938 KB, 19,296 lines (was 11 files,
 905 KB). The `MainComponent` family is unchanged: 13 files, 762 KB,
@@ -4223,7 +4223,7 @@ panels below the toolbar and `MainComponent` applies them.
 | `resized()` | 1,051 lines | 989 lines |
 | `MainComponentLayout.cpp` | 2,127 lines / 100,013 bytes | 2,066 lines / 96,558 bytes |
 | the engine | - | `BottomLayoutEngine.h` 101 + `BottomLayoutEngine.cpp` 273 lines |
-| the suite | - | `Source/SelfTestBottomLayout.cpp`, 71 checks |
+| the suite | - | `Source/SelfTests/SelfTestBottomLayout.cpp`, 71 checks |
 
 The engine's types: `EditorColumnLayout`, `VoiceLayout`, `TabStripLayout`,
 `BottomLayoutConstraints`, `BottomLayoutResult`, and the entry points
@@ -4269,7 +4269,7 @@ any layout geometry of its own.
 | `MainComponentLayout.cpp` | 2,066 lines / 96,558 bytes | 2,088 lines / 95,830 bytes |
 | the engine | - | `OverlayLayoutEngine.h` 64 + `OverlayLayoutEngine.cpp` 123 lines |
 | the shared rectangle | - | `Source/LayoutRect.h`, 79 lines |
-| the suite | - | `Source/SelfTestOverlayLayout.cpp`, 76 checks |
+| the suite | - | `Source/SelfTests/SelfTestOverlayLayout.cpp`, 76 checks |
 
 The engine's types: `AudioOverlayLayout`, `SettingsOverlayLayout`,
 `ClearOverlayLayout`, and the entry points `layoutAudioOverlay()`,
@@ -4364,7 +4364,7 @@ the model stands on no longer depend on JUCE.
 |---|---|---|
 | the domain's numeric core | 4 headers, 3 of them including `<JuceHeader.h>` | 4 headers, no JUCE header |
 | the numeric helpers | `juce::jmax` / `jmin` / `jlimit` | `std::max` / `std::min` / `std::clamp` |
-| the domain's own suite | - | `Source/SelfTestDomain.cpp`, 61 checks |
+| the domain's own suite | - | `Source/SelfTests/SelfTestDomain.cpp`, 61 checks |
 | the gate's JUCE-free groups | 1 (the layout engines) | 2 (the layout engines, the domain's numeric core) |
 
 The four headers are `UpicConstants.h` (the units - the frequency range, the
@@ -4383,7 +4383,7 @@ and `std::min (a,b)` are both `b < a ? b : a`, and `jlimit (lo,hi,v)` and
 behaviour is therefore the same - all three leave a NaN unchanged, which is
 exactly why the domain has its own `clampFinite`.
 
-The suite came first. `Source/SelfTestDomain.cpp` (61 checks) was written
+The suite came first. `Source/SelfTests/SelfTestDomain.cpp` (61 checks) was written
 against the headers as they were, and it passes unchanged after the move. It
 pins the units (A4 is 440 Hz, the round trip, the clamping; the pitch
 space's ends and its logarithmic middle; the page's own interval, including
@@ -4421,7 +4421,7 @@ The arc's codec edge: the model's central type no longer depends on JUCE.
 |---|---|---|
 | the arc | `Source/Arc.h`, 582 lines, including `<JuceHeader.h>` | `Source/Arc.h`, 524 lines, no JUCE header |
 | the codec | two members of the class | `Source/ArcCodec.h`, two free functions |
-| the arc's own suite | - | `Source/SelfTestArc.cpp`, 87 checks |
+| the arc's own suite | - | `Source/SelfTests/SelfTestArc.cpp`, 87 checks |
 | the gate's JUCE-free groups | 2 (the layout engines, the domain's numeric core) | 3 (the layout engines, the domain's numeric core, the arc) |
 
 The two members became `upic::arcToVar (const Arc&)` and `upic::arcFromVar
@@ -4433,7 +4433,7 @@ step - `juce::jmax`, `juce::jmin` and `juce::jlimit` became `std::max`,
 `std::min` and `std::clamp`, the same substitution R2.1 made in the
 numeric core, with the same expressions and therefore the same results.
 
-The suite came first. `Source/SelfTestArc.cpp` (87 checks) was written
+The suite came first. `Source/SelfTests/SelfTestArc.cpp` (87 checks) was written
 against the arc as it was, and it passes unchanged after the move; it
 reaches the codec through two helpers at the top of the file, so the
 rename touched the suite in one place only. It pins the arc's defaults,
@@ -4476,7 +4476,7 @@ R012.
 |---|---|---|
 | the arc | `Source/Arc.h`, 524 lines: the data and the geometry | `Source/Arc.h`, 264 lines: the data only |
 | the geometry | in the same file | `Source/ArcGeometry.h`, 291 lines |
-| the geometry's own suite | - | `Source/SelfTestArcGeometry.cpp`, 58 checks |
+| the geometry's own suite | - | `Source/SelfTests/SelfTestArcGeometry.cpp`, 58 checks |
 | the gate's JUCE-free groups | 3 (the layout engines, the domain's numeric core, the arc) | 4 (the layout engines, the domain's numeric core, the arc, the arc's geometry) |
 
 The whole WP8 block moved, the same text in the same order: the frame (the
@@ -4496,7 +4496,7 @@ before the build. The negative test was run on the tree: `#include
 <JuceHeader.h>` in `ArcGeometry.h` fails the gate with the file and the
 line named.
 
-The suite came first. `Source/SelfTestArcGeometry.cpp` (58 checks) was
+The suite came first. `Source/SelfTests/SelfTestArcGeometry.cpp` (58 checks) was
 written against the geometry where it was, and it passes unchanged after
 the move; it reaches the geometry through one include, so the move touched
 the suite in one place. It pins the frame (the times to 0..1, the ambitus
@@ -4528,7 +4528,7 @@ R020, "Remove unnecessary JUCE dependencies from domain", one step further.
 |---|---|---|
 | the page | `Source/Page.h`, 547 lines: the data, the rules and the file format | `Source/Page.h`, 381 lines: the data and the rules, no JUCE header |
 | the page's codec | two members of the class | `Source/PageCodec.h`, 214 lines: `pageToVar` and `pageFromVar` |
-| the page's own suite | - | `Source/SelfTestPageCodec.cpp`, 73 checks |
+| the page's own suite | - | `Source/SelfTests/SelfTestPageCodec.cpp`, 73 checks |
 | the gate's JUCE-free groups | 4 (the layout engines, the domain's numeric core, the arc, the arc's geometry) | 5 (the same, plus the page) |
 
 The two members became two free functions:
@@ -4563,7 +4563,7 @@ The JUCE the page still sees comes from the types it holds (the group's
 the next step of the wave: the `juce::String` and the `juce::Colour` leave
 the domain's data.
 
-The suite came first. `Source/SelfTestPageCodec.cpp` (73 checks) was
+The suite came first. `Source/SelfTests/SelfTestPageCodec.cpp` (73 checks) was
 written against the codec where it was, and it passes unchanged after the
 move; it reaches the codec through one door (the `encode` / `decode`
 helpers at the top of the file), so the move touched the suite in one
@@ -4608,7 +4608,7 @@ third codec edge, after the arc's (R2.2) and the page's (R2.4).
 |---|---|---|
 | the group | `Source/ArcGroup.h`, 112 lines: the data and the file format | `Source/ArcGroup.h`, 65 lines: the data only |
 | the group's codec | two members of the class | `Source/ArcGroupCodec.h`, 79 lines: `arcGroupToVar` and `arcGroupFromVar` |
-| the group's own suite | - | `Source/SelfTestArcGroup.cpp`, 43 checks |
+| the group's own suite | - | `Source/SelfTests/SelfTestArcGroup.cpp`, 43 checks |
 | the gate's JUCE-free groups | 5 | 5 (the group is not one of them - its value types are deferred, §2) |
 
 The two members became two free functions:
@@ -4638,7 +4638,7 @@ include no project header at all could not be expressed. No group uses one
 yet - the leaf rule is for the day the domain's value types move - but the
 rule is now correct, and two self-tests cover it (18 → 20).
 
-**The suite came first.** `Source/SelfTestArcGroup.cpp` (43 checks) was
+**The suite came first.** `Source/SelfTests/SelfTestArcGroup.cpp` (43 checks) was
 written against the codec where it was, and it passes unchanged after the
 move. It reaches the codec through one door (the `encode` / `decode` helpers
 at the top of the file) and reads the name and the colour through two more
@@ -4682,7 +4682,7 @@ group's (R2.5).
 |---|---|---|
 | the envelope | `Source/Envelope.h`, 86 lines: the data and the file format | `Source/Envelope.h`, 61 lines: the data only |
 | the envelope's codec | two members of the class | `Source/EnvelopeCodec.h`, 56 lines: `envelopeToVar` and `envelopeFromVar` |
-| the envelope's own suite | - | `Source/SelfTestEnvelopeCodec.cpp`, 31 checks |
+| the envelope's own suite | - | `Source/SelfTests/SelfTestEnvelopeCodec.cpp`, 31 checks |
 | the gate's JUCE-free groups | 5 | 5 (the envelope is not one of them - its value types are deferred, §2) |
 
 The two members became two free functions:
@@ -4718,7 +4718,7 @@ it first. The suite reaches the envelope on its own, so the header now says
 what it uses - the same include `Arc.h` and `Channel.h` already have. No
 behaviour changes.
 
-**The suite came first.** `Source/SelfTestEnvelopeCodec.cpp` (31 checks) was
+**The suite came first.** `Source/SelfTests/SelfTestEnvelopeCodec.cpp` (31 checks) was
 written against the codec where it was, and it passes unchanged after the
 move. It reaches the codec through one door (the `encode` / `decode` helpers
 at the top of the file) and reads the name and the colour through two more
@@ -4764,7 +4764,7 @@ codec edge, after the arc's (R2.2), the page's (R2.4), the arc group's
 |---|---|---|
 | the wave | `Source/Waveform.h`, 139 lines: the data and the file format | `Source/Waveform.h`, 108 lines: the data only |
 | the wave's codec | two members of the class | `Source/WaveformCodec.h`, 61 lines: `waveformToVar` and `waveformFromVar` |
-| the wave's own suite | - | `Source/SelfTestWaveCodec.cpp`, 29 checks |
+| the wave's own suite | - | `Source/SelfTests/SelfTestWaveCodec.cpp`, 29 checks |
 | the gate's JUCE-free groups | 5 | 5 (the wave is not one of them - its value types are deferred, §2) |
 
 The two members became two free functions:
@@ -4793,7 +4793,7 @@ as before this phase.
 digitising of a recording - are the wave's behaviour, not its file format,
 so they stayed in `Waveform.h`.
 
-**The suite came first.** `Source/SelfTestWaveCodec.cpp` (29 checks) was
+**The suite came first.** `Source/SelfTests/SelfTestWaveCodec.cpp` (29 checks) was
 written against the codec where it was, and it passes unchanged after the
 move. It reaches the codec through one door (the `encode` / `decode` helpers
 at the top of the file) and reads the name and the colour through two more
@@ -4842,7 +4842,7 @@ group's (R2.5), the envelope's (R2.6) and the wave's (R2.7).
 |---|---|---|
 | the channel | `Source/Channel.h`, 168 lines: the data and the file format | `Source/Channel.h`, 123 lines: the data only |
 | the channel's codec | two members of the class | `Source/ChannelCodec.h`, 77 lines: `channelToVar` and `channelFromVar` |
-| the channel's own suite | - | `Source/SelfTestChannelCodec.cpp`, 54 checks |
+| the channel's own suite | - | `Source/SelfTests/SelfTestChannelCodec.cpp`, 54 checks |
 | the gate's JUCE-free groups | 5 | 5 (the channel is not one of them - its value types are deferred, §2) |
 
 The two members became two free functions:
@@ -4877,7 +4877,7 @@ includes `Channel.h` *before* it includes `Piece.h`. The header now says
 what it uses (`#include "ChannelCodec.h"`, which carries `Channel.h` with
 it), so it stands on its own. No behaviour changes.
 
-**The suite came first.** `Source/SelfTestChannelCodec.cpp` (54 checks) was
+**The suite came first.** `Source/SelfTests/SelfTestChannelCodec.cpp` (54 checks) was
 written against the codec where it was, and it passes unchanged after the
 move. It reaches the codec through one door (the `encode` / `decode` helpers
 at the top of the file) and reads the name and the colour through two more
@@ -4933,7 +4933,7 @@ group's (R2.5), the envelope's (R2.6), the wave's (R2.7) and the channel's
 |---|---|---|
 | the sample slot | `Source/Sample.h`, 411 lines: the data, the behaviour and the file format | `Source/Sample.h`, 286 lines: the data and the behaviour |
 | the sample slot's codec | four members of the class | `Source/SampleCodec.h`, 156 lines: `sampleSlotToPcm16`, `sampleSlotToVar` (twice) and `sampleSlotFromVar` |
-| the sample slot's own suite | - | `Source/SelfTestSampleCodec.cpp`, 71 checks |
+| the sample slot's own suite | - | `Source/SelfTests/SelfTestSampleCodec.cpp`, 71 checks |
 | the gate's JUCE-free groups | 5 | 5 (the sample slot is not one of them - its value types are deferred, §2) |
 
 The members became free functions:
@@ -4971,7 +4971,7 @@ its file format, so they stayed in `Sample.h`.
 **The file reading is still in the domain.** `loadSampleFile` reads a
 `juce::File` and decodes it. Reading a file is an edge of its own.
 
-**The suite came first.** `Source/SelfTestSampleCodec.cpp` (71 checks) was
+**The suite came first.** `Source/SelfTests/SelfTestSampleCodec.cpp` (71 checks) was
 written against the codec where it was, and it passes unchanged after the
 move. It reaches the codec through one door (the `encode` / `decode` helpers
 at the top of the file) and reads the name through one more helper, so the
@@ -5026,7 +5026,7 @@ group's (R2.5), the envelope's (R2.6), the wave's (R2.7), the channel's
 |---|---|---|
 | the tuning | `Source/Tuning.h`, 505 lines: the data, the behaviour and the file format | `Source/Tuning.h`, 468 lines: the data and the behaviour |
 | the tuning's codec | two members of the class | `Source/TuningCodec.h`, 65 lines: `tuningToVar` and `tuningFromVar` |
-| the tuning's own suite | - | `Source/SelfTestTuningCodec.cpp`, 46 checks |
+| the tuning's own suite | - | `Source/SelfTests/SelfTestTuningCodec.cpp`, 46 checks |
 | the gate's JUCE-free groups | 5 | 5 (the tuning is not one of them - its value types are deferred, §2) |
 
 The two members became two free functions:
@@ -5059,7 +5059,7 @@ format, so they stayed in `Tuning.h`.
 helpers read a Scala file. Reading a file is an edge of its own - the same
 way the sample's file reading is.
 
-**The suite came first.** `Source/SelfTestTuningCodec.cpp` (46 checks) was
+**The suite came first.** `Source/SelfTests/SelfTestTuningCodec.cpp` (46 checks) was
 written against the codec where it was, and it passes unchanged after the
 move. It reaches the codec through one door (the `encode` / `decode` helpers
 at the top of the file) and reads the name through one more helper, so the
@@ -5107,7 +5107,7 @@ group's (R2.5), the envelope's (R2.6), the wave's (R2.7), the channel's
 |---|---|---|
 | the sieve zone | `Source/Sieve.h`, 198 lines: the data, the behaviour and the file format | `Source/Sieve.h`, 161 lines: the data and the behaviour |
 | the sieve zone's codec | two members of the class | `Source/SieveCodec.h`, 79 lines: `sieveZoneToVar` and `sieveZoneFromVar` |
-| the sieve zone's own suite | - | `Source/SelfTestSieveCodec.cpp`, 65 checks |
+| the sieve zone's own suite | - | `Source/SelfTests/SelfTestSieveCodec.cpp`, 65 checks |
 | the gate's JUCE-free groups | 5 | 5 (the zone is not one of them - its neighbours' value types are deferred, §2) |
 
 The two members became two free functions:
@@ -5130,7 +5130,7 @@ itself, and they did not change by a character.
 `quantizePoint`, `sievePresets` and `simplifyArcPoints` are the zone's
 behaviour, not its file format, so they stayed in `Sieve.h`.
 
-**The suite came first.** `Source/SelfTestSieveCodec.cpp` (65 checks) was
+**The suite came first.** `Source/SelfTests/SelfTestSieveCodec.cpp` (65 checks) was
 written against the codec where it was, and it passes unchanged after the
 move. It reaches the codec through one door (the `encode` / `decode` helpers
 at the top of the file), so the move touched the suite in one place and the
@@ -5196,7 +5196,7 @@ the sieve zone's (R2.11).
 |---|---|---|
 | the performance sequence | `Source/Performance.h`, 153 lines: the data, the behaviour and the file format | `Source/Performance.h`, 111 lines: the data and the behaviour |
 | the performance sequence's codec | two members of the class | `Source/PerformanceCodec.h`, 82 lines: `performanceSequenceToVar` and `performanceSequenceFromVar` |
-| the performance sequence's own suite | - | `Source/SelfTestPerformanceCodec.cpp`, 48 checks |
+| the performance sequence's own suite | - | `Source/SelfTests/SelfTestPerformanceCodec.cpp`, 48 checks |
 | the gate's JUCE-free groups | 5 | 5 (the sequence is not one of them - its value types are deferred, §2) |
 
 The two members became two free functions:
@@ -5229,7 +5229,7 @@ its file format, so they stayed in `Performance.h`.
 include order of the files that happened to include it first. It now asks
 for it itself - a fix the phase's suite found.
 
-**The suite came first.** `Source/SelfTestPerformanceCodec.cpp` (48 checks)
+**The suite came first.** `Source/SelfTests/SelfTestPerformanceCodec.cpp` (48 checks)
 was written against the codec where it was, and it passes unchanged after
 the move. It reaches the codec through one door (the `encode` / `decode`
 helpers at the top of the file) and reads the name through one more helper,
@@ -5290,7 +5290,7 @@ performance sequence's (R2.12).
 |---|---|---|
 | the frequency space definition | `Source/FreqSpace.h`: the data, the behaviour and the file format | `Source/FreqSpace.h`: the data and the behaviour |
 | the definition's codec | three members of the class | `Source/FreqSpaceCodec.h`: `freqSpacePointsToVar`, `freqSpaceDefToVar` and `freqSpaceDefFromVar` |
-| the definition's own suite | - | `Source/SelfTestFreqSpaceCodec.cpp`, 47 checks |
+| the definition's own suite | - | `Source/SelfTests/SelfTestFreqSpaceCodec.cpp`, 47 checks |
 | the gate's JUCE-free groups | 5 | 5 |
 
 The three members became three free functions:
@@ -5316,7 +5316,7 @@ table.
 **The behaviour stayed too.** `isDefault` and `log2At` are the definition's
 behaviour, not its file format, so they stayed in `FreqSpace.h`.
 
-**The suite came first.** `Source/SelfTestFreqSpaceCodec.cpp` (47 checks)
+**The suite came first.** `Source/SelfTests/SelfTestFreqSpaceCodec.cpp` (47 checks)
 was written against the codec where it was, and it passes unchanged after
 the move. It reaches the codec through one door (the `encode` / `decode`
 helpers at the top of the file), so the move touched the suite in one place
@@ -5379,7 +5379,7 @@ unsaved flag - has one owner now: the document session.
 | the model's own counter | `MainComponent::modelRevision` | `DocumentSession::revision()` |
 | the audio thread's signal | `MainComponent::modelEpoch` | `DocumentSession::epoch()` |
 | the unsaved flag | `MainComponent::pieceDirty` | `DocumentSession::isDirty()` |
-| the session's own suite | - | `Source/SelfTestDocumentSession.cpp`, 30 checks |
+| the session's own suite | - | `Source/SelfTests/SelfTestDocumentSession.cpp`, 30 checks |
 | the gate's JUCE-free groups | 5 | 5 |
 
 The state moved:
@@ -5408,7 +5408,7 @@ epoch is the audio thread's "the model moved" signal: the audio thread
 asks "did it move since I looked?", and it must not have to know about the
 revision's other users.
 
-**The suite came first.** `Source/SelfTestDocumentSession.cpp` (30 checks)
+**The suite came first.** `Source/SelfTests/SelfTestDocumentSession.cpp` (30 checks)
 was written against the counters where they were, and it passes unchanged
 after the move. It reads the document's state through one door (the
 `state` helper), so the move touched the suite in one place and the checks
@@ -5470,7 +5470,7 @@ answered.
 | the memory the steps take | `undoBytes`, `redoBytes` | `undoBytes_`, `redoBytes_` |
 | the bounds | `kMaxUndoSteps`, `kMaxUndoBytes` | `DocumentSession::Limits` (50 steps, 64 MB) |
 | the size of a snapshot | `estimateModelBytes()` in `MainComponentJobs.cpp` | `DocumentSession::estimateModelBytes()` |
-| the history's own suite | - | `Source/SelfTestUndoHistory.cpp`, 59 checks |
+| the history's own suite | - | `Source/SelfTests/SelfTestUndoHistory.cpp`, 59 checks |
 | the gate's JUCE-free groups | 5 | 5 |
 
 The state moved:
@@ -5488,7 +5488,7 @@ The state moved:
 | `canUndo()`, `canRedo()`, `undoDepth()`, `redoDepth()` | the same methods, one-liners over the session |
 | `undoLabel()`, `redoLabel()` | the same methods, over the session |
 
-**The suite came first.** `Source/SelfTestUndoHistory.cpp` (59 checks) was
+**The suite came first.** `Source/SelfTests/SelfTestUndoHistory.cpp` (59 checks) was
 written against the history where it was, and it passes unchanged after the
 move. It reads the history through the component's own doors (canUndo,
 undoLabel, undoDepth, ...), so the move touched the suite in one place and
@@ -5564,7 +5564,7 @@ review's R006 ("Extract SelectionModel") is answered.
 | the selected mixer channel | `MainComponent::selChannelId` | `SelectionModel::channel` |
 | the selected arc | `MainComponent::selectedArcId` | `SelectionModel::arc` |
 | the panel's mirror of the canvas selection | `MainComponent::lastArcSelection` | `SelectionModel::arcSelection` |
-| the selection's own suite | - | `Source/SelfTestSelection.cpp`, 27 checks |
+| the selection's own suite | - | `Source/SelfTests/SelfTestSelection.cpp`, 27 checks |
 | the gate's JUCE-free groups | 5 | 5 |
 
 The nine members were scattered over three hundred lines of the component's
@@ -5575,7 +5575,7 @@ owns it beside the revision, the epoch, the unsaved flag and the history.
 Every use asks the session: `document.selection().wave` and its eight
 siblings. 220 uses, and the mechanical check counts all 220.
 
-**The suite came first.** `Source/SelfTestSelection.cpp` (27 checks) was
+**The suite came first.** `Source/SelfTests/SelfTestSelection.cpp` (27 checks) was
 written against the selection where it was, and it passes unchanged after
 the move. It reads the selection through the component's own doors (the
 `selected*ForTest` accessors), so the move touched the suite in one place
@@ -5643,7 +5643,7 @@ The characterization commit is `9b4e6f7`, the move `ab32a05`.
 | the session's own suite | 30 checks | 30 checks |
 | the history's own suite | 59 checks | 59 checks |
 | the selection's own suite | 27 checks | 27 checks |
-| the command's own suite | - | `Source/SelfTestCommands.cpp`, 29 checks |
+| the command's own suite | - | `Source/SelfTests/SelfTestCommands.cpp`, 29 checks |
 
 **What the dispatcher owns.** The label, the snapshot of the state from
 before the change, the flag that says whether the command changed anything,
@@ -5665,7 +5665,7 @@ revision:
   counter;
 - a command that is still open when the next one begins is closed first.
 
-**The suite came first.** `Source/SelfTestCommands.cpp` (29 checks) was
+**The suite came first.** `Source/SelfTests/SelfTestCommands.cpp` (29 checks) was
 written against the old session and passes after the move with exactly one
 expectation changed: a command with two changes advanced the revision by
 two and advances it by one now. That is the wave's exit criterion, and the
@@ -5747,10 +5747,10 @@ The characterization commit is `9142a17`, the move `0432be3`.
 | a gesture | one raw change per tick | one command, from the drag's start to its end |
 | the revision | once per mark | once per command |
 | an undo step | none for these edits | one per edit |
-| the edits' own suite | - | `Source/SelfTestModelCommands.cpp`, 140 checks |
+| the edits' own suite | - | `Source/SelfTests/SelfTestModelCommands.cpp`, 140 checks |
 | the source files | 52 | 53 (the suite) |
 
-**The suite came first.** `Source/SelfTestModelCommands.cpp` was written
+**The suite came first.** `Source/SelfTests/SelfTestModelCommands.cpp` was written
 against the old code: 68 checks, and every edit they drove changed the
 document (the revision and the epoch move by one), marked the piece
 unsaved and left no undo step. The move turned that last expectation
@@ -5863,10 +5863,10 @@ The characterization commit is `479d99b`, the move `6691a55`.
 | the shell's commit | the tail of `loadFromVar()` | `MainComponent::commitPieceModel (m, diag)` |
 | `Source/Piece.h` | the data **and** the file format | the data only (75 lines) |
 | the load's diagnostics | a `bool` and two local strings | `upic::PieceDiagnostics` (the two messages and the counts) |
-| the codec's own suite | - | `Source/SelfTestPieceCodec.cpp`, 82 checks |
+| the codec's own suite | - | `Source/SelfTests/SelfTestPieceCodec.cpp`, 82 checks |
 | the source files | 53 | 54 (the suite) |
 
-**The suite came first.** `Source/SelfTestPieceCodec.cpp` was written
+**The suite came first.** `Source/SelfTests/SelfTestPieceCodec.cpp` was written
 against the old code and drove the loader through `MainComponent`: 82
 checks that pin what the loader refuses, what it repairs, what it drops,
 what it tells the user and what the document looks like afterwards. The
@@ -5955,10 +5955,10 @@ The characterization commit is `808dd88`, the move `f2e6fe2`.
 | the size in words | `humanPieceSize()` and a copy of it | `upic::humanPieceSize (bytes)` |
 | the load's failures | a `bool` and two local strings | `upic::DocumentReadFailure` and `upic::DocumentReadResult` |
 | the shell's load | the chooser's callback | `MainComponent::loadFromURL (url)` (80 lines: the wording and the commit) |
-| the adapter's own suite | - | `Source/SelfTestDocumentIO.cpp`, 22 checks |
+| the adapter's own suite | - | `Source/SelfTests/SelfTestDocumentIO.cpp`, 22 checks |
 | the source files | 54 | 55 (the suite) |
 
-**The suite came first.** `Source/SelfTestDocumentIO.cpp` was written
+**The suite came first.** `Source/SelfTests/SelfTestDocumentIO.cpp` was written
 against the old code: 17 checks that pin what the adapter refuses, what it
 writes, what it says and what it leaves alone. The writer was driven
 through the shell's own door (`MainComponent::savePieceToFile`) and the
@@ -6044,10 +6044,10 @@ The characterization commit is `d9762fb`, the move `04b9619`.
 | the read | `MainComponent::readRecoverySnapshot()` | `upic::readRecoverySnapshot (dir, pieceOut, error)` |
 | the cleanup | `MainComponent::deleteRecoverySnapshot()` | `upic::deleteRecoverySnapshot (dir)` |
 | the service | `maybeWriteRecoverySnapshot()` and `offerRecovery()` in the shell | unchanged - the shell's |
-| the repository's own suite | - | `Source/SelfTestRecoveryRepository.cpp`, 21 checks |
+| the repository's own suite | - | `Source/SelfTests/SelfTestRecoveryRepository.cpp`, 21 checks |
 | the source files | 55 | 56 (the suite) |
 
-**The suite came first.** `Source/SelfTestRecoveryRepository.cpp` was
+**The suite came first.** `Source/SelfTests/SelfTestRecoveryRepository.cpp` was
 written against the old code, through the shell's four static methods: 21
 checks that pin where the snapshots live, the shape of a snapshot, the
 sidecars that are not used any more, the round trip, the cleanup and every
@@ -6106,10 +6106,10 @@ The characterization commit is `27b4305`, the move `ac0b707`.
 | the first free id | `UserLibrary::nextLibraryId()` | `upic::library_repository::nextLibraryId()` |
 | the reveal | `UserLibrary::reveal*()` | `upic::library_repository::reveal*()` |
 | the service | the five publish/import/reveal triples in the shell | unchanged - the shell's |
-| the repository's own suite | - | `Source/SelfTestLibraryRepository.cpp`, 47 checks |
+| the repository's own suite | - | `Source/SelfTests/SelfTestLibraryRepository.cpp`, 47 checks |
 | the source files | 56 | 57 (the suite) |
 
-**The suite came first.** `Source/SelfTestLibraryRepository.cpp` was
+**The suite came first.** `Source/SelfTests/SelfTestLibraryRepository.cpp` was
 written against the old code, through `UserLibrary`'s static methods: 47
 checks that pin where the library lives, the four folders and the shared
 table folder, the slug rules, the envelope and the atomic write, the
@@ -6185,10 +6185,10 @@ The characterization commit is `bf1ad70`, the move `e7dd14c`.
 | the canvas's render | 380 lines in `ScoreEditor::paint()` | 372 lines in `Source/ScoreRenderer.cpp` (the frame, the grid, the zones, the arcs, the gesture, the labels, the playhead and the hints) |
 | the canvas's source | `Source/ScoreEditor.cpp`, 2,477 lines / 98.3 KB | 2,136 lines / 79.8 KB (the render is out) |
 | the coordinate mapping | five methods in `ScoreEditor` (`xToTime`, `timeToX`, `yToFreq`, `freqToY`, `zoneRect`) | `upic::score_render::View` (`Source/ScoreRenderer.h`); the editor's methods delegate to it |
-| the render's own suite | - | `Source/SelfTestScoreRender.cpp`, 18 checks |
+| the render's own suite | - | `Source/SelfTests/SelfTestScoreRender.cpp`, 18 checks |
 | the source files | 57 | 59 (the suite and the render) |
 
-**The suite came first.** `Source/SelfTestScoreRender.cpp` was written
+**The suite came first.** `Source/SelfTests/SelfTestScoreRender.cpp` was written
 against the old code: 18 checks that paint the canvas off-screen into a
 `juce::Image` and read single pixels - the background and the frame, the
 grid on and off, the A440 and C lines, the sample layer's Ref line, the
@@ -6284,10 +6284,10 @@ The characterization commit is `c2437c2`, the move `3b23d62`.
 | the renderer's header | 125 lines, the mapping among them | 99 lines - the drawing's contract only |
 | the renderer's source | 453 lines | 414 lines |
 | the canvas's source | `Source/ScoreEditor.cpp`, 2,136 lines | 2,136 lines (the editor still builds the mapper) |
-| the mapper's own suite | - | `Source/SelfTestCoordinateMapper.cpp`, 14 checks |
+| the mapper's own suite | - | `Source/SelfTests/SelfTestCoordinateMapper.cpp`, 14 checks |
 | the source files | 59 | 60 (the suite) |
 
-**The suite came first.** `Source/SelfTestCoordinateMapper.cpp` was written
+**The suite came first.** `Source/SelfTests/SelfTestCoordinateMapper.cpp` was written
 against the old code: 14 checks that reach the mapping through the editor's
 own doors (`timeToX()`, `xToTime()`, `freqToY()`, `yToFreq()`,
 `zoneRectForTest()`) and pin where time 0 and the page's end are on the
@@ -6381,10 +6381,10 @@ The characterization commit is `be94fc2`, the move `a563576`.
 |---|---|---|
 | the hit testing | four private methods in `ScoreEditor` (`arcsNear`, `pickArc`, `pickZone`, `zoneHandleAt`), about 75 lines | `upic::score_hit_test::ScoreHitTester` in `Source/ScoreHitTester.h` (142 lines, header-only); the editor's methods delegate |
 | the canvas's source | `Source/ScoreEditor.cpp`, 2,136 lines | 2,132 lines |
-| the hit tester's own suite | - | `Source/SelfTestScoreHitTest.cpp`, 34 checks |
+| the hit tester's own suite | - | `Source/SelfTests/SelfTestScoreHitTest.cpp`, 34 checks |
 | the source files | 60 | 61 (the suite) |
 
-**The suite came first.** `Source/SelfTestScoreHitTest.cpp` was written
+**The suite came first.** `Source/SelfTests/SelfTestScoreHitTest.cpp` was written
 against the old code: 34 checks that reach the hit testing through the
 editor's own doors (`arcsNearForTest()`, `pickArcForTest()`,
 `pickZoneForTest()`, `zoneHandleAtForTest()`) and, for the last group,
@@ -6473,10 +6473,10 @@ The characterization commit is `a3b3eb0`, the move `1d6ad4d`.
 | the drawing modes | conditions in `ScoreEditor::mouseDown()`, `mouseDrag()` and `mouseUp()` | five controllers in `Source/ScoreEditingTools.h` (the freehand stroke for Draw and SineStroke, the line, the selection and the move, the erase, the zone) |
 | the interface | none | `Source/ScoreEditingTool.h`: `EditingTool` (`begin`, `update`, `end`, `cancel`) and `PointerInput` |
 | the canvas's source | `Source/ScoreEditor.cpp`, 2,136 lines | 1,933 lines |
-| the tools' own suite | - | `Source/SelfTestEditingTools.cpp`, 45 checks |
+| the tools' own suite | - | `Source/SelfTests/SelfTestEditingTools.cpp`, 45 checks |
 | the source files | 61 | 62 (the suite) |
 
-**The suite came first.** `Source/SelfTestEditingTools.cpp` was written
+**The suite came first.** `Source/SelfTests/SelfTestEditingTools.cpp` was written
 against the old code: 45 checks that drive the editor with synthesised
 mouse events - the way the app's own UI tests do it.
 
@@ -6592,10 +6592,10 @@ The characterization commit is `40f93dd`, the move `caaf6cd`.
 | the canvas's hooks | `onEditStart`, `onEditEnd` | `onEditStart`, `onEditEnd`, `onEditCancel` |
 | the cancelled gesture | the transaction stayed open; the next command joined it | the transaction is closed and dropped |
 | a click that only takes an arc | an undo step ("Move the arc"), and the piece marked as changed | no step, and the piece is not marked as changed |
-| the transactions' own suite | - | `Source/SelfTestGestureTransactions.cpp`, 45 checks |
+| the transactions' own suite | - | `Source/SelfTests/SelfTestGestureTransactions.cpp`, 45 checks |
 | the source files | 62 | 63 (the suite) |
 
-**The suite came first.** `Source/SelfTestGestureTransactions.cpp` was written
+**The suite came first.** `Source/SelfTests/SelfTestGestureTransactions.cpp` was written
 against the old code: 45 checks that drive the editor with synthesised mouse
 events and watch the document's own transaction
 (`Source/CommandDispatcher.h`) - the same class the app uses.
@@ -6716,10 +6716,10 @@ The characterization commit is `4793e09`, the move `c960480`.
 | the material's hint | a nested ternary in `MainComponent::setMaterial()` | the edge's hint |
 | the tabs' labels and tooltips | four strings in `buildMaterialTabs()` | the edge's words |
 | the roles and the widgets | the layout named the widgets itself | the app binds the roles to its widgets (`materialControls`) |
-| the inspector's own suite | - | `Source/SelfTestMaterialInspector.cpp`, 50 checks |
+| the inspector's own suite | - | `Source/SelfTests/SelfTestMaterialInspector.cpp`, 50 checks |
 | the source files | 63 | 64 (the suite) |
 
-**The suite came first.** `Source/SelfTestMaterialInspector.cpp` was written
+**The suite came first.** `Source/SelfTests/SelfTestMaterialInspector.cpp` was written
 against the old code: 50 checks that drive the real component - they click
 the four tab buttons and read the card the layout built.
 
@@ -6841,12 +6841,12 @@ The characterization commit is `39e7cbb`, the move `c84a287`.
 | the page's four spaces | the literal `4` in six places | one count (`kSpaceCount`) |
 | the acceleration's range | two copies (the knob, the command) | one range (`kMinWarp`, `kMaxWarp`, `kWarpInterval`) |
 | `buildSieveControls()` | the sieve, the polyagogy, the magnets, the generator and the help | the sieve and the magnets; the polyagogy goes to the material, the generator and the help to `buildToolsControls()` |
-| the sieve panel's own suite | - | `Source/SelfTestSievePanel.cpp`, 42 checks |
-| the frequency inspector's own suite | - | `Source/SelfTestFrequencyInspector.cpp`, 29 checks |
+| the sieve panel's own suite | - | `Source/SelfTests/SelfTestSievePanel.cpp`, 42 checks |
+| the frequency inspector's own suite | - | `Source/SelfTests/SelfTestFrequencyInspector.cpp`, 29 checks |
 | the source files | 64 | 66 (the two suites) |
 
-**The suites came first.** `Source/SelfTestSievePanel.cpp` (28 checks) and
-`Source/SelfTestFrequencyInspector.cpp` (21 checks) were written against the
+**The suites came first.** `Source/SelfTests/SelfTestSievePanel.cpp` (28 checks) and
+`Source/SelfTests/SelfTestFrequencyInspector.cpp` (21 checks) were written against the
 old code: they type into the fields, pick from the dropdowns, move the knob
 and read the page.
 
@@ -7047,10 +7047,10 @@ The characterization commit is `9dbd160`, the move `3148d5d`.
 | the Loop tooltip | `the performance` on two surfaces, `the recorded performance` on the third | one tooltip (`the performance`) |
 | the tempo's domain | the knob 40..240 / 1 BPM / skew 0.5, the view's slider 40..240 / 0.5 BPM / no skew | one range and one skew (`kMinTempoBpm`, `kMaxTempoBpm`, `kTempoIntervalBpm`, `kTempoSkew`) |
 | the page-duration fallback | `30.0` in the sequence panel and in the performance view | one constant (`kDefaultPageSeconds`) |
-| the sequence transport's own suite | - | `Source/SelfTestSequenceTransport.cpp`, 45 checks |
+| the sequence transport's own suite | - | `Source/SelfTests/SelfTestSequenceTransport.cpp`, 45 checks |
 | the source files | 66 | 67 (the suite) |
 
-**The suite came first.** `Source/SelfTestSequenceTransport.cpp` (33 checks)
+**The suite came first.** `Source/SelfTests/SelfTestSequenceTransport.cpp` (33 checks)
 was written against the old code: it presses the card's buttons, the panel's
 buttons and the view's buttons and reads the app's state.
 
@@ -7200,12 +7200,12 @@ The characterization commit is `60b7224`, the move `27c85a6`.
 | the target list's items and ids | "Pitch"/"Amp" and 1/2, written in two places | one rule (`targetName`, `itemIdForTarget`, `targetForItemId`) |
 | the depth's domain | 0..1 in steps of 0.001, written in two places | one domain (`kMinDepth`, `kMaxDepth`, `kDepthInterval`) |
 | the depth's fallback | `0.5` in the refresh | one constant (`kDefaultDepth`) |
-| the channel controls' own suite | - | `Source/SelfTestChannelControls.cpp`, 26 checks |
-| the modulation controls' own suite | - | `Source/SelfTestModulationControls.cpp`, 38 checks |
+| the channel controls' own suite | - | `Source/SelfTests/SelfTestChannelControls.cpp`, 26 checks |
+| the modulation controls' own suite | - | `Source/SelfTests/SelfTestModulationControls.cpp`, 38 checks |
 | the source files | 67 | 69 (the two suites) |
 
-**The suites came first.** `Source/SelfTestChannelControls.cpp` (19 checks)
-and `Source/SelfTestModulationControls.cpp` (22 checks) were written against
+**The suites came first.** `Source/SelfTests/SelfTestChannelControls.cpp` (19 checks)
+and `Source/SelfTests/SelfTestModulationControls.cpp` (22 checks) were written against
 the old code: they press the card's buttons, pick from the card's dropdowns
 and read the app's state.
 
@@ -7413,16 +7413,16 @@ The characterization commit is `1112dc3`, the move `7ce31c9`.
 | the operator counts | "the id is 2 ? 4 : 2", written at three call sites | one rule (`opsCounts`, `opsItemId`, `opsCountForItemId`) |
 | the PM presets | five if-chains that wrote four locals, and the names in the list | one table (`presets`, `presetForItemId`, `isManualItem`) |
 | the PM voice's domains | three ranges written in the build | three domains (`kRatioMin`..., `kIndexMin`..., `kFeedbackMin`...) |
-| the MIDI settings' own suite | - | `Source/SelfTestMidiSettings.cpp`, 28 checks |
-| the sample material's own suite | - | `Source/SelfTestSampleMaterial.cpp`, 26 checks |
-| the live input's own suite | - | `Source/SelfTestLiveInput.cpp`, 31 checks |
-| the phase modulation's own suite | - | `Source/SelfTestPhaseModulation.cpp`, 26 checks |
+| the MIDI settings' own suite | - | `Source/SelfTests/SelfTestMidiSettings.cpp`, 28 checks |
+| the sample material's own suite | - | `Source/SelfTests/SelfTestSampleMaterial.cpp`, 26 checks |
+| the live input's own suite | - | `Source/SelfTests/SelfTestLiveInput.cpp`, 31 checks |
+| the phase modulation's own suite | - | `Source/SelfTests/SelfTestPhaseModulation.cpp`, 26 checks |
 | the source files | 69 | 73 (the four suites) |
 
-**The suites came first.** `Source/SelfTestMidiSettings.cpp` (23 checks),
-`Source/SelfTestSampleMaterial.cpp` (18 checks),
-`Source/SelfTestLiveInput.cpp` (21 checks) and
-`Source/SelfTestPhaseModulation.cpp` (17 checks) were written against the old
+**The suites came first.** `Source/SelfTests/SelfTestMidiSettings.cpp` (23 checks),
+`Source/SelfTests/SelfTestSampleMaterial.cpp` (18 checks),
+`Source/SelfTests/SelfTestLiveInput.cpp` (21 checks) and
+`Source/SelfTests/SelfTestPhaseModulation.cpp` (17 checks) were written against the old
 code: they press the buttons, pick from the dropdowns the user picks from,
 inject the hub's messages and read the app's piece.
 
@@ -7560,10 +7560,10 @@ The characterization commit is `cb6595c`, the move `14a2c83`.
 | the card's padding | `reduced (18, 12)` at fourteen call sites in six shells | one padding (`kPaddingX`, `kPaddingY`) |
 | the performance view's card | a private rule of its own | the edge's rule, like the other seven |
 | the backdrop dismissal | seven shells' own `mouseDown` | unchanged - the shells keep it, and the suite pins it |
-| the overlay card's own suite | - | `Source/SelfTestOverlayCard.cpp`, 38 checks |
+| the overlay card's own suite | - | `Source/SelfTests/SelfTestOverlayCard.cpp`, 38 checks |
 | the source files | 73 | 74 (the suite) |
 
-**The suite came first.** `Source/SelfTestOverlayCard.cpp` (23 checks) was
+**The suite came first.** `Source/SelfTests/SelfTestOverlayCard.cpp` (23 checks) was
 written against the old code: it opens the app's panels, resizes the window
 and reads the cards, and it presses the backdrop and the card.
 
@@ -7648,10 +7648,10 @@ The characterization commit is `4ba1c49`, the move `53f3ca0`.
 | the card's border | `0xff34343f` and a one-pixel pen in eight shells | one value and one width (`kBorder`, `kBorderWidth`) |
 | the corner radius | `6.0f` in sixteen places (the fill and the stroke) | one radius (`kRadius`) |
 | the border's inset | `reduced (0.5f)` in eight shells | one inset (`kBorderInset`) |
-| the card theme's own suite | - | `Source/SelfTestCardTheme.cpp`, 26 checks |
+| the card theme's own suite | - | `Source/SelfTests/SelfTestCardTheme.cpp`, 26 checks |
 | the source files | 74 | 75 (the suite) |
 
-**The suite came first.** `Source/SelfTestCardTheme.cpp` (17 checks) was
+**The suite came first.** `Source/SelfTests/SelfTestCardTheme.cpp` (17 checks) was
 written against the old code: it paints each shell off-screen and reads the
 pixels. No window, no device and no message loop are needed.
 
@@ -7724,10 +7724,10 @@ The characterization commit is `167fa8e`, the move `d9e534d`.
 | the top-based inverse | the frequency table's pointer handler | one function (`normYTop`) |
 | the freehand rule | `3.0f / max (1, width)` in the amplitude tables and the frequency table | one rule (`kFreehandPx`, `freehandStep`, `shouldAppend`) |
 | the drag delta | the envelope's two expressions | one pair (`deltaX`, `deltaY`) |
-| the curve plot's own suite | - | `Source/SelfTestCurvePlot.cpp`, 24 checks |
+| the curve plot's own suite | - | `Source/SelfTests/SelfTestCurvePlot.cpp`, 24 checks |
 | the source files | 75 | 76 (the suite) |
 
-**The suite came first.** `Source/SelfTestCurvePlot.cpp` (18 checks) was
+**The suite came first.** `Source/SelfTests/SelfTestCurvePlot.cpp` (18 checks) was
 written against the old code: it paints each editor off-screen and reads the
 pixels. No window, no device and no message loop are needed.
 
@@ -7821,10 +7821,10 @@ The characterization commit is `4e73ff4`, the move `70ec20c`.
 | the inspector canvas's fill | `0xff1e1e26` in three surfaces | one role (`kInspector.fill`) |
 | the inspector canvas's border | `0xff34343f` in three surfaces | one role (`kInspector.border`) |
 | the border's width | `1`/`1.0f` in eight surfaces | one width (`kBorderWidth`) |
-| the canvas theme's own suite | - | `Source/SelfTestCanvasTheme.cpp`, 28 checks |
+| the canvas theme's own suite | - | `Source/SelfTests/SelfTestCanvasTheme.cpp`, 28 checks |
 | the source files | 76 | 77 (the suite) |
 
-**The suite came first.** `Source/SelfTestCanvasTheme.cpp` (18 checks) was
+**The suite came first.** `Source/SelfTests/SelfTestCanvasTheme.cpp` (18 checks) was
 written against the old code: it paints each surface off-screen and reads the
 pixels. No window, no device and no message loop are needed.
 
@@ -7903,10 +7903,10 @@ The characterization commit is `06413aa`, the move `8cd1a87`.
 | the list's border | `0xff34343f` in three lists | one role (`kBorder`) |
 | the selected row | `0xff2c3e58` in three lists | one role (`kSelectedRow`) |
 | the border's width | `1` in three lists | one width (`kBorderWidth`) |
-| the list theme's own suite | - | `Source/SelfTestListTheme.cpp`, 24 checks |
+| the list theme's own suite | - | `Source/SelfTests/SelfTestListTheme.cpp`, 24 checks |
 | the source files | 77 | 78 (the suite) |
 
-**The suite came first.** `Source/SelfTestListTheme.cpp` (13 checks) was
+**The suite came first.** `Source/SelfTests/SelfTestListTheme.cpp` (13 checks) was
 written against the old code: it paints each shell off-screen and reads the
 pixels. No window, no device and no message loop are needed.
 
@@ -7984,7 +7984,7 @@ The characterization commit is `c375f08`, the move `fa16099`.
 | the source files | 78 | 78 (the edge is a header) |
 
 **The suite came first.** Three checks joined the score render's suite
-(`Source/SelfTestScoreRender.cpp`) before the move: the faint pitch lines are
+(`Source/SelfTests/SelfTestScoreRender.cpp`) before the move: the faint pitch lines are
 drawn, a faint pitch line is faint at a known line, and the grid's labels are
 drawn. The suite already owned the grid's rig - a page, an editor, the
 mapping and the painted image - so the grid's checks joined it instead of
@@ -8053,7 +8053,7 @@ The characterization commit is `23fe4e7`, the move `b00f58b`.
 | the source files | 78 | 78 (the edge is a header) |
 
 **The suite came first.** Four checks joined the score render's suite
-(`Source/SelfTestScoreRender.cpp`) before the move: the zone's fill is
+(`Source/SelfTests/SelfTestScoreRender.cpp`) before the move: the zone's fill is
 translucent, its border is drawn on the top edge and on the left edge, and its
 label is drawn. The suite already owned the rig - a page, an editor, the
 mapping and the painted image - so the zones' checks joined it instead of
@@ -8136,7 +8136,7 @@ The characterization commit is `b40f2f8`, the move `fdc20f0`.
 | the source files | 78 | 78 (the edge is a header) |
 
 **The suite came first.** Six checks joined the score render's suite
-(`Source/SelfTestScoreRender.cpp`) before the move: the playhead's triangle,
+(`Source/SelfTests/SelfTestScoreRender.cpp`) before the move: the playhead's triangle,
 the workspace's mark, the centre scrub line, the labels' plate, the hint line
 and the second hint line. The suite already owned the rig - a page, an editor,
 the mapping and the painted image - so the chrome's checks joined it instead of
@@ -8214,7 +8214,7 @@ The characterization commit is `c0938e5`, the move `5e126c4`.
 | the source files | 78 | 78 (the edge is a header) |
 
 **The suite came first.** Three checks joined the score render's suite
-(`Source/SelfTestScoreRender.cpp`) before the move: the page's sieve's pitch
+(`Source/SelfTests/SelfTestScoreRender.cpp`) before the move: the page's sieve's pitch
 guides are drawn, a zone's sieve's pitch guides are drawn, and a zone's time
 grid is drawn. The suite already owned the rig - a page, an editor, the
 mapping and the painted image - so the guides' checks joined it instead of
@@ -8296,7 +8296,7 @@ The characterization commit is `72524c4`, the move `cfc5811`.
 | the source files | 78 | 78 (the edge is a header) |
 
 **The suite came first.** Five checks joined the score render's suite
-(`Source/SelfTestScoreRender.cpp`) before the move: the freehand stroke in
+(`Source/SelfTests/SelfTestScoreRender.cpp`) before the move: the freehand stroke in
 progress, the line's rubber band, the zone's rubber rectangle, the selection
 marquee's fill and its frame.
 
@@ -8385,7 +8385,7 @@ The characterization commit is `13e3998`, the move `c24fbc9`.
 | the source files | 78 | 79 (the suite is a new translation unit) |
 
 **The suite came first.** Nineteen checks joined a new suite
-(`Source/SelfTestThemeRegistry.cpp`) before the move: the eight slices and
+(`Source/SelfTests/SelfTestThemeRegistry.cpp`) before the move: the eight slices and
 the values they hold, the three coincidences (the card's fill is the
 inspector canvas's fill, the list's fill is the overlay canvas's fill, the
 list's border is the card's border), the seven separations (the selected row
@@ -8474,7 +8474,7 @@ The characterization commit is `2396674`, the move `dedc62c`.
 | the source files | 79 | 80 (the suite is a new translation unit) |
 
 **The suite came first.** Twelve checks joined a new suite
-(`Source/SelfTestLookAndFeel.cpp`) before the move. The suite reads the look
+(`Source/SelfTests/SelfTestLookAndFeel.cpp`) before the move. The suite reads the look
 and feel through the one door there is - the one the window has installed -
 and it pins:
 
@@ -8548,7 +8548,7 @@ The characterization commit is `f4ed294`, the move `f1de4fd`.
 | the source files | 80 | 81 (the suite is a new translation unit) |
 
 **The suite came first.** Twenty-seven checks joined a new suite
-(`Source/SelfTestControlTheme.cpp`) before the move. It reads the controls
+(`Source/SelfTests/SelfTestControlTheme.cpp`) before the move. It reads the controls
 through the components that own them:
 
 - six sliders, by their five colour ids: the mixer's gain, the group panel's
@@ -8648,7 +8648,7 @@ The characterization commit is `545400d`, the move `c536d1d`.
 | the source files | 81 | 82 (the suite is a new translation unit) |
 
 **The suite came first.** Fifteen checks joined a new suite
-(`Source/SelfTestTextTheme.cpp`) before the move. It reads the text through
+(`Source/SelfTests/SelfTestTextTheme.cpp`) before the move. It reads the text through
 the components that own it:
 
 - 23 labels, by their colour id: the window's toolbar labels (the scrub
@@ -8747,7 +8747,7 @@ The characterization commit is `70ffc34`, the move `90b5dfb`.
 | the source files | 82 | 83 (the suite is a new translation unit) |
 
 **The suite came first.** Eighteen checks joined a new suite
-(`Source/SelfTestArcListTheme.cpp`) before the move. It paints the panel
+(`Source/SelfTests/SelfTestArcListTheme.cpp`) before the move. It paints the panel
 off-screen and reads the palette by its pixels. The panel's scale is one when
 it is 620 tall, so the rows land where the probes expect them: the column
 header is 14 tall, a row is 20, a group header is 22, and the first row
@@ -8854,7 +8854,7 @@ The characterization commit is `617992d`, the move `54d565d`.
 | the source files | 83 | 84 (the suite is a new translation unit) |
 
 **The suite came first.** Thirty-four checks joined a new suite
-(`Source/SelfTestTypeTheme.cpp`) before the move. It reads the type through
+(`Source/SelfTests/SelfTestTypeTheme.cpp`) before the move. It reads the type through
 the fonts themselves, not through pixels: JUCE's `Graphics` takes a graphics
 context and the context's `setFont` is virtual, so a context that writes
 nothing and remembers the type it is given sees exactly what a panel draws
@@ -8966,7 +8966,7 @@ The characterization commit is `aca31d9`, the move `b6e1662`.
 | the source files | 84 | 85 (the suite is a new translation unit) |
 
 **The suite came first.** Forty-one checks joined a new suite
-(`Source/SelfTestTransportMachine.cpp`) before the move. They write the
+(`Source/SelfTests/SelfTestTransportMachine.cpp`) before the move. They write the
 machine's facts down at the level the machine will own them: the four states
 and the three questions the rest of the code asks of them; the two fades'
 lengths (the 30 ms ramp completes on the third 512-sample block at 44.1 kHz
@@ -9084,7 +9084,7 @@ The characterization commit is `94c03eb`, the move `7d0960b`.
 | the source files | 85 | 86 (the suite is a new translation unit) |
 
 **The suite came first.** Twenty checks joined a new suite
-(`Source/SelfTestSnapshotPublisher.cpp`) before the move. They write the
+(`Source/SelfTests/SelfTestSnapshotPublisher.cpp`) before the move. They write the
 publication's facts down at the level the owner will own them: the handover
 (the reader takes the newest snapshot, keeps the last one when nothing new
 came, and the writer - never the reader - frees what the reader retired), the
@@ -9321,7 +9321,7 @@ no longer land in the strip the buttons own, and a full bank scrolls past the
 last row that fits instead of eating the buttons.
 
 **The checks.** `runOverlayListChecks` lives in
-`Source/SelfTestControlTheme.cpp` - the Android source list is frozen, so the
+`Source/SelfTests/SelfTestControlTheme.cpp` - the Android source list is frozen, so the
 suite goes into an existing compile unit rather than a new `.cpp` - and adds
 12 checks. For each bank: the list of 3 rows stays clear of the buttons; New
 grows it to 4 and the fourth row still stays clear; the buttons are exactly
@@ -9624,7 +9624,7 @@ R5.25 pixel checks found no text at all.
 
 - `CMakeLists.txt` compiles the app with `JUCE_MODAL_LOOPS_PERMITTED=1` on
   `UNIX AND NOT ANDROID`, and the two selftest drains
-  (`Source/SelfTestAudioRuntime.cpp`, `Source/SelfTestWP7Shared.h`) use
+  (`Source/SelfTests/SelfTestAudioRuntime.cpp`, `Source/SelfTests/SelfTestWP7Shared.h`) use
   `MessageManager::runDispatchLoopUntil (5)` there - one dispatch turn, the
   same queued callback. The turn is a moment, not zero: macOS hands the
   message over from the main run loop's source, and a dispatch loop with no
@@ -9737,3 +9737,735 @@ samples; both insets sources reported `visible=false`; a screenshot showed
 the bars hidden. A bottom-edge swipe revealed both bars transiently and they
 were `visible=false` again three seconds later.
 
+### The selftest tree record (2026-12-08)
+
+**The problem.** `Source/` held the app and its tests in one flat directory:
+90 `.cpp` files, 69 of them `SelfTest*.cpp`, and 26 `SelfTest*.h` headers.
+The Projucer project had one `Source` group, so the IDE and the directory
+both made the production tree the minority. The naming was the only
+boundary; the VST3 target was clean, the app target was not.
+
+**The move.** The 95 `SelfTest*` files moved to `Source/SelfTests/`, and the
+`.jucer` gained a `SelfTests` group inside `Source`. The WP7 block, which
+sat after the MainComponent files, moved into the group so the suite is
+contiguous. The file ids, the `compile` flags, the check bodies, their
+names and their order are unchanged. `Source/Main.cpp` now includes
+`SelfTests/SelfTest.h`.
+
+**The includes.** A moved file reaches a production header with `../`; a
+check header in the same directory stays `"SelfTestX.h"`. No build system
+gained an include path: the generated Android CMakeLists cannot be edited
+in this phase, and `../` is resolved relative to the including file in the
+Projucer project, the root CMake build and the Android build alike.
+
+**The build machinery.** The root CMake glob is recursive and already
+picked up the files. The plugin's explicit list never named a test. The
+Android sync now carries the path under `Source/` (`SelfTests/...`) while
+the committed generated snapshot stays untouched - the Android CI rebuilds
+it with `fix_android.ps1 -SyncSources`. The boundary checker recurses into
+the new directory, reads a Visual Studio entry with a subdirectory, and
+compares the manifests by leaf name, so B3/B5/B6 still count 90 `.cpp`
+files. The app still links the checks; `--selftest` is still its mode.
+
+**The gate.** App selftest 4,305/4,305, legacy fixture `8BF28ABA7975`
+unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS,
+boundaries 31/31 checker tests and 6 rules / 0 violations (90 source
+files). The Windows gate builds the Projucer-generated project; the local
+project was brought to the `.jucer`'s new paths for the run, and a resave
+reproduces them.
+
+### The self-test hooks record (2026-12-08)
+
+**The problem.** The move put the test translation units in
+`Source/SelfTests/`, but the test *hooks* stayed inside production classes:
+638 `ForTest` matches in the production tree, 522 with a body across 21
+files, 392 of them in `MainComponent.h`. They are public and unguarded, so
+the production header is also a test surface - a mirror of the model, the
+selection, the history and the panels. Rule 7 ("no production code calls a
+`*ForTest` accessor") was documented but had no mechanical check.
+
+**The inventory.** A brace-aware parse classified the bodies: 18 document
+forwards, 157 member reads, 45 control setters, 44 callback drivers, 6 member
+writes, and 252 delegation bridges or small accessors.
+
+**The pilot.** The fourteen pure `DocumentSession` mirrors - the revision,
+the epoch, the command state, the undo limits and nine selection fields -
+collapsed into one `documentForTest()` accessor, const and mutable. The 120
+call sites in 13 test files now read the session itself, so a method the
+session grows is visible without a new hook. The four document hooks that
+also re-bind an editor stay as drivers; a later phase can split the write
+from the shell work. No check changed - the suite reads the same values
+through the real owner.
+
+**The next cohorts.** The snapshot publisher, then the member reads, then the
+UI drivers and the delegation bridges. Rule 7 stays, and the record below
+makes it mechanical.
+
+**The gate.** App selftest 4,305/4,305, legacy fixture `8BF28ABA7975`
+unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS,
+boundaries 31/31 checker tests and 6 rules / 0 violations.
+
+### The test-hook boundary record (2026-12-08)
+
+**The rule.** Working rule 7 ("no production code calls a `*ForTest`
+accessor") was a sentence; the pilot left it unenforced. The boundary check
+gained a seventh rule, **B7**: a production translation unit that calls a
+`*ForTest` accessor fails the gate before the build.
+
+**The scan.** B7 reads the production `.cpp` files the manifest lists and
+matches a call - a `.` or `->` access to a name ending in `ForTest`. A
+definition (`Class::name`) and a hook named in a comment are not calls.
+Header bodies are not scanned: while the seam shrinks, a hook that delegates
+to another hook is the seam itself.
+
+**The one entry point.** `Source/Main.cpp` keeps four calls - load a piece,
+read the page duration, seek the playhead, scrub the extract - because the
+offscreen screenshot harness has no message loop and those are the only
+public doors. It is the sanctioned caller; every other production `.cpp` was
+already clean, which the scan confirmed before the rule was switched on.
+
+**The checker's own tests.** Six cases cover B7: a clean file, a call through
+`.` and through `->`, a definition, a comment and the sanctioned file; the
+checker grew from 31 to 37 self-tests.
+
+**The gate.** App selftest 4,305/4,305, legacy fixture `8BF28ABA7975`
+unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS,
+boundaries 37/37 checker tests and 7 rules / 0 violations (90 source files).
+
+### The page-mirror record (2026-12-08)
+
+**The problem.** The first slice of the member-read cohort was the page's
+field mirrors: 20 hooks that aped a field of `upic::Page` - the duration, the
+four spaces, the space definitions' editable flag and point count, the
+group's id, member count, mute, solo, gain, transpose and channel override,
+the tempo, the warp, the arc and zone counts, the next arc id and the arc's
+space. Each paid a public `*ForTest` name in the shell's header for one
+field read. `arcSpaceForTest` had no caller left, so it went with them.
+
+**The door.** `pageForTest (int index = -1)` returns the real page: index -1
+is `curPage()`, any other index is `pages[index]`. It is the page counterpart
+of `documentForTest()`, and the suites read the page the shell really holds.
+
+**The rewrite.** 131 call sites in 15 suite files read the page directly.
+The check bodies, the names and their order are unchanged; only the route
+moved. The offscreen screenshot harness in `Source/Main.cpp` reads the door
+for the playhead's clamp (`pageForTest().durationSec`) instead of a hook of
+its own.
+
+**What stays a hook.** `currentPageForTest` and `pageCountForTest` stay: they
+read the shell's page list and index, which the page door does not carry. The
+id lookups left the header in the next record.
+
+**The gate.** App selftest 4,305/4,305, legacy fixture `8BF28ABA7975`
+unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS,
+boundaries 37/37 checker tests and 7 rules / 0 violations (90 source files).
+
+### The page-lookup record (2026-12-08)
+
+**The problem.** The page's field mirrors were gone, but 14 hooks still
+searched the page for an arc: `arcChannelForTest`, `arcWaveformIdForTest`,
+the three `pageArc*` variants, `arcPointsForTest`, `spaceTableForTest`,
+`arcAmpTableIdForTest`, `arcGroupIdForTest` and the modulation trio - 95
+call sites. They are queries, not fields: a direct read needs a loop, and
+each returned a fallback (-1, -2, an empty vector) when the arc was missing.
+
+**Where the loop went.** Into the suite.
+`Source/SelfTests/SelfTestPageAccess.h` names a small `upic::selftest` set -
+`arcById`, the per-field wrappers, the flattened points and the space table -
+built on `pageForTest()`. The shell's header keeps no name for a query, the
+fallbacks stay exactly as they were, and a missing arc still fails a check
+with the hook's own value instead of crashing the suite.
+
+**The rewrite.** 95 call sites in 9 suite files, e.g.
+`mc.arcWaveformIdForTest (1)` became
+`upic::selftest::arcWaveformId (mc, 1)`. The `.jucer` gained the header in
+the `SelfTests` group; the check bodies, their names and their order are
+unchanged.
+
+**The gate.** App selftest 4,305/4,305, legacy fixture `8BF28ABA7975`
+unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS,
+boundaries 37/37 checker tests and 7 rules / 0 violations (90 source files).
+
+### The bank record (2026-12-08)
+
+**The problem.** The member-read cohort's model half was the banks: 23 hooks
+that aped a field of `waveforms`, `envelopes`, `channels`, `sequences` or
+`ampTables` - their counts, ids, names, gain, mute, loop, the envelope's
+point count, the sequence points' time, page and position, the amplitude
+table's value - and 278 call sites. `channelSoloAtForTest` had no caller
+left, so 22 remained to rewrite.
+
+**The doors.** One per bank: `waveformsForTest()`, `envelopesForTest()`,
+`channelsForTest()`, `sequencesForTest()` and `ampTablesForTest()`, each
+returning the real `const std::vector<T>&`. Five doors replace 22 hooks.
+
+**The rewrite.** 278 call sites in 12 suite files read the bank rows
+directly - e.g. `mc.waveformCountForTest()` became
+`(int) mc.waveformsForTest().size()` and
+`mc.seqPointTAtForTest (0, 1)` became
+`mc.sequencesForTest()[0].points[1].t`. The index guards the hooks carried
+are gone: every site indexes a row it has just counted or asserted. The
+check bodies, their names and their order are unchanged.
+
+**What remains of the cohort.** UI state, not the model: the panels' open
+flags, the combo boxes' selection, the editors' fields, the library managers
+and the runtime's counters.
+
+**The gate.** App selftest 4,305/4,305, legacy fixture `8BF28ABA7975`
+unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS,
+boundaries 37/37 checker tests and 7 rules / 0 violations (90 source files).
+
+### The UI-state record (2026-12-08)
+
+**The problem.** The member-read cohort's last holdouts read UI state, not the
+model: 18 hooks for a panel's open flag, an editor's visibility or a combo
+box's selection - `channelPanelOpenForTest`, `freqTableOpenForTest`,
+`waveEditorVisibleForTest`, `channelBoxSelectionForTest` and their kin - and
+65 call sites. Their bodies are one `isVisible()` or `getSelectedId()` on a
+member the shell owns, so no shared sub-object could carry them the way
+`pageForTest()` and the bank doors did.
+
+**The friend.** `MainComponent` now declares `friend struct SelfTestAccess;`,
+and `Source/SelfTests/SelfTestAccess.h` defines it. Its static helpers take a
+`const MainComponent&` and read the member directly. The production header
+names no mirror for this state; it names the friend and nothing else test-only.
+This is the seam the setter and callback cohorts will join.
+
+**The rewrite.** 65 call sites in 10 suite files, e.g.
+`mc.waveEditorVisibleForTest()` became
+`SelfTestAccess::waveEditorVisible (mc)`. `settingsVisibleForTest` had no
+caller and was dropped, so 18 hooks became none. The check bodies, their names
+and their order are unchanged.
+
+**The gate.** App selftest 4,305/4,305, legacy fixture `8BF28ABA7975`
+unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS,
+boundaries 37/37 checker tests and 7 rules / 0 violations (90 source files).
+
+### The UI-driver record (2026-12-09)
+
+**The problem.** The friend existed for reads; the shell's own drivers were
+the next half: 19 hooks that click a button, move a slider, fire an editor's
+callback or set a toggle - `clickPlayForTest`, `clickStopForTest`,
+`sampleReverseForTest`, `sampleRefForTest`, `sampleLevelForTest`,
+`sampleExtractDetectForTest`, `sampleExtractAlignForTest`, the four freeze
+callbacks, `workspaceSplitDragForTest`, `arcListReverseForTest`,
+`arcListModeForTest`, `setEditorsVisibleForTest`, `setArcListVisibleForTest`
+and the modulation/phase-modulation bindings - and 93 call sites.
+
+**The workers.** `SelfTestAccess` gained one static worker per hook, taking a
+non-const `MainComponent&` and driving the member directly. The binding
+lookups compute the array size themselves (`arrayCount`) rather than calling
+the count hooks, so they do not depend on a mirror that a later read cohort
+will remove. `phaseModulationControlLabelForTest` had no caller and was
+dropped, so 19 hooks became none.
+
+**The one holdout.** `sampleExtractScrubForTest` stays: the offscreen
+screenshot harness in `Source/Main.cpp` moves the playhead through it, and
+B7 names that file as the one sanctioned production caller.
+
+**The rewrite.** 93 call sites in 13 suite files, e.g.
+`mc.clickPlayForTest()` became `SelfTestAccess::clickPlay (mc)` and
+`mc.setEditorsVisibleForTest (true, false)` became
+`SelfTestAccess::setEditorsVisible (mc, true, false)`. The check bodies, their
+names and their order are unchanged.
+
+**What is left.** The panels' own setters and drivers, and the shell's
+delegation bridges to them.
+
+**The gate.** App selftest 4,305/4,305, legacy fixture `8BF28ABA7975`
+unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS,
+boundaries 37/37 checker tests and 7 rules / 0 violations (90 source files).
+
+### The panel-driver record: channels and groups (2026-12-09)
+
+**The problem.** The shell's re-exports were the third copy of the same seam:
+a test called `mc.channelNewForTest()`, which called
+`channelPanel->newForTest()`, which fired `onNew`. The mixer had 14 such
+re-exports, the group panel 11, and between them 13 + 12 panel hooks - 25
+shell hooks and 25 panel hooks in all, 47 call sites. `channelSoloForTest`,
+`groupSoloForTest` and `GroupPanel::selectRowForTest` had no caller.
+
+**The friends.** `ChannelPanel` and `GroupPanel` now name
+`friend struct SelfTestAccess;` as `MainComponent` does. The test header
+reproduces each hook's body against the panel's own members - the selection,
+the buttons, the sliders, the rename field, the scroll position - so no
+`*ForTest` name is left on either panel or on the shell.
+
+**The rewrite.** 47 call sites in three suites, e.g.
+`mc.channelMuteForTest (true)` became `SelfTestAccess::channelMute (mc, true)`
+and `mc.groupOverrideForTest (2, id)` became
+`SelfTestAccess::groupOverride (mc, 2, id)`. The two `channelListScrollForTest`
+overloads became the matching `SelfTestAccess::channelListScroll` overloads.
+The check bodies, their names and their order are unchanged.
+
+**The dead ones.** `channelSoloForTest`, `groupSoloForTest` and
+`GroupPanel::selectRowForTest` had no caller and were dropped with the rest.
+
+**The gate.** App selftest 4,305/4,305, legacy fixture `8BF28ABA7975`
+unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS,
+boundaries 37/37 checker tests and 7 rules / 0 violations (90 source files).
+
+
+
+### The panel-driver record: sequence and performance (2026-12-10)
+
+**The problem.** The same three-layer seam on the transport side: a test called
+`mc.seqRecordToggleForTest()`, which called `seqPanel.recordForTest()`, which
+fired `onRecordToggle` - and the performance view mirrored it with
+`perfSetPageForTest` over `perfView.setPageForTest` over the combo box. The
+sequence panel had 9 shell re-exports, the performance view 15, and between
+them 9 + 13 panel hooks - 24 shell hooks and 22 panel hooks in all, 57 call
+sites. `perfPlayForTest` and `perfLoopForTest` had no caller; neither did
+`SequencePanel::dragPointsForTest`.
+
+**The friends.** `SequencePanel` and `PerformanceView` now name
+`friend struct SelfTestAccess;` as the mixer and group panels do. The test
+header reproduces each hook's body against the panel's own members - the
+record/play/clear/loop switches, the selected point and the dragged points with
+their page/position clamps, the page combo, the scrub/reverse/loop toggles, the
+tempo slider and the four group widgets.
+
+**The rewrite.** 57 call sites in three suites, e.g.
+`mc.seqRecordToggleForTest()` became `SelfTestAccess::seqRecordToggle (mc)` and
+`mc.perfAddTrajectoryPointForTest (0, 1.0, 0.0)` became
+`SelfTestAccess::perfAddTrajectoryPoint (mc, 0, 1.0, 0.0)`. The check bodies,
+their names and their order are unchanged.
+
+**The dead ones.** `perfPlayForTest`, `perfLoopForTest` and
+`SequencePanel::dragPointsForTest` had no caller and were dropped with the
+rest. `seqRecordingForTest` and `seqPlayActiveForTest` stay for the read
+cohort: they read shell members, not the panel.
+
+**The gate.** App selftest 4,305/4,305, legacy fixture `8BF28ABA7975`
+unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS,
+boundaries 37/37 checker tests and 7 rules / 0 violations (90 source files).
+
+### The panel-driver record: sample extraction (2026-12-10)
+
+**The problem.** The extraction panel kept the same re-export stack: a test
+called `mc.sampleExtractCycleLengthForTest()`, which called
+`sampleExtractPanel->cycleLengthForTest()`, which read the panel's cycle info.
+The panel had 13 hooks, the shell 16 re-exports (two of them dead), and 47 call
+sites.
+
+**The friends.** `SampleExtractPanel` now names
+`friend struct SelfTestAccess;`. The test header reproduces each hook against
+the panel's members - the cycle, the source slot and channel, the envelope
+points and mode, and the preview waveform - and the shell's re-exports are
+gone.
+
+**The rewrite.** 47 call sites in four suites, e.g.
+`mc.sampleExtractCycleLengthForTest()` became
+`SelfTestAccess::sampleExtractCycleLength (mc)` and
+`mc.sampleExtractSetEnvelopeModeForTest (upic::EnvelopeMode::Peak)` became
+`SelfTestAccess::sampleExtractSetEnvelopeMode (mc, upic::EnvelopeMode::Peak)`.
+The check bodies, their names and their order are unchanged.
+
+**The dead ones.** `previewForTest`, `materialFramesForTest` and
+`materialRateForTest` on the panel, and `sampleExtractPreviewWaveSizeForTest`
+and `sampleExtractPreviewWaveSampleForTest` on the shell, had no caller and
+were dropped.
+
+**What stays.** `sampleExtractScrubForTest` is the offscreen screenshot
+harness's door (B7), and the preview-state and route hooks
+(`sampleExtractPreviewActiveForTest`, `sampleExtractPreviewRouteForTest`,
+`sampleExtractPreviewGenerationForTest`, the `audioPreview*` family) read shell
+state; they belong to the read cohort.
+
+**The gate.** App selftest 4,305/4,305, legacy fixture `8BF28ABA7975`
+unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS,
+boundaries 37/37 checker tests and 7 rules / 0 violations (90 source files).
+
+### The editor-driver record: the waveform trim (2026-12-10)
+
+**The problem.** The waveform editor kept four hooks - the trim region, the
+trim-through-the-callbacks path, and the region's two read-backs - plus three
+shell doors (`sampleTrimForTest`, `waveEditorBoundsForTest`,
+`envelopeEditorBoundsForTest`), eleven call sites in all.
+
+**The friends.** `WaveformEditor` now names `friend struct SelfTestAccess;`.
+The header reproduces the region setter and the trim with its
+`onSampleEditStart` / `onSampleChanged` / `onSampleEditEnd` callbacks, and the
+shell's bounds doors read `waveEd` / `envEd` directly.
+
+**The rewrite.** 11 call sites in three suites. One check reached the editor
+object by name, so `waveEd->setSampleRegionForTest (1000, 20000)` became
+`SelfTestAccess::setSampleRegion (*waveEd, 1000, 20000)`; the shell doors
+became `SelfTestAccess::trimSample (mc, ...)`, `waveEditorBounds (mc)` and
+`envelopeEditorBounds (mc)`. The check bodies, their names and their order are
+unchanged.
+
+**The dead ones.** `sampleRegionStartForTest` and `sampleRegionEndForTest` had
+no caller and were dropped.
+
+**What stays.** `EnvelopeEditor` names no `*ForTest` hook; only the shell's
+bounds door touched it. `selectWaveformForTest` and `selectEnvelopeForTest`
+stay as the document/editor drivers the pilot note defers.
+
+**The gate.** App selftest 4,305/4,305, legacy fixture `8BF28ABA7975`
+unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS,
+boundaries 37/37 checker tests and 7 rules / 0 violations (90 source files).
+
+### The editor-driver record: the amplitude and frequency tables (2026-12-10)
+
+**The problem.** The two table editors kept the same re-export stack: tests
+called `mc.ampTableSelectForTest (i)` / `mc.commitFreqTableCurveForTest (pts)`,
+which forwarded to `ampTableEd.selectRowForTest (i)` and
+`freqTableEd.commitCurveForTest (pts)`. The amplitude editor had 6 hooks, the
+frequency editor 2, and the shell 9 re-exports (one dead) - 14 call sites.
+
+**The friends.** `AmpTableEditor` and `FreqTableEditor` now name
+`friend struct SelfTestAccess;`. The header reproduces the row selection (the
+name field, the library asset, the index callback), the curve draw, the
+New/Duplicate/Delete callbacks, and the frequency editor's commit paths.
+
+**The rewrite.** 14 call sites in two suites, e.g.
+`mc.ampTableSelectForTest (i)` became `SelfTestAccess::ampTableSelect (mc, i)`
+and `mc.commitFreqTableCurveForTest (pts)` became
+`SelfTestAccess::freqTableCommitCurve (mc, pts)`. The check bodies, their
+names and their order are unchanged.
+
+**The dead ones.** `AmpTableEditor::renameForTest` and the shell's
+`ampTableRenameForTest` had no caller and were dropped.
+
+**What stays.** `openAmpTableEditorForTest` and `openFreqTableForTest` remain
+the open doors, like the other panels' open/close hooks.
+
+**The gate.** App selftest 4,305/4,305, legacy fixture `8BF28ABA7975`
+unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS,
+boundaries 37/37 checker tests and 7 rules / 0 violations (90 source files).
+
+### The library-manager record: the managers and the shell doors (2026-12-10)
+
+**The problem.** The user library kept three layers of test-only surface. The
+managers (`LibraryManager`, twelve hooks) exposed their private list, selection,
+mode and source counters. The repository (`upic::library_repository`, three
+hooks) exposed its root redirect. The shell re-exported fifty-two of those as
+`libraryWaveItemCountForTest`, `waveLibraryRenameModeForTest`,
+`libraryImportWaveTransactionForTest`, `refreshUserLibraryForTest` and so on -
+145 call sites in all.
+
+**The friend.** `LibraryManager` now names `friend struct SelfTestAccess;`, so
+the suite reads `activeItems()`, `selected`, `mode`, `currentSource`,
+`sourceChangeCount`, `userItems` and `pieceItems` through the header. The
+repository is a namespace, so it needs no friend: its root redirect is already
+a free function (`rootOverride()`) and the suite's `setLibraryRoot`,
+`clearLibraryRoot` and `libraryRootIsOverridden` call it from the test header.
+
+**The rewrite.** The shell's fifty-two doors are gone. The suite names a
+manager the way the library names asset kinds - `SelfTestAccess::libraryItemCount
+(mc, upic::UserAssetKind::Wave)` - and one `libraryManager (mc, kind)` switch
+maps the kind to `waveLib`, `envLib`, `ampTableEd.library`,
+`freqTableEd.library` or `seqPanel.library`. The transaction-exact imports keep
+the one `beginEdit` / `endEdit` boundary inside the helper
+(`libraryImportWaveTransaction (mc)` and its four siblings), and the publish
+doors call `mc.libraryPublishWave()` and friends. The filename, selection,
+source and mode reads moved to the manager-level helpers; the check bodies,
+their names and their order are unchanged.
+
+**The dead ones.** Thirteen had no caller and were dropped: the manager's
+`selectedIndexForTest`, `isUserSourceForTest`, `sourceChangeCountForTest` and
+`pieceItemCountForTest`; the shell's four `*UserItemCountForTest` reads (only
+the wave manager's user count was ever read) and the five plain
+`libraryImport*ForTest` doors (the suites use the transaction variants).
+
+**What stays.** `selectWaveformForTest` and `selectEnvelopeForTest` remain the
+document/editor drivers the pilot note defers, and the panels' open/close doors
+are untouched.
+
+**The gate.** App selftest 4,305/4,305, legacy fixture `8BF28ABA7975`
+unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS,
+boundaries 37/37 checker tests and 7 rules / 0 violations (90 source files).
+
+### The score-canvas record: the geometry and the hit testing (2026-12-10)
+
+**The problem.** `ScoreEditor` still carried twenty-one test-only hooks. The
+canvas's geometry (`timeStripHitRect`, `zoneRect`, `zoneTime`, the zone drag),
+the drawing paths (`commitLine`, `commitStroke`, the last arc's points,
+staircase, frequencies and count), the zone menu and its sieve settings
+(`applyZoneMenu`, `remaindersText`, `zoneSieveM`, `zoneSieveR`, `zoneTimeGrid`,
+`zoneStickiness`), and the hit testing's four doors (`arcsNear`, `pickArc`,
+`pickZone`, `zoneHandleAt`) - 114 call sites.
+
+**The friend.** `ScoreEditor` now names `friend struct SelfTestAccess;` beside
+the five editing-tool friends. The header reproduces each body against the
+canvas's private `page`, `strokePts`, `commitLine`, `commitStroke`,
+`beginZoneDrag`, `dragZoneTo`, `applyZoneMenu` and `remaindersText`, and reads
+the zones' `t0`/`t1`, `m`, `remainders`, `timeGrid` and `stickiness` directly.
+The four hit-testing doors go through the public `hitTester()` seam, so they
+stay the hit tester's own contract (R045).
+
+**The rewrite.** 114 call sites in eight suites. `sc->zoneRectForTest (id)`
+became `SelfTestAccess::zoneRect (*sc, id)`, `rig.ed.arcsNearForTest (p)` became
+`SelfTestAccess::arcsNear (rig.ed, p)`, and the static
+`ScoreEditor::remaindersTextForTest (r)` became
+`SelfTestAccess::remaindersText (r)`. The few comment lines that named the old
+doors were reworded to the helpers; the check bodies, their names and their
+order are unchanged.
+
+**What stays.** `hitTester()` remains the editor's public seam, the deferred
+`selectWaveformForTest` / `selectEnvelopeForTest` drivers stay, and the panels'
+open/close doors are untouched.
+
+**The gate.** App selftest 4,305/4,305, legacy fixture `8BF28ABA7975`
+unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS,
+boundaries 37/37 checker tests and 7 rules / 0 violations (90 source files).
+
+### The engine-and-host record: the transport, the guard and the hub (2026-12-10)
+
+**The problem.** The engine, the stand-alone audio adapter and the MIDI hub
+still carried nine test-only doors. `StandaloneAudioHost` exposed
+`prepareSourceForTest` and the three readings a check makes after it
+(`sourceForTest`, `preparedSampleRateForTest`, `preparedBlockSizeForTest`);
+`UpicEngine` exposed `setGuardLimitForTest`, `guardGainForTest` and
+`activeVoiceCountForTest`, the last re-exported by the shell; `MidiHub` exposed
+`injectForTest` and `setSeamsForTest`. Forty-six call sites in five suites.
+
+**The friends.** `UpicEngine` and `MidiHub` live at global scope, so they name
+`friend struct SelfTestAccess;` directly. `StandaloneAudioHost` sits in
+`namespace upic`, so its header forward-declares `struct SelfTestAccess;` at
+global scope and befriends `::SelfTestAccess`.
+
+**The helpers.** `prepareSource (host, rate, block)` calls the private
+`prepareSource (rate, block, 0, 2)`; `source`, `preparedSampleRate` and
+`preparedBlockSize` read `source_`, `sampleRate_` and `blockSize_`.
+`setGuardLimit (engine, limit)` sets `guardMaxArcs` and clears `guardAdaptive`
+(the comment on the member now says "false after the guard limit is fixed"
+instead of naming the hook); `guardGain` reads `guardGainOf`; `activeVoiceCount`
+walks the three voice pools - sample, PM and live - exactly as the hook did, and
+is overloaded for `MainComponent` so `mc.activeVoiceCountForTest()` became
+`SelfTestAccess::activeVoiceCount (mc)`. `injectRaw` publishes through
+`publishRaw`, and `setHubSeams` moves the list and the opener into the private
+seams. `MidiHub`'s `DeviceList` / `Opener` typedefs stay: the private members
+are declared with them, and the friend may name them.
+
+**The rewrite.** 46 sites: `SelfTestAudioTransport.h` 16, `SelfTestMidi.cpp` 12,
+`SelfTestModelFormat.h` 7, `SelfTestStandaloneAudio.cpp` 6,
+`SelfTestMidiSettings.cpp` 5. `e.setGuardLimitForTest (0)` became
+`SelfTestAccess::setGuardLimit (e, 0)`; `mc.midiHub().injectForTest (...)` became
+`SelfTestAccess::injectRaw (mc.midiHub(), ...)`; the device seam got the fake
+list and opener as the helper's last two arguments. `&host->sourceForTest()`
+became `&SelfTestAccess::source (*host)`.
+
+**What stays.** `MidiHub::injectMessage` remains the public production path (the
+plugin host uses it), and `Source/Main.cpp`'s four `*ForTest` calls stay under
+B7's sanction.
+
+**The gate.** App selftest 4,305/4,305, legacy fixture `8BF28ABA7975`
+unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS,
+boundaries 37/37 checker tests and 7 rules / 0 violations.
+
+### The shell's reading doors leave the header (2026-12-10)
+
+**The problem.** The shell's 187 hook occurrences were mostly one-line reads:
+`waveformsForTest()`, `isPlayingForTest()`, `playheadForTest()`,
+`documentForTest()`. Seventy-eight of them (seventy-six distinct bodies, two of
+them overloads of `documentForTest`, two dead) were the reads - 1,069 call
+sites in thirty-nine suites.
+
+**What moved.** `SelfTestAccess` now reads the shell the way the headers did:
+`document` (both the const and the non-const overload), the five banks, the
+publisher, the OSC receiver's four readings, the audio runtime's three
+generations and its own reference, the preview router's route, its ordinary
+generation, its coherence count and its six scrub/freeze snapshot fields, the
+extraction route and generation, the freeze window, the frequency table's page
+and space, the sequences' two flags, the scrub, the page and the score editor,
+the flash message, the two library use counts, the transform and convert-as
+commands, the workspace's seven readings, the two pitch modes, the playhead,
+the three transport readings and the machine's state, the drained-message
+count, the score timer's counter, and the ten layout readings (the permanent
+strip, the toolbar's rows and bounds, the score, the view bar, the voice label,
+the arc list, the workspace and its splitter, the focus panel, the UI scale).
+
+Two hooks were dead and went without a helper: `externalScrubActiveForTest` (the
+member is still read by the MIDI path) and `transformGroupForTest`.
+`loadFromURLForTest` stays: the screenshot harness in `Source/Main.cpp` calls
+it, under B7's one sanction.
+
+**The rewrite.** 1,069 sites, `mc.waveformsForTest()` to
+`SelfTestAccess::waveforms (mc)`, `mc.waveformUseCountForTest (id)` to
+`SelfTestAccess::waveformUseCount (mc, id)`. `TransportState` and `FocusPanel`
+are the shell's own nested types, so the two helpers return
+`MainComponent::TransportState` and `MainComponent::FocusPanel`.
+
+**The comments.** The doc comments that described only a moved door went with
+it (the document door, the banks, the publisher's own view, the preparation
+generations, the two `R6.3`/`R6.4` "the owner itself" notes). The rest of the
+shell's comments describe production members and stayed.
+
+**The gate.** App selftest 4,305/4,305, legacy fixture `8BF28ABA7975`
+unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS,
+boundaries 37/37 checker tests and 7 rules / 0 violations.
+
+### The shell's drive/write hooks leave the header (2026-12-10)
+
+**The problem.** After the reading doors left, `MainComponent.h` still carried
+the setters and the drivers: the panel and editor openers, the page and
+selection setters, the sample-slot install and the extraction's two render
+checks, the preview-route arbitration seams, the overlay cards, the transport
+and MIDI scrub drivers, the audio mailbox, the toolbar cards and the role
+bindings. Eighty-eight declarations, nine bodies in the three implementation
+files, the file picker's two launcher seams and the OSC receiver's one dead
+hook.
+
+**What moved.** All bodies moved to `SelfTestAccess` unchanged: the panel and
+editor openers (frequency table, amp table, channel, group, sequence,
+performance, sample extraction); the page and selection drivers
+(`setCurrentPage`, `pageCount`, `pageArcCount`, `waveformSample`,
+`selectWaveform`, `selectEnvelope`, `selectArcs`, `selectArcsAndSync`,
+`selectedArcCount`, `setTransformScope`, `modApply`, `envelopePoints`,
+`setWorkspaceSplit`); `setSampleSlot` with the loader's channel, length, rate,
+finiteness and total-byte limits; the extraction's cycle/active/route checks
+and `sampleExtractSnapshotUsesSourceChannel` /
+`sampleExtractRenderedMatchesIsolatedWave`; the preview-route seams (the
+override token, the skip-snapshot flag, the claim pause/resume, the seen route
+and generation, the published-route test and the gate's aliasing observer);
+the device manager and current device; the three overlays and their card
+rects; the transport's published playhead and the two serials; the MIDI poll
+and scrub; the mailbox drain and count; the toolbar cards; the material,
+sieve, frequency, sequence, channel, modulation, sample-material, live-input
+and phase-modulation role bindings; `voiceButtonBounds`; `focusActive`; and the
+file picker's `setFileLauncher`/`clearFileLauncher`.
+
+**The dead.** `transformScopeForTest` had no caller and went without a helper;
+`handleMessageForTest` on the OSC receiver was dead too. The file picker's
+launcher seam stays in `detail::launcherOverride()` - the helper is the only
+writer.
+
+**The rewrite.** 452 sites in thirty-eight suites, `mc.setCurrentPageForTest
+(2)` to `SelfTestAccess::setCurrentPage (mc, 2)`, `mc.overlayForTest ("audio")`
+to `SelfTestAccess::overlay (mc, "audio")`, `mc->deviceManagerForTest()` to
+`SelfTestAccess::deviceManager (*mc)`. `SampleExtractRoute` and
+`AudioPreviewRoute` are global enums; `MainComponent::TransformScope`,
+`MainComponent::FocusPanel` and `MainComponent::kAudioMessageSlots` need the
+shell's qualification inside the helpers. Six of the 452 are the file picker's
+free functions (`upic::file_picker::setLauncherForTest (l)` became
+`SelfTestAccess::setFileLauncher (l)`).
+
+**The comments.** The doc comments that described only a moved mirror went with
+it (the overlay hooks' `R1.3` banner, the WP6.4/WP8/WP9 test-accessor banners,
+the toolbar and role-binding notes, the mailbox notes). The comments that
+describe production members stayed.
+
+**What stays.** `MainComponent.h` now names seven hooks, and each is a
+sanctioned door rather than a mirror of a production method: `pageForTest` and
+`sampleExtractScrubForTest` for the screenshot harness in `Source/Main.cpp`,
+`startPlaybackForTest`, `stopPlaybackForTest` and `inputTapPeakForTest` for the
+plugin smoke test, `seekPlayheadForTest` for the screenshot harness, and
+`loadFromURLForTest` for its piece load. The smoke test's three calls stay
+because its project compiles only `Plugin/*.cpp` and
+`Source/MainComponent*.cpp` - not `Source/SelfTests`; moving them would mean
+compiling the suites into the smoke project.
+
+**The gate.** App selftest 4,305/4,305, legacy fixture `8BF28ABA7975`
+unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS,
+boundaries 37/37 checker tests and 7 rules / 0 violations.
+
+### The smoke test's doors leave the header (2026-12-10)
+
+**The problem.** Three hooks still existed for the plugin smoke test:
+`startPlaybackForTest`, `stopPlaybackForTest` and `inputTapPeakForTest`. The
+prior phase kept them because `UPICuitousPluginSmokeTest.vcxproj` compiles
+only `Plugin/*.cpp` and `Source/MainComponent*.cpp` - no suites' translation
+units - so the smoke test could not call the friend.
+
+**What moved.** `SelfTestAccess` gained `startPlayback`, `stopPlayback` and
+`inputTapPeak`; the peak body moved verbatim from `MainComponentInput.cpp`,
+with its comment about the last block's samples. `PluginSmokeTest.cpp` now
+includes `../Source/SelfTests/SelfTestAccess.h`: the header is self-contained
+(it includes the production headers it names), so no source list or project
+file changed. The smoke test's `mainComponentForTest()` door on `PluginSession`
+stays - that is the session's own accessor, not a shell hook.
+
+**The rewrite.** Forty-four suite sites for the two transport drivers
+(`mc.startPlaybackForTest()` to `SelfTestAccess::startPlayback (mc)`), and
+fourteen smoke sites: ten transport calls, including the four chained
+`p1.getSession().mainComponentForTest().startPlaybackForTest()` receivers, and
+the four `inputTapPeakForTest` reads.
+
+**What stays.** `MainComponent.h` now names four hooks, all the screenshot
+harness's doors: `pageForTest`, `sampleExtractScrubForTest`,
+`seekPlayheadForTest` and `loadFromURLForTest`. `Source/Main.cpp` remains B7's
+one sanctioned caller; the suites call the same four doors directly.
+
+**The gate.** App selftest 4,305/4,305, legacy fixture `8BF28ABA7975`
+unchanged, plugin 0.38.0, smoke 39/39 (the smoke test now compiles the test
+header), pluginval strictness 5 SUCCESS, boundaries 37/37 checker tests and
+7 rules / 0 violations.
+
+### The plugin session's door leaves the header (2026-12-10)
+
+**The problem.** `PluginSession::mainComponentForTest()` was the last test-only
+accessor outside `MainComponent.h`: the smoke test reached the app component
+through it at eleven sites. It was the session's own door rather than a shell
+hook, so the previous phase left it in place.
+
+**What moved.** `SelfTestAccess` gained `mainComponent (upic::PluginSession&)`,
+which casts the session's production `component()` face to the app component;
+the test header includes `../../Plugin/PluginSession.h` for the session's
+complete type. The public declaration and its definition in `PluginSession.cpp`
+are gone. No friend was needed: the session already exposes the component the
+editor attaches, so the test-side helper uses that production accessor.
+
+**The rewrite.** Eleven smoke sites: the seven session reads (`main`, `safe`,
+`main2`, `m` twice and the two state loads) and the four chained `p1`/`p2`
+playback receivers now go through the helper.
+
+**What stays.** The four `*ForTest` methods in `MainComponent.h` are the
+screenshot harness's doors, called from `Source/Main.cpp` and the suites. The
+preview-route atomics beside them stay too: the audio thread polls them, so
+they cannot move to the test side. `PluginSession::component()` remains the
+production face the editor attaches; no test-only accessor remains in the
+session.
+
+**The gate.** App selftest 4,305/4,305, legacy fixture `8BF28ABA7975`
+unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS,
+boundaries 37/37 checker tests and 7 rules / 0 violations.
+
+### The leftover audit (2026-12-10)
+
+**The question.** After the last door left, the tree was scanned for anything
+test-only the hook phases had missed: `*ForTest` names, unreachable helpers,
+unused friends, stale test-facing comments and the teardown regression's
+observer.
+
+**The hook surface.** `Source/` and `Plugin/` name nine live `*ForTest`
+identifiers outside `Source/SelfTests/`, and all nine are the sanctioned
+surface: the four `MainComponent.h` doors (`pageForTest`,
+`sampleExtractScrubForTest`, `seekPlayheadForTest`, `loadFromURLForTest`) and
+the five `*ForTest`-named preview-route atomics the audio thread reads and
+writes; `audioPreviewRouteTestOverride` sits beside them for the same
+audio-thread reason. The only production callers are `Source/Main.cpp`'s four door calls
+and the six atomic uses in `MainComponentAudio.cpp`; B7 still passes. The
+test side's 176 `ForTest` mentions all resolve to those doors and atomics -
+two comments still named `setGuardLimitForTest` and `setCurrentPageForTest`,
+and now name the `SelfTestAccess` helpers instead.
+
+**The dead helper sweep.** `SelfTestAccess.h` defines 340 helpers under 327
+names; a call-graph closure from every external use and address-taken
+reference left none unreachable. Three helpers had no call sites at all -
+`sampleMaterialControlLabel`, `liveInputControlLabel` and `transformGroup` -
+and were removed (11 lines).
+
+**The friend audit.** All fourteen `friend struct SelfTestAccess`
+declarations are exercised through private members, so none is an unused
+grant. Thirteen headers name the friend directly; `StandaloneAudioHost.h`
+uses the global `::` form beside its forward declaration, the form MSVC needs
+there.
+
+**The observer field.** `AudioRuntime::Gate::closed` was the one remaining
+test-only field in production code: its release store was read only by the
+teardown regression. `closeGate()` already publishes the same instant through
+the gate's production `alive` flag, set false under the same lock, so the
+field and its store went. `SelfTestAccess` now aliases `alive` through
+`audioPreviewCallbackGateAliveFlag`, and the shutdown checks assert the same
+transitions against it.
+
+**The stale sweep.** No `*ForTest` files, `.orig`, `.bak`, `.rej` or `.tmp`
+files remain outside `Builds/`. The architecture note's future-tense cohorts
+(the four document drivers, the snapshot publisher, the panels' drivers and
+the header-side half of B7) were brought up to date.
+
+**The gate.** App selftest 4,305/4,305, legacy fixture `8BF28ABA7975`
+unchanged, plugin 0.38.0, smoke 39/39, pluginval strictness 5 SUCCESS,
+boundaries 37/37 checker tests and 7 rules / 0 violations.

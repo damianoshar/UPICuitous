@@ -117,7 +117,7 @@ if (i == sel)
 
 ## The suite
 
-`Source/SelfTestListTheme.cpp` is the look's contract: 13 checks were written
+`Source/SelfTests/SelfTestListTheme.cpp` is the look's contract: 13 checks were written
 against the old code; 11 more came with the move, for 24.
 
 It paints each shell off-screen and reads the pixels - no window, no device

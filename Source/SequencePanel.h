@@ -25,6 +25,10 @@
 //==============================================================================
 class SequencePanel : public juce::Component
 {
+    // The suites drive the panel through this friend; its definition lives
+    // with the tests (Source/SelfTests/SelfTestAccess.h).
+    friend struct SelfTestAccess;
+
 public:
     std::function<void()> onRecordToggle, onPlayToggle, onClear, onLoopToggle, onClose;
     std::function<void (const std::vector<upic::PerformancePoint>&)> onPointsEdited;
@@ -292,37 +296,7 @@ public:
         return false;
     }
 
-    //--------------------------------------------------------------------------
-    // The selftest drives the switches and the point edits without pixels.
-    void recordForTest() { if (onRecordToggle) onRecordToggle(); }
-    void playForTest() { if (onPlayToggle) onPlayToggle(); }
-    void clearForTest() { if (onClear) onClear(); }
-    void loopForTest() { if (onLoopToggle) onLoopToggle(); }
-    void selectPointForTest (int i)
-    {
-        if (sel < 0 || i < 0 || i >= (int) seqs[(size_t) sel].points.size()) return;
-        selectedPoint = i;
-        refreshEditButtons();
-        repaint();
-    }
-    void trimForTest() { if (onTrim) onTrim(); }
-    void dragPointForTest (int i, double t, int page, double pos)
-    {
-        if (sel < 0 || i < 0 || i >= (int) seqs[(size_t) sel].points.size()) return;
-        selectedPoint = i;
-        dragPoints = seqs[(size_t) sel].points;
-        auto& p = dragPoints[(size_t) i];
-        p.t = juce::jlimit (0.0, (double) upic::limits::kMaxSequenceSeconds, t);
-        p.page = juce::jlimit (0, pageCount() - 1, page);
-        p.pos = juce::jlimit (0.0, pageDuration (p.page), pos);
-        std::sort (dragPoints.begin(), dragPoints.end(),
-                   [] (const upic::PerformancePoint& a, const upic::PerformancePoint& b)
-                   { return a.t < b.t; });
-        if (onPointsEdited) onPointsEdited (dragPoints);
-    }
-    void replaceForTest() { if (onReplace) onReplace(); }
     int selectedPointIndex() const { return selectedPoint; }
-    std::vector<upic::PerformancePoint> dragPointsForTest() const { return dragPoints; }
 
 private:
     static constexpr int titleH = 26;

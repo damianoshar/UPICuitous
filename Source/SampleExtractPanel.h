@@ -37,6 +37,10 @@
 //==============================================================================
 class SampleExtractPanel : public juce::Component
 {
+    // The suites drive and read the panel through this friend; its definition
+    // lives with the tests (Source/SelfTests/SelfTestAccess.h).
+    friend struct SelfTestAccess;
+
 public:
     std::function<void()> onClose, onDetect, onAlign, onPreview, onToWave, onToEnv;
     std::function<void()> onChannelChanged;
@@ -330,8 +334,6 @@ public:
     int sourceSlotId() const { return source.id; }
     juce::String sourceName() const { return source.name; }
     upic::EnvelopeMode envelopeMode() const { return mode; }
-    int analysisChannelForTest() const { return analysisChannel; }
-    int sourceChannelCountForTest() const { return sourceChannelCount(); }
 
     // The original side of the A/B preview uses the same mono channel as
     // the detector. This keeps the comparison meaningful for stereo and
@@ -350,32 +352,6 @@ public:
         return out;
     }
 
-    //=== the selftest hooks =================================================
-    void previewForTest() { if (onPreview) onPreview(); }
-    bool previewRequestedExtractedForTest() const { return previewRequestedExtracted; }
-    const upic::Waveform& previewWaveformForTest() const { return previewWave; }
-    int cycleLengthForTest() const { return cycleInfo.lengthSamples; }
-    int cycleStartForTest() const { return cycleInfo.startSample; }
-    int materialFramesForTest() const { return regionFrames; }
-    double materialRateForTest() const { return sampleRate; }
-    int sourceSlotIdForTest() const { return sourceSlotId(); }
-    void setSourceChannelForTest (int channel)
-    {
-        if (channel < 0 || channel >= sourceChannelCount()) return;
-        channelSelectionExplicit = true;
-        analysisChannel = channel;
-        channelBox.setSelectedId (channel + 1, juce::dontSendNotification);
-        analyse();
-    }
-    void setEnvelopeModeForTest (upic::EnvelopeMode newMode)
-    {
-        mode = newMode;
-        modeBox.setSelectedId (newMode == upic::EnvelopeMode::Peak ? 2 : 1,
-                               juce::dontSendNotification);
-        extractEnvelopePoints();
-        updateInfo();
-    }
-    std::vector<upic::EnvPoint> envelopePointsForTest() const { return envPts; }
 
     //=== the drawing ========================================================
     void paint (juce::Graphics& g) override

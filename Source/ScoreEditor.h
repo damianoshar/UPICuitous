@@ -176,62 +176,6 @@ public:
     static constexpr int convertMenuItem = 61;
     static constexpr int convertMenuBase = 300;
 
-    // R5.4: the scrub target's band, so the selftest can put the pointer on
-    // it (the band is narrow and it moves with the canvas's height).
-    juce::Rectangle<float> timeStripHitRectForTest() const;
-
-    // v1.33: the selftest drives the zone drag directly (a synthesised
-    // mouse event needs a real MouseInputSource).
-    juce::Rectangle<float> zoneRectForTest (int id) const;
-
-    double zoneTimeForTest (int id, int which) const;
-
-    void beginZoneDragForTest (juce::Point<float> pos);
-
-    void dragZoneToForTest (juce::Point<float> pos);
-
-    // v1.33: the Line tool's points must stay sorted after the quantisers
-    // have moved them (the engine's segment search assumes it). The
-    // staircase's corners share a time, so the order is non-decreasing.
-    bool commitLineForTest (juce::Point<float> p0, juce::Point<float> p1);
-    bool commitStrokeForTest (const std::vector<juce::Point<float>>& points);
-
-    bool lastArcPointsSortedForTest() const;
-
-    // A staircase has a corner: two points at the same time, one on the
-    // old step and one on the new.
-    bool lastArcHasStaircaseForTest() const;
-
-    std::vector<double> lastArcFreqsForTest() const;
-
-    // F6: how many points the last committed stroke kept (the
-    // simplification's tolerance depends on the view).
-    int lastArcPointCountForTest() const;
-
-    // v1.33.2: the zone menu actions are testable directly.
-    void applyZoneMenuForTest (int id, int action);
-
-    static juce::String remaindersTextForTest (const std::vector<int>& r);
-
-    int zoneSieveMForTest (int id) const;
-
-    std::vector<int> zoneSieveRForTest (int id) const;
-
-    double zoneTimeGridForTest (int id) const;
-
-    double zoneStickinessForTest (int id) const;
-
-    // R5.3: the hit testing - what is under the cursor. The doors are the
-    // hit tester's own contract (R045): the arcs near a point, the nearest
-    // arc, the zone under a point and the zone's handle under a point.
-    std::vector<int> arcsNearForTest (juce::Point<float> pos, float maxD = -1.0f) const;
-
-    int pickArcForTest (juce::Point<float> pos) const;
-
-    int pickZoneForTest (juce::Point<float> pos) const;
-
-    int zoneHandleAtForTest (int zoneId, juce::Point<float> pos) const;
-
     // R9.1: the hit tester is the editor's public seam.
     upic::score_hit_test::ScoreHitTester hitTester() const;
 
@@ -454,6 +398,10 @@ private:
     friend class upic::score_tools::SelectTool;
     friend class upic::score_tools::EraseTool;
     friend class upic::score_tools::ZoneTool;
+
+    // The suites drive the canvas through this friend; its definition lives
+    // with the tests (Source/SelfTests/SelfTestAccess.h).
+    friend struct SelfTestAccess;
 
     upic::Page* page = nullptr;
     std::vector<upic::Waveform>* waves = nullptr;

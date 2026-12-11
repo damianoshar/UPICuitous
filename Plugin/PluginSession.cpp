@@ -182,9 +182,4 @@ namespace upic
     {
         return *main_;
     }
-
-    MainComponent& PluginSession::mainComponentForTest() noexcept
-    {
-        return *main_;
-    }
 }

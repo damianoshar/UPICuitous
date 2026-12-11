@@ -114,7 +114,7 @@ are not the picture.
 
 ## The suite
 
-`Source/SelfTestScoreRender.cpp` is the render's own contract: 18 checks
+`Source/SelfTests/SelfTestScoreRender.cpp` is the render's own contract: 18 checks
 that pin what the canvas draws.
 
 - the background outside the plot, the frame inside it and the border;

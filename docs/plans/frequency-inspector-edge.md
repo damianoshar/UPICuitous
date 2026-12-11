@@ -185,7 +185,7 @@ for (auto& cell : freq.page)
 
 ## The suite
 
-`Source/SelfTestFrequencyInspector.cpp` is the frequency inspector's
+`Source/SelfTests/SelfTestFrequencyInspector.cpp` is the frequency inspector's
 contract: 29 checks that drive the real component - they pick from the
 dropdowns, move the knob and read the page.
 

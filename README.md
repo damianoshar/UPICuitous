@@ -82,9 +82,10 @@ for the manual CMake commands, the Android project and troubleshooting.
 
 The gate starts with `scripts/check-boundaries.ps1`: the layout engines, the
 domain's numeric core, the arc, the arc's geometry and the page stay
-JUCE-free and know only their own group, and every source file is listed in
-the Projucer project and in the plugin's build. A broken boundary stops the
-gate before the build.
+JUCE-free and know only their own group, every source file is listed in the
+Projucer project, the plugin's build and the Android build, and no
+production translation unit calls a `*ForTest` test hook. A broken boundary
+stops the gate before the build.
 
 First run of the standalone: press **Audio** and pick the output device.
 The microphone is opened on demand (Sample tab -> **Mon** / **Capture**, or
@@ -532,11 +533,12 @@ Source/              JUCE app + shared engine/UI
   JobRunner.h        the long jobs (the worker thread, the report)
   AndroidBars.h      Android status/nav bar helpers
   Main.cpp           the app entry point
-  SelfTest.*         the headless checks (--selftest): the runner
-                     (SelfTest.cpp / .h) and the checks by area (Arc /
-                     Audio / Codec / Document / Engine / Files / Layout /
-                     Material / Midi / Model / Platform / Theme /
-                     Transport / Ui / WP7)
+  SelfTests/         the headless checks (--selftest): the runner
+                     (SelfTest.cpp / .h) and the checks by area - 69 check
+                     files (SelfTest*.cpp) and 26 headers, in the areas
+                     Arc / Audio / Codec / Document / Engine / Files /
+                     Layout / Material / Midi / Model / Platform / Theme /
+                     Transport / Ui / WP7
   AllocCounter.h     the allocation counter (the selftest's instrument)
 Plugin/              VST3 wrapper (CMake): processor, editor, smoke test
 scripts/             build.ps1, check-boundaries.ps1, install_plugin.ps1,
@@ -565,7 +567,11 @@ repository.
 
 ## Tests
 
-`UPICuitous.exe --selftest` runs 4,305 headless checks (DSP, pitch math,
+The checks live in `Source/SelfTests/` - the runner (`SelfTest.cpp`) and
+the checks by area. `--selftest` is still a mode of the app, so the
+standalone build links them; the VST3 target does not.
+
+`UPICuitous.exe --selftest` runs 4,788 headless checks (DSP, pitch math,
 all seven pitch modes, click guard, JSON round-trip, UI layout sweep,
 tab wiring, latency rules, the lock-free model snapshot, the sample
 reverse read, the live reverse, the live grain size, the forced live
@@ -609,10 +615,15 @@ on a micro-time page (the arc, its points and their spread), the MIDI
 scrub transport (the note jog, the backwards jog, the speed that goes
 back and the host that yields) and the cursor render path (the pitch,
 the intensity and the envelope, forwards and backwards), the overload
-guard (the fade, the limit, the adaptive ceiling and the silenced arcs) ) and
+guard (the fade, the limit, the adaptive ceiling and the silenced arcs), and
+the Guerrero handoff (the plan, the projection into arcs, the provenance
+recipe and its identity, the workbench, the dialog's transactions, the
+schedule's timing and the undo/redo of an inserted arc) ) and
 writes
-the log to `%TEMP%\upic_selftest.txt`. The build script also runs the
-39-check plugin smoke test and pluginval at strictness 5.
+the log to `%TEMP%\upic_selftest.txt` (with `UPIC_SELFTEST_ECHO=1` every
+line is mirrored to stderr, so a run that dies shows the check it reached).
+The build script also runs the plugin smoke test and pluginval at
+strictness 5.
 
 ## Xenakis notes
 

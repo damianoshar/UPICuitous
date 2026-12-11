@@ -80,7 +80,7 @@ self-tests cover it: the checker's own tests are 20 now.
 
 ## The suite
 
-`Source/SelfTestArcGroup.cpp` is the group's own contract: 43 checks that
+`Source/SelfTests/SelfTestArcGroup.cpp` is the group's own contract: 43 checks that
 reach the group through the domain's headers alone - no `MainComponent`, no
 window, no component tree. It pins:
 

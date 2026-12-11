@@ -142,7 +142,7 @@ frees exactly what the reader retired.
 
 ## The suite
 
-The publisher's own suite (`Source/SelfTestSnapshotPublisher.cpp`) grew by 20
+The publisher's own suite (`Source/SelfTests/SelfTestSnapshotPublisher.cpp`) grew by 20
 checks at the characterization and 25 with the move, from 0 checks to 45.
 
 The characterization wrote the publication's facts down at the level the owner

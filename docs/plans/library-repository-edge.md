@@ -156,7 +156,7 @@ Those are the app's behaviour, not the storage's.
 
 ## The suite
 
-`Source/SelfTestLibraryRepository.cpp` is the storage's own contract: 47
+`Source/SelfTests/SelfTestLibraryRepository.cpp` is the storage's own contract: 47
 checks that pin what the repository does.
 
 - where the library lives (the user's own data folder) and how the kinds map
@@ -191,9 +191,9 @@ touches the user's own library.
   to move. R066 asked for this storage edge; the service remains the
   shell's.
 - **The publish/import/reveal commands have no suite of their own beyond
-  WP7.** Their behaviour is pinned by `Source/SelfTestWP7.cpp` (the format,
+  WP7.** Their behaviour is pinned by `Source/SelfTests/SelfTestWP7.cpp` (the format,
   the commands, the undo, the limits and the frequency destinations) and by
-  the model's publish caps in `Source/SelfTestModel.cpp`; the repository's
+  the model's publish caps in `Source/SelfTests/SelfTestModel.cpp`; the repository's
   suite covers the storage under them.
 - **The library's format still holds JUCE values** - that is the rest of
   the review's R020, and the plan defers it (§2).

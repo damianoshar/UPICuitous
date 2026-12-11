@@ -68,7 +68,7 @@ know the geometry. The gate says so - `ArcGeometry.h` may include
 
 ## The suite
 
-`Source/SelfTestArcGeometry.cpp` is the geometry's own contract: 58
+`Source/SelfTests/SelfTestArcGeometry.cpp` is the geometry's own contract: 58
 checks that reach it through the domain's headers alone - no
 `MainComponent`, no window, no component tree. It pins:
 

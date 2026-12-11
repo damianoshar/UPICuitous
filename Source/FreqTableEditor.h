@@ -26,6 +26,10 @@
 //==============================================================================
 class FreqTableEditor : public juce::Component
 {
+    // The suites drive the editor through this friend; its definition lives
+    // with the tests (Source/SelfTests/SelfTestAccess.h).
+    friend struct SelfTestAccess;
+
 public:
     // The host applies these to the model (under the model lock) and wraps
     // the call in its undo transaction.
@@ -312,19 +316,6 @@ public:
             return true;
         }
         return false;
-    }
-
-    // The selftest drives the commit paths without mouse pixels.
-    void commitCurveForTest (const std::vector<upic::TablePoint>& pts)
-    {
-        if (onCommitCurve) onCommitCurve (pts);
-        shownDef.points = pts;
-        shownDef.editable = true;
-        repaint();
-    }
-    void commitFlagsForTest()
-    {
-        commitFlags();
     }
 
 private:

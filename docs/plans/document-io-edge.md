@@ -117,7 +117,7 @@ guards the read and the parse, the shell guards the commit, and both say
 
 ## The suite
 
-`Source/SelfTestDocumentIO.cpp` is the edge's own contract: 22 checks that
+`Source/SelfTests/SelfTestDocumentIO.cpp` is the edge's own contract: 22 checks that
 pin what the adapter does.
 
 The writer (through the shell's own door, `MainComponent::savePieceToFile`):

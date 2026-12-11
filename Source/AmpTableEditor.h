@@ -27,6 +27,10 @@
 //==============================================================================
 class AmpTableEditor : public juce::Component
 {
+    // The suites drive the editor through this friend; its definition lives
+    // with the tests (Source/SelfTests/SelfTestAccess.h).
+    friend struct SelfTestAccess;
+
 public:
     std::function<void (int index)> onSelectIndex;
     std::function<void (int index, const std::vector<upic::EnvPoint>&)> onCurve;
@@ -367,22 +371,6 @@ public:
         }
         return false;
     }
-
-    // The selftest drives the gesture paths without pixels.
-    void selectRowForTest (int i)
-    {
-        if (i < 0 || i >= (int) bank.size()) return;
-        sel = i;
-        nameEd.setText (bank[(size_t) i].name, false);
-        library.selectAsset (bank[(size_t) i].id);
-        if (onSelectIndex) onSelectIndex (sel);
-        repaint();
-    }
-    void drawCurveForTest (const std::vector<upic::EnvPoint>& pts) { commitCurve (pts); }
-    void newForTest() { if (onNew) onNew(); }
-    void duplicateForTest() { if (onDuplicate) onDuplicate(); }
-    void deleteForTest() { if (onDelete) onDelete(); }
-    void renameForTest (const juce::String& name) { if (onRename) onRename (sel, name); }
 
 private:
     static constexpr int titleH = 26;

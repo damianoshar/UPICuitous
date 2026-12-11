@@ -58,10 +58,6 @@ namespace upic
             return upic::paths::libraryDirectory();
         }
 
-        inline void setRootForTest (const juce::File& root) { rootOverride() = root; }
-        inline void clearRootForTest() { rootOverride() = juce::File(); }
-        inline bool rootIsOverriddenForTest() { return rootOverride() != juce::File(); }
-
         // The folders are coarser than the kinds: the two table kinds share
         // "tables", so the file carries the kind and a file in the wrong
         // folder is refused.

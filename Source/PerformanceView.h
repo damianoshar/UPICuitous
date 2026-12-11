@@ -31,6 +31,10 @@
 //==============================================================================
 class PerformanceView : public juce::Component
 {
+    // The suites drive the view through this friend; its definition lives
+    // with the tests (Source/SelfTests/SelfTestAccess.h).
+    friend struct SelfTestAccess;
+
 public:
     // A group as the view shows it: the name and the four performance
     // attributes. The view never edits the model itself.
@@ -454,52 +458,6 @@ public:
         return false;
     }
 
-    //==========================================================================
-    // The selftest drives the switches without pixels.
-    void setPageForTest (int page)
-    {
-        pageBox.setSelectedId (page + 1, juce::sendNotificationSync);
-    }
-    int selectedPageForTest() const { return pageBox.getSelectedId() - 1; }
-    void setScrubForTest (bool on)
-    {
-        scrubToggle.setToggleState (on, juce::sendNotificationSync);
-    }
-    void setReverseForTest (bool on)
-    {
-        reverseToggle.setToggleState (on, juce::sendNotificationSync);
-    }
-    void setLoopForTest (bool on)
-    {
-        loopToggle.setToggleState (on, juce::sendNotificationSync);
-    }
-    void setTempoForTest (double bpm)
-    {
-        tempoSlider.setValue (bpm, juce::sendNotificationSync);
-    }
-    void setGroupMuteForTest (int index, bool on)
-    {
-        if (index < 0 || index >= (int) groupRows.size()) return;
-        groupRows[(size_t) index]->mute.setToggleState (on, juce::sendNotificationSync);
-    }
-    void setGroupSoloForTest (int index, bool on)
-    {
-        if (index < 0 || index >= (int) groupRows.size()) return;
-        groupRows[(size_t) index]->solo.setToggleState (on, juce::sendNotificationSync);
-    }
-    void setGroupGainForTest (int index, float v)
-    {
-        if (index < 0 || index >= (int) groupRows.size()) return;
-        groupRows[(size_t) index]->gain.setValue (v, juce::sendNotificationSync);
-    }
-    void setGroupTransposeForTest (int index, double v)
-    {
-        if (index < 0 || index >= (int) groupRows.size()) return;
-        groupRows[(size_t) index]->transpose.setValue (v, juce::sendNotificationSync);
-    }
-    void recordForTest() { if (onSequenceRecord) onSequenceRecord(); }
-    void playForTest() { if (onSequencePlay) onSequencePlay(); }
-    void loopForTest() { if (onSequenceLoop) onSequenceLoop(); }
 
     // R5.11: the card's rectangle. The other shells show it too - it is the
     // overlay shell's rule, and the view's own layout hangs on it.

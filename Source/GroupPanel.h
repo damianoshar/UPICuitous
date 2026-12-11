@@ -23,6 +23,10 @@
 //==============================================================================
 class GroupPanel : public juce::Component
 {
+    // The suites drive the panel through this friend; its definition lives
+    // with the tests (Source/SelfTests/SelfTestAccess.h).
+    friend struct SelfTestAccess;
+
 public:
     struct BankItem { int id = -1; juce::String name; };
 
@@ -377,47 +381,6 @@ public:
             return true;
         }
         return false;
-    }
-
-    //--------------------------------------------------------------------------
-    // The selftest drives the commands without pixels.
-    void selectRowForTest (int i)
-    {
-        if (i < 0 || i >= (int) shownGroups.size()) return;
-        sel = i;
-        if (onSelectIndex) onSelectIndex (sel);
-        repaint();
-    }
-    void newForTest() { if (onNew) onNew(); }
-    void deleteForTest() { if (onDelete) onDelete(); }
-    void addSelForTest() { if (onAddSelection) onAddSelection(); }
-    void removeSelForTest() { if (onRemoveSelection) onRemoveSelection(); }
-    void selectMembersForTest() { if (onSelectMembers) onSelectMembers(); }
-    void renameForTest (const juce::String& n)
-    {
-        nameEd.setText (n, false);
-        commitRename();
-    }
-    void setMuteForTest (bool on)
-    {
-        muteBtn.setToggleState (on, juce::sendNotificationSync);
-    }
-    void setSoloForTest (bool on)
-    {
-        soloBtn.setToggleState (on, juce::sendNotificationSync);
-    }
-    void setGainForTest (float v)
-    {
-        gainSl.setValue (v, juce::sendNotificationSync);
-    }
-    void setTransposeForTest (double v)
-    {
-        transposeSl.setValue (v, juce::sendNotificationSync);
-    }
-    void setOverrideForTest (int kind, int id)
-    {
-        if (kind < 0 || kind > 3) return;
-        overrideBox[kind].setSelectedId (id < 0 ? 1 : id + 2, juce::sendNotificationSync);
     }
 
 private:

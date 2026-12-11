@@ -22,6 +22,10 @@
 class ChannelPanel : public juce::Component,
                     private juce::ScrollBar::Listener
 {
+    // The suites drive the panel through this friend; its definition lives
+    // with the tests (Source/SelfTests/SelfTestAccess.h).
+    friend struct SelfTestAccess;
+
 public:
     std::function<void (int index)> onSelectIndex;
     std::function<void (int index, const juce::String&)> onRename;
@@ -426,47 +430,7 @@ public:
         return false;
     }
 
-    // The selftest drives the commands without pixels.
-    void newForTest() { if (onNew) onNew(); }
-    void curveForTest (const std::vector<upic::EnvPoint>& pts)
-    {
-        if (sel < 0 || sel >= (int) shown.size()) return;
-        // the same cap the drawn curve obeys
-        std::vector<upic::EnvPoint> capped = pts;
-        if ((int) capped.size() > maxCurvePoints)
-            capped.resize ((size_t) maxCurvePoints);
-        if (onCurve) onCurve (sel, capped);
-        shown[(size_t) sel].envelope = capped;
-        repaint();
-    }
-    void deleteForTest() { if (onDelete) onDelete(); }
-    void gainDragStartForTest()
-    {
-        if (sel < 0 || sel >= (int) shown.size()) return;
-        if (onGainBegin) onGainBegin (sel);
-    }
-    void gainDragEndForTest()
-    {
-        if (sel < 0 || sel >= (int) shown.size()) return;
-        if (onGain) onGain (sel, (float) gainSl.getValue());
-        if (onGainEnd) onGainEnd (sel);
-    }
-    void selectForTest (int i)
-    {
-        if (i < 0 || i >= (int) shown.size()) return;
-        sel = i;
-        if (onSelectIndex) onSelectIndex (i);
-        ensureSelectionVisible();
-        repaint();
-    }
     // L3: the selftest checks that the list really scrolls.
-    int listScrollForTest() const { return listScroll; }
-    int visibleRowsForTest() const { return visibleRows(); }
-    void scrollListToForTest (int row) { scrollListTo (row); }
-    void muteForTest (bool on) { muteBtn.setToggleState (on, juce::sendNotificationSync); }
-    void soloForTest (bool on) { soloBtn.setToggleState (on, juce::sendNotificationSync); }
-    void gainForTest (float v) { gainSl.setValue (v, juce::sendNotificationSync); }
-    void renameForTest (const juce::String& n) { nameEd.setText (n, false); commitRename(); }
 
 private:
     static constexpr int titleH = 26;

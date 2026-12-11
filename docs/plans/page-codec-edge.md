@@ -76,7 +76,7 @@ does a shell header the page has no business knowing.
 
 ## The suite
 
-`Source/SelfTestPageCodec.cpp` is the edge's own contract: 73 checks that
+`Source/SelfTests/SelfTestPageCodec.cpp` is the edge's own contract: 73 checks that
 reach the page through the domain's headers alone - no `MainComponent`, no
 window, no component tree. It pins:
 

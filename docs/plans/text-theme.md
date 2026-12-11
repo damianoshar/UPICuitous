@@ -88,7 +88,7 @@ header instead.
 
 ## The suite
 
-The text's own suite (`Source/SelfTestTextTheme.cpp`) grew by 15 checks at
+The text's own suite (`Source/SelfTests/SelfTestTextTheme.cpp`) grew by 15 checks at
 the characterization and three with the move, from 0 checks to 18.
 
 It reads the text through the components that own it: 23 labels by their

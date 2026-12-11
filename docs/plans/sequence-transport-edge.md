@@ -208,7 +208,7 @@ the card, the sequence panel and the performance view read the same words.
 
 ## The suite
 
-`Source/SelfTestSequenceTransport.cpp` is the sequence transport's contract:
+`Source/SelfTests/SelfTestSequenceTransport.cpp` is the sequence transport's contract:
 45 checks that drive the real component - they press the card's buttons, the
 panel's buttons and the view's buttons and read the app's state.
 

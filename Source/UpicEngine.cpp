@@ -93,19 +93,6 @@ void UpicEngine::prepareLiveVocoderMemory(int voices)
 void UpicEngine::reset()
 { releaseSampleSlots(); releaseLiveSlots(); releasePmSlots(); }
 
-int UpicEngine::activeVoiceCountForTest() const noexcept
-{
-    // The oscillator phase slots are not counted: the phase is free-running
-    // state that survives a reset on purpose (v1.15), so a stopped piece
-    // still has one. The sounding pools - sample, PM and live - are the
-    // ones a stuck voice would live in, and reset() empties them.
-    int count = 0;
-    for (const auto& s : sampleVoices) if (s.id >= 0) ++count;
-    for (const auto& s : pmVoices)     if (s.id >= 0) ++count;
-    for (const auto& s : liveShift)    if (s.id >= 0) ++count;
-    return count;
-}
-
 void UpicEngine::resetLiveVoices()
 { releaseLiveSlots(); }
 
@@ -254,7 +241,6 @@ void UpicEngine::render(const upic::Page& page, double playhead, const std::vect
             if (chanBuf.size() < need) return;
             std::fill (chanBuf.begin(), chanBuf.begin() + (std::ptrdiff_t) need, 0.0f);
         }
-
 
         // a shifter-mode change drops the live voices so each re-anchors
         const int pitchMode = livePitchMode.load(std::memory_order_relaxed);
@@ -541,7 +527,6 @@ void UpicEngine::render(const upic::Page& page, double playhead, const std::vect
 
                     // 2-op legacy single-mod path unused when ops==2? keep for compat:
 
-
                     addToMix (n, osc * env * edge * (float) arc.intensity * arc.intensityAt (t, pc) * g);
                 }
                 continue;
@@ -753,15 +738,6 @@ UpicEngine::GuardState UpicEngine::guardState() const noexcept
 
 void UpicEngine::setOverloadGuardEnabled(bool on) noexcept
 { guardEnabled = on; }
-
-void UpicEngine::setGuardLimitForTest(int limit)
-{
-        guardMaxArcs = juce::jmax (0, limit);
-        guardAdaptive = false;
-    }
-
-float UpicEngine::guardGainForTest(int id) const noexcept
-{ return guardGainOf (id); }
 
 unsigned UpicEngine::guardHash(int id) noexcept
 {

@@ -11,7 +11,7 @@ by behaviour as it is after that phase.
 
 ## Why header-only
 
-The Android CMake list names `Source/SelfTestWP7.cpp` as the WP7 test
+The Android CMake list names `Source/SelfTests/SelfTestWP7.cpp` as the WP7 test
 translation unit and cannot be edited in this wave. A new `Source/*.cpp`
 would be invisible to that build, so the split is header-only:
 `SelfTestWP7.cpp` includes the seven headers and remains the one translation
@@ -71,9 +71,9 @@ before.
 
 ## Files
 
-- `Source/SelfTestWP7.cpp` - the 37-line aggregator.
-- `Source/SelfTestWP7Shared.h` - the shared fixture.
-- `Source/SelfTestWP7Library.h`, `SelfTestWP7Analysis.h`,
+- `Source/SelfTests/SelfTestWP7.cpp` - the 37-line aggregator.
+- `Source/SelfTests/SelfTestWP7Shared.h` - the shared fixture.
+- `Source/SelfTests/SelfTestWP7Library.h`, `SelfTestWP7Analysis.h`,
   `SelfTestWP7Panel.h`, `SelfTestWP7Commands.h`,
   `SelfTestWP7Independence.h`, `SelfTestWP7Realtime.h` - the six behaviour
   headers.

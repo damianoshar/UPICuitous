@@ -212,7 +212,7 @@ drag's start and closes it on the drag's end).
 
 ## The suite
 
-`Source/SelfTestModulationControls.cpp` is the modulation card's contract: 38
+`Source/SelfTests/SelfTestModulationControls.cpp` is the modulation card's contract: 38
 checks that drive the real component - they pick from the card's dropdowns,
 move the card's slider and read the app's state.
 

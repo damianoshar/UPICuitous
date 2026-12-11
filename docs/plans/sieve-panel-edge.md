@@ -200,7 +200,7 @@ card has always held it, and the material description names it
 
 ## The suite
 
-`Source/SelfTestSievePanel.cpp` is the sieve panel's contract: 42 checks
+`Source/SelfTests/SelfTestSievePanel.cpp` is the sieve panel's contract: 42 checks
 that drive the real component - they type into the fields, pick from the
 dropdowns and read the canvas, which is where the sieve's state goes.
 

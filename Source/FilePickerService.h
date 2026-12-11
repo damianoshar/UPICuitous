@@ -51,16 +51,6 @@ namespace upic::file_picker
         }
     }
 
-    inline void setLauncherForTest (Launcher launcher)
-    {
-        detail::launcherOverride() = std::move (launcher);
-    }
-
-    inline void clearLauncherForTest()
-    {
-        detail::launcherOverride() = {};
-    }
-
     inline void launch (const Request& request, Completion completion)
     {
         if (auto& launcher = detail::launcherOverride())

@@ -131,12 +131,9 @@ namespace upic
         struct Gate
         {
             std::mutex mutex;
+            // The lifetime flag: a queued callback checks it, and closeGate()
+            // clears it for good, so nothing queued afterwards runs.
             std::atomic<bool> alive { true };
-            // Selftest-only observer: it lets the teardown regression wait
-            // until the destructor has closed the gate before it dispatches
-            // the queued callback. It lives inside the gate, so the
-            // production code carries one allocation, not two.
-            std::atomic<bool> closed { false };
         };
 
         /** The shared gate a queued callback captures. */
@@ -163,7 +160,6 @@ namespace upic
 
             std::lock_guard<std::mutex> lock (gate->mutex);
             gate->alive.store (false, std::memory_order_release);
-            gate->closed.store (true, std::memory_order_release);
         }
 
     private:

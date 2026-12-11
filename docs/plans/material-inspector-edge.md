@@ -154,7 +154,7 @@ for (auto control : upic::material_inspector::allControls())
 
 ## The suite
 
-`Source/SelfTestMaterialInspector.cpp` is the inspector's contract: 52 checks
+`Source/SelfTests/SelfTestMaterialInspector.cpp` is the inspector's contract: 52 checks
 that drive the real component - they click the four tab buttons and read the
 card the layout built.
 

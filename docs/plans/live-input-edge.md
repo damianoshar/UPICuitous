@@ -172,7 +172,7 @@ inGainSlider.setValue (li::kDefaultInputGain);
 
 ## The suite
 
-`Source/SelfTestLiveInput.cpp` is the panel's contract: 21 checks were written
+`Source/SelfTests/SelfTestLiveInput.cpp` is the panel's contract: 21 checks were written
 against the old code and 31 came with the move. They drive the real component -
 they pick from the dropdowns the user picks from and read the app's engine.
 

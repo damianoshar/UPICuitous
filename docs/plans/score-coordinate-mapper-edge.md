@@ -91,7 +91,7 @@ through the mapper.
 
 ## The suite
 
-`Source/SelfTestCoordinateMapper.cpp` is the mapper's own contract: 14
+`Source/SelfTests/SelfTestCoordinateMapper.cpp` is the mapper's own contract: 14
 checks that pin what the mapping does.
 
 - where time 0 and the page's end are on the screen;

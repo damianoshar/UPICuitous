@@ -163,7 +163,7 @@ the generations monotonic. The audio thread never takes it.
 
 ## The suite
 
-The runtime's own suite (`Source/SelfTestAudioRuntime.cpp`) grew by 25 checks
+The runtime's own suite (`Source/SelfTests/SelfTestAudioRuntime.cpp`) grew by 25 checks
 at the characterization and 19 with the move, from 0 checks to 44.
 
 The characterization wrote the facts down at the app level:

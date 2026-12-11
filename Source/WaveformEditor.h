@@ -12,6 +12,10 @@
 // it are not played.
 class WaveformEditor : public juce::Component
 {
+    // The suites drive the editor's trim through this friend; its definition
+    // lives with the tests (Source/SelfTests/SelfTestAccess.h).
+    friend struct SelfTestAccess;
+
 public:
     WaveformEditor() { setWantsKeyboardFocus(true); }
 
@@ -39,48 +43,6 @@ public:
     void setSampleView(std::vector<upic::SampleSlot>* slots, int idx)
     { sampleSlots = slots; sampleIdx = idx; draggingEdge = -1; repaint(); }
     void setPlayhead(double p) { playhead = p; repaint(); }
-
-    // M5: the selftest drives the trim directly (a synthesised mouse event
-    // needs a real MouseInputSource). Returns false when there is no
-    // material to trim.
-    bool setSampleRegionForTest (int startFrame, int endFrame)
-    {
-        const juce::ScopedLock modelSl (modelLock != nullptr ? *modelLock : dummyLock);
-        auto* s = currentSampleMutable();
-        if (s == nullptr) return false;
-        const int n = s->totalFrames();
-        if (n <= 0) return false;
-        s->loopStart = juce::jlimit (0, n - 1, startFrame);
-        s->loopEnd = juce::jlimit (s->loopStart + 1, n, endFrame);
-        repaint();
-        return true;
-    }
-
-    // The same trim path as a mouse drag, for the selftest. The callbacks
-    // are deliberately used here: the production owner invalidates a
-    // captured extraction source in its sample-edit-end callback.
-    bool trimSampleForTest (int startFrame, int endFrame)
-    {
-        {
-            const juce::ScopedLock modelSl (modelLock != nullptr ? *modelLock : dummyLock);
-            if (currentSampleMutable() == nullptr) return false;
-        }
-        if (onSampleEditStart && ! onSampleEditStart()) return false;
-        const bool ok = setSampleRegionForTest (startFrame, endFrame);
-        if (ok && onSampleChanged) onSampleChanged();
-        if (onSampleEditEnd) onSampleEditEnd();
-        return ok;
-    }
-    int sampleRegionStartForTest() const
-    {
-        const auto* s = currentSample();
-        return s != nullptr ? s->regionStart() : -1;
-    }
-    int sampleRegionEndForTest() const
-    {
-        const auto* s = currentSample();
-        return s != nullptr ? s->regionEnd() : -1;
-    }
 
     void paint(juce::Graphics& g) override
     {
