@@ -550,9 +550,9 @@ docs/android-build.md  what the .jucer owns and what the script owns
 ```
 
 The development notes - the backlog, the feature plan, the build guide, the
-progress log, the known issues and the per-wave design notes - live in the
-private `UPICuitous-docs` repository. They are not part of this release
-repository.
+progress log, the known issues, the per-wave design notes and the phase notes
+with their refactoring plan - live in the private `UPICuitous-docs` repository.
+They are not part of this release repository.
 
 ## Requirements
 
