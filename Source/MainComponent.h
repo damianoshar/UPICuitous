@@ -567,6 +567,8 @@ public:
     void paint(juce::Graphics& g) override;
     void resized() override;
     void timerCallback() override;
+    // P1: Escape leaves a focus view when no overlay or value editor owns it.
+    bool keyPressed (const juce::KeyPress& k) override;
 
 private:
     // --- construction ---

@@ -1,9 +1,13 @@
 #include <JuceHeader.h>
 #include "../MainComponent.h"
+#include "../UiMetrics.h"
 #include "SelfTest.h"
 #include "SelfTestAccess.h"
 
+#include <algorithm>
 #include <functional>
+#include <initializer_list>
+#include <vector>
 
 //==============================================================================
 // R1.3: the overlay cards, before their geometry moves.
@@ -254,5 +258,238 @@ void upic::runOverlayLayoutCharacterizationChecks (upic::SelfTest& t)
                    card.toString() + " / " + okBtn.toString());
         }
         SelfTestAccess::closeOverlays (mc);
+    }
+
+    //======================================================================
+    // P4: the panels' rows. The mixer, the arc-group panel, the amplitude
+    // bank, the sequence panel, the frequency table, the performance view
+    // and the extraction panel now read the same roles: a 34 dp action row
+    // (26 dp of control after its 4 dp inset), a 26 dp control row, a 220 dp
+    // side list, a 60 dp text or 32 dp icon mute/solo pair and the 56/70/90
+    // label columns. Below a row's measured width the row wraps instead of
+    // clipping, so no action button leaves the card or shrinks past 32 dp.
+    //======================================================================
+    {
+        namespace m = upic::ui_metrics;
+        const auto at = juce::String ("at 1280x800");
+
+        auto bounds = [] (juce::Component& root, std::initializer_list<const char*> names)
+        {
+            std::vector<juce::Rectangle<int>> out;
+            for (auto* n : names) out.push_back (boundsOf (root, n));
+            return out;
+        };
+        auto allSameTop = [] (const std::vector<juce::Rectangle<int>>& rs)
+        {
+            for (auto& r : rs)
+                if (r.isEmpty() || r.getY() != rs.front().getY()
+                    || r.getHeight() != rs.front().getHeight())
+                    return false;
+            return ! rs.empty();
+        };
+        auto heightIs = [] (const std::vector<juce::Rectangle<int>>& rs, int h)
+        {
+            for (auto& r : rs) if (r.isEmpty() || r.getHeight() != h) return false;
+            return ! rs.empty();
+        };
+        auto distinctRows = [] (const std::vector<juce::Rectangle<int>>& rs)
+        {
+            std::vector<int> ys;
+            for (auto& r : rs)
+                if (! r.isEmpty()
+                    && std::find (ys.begin(), ys.end(), r.getY()) == ys.end())
+                    ys.push_back (r.getY());
+            return (int) ys.size();
+        };
+        auto insideCard = [] (const juce::Rectangle<int>& card,
+                              const std::vector<juce::Rectangle<int>>& rs)
+        {
+            for (auto& r : rs)
+                if (r.isEmpty() || ! card.contains (r)) return false;
+            return ! rs.empty();
+        };
+        auto atLeast = [] (const std::vector<juce::Rectangle<int>>& rs, int w)
+        {
+            for (auto& r : rs) if (r.isEmpty() || r.getWidth() < w) return false;
+            return ! rs.empty();
+        };
+        auto text = [] (const std::vector<juce::Rectangle<int>>& rs)
+        {
+            juce::String s;
+            for (auto& r : rs) s << " " << r.toString();
+            return s;
+        };
+
+        // --- the mixer ----------------------------------------------------
+        {
+            ChannelPanel p;
+            p.setBounds (0, 0, 1280, 800);
+            check (p.listColumn().getWidth() == m::listWidth,
+                   "P4 the mixer's channel list is the shared list width " + at,
+                   juce::String (p.listColumn().getWidth()));
+            const auto bottom = bounds (p, { "chRenameBtn", "chCloseBtn" });
+            check (allSameTop (bottom) && heightIs (bottom, m::compactActionRow),
+                   "P4 the mixer's bottom row is one action row " + at, text (bottom));
+            const auto ms = bounds (p, { "chMuteBtn", "chSoloBtn" });
+            check (heightIs (ms, m::controlRow) && atLeast (ms, m::muteSoloWide),
+                   "P4 the mixer's mute/solo are the wide text role " + at, text (ms));
+            const auto presets = bounds (p, { "chFlatBtn", "chRiseBtn", "chFallBtn" });
+            check (allSameTop (presets),
+                   "P4 the mixer's presets share one row when there is room " + at,
+                   text (presets));
+
+            p.setBounds (0, 0, 460, 360);
+            const auto actions = bounds (p, { "chNewBtn", "chDelBtn", "chRenameBtn",
+                                             "chCloseBtn", "chMuteBtn", "chSoloBtn",
+                                             "chFlatBtn", "chRiseBtn", "chFallBtn" });
+            check (insideCard (p.cardRect(), actions)
+                   && atLeast (actions, m::actionButtonMin),
+                   "P4 the mixer's action buttons stay inside the card at 460x360",
+                   p.cardRect().toString() + text (actions));
+            check (distinctRows (bounds (p, { "chFlatBtn", "chRiseBtn", "chFallBtn" })) == 2,
+                   "P4 the mixer's presets wrap below their measured row width",
+                   text (bounds (p, { "chFlatBtn", "chRiseBtn", "chFallBtn" })));
+        }
+
+        // --- the arc-group panel -----------------------------------------
+        {
+            GroupPanel p;
+            p.setBounds (0, 0, 1280, 800);
+            check (p.listColumn().getWidth() == m::listWidth,
+                   "P4 the arc-group panel's list is the shared list width " + at,
+                   juce::String (p.listColumn().getWidth()));
+            const auto bottom = bounds (p, { "grpAddBtn", "grpRemoveBtn",
+                                             "grpSelectBtn", "grpCloseBtn" });
+            check (allSameTop (bottom) && heightIs (bottom, m::compactActionRow),
+                   "P4 the arc-group panel's bottom row is one action row " + at,
+                   text (bottom));
+            const auto ms = bounds (p, { "grpMuteBtn", "grpSoloBtn" });
+            check (heightIs (ms, m::controlRow) && atLeast (ms, m::muteSoloWide),
+                   "P4 the arc-group panel's mute/solo are the wide text role " + at,
+                   text (ms));
+
+            p.setBounds (0, 0, 460, 360);
+            check (insideCard (p.cardRect(), bounds (p, { "grpNewBtn", "grpDelBtn",
+                                                          "grpAddBtn", "grpRemoveBtn",
+                                                          "grpSelectBtn", "grpCloseBtn" }))
+                   && atLeast (bounds (p, { "grpAddBtn", "grpRemoveBtn",
+                                            "grpSelectBtn", "grpCloseBtn" }), m::actionButtonMin),
+                   "P4 the arc-group panel's action buttons stay inside the card at 460x360",
+                   p.cardRect().toString());
+        }
+
+        // --- the amplitude bank ------------------------------------------
+        {
+            AmpTableEditor p;
+            p.setBounds (0, 0, 1280, 800);
+            check (p.listColumn().getWidth() == m::listWidth,
+                   "P4 the amplitude bank's list is the shared list width " + at,
+                   juce::String (p.listColumn().getWidth()));
+            const auto bottom = bounds (p, { "atRenameBtn", "atCloseBtn" });
+            check (allSameTop (bottom) && heightIs (bottom, m::compactActionRow),
+                   "P4 the amplitude bank's bottom row is one action row " + at,
+                   text (bottom));
+            const auto presets = bounds (p, { "atPreset0", "atPreset1", "atPreset2",
+                                              "atPreset3", "atPreset4" });
+            check (allSameTop (presets),
+                   "P4 the amplitude bank's presets share one row when there is room " + at,
+                   text (presets));
+
+            p.setBounds (0, 0, 460, 360);
+            check (insideCard (p.cardRect(), bounds (p, { "atNewBtn", "atDupBtn", "atDelBtn",
+                                                          "atRenameBtn", "atCloseBtn",
+                                                          "atPreset0", "atPreset1", "atPreset2",
+                                                          "atPreset3", "atPreset4" }))
+                   && atLeast (bounds (p, { "atPreset0", "atPreset1", "atPreset2",
+                                            "atPreset3", "atPreset4" }), m::actionButtonMin),
+                   "P4 the amplitude bank's action buttons stay inside the card at 460x360",
+                   p.cardRect().toString());
+            check (distinctRows (bounds (p, { "atPreset0", "atPreset1", "atPreset2",
+                                              "atPreset3", "atPreset4" })) == 2,
+                   "P4 the amplitude bank's presets wrap below their measured row width",
+                   text (bounds (p, { "atPreset0", "atPreset1", "atPreset2",
+                                      "atPreset3", "atPreset4" })));
+        }
+
+        // --- the sequence panel ------------------------------------------
+        {
+            SequencePanel p;
+            p.setBounds (0, 0, 1280, 800);
+            const auto bar = bounds (p, { "sqRecBtn", "sqPlayBtn", "sqLoopBtn", "sqTrimBtn",
+                                          "sqReplaceBtn", "sqClearBtn", "sqCloseBtn" });
+            check (allSameTop (bar) && heightIs (bar, m::compactActionRow),
+                   "P4 the sequence panel's action bar is one action row " + at,
+                   text (bar));
+
+            p.setBounds (0, 0, 460, 360);
+            const auto narrow = bounds (p, { "sqRecBtn", "sqPlayBtn", "sqLoopBtn", "sqTrimBtn",
+                                            "sqReplaceBtn", "sqClearBtn", "sqCloseBtn" });
+            check (insideCard (p.cardRect(), narrow)
+                   && atLeast (narrow, m::actionButtonMin)
+                   && distinctRows (narrow) == 2,
+                   "P4 the sequence panel's action bar wraps and stays inside the card at 460x360",
+                   text (narrow));
+        }
+
+        // --- the frequency table -----------------------------------------
+        {
+            FreqTableEditor p;
+            p.setBounds (0, 0, 1280, 800);
+            const auto bar = bounds (p, { "ftLineBtn", "ftDrawBtn", "ftInvertBtn", "ftStepBtn",
+                                          "ftCutBox", "ftResetBtn", "ftCloseBtn" });
+            check (allSameTop (bar) && heightIs (bar, m::compactActionRow),
+                   "P4 the frequency table's action bar is one action row " + at,
+                   text (bar));
+
+            p.setBounds (0, 0, 460, 360);
+            const auto narrow = bounds (p, { "ftLineBtn", "ftDrawBtn", "ftInvertBtn", "ftStepBtn",
+                                            "ftCutBox", "ftResetBtn", "ftCloseBtn" });
+            check (insideCard (p.cardRect(), narrow)
+                   && atLeast (narrow, m::actionButtonMin)
+                   && distinctRows (narrow) == 2,
+                   "P4 the frequency table's action bar wraps and stays inside the card at 460x360",
+                   text (narrow));
+        }
+
+        // --- the performance view ----------------------------------------
+        {
+            PerformanceView p;
+            p.setGroups ({ { "Group 1" } });
+            p.setBounds (0, 0, 1280, 800);
+            const auto mute = bounds (p, { "perfGroupMuteBtn0" });
+            const auto solo = bounds (p, { "perfGroupSoloBtn0" });
+            check (mute.front().getWidth() == m::muteSoloCompact
+                   && solo.front().getWidth() == m::muteSoloCompact,
+                   "P4 the performance view's mute/solo are the compact icon role " + at,
+                   mute.front().toString() + " / " + solo.front().toString());
+            auto* muteBtn = dynamic_cast<juce::ToggleButton*> (findNamed (p, "perfGroupMuteBtn0"));
+            auto* soloBtn = dynamic_cast<juce::ToggleButton*> (findNamed (p, "perfGroupSoloBtn0"));
+            check (muteBtn != nullptr && soloBtn != nullptr
+                   && muteBtn->getButtonText() == "M" && soloBtn->getButtonText() == "S",
+                   "P4 the performance view's compact mute/solo wear M and S",
+                   muteBtn != nullptr ? muteBtn->getButtonText() : juce::String ("no button"));
+        }
+
+        // --- the extraction panel ----------------------------------------
+        {
+            SampleExtractPanel p;
+            p.setBounds (0, 0, 1280, 800);
+            const auto bar = bounds (p, { "extractDetectBtn", "extractAlignBtn",
+                                          "extractPreviewBtn", "extractToWaveBtn",
+                                          "extractToEnvBtn", "extractCloseBtn" });
+            check (allSameTop (bar) && heightIs (bar, m::compactActionRow - 2),
+                   "P4 the extraction panel keeps its documented compact action row " + at,
+                   text (bar));
+
+            p.setBounds (0, 0, 300, 260);
+            const auto inner = juce::Rectangle<int> (0, 0, 300, 260).reduced (8);
+            const auto narrow = bounds (p, { "extractDetectBtn", "extractAlignBtn",
+                                             "extractPreviewBtn", "extractToWaveBtn",
+                                             "extractToEnvBtn", "extractCloseBtn" });
+            check (insideCard (inner, narrow) && atLeast (narrow, m::actionButtonMin)
+                   && distinctRows (narrow) == 2,
+                   "P4 the extraction panel's compact bar wraps below its measured width",
+                   text (narrow));
+        }
     }
 }

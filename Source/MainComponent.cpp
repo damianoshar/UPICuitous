@@ -64,6 +64,10 @@ MainComponent::MainComponent(bool pluginMode)
     // layout's scale, so a control's text is never wrapped or cut off.
     setLookAndFeel (&appLaf);
 
+    // P1: the shell itself can hold the keyboard focus, so Escape can leave
+    // a focus view when no control below it wants the key.
+    setWantsKeyboardFocus (true);
+
     // v1.33.4 (M28): the job runner reports through the status line (the
     // flash message) - the runner itself is in JobRunner.h.
     jobs.announce = [this] (const juce::String& m) { flash (m); };
@@ -353,6 +357,7 @@ void MainComponent::buildViewToggles()
     // WP9: the workspace toggle. It opens the multi-page workspace: two to
     // four pages side by side, each on its own canvas, all of them on the
     // app's one transport.
+    workspaceBtn.setName ("workspaceBtn");
     workspaceBtn.setClickingTogglesState (true);
     workspaceBtn.setToggleState (false, juce::dontSendNotification);
     workspaceBtn.setTooltip ("Show the pages side by side (the workspace)");

@@ -4,6 +4,7 @@
 #include "CardLayoutEngine.h"
 #include "BottomLayoutEngine.h"
 #include "OverlayLayoutEngine.h"
+#include "UiMetrics.h"
 #include <algorithm>
 #include <cmath>
 #include <fstream>
@@ -200,8 +201,8 @@ void MainComponent::sessionSettingsFromVar (const juce::var& v)
 //==============================================================================
 // F4 (2026-11-17): the focus views.
 //
-// A focus view maximises one panel. The permanent strip (Menu, Play/Stop,
-// the tool and Restore) stays, every other group and the other panels go.
+// A focus view maximises one panel. The permanent strip (Menu, Play/Stop and
+// the tool) stays; Restore, every group card and every other panel go.
 // Nothing about the model's view state is touched: the panel sizes, the
 // scroll positions and the zoom levels are the same when the focus is left,
 // because the layout is computed from the same inputs again.
@@ -210,7 +211,7 @@ void MainComponent::updateFocusButtons()
     auto set = [this] (juce::TextButton& b, bool on, const juce::String& what)
     {
         b.setButtonText (on ? "Exit" : "Focus");
-        b.setTooltip (on ? "Leave the " + what + " focus view"
+        b.setTooltip (on ? "Leave the focus view"
                           : "Maximise the " + what + " (and restore it)");
     };
     set (scoreFocusBtn, focusedPanel == FocusPanel::score, "score");
@@ -224,6 +225,30 @@ void MainComponent::setFocusedPanel (FocusPanel p)
     focusedPanel = p;
     updateFocusButtons();
     resized();
+}
+
+bool MainComponent::keyPressed (const juce::KeyPress& k)
+{
+    if (k.getKeyCode() != juce::KeyPress::escapeKey
+        || focusedPanel == FocusPanel::none)
+        return false;
+
+    // A modal overlay or a value editor owns Escape; its own cancel path
+    // must run before the focus view sees the key.
+    if (audioOverlay.isVisible() || settingsOverlay.isVisible()
+        || clearOverlay.isVisible())
+        return false;
+
+    if (auto* focused = juce::Component::getCurrentlyFocusedComponent())
+    {
+        if (focused != this && ! isParentOf (focused))
+            return false;
+        if (dynamic_cast<juce::TextEditor*> (focused) != nullptr)
+            return false;
+    }
+
+    setFocusedPanel (FocusPanel::none);
+    return true;
 }
 
 //==============================================================================
@@ -804,6 +829,10 @@ void MainComponent::resized()
     for (auto* c : foldHidden) if (c != nullptr) c->setVisible (true);
     foldHidden.clear();
 
+    // P1: restore the full labels before the layout can shorten an Exit to
+    // its icon-only fallback.
+    updateFocusButtons();
+
     // All sizes below are *design units* (dp). On high-density displays the
     // whole component tree is placed in dp space (Main.cpp sets the JUCE
     // global scale factor to the display density), so controls keep a
@@ -1223,13 +1252,21 @@ void MainComponent::resized()
 
     // F5 (2026-11-17): the permanent strip. These controls stay reachable
     // whatever the groups do: the menu, the transport, the active tool and
-    // the Restore button. It is a flow group of its own, so it wraps inside
-    // itself on a narrow window instead of pushing controls out.
+    // - outside a focus view - the Restore button. It is a flow group of its
+    // own, so it wraps inside itself on a narrow window instead of pushing
+    // controls out.
+    //
+    // P1: a focus view hides Restore with the groups; it has no visible
+    // effect there and its 84 dp cell is better spent on the focused panel.
+    const bool anyFocus = focusedPanel != FocusPanel::none;
+    std::vector<FlowItem> stripItems { F(&menuBtn, 74), F(&playBtn, 90),
+                                       F(&stopBtn, 70),
+                                       FL(&toolLab, 36, &toolBox, 120) };
+    if (! anyFocus)
+        stripItems.push_back (F(&restoreGroupsBtn, 84));
     std::vector<FlowGroup> stripGroups;
-    stripGroups.push_back ({ "permanent", { F(&menuBtn, 74), F(&playBtn, 90),
-                                            F(&stopBtn, 70),
-                                            FL(&toolLab, 36, &toolBox, 120),
-                                            F(&restoreGroupsBtn, 84) } });
+    stripGroups.push_back ({ "permanent", std::move (stripItems) });
+    restoreGroupsBtn.setVisible (! anyFocus);
 
     // F5: apply the session's fold level to every group. The disclosure
     // toggle (captioned with the group's name) is the group's first item,
@@ -1238,16 +1275,34 @@ void MainComponent::resized()
     // go, and the controls are hidden so they cannot float over the bare
     // canvas.
     //
-    // F4: a focus view hides every group - the permanent strip is what
-    // stays. The session's own fold levels are not touched, so leaving the
-    // focus brings the groups back exactly as they were.
-    const bool anyFocus = focusedPanel != FocusPanel::none;
+    // F4/P1: a focus view hides every group, including its disclosure
+    // toggle and card - the permanent strip is what stays. The session's own
+    // fold levels are not touched, so leaving the focus brings the groups
+    // back exactly as they were.
     for (auto& t : groupToggles)
         t.second->setVisible (false);
     std::vector<FlowGroup> shownGroups;
     for (auto& grp : groups)
     {
-        const auto level = anyFocus ? GroupLevel::collapsed : groupLevelFor (grp.name);
+        if (anyFocus)
+        {
+            for (auto& it : grp.items)
+            {
+                if (it.comp != nullptr)
+                {
+                    it.comp->setVisible (false);
+                    foldHidden.push_back (it.comp);
+                }
+                if (it.label != nullptr)
+                {
+                    it.label->setVisible (false);
+                    foldHidden.push_back (it.label);
+                }
+            }
+            continue;
+        }
+
+        const auto level = groupLevelFor (grp.name);
 
         auto* fold = ensureGroupToggle (grp.name);
         fold->setVisible (true);
@@ -1266,15 +1321,24 @@ void MainComponent::resized()
         {
             for (auto& it : grp.items)
             {
-                if (it.comp != nullptr) { it.comp->setVisible (false); foldHidden.push_back (it.comp); }
-                if (it.label != nullptr) { it.label->setVisible (false); foldHidden.push_back (it.label); }
+                if (it.comp != nullptr)
+                {
+                    it.comp->setVisible (false);
+                    foldHidden.push_back (it.comp);
+                }
+                if (it.label != nullptr)
+                {
+                    it.label->setVisible (false);
+                    foldHidden.push_back (it.label);
+                }
             }
         }
         shownGroups.push_back (std::move (shown));
     }
 
     auto b = getLocalBounds().reduced(8);
-    const int rowH36 = 36, minScoreH = 150, minEdH = 110;
+    const int rowH36 = upic::ui_metrics::permanentStrip;
+    const int minScoreH = 150, minEdH = 110;
     // Landscape (wider than tall): voice controls become a slim strip under
     // the editors - a tall side column would sit mostly empty on short
     // screens. Portrait keeps the side column.
@@ -1540,13 +1604,17 @@ void MainComponent::resized()
             && b.getWidth() - voiceColW < (int) std::lround (460.0f * s);
         const int minH = topH + 6
                        + (int) std::lround (minScoreH * s)
-                       + (int) std::lround (26.0f * s) // Osc|Sample|Live tab strip
+                       // Osc|Sample|Live tab strip
+                       + (int) std::lround ((float) upic::ui_metrics::tabRow * s)
                        // F6: the view bar's row comes out of the editors'
                        // height, so the canvas keeps its space
                        + (anyEditors ? (int) std::lround ((editorsStack ? 2 : 1)
                                                           * minEdH * s) + 6
-                                        + (int) std::lround (26.0f * s) : 0)
-                       + (stripMode ? (int) std::lround (34.0f * s) : 0);
+                                        + (int) std::lround (
+                                              (float) upic::ui_metrics::tabRow * s) : 0)
+                       + (stripMode ? (int) std::lround (
+                                          (float) upic::ui_metrics::voiceStrip
+                                              * s) : 0);
         if (minH <= b.getHeight() || iter >= 40) break;
         if (s > 0.5501f)
         {
@@ -1702,6 +1770,7 @@ void MainComponent::resized()
         envFocusBtn.setVisible (focusEnv);
         score.setVisible (focusScore);
         arcListPanel.setVisible (false);
+        workspaceBtn.setVisible (false);
         voiceLab.setVisible (false);
         assignBtn.setVisible (false);
         delArcBtn.setVisible (false);
@@ -1713,14 +1782,27 @@ void MainComponent::resized()
 
         if (focusScore)
         {
-            // the material tabs belong to the score: they stay with it
+            // the material tabs belong to the score: they stay with it. The
+            // view toggles of the other surfaces (Wave, Env, Arcs, Workspace)
+            // are dead there, so they go; Hints is live and stays.
             b.removeFromBottom(6);
-            applyTabStrip (upic::layout::layoutTabStrip (
-                toEngineRect (b.removeFromTop ((int) std::lround (26.0f * s))), s));
+            const auto tabs = upic::layout::layoutTabStrip (
+                toEngineRect (b.removeFromTop ((int) std::lround (
+                    (float) upic::ui_metrics::tabRow * s))), s);
+            applyTabStrip (tabs);
+            matOscTog.setVisible (true);
+            matSampleTog.setVisible (true);
+            matLiveTog.setVisible (true);
+            hintsTog.setVisible (true);
+            waveTog.setVisible (false);
+            envTog.setVisible (false);
+            arcListBtn.setVisible (false);
+            workspaceBtn.setVisible (false);
             // F6: the view bar keeps its own row, under the canvas
             viewBar.setVisible (true);
             viewBar.setLayoutScale (s);
-            viewBar.setBounds (b.removeFromBottom ((int) std::lround (26.0f * s)));
+            viewBar.setBounds (b.removeFromBottom ((int) std::lround (
+                (float) upic::ui_metrics::tabRow * s)));
             score.setBounds (b);
         }
         else
@@ -1749,6 +1831,15 @@ void MainComponent::resized()
                                    envEd, envLib, ebtns, &envFocusBtn);
             }
         }
+
+        // P1: a focus view is one canvas. Take the workspace surfaces down
+        // exactly as the normal layout's closed branch does, but leave the
+        // focused canvas where the focus path placed it. The workspaceOpen
+        // flag is untouched, so the workspace returns when the focus ends.
+        workspace.setBounds ({});
+        workspaceSplitter.setVisible (false);
+        for (auto& c : workspaceScores)
+            if (c != nullptr) c->setVisible (false);
 
         layoutOverlays (s);
         repaint();

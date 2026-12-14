@@ -116,6 +116,22 @@ namespace upic
                 || (! compactPreset
                     && bounds.getWidth() >= estimatedLabelWidth + sideIconSize + 12);
 
+            // P1: the narrow Exit is the icon-only fallback; its caption
+            // stays on the button for the tooltip and the accessibility
+            // layer, but the 32 dp cell shows only the cross.
+            if (! sideBySide && label == "Exit")
+            {
+                const float sz = (float) juce::jmax (0, juce::jmin (bounds.getWidth(),
+                                                                    bounds.getHeight()) - 4);
+                if (sz > 0.0f)
+                    icon->drawWithin (g, { ((float) bounds.getWidth() - sz) * 0.5f,
+                                            ((float) bounds.getHeight() - sz) * 0.5f,
+                                            sz, sz },
+                                      juce::RectanglePlacement::centred,
+                                      button.isEnabled() ? 1.0f : 0.42f);
+                return;
+            }
+
             if (sideBySide && sideIconSize > 0)
             {
                 // v1.34.4: the wave and env window's buttons centre the

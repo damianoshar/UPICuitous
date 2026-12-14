@@ -1,5 +1,6 @@
 #include <JuceHeader.h>
 #include "../MainComponent.h"
+#include "../BottomLayoutEngine.h"
 #include "SelfTest.h"
 #include "SelfTestAccess.h"
 
@@ -228,11 +229,16 @@ void upic::runBottomLayoutCharacterizationChecks (upic::SelfTest& t)
 
         mc.setFocusedPanel (MainComponent::FocusPanel::score);
         const auto focusScore = SelfTestAccess::scoreBounds (mc);
+        auto* exit = findComponentByName (mc, "scoreFocusBtn");
         check (SelfTestAccess::scoreVisible (mc) && ! focusScore.isEmpty()
                && windowOf (mc).contains (focusScore)
                && focusScore.getHeight() > normalScore.getHeight(),
                "R1.2 the score focus gives the canvas the whole area",
                normalScore.toString() + " -> " + focusScore.toString());
+        check (exit != nullptr && exit->isVisible()
+               && windowOf (mc).contains (exit->getBounds()),
+               "P1 the score focus always has a visible Exit",
+               exit != nullptr ? exit->getBounds().toString() : juce::String ("missing"));
         check (SelfTestAccess::viewBarVisible (mc)
                && SelfTestAccess::viewBarBounds (mc).getY() >= focusScore.getBottom(),
                "R1.2 the score focus keeps the view bar under the canvas",
@@ -240,6 +246,14 @@ void upic::runBottomLayoutCharacterizationChecks (upic::SelfTest& t)
         check (! SelfTestAccess::waveEditorVisible (mc) && ! SelfTestAccess::envelopeEditorVisible (mc),
                "R1.2 the score focus hides the editors");
 
+        mc.setSize (460, 360);
+        exit = findComponentByName (mc, "scoreFocusBtn");
+        check (exit != nullptr && exit->isVisible()
+               && windowOf (mc).contains (exit->getBounds()),
+               "P1 the score focus keeps an Exit at the minimum window",
+               exit != nullptr ? exit->getBounds().toString() : juce::String ("missing"));
+
+        mc.setSize (1280, 800);
         mc.setFocusedPanel (MainComponent::FocusPanel::wave);
         check (SelfTestAccess::waveEditorVisible (mc) && ! SelfTestAccess::scoreVisible (mc)
                && ! SelfTestAccess::viewBarVisible (mc),
@@ -250,6 +264,31 @@ void upic::runBottomLayoutCharacterizationChecks (upic::SelfTest& t)
                  + SelfTestAccess::waveEditorBounds (mc).toString());
 
         mc.setFocusedPanel (MainComponent::FocusPanel::none);
+    }
+
+    // --- P1: the Exit geometry is one rule -----------------------------------
+    {
+        const auto wideTabs = upic::layout::layoutTabStrip ({ 0, 0, 400, 26 }, 1.0f);
+        check (wideTabs.scoreFocusVisible && ! wideTabs.scoreFocusIconOnly
+               && wideTabs.scoreFocus.w == 62,
+               "P1 the tab strip reserves the 64 dp Exit",
+               juce::String (wideTabs.scoreFocus.w) + " dp");
+
+        const auto narrowTabs = upic::layout::layoutTabStrip ({ 0, 0, 280, 26 }, 1.0f);
+        check (narrowTabs.scoreFocusVisible && narrowTabs.scoreFocusIconOnly
+               && narrowTabs.scoreFocus.w == 30,
+               "P1 the tab strip falls back to the 32 dp icon-only Exit",
+               juce::String (narrowTabs.scoreFocus.w) + " dp");
+
+        const auto wideEd = upic::layout::layoutEditorColumn (
+                                { 0, 0, 200, 100 }, 1.0f, { 30, 30 }, true);
+        const auto narrowEd = upic::layout::layoutEditorColumn (
+                                  { 0, 0, 50, 100 }, 1.0f, { 30 }, true);
+        check (! wideEd.focusButtonIconOnly && wideEd.focusButton.w == 62
+               && narrowEd.focusButtonIconOnly && narrowEd.focusButton.w == 30,
+               "P1 the editor column follows the same 64/32 Exit rule",
+               juce::String (wideEd.focusButton.w) + " / "
+                 + juce::String (narrowEd.focusButton.w) + " dp");
     }
 
     // --- the arc list --------------------------------------------------------

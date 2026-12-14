@@ -7,6 +7,7 @@
 #include "ControlTheme.h"
 #include "TextTheme.h"
 #include "TypeTheme.h"   // R5.26: the app's typography, at an edge of its own
+#include "UiMetrics.h"
 
 //==============================================================================
 // WP3: the arc-group panel.
@@ -308,37 +309,37 @@ public:
         auto inner = cardRect().reduced (upic::overlay_card::kPaddingX, upic::overlay_card::kPaddingY);
         inner.removeFromTop (titleH);
         auto bottom = inner.removeFromBottom (bottomH).reduced (0, 4);
-        inner.removeFromLeft (listW + 16);
+        inner.removeFromLeft (listW + upic::ui_metrics::listDetailGutter);
 
-        closeBtn.setBounds (bottom.removeFromRight (64));
-        bottom.removeFromRight (8);
+        closeBtn.setBounds (bottom.removeFromRight (upic::ui_metrics::closeButton));
+        bottom.removeFromRight (upic::ui_metrics::sectionGap);
         selectBtn.setBounds (bottom.removeFromRight (74));
-        bottom.removeFromRight (4);
+        bottom.removeFromRight (upic::ui_metrics::inlineGap);
         removeBtn.setBounds (bottom.removeFromRight (70));
-        bottom.removeFromRight (4);
+        bottom.removeFromRight (upic::ui_metrics::inlineGap);
         addBtn.setBounds (bottom.removeFromRight (70));
 
         auto lrow = listColumn().removeFromBottom (listButtonH);
         newBtn.setBounds (lrow.removeFromLeft (58));
-        lrow.removeFromLeft (4);
+        lrow.removeFromLeft (upic::ui_metrics::inlineGap);
         delBtn.setBounds (lrow.removeFromLeft (54));
 
-        auto renameRow = inner.removeFromTop (26);
+        auto renameRow = inner.removeFromTop (upic::ui_metrics::controlRow);
         renameBtn.setBounds (renameRow.removeFromRight (66));
-        renameRow.removeFromRight (6);
+        renameRow.removeFromRight (upic::ui_metrics::rowGap);
         nameEd.setBounds (renameRow);
 
-        auto ms = inner.removeFromTop (28);
-        muteBtn.setBounds (ms.removeFromLeft (60));
-        ms.removeFromLeft (6);
-        soloBtn.setBounds (ms.removeFromLeft (60));
+        auto ms = inner.removeFromTop (upic::ui_metrics::controlRow);
+        muteBtn.setBounds (ms.removeFromLeft (upic::ui_metrics::muteSoloWide));
+        ms.removeFromLeft (upic::ui_metrics::rowGap);
+        soloBtn.setBounds (ms.removeFromLeft (upic::ui_metrics::muteSoloWide));
 
-        auto gr = inner.removeFromTop (30);
-        gainLab.setBounds (gr.removeFromLeft (70));
+        auto gr = inner.removeFromTop (upic::ui_metrics::controlRow);
+        gainLab.setBounds (gr.removeFromLeft (upic::ui_metrics::labelColumnMedium));
         gainSl.setBounds (gr.removeFromLeft (juce::jmin (300, gr.getWidth())));
 
-        auto tr = inner.removeFromTop (30);
-        transposeLab.setBounds (tr.removeFromLeft (70));
+        auto tr = inner.removeFromTop (upic::ui_metrics::controlRow);
+        transposeLab.setBounds (tr.removeFromLeft (upic::ui_metrics::labelColumnMedium));
         transposeSl.setBounds (tr.removeFromLeft (juce::jmin (300, tr.getWidth())));
 
         // the four overrides: the wave, the envelope, the amplitude table
@@ -350,7 +351,7 @@ public:
             auto row = ovr.removeFromTop (h);
             auto* lab = (k == 0 ? &waveLab : (k == 1 ? &envLab
                                   : (k == 2 ? &ampLab : &chLab)));
-            lab->setBounds (row.removeFromLeft (70));
+            lab->setBounds (row.removeFromLeft (upic::ui_metrics::labelColumnMedium));
             overrideBox[k].setBounds (row.removeFromLeft (juce::jmin (260, row.getWidth())));
         }
     }
@@ -384,11 +385,11 @@ public:
     }
 
 private:
-    static constexpr int titleH = 26;
-    static constexpr int bottomH = 34;
-    static constexpr int listW = 230;
-    static constexpr int rowH = 22;
-    static constexpr int listButtonH = 28;
+    static constexpr int titleH = upic::ui_metrics::panelTitle;
+    static constexpr int bottomH = upic::ui_metrics::actionRow;
+    static constexpr int listW = upic::ui_metrics::listWidth;
+    static constexpr int rowH = upic::ui_metrics::listRow;
+    static constexpr int listButtonH = upic::ui_metrics::listButton;
 
     void setupSlider (juce::Slider& s, const juce::String& name, const juce::String& tip)
     {

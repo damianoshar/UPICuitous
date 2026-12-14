@@ -8,6 +8,7 @@
 */
 
 #include "BottomLayoutEngine.h"
+#include "UiMetrics.h"
 
 #include <algorithm>
 #include <cmath>
@@ -39,11 +40,23 @@ namespace upic::layout
             EditorColumnLayout out;
             Rect col = column;
 
-            out.manager = reduced (removeFromTop (col, scaled (26, scale)), 2, 2);
-            Rect t = removeFromTop (col, scaled (26, scale));
+            // The bank-manager row is the panel's title row; the row below
+            // it is the preset row.
+            out.manager = reduced (removeFromTop (
+                                       col, scaled (ui_metrics::panelTitle,
+                                                    scale)), 2, 2);
+            Rect t = removeFromTop (col, scaled (ui_metrics::controlRow, scale));
 
+            // P1: Exit is never hidden. It takes the shared close-button
+            // cell when the row has room, otherwise the compact fallback.
             if (hasFocusButton)
-                out.focusButton = reduced (removeFromRight (t, scaled (64, scale)), 1, 1);
+            {
+                const int wide = scaled (ui_metrics::closeButton, scale);
+                const int narrow = scaled (ui_metrics::compactCloseButton, scale);
+                const int focusW = t.w >= wide ? wide : narrow;
+                out.focusButton = reduced (removeFromRight (t, focusW), 1, 1);
+                out.focusButtonIconOnly = focusW < wide;
+            }
 
             int idealSum = 0;
             for (int ideal : ideals)
@@ -88,10 +101,16 @@ namespace upic::layout
             out.pmVisible = true;
         }
 
-        if (tabs.w >= scaled (60, scale))
+        // P1: Exit is reserved before the optional view controls and is
+        // never hidden. 64 dp is the normal cell; the 32 dp icon-only
+        // fallback keeps it in a row that cannot fit the full label.
         {
-            out.scoreFocus = reduced (removeFromRight (tabs, scaled (60, scale)), 1, 1);
+            const int wide = scaled (ui_metrics::closeButton, scale);
+            const int narrow = scaled (ui_metrics::compactCloseButton, scale);
+            const int focusW = tabs.w >= wide ? wide : narrow;
+            out.scoreFocus = reduced (removeFromRight (tabs, focusW), 1, 1);
             out.scoreFocusVisible = true;
+            out.scoreFocusIconOnly = focusW < wide;
         }
 
         out.hints = reduced (removeFromRight (tabs, scaled (56, scale)), 1, 1);
@@ -122,8 +141,9 @@ namespace upic::layout
         const float wantEdHNow = (constraints.waveEditor && constraints.envelopeEditor)
                                    ? (float) wantEdH : 240.0f;
         int edH = anyEditors ? (int) std::lround (wantEdHNow * s) : 0;
-        const int stripH = stripMode ? scaled (34, s) : 0;
-        const int budget = constraints.area.h - scaled (minScoreH, s) - 6 - stripH;
+        const int stripH = stripMode ? scaled (ui_metrics::voiceStrip, s) : 0;
+        const int budget = constraints.area.h - scaled (minScoreH, s)
+                                   - ui_metrics::rowGap - stripH;
         const int edCap = maxOf (scaled (minEdH, s),
                                  (int) std::lround ((float) maxOf (0, constraints.area.h
                                                                          - stripH)
@@ -134,9 +154,9 @@ namespace upic::layout
         Rect area = constraints.area;
         Rect bottom = removeFromBottom (area, edH + stripH);
         if (anyEditors)
-            out.viewBar = removeFromTop (bottom, scaled (26, s));
+            out.viewBar = removeFromTop (bottom, scaled (ui_metrics::tabRow, s));
         else
-            out.viewBar = removeFromBottom (area, scaled (26, s));
+            out.viewBar = removeFromBottom (area, scaled (ui_metrics::tabRow, s));
 
         if (stripMode)
             out.voiceStrip = removeFromBottom (bottom, stripH);
@@ -190,19 +210,20 @@ namespace upic::layout
             Rect v = reduced (out.voiceColumn, 4, 4);
             out.voice.label = removeFromTop (v, scaled (20, s));
 
-            Rect row = removeFromTop (v, scaled (26, s));
+            Rect row = removeFromTop (v, scaled (ui_metrics::controlRow, s));
             out.voice.assign = reduced (removeFromLeft (row, row.w / 2), 2, 2);
             out.voice.del    = reduced (removeFromLeft (row, row.w / 2), 2, 2);
             out.voice.mute   = reduced (row, 2, 2);
 
-            Rect row2 = removeFromTop (v, scaled (26, s));
+            Rect row2 = removeFromTop (v, scaled (ui_metrics::controlRow, s));
             const int bw2 = maxOf (1, row2.w / 2);
             out.voice.dup = reduced (removeFromLeft (row2, bw2), 2, 2);
             out.voice.selectAll = reduced (row2, 2, 2);
         }
 
-        removeFromBottom (area, 6);
-        out.tabStrip = layoutTabStrip (removeFromTop (area, scaled (26, s)), s);
+        removeFromBottom (area, ui_metrics::rowGap);
+        out.tabStrip = layoutTabStrip (
+            removeFromTop (area, scaled (ui_metrics::tabRow, s)), s);
 
         if (constraints.arcList)
         {

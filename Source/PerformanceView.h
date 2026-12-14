@@ -10,6 +10,7 @@
 #include "CurvePlot.h"
 #include "ControlTheme.h"
 #include "TypeTheme.h"   // R5.26: the app's typography, at an edge of its own
+#include "UiMetrics.h"
 
 //==============================================================================
 // WP8: the performance view.
@@ -485,8 +486,8 @@ private:
         juce::Slider gain, transpose;
     };
 
-    static constexpr int titleH = 26;
-    static constexpr int rowH = 26;
+    static constexpr int titleH = upic::ui_metrics::panelTitle;
+    static constexpr int rowH = upic::ui_metrics::controlRow;
 
     static void themeSlider (juce::Slider& s)
     {
@@ -513,6 +514,12 @@ private:
         return { r.getX(), r.getY(), r.getWidth(), r.getHeight() };
     }
 
+    // P4: the group row is the dense case - a 90 dp name and two sliders - so
+    // the mute/solo pair takes the compact 32 dp icon role ("M"/"S" with the
+    // tooltips). The wide 60 dp text role ("Mute"/"Solo") is the one the
+    // mixer and the arc-group panel use: both name the same pair of roles.
+    static constexpr int muteSoloW = upic::ui_metrics::muteSoloCompact;
+
     void layoutGroups()
     {
         const int w = juce::jmax (120, groupViewport.getWidth());
@@ -522,12 +529,12 @@ private:
         {
             auto& w2 = *groupRows[(size_t) i];
             auto row = juce::Rectangle<int> (2, 2 + i * rowH, w - 6, rowH - 2);
-            w2.name.setBounds (row.removeFromLeft (90));
-            w2.mute.setBounds (row.removeFromLeft (26));
-            w2.solo.setBounds (row.removeFromLeft (26));
-            row.removeFromLeft (4);
+            w2.name.setBounds (row.removeFromLeft (upic::ui_metrics::labelColumnWide));
+            w2.mute.setBounds (row.removeFromLeft (muteSoloW));
+            w2.solo.setBounds (row.removeFromLeft (muteSoloW));
+            row.removeFromLeft (upic::ui_metrics::inlineGap);
             w2.gain.setBounds (row.removeFromLeft (juce::jmin (120, row.getWidth())));
-            row.removeFromLeft (4);
+            row.removeFromLeft (upic::ui_metrics::inlineGap);
             w2.transpose.setBounds (row.removeFromLeft (juce::jmin (120, row.getWidth())));
         }
     }

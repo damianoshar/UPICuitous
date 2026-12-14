@@ -48,6 +48,7 @@ inline const ButtonMapping buttonMappings[] = {
     {"Fade", "fade"}, {"Reset", "reverse"},
     {"Learn", "radio"}, {"Apply", "check"}, {"OK", "check"},
     {"Clear page", "trash"}, {"Cancel", "x"},
+    {"Exit", "x"},
 };
 
 inline juce::String iconName (const juce::Button& button)

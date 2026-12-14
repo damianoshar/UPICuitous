@@ -72,6 +72,7 @@ $juceFreeGroups = @(
         Message = "B1/B2 the layout engines stay JUCE-free and know only each other"
         Files   = @(
             "Source/LayoutRect.h",
+            "Source/UiMetrics.h",
             "Source/CardLayoutEngine.h",
             "Source/CardLayoutEngine.cpp",
             "Source/BottomLayoutEngine.h",
@@ -79,9 +80,12 @@ $juceFreeGroups = @(
             "Source/OverlayLayoutEngine.h",
             "Source/OverlayLayoutEngine.cpp"
         )
-        # The only project headers the group may include - each other.
+        # The only project headers the group may include - each other and
+        # the shared design-unit table.
         Allowed = @(
             "LayoutRect.h",
+            "UiMetrics.h",
+            "OverlayCard.h",
             "CardLayoutEngine.h",
             "BottomLayoutEngine.h",
             "OverlayLayoutEngine.h"

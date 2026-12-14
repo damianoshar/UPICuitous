@@ -130,6 +130,8 @@
             file="Source/OverlayLayoutEngine.cpp"/>
       <FILE id="lRct1" name="LayoutRect.h" compile="0" resource="0"
             file="Source/LayoutRect.h"/>
+      <FILE id="uMet1" name="UiMetrics.h" compile="0" resource="0"
+            file="Source/UiMetrics.h"/>
       <FILE id="mMod4" name="MainComponentModel.cpp" compile="1" resource="0"
             file="Source/MainComponentModel.cpp"/>
       <FILE id="mAud5" name="MainComponentAudio.cpp" compile="1" resource="0"

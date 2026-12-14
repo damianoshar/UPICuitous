@@ -9,6 +9,7 @@
 #include "ControlTheme.h"
 #include "TextTheme.h"
 #include "TypeTheme.h"   // R5.26: the app's typography, at an edge of its own
+#include "UiMetrics.h"
 
 //==============================================================================
 // WP6.4: the mixer panel. The channel list (with the name, the level, the
@@ -237,10 +238,31 @@ public:
     {
         auto inner = cardRect().reduced (upic::overlay_card::kPaddingX, upic::overlay_card::kPaddingY);
         inner.removeFromTop (titleH);
-        inner.removeFromBottom (bottomH + presetH);
-        inner.removeFromLeft (listW + 16);
-        inner.removeFromTop (56); // gain + mute/solo rows
+        inner.removeFromBottom (bottomH + presetBarHeight());
+        inner.removeFromLeft (listW + upic::ui_metrics::listDetailGutter);
+        inner.removeFromTop (2 * upic::ui_metrics::controlRow); // gain + mute/solo rows
         return inner.toFloat();
+    }
+
+    // P4: the three gain-curve presets keep their own widths (a caption fits
+    // each one), so below the row they need the bar wraps rather than letting
+    // the last preset leave the card.
+    static constexpr int presetOneRowWidth = 56 + upic::ui_metrics::rowGap
+                                           + 84 + upic::ui_metrics::rowGap + 84;
+
+    bool presetBarWraps() const
+    {
+        auto inner = cardRect().reduced (upic::overlay_card::kPaddingX,
+                                         upic::overlay_card::kPaddingY);
+        inner.removeFromTop (titleH);
+        inner.removeFromBottom (bottomH);
+        inner.removeFromLeft (listW + upic::ui_metrics::listDetailGutter);
+        return inner.getWidth() < presetOneRowWidth;
+    }
+
+    int presetBarHeight() const
+    {
+        return presetBarWraps() ? 2 * presetH + upic::ui_metrics::rowGap : presetH;
     }
 
     void paint (juce::Graphics& g) override
@@ -330,7 +352,7 @@ public:
         auto inner = cardRect().reduced (upic::overlay_card::kPaddingX, upic::overlay_card::kPaddingY);
         inner.removeFromTop (titleH);
         auto bottom = inner.removeFromBottom (bottomH).reduced (0, 4);
-        inner.removeFromLeft (listW + 16); // the channel column and the gap
+        inner.removeFromLeft (listW + upic::ui_metrics::listDetailGutter); // the channel column and the gap
 
         // L3: the New / Delete row sits at the BOTTOM of the channel column,
         // so it stays where it is however many channels the bank has (it
@@ -345,24 +367,43 @@ public:
         listScrollBar.setBounds (scrollBarRect());
         updateListScrollBar();
 
-        closeBtn.setBounds (bottom.removeFromRight (64));
-        bottom.removeFromRight (8);
+        closeBtn.setBounds (bottom.removeFromRight (upic::ui_metrics::closeButton));
+        bottom.removeFromRight (upic::ui_metrics::sectionGap);
         renameBtn.setBounds (bottom.removeFromRight (66));
         nameEd.setBounds (bottom.removeFromLeft (juce::jmin (180, bottom.getWidth() - 80)));
 
-        auto gainRow = inner.removeFromTop (28);
-        gainLab.setBounds (gainRow.removeFromLeft (44));
+        auto gainRow = inner.removeFromTop (upic::ui_metrics::controlRow);
+        gainLab.setBounds (gainRow.removeFromLeft (upic::ui_metrics::labelColumnNarrow));
         gainSl.setBounds (gainRow.removeFromLeft (juce::jmin (260, gainRow.getWidth())));
-        auto ms = inner.removeFromTop (28);
-        muteBtn.setBounds (ms.removeFromLeft (60));
-        ms.removeFromLeft (6);
-        soloBtn.setBounds (ms.removeFromLeft (60));
-        auto presets = inner.removeFromBottom (presetH).reduced (0, 4);
-        flatBtn.setBounds (presets.removeFromLeft (56));
-        presets.removeFromLeft (6);
-        riseBtn.setBounds (presets.removeFromLeft (84));
-        presets.removeFromLeft (6);
-        fallBtn.setBounds (presets.removeFromLeft (84));
+        auto ms = inner.removeFromTop (upic::ui_metrics::controlRow);
+        muteBtn.setBounds (ms.removeFromLeft (upic::ui_metrics::muteSoloWide));
+        ms.removeFromLeft (upic::ui_metrics::rowGap);
+        soloBtn.setBounds (ms.removeFromLeft (upic::ui_metrics::muteSoloWide));
+        auto presetsBar = inner.removeFromBottom (presetBarHeight());
+        auto place = [&] (juce::Rectangle<int> row)
+        {
+            flatBtn.setBounds (row.removeFromLeft (56));
+            row.removeFromLeft (upic::ui_metrics::rowGap);
+            riseBtn.setBounds (row.removeFromLeft (84));
+            row.removeFromLeft (upic::ui_metrics::rowGap);
+            fallBtn.setBounds (row.removeFromLeft (84));
+        };
+        if (! presetBarWraps())
+        {
+            place (presetsBar.reduced (0, 4));
+        }
+        else
+        {
+            // P4: below the measured row width the presets wrap rather than
+            // let the last one leave the card.
+            auto row1 = presetsBar.removeFromTop (presetH).reduced (0, 4);
+            flatBtn.setBounds (row1.removeFromLeft (56));
+            row1.removeFromLeft (upic::ui_metrics::rowGap);
+            riseBtn.setBounds (row1.removeFromLeft (84));
+            presetsBar.removeFromTop (upic::ui_metrics::rowGap);
+            auto row2 = presetsBar.removeFromTop (presetH).reduced (0, 4);
+            fallBtn.setBounds (row2.removeFromLeft (84));
+        }
     }
 
     void mouseDown (const juce::MouseEvent& e) override
@@ -433,14 +474,14 @@ public:
     // L3: the selftest checks that the list really scrolls.
 
 private:
-    static constexpr int titleH = 26;
-    static constexpr int bottomH = 34;
-    static constexpr int listW = 220;
-    static constexpr int rowH = 22;
-    static constexpr int presetH = 30;
+    static constexpr int titleH = upic::ui_metrics::panelTitle;
+    static constexpr int bottomH = upic::ui_metrics::actionRow;
+    static constexpr int listW = upic::ui_metrics::listWidth;
+    static constexpr int rowH = upic::ui_metrics::listRow;
+    static constexpr int presetH = upic::ui_metrics::presetRow;
     // L3: the New / Delete row under the channel list, and the scroll bar's
     // width.
-    static constexpr int listButtonH = 28;
+    static constexpr int listButtonH = upic::ui_metrics::listButton;
     static constexpr int scrollW = 12;
     // The piece format's cap for an envelope's points. The drawn channel
     // curve is an envelope, so it obeys the same cap.

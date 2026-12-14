@@ -13,6 +13,7 @@
 #include "ControlTheme.h"
 #include "TextTheme.h"
 #include "TypeTheme.h"   // R5.26: the app's typography, at an edge of its own
+#include "UiMetrics.h"
 
 //==============================================================================
 // WP7 (Wave F, 2026-11-21): the sample extraction panel.
@@ -359,7 +360,7 @@ public:
         g.fillAll (juce::Colour (0xff20202a));
 
         auto wave = getLocalBounds().reduced (8).withTrimmedTop (infoHeight + 8)
-                                          .withTrimmedBottom (buttonRowHeight() + 8);
+                                          .withTrimmedBottom (buttonBarHeight() + 8);
         if (wave.getWidth() <= 8 || wave.getHeight() <= 8) return;
 
         g.setColour (juce::Colour (0xff2c2c38));
@@ -413,22 +414,64 @@ public:
         channelBox.setBounds (infoRow.removeFromRight (96).reduced (1));
         infoLab.setBounds (infoRow);
 
-        const int h = buttonRowHeight();
-        auto row = r.removeFromBottom (h);
-        modeBox.setBounds (row.removeFromLeft (72).reduced (1));
-        row.removeFromLeft (4);
-        const int w = juce::jmax (40, row.getWidth() / 6 - 4);
-        closeBtn.setBounds (row.removeFromRight (w).reduced (1));
-        toEnvBtn.setBounds (row.removeFromRight (w).reduced (1));
-        toWaveBtn.setBounds (row.removeFromRight (w).reduced (1));
-        previewBtn.setBounds (row.removeFromRight (w).reduced (1));
-        alignBtn.setBounds (row.removeFromRight (w).reduced (1));
-        detectBtn.setBounds (row.removeFromRight (w).reduced (1));
+        auto bar = r.removeFromBottom (buttonBarHeight());
+        if (! buttonBarWraps())
+        {
+            modeBox.setBounds (bar.removeFromLeft (72).reduced (1));
+            bar.removeFromLeft (upic::ui_metrics::inlineGap);
+            const int w = juce::jmax (40, bar.getWidth() / 6 - 4);
+            closeBtn.setBounds (bar.removeFromRight (w).reduced (1));
+            toEnvBtn.setBounds (bar.removeFromRight (w).reduced (1));
+            toWaveBtn.setBounds (bar.removeFromRight (w).reduced (1));
+            previewBtn.setBounds (bar.removeFromRight (w).reduced (1));
+            alignBtn.setBounds (bar.removeFromRight (w).reduced (1));
+            detectBtn.setBounds (bar.removeFromRight (w).reduced (1));
+            return;
+        }
+
+        // P4: below the measured one-row width the compact 26 dp bar wraps
+        // onto two rows instead of squeezing every button toward 40 px (and
+        // pushing the last one out of the panel).
+        auto row1 = bar.removeFromTop (buttonRowHeight());
+        modeBox.setBounds (row1.removeFromLeft (72).reduced (1));
+        row1.removeFromLeft (upic::ui_metrics::inlineGap);
+        const int w1 = juce::jmax (upic::ui_metrics::actionButtonMin,
+                                   (row1.getWidth() - 2 * upic::ui_metrics::inlineGap) / 3);
+        previewBtn.setBounds (row1.removeFromRight (w1).reduced (1));
+        row1.removeFromRight (upic::ui_metrics::inlineGap);
+        alignBtn.setBounds (row1.removeFromRight (w1).reduced (1));
+        row1.removeFromRight (upic::ui_metrics::inlineGap);
+        detectBtn.setBounds (row1.removeFromRight (w1).reduced (1));
+
+        bar.removeFromTop (upic::ui_metrics::rowGap);
+        auto row2 = bar.removeFromTop (buttonRowHeight());
+        const int w2 = juce::jmax (upic::ui_metrics::actionButtonMin,
+                                   (row2.getWidth() - 2 * upic::ui_metrics::inlineGap) / 3);
+        closeBtn.setBounds (row2.removeFromRight (w2).reduced (1));
+        row2.removeFromRight (upic::ui_metrics::inlineGap);
+        toEnvBtn.setBounds (row2.removeFromRight (w2).reduced (1));
+        row2.removeFromRight (upic::ui_metrics::inlineGap);
+        toWaveBtn.setBounds (row2.removeFromRight (w2).reduced (1));
     }
 
 private:
-    static constexpr int buttonRowHeight() { return 26; }
+    static constexpr int buttonRowHeight() { return upic::ui_metrics::compactActionRow; }
+    static constexpr int buttonOneRowWidth()
+    {
+        return 72 + upic::ui_metrics::inlineGap + 6 * 40;
+    }
     static constexpr int infoHeight = 52;
+
+    bool buttonBarWraps() const
+    {
+        return getLocalBounds().reduced (8).getWidth() < buttonOneRowWidth();
+    }
+
+    int buttonBarHeight() const
+    {
+        return buttonBarWraps() ? 2 * buttonRowHeight() + upic::ui_metrics::rowGap
+                                : buttonRowHeight();
+    }
 
     int sourceChannelCount() const
     {

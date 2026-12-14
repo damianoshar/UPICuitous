@@ -8,6 +8,7 @@
 */
 
 #include "OverlayLayoutEngine.h"
+#include "UiMetrics.h"
 
 #include <cmath>
 
@@ -22,17 +23,17 @@ namespace upic::layout
 
         // The overlays' title rows are fixed, not scaled: they are the
         // frame's own title.
-        constexpr int overlayTitleH = 28;
     }
 
     AudioOverlayLayout layoutAudioOverlay (const Rect& cardFrame)
     {
         AudioOverlayLayout out;
-        Rect card = rect::reduced (cardFrame, 12, 12);
-        rect::removeFromTop (card, overlayTitleH);
-        rect::removeFromTop (card, 6);
-        Rect btnRow = rect::removeFromBottom (card, 40);
-        rect::removeFromBottom (card, 6);
+        Rect card = rect::reduced (cardFrame, ui_metrics::overlayContentPadX,
+                                   ui_metrics::overlayContentPadY);
+        rect::removeFromTop (card, ui_metrics::modalOverlayTitle);
+        rect::removeFromTop (card, ui_metrics::rowGap);
+        Rect btnRow = rect::removeFromBottom (card, ui_metrics::overlayButtonRow);
+        rect::removeFromBottom (card, ui_metrics::rowGap);
         out.okButton = rect::reduced (rect::removeFromRight (btnRow, 120), 2, 2);
         out.selector = card;
         return out;
@@ -41,64 +42,65 @@ namespace upic::layout
     SettingsOverlayLayout layoutSettingsOverlay (const Rect& cardFrame, float scale)
     {
         SettingsOverlayLayout out;
-        Rect card = rect::reduced (cardFrame, 12, 12);
-        rect::removeFromTop (card, overlayTitleH);
-        Rect btnRow = rect::removeFromBottom (card, 40);
-        rect::removeFromBottom (card, 6);
+        Rect card = rect::reduced (cardFrame, ui_metrics::overlayContentPadX,
+                                   ui_metrics::overlayContentPadY);
+        rect::removeFromTop (card, ui_metrics::modalOverlayTitle);
+        Rect btnRow = rect::removeFromBottom (card, ui_metrics::overlayButtonRow);
+        rect::removeFromBottom (card, ui_metrics::rowGap);
         out.ok = rect::reduced (rect::removeFromRight (btnRow, 100), 2, 2);
-        rect::removeFromRight (btnRow, 8);
+        rect::removeFromRight (btnRow, ui_metrics::sectionGap);
         out.apply = rect::reduced (rect::removeFromRight (btnRow, 110), 2, 2);
 
         // --- MIDI ---
-        out.midiSection = rect::reduced (rect::removeFromTop (card, scaled (22, scale)), 2, 2);
+        out.midiSection = rect::reduced (rect::removeFromTop (card, scaled (ui_metrics::listRow, scale)), 2, 2);
         {
-            Rect devRow = rect::removeFromTop (card, scaled (28, scale));
+            Rect devRow = rect::removeFromTop (card, scaled (ui_metrics::listButton, scale));
             out.midiDeviceLabel = rect::reduced (rect::removeFromLeft (devRow, scaled (76, scale)), 2, 2);
-            out.midiDeviceBox = rect::reduced (rect::removeFromLeft (devRow, scaled (220, scale)), 2, 2);
+            out.midiDeviceBox = rect::reduced (rect::removeFromLeft (devRow, scaled (ui_metrics::listWidth, scale)), 2, 2);
             rect::removeFromTop (card, 2);
 
-            Rect actRow = rect::removeFromTop (card, scaled (22, scale));
+            Rect actRow = rect::removeFromTop (card, scaled (ui_metrics::listRow, scale));
             out.midiActivity = rect::reduced (rect::removeFromLeft (actRow, scaled (300, scale)), 2, 2);
             rect::removeFromTop (card, 2);
 
-            Rect gainRow = rect::removeFromTop (card, scaled (26, scale));
+            Rect gainRow = rect::removeFromTop (card, scaled (ui_metrics::controlRow, scale));
             out.midiGainLabel = rect::reduced (rect::removeFromLeft (gainRow, scaled (76, scale)), 2, 2);
             out.midiLearnGain = rect::reduced (rect::removeFromLeft (gainRow, scaled (64, scale)), 2, 2);
             out.midiBindGain = rect::reduced (rect::removeFromLeft (gainRow, scaled (90, scale)), 2, 2);
             rect::removeFromTop (card, 2);
 
-            Rect intervalRow = rect::removeFromTop (card, scaled (26, scale));
+            Rect intervalRow = rect::removeFromTop (card, scaled (ui_metrics::controlRow, scale));
             out.midiIntervalLabel = rect::reduced (rect::removeFromLeft (intervalRow, scaled (76, scale)), 2, 2);
             out.midiLearnInterval = rect::reduced (rect::removeFromLeft (intervalRow, scaled (64, scale)), 2, 2);
             out.midiBindInterval = rect::reduced (rect::removeFromLeft (intervalRow, scaled (90, scale)), 2, 2);
             rect::removeFromTop (card, 2);
 
-            Rect scrubRow = rect::removeFromTop (card, scaled (26, scale));
+            Rect scrubRow = rect::removeFromTop (card, scaled (ui_metrics::controlRow, scale));
             out.midiScrubLabel = rect::reduced (rect::removeFromLeft (scrubRow, scaled (76, scale)), 2, 2);
             out.midiLearnScrub = rect::reduced (rect::removeFromLeft (scrubRow, scaled (64, scale)), 2, 2);
             out.midiBindScrub = rect::reduced (rect::removeFromLeft (scrubRow, scaled (90, scale)), 2, 2);
             rect::removeFromTop (card, 2);
 
-            Rect transportRow = rect::removeFromTop (card, scaled (26, scale));
+            Rect transportRow = rect::removeFromTop (card, scaled (ui_metrics::controlRow, scale));
             out.midiTransportLabel = rect::reduced (rect::removeFromLeft (transportRow, scaled (76, scale)), 2, 2);
             out.midiLearnTransport = rect::reduced (rect::removeFromLeft (transportRow, scaled (64, scale)), 2, 2);
             out.midiBindTransport = rect::reduced (rect::removeFromLeft (transportRow, scaled (90, scale)), 2, 2);
         }
 
-        rect::removeFromTop (card, 8);
+        rect::removeFromTop (card, ui_metrics::sectionGap);
 
         // --- OSC ---
-        out.oscSection = rect::reduced (rect::removeFromTop (card, scaled (22, scale)), 2, 2);
+        out.oscSection = rect::reduced (rect::removeFromTop (card, scaled (ui_metrics::listRow, scale)), 2, 2);
         out.oscStatus = rect::reduced (rect::removeFromTop (card, scaled (20, scale)), 2, 2);
 
-        Rect onRow = rect::removeFromTop (card, scaled (28, scale));
+        Rect onRow = rect::removeFromTop (card, scaled (ui_metrics::listButton, scale));
         out.oscOn = rect::reduced (rect::removeFromLeft (onRow, scaled (100, scale)), 2, 2);
 
-        Rect portRow = rect::removeFromTop (card, scaled (28, scale));
+        Rect portRow = rect::removeFromTop (card, scaled (ui_metrics::listButton, scale));
         out.oscPortLabel = rect::reduced (rect::removeFromLeft (portRow, scaled (76, scale)), 2, 2);
         out.oscPortSlider = rect::reduced (rect::removeFromLeft (portRow, scaled (180, scale)), 2, 2);
 
-        Rect mcRow = rect::removeFromTop (card, scaled (28, scale));
+        Rect mcRow = rect::removeFromTop (card, scaled (ui_metrics::listButton, scale));
         out.oscMulticast = rect::reduced (rect::removeFromLeft (mcRow, scaled (100, scale)), 2, 2);
         out.oscGroupLabel = rect::reduced (rect::removeFromLeft (mcRow, scaled (46, scale)), 2, 2);
         out.oscGroupEdit = rect::reduced (rect::removeFromLeft (mcRow, scaled (150, scale)), 2, 2);
@@ -111,12 +113,13 @@ namespace upic::layout
     ClearOverlayLayout layoutClearOverlay (const Rect& cardFrame)
     {
         ClearOverlayLayout out;
-        Rect card = rect::reduced (cardFrame, 16, 16);
-        rect::removeFromTop (card, overlayTitleH);
-        Rect btnRow = rect::removeFromBottom (card, 36);
-        rect::removeFromBottom (card, 6);
+        Rect card = rect::reduced (cardFrame, ui_metrics::overlayContentPadX,
+                                   ui_metrics::overlayContentPadY);
+        rect::removeFromTop (card, ui_metrics::modalOverlayTitle);
+        Rect btnRow = rect::removeFromBottom (card, ui_metrics::overlayClearButtonRow);
+        rect::removeFromBottom (card, ui_metrics::rowGap);
         out.cancel = rect::reduced (rect::removeFromRight (btnRow, 110), 2, 2);
-        rect::removeFromRight (btnRow, 8);
+        rect::removeFromRight (btnRow, ui_metrics::sectionGap);
         out.confirm = rect::reduced (rect::removeFromRight (btnRow, 130), 2, 2);
         return out;
     }

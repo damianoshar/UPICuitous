@@ -1680,6 +1680,48 @@ void upic::runFocusChecks (upic::SelfTest& t)
     mc.prepareToPlay (512, 44100.0);
 
     auto find = [&] (const juce::String& n) { return findByNameF4 (mc, n); };
+
+    // The selftest shell is not on the desktop, so its own visibility flag
+    // is not part of the check; every parent below it is.
+    auto isShown = [&mc] (const juce::Component& c)
+    {
+        for (auto* p = &c; p != nullptr && p != &mc; p = p->getParentComponent())
+            if (! p->isVisible()) return false;
+        return true;
+    };
+
+    std::function<juce::Button*(juce::Component&, const juce::String&)> findButton =
+        [&findButton] (juce::Component& c, const juce::String& text) -> juce::Button* {
+            if (auto* b = dynamic_cast<juce::Button*> (&c))
+                if (b->getButtonText() == text) return b;
+            for (int i = 0; i < c.getNumChildComponents(); ++i)
+                if (auto* r = findButton (*c.getChildComponent (i), text)) return r;
+            return nullptr;
+        };
+
+    std::function<juce::ToggleButton*(juce::Component&)> visibleToggle =
+        [&visibleToggle, &isShown] (juce::Component& c) -> juce::ToggleButton* {
+            if (auto* t = dynamic_cast<juce::ToggleButton*> (&c))
+                if (isShown (*t)) return t;
+            for (int i = 0; i < c.getNumChildComponents(); ++i)
+                if (auto* r = visibleToggle (*c.getChildComponent (i))) return r;
+            return nullptr;
+        };
+
+    auto groupJson = [&mc]
+    {
+        return juce::JSON::toString (mc.sessionSettingsToVar()
+                                        .getProperty ("groups", juce::var()));
+    };
+
+    auto hasGroupCard = [&mc]
+    {
+        for (auto* n : { "transport", "pages", "levels", "status" })
+            if (SelfTestAccess::toolbarCardIndexForGroup (mc, n) >= 0)
+                return true;
+        return false;
+    };
+
     auto* score = find ("score");
     auto* scoreEd = dynamic_cast<ScoreEditor*> (score);
     auto* waveEd = find ("waveEd");
@@ -1695,6 +1737,34 @@ void upic::runFocusChecks (upic::SelfTest& t)
     if (score == nullptr || waveEd == nullptr || envEd == nullptr
         || focusBtn == nullptr || restore == nullptr || scoreEd == nullptr)
         return;
+
+    // one group is collapsed before the focus: leaving the focus must put
+    // the user's own fold back, not the focus's temporary one
+    mc.setGroupLevel ("scrub", MainComponent::GroupLevel::collapsed);
+    const auto groupsBefore = groupJson();
+
+    auto checkFocusTree = [&] (const juce::String& mode)
+    {
+        auto* toggle = visibleToggle (mc);
+        check (toggle == nullptr,
+               juce::String ("P1 no checkbox is visible in ") + mode + " focus",
+               toggle != nullptr ? toggle->getName() + " / " + toggle->getButtonText()
+                                 : juce::String ("none"));
+        check (! hasGroupCard(),
+               juce::String ("P1 no group card is visible in ") + mode + " focus");
+        auto* restoreC = find ("restoreGroupsBtn");
+        auto* workspace = find ("workspaceBtn");
+        auto* arcs = find ("arcListBtn");
+        check (restoreC != nullptr && ! isShown (*restoreC),
+               juce::String ("P1 Restore is hidden in ") + mode + " focus");
+        check (workspace != nullptr && ! isShown (*workspace),
+               juce::String ("P1 the workspace toggle is hidden in ") + mode + " focus");
+        check (arcs != nullptr && ! isShown (*arcs),
+               juce::String ("P1 the arc-list toggle is hidden in ") + mode + " focus");
+        check (groupJson() == groupsBefore,
+               juce::String ("P1 ") + mode + " focus does not touch the fold levels",
+               groupJson());
+    };
 
     // the geometry and the view state before the focus
     const auto scoreBefore = score->getBounds();
@@ -1724,12 +1794,35 @@ void upic::runFocusChecks (upic::SelfTest& t)
     check (inten != nullptr && ! inten->isVisible(),
            "F4 the toolbar groups go while a panel is focused");
 
+    // P1: score focus keeps the live view controls (material tabs, Hints)
+    // and drops the dead ones (Wave, Env, Arcs, Workspace).
+    {
+        auto* hints = findButton (mc, "Hints");
+        auto* waveTog = findButton (mc, "Wave");
+        auto* envTog = findButton (mc, "Env");
+        auto* matOsc = findButton (mc, "Osc");
+        auto* matSample = findButton (mc, "Sample");
+        auto* matLive = findButton (mc, "Live");
+        check (hints != nullptr && isShown (*hints),
+               "P1 score focus keeps Hints");
+        check (waveTog != nullptr && ! isShown (*waveTog)
+               && envTog != nullptr && ! isShown (*envTog),
+               "P1 score focus hides Wave and Env");
+        check (matOsc != nullptr && isShown (*matOsc)
+               && matSample != nullptr && isShown (*matSample)
+               && matLive != nullptr && isShown (*matLive),
+               "P1 score focus keeps the material tabs");
+        check (SelfTestAccess::viewBarVisible (mc),
+               "P1 score focus keeps the view bar");
+    }
+    checkFocusTree ("score");
+
     // the permanent strip stays - it is what the focus keeps
     {
         const auto strip = SelfTestAccess::permanentStripBounds (mc);
         bool ok = ! strip.isEmpty();
         juce::String detail;
-        for (auto* n : { "File", "Play", "Stop", "toolBox", "restoreGroupsBtn" })
+        for (auto* n : { "File", "Play", "Stop", "toolBox" })
         {
             auto* c = find (n);
             if (c == nullptr || ! c->isVisible() || ! strip.contains (c->getBounds()))
@@ -1741,6 +1834,8 @@ void upic::runFocusChecks (upic::SelfTest& t)
             }
         }
         check (ok, "F4 the permanent strip stays while a panel is focused", detail);
+        check (restore != nullptr && ! isShown (*restore),
+               "P1 Restore is hidden with the groups in a focus view");
     }
 
     // the transport still works while focused
@@ -1774,6 +1869,10 @@ void upic::runFocusChecks (upic::SelfTest& t)
     check (waveEd->isVisible() && envEd->isVisible()
            && (inten == nullptr || inten->isVisible()),
            "F4 leaving the focus brings the panels and the groups back");
+    check (groupJson() == groupsBefore
+           && mc.groupLevelFor ("scrub") == MainComponent::GroupLevel::collapsed,
+           "P1 leaving the focus restores the user's own fold",
+           groupJson());
 
     // the other two panels have a focus too
     for (auto* n : { "waveFocusBtn", "envFocusBtn" })
@@ -1782,9 +1881,89 @@ void upic::runFocusChecks (upic::SelfTest& t)
         if (b == nullptr) { check (false, juce::String("F4 the ") + n + " is there"); continue; }
         b->onClick();
         const bool focused = SelfTestAccess::focusActive (mc);
+        checkFocusTree (n);
         b->onClick();
         check (focused && ! SelfTestAccess::focusActive (mc),
                juce::String("F4 the ") + n + " enters and leaves its focus");
+        check (groupJson() == groupsBefore,
+               juce::String("P1 leaving the ") + n + " restores the user's own fold");
+    }
+
+    // P1: every supported size keeps the Exit and hides every checkbox and
+    // group card, in every focus mode.
+    {
+        const juce::Point<int> sizes[] = { { 460, 360 }, { 700, 900 },
+                                           { 1280, 800 }, { 1600, 1000 } };
+        for (const auto& size : sizes)
+        {
+            mc.setSize (size.x, size.y);
+            for (auto panel : { MainComponent::FocusPanel::score,
+                                MainComponent::FocusPanel::wave,
+                                MainComponent::FocusPanel::env })
+            {
+                mc.setFocusedPanel (panel);
+                const auto at = juce::String (size.x) + "x" + juce::String (size.y);
+                auto* exit = find (panel == MainComponent::FocusPanel::score
+                                       ? "scoreFocusBtn"
+                                       : panel == MainComponent::FocusPanel::wave
+                                             ? "waveFocusBtn" : "envFocusBtn");
+                check (exit != nullptr && isShown (*exit)
+                       && mc.getLocalBounds().contains (exit->getBounds()),
+                       "P1 the focus Exit is visible at " + at + " size",
+                       exit != nullptr ? exit->getBounds().toString()
+                                       : juce::String ("missing"));
+                auto* toggle = visibleToggle (mc);
+                check (toggle == nullptr,
+                       "P1 no checkbox is visible at " + at + " size",
+                       toggle != nullptr ? toggle->getName() : juce::String ("none"));
+                check (! hasGroupCard(),
+                       "P1 no group card is visible at " + at + " size");
+            }
+            mc.setFocusedPanel (MainComponent::FocusPanel::none);
+        }
+        mc.setSize (1280, 800);
+    }
+
+    // P1: a workspace that was open before the focus waits, and comes back
+    // with the same canvas bounds when the focus ends.
+    {
+        mc.setSize (1280, 800);
+        if (auto* add = dynamic_cast<juce::Button*> (find ("pageAddBtn")))
+            add->onClick();
+        const bool opened = mc.setWorkspaceOpen (true);
+        auto* c1 = SelfTestAccess::workspaceCanvas (mc, 1);
+        check (opened && SelfTestAccess::workspaceOpen (mc) && c1 != nullptr,
+               "P1 the workspace opens for the focus test");
+        const auto scoreNormal = SelfTestAccess::scoreBounds (mc);
+        const auto c1Bounds = c1 != nullptr ? c1->getBounds() : juce::Rectangle<int>();
+        for (auto panel : { MainComponent::FocusPanel::score,
+                            MainComponent::FocusPanel::wave,
+                            MainComponent::FocusPanel::env })
+        {
+            mc.setFocusedPanel (panel);
+            check (SelfTestAccess::workspaceOpen (mc)
+                   && ! SelfTestAccess::workspaceSplitterVisible (mc)
+                   && c1 != nullptr && ! c1->isVisible(),
+                   "P1 a focus hides the workspace surfaces");
+            mc.setFocusedPanel (MainComponent::FocusPanel::none);
+            check (SelfTestAccess::workspaceOpen (mc)
+                   && SelfTestAccess::workspaceSplitterVisible (mc)
+                   && c1 != nullptr && c1->isVisible()
+                   && c1->getBounds() == c1Bounds
+                   && SelfTestAccess::scoreBounds (mc) == scoreNormal,
+                   "P1 leaving the focus restores the workspace");
+        }
+        mc.setWorkspaceOpen (false);
+        mc.restoreAllGroups();
+    }
+
+    // P1: Escape is the safety exit, after the editors' own cancel paths.
+    {
+        mc.setFocusedPanel (MainComponent::FocusPanel::score);
+        mc.grabKeyboardFocus();
+        check (mc.keyPressed (juce::KeyPress (juce::KeyPress::escapeKey))
+               && ! SelfTestAccess::focusActive (mc),
+               "P1 Escape leaves the focus view");
     }
 
     // the focus is session state, never piece state

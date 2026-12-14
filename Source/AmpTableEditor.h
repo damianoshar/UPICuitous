@@ -10,6 +10,7 @@
 #include "ControlTheme.h"
 #include "TextTheme.h"
 #include "TypeTheme.h"   // R5.26: the app's typography, at an edge of its own
+#include "UiMetrics.h"
 
 //==============================================================================
 // WP2: the amplitude conversion-table bank editor.
@@ -180,9 +181,29 @@ public:
         inner.removeFromTop (titleH);
         inner.removeFromTop (libraryH);
         inner.removeFromBottom (bottomH);
-        inner.removeFromLeft (listW + 16);
-        inner.removeFromBottom (presetH);
+        inner.removeFromLeft (listW + upic::ui_metrics::listDetailGutter);
+        inner.removeFromBottom (presetBarHeight());
         return inner.toFloat();
+    }
+
+    // P4: the five presets fit one 40 dp row (five captions and four gaps);
+    // below it the bank's detail column wraps them onto two rows.
+    static constexpr int presetOneRowWidth = 5 * 40 + 4 * upic::ui_metrics::inlineGap;
+
+    bool presetBarWraps() const
+    {
+        auto inner = cardRect().reduced (upic::overlay_card::kPaddingX,
+                                         upic::overlay_card::kPaddingY);
+        inner.removeFromTop (titleH);
+        inner.removeFromTop (libraryH);
+        inner.removeFromBottom (bottomH);
+        inner.removeFromLeft (listW + upic::ui_metrics::listDetailGutter);
+        return inner.getWidth() < presetOneRowWidth;
+    }
+
+    int presetBarHeight() const
+    {
+        return presetBarWraps() ? 2 * presetH + upic::ui_metrics::rowGap : presetH;
     }
 
     //--------------------------------------------------------------------------
@@ -279,7 +300,7 @@ public:
         inner.removeFromTop (titleH);
         library.setBounds (inner.removeFromTop (libraryH).reduced (0, 2));
         auto bottom = inner.removeFromBottom (bottomH).reduced (0, 4);
-        inner.removeFromLeft (listW + 16);
+        inner.removeFromLeft (listW + upic::ui_metrics::listDetailGutter);
 
         // The New / Dup / Del row sits at the BOTTOM of the bank column, so
         // it stays put however many tables the bank has. It used to follow
@@ -293,19 +314,46 @@ public:
         delBtn.setBounds (listBtns.removeFromLeft (54));
 
         // bottom row: rename field + command, close at the right
-        closeBtn.setBounds (bottom.removeFromRight (64));
-        bottom.removeFromRight (8);
-        renameBtn.setBounds (bottom.removeFromRight (64));
+        closeBtn.setBounds (bottom.removeFromRight (upic::ui_metrics::closeButton));
+        bottom.removeFromRight (upic::ui_metrics::sectionGap);
+        renameBtn.setBounds (bottom.removeFromRight (upic::ui_metrics::closeButton));
         nameEd.setBounds (bottom.removeFromLeft (juce::jmin (200, bottom.getWidth() - 80)));
 
-        auto presets = inner.removeFromBottom (presetH).reduced (0, 4);
-        int w = juce::jmax (40, presets.getWidth() / 5 - 4);
-        for (auto& b : presetBtn)
+        auto presetsBar = inner.removeFromBottom (presetBarHeight());
+        if (! presetBarWraps())
         {
-            b.setBounds (presets.removeFromLeft (w));
-            presets.removeFromLeft (4);
+            auto presets = presetsBar.reduced (0, 4);
+            int w = juce::jmax (40, presets.getWidth() / 5 - 4);
+            for (auto& b : presetBtn)
+            {
+                b.setBounds (presets.removeFromLeft (w));
+                presets.removeFromLeft (upic::ui_metrics::inlineGap);
+            }
         }
-        assignBtn.setBounds (inner.removeFromBottom (24).removeFromRight (150));
+        else
+        {
+            // P4: below the measured row width the presets wrap onto two rows
+            // rather than leave the last ones outside the card.
+            auto row1 = presetsBar.removeFromTop (presetH).reduced (0, 4);
+            const int w1 = juce::jmax (upic::ui_metrics::actionButtonMin,
+                                       (row1.getWidth() - 2 * upic::ui_metrics::inlineGap) / 3);
+            for (int i = 0; i < 3; ++i)
+            {
+                presetBtn[i].setBounds (row1.removeFromLeft (w1));
+                row1.removeFromLeft (upic::ui_metrics::inlineGap);
+            }
+            presetsBar.removeFromTop (upic::ui_metrics::rowGap);
+            auto row2 = presetsBar.removeFromTop (presetH).reduced (0, 4);
+            const int w2 = juce::jmax (upic::ui_metrics::actionButtonMin,
+                                       (row2.getWidth() - upic::ui_metrics::inlineGap) / 2);
+            for (int i = 3; i < 5; ++i)
+            {
+                presetBtn[i].setBounds (row2.removeFromLeft (w2));
+                row2.removeFromLeft (upic::ui_metrics::inlineGap);
+            }
+        }
+        assignBtn.setBounds (inner.removeFromBottom (upic::ui_metrics::controlRow)
+                                  .removeFromRight (150));
     }
 
     void mouseDown (const juce::MouseEvent& e) override
@@ -373,13 +421,13 @@ public:
     }
 
 private:
-    static constexpr int titleH = 26;
-    static constexpr int libraryH = 28;
-    static constexpr int bottomH = 34;
-    static constexpr int presetH = 30;
-    static constexpr int listW = 210;
-    static constexpr int rowH = 22;
-    static constexpr int listButtonH = 28;
+    static constexpr int titleH = upic::ui_metrics::panelTitle;
+    static constexpr int libraryH = upic::ui_metrics::listButton;
+    static constexpr int bottomH = upic::ui_metrics::actionRow;
+    static constexpr int presetH = upic::ui_metrics::presetRow;
+    static constexpr int listW = upic::ui_metrics::listWidth;
+    static constexpr int rowH = upic::ui_metrics::listRow;
+    static constexpr int listButtonH = upic::ui_metrics::listButton;
 
     upic::curve_plot::Plot curvePlot() const
     {

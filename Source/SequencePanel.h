@@ -9,6 +9,7 @@
 #include "CurvePlot.h"
 #include "ControlTheme.h"
 #include "TypeTheme.h"   // R5.26: the app's typography, at an edge of its own
+#include "UiMetrics.h"
 
 //==============================================================================
 // WP4: the performance-sequence panel.
@@ -129,7 +130,7 @@ public:
         auto card = cardRect().reduced (upic::overlay_card::kPaddingX, upic::overlay_card::kPaddingY);
         card.removeFromTop (titleH);
         card.removeFromTop (libraryH);
-        card.removeFromBottom (buttonH);
+        card.removeFromBottom (actionBarHeight());
         return card.toFloat();
     }
 
@@ -227,19 +228,43 @@ public:
         auto card = cardRect().reduced (upic::overlay_card::kPaddingX, upic::overlay_card::kPaddingY);
         card.removeFromTop (titleH);
         library.setBounds (card.removeFromTop (libraryH).reduced (0, 2));
-        auto row = card.removeFromBottom (buttonH).reduced (0, 4);
-        recBtn.setBounds (row.removeFromLeft (66));
-        row.removeFromLeft (6);
-        playBtn.setBounds (row.removeFromLeft (60));
-        row.removeFromLeft (6);
-        loopBtn.setBounds (row.removeFromLeft (56));
-        row.removeFromLeft (12);
-        trimBtn.setBounds (row.removeFromLeft (56));
-        row.removeFromLeft (6);
-        replaceBtn.setBounds (row.removeFromLeft (74));
-        row.removeFromLeft (12);
-        clearBtn.setBounds (row.removeFromLeft (56));
-        closeBtn.setBounds (row.removeFromRight (64));
+
+        auto bar = card.removeFromBottom (actionBarHeight());
+        if (! actionBarWraps())
+        {
+            auto row = bar.reduced (0, 4);
+            recBtn.setBounds (row.removeFromLeft (66));
+            row.removeFromLeft (upic::ui_metrics::rowGap);
+            playBtn.setBounds (row.removeFromLeft (60));
+            row.removeFromLeft (upic::ui_metrics::rowGap);
+            loopBtn.setBounds (row.removeFromLeft (56));
+            row.removeFromLeft (upic::ui_metrics::groupGap);
+            trimBtn.setBounds (row.removeFromLeft (56));
+            row.removeFromLeft (upic::ui_metrics::rowGap);
+            replaceBtn.setBounds (row.removeFromLeft (74));
+            row.removeFromLeft (upic::ui_metrics::groupGap);
+            clearBtn.setBounds (row.removeFromLeft (56));
+            closeBtn.setBounds (row.removeFromRight (upic::ui_metrics::closeButton));
+            return;
+        }
+
+        // P4: below the measured row width the action bar wraps instead of
+        // crushing the last buttons to zero.
+        auto row1 = bar.removeFromTop (buttonH).reduced (0, 4);
+        recBtn.setBounds (row1.removeFromLeft (66));
+        row1.removeFromLeft (upic::ui_metrics::rowGap);
+        playBtn.setBounds (row1.removeFromLeft (60));
+        row1.removeFromLeft (upic::ui_metrics::rowGap);
+        loopBtn.setBounds (row1.removeFromLeft (56));
+        row1.removeFromLeft (upic::ui_metrics::groupGap);
+        trimBtn.setBounds (row1.removeFromLeft (56));
+
+        bar.removeFromTop (upic::ui_metrics::rowGap);
+        auto row2 = bar.removeFromTop (buttonH).reduced (0, 4);
+        replaceBtn.setBounds (row2.removeFromLeft (74));
+        row2.removeFromLeft (upic::ui_metrics::rowGap);
+        clearBtn.setBounds (row2.removeFromLeft (56));
+        closeBtn.setBounds (row2.removeFromRight (upic::ui_metrics::closeButton));
     }
 
     //--------------------------------------------------------------------------
@@ -299,9 +324,26 @@ public:
     int selectedPointIndex() const { return selectedPoint; }
 
 private:
-    static constexpr int titleH = 26;
-    static constexpr int libraryH = 28;
-    static constexpr int buttonH = 36;
+    static constexpr int titleH = upic::ui_metrics::panelTitle;
+    static constexpr int libraryH = upic::ui_metrics::listButton;
+    static constexpr int buttonH = upic::ui_metrics::actionRow;
+
+    // The one-row action bar's measured width; below it the bar wraps.
+    // 66 + 6 + 60 + 6 + 56 + 12 + 56 + 6 + 74 + 12 + 56 = 410, and Close
+    // adds its 64.
+    static constexpr int actionOneRowWidth = 474;
+
+    bool actionBarWraps() const
+    {
+        const auto card = cardRect().reduced (upic::overlay_card::kPaddingX,
+                                              upic::overlay_card::kPaddingY);
+        return card.getWidth() < actionOneRowWidth;
+    }
+
+    int actionBarHeight() const
+    {
+        return actionBarWraps() ? 2 * buttonH + upic::ui_metrics::rowGap : buttonH;
+    }
 
     double pageDuration (int page) const
     {

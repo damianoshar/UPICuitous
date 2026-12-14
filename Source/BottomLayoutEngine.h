@@ -29,6 +29,7 @@ namespace upic::layout
     {
         Rect manager;
         Rect focusButton;
+        bool focusButtonIconOnly = false;
         std::vector<Rect> buttons;
         Rect editor;
     };
@@ -46,6 +47,7 @@ namespace upic::layout
         bool pmVisible = false;
         Rect scoreFocus;
         bool scoreFocusVisible = false;
+        bool scoreFocusIconOnly = false;
         Rect hints, env, wave;
         Rect workspace;
         Rect arcList;

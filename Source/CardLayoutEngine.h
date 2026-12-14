@@ -15,13 +15,14 @@
 #pragma once
 
 #include "LayoutRect.h"
+#include "UiMetrics.h"
 
 #include <cstddef>
 #include <vector>
 
 namespace upic::layout
 {
-    /** The card layout's design-unit constants and the live knob metrics. */
+    /** The card layout's view of the shared design-unit roles. */
     struct LayoutMetrics
     {
         // The knob's own cell metrics (upic::Knob::kCell*). The adapter
@@ -32,13 +33,23 @@ namespace upic::layout
         int knobCellPillH = 0;
         int knobCellGap = 0;
 
-        // The card's design rules (dp).
-        int cardPadX = 4, cardPadY = 3, cardGap = 6, cardHeaderH = 20;
-        int cardCellGap = 4, cardRowGap = 4, cardControlH = 26;
-        int inlineGapDp = 4;
+        // The shared table's values (Source/UiMetrics.h). This struct is the
+        // card engine's view of them, not a second table: the adapter may
+        // override the live knob metrics, but the design roles come from
+        // one place.
+        int cardPadX = upic::ui_metrics::cardPaddingX;
+        int cardPadY = upic::ui_metrics::cardPaddingY;
+        int cardGap = upic::ui_metrics::rowGap;
+        int cardHeaderH = upic::ui_metrics::cardHeader;
+        int cardCellGap = upic::ui_metrics::cellGap;
+        int cardRowGap = upic::ui_metrics::cellRowGap;
+        int cardControlH = upic::ui_metrics::controlRow;
+        int inlineGapDp = upic::ui_metrics::inlineGap;
 
         // The permanent strip's design rules (dp).
-        int stripRowH = 36, stripGroupGap = 6, stripPad = 2;
+        int stripRowH = upic::ui_metrics::permanentStrip;
+        int stripGroupGap = upic::ui_metrics::rowGap;
+        int stripPad = upic::ui_metrics::stripPad;
     };
 
     /** One cell of a card, with every text measurement already resolved. */
