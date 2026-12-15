@@ -4,6 +4,8 @@
 #include "CanvasTheme.h"
 #include "TypeTheme.h"   // R5.26: the app's typography, at an edge of its own
 #include "CurvePlot.h"
+#include "UiMetrics.h"        // P3: the width roles the layout and the paint share
+#include "UpicButtonIcons.h"  // P3: the named control roles
 #include <algorithm>
 #include <functional>
 
@@ -28,6 +30,12 @@ public:
         delBtn.setName("envPointDelBtn");
         addBtn.setButtonText("+");
         delBtn.setButtonText("-");
+        // P3: the two point buttons are symbol buttons - their captions are
+        // marks, not words - so they name that role for themselves.
+        upic::buttonIcons::declareRole (addBtn,
+            upic::ui_metrics::control_roles::symbolButton);
+        upic::buttonIcons::declareRole (delBtn,
+            upic::ui_metrics::control_roles::symbolButton);
         addBtn.setTooltip("Add a point - tap the curve first to place it");
         delBtn.setTooltip("Remove the selected point(s)");
         addBtn.onClick = [this] {
@@ -276,9 +284,11 @@ public:
     void resized() override
     {
         auto top = getLocalBounds().removeFromTop(kHeaderH);
-        const int w = 28;
-        addBtn.setBounds(top.removeFromRight(w).reduced(2, 2));
-        delBtn.setBounds(top.removeFromRight(w).reduced(2, 2));
+        // P3: the two point buttons are symbol buttons - their captions are
+        // marks, not words - so they play the icon-only role's width.
+        const int w = upic::ui_metrics::width_roles::iconOnlyButton;
+        addBtn.setBounds(top.removeFromRight(w).reduced(1, 2));
+        delBtn.setBounds(top.removeFromRight(w).reduced(1, 2));
     }
 
     void mouseDown(const juce::MouseEvent& e) override

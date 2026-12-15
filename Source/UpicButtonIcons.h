@@ -1,6 +1,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include "UiMetrics.h"
 #include "UpicButtonIconData.h"
 
 // SVG icons for controls that already exist. Nothing here owns buttons,
@@ -79,6 +80,15 @@ inline bool compactShapeButton (const juce::TextButton& button)
 // v1.34.3: the user asked for these buttons to keep the icon on the same
 // row as the caption, even when JUCE would stack a small symbol above the
 // text. The list is explicit; every other button keeps the adaptive rule.
+//
+// P3: the exceptions that remain are drawing ROLES, not per-label width
+// workarounds:
+//   - the shape presets draw their miniature shape with the caption;
+//   - the inline captions keep their icon on the caption's row;
+//   - the caption-only control has no icon at all.
+// The one that existed only because a caption wrapped onto a second line
+// (singleLineText) is gone: every caption is one line now, with an
+// ellipsis and a tooltip when it does not fit.
 inline bool inlineIcon (const juce::Button& button)
 {
     static const char* const labels[] = {
@@ -90,19 +100,6 @@ inline bool inlineIcon (const juce::Button& button)
         if (button.getButtonText() == l || button.getName() == l)
             return true;
     return false;
-}
-
-// v1.34.3: the library windows' buttons keep their captions on one line -
-// JUCE's TextButton fallback wraps to two lines when the width is tight.
-inline bool singleLineText (const juce::Button& button)
-{
-    const juce::String name = button.getName();
-    const juce::String text = button.getButtonText();
-    return name.endsWith ("NewBtn") || name.endsWith ("DupBtn")
-        || name.endsWith ("RenameBtn") || name.endsWith ("DelBtn")
-        || name.endsWith ("UniqueBtn")
-        || text == "New" || text == "Dup" || text == "Rename"
-        || text == "Delete" || text == "Unique";
 }
 
 // v1.34.4: the zoom bar's Reset keeps its caption alone - the button is
@@ -125,6 +122,26 @@ inline const juce::Drawable* toolDrawable (const juce::ComboBox& box)
     const char* keys[] = { "pencil", "line-tool", "wave-sine", "move", "eraser", "zone" };
     const int i = box.getSelectedId() - 1;
     return juce::isPositiveAndBelow (i, 6) ? find (keys[i]) : nullptr;
+}
+
+// --- the named control roles (P3) -------------------------------------------
+// A control that plays a role other than the one its type implies says so
+// here, and the look and feel's measurement reads the name. The name says
+// what the control IS, not which text it happens to carry.
+//
+// The name travels in the control's own property set, so every reader - the
+// measurement, the paint and the self-tests - reads the same one.
+inline void declareRole (juce::Component& c, const char* role)
+{
+    c.getProperties().set (
+        juce::Identifier (upic::ui_metrics::control_roles::property),
+        juce::var (role));
+}
+
+inline juce::String declaredRole (const juce::Component& c)
+{
+    return c.getProperties()[
+        juce::Identifier (upic::ui_metrics::control_roles::property)].toString();
 }
 
 }} // namespace upic::buttonIcons

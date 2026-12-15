@@ -97,7 +97,7 @@ void upic::runMidiSettingsChecks (upic::SelfTest& t)
     check (devLab->getText() == "MIDI in",
            "R5.10 the device row is captioned", devLab->getText());
 
-    check (tooltipOf (dev) == "The MIDI input the app listens to",
+    check (tooltipOf (dev).endsWith ("The MIDI input the app listens to"),
            "R5.10 the device selector says what it is", tooltipOf (dev));
 
     check (dev->getNumItems() >= 1
@@ -260,7 +260,7 @@ void upic::runMidiSettingsChecks (upic::SelfTest& t)
     namespace ms = upic::midi_settings;
     check (ms::rows().size() == 4
            && devLab->getText() == ms::deviceCaption()
-           && tooltipOf (dev) == ms::deviceTooltip()
+           && tooltipOf (dev).endsWith (ms::deviceTooltip())
            && dev->getItemText (0) == ms::noneItemName()
            && dev->getItemId (0) == ms::kNoneItemId,
            "R5.10 the device row follows the edge", devLab->getText());

@@ -522,6 +522,12 @@ void MainComponent::buildEditors()
     addAndMakeVisible(waveAsEnvBtn); addAndMakeVisible(envAsWaveBtn);
     waveAsEnvBtn.setName ("waveAsEnvBtn");
     envAsWaveBtn.setName ("envAsWaveBtn");
+    // P3: the convert buttons share the preset row with the shape presets,
+    // so they name the dense row's role for themselves.
+    upic::buttonIcons::declareRole (waveAsEnvBtn,
+        upic::ui_metrics::control_roles::denseButton);
+    upic::buttonIcons::declareRole (envAsWaveBtn,
+        upic::ui_metrics::control_roles::denseButton);
     waveAsEnvBtn.setTooltip ("Make a new envelope from the wavetable (the wavetable stays)");
     envAsWaveBtn.setTooltip ("Make a new wavetable from the envelope (the envelope stays)");
     addAndMakeVisible(assignBtn); addAndMakeVisible(delArcBtn); addAndMakeVisible(muteArcBtn);
@@ -875,25 +881,56 @@ void MainComponent::resized()
     // narrow button wrapped its label, and a dropdown cut its text off.
     // Every control is measured here (in design units) and the flow gives
     // it at least that width, so the text is always whole.
+    //
+    // P3: the measurement is the role's own formula, and the look and feel
+    // owns it (it knows the fonts and the furniture). The result is on the
+    // 4 dp grid, so two controls of the same role differ by a whole step.
     appLaf.uiScale = 1.0f;   // the measurement is in design units
     auto neededWidth = [&] (juce::Component* c) -> int
     {
         if (c == nullptr) return 0;
         juce::Font f (juce::FontOptions{});
         juce::String text;
-        int pad = 6;
         if (auto* t = dynamic_cast<juce::ToggleButton*> (c))
-        { text = t->getButtonText(); f = appLaf.toggleFont(); pad = 34; }
+        { text = t->getButtonText(); f = appLaf.toggleFont(); }
         else if (auto* b = dynamic_cast<juce::TextButton*> (c))
-        { text = b->getButtonText(); f = appLaf.buttonFont(); pad = 20; }
+        { text = b->getButtonText(); f = appLaf.buttonFont(); }
         else if (auto* cb = dynamic_cast<juce::ComboBox*> (c))
-        { text = cb->getText(); f = appLaf.buttonFont(); pad = 38; }
+        { text = cb->getText(); f = appLaf.buttonFont(); }
         else if (auto* l = dynamic_cast<juce::Label*> (c))
-        { text = l->getText(); f = appLaf.getLabelFont (*l); pad = 6; }
+        {
+            // a label is not a control role: it has no furniture and it is
+            // never ellipsized, so it keeps its own 6 dp of room.
+            text = l->getText();
+            f = appLaf.getLabelFont (*l);
+            if (text.isEmpty()) return 0;
+            return juce::GlyphArrangement::getStringWidthInt (f, text) + 6;
+        }
         else return 0;
         if (text.isEmpty()) return 0;
-        return juce::GlyphArrangement::getStringWidthInt (f, text) + pad;
+        return appLaf.widthFor (c, text, f);
     };
+
+    // --- P3: the tab strip's measured cells ---------------------------------
+    // The strip's cells are measured with the same role formulas, in design
+    // units (the strip's scale multiplies them when it is placed). The
+    // engine hides the cells that do not fit - it never clips a caption.
+    upic::layout::TabStripWidths tabWidths;
+    {
+        const auto tf = appLaf.toggleFont();
+        const auto bf = appLaf.buttonFont();
+        tabWidths.osc     = appLaf.widthFor (&matOscTog,    matOscTog.getButtonText(),    bf);
+        tabWidths.sample  = appLaf.widthFor (&matSampleTog, matSampleTog.getButtonText(), bf);
+        tabWidths.live    = appLaf.widthFor (&matLiveTog,   matLiveTog.getButtonText(),   bf);
+        tabWidths.pm      = appLaf.widthFor (&matPmTog,     matPmTog.getButtonText(),     bf);
+        tabWidths.hints   = appLaf.widthFor (&hintsTog,     hintsTog.getButtonText(),     bf);
+        tabWidths.env     = appLaf.widthFor (&envTog,       envTog.getButtonText(),       bf);
+        tabWidths.wave    = appLaf.widthFor (&waveTog,      waveTog.getButtonText(),      bf);
+        tabWidths.workspace = appLaf.widthFor (&workspaceBtn, workspaceBtn.getButtonText(), bf);
+        tabWidths.arcList = appLaf.widthFor (&arcListBtn,   arcListBtn.getButtonText(),   bf);
+        tabWidths.close   = appLaf.widthFor (&scoreFocusBtn, scoreFocusBtn.getButtonText(), bf);
+        tabWidths.closeIcon = upic::ui_metrics::width_roles::iconOnlyButton;
+    }
 
     // the number of lines of a hint text (the hints are one item per line)
     auto lineCount = [] (const juce::String& t) -> int
@@ -1377,12 +1414,14 @@ void MainComponent::resized()
         }
         return 0;
     };
-    auto headerWidthDp = [] (const FlowGroup& grp) -> int
+    auto headerWidthDp = [&] (const FlowGroup& grp) -> int
     {
         if (grp.header == nullptr)
             return 0;
         juce::Font f (upic::type_theme::font (upic::type_theme::look().control));
-        return juce::GlyphArrangement::getStringWidthInt (f, grp.header->getButtonText()) + 44;
+        // P3: the header is the group-header role - a toggle with a larger
+        // minimum and a larger trailing room.
+        return appLaf.headerWidthFor (grp.header, grp.header->getButtonText(), f);
     };
 
     auto toSpec = [&] (const FlowGroup& grp) -> upic::layout::CardSpecification
@@ -1717,40 +1756,53 @@ void MainComponent::resized()
     // engine's; the visibility rules stay here.
     auto applyTabStrip = [&] (const upic::layout::TabStripLayout& tabs)
     {
-        matPmTog.setVisible (true);
-        arcListBtn.setVisible (true);
-        matOscTog.setBounds (toJuceRect (tabs.osc));
-        matSampleTog.setBounds (toJuceRect (tabs.sample));
-        matLiveTog.setBounds (toJuceRect (tabs.live));
-        if (tabs.pmVisible)
-            matPmTog.setBounds (toJuceRect (tabs.pm));
-        else
-            matPmTog.setVisible (false);
+        // P3: a cell that does not fit is hidden, not clipped - and a hidden
+        // cell keeps its last bounds (a crushed cell would look like a
+        // broken one).
+        auto put = [] (juce::Component& c, const upic::layout::Rect& r, bool visible)
+        {
+            if (visible) c.setBounds (toJuceRect (r));
+            c.setVisible (visible);
+        };
+
+        put (matOscTog,    tabs.osc,       tabs.oscVisible);
+        put (matSampleTog, tabs.sample,    tabs.sampleVisible);
+        put (matLiveTog,   tabs.live,      tabs.liveVisible);
+        put (matPmTog,     tabs.pm,        tabs.pmVisible);
         // F4: the score's focus button sits at the right end of the score's
         // own row (the canvas may not be covered by a control - the layout
         // is a pure tiling).
-        if (tabs.scoreFocusVisible)
-            scoreFocusBtn.setBounds (toJuceRect (tabs.scoreFocus));
-        else
-            scoreFocusBtn.setVisible (false);
-        hintsTog.setBounds (toJuceRect (tabs.hints));
-        envTog.setBounds (toJuceRect (tabs.env));
-        waveTog.setBounds (toJuceRect (tabs.wave));
+        put (scoreFocusBtn, tabs.scoreFocus, tabs.scoreFocusVisible);
+        put (hintsTog,   tabs.hints,   tabs.hintsVisible);
+        put (envTog,     tabs.env,     tabs.envVisible);
+        put (waveTog,    tabs.wave,    tabs.waveVisible);
         // WP9: the workspace toggle sits with the other view toggles
-        workspaceBtn.setBounds (toJuceRect (tabs.workspace));
+        put (workspaceBtn, tabs.workspace, tabs.workspaceVisible);
         // v1.21: the arc list toggle sits with the other view toggles
-        if (tabs.arcListVisible)
-            arcListBtn.setBounds (toJuceRect (tabs.arcList));
-        else
-            arcListBtn.setVisible (false);
+        put (arcListBtn, tabs.arcList, tabs.arcListVisible);
     };
 
     juce::Component* wbtns[8] = { &wSine, &wSaw, &wSqr, &wTri, &wNoise, &wSmooth, &wNorm, &waveAsEnvBtn };
-    const int wideal[] = { 30, 30, 30, 30, 44, 48, 34, 56 };
     juce::Component* ebtns[6] = { &eFlat, &ePerc, &eSwell, &eGate, &eStr, &envAsWaveBtn };
-    const int eideal[] = { 40, 40, 44, 40, 34, 56 };
-    const std::vector<int> widealDp (wideal, wideal + 8);
-    const std::vector<int> eidealDp (eideal, eideal + 6);
+
+    // P3: the preset rows' cells are measured, not hand-tuned: the shape
+    // presets take the compact role's width (their miniature shape with the
+    // caption under it) and the convert button takes the dense row's.
+    auto presetIdeals = [this] (juce::Component* const* buttons, int count)
+    {
+        std::vector<int> ideals;
+        ideals.reserve ((size_t) count);
+        for (int i = 0; i < count; ++i)
+        {
+            juce::String caption;
+            if (auto* b = dynamic_cast<juce::TextButton*> (buttons[i]))
+                caption = b->getButtonText();
+            ideals.push_back (appLaf.designWidthFor (buttons[i], caption));
+        }
+        return ideals;
+    };
+    const std::vector<int> widealDp = presetIdeals (wbtns, 8);
+    const std::vector<int> eidealDp = presetIdeals (ebtns, 6);
 
     // --- F4: the focus view ---------------------------------------------
     if (focusedPanel != FocusPanel::none)
@@ -1788,12 +1840,14 @@ void MainComponent::resized()
             b.removeFromBottom(6);
             const auto tabs = upic::layout::layoutTabStrip (
                 toEngineRect (b.removeFromTop ((int) std::lround (
-                    (float) upic::ui_metrics::tabRow * s))), s);
+                    (float) upic::ui_metrics::tabRow * s))), s, tabWidths);
             applyTabStrip (tabs);
-            matOscTog.setVisible (true);
-            matSampleTog.setVisible (true);
-            matLiveTog.setVisible (true);
-            hintsTog.setVisible (true);
+            // P3: the engine's decision stands - a cell that did not fit is
+            // hidden, not clipped.
+            matOscTog.setVisible (tabs.oscVisible);
+            matSampleTog.setVisible (tabs.sampleVisible);
+            matLiveTog.setVisible (tabs.liveVisible);
+            hintsTog.setVisible (tabs.hintsVisible);
             waveTog.setVisible (false);
             envTog.setVisible (false);
             arcListBtn.setVisible (false);
@@ -1861,6 +1915,7 @@ void MainComponent::resized()
     bottomSpec.workspaceSplit = workspace.getSplit();
     bottomSpec.waveIdealsDp = widealDp;
     bottomSpec.envelopeIdealsDp = eidealDp;
+    bottomSpec.tabWidths = tabWidths;
     const auto bottom = upic::layout::layoutBottom (bottomSpec);
 
     // F6: the view bar sits between the canvas and the editors. When the
@@ -1910,7 +1965,7 @@ void MainComponent::resized()
     // its own canvas layer - Osc | Sample | Live - with the v1.7 view
     // toggles at the right end of the same strip
     applyTabStrip (bottom.tabStrip);
-    workspaceBtn.setVisible (! anyFocus && workspaceBtn.getWidth() > 0);   // WP9
+    workspaceBtn.setVisible (! anyFocus && bottom.tabStrip.workspaceVisible);   // WP9
 
     // v1.21: the arc list takes the right side of the canvas
     if (bottom.arcListVisible)
@@ -1958,12 +2013,89 @@ void MainComponent::resized()
     // v1.30 (5.3 refactor): the overlay cards have their own method.
     layoutOverlays (s);
 
+    // P3: the tooltip rule. Every control knows its final width now, so
+    // the captions that do not fit can be given their whole text back in
+    // the tooltip.
+    ensureCaptionTooltips();
+
     // v1.33.3: the toolbar cards are painted by this component, not by the
     // controls. A layout change triggered from a toggle (Hints, Wave, Env)
     // moves the controls but does not invalidate the card rectangles, so the
     // old cards stayed behind until the window was resized. Repaint the whole
     // component after every layout pass.
     repaint();
+}
+
+//==============================================================================
+// P3: the tooltip rule.
+//
+// A caption that does not fit its control is ellipsized by the look and feel
+// (one line, never wrapped), so the user has to be able to read it another
+// way: the tooltip carries the whole caption. A control that already has a
+// tooltip keeps it - the caption is added to it, not swapped for it.
+void MainComponent::ensureCaptionTooltips()
+{
+    // A control inside a hidden card is not on the screen: its bounds are
+    // the last ones it had, so it cannot be measured. The walk therefore
+    // asks the whole chain of parents, not the control's own flag. The
+    // shell itself is the root of the walk - it has no parent, and its own
+    // flag says nothing about its children.
+    auto onScreen = [this] (const juce::Component* c) -> bool
+    {
+        for (auto* p = c; p != nullptr && p != this; p = p->getParentComponent())
+            if (! p->isVisible()) return false;
+        return true;
+    };
+
+    // The rule is reversible: the tooltip the app set is remembered, so a
+    // control that fits again gets it back.
+    std::map<juce::Component*, CaptionTooltip> live;
+
+    std::function<void (juce::Component&)> walk =
+        [&] (juce::Component& c)
+    {
+        for (int i = 0; i < c.getNumChildComponents(); ++i)
+            walk (*c.getChildComponent (i));
+
+        if (! onScreen (&c)) return;
+        if (c.getWidth() <= 0) return;
+
+        juce::String caption;
+        juce::SettableTooltipClient* tipClient = nullptr;
+        if (auto* t = dynamic_cast<juce::ToggleButton*> (&c))
+        { caption = t->getButtonText(); tipClient = t; }
+        else if (auto* b = dynamic_cast<juce::TextButton*> (&c))
+        { caption = b->getButtonText(); tipClient = b; }
+        else if (auto* cb = dynamic_cast<juce::ComboBox*> (&c))
+        { caption = cb->getText(); tipClient = cb; }
+        else return;
+
+        if (caption.isEmpty() || tipClient == nullptr) return;
+
+        const juce::String current = tipClient->getTooltip();
+        CaptionTooltip rec;
+        if (auto it = captionTooltips.find (&c); it != captionTooltips.end())
+        {
+            rec = it->second;
+            // the app changed the tooltip: that is the new base.
+            if (current != rec.written) rec.base = current;
+        }
+        else
+        {
+            rec.base = current;
+        }
+
+        juce::String wanted = rec.base;
+        if (appLaf.captionIsEllipsized (c) && ! rec.base.contains (caption))
+            wanted = rec.base.isEmpty() ? caption : caption + " - " + rec.base;
+
+        if (wanted != current) tipClient->setTooltip (wanted);
+        rec.written = wanted;
+        live[&c] = rec;
+    };
+
+    walk (*this);
+    captionTooltips = std::move (live);
 }
 
 //==============================================================================

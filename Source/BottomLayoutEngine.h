@@ -44,14 +44,38 @@ namespace upic::layout
     struct TabStripLayout
     {
         Rect osc, sample, live, pm;
+        bool oscVisible = true, sampleVisible = true, liveVisible = true;
         bool pmVisible = false;
         Rect scoreFocus;
         bool scoreFocusVisible = false;
         bool scoreFocusIconOnly = false;
         Rect hints, env, wave;
+        bool hintsVisible = true, envVisible = true, waveVisible = true;
         Rect workspace;
+        bool workspaceVisible = false;
         Rect arcList;
         bool arcListVisible = false;
+    };
+
+    /** The measured widths (dp) of the tab strip's controls.
+        P3: the shell measures every caption with the look and feel's role
+        formulas (the look and feel knows the fonts); the engine only
+        places the cells and hides the ones that do not fit. The widths are
+        design units - the strip's scale multiplies them.
+    */
+    struct TabStripWidths
+    {
+        int osc = 64;
+        int sample = 76;
+        int live = 56;
+        int pm = 64;
+        int hints = 56;
+        int env = 46;
+        int wave = 52;
+        int workspace = 72;
+        int arcList = 52;
+        int close = 64;        // the focus button's own caption
+        int closeIcon = 32;    // its icon-only fallback
     };
 
     /** Everything the bottom layout needs besides the area and the scale. */
@@ -71,6 +95,9 @@ namespace upic::layout
         // The preset buttons' ideal widths (dp), one entry per button.
         std::vector<int> waveIdealsDp;
         std::vector<int> envelopeIdealsDp;
+
+        // The tab strip's measured cell widths (dp) - P3.
+        TabStripWidths tabWidths;
     };
 
     struct BottomLayoutResult
@@ -95,8 +122,14 @@ namespace upic::layout
                                            const std::vector<int>& idealWidthsDp,
                                            bool hasFocusButton = true);
 
-    /** The view toggles of the tab strip, left to right. */
-    TabStripLayout layoutTabStrip (const Rect& row, float scale);
+    /** The view toggles of the tab strip, left to right. The widths are the
+        measured ones (P3): a cell that does not fit is hidden, not
+        clipped, and the order of the hiding is the priority order (the
+        focus button is never hidden, then the material tabs, then the view
+        toggles, then the workspace and the arc list).
+    */
+    TabStripLayout layoutTabStrip (const Rect& row, float scale,
+                                   const TabStripWidths& widths);
 
     /** The whole bottom half: editors, voice, tab strip, arc list, canvas. */
     BottomLayoutResult layoutBottom (const BottomLayoutConstraints& constraints);

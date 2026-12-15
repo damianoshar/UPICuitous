@@ -86,45 +86,143 @@ namespace upic::layout
         return layoutEditor (column, scale, idealWidthsDp, hasFocusButton);
     }
 
-    TabStripLayout layoutTabStrip (const Rect& row, float scale)
+    TabStripLayout layoutTabStrip (const Rect& row, float scale,
+                                   const TabStripWidths& widths)
     {
         TabStripLayout out;
         Rect tabs = row;
 
-        out.osc = reduced (removeFromLeft (tabs, scaled (56, scale)), 1, 1);
-        out.sample = reduced (removeFromLeft (tabs, scaled (76, scale)), 1, 1);
-        out.live = reduced (removeFromLeft (tabs, scaled (56, scale)), 1, 1);
+        const int oscW  = scaled (widths.osc, scale);
+        const int samW  = scaled (widths.sample, scale);
+        const int liveW = scaled (widths.live, scale);
+        const int pmW   = scaled (widths.pm, scale);
+        const int hintsW = scaled (widths.hints, scale);
+        const int envW  = scaled (widths.env, scale);
+        const int waveW = scaled (widths.wave, scale);
+        const int wsW   = scaled (widths.workspace, scale);
+        const int arcW  = scaled (widths.arcList, scale);
+        const int exitWide  = scaled (widths.close, scale);
+        const int exitNarrow = scaled (widths.closeIcon, scale);
 
-        if (tabs.w >= scaled (40, scale))
+        // --- the priority (P5's order) --------------------------------------
+        // The focus button is never hidden. Then the material tabs, then the
+        // view toggles, then the workspace and the arc list: the lowest
+        // priority goes first when the row is too narrow.
+        bool showOsc = true, showSample = true, showLive = true, showPm = true;
+        bool showHints = true, showEnv = true, showWave = true;
+        bool showWs = true, showArc = true;
+        int exitW = exitWide;
+
+        auto total = [&] () -> int
         {
-            out.pm = reduced (removeFromLeft (tabs, scaled (40, scale)), 1, 1);
+            int t = exitW;
+            if (showOsc)    t += oscW;
+            if (showSample) t += samW;
+            if (showLive)   t += liveW;
+            if (showPm)     t += pmW;
+            if (showHints)  t += hintsW;
+            if (showEnv)    t += envW;
+            if (showWave)   t += waveW;
+            if (showWs)     t += wsW;
+            if (showArc)    t += arcW;
+            return t;
+        };
+
+        struct Drop { bool* flag; };
+        const Drop drops[] =
+        {
+            { &showArc }, { &showWs }, { &showWave }, { &showEnv },
+            { &showHints }, { &showPm }
+        };
+
+        for (const auto& d : drops)
+        {
+            if (total() <= tabs.w) break;
+            *d.flag = false;
+        }
+
+        // P1: the focus button keeps its caption when the row can hold it.
+        // When even it and the material tabs do not fit, it falls back to
+        // the icon-only cell - it is never hidden.
+        if (total() > tabs.w && exitW > exitNarrow)
+        {
+            exitW = exitNarrow;
+            for (const auto& d : drops)
+            {
+                if (total() <= tabs.w) break;
+                *d.flag = false;
+            }
+        }
+
+        // The material tabs are the content's own switcher: they are the
+        // last to go, and they go from the end.
+        while (total() > tabs.w)
+        {
+            if (showLive)        showLive = false;
+            else if (showSample) showSample = false;
+            else if (showOsc)    showOsc = false;
+            else break;
+        }
+
+        if (showOsc)
+        {
+            out.osc = reduced (removeFromLeft (tabs, oscW), 1, 1);
+            out.oscVisible = true;
+        }
+        else out.oscVisible = false;
+        if (showSample)
+        {
+            out.sample = reduced (removeFromLeft (tabs, samW), 1, 1);
+            out.sampleVisible = true;
+        }
+        else out.sampleVisible = false;
+        if (showLive)
+        {
+            out.live = reduced (removeFromLeft (tabs, liveW), 1, 1);
+            out.liveVisible = true;
+        }
+        else out.liveVisible = false;
+        if (showPm && tabs.w >= pmW)
+        {
+            out.pm = reduced (removeFromLeft (tabs, pmW), 1, 1);
             out.pmVisible = true;
         }
 
-        // P1: Exit is reserved before the optional view controls and is
-        // never hidden. 64 dp is the normal cell; the 32 dp icon-only
-        // fallback keeps it in a row that cannot fit the full label.
+        // the focus button sits at the right end of the row.
+        out.scoreFocus = reduced (removeFromRight (tabs, minOf (exitW, tabs.w)), 1, 1);
+        out.scoreFocusVisible = true;
+        out.scoreFocusIconOnly = exitW < exitWide;
+
+        if (showHints)
         {
-            const int wide = scaled (ui_metrics::closeButton, scale);
-            const int narrow = scaled (ui_metrics::compactCloseButton, scale);
-            const int focusW = tabs.w >= wide ? wide : narrow;
-            out.scoreFocus = reduced (removeFromRight (tabs, focusW), 1, 1);
-            out.scoreFocusVisible = true;
-            out.scoreFocusIconOnly = focusW < wide;
+            out.hints = reduced (removeFromRight (tabs, hintsW), 1, 1);
+            out.hintsVisible = true;
         }
-
-        out.hints = reduced (removeFromRight (tabs, scaled (56, scale)), 1, 1);
-        out.env = reduced (removeFromRight (tabs, scaled (46, scale)), 1, 1);
-        out.wave = reduced (removeFromRight (tabs, scaled (52, scale)), 1, 1);
-
-        if (tabs.w >= scaled (72, scale))
-            out.workspace = reduced (removeFromRight (tabs, scaled (72, scale)), 1, 1);
-
-        if (tabs.w >= scaled (52, scale))
+        else out.hintsVisible = false;
+        if (showEnv)
         {
-            out.arcList = reduced (removeFromRight (tabs, scaled (52, scale)), 1, 1);
+            out.env = reduced (removeFromRight (tabs, envW), 1, 1);
+            out.envVisible = true;
+        }
+        else out.envVisible = false;
+        if (showWave)
+        {
+            out.wave = reduced (removeFromRight (tabs, waveW), 1, 1);
+            out.waveVisible = true;
+        }
+        else out.waveVisible = false;
+        if (showWs)
+        {
+            out.workspace = reduced (removeFromRight (tabs, wsW), 1, 1);
+            out.workspaceVisible = true;
+        }
+        else out.workspaceVisible = false;
+        if (showArc)
+        {
+            out.arcList = reduced (removeFromRight (tabs, arcW), 1, 1);
             out.arcListVisible = true;
         }
+        else out.arcListVisible = false;
 
         return out;
     }
@@ -223,7 +321,8 @@ namespace upic::layout
 
         removeFromBottom (area, ui_metrics::rowGap);
         out.tabStrip = layoutTabStrip (
-            removeFromTop (area, scaled (ui_metrics::tabRow, s)), s);
+            removeFromTop (area, scaled (ui_metrics::tabRow, s)), s,
+            constraints.tabWidths);
 
         if (constraints.arcList)
         {

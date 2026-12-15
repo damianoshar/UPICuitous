@@ -268,17 +268,45 @@ void upic::runBottomLayoutCharacterizationChecks (upic::SelfTest& t)
 
     // --- P1: the Exit geometry is one rule -----------------------------------
     {
-        const auto wideTabs = upic::layout::layoutTabStrip ({ 0, 0, 400, 26 }, 1.0f);
+        // P3: the strip's cells are measured by the shell, so the suite
+        // names them here. The focus button has the highest priority: it
+        // keeps its 64 dp cell while the lower priority cells go.
+        upic::layout::TabStripWidths widths;
+        widths.osc = 64; widths.sample = 76; widths.live = 56; widths.pm = 64;
+        widths.hints = 64; widths.env = 56; widths.wave = 64;
+        widths.workspace = 88; widths.arcList = 64;
+        widths.close = 64; widths.closeIcon = 32;
+
+        const auto wideTabs = upic::layout::layoutTabStrip ({ 0, 0, 800, 26 }, 1.0f,
+                                                             widths);
         check (wideTabs.scoreFocusVisible && ! wideTabs.scoreFocusIconOnly
                && wideTabs.scoreFocus.w == 62,
                "P1 the tab strip reserves the 64 dp Exit",
                juce::String (wideTabs.scoreFocus.w) + " dp");
 
-        const auto narrowTabs = upic::layout::layoutTabStrip ({ 0, 0, 280, 26 }, 1.0f);
+        // a row that cannot hold the 64 dp cell at all: the focus button
+        // falls back to its 32 dp icon-only cell (it is never hidden).
+        const auto narrowTabs = upic::layout::layoutTabStrip ({ 0, 0, 60, 26 }, 1.0f,
+                                                               widths);
         check (narrowTabs.scoreFocusVisible && narrowTabs.scoreFocusIconOnly
                && narrowTabs.scoreFocus.w == 30,
                "P1 the tab strip falls back to the 32 dp icon-only Exit",
                juce::String (narrowTabs.scoreFocus.w) + " dp");
+
+        // P3: a row that is too narrow for every cell hides them in the
+        // priority order - the arc list and the workspace first, then the
+        // view toggles, then the phase modulation tab. The material tabs
+        // and the focus button stay.
+        const auto tightTabs = upic::layout::layoutTabStrip ({ 0, 0, 300, 26 }, 1.0f,
+                                                              widths);
+        check (! tightTabs.arcListVisible && ! tightTabs.workspaceVisible
+               && ! tightTabs.waveVisible && ! tightTabs.envVisible
+               && ! tightTabs.hintsVisible && ! tightTabs.pmVisible
+               && tightTabs.oscVisible && tightTabs.sampleVisible
+               && tightTabs.liveVisible && tightTabs.scoreFocusVisible
+               && ! tightTabs.scoreFocusIconOnly,
+               "P3 the tab strip hides the low priority cells first",
+               juce::String (tightTabs.scoreFocus.w) + " dp exit");
 
         const auto wideEd = upic::layout::layoutEditorColumn (
                                 { 0, 0, 200, 100 }, 1.0f, { 30, 30 }, true);

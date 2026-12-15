@@ -128,6 +128,9 @@ int upic::runSelfTest()
     upic::runWP10PageChecks (t);
     upic::runLayoutCharacterizationChecks (t);
     upic::runBottomLayoutCharacterizationChecks (t);
+    // P3: the measured widths on the 4 dp grid - the roles, the grid and
+    // the captions that do not fit.
+    upic::runControlWidthChecks (t);
     upic::runDocumentCharacterizationChecks (t);
     upic::runTransportPreviewCharacterizationChecks (t);
     // R6.1: the transport state machine - the four states, the fades and the

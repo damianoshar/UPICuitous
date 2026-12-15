@@ -655,6 +655,22 @@ private:
     void layoutSideColumn (const juce::Rectangle<int>& bounds);
     void layoutOverlays (float scale);
 
+    // P3: a caption that does not fit its control is ellipsized by the
+    // look and feel, so the control's tooltip has to carry the whole
+    // caption. The rule runs after the layout, when every control knows
+    // its final width.
+    void ensureCaptionTooltips();
+
+    // P3: the tooltip rule's memory - the tooltip the app set and the one
+    // the rule last wrote, per control. The rule is reversible: a control
+    // that fits again gets the app's own tooltip back.
+    struct CaptionTooltip
+    {
+        juce::String base;      // the tooltip the app set
+        juce::String written;   // what the rule last wrote
+    };
+    std::map<juce::Component*, CaptionTooltip> captionTooltips;
+
     upic::UpicLookAndFeel appLaf;
 
     // --- data ---

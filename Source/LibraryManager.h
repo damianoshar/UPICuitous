@@ -3,6 +3,9 @@
 #include <functional>
 #include <vector>
 #include "UpicTheme.h"
+#include "UiMetrics.h"        // P3: the width roles the layout and the paint share
+#include "UpicButtonIcons.h"  // P3: the named control roles
+#include "UpicLookAndFeel.h"  // P3: the measurement the row's widths come from
 
 //==============================================================================
 // F2/F3 (2026-11-17): the shared library manager, used twice - once for the
@@ -102,6 +105,17 @@ public:
             addAndMakeVisible (b);
         addAndMakeVisible (nameEditor);
         addAndMakeVisible (replaceBox);
+
+        // P3: the command row is a dense row - the row shares its width
+        // between the source switch and the commands, so the commands name
+        // that role for themselves. The look and feel reads the name when it
+        // measures them, and the paint draws them in the same terms.
+        upic::buttonIcons::declareRole (sourceBox,
+            upic::ui_metrics::control_roles::denseCombo);
+        for (auto* b : { &newBtn, &dupBtn, &renameBtn, &delBtn, &uniqueBtn,
+                         &publishBtn, &importBtn, &revealBtn })
+            upic::buttonIcons::declareRole (*b,
+                upic::ui_metrics::control_roles::denseButton);
         addAndMakeVisible (sourceBox);
 
         newBtn.onClick    = [this]{ if (onNew) onNew(); };
@@ -138,6 +152,10 @@ public:
         selector = &box;
         box.addListener (this);
         box.setName (kind + "EditBox");
+        // P3: the asset selector shares the dense row with the commands, so
+        // it names that role too.
+        upic::buttonIcons::declareRole (box,
+            upic::ui_metrics::control_roles::denseCombo);
         addAndMakeVisible (box);
         rebuildSelector();
         resized();
@@ -285,10 +303,26 @@ public:
         const float k = juce::jmax (0.70f, (float) getHeight() / 26.0f);
         const int gap = juce::jmax (2, (int) std::lround (3.0f * k));
 
+        // P3: the width a control needs comes from the look and feel's role
+        // formula, in design units; the row's own scale multiplies it. The
+        // hand-tuned per-caption widths are gone.
+        auto natural = [this, k] (const juce::Component& c,
+                                  const juce::String& caption,
+                                  int fallbackDp) -> int
+        {
+            if (auto* laf = dynamic_cast<upic::UpicLookAndFeel*> (&getLookAndFeel()))
+                return (int) std::lround ((double) laf->designWidthFor (&c, caption)
+                                          * (double) k);
+            return (int) std::lround ((double) fallbackDp * (double) k);
+        };
+
+        namespace wr = upic::ui_metrics::width_roles;
+        namespace cr = upic::ui_metrics::control_roles;
+
         if (mode == Mode::rename)
         {
-            const int okW = (int) std::lround (38.0f * k);
-            const int cancelW = (int) std::lround (54.0f * k);
+            const int okW = natural (renameOk, renameOk.getButtonText(), wr::textButton);
+            const int cancelW = natural (renameCancel, renameCancel.getButtonText(), wr::textButton);
             renameOk.setBounds (r.removeFromRight (okW).reduced (1));
             r.removeFromRight (gap);
             renameCancel.setBounds (r.removeFromRight (cancelW).reduced (1));
@@ -298,8 +332,8 @@ public:
         }
         if (mode == Mode::remove)
         {
-            const int okW = (int) std::lround (54.0f * k);
-            const int cancelW = (int) std::lround (54.0f * k);
+            const int okW = natural (deleteOk, deleteOk.getButtonText(), wr::textButton);
+            const int cancelW = natural (deleteCancel, deleteCancel.getButtonText(), wr::textButton);
             deleteOk.setBounds (r.removeFromRight (okW).reduced (1));
             r.removeFromRight (gap);
             deleteCancel.setBounds (r.removeFromRight (cancelW).reduced (1));
@@ -312,49 +346,56 @@ public:
         // The button set follows the source: the piece's bank has the five
         // bank commands plus Publish, the user library has Import and the
         // folder button.
-        const int srcW = (int) std::lround (58.0f * k);
-        sourceBox.setBounds (r.removeFromLeft (srcW).reduced (1));
-        r.removeFromLeft (gap);
-
         std::vector<juce::TextButton*> row;
-        std::vector<int> widths;
         if (currentSource == Source::Piece)
         {
             row = { &newBtn, &dupBtn, &renameBtn, &delBtn, &uniqueBtn, &publishBtn };
-            widths = { (int) std::lround (36.0f * k), (int) std::lround (42.0f * k),
-                       (int) std::lround (52.0f * k), (int) std::lround (48.0f * k),
-                       (int) std::lround (52.0f * k), (int) std::lround (56.0f * k) };
             if (! pieceCommandsVisible)
-            {
                 row = { &publishBtn };
-                widths = { (int) std::lround (56.0f * k) };
-            }
         }
         else
         {
             row = { &importBtn, &revealBtn };
-            widths = { (int) std::lround (56.0f * k), (int) std::lround (52.0f * k) };
         }
 
+        std::vector<int> widths;
+        for (auto* b : row)
+            widths.push_back (natural (*b, b->getButtonText(), cr::denseButtonMin));
+
         const int sw = juce::jmax (8, (int) std::lround (14.0f * k));
-        // Keep the selector readable: the buttons give way first (a narrow
-        // editor column is still a usable bank, a vanished selector is not).
-        // The source switch has already been removed from `r`, so it is not
-        // part of the space this calculation divides.
-        const int minSelector = (int) std::lround (70.0f * k);
-        int fixed = sw + (int) widths.size() * gap + minSelector;
-        for (int w : widths) fixed += w;
+
+        // P3: the floors, in the row's own scale. The row shares its width
+        // between its controls: a caption that does not fit is ellipsized
+        // (the whole caption is in the tooltip), but a control never goes
+        // below the floor of its role.
+        const int sourceFloor  = (int) std::lround ((double) cr::denseComboMin  * (double) k);
+        const int commandFloor = (int) std::lround ((double) cr::denseButtonMin * (double) k);
+        const int selectorFloor = (int) std::lround ((double) cr::denseComboMin * (double) k);
+        // The selector keeps the room it needs: the commands give way first
+        // (a narrow editor column is still a usable bank, a vanished
+        // selector is not).
+        const int minSelector = juce::jmax (selectorFloor, (int) std::lround (70.0f * k));
+
+        // The room the row has. The swatch and the gaps are fixed; the
+        // selector keeps its floor; the source switch gives way (down to
+        // its own floor) before the commands do.
+        const int gaps = gap * ((int) row.size() + 1);
         const int avail = r.getWidth();
-        if (fixed > avail)
+        int srcW = natural (sourceBox, sourceBox.getText(), cr::denseComboMin);
+
+        auto commandRoom = [&] (int sourceWidth) -> int
         {
-            const int room = juce::jmax ((int) widths.size() * 14,
-                                         avail - (int) widths.size() * gap - sw - minSelector);
-            int sum = 0;
-            for (int w : widths) sum += w;
-            if (sum > 0)
-                for (auto& w : widths)
-                    w = juce::jmax (14, (int) std::lround ((float) w * (float) room / (float) sum));
-        }
+            return avail - sw - gaps - sourceWidth - minSelector;
+        };
+
+        const int wanted = (int) row.size() * commandFloor;
+        if (commandRoom (srcW) < wanted)
+            srcW = juce::jmax (sourceFloor, srcW - (wanted - commandRoom (srcW)));
+
+        fitToRoom (widths, commandRoom (srcW), commandFloor);
+
+        sourceBox.setBounds (r.removeFromLeft (srcW).reduced (1));
+        r.removeFromLeft (gap);
 
         for (int i = (int) row.size() - 1; i >= 0; --i)
         {
@@ -371,6 +412,38 @@ public:
 
 private:
     enum class Mode { none, rename, remove };
+
+    // P3: give every control its share of the room, never less than its
+    // floor and never more than the room in total. The proportional share
+    // can push the total over the room (a control that is at its floor does
+    // not shrink any further), so the excess is taken back from the
+    // controls that are still above their floor.
+    static void fitToRoom (std::vector<int>& widths, int room, int floorW)
+    {
+        int sum = 0;
+        for (int w : widths) sum += w;
+        if (sum <= room || sum <= 0) return;
+
+        for (auto& w : widths)
+            w = juce::jmax (floorW, (int) std::lround ((double) w * (double) room
+                                                         / (double) sum));
+
+        int used = 0;
+        for (int w : widths) used += w;
+
+        // the floors can push the total over the room: take the excess back
+        // from the controls that are above their floor.
+        for (int guard = 0; used > room && guard < 4096; ++guard)
+        {
+            bool took = false;
+            for (auto& w : widths)
+            {
+                if (used <= room) break;
+                if (w > floorW) { --w; --used; took = true; }
+            }
+            if (! took) break;   // every control is at its floor
+        }
+    }
 
     juce::String kind;
     std::vector<Item> pieceItems;   // the piece's own bank

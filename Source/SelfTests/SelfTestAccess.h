@@ -1197,6 +1197,7 @@ struct SelfTestAccess
     static juce::Rectangle<int> toolbarBounds (const MainComponent& mc)         { return mc.toolbarBounds; }
     static juce::Rectangle<int> scoreBounds (const MainComponent& mc)           { return mc.score.getBounds(); }
     static float layoutScale (const MainComponent& mc)                          { return mc.appLaf.uiScale; }
+    static upic::UpicLookAndFeel& lookAndFeel (MainComponent& mc)               { return mc.appLaf; }
     static juce::Rectangle<int> viewBarBounds (const MainComponent& mc)         { return mc.viewBar.getBounds(); }
     static juce::Rectangle<int> voiceLabelBounds (const MainComponent& mc)      { return mc.voiceLab.getBounds(); }
     static juce::Rectangle<int> arcListPanelBounds (const MainComponent& mc)    { return mc.arcListPanel.getBounds(); }

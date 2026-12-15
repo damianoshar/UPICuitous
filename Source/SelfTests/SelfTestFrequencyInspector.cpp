@@ -137,7 +137,11 @@ namespace
     }
     bool tooltipIs (juce::Component* c, const char* wording)
     {
-        return c != nullptr && tooltipOf (c) == juce::String (wording);
+        // P3: a caption that does not fit its control is ellipsized, and the
+        // tooltip then carries the caption in front of the edge's wording.
+        // The wording itself is still the tooltip's tail - nothing else may
+        // be added.
+        return c != nullptr && tooltipOf (c).endsWith (juce::String (wording));
     }
     bool knobTooltipIs (juce::Component* c, const char* wording)
     {

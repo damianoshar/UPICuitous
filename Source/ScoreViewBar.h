@@ -2,6 +2,8 @@
 #include <JuceHeader.h>
 #include "TextTheme.h"
 #include "TypeTheme.h"   // R5.26: the app's typography, at an edge of its own
+#include "UiMetrics.h"   // P3: the width roles the layout and the paint share
+#include "UpicLookAndFeel.h"   // P3: the look and feel owns the measurement
 
 //==============================================================================
 // F6 (2026-11-17): the score's view bar.
@@ -136,18 +138,24 @@ public:
         auto r = getLocalBounds().reduced (2);
         const float sc = layoutScale;
         const int gap = juce::jmax (1, (int) std::lround (3.0f * sc));
-        const int zoomW = (int) std::lround (56.0f * sc);
-        const int fitW = (int) std::lround (36.0f * sc);
-        const int fitSelW = (int) std::lround (52.0f * sc);
-        const int resetW = (int) std::lround (44.0f * sc);
-        const int fineW = (int) std::lround (38.0f * sc);
+
+        // P3: the bar's buttons are measured with the app's role formula
+        // (the look and feel owns it), so a caption is never narrower than
+        // the room its own text needs. The measurement is in design units -
+        // the bar's scale multiplies it, like every other control.
+        const int zoomW = scaledWidth (zoomInBtn);
+        const int zoomOutW = scaledWidth (zoomOutBtn);
+        const int fitW = scaledWidth (fitBtn);
+        const int fitSelW = scaledWidth (fitSelBtn);
+        const int resetW = scaledWidth (resetBtn);
+        const int fineW = scaledWidth (fineBtn);
         const int fieldW = (int) std::lround (62.0f * sc);
         const int labW = (int) std::lround (9.0f * sc);
         const int readoutMin = (int) std::lround (140.0f * sc);
 
         const int fitsW = fitW + fitSelW + resetW + fineW + 4 * gap;
         const int fieldsW = 2 * (labW + fieldW) + 2 * gap;
-        const int zoomBothW = zoomW * 2 + 2 * gap;
+        const int zoomBothW = zoomW + zoomOutW + 2 * gap;
 
         const bool showFits = r.getWidth() >= zoomBothW + fitsW + readoutMin;
         const bool showFields = r.getWidth() >= zoomBothW
@@ -161,7 +169,7 @@ public:
         };
 
         place (zoomInBtn, zoomW);
-        place (zoomOutBtn, zoomW);
+        place (zoomOutBtn, zoomOutW);
 
         fitBtn.setVisible (showFits);
         fitSelBtn.setVisible (showFits);
@@ -195,6 +203,30 @@ public:
 private:
     juce::Label timeLab, freqLab;
     float layoutScale = 1.0f;
+
+    /** The width a button needs for its whole caption, in design units.
+        P3: the app's look and feel owns the measurement (the role
+        formula), so the bar's buttons are measured the same way as the
+        rest of the app's controls.
+    */
+    int designWidthFor (juce::TextButton& b)
+    {
+        if (auto* laf = dynamic_cast<upic::UpicLookAndFeel*> (&getLookAndFeel()))
+            return laf->designWidthFor (&b, b.getButtonText());
+
+        // the bar outside the app's look and feel (a test's own bar): the
+        // shared role table still owns the terms.
+        namespace wr = upic::ui_metrics::width_roles;
+        const auto font = getLookAndFeel().getTextButtonFont (b, b.getHeight());
+        const int textW = juce::GlyphArrangement::getStringWidthInt (font, b.getButtonText());
+        return upic::ui_metrics::roleWidth (textW, 0, wr::textButton, wr::buttonIconGap);
+    }
+
+    /** The measured width, in the bar's own scale. */
+    int scaledWidth (juce::TextButton& b)
+    {
+        return (int) std::lround ((double) designWidthFor (b) * (double) layoutScale);
+    }
 
     void commitTime()
     {

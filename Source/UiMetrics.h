@@ -1,5 +1,5 @@
 /*
-    UPICuitous - the UI's design-unit metrics (P2, P4).
+    UPICuitous - the UI's design-unit metrics (P2, P3, P4).
 
     The card, bottom and overlay engines used to keep their own copies of the
     same row heights, gaps and paddings. This header is the one table they
@@ -81,4 +81,114 @@ namespace upic::ui_metrics
     constexpr int overlayContentPadY = upic::overlay_card::kPaddingY;
     constexpr int overlayButtonRow = 40;
     constexpr int overlayClearButtonRow = 36;
+
+    // --- the width roles (P3) -----------------------------------------------
+    // A control's width is measured from its caption and its role. The role
+    // names the minimum and the room the control's own furniture needs: a
+    // toggle's indicator, a button's icon, a combo's arrow. The result is
+    // rounded up to the 4 dp grid, so two controls of the same role differ
+    // by a whole step and a row of them lines up.
+    //
+    // The numbers below are the *design* units. The shell's scale multiplies
+    // them when the layout is drawn, so the grid belongs to the design, not
+    // to the pixel.
+    namespace width_roles
+    {
+        constexpr int grid = 4;
+
+        // The minimum width of each role.
+        constexpr int textToggle = 56;
+        constexpr int groupHeader = 72;
+        constexpr int textButton = 64;
+        constexpr int iconOnlyButton = 32;
+        constexpr int combo = 72;
+
+        // The room the furniture needs after the caption's own text: the gap
+        // after the indicator, the icon and the arrow.
+        constexpr int toggleIndicatorGap = 10;
+        constexpr int headerIndicatorGap = 14;
+        constexpr int buttonIconGap = 14;
+        constexpr int comboArrowGap = 10;
+
+        // The room the caption keeps at the right edge of its control. The
+        // drawing trims the same amount, so the measurement and the paint
+        // agree.
+        constexpr int trailing = 2;
+
+        // The button's own padding: three dp on each side of the caption.
+        // The paint trims exactly this much, so a caption that is measured
+        // without an icon still has its room.
+        constexpr int buttonPadding = 6;
+
+        // The dense row's button: its caption room is the button's own
+        // padding and nothing else - a dense row has no room for an icon
+        // beside the caption. The trailing room is part of that padding,
+        // so the gap here is the padding less the trailing.
+        constexpr int denseButtonGap = 4;
+
+        // The furniture's own widths, where they do not depend on a font.
+        constexpr int buttonIcon = 16;
+
+        // The combo's arrow zone: the arrow itself and the room around it.
+        // The look and feel puts the caption in the rest of the box, so the
+        // measurement and the paint use the same two numbers.
+        constexpr int comboArrow = 20;
+        constexpr int comboToolIcon = 24;   // the tool box's own icon
+    }
+
+    /** The width a control of this role needs: its caption, the room its
+        furniture needs and the role's minimum, rounded up to the 4 dp grid.
+    */
+    constexpr int roleWidth (int captionWidth, int furnitureWidth,
+                             int minimum, int gap) noexcept
+    {
+        const int wanted = captionWidth + furnitureWidth + gap
+                           + width_roles::trailing;
+        const int floor = wanted > minimum ? wanted : minimum;
+        return ((floor + width_roles::grid - 1) / width_roles::grid)
+                 * width_roles::grid;
+    }
+
+    // --- the named control roles (P3) ---------------------------------------
+    // A control that plays a role other than the one its type implies says
+    // so, and the look and feel's measurement reads the name. The name says
+    // what the control IS, not which text it happens to carry: the symbol
+    // button is "+" today and would be anything else tomorrow without
+    // changing its role.
+    //
+    // The name travels in the component's own property set, so a control
+    // declares its role and every reader - the measurement, the paint and
+    // the self-tests - reads the same one.
+    namespace control_roles
+    {
+        // the component property that carries the role's name
+        constexpr const char* property = "upic.controlRole";
+
+        // the symbol button: a small square whose caption is a symbol
+        // ("+", "-") rather than a word. It plays the icon-only role's
+        // width, and it draws its mark.
+        constexpr const char* symbolButton = "symbolButton";
+
+        // the dense row: a row that shares its width between its controls
+        // (the library manager's command row, the editors' preset row).
+        // The row's controls keep their captions whole when the row has
+        // room and give way when it does not - they never fall below the
+        // floors below, and the caption that does not fit is ellipsized
+        // with the whole caption in the tooltip.
+        constexpr const char* denseButton = "denseButton";
+        constexpr const char* denseCombo = "denseCombo";
+
+        // The dense row's floors, in design units: the width below which a
+        // control is a sliver rather than a control. The command row's
+        // floor is the one the narrowest editor column can still keep:
+        // the row holds the source switch, the commands, the swatch and
+        // the asset selector at the same time.
+        constexpr int denseButtonMin = 20;
+        constexpr int denseComboMin = 40;
+
+        // The compact shape preset: a small button that draws its
+        // miniature shape with the caption under it. Its floor is the
+        // narrowest width the miniature shape still reads at.
+        constexpr int compactShapeMin = 16;
+    }
 }
