@@ -294,6 +294,11 @@ if (UPIC_BUILD_COMPOSITION_LAB AND GUERRERO_AVAILABLE)
         ${GUERRERO_ENGINE_SOURCES})
 
     target_include_directories(CompositionLab PRIVATE
+        # P7: the laboratory is part of the UPICuitous application now, so it
+        # reads the application's token table (Source/UiMetrics.h) and wears
+        # the application's look and feel (Source/UpicLookAndFeel.h). Both
+        # are header-only, so the include path is all it takes.
+        "${CMAKE_CURRENT_SOURCE_DIR}/Source"
         "${GUERRERO_SOURCE_DIR}"
         "${GUERRERO_SOURCE_DIR}/guerrero/third_party")
 

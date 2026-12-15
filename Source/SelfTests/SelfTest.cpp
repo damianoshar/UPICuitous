@@ -142,6 +142,9 @@ int upic::runSelfTest()
     // P3: the measured widths on the 4 dp grid - the roles, the grid and
     // the captions that do not fit.
     upic::runControlWidthChecks (t);
+    // P7: the branch's new surfaces on the shared token set - the table and
+    // the caption-tooltip rule, which every surface runs.
+    upic::runSurfaceMetricChecks (t);
     upic::runDocumentCharacterizationChecks (t);
     upic::runTransportPreviewCharacterizationChecks (t);
     // R6.1: the transport state machine - the four states, the fades and the

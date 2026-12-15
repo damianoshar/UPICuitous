@@ -3137,6 +3137,7 @@ bool MainComponent::guerreroArcHasProvenanceForTest (int arcId) const
     return false;
 }
 
+#if GUERRERO_INTEGRATION
 int MainComponent::clearGuerreroBindingsForTest()
 {
     const juce::ScopedLock l (dataLock);
@@ -3152,6 +3153,7 @@ int MainComponent::clearGuerreroBindingsForTest()
         }
     return n;
 }
+#endif // GUERRERO_INTEGRATION
 
 bool MainComponent::setGuerreroRecipeForTest (int arcId, const upic::GuerreroRecipe& recipe)
 {

@@ -398,14 +398,16 @@ Test-VersionSync
 # It runs before the build - a boundary violation must not cost a build.
 Step "Dependency boundaries"
 try {
-    & (Join-Path $PSScriptRoot "check-boundaries.ps1") -Quiet
+    # The checker writes its own summary line to stdout when asked, so the
+    # gate's count is the checker's count and cannot drift away from it.
+    $boundaryReport = @(& (Join-Path $PSScriptRoot "check-boundaries.ps1") -Quiet -Summary)
     $boundaryRc = $LASTEXITCODE
 }
 catch {
     Die "the dependency-boundary check failed: $_"
 }
 if ($boundaryRc -ne 0) { Die "the dependency-boundary check failed" }
-$boundarySummary = "7 rules, 0 violations"
+$boundarySummary = if ($boundaryReport.Count -gt 0) { [string] $boundaryReport[-1] } else { "passed" }
 
 # ------------------------------------------------------------------- app ---
 $appOk = $true

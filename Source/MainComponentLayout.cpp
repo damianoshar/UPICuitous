@@ -227,9 +227,23 @@ void MainComponent::setFocusedPanel (FocusPanel p)
     resized();
 }
 
-bool MainComponent::keyPressed (const juce::KeyPress& k)
+bool MainComponent::keyPressed (const juce::KeyPress& key)
 {
-    if (k.getKeyCode() != juce::KeyPress::escapeKey)
+    // Space is the transport's play/stop, as in every DAW. A stopped
+    // transport starts; a playing or starting one stops; one that is fading
+    // out (Stopping) resumes, exactly as the Play button does. A handled key
+    // returns true so it does not bubble further.
+    if (key.getKeyCode() == juce::KeyPress::spaceKey
+        && ! key.getModifiers().isAnyModifierKeyDown())
+    {
+        if (transportActive() && ! transportMachine.stopping())
+            stopPlayback();
+        else
+            startPlayback();
+        return true;
+    }
+
+    if (key.getKeyCode() != juce::KeyPress::escapeKey)
         return false;
 
     // A modal overlay or a value editor owns Escape; its own cancel path
@@ -2171,83 +2185,13 @@ void MainComponent::resized()
 // (one line, never wrapped), so the user has to be able to read it another
 // way: the tooltip carries the whole caption. A control that already has a
 // tooltip keeps it - the caption is added to it, not swapped for it.
+//
+// P7: the rule itself lives in Source/UpicCaptionTooltips.h, because the
+// workbench and the composition laboratory run the same one. This is the
+// shell's own call of it.
 void MainComponent::ensureCaptionTooltips()
 {
-    // A control inside a hidden card is not on the screen: its bounds are
-    // the last ones it had, so it cannot be measured. The walk therefore
-    // asks the whole chain of parents, not the control's own flag. The
-    // shell itself is the root of the walk - it has no parent, and its own
-    // flag says nothing about its children.
-    auto onScreen = [this] (const juce::Component* c) -> bool
-    {
-        for (auto* p = c; p != nullptr && p != this; p = p->getParentComponent())
-            if (! p->isVisible()) return false;
-        return true;
-    };
-
-    // The rule is reversible: the tooltip the app set is remembered, so a
-    // control that fits again gets it back.
-    std::map<juce::Component*, CaptionTooltip> live;
-
-    std::function<void (juce::Component&)> walk =
-        [&] (juce::Component& c)
-    {
-        for (int i = 0; i < c.getNumChildComponents(); ++i)
-            walk (*c.getChildComponent (i));
-
-        if (! onScreen (&c)) return;
-        if (c.getWidth() <= 0) return;
-
-        juce::String caption;
-        juce::SettableTooltipClient* tipClient = nullptr;
-        if (auto* t = dynamic_cast<juce::ToggleButton*> (&c))
-        { caption = t->getButtonText(); tipClient = t; }
-        else if (auto* b = dynamic_cast<juce::TextButton*> (&c))
-        { caption = b->getButtonText(); tipClient = b; }
-        else if (auto* cb = dynamic_cast<juce::ComboBox*> (&c))
-        { caption = cb->getText(); tipClient = cb; }
-        else return;
-
-        if (caption.isEmpty() || tipClient == nullptr) return;
-
-        const juce::String current = tipClient->getTooltip();
-        CaptionTooltip rec;
-        if (auto it = captionTooltips.find (&c); it != captionTooltips.end())
-        {
-            rec = it->second;
-            // the app changed the tooltip: that is the new base.
-            if (current != rec.written) rec.base = current;
-        }
-        else
-        {
-            rec.base = current;
-        }
-
-        juce::String wanted = rec.base;
-
-        // P6: a toggle with a role says its state and what that state
-        // does. The two texts are the control's own, so the tooltip
-        // follows the state - it is rebuilt on every layout. The app's own
-        // wording (the edge's explanations) stays the tooltip's tail.
-        const auto stateTexts = upic::buttonIcons::toggleTexts (c);
-        if (stateTexts.valid())
-        {
-            const bool isOn = dynamic_cast<juce::ToggleButton*> (&c) != nullptr
-                           && dynamic_cast<juce::ToggleButton*> (&c)->getToggleState();
-            wanted = upic::buttonIcons::toggleTooltip (c, isOn);
-        }
-        else if (appLaf.captionIsEllipsized (c) && ! rec.base.contains (caption))
-        {
-            wanted = rec.base.isEmpty() ? caption : caption + " - " + rec.base;
-        }
-
-        if (wanted != current) tipClient->setTooltip (wanted);
-        rec.written = wanted;
-        live[&c] = rec;
-    };
-
-    walk (*this);
-    captionTooltips = std::move (live);
+    captionTooltipRule.apply (*this, &appLaf);
 }
 
 //==============================================================================

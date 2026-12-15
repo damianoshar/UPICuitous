@@ -49,10 +49,16 @@ namespace upic::ui_metrics
     constexpr int modalOverlayTitle = 28;
 
     // --- gaps (dp) -----------------------------------------------------------
-    constexpr int inlineGap = 4;
-    constexpr int rowGap = 6;
-    constexpr int sectionGap = 8;
-    constexpr int groupGap = 12;
+    // The six gaps the whole application uses. The two surfaces the
+    // stabilization branch brought in (the workbench and the composition
+    // laboratory) had their own 2/4/6/8/10 - the same six numbers under
+    // six private names. They read these now.
+    constexpr int hairlineGap = 2;   // between two rows of the same kind
+    constexpr int inlineGap = 4;     // between two controls in one row
+    constexpr int rowGap = 6;        // between two rows
+    constexpr int sectionGap = 8;    // between two sections
+    constexpr int wideGap = 10;      // between two controls that need room
+    constexpr int groupGap = 12;     // between two groups
 
     // --- the card's interior (the P2 aliases) --------------------------------
     constexpr int cardPaddingX = 4;
@@ -357,5 +363,108 @@ namespace upic::ui_metrics
         constexpr int chevron = 12;
         // the mixer's letter plate: the square that holds the M or the S.
         constexpr int letterPlate = 20;
+    }
+
+    // --- the standalone surfaces (P7) --------------------------------------
+    // The stabilization branch brought two surfaces with the application:
+    // the Guerrero workbench and the composition laboratory. They were
+    // built with their own literals, so they looked like a different
+    // program. They read the same table now: a row, a gap, a padding and
+    // an action width are named once, and the surface's own code says
+    // which role it uses.
+    //
+    // A role's name says what the thing IS, not how big it is: the
+    // workbench has a "panel margin" and a "content padding", not a "24"
+    // and a "12". The two surfaces share the six gaps above; the rows and
+    // the widths below are their own, because their panels are their own.
+    //
+    // The editors' own widths (a text field's width, a selector's width)
+    // stay where they are: they say how much room a field needs for its
+    // own text, and they are the content's widths rather than the
+    // surface's metrics.
+    namespace surfaces
+    {
+        // === the workbench ==================================================
+        //
+        // --- its paddings ---
+        // The panel's own margin: the window's edge to the panel.
+        constexpr int workbenchPanelMargin = 24;
+        // The panel's interior padding.
+        constexpr int workbenchPanelPadX = 12;
+        constexpr int workbenchPanelPadY = 10;
+        // The content's own padding inside the panel.
+        constexpr int workbenchContentPad = 12;
+        // The controls' own insets: the tab buttons', the editors' and the
+        // close button's.
+        constexpr int workbenchInset = 2;
+        constexpr int workbenchFieldInsetX = 1;
+        constexpr int workbenchCloseInsetY = 4;
+        constexpr int workbenchLayerInsetY = 1;
+
+        // --- its rows ---
+        // The header: the title and the close button.
+        constexpr int workbenchHeaderRow = 34;
+        // The tab row.
+        constexpr int workbenchTabRow = 32;
+        // The status block: the document line and the projection line.
+        constexpr int workbenchStatusBlock = 50;
+        constexpr int workbenchStatusLine = 24;
+        // The two action rows: the document row and the projection row.
+        constexpr int workbenchActionRow = 30;
+        // The rows the tabs' editors sit in: the tall one and the short one.
+        constexpr int workbenchEditorRow = 28;
+        constexpr int workbenchCompactRow = 24;
+        // The layers tab's own rows: the summary block, the label line and
+        // the apply button's row.
+        constexpr int workbenchSummaryRow = 110;
+        constexpr int workbenchLabelRow = 18;
+
+        // --- its widths ---
+        // The tab buttons and the close button.
+        constexpr int workbenchTabWidth = 130;
+        constexpr int workbenchCloseButtonWidth = 88;
+        // The action buttons' floor and cap. A button in an action row
+        // never falls below the floor and never grows past the cap, so a
+        // row of them lines up and a narrow window says so instead of
+        // drawing a sliver.
+        constexpr int workbenchActionWidthMin = 90;
+        constexpr int workbenchActionWidthMax = 200;
+        // The document row's buttons and the projection row's: the caps the
+        // two rows share their width under.
+        constexpr int workbenchDocumentActionWidth = 160;
+        constexpr int workbenchProjectionActionWidth = 150;
+
+        // === the composition laboratory ====================================
+        //
+        // --- its paddings ---
+        // The shell's own margin: the window's edge to the lab's content.
+        constexpr int labShellMargin = 8;
+        // The side panel (the tabbed panel) and the gap beside it.
+        constexpr int labSidePanelWidth = 420;
+
+        // --- its rows ---
+        // The title row.
+        constexpr int labTitleRow = 26;
+        // The command row: the file commands, the transport and the lists.
+        constexpr int labCommandRow = 28;
+        // The playhead row.
+        constexpr int labPlayheadRow = 22;
+        // The two layer rows: the score's layers and the view's layers.
+        constexpr int labLayerRow = 22;
+        // The source row (the measures, the slot and the voices) and the
+        // action row (the sample commands).
+        constexpr int labSourceRow = 24;
+        constexpr int labActionRow = 24;
+
+        // --- its widths ---
+        // The action buttons' floor and cap.
+        constexpr int labActionWidthMin = 80;
+        constexpr int labActionWidthMax = 200;
+        // The action row's own buttons.
+        constexpr int labTakeSampleWidth = 110;
+        constexpr int labDumpWidth = 160;
+        constexpr int labUndoPouredWidth = 110;
+        constexpr int labPreviewWidth = 90;
+        constexpr int labRemoveSegmentWidth = 80;
     }
 }

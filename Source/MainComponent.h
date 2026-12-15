@@ -40,6 +40,7 @@
 #include "JobRunner.h"
 #include "UpicButtonIcons.h"
 #include "UpicLookAndFeel.h"       // R5.22: the app's look and feel, at an edge of its own
+#include "UpicCaptionTooltips.h"   // P7: the caption-tooltip rule, shared by every surface
 #include "MaterialInspector.h"   // R5.6: the material inspector's description
 #include "SievePanel.h"          // R5.7: the sieve panel's description
 #include "FrequencyInspector.h"  // R5.7: the frequency inspector's description
@@ -671,10 +672,12 @@ public:
 
     void paint(juce::Graphics& g) override;
     void resized() override;
+    // The two keyboard doors: Space is the transport's play/stop, and P1's
+    // Escape leaves a focus view when no overlay or value editor owns it.
+    // One override serves both, so the two rules never disagree about which
+    // of them owns a key.
     bool keyPressed (const juce::KeyPress& key) override;
     void timerCallback() override;
-    // P1: Escape leaves a focus view when no overlay or value editor owns it.
-    bool keyPressed (const juce::KeyPress& k) override;
 
     // The handoff relies on 64-bit atomics being lock-free; every JUCE 8 target
     // (Windows, macOS, arm64 Android) provides that. If a target ever does not,
@@ -771,17 +774,13 @@ private:
     // look and feel, so the control's tooltip has to carry the whole
     // caption. The rule runs after the layout, when every control knows
     // its final width.
+    //
+    // P7: the rule belongs to no surface - the workbench and the
+    // composition laboratory run the same one - so it lives in its own
+    // header and keeps its own memory here.
     void ensureCaptionTooltips();
 
-    // P3: the tooltip rule's memory - the tooltip the app set and the one
-    // the rule last wrote, per control. The rule is reversible: a control
-    // that fits again gets the app's own tooltip back.
-    struct CaptionTooltip
-    {
-        juce::String base;      // the tooltip the app set
-        juce::String written;   // what the rule last wrote
-    };
-    std::map<juce::Component*, CaptionTooltip> captionTooltips;
+    upic::CaptionTooltipRule captionTooltipRule;
 
     upic::UpicLookAndFeel appLaf;
 

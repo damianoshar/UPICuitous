@@ -69,9 +69,9 @@ $version = $versionMatch.Groups[1].Value
 
 # the selftest's own file set
 $sourceDir = Join-Path $root "Source"
-$checkFiles   = @(Get-ChildItem $sourceDir -Filter "SelfTest*.cpp").Count
-$checkHeaders = @(Get-ChildItem $sourceDir -Filter "SelfTest*.h").Count
-if ($checkFiles -eq 0) { Die "no SelfTest*.cpp in $sourceDir" }
+$checkFiles   = @(Get-ChildItem $sourceDir -Recurse -Filter "SelfTest*.cpp").Count
+$checkHeaders = @(Get-ChildItem $sourceDir -Recurse -Filter "SelfTest*.h").Count
+if ($checkFiles -eq 0) { Die "no SelfTest*.cpp under $sourceDir" }
 
 # the checks themselves: the selftest's log is the evidence of a run
 if (-not $SelftestLog) {
@@ -160,7 +160,17 @@ if ($checks -gt 0) {
     $text = Set-Number $text '(runs\s+)[\d,]+(?=\s+headless checks)' ('${1}' + $checksText) "the number of the headless checks"
 }
 if ($smoke -gt 0) {
-    $text = Set-Number $text '(runs the\s+)[\d]+(?=-check plugin smoke test)' ('${1}' + $smoke) "the number of the smoke checks"
+    # The README used to quote the smoke check count in one sentence. It does
+    # not any more, so the count is written when the sentence is there and
+    # reported when it is not - a number the document does not state cannot
+    # drift away from the tree.
+    $smokePattern = '(runs the\s+)[\d]+(?=-check plugin smoke test)'
+    if ($text -match $smokePattern) {
+        $text = Set-Number $text $smokePattern ('${1}' + $smoke) "the number of the smoke checks"
+    }
+    else {
+        Write-Host "the README does not quote the smoke check count - nothing to write" -ForegroundColor Yellow
+    }
 }
 
 # the file map's selftest entry: the areas stay as they are, the counts are
@@ -199,13 +209,13 @@ $areasBuilder = {
     }
     if ($line -ne "") { $lines += $line }
     $block = @()
-    $block += "  SelfTest.*         the headless checks (--selftest): the runner"
+    $block += "  SelfTests/         the headless checks (--selftest): the runner"
     $block += "                     (SelfTest.cpp / .h) and the checks by area - $checkFiles check"
     $block += "                     files (SelfTest*.cpp) and $checkHeaders headers, in the areas"
     foreach ($l in $lines) { $block += ("                     " + $l) }
     return ($block -join $eol)
 }
-$text = Set-Block $text '(?s)  SelfTest\.\*.*?(?=\r?\n  AllocCounter\.h)' $areasBuilder "the selftest's file map"
+$text = Set-Block $text '(?s)  SelfTests/.*?(?=\r?\n  AllocCounter\.h)' $areasBuilder "the selftest's file map"
 
 $text = Set-Number $text 'The main build\. v[0-9]+\.[0-9]+\.[0-9]+' "The main build. v$version" "the version in the layout table"
 $text = Set-Number $text '-Version [0-9]+\.[0-9]+\.[0-9]+' "-Version $version" "the version in the build commands"

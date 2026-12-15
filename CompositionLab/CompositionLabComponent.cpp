@@ -5,6 +5,9 @@
 #include "ScoreColours.h"
 #include "StarterComposition.h"
 
+// P7: the shared caption-tooltip rule, the same one the shell runs.
+#include "UpicCaptionTooltips.h"
+
 #include "guerrero/core/CompositionIO.h"
 #include "guerrero/core/Segmentation.h"
 #include "guerrero/upic/CompositionMusicXml.h"
@@ -13,6 +16,12 @@
 #include <set>
 
 namespace {
+
+// P7: the laboratory's metrics come from the shared table. The rows, the
+// gaps, the paddings and the action widths are named there; the editors'
+// own widths stay where they are, because they are the content's widths.
+namespace srf = upic::ui_metrics::surfaces;
+namespace met = upic::ui_metrics;
 
 juce::String timeText (double seconds)
 {
@@ -25,6 +34,11 @@ juce::String timeText (double seconds)
 
 CompositionLabComponent::CompositionLabComponent()
 {
+    // P7: the application's look and feel. A caption is one line here as
+    // well, and a caption that does not fit is ellipsized - the tooltip
+    // carries the whole caption.
+    setLookAndFeel (&labLaf);
+
     title.setText ("CompositionLab - multi-layer score", juce::dontSendNotification);
     title.setFont (juce::Font (juce::FontOptions (20.0f)));
     title.setColour (juce::Label::textColourId, juce::Colours::white);
@@ -69,6 +83,54 @@ CompositionLabComponent::CompositionLabComponent()
     tupletsBtn.setToggleState (false, juce::dontSendNotification);
     staffBtn.setToggleState (false, juce::dontSendNotification);
     secondLayerBtn.setToggleState (true, juce::dontSendNotification);
+
+    // P7: the layer toggles are parameter switches - the role says so, so
+    // they draw the tick box whatever their captions are. The tooltip
+    // follows the state: it says what the layer does when it is on and
+    // what it does when it is off.
+    auto declareLayer = [] (juce::ToggleButton& button,
+                            const juce::String& onText,
+                            const juce::String& offText)
+    {
+        upic::buttonIcons::declareToggleRole (button,
+            upic::ui_metrics::control_roles::parameterSwitch, onText, offText);
+    };
+    declareLayer (pitchBtn,      "the score draws the pitch lines",
+                                "the score draws no pitch lines");
+    declareLayer (dynamicsBtn,   "the score draws the dynamic marks",
+                                "the score draws no dynamic marks");
+    declareLayer (materialsBtn,  "the score draws the material bands",
+                                "the score draws no material bands");
+    declareLayer (measuresBtn,   "the score draws the measure lines",
+                                "the score draws no measure lines");
+    declareLayer (massesBtn,     "the score draws the mass spans",
+                                "the score draws no mass spans");
+    declareLayer (sectionsBtn,   "the score draws the section spans",
+                                "the score draws no section spans");
+    declareLayer (densityBtn,    "the score draws the density curve",
+                                "the score draws no density curve");
+    declareLayer (phrasesBtn,    "the score draws the phrase spans",
+                                "the score draws no phrase spans");
+    declareLayer (noteNamesBtn,  "the score names the notes",
+                                "the score names no notes");
+    declareLayer (techniquesBtn, "the score names the techniques",
+                                "the score names no techniques");
+    declareLayer (tupletsBtn,    "the score marks the tuplets",
+                                "the score marks no tuplets");
+    declareLayer (staffBtn,      "the score draws the staff",
+                                "the score draws no staff");
+    declareLayer (secondLayerBtn, "the score draws the second layer",
+                                 "the score draws no second layer");
+
+    // P7: the buttons wear the application's face, so the laboratory's
+    // chrome is the application's chrome.
+    for (auto* button : { &newButton, &loadButton, &importMidiButton,
+                           &exportButton, &saveButton, &playButton,
+                           &undoButton, &redoButton, &takeSampleButton,
+                           &dumpButton, &undoPouredButton, &previewButton,
+                           &removeSegmentButton })
+        button->setColour (juce::TextButton::buttonColourId,
+                            juce::Colour (upic::control_theme::look().buttonFace));
 
     pitchBtn.onClick = [this] { scoreView.setShowPitch (pitchBtn.getToggleState()); };
     dynamicsBtn.onClick = [this] { scoreView.setShowDynamics (dynamicsBtn.getToggleState()); };
@@ -1158,31 +1220,31 @@ void CompositionLabComponent::paint (juce::Graphics& g)
 
 void CompositionLabComponent::resized()
 {
-    auto area = getLocalBounds().reduced (8);
-    title.setBounds (area.removeFromTop (26));
-    area.removeFromTop (4);
+    auto area = getLocalBounds().reduced (srf::labShellMargin);
+    title.setBounds (area.removeFromTop (srf::labTitleRow));
+    area.removeFromTop (met::inlineGap);
 
-    auto top = area.removeFromTop (28);
+    auto top = area.removeFromTop (srf::labCommandRow);
     newButton.setBounds (top.removeFromLeft (130).reduced (0, 1));
-    top.removeFromLeft (6);
+    top.removeFromLeft (met::rowGap);
     loadButton.setBounds (top.removeFromLeft (130).reduced (0, 1));
-    top.removeFromLeft (6);
+    top.removeFromLeft (met::rowGap);
     importMidiButton.setBounds (top.removeFromLeft (120).reduced (0, 1));
-    top.removeFromLeft (6);
+    top.removeFromLeft (met::rowGap);
     exportButton.setBounds (top.removeFromLeft (130).reduced (0, 1));
-    top.removeFromLeft (6);
+    top.removeFromLeft (met::rowGap);
     saveButton.setBounds (top.removeFromLeft (120).reduced (0, 1));
-    top.removeFromLeft (6);
+    top.removeFromLeft (met::rowGap);
     playButton.setBounds (top.removeFromLeft (64).reduced (0, 1));
-    top.removeFromLeft (6);
+    top.removeFromLeft (met::rowGap);
     undoButton.setBounds (top.removeFromLeft (64).reduced (0, 1));
-    top.removeFromLeft (4);
+    top.removeFromLeft (met::inlineGap);
     redoButton.setBounds (top.removeFromLeft (64).reduced (0, 1));
-    top.removeFromLeft (6);
+    top.removeFromLeft (met::rowGap);
     recentBox.setBounds (top.removeFromLeft (170).reduced (0, 1));
-    top.removeFromLeft (6);
+    top.removeFromLeft (met::rowGap);
     voiceFilterBox.setBounds (top.removeFromLeft (110).reduced (0, 1));
-    top.removeFromLeft (8);
+    top.removeFromLeft (met::sectionGap);
     status.setBounds (top);
 
     if (startScreen.isVisible())
@@ -1191,26 +1253,26 @@ void CompositionLabComponent::resized()
         return;
     }
 
-    area.removeFromTop (4);
-    auto playRow = area.removeFromTop (22);
+    area.removeFromTop (met::inlineGap);
+    auto playRow = area.removeFromTop (srf::labPlayheadRow);
     playheadSlider.setBounds (playRow.removeFromLeft (360));
-    playRow.removeFromLeft (8);
+    playRow.removeFromLeft (met::sectionGap);
     playheadLabel.setBounds (playRow.removeFromLeft (130));
     startScreen.setBounds ({});
 
-    area.removeFromTop (6);
-    auto layers = area.removeFromTop (22);
+    area.removeFromTop (met::rowGap);
+    auto layers = area.removeFromTop (srf::labLayerRow);
     pitchBtn.setBounds (layers.removeFromLeft (60));
     dynamicsBtn.setBounds (layers.removeFromLeft (82));
     materialsBtn.setBounds (layers.removeFromLeft (82));
     measuresBtn.setBounds (layers.removeFromLeft (82));
     massesBtn.setBounds (layers.removeFromLeft (72));
     sectionsBtn.setBounds (layers.removeFromLeft (76));
-    layers.removeFromLeft (10);
+    layers.removeFromLeft (met::wideGap);
     colourBox.setBounds (layers.removeFromLeft (150).reduced (0, 1));
 
-    area.removeFromTop (2);
-    auto layers2 = area.removeFromTop (22);
+    area.removeFromTop (met::hairlineGap);
+    auto layers2 = area.removeFromTop (srf::labLayerRow);
     densityBtn.setBounds (layers2.removeFromLeft (72));
     phrasesBtn.setBounds (layers2.removeFromLeft (72));
     noteNamesBtn.setBounds (layers2.removeFromLeft (90));
@@ -1219,38 +1281,54 @@ void CompositionLabComponent::resized()
     staffBtn.setBounds (layers2.removeFromLeft (60));
     secondLayerBtn.setBounds (layers2.removeFromLeft (80));
 
-    area.removeFromTop (2);
-    auto source = area.removeFromTop (24);
+    area.removeFromTop (met::hairlineGap);
+    auto source = area.removeFromTop (srf::labSourceRow);
     startMeasureBox.setBounds (source.removeFromLeft (64).reduced (0, 1));
-    source.removeFromLeft (4);
+    source.removeFromLeft (met::inlineGap);
     endMeasureBox.setBounds (source.removeFromLeft (64).reduced (0, 1));
-    source.removeFromLeft (6);
+    source.removeFromLeft (met::rowGap);
     slotBox.setBounds (source.removeFromLeft (130).reduced (0, 1));
-    source.removeFromLeft (4);
+    source.removeFromLeft (met::inlineGap);
     relationshipBox.setBounds (source.removeFromLeft (130).reduced (0, 1));
-    source.removeFromLeft (6);
+    source.removeFromLeft (met::rowGap);
     sampleVoicesEditor.setBounds (source.removeFromLeft (200).reduced (0, 1));
 
-    area.removeFromTop (2);
-    auto actions = area.removeFromTop (24);
-    takeSampleButton.setBounds (actions.removeFromLeft (110).reduced (0, 1));
-    actions.removeFromLeft (4);
-    dumpButton.setBounds (actions.removeFromLeft (160).reduced (0, 1));
-    actions.removeFromLeft (4);
-    undoPouredButton.setBounds (actions.removeFromLeft (110).reduced (0, 1));
-    actions.removeFromLeft (4);
-    previewButton.setBounds (actions.removeFromLeft (90).reduced (0, 1));
-    actions.removeFromLeft (4);
-    removeSegmentButton.setBounds (actions.removeFromLeft (80).reduced (0, 1));
-    actions.removeFromLeft (6);
+    area.removeFromTop (met::hairlineGap);
+    auto actions = area.removeFromTop (srf::labActionRow);
+    // The action row's buttons live in the named band: never below its
+    // floor, never above its cap.
+    const auto actionWidth = [] (int wanted)
+    {
+        return juce::jlimit (srf::labActionWidthMin, srf::labActionWidthMax, wanted);
+    };
+    takeSampleButton.setBounds (actions.removeFromLeft (
+                                    actionWidth (srf::labTakeSampleWidth)).reduced (0, 1));
+    actions.removeFromLeft (met::inlineGap);
+    dumpButton.setBounds (actions.removeFromLeft (
+                               actionWidth (srf::labDumpWidth)).reduced (0, 1));
+    actions.removeFromLeft (met::inlineGap);
+    undoPouredButton.setBounds (actions.removeFromLeft (
+                                    actionWidth (srf::labUndoPouredWidth)).reduced (0, 1));
+    actions.removeFromLeft (met::inlineGap);
+    previewButton.setBounds (actions.removeFromLeft (
+                                  actionWidth (srf::labPreviewWidth)).reduced (0, 1));
+    actions.removeFromLeft (met::inlineGap);
+    removeSegmentButton.setBounds (actions.removeFromLeft (
+                                       actionWidth (srf::labRemoveSegmentWidth)).reduced (0, 1));
+    actions.removeFromLeft (met::rowGap);
     segmentsBox.setBounds (actions.removeFromLeft (200));
 
-    area.removeFromTop (6);
+    area.removeFromTop (met::sectionGap);
     auto body = area;
     startScreen.setBounds (body);
-    auto rightPanel = body.removeFromRight (420);
-    body.removeFromRight (8);
+    auto rightPanel = body.removeFromRight (srf::labSidePanelWidth);
+    body.removeFromRight (met::sectionGap);
     tabs.setBounds (rightPanel);
     scoreView.setBounds (body);
     juce::ignoreUnused (hasComposition);
+
+    // P7: the caption-tooltip rule, the same one the shell runs. A caption
+    // that does not fit its control is ellipsized, and the tooltip carries
+    // the whole caption.
+    captionTooltips.apply (*this, &labLaf);
 }

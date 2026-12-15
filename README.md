@@ -534,7 +534,7 @@ Source/              JUCE app + shared engine/UI
   AndroidBars.h      Android status/nav bar helpers
   Main.cpp           the app entry point
   SelfTests/         the headless checks (--selftest): the runner
-                     (SelfTest.cpp / .h) and the checks by area - 70 check
+                     (SelfTest.cpp / .h) and the checks by area - 72 check
                      files (SelfTest*.cpp) and 28 headers, in the areas
                      Arc / Audio / Codec / Document / Engine / Files /
                      Layout / Material / Midi / Model / Platform / Theme /
@@ -571,7 +571,7 @@ The checks live in `Source/SelfTests/` - the runner (`SelfTest.cpp`) and
 the checks by area. `--selftest` is still a mode of the app, so the
 standalone build links them; the VST3 target does not.
 
-<`UPICuitous.exe --selftest` runs 4,559 headless checks (DSP, pitch math,
+<`UPICuitous.exe --selftest` runs 4,662 headless checks (DSP, pitch math,
 all seven pitch modes, click guard, JSON round-trip, UI layout sweep,
 tab wiring, latency rules, the lock-free model snapshot, the sample
 reverse read, the live reverse, the live grain size, the forced live

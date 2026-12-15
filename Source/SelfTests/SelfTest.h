@@ -65,6 +65,7 @@ namespace upic
     void runBottomLayoutCharacterizationChecks (SelfTest& t); // R1.2: the panels below the toolbar
     void runOverlayLayoutCharacterizationChecks (SelfTest& t); // R1.3: the three overlay cards
     void runControlWidthChecks (SelfTest& t);         // P3: the measured widths on the 4 dp grid
+    void runSurfaceMetricChecks (SelfTest& t);        // P7: the branch's surfaces on the shared token set
     void runDocumentCharacterizationChecks (SelfTest& t); // R0: the document, before it moves
     void runTransportPreviewCharacterizationChecks (SelfTest& t); // R0: the transport + preview
     void runTransportMachineChecks (SelfTest& t); // R6.1: the transport state machine

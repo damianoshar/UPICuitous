@@ -437,24 +437,9 @@ void MainComponent::buildToolsControls()
     kbdHintLab.setColour(juce::Label::textColourId, juce::Colour(upic::text_theme::look().dim));
 }
 
-bool MainComponent::keyPressed (const juce::KeyPress& key)
-{
-    // P3: Space is the transport's play/stop, as in every DAW. A stopped
-    // transport starts; a playing or starting one stops; one that is fading
-    // out (Stopping) resumes, exactly as the Play button does. A handled key
-    // returns true so it does not bubble further.
-    if (key.getKeyCode() == juce::KeyPress::spaceKey
-        && ! key.getModifiers().isAnyModifierKeyDown())
-    {
-        if (transportActive() && ! transportMachine.stopping())
-            stopPlayback();
-        else
-            startPlayback();
-        return true;
-    }
-
-    return false;
-}
+// The keyboard door lives in MainComponentLayout.cpp's keyPressed: Space is
+// the transport's play/stop and Escape leaves a focus view, and one override
+// owns both.
 
 // v1.32: the discrete frequency space - the UPIC's "discrete/non-discrete"
 // function. The frequency space could be the continuum (a diagonal line is

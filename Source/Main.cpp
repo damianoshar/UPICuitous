@@ -4,7 +4,9 @@
 #include "RecoveryRepository.h"
 #include "SelfTests/SelfTest.h"
 
+#if GUERRERO_INTEGRATION
 #include "guerrero/core/CompositionIO.h"
+#endif
 
 #include <iostream>
 #include <atomic>
@@ -114,6 +116,10 @@ static int writeScreenshot (const juce::String& commandLine)
 // Headless handoff check: load a V8 composition, compute the host document
 // identity and project it into the page, then report. This is the host's side
 // of the CompositionLab handoff without opening a window.
+//
+// The check needs the Guerrero engine: a build without it has no canonical
+// document to load, so the command says so and fails.
+#if GUERRERO_INTEGRATION
 static int checkHandoffDocument (const juce::String& commandLine)
 {
     const auto args = juce::StringArray::fromTokens (commandLine, true);
@@ -159,6 +165,13 @@ static int checkHandoffDocument (const juce::String& commandLine)
               << stale << " stale\n";
     return projected > 0 ? 0 : 1;
 }
+#else
+static int checkHandoffDocument (const juce::String&)
+{
+    std::cout << "FAIL the Guerrero engine is not compiled into this build\n";
+    return 1;
+}
+#endif // GUERRERO_INTEGRATION
 
 class UpicApplication : public juce::JUCEApplication
 {

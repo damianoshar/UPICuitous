@@ -3644,6 +3644,96 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
                  "Guerrero workbench: the status reports the document",
                  workbench.statusText());
 
+        // --- P7: the workbench is on the shared token set ---------------------
+        // The tabs are tabs, the two action rows are rows of actions, and a
+        // caption that does not fit is carried by the tooltip.
+        {
+            // The tabs declare the tab role, so the shell's grammar reads
+            // them the way it reads its own.
+            int tabCount = 0, wrongTabs = 0;
+            std::function<void (juce::Component&)> walkTabs =
+                [&] (juce::Component& c)
+            {
+                for (int i = 0; i < c.getNumChildComponents(); ++i)
+                    walkTabs (*c.getChildComponent (i));
+
+                auto* b = dynamic_cast<juce::TextButton*> (&c);
+                if (b == nullptr) return;
+
+                for (int i = 0; i < upic::GuerreroWorkbench::kTabCount; ++i)
+                    if (b->getButtonText() == upic::GuerreroWorkbench::tabName (i))
+                    {
+                        ++tabCount;
+                        if (! upic::buttonIcons::hasRole (*b,
+                                upic::ui_metrics::control_roles::tab))
+                            ++wrongTabs;
+                    }
+            };
+            walkTabs (workbench);
+            t.check (tabCount == upic::GuerreroWorkbench::kTabCount && wrongTabs == 0,
+                     "P7 the workbench's tabs declare the tab role",
+                     juce::String (tabCount) + " tabs, " + juce::String (wrongTabs)
+                     + " wrong");
+
+            // The two action rows are rows of actions: they can be read back
+            // as a row, and the two of them are two rows.
+            const auto projectionRow =
+                upic::buttonIcons::actionRowOf (workbench.actionButton (0));
+            const auto documentRow =
+                upic::buttonIcons::actionRowOf (workbench.actionButton (5));
+            bool oneRowEach = ! projectionRow.isEmpty() && ! documentRow.isEmpty()
+                              && projectionRow != documentRow;
+            for (int i = 0; i < upic::GuerreroWorkbench::kActionCount; ++i)
+            {
+                const auto row = upic::buttonIcons::actionRowOf (workbench.actionButton (i));
+                const auto expected = (i < 5) ? projectionRow : documentRow;
+                if (row != expected) oneRowEach = false;
+            }
+            t.check (oneRowEach,
+                     "P7 the workbench's two action rows are declared rows",
+                     projectionRow + " / " + documentRow);
+
+            // The caption-tooltip rule: a caption that does not fit its
+            // button is ellipsized, and the tooltip carries the whole
+            // caption. The narrowest window is where it shows.
+            {
+                upic::GuerreroWorkbench narrow;
+                upic::UpicLookAndFeel narrowLaf;
+                narrow.setLookAndFeel (&narrowLaf);
+                narrow.setSize (460, 360);
+
+                int ellipsized = 0, missing = 0;
+                juce::String missingList;
+                std::function<void (juce::Component&)> walkCaptions =
+                    [&] (juce::Component& c)
+                {
+                    for (int i = 0; i < c.getNumChildComponents(); ++i)
+                        walkCaptions (*c.getChildComponent (i));
+
+                    if (! c.isVisible() || c.getWidth() <= 0) return;
+                    auto* b = dynamic_cast<juce::TextButton*> (&c);
+                    if (b == nullptr) return;
+
+                    const auto caption = b->getButtonText();
+                    if (caption.isEmpty()) return;
+                    if (! narrowLaf.captionIsEllipsized (c)) return;
+
+                    ++ellipsized;
+                    if (! b->getTooltip().contains (caption))
+                    {
+                        ++missing;
+                        if (missingList.isEmpty()) missingList = caption;
+                    }
+                };
+                walkCaptions (narrow);
+                t.check (ellipsized > 0 && missing == 0,
+                         "P7 the workbench carries a caption that does not fit in "
+                         "the tooltip",
+                         juce::String (ellipsized) + " ellipsized, missing: "
+                         + missingList);
+            }
+        }
+
         // --- M2: the Geometry tab edits the document -----------------------
         auto& document = wb.guerreroDocumentForTest();
         t.check (workbench.curveListText().contains ("Envelope 1")

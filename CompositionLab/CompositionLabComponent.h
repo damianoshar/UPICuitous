@@ -14,6 +14,15 @@
 #include "VoiceDashboardPanel.h"
 #include "Station3DPanel.h"
 
+// P7: the laboratory is part of the UPICuitous application now, so it wears
+// the application's look and feel and reads the application's token table.
+// The rules live in Source/; the include path is set by the root CMake file.
+#include "ControlTheme.h"
+#include "UiMetrics.h"
+#include "UpicButtonIcons.h"
+#include "UpicCaptionTooltips.h"
+#include "UpicLookAndFeel.h"
+
 #include <utility>
 #include <vector>
 
@@ -137,6 +146,12 @@ private:
     std::unique_ptr<juce::FileChooser> exportChooser;
     std::unique_ptr<juce::FileChooser> saveChooser;
     std::unique_ptr<PlaybackEngine> playback;
+
+    // P7: the application's look and feel, so a caption is one line in the
+    // laboratory too, and the caption-tooltip rule, so a caption that does
+    // not fit is in the tooltip here as well.
+    upic::UpicLookAndFeel labLaf;
+    upic::CaptionTooltipRule captionTooltips;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (CompositionLabComponent)
 };

@@ -696,7 +696,11 @@ void MainComponent::buildLiveControls()
         m.addItem (3, "Render WAV...");
         m.addItem (4, "Render stems...");
         m.addItem (14, "Export score... (issues)");
+#if GUERRERO_INTEGRATION
+        // The workbench edits the canonical Guerrero document, so the menu
+        // entry exists only when the engine is compiled in.
         m.addItem (16, "Guerrero workbench...");
+#endif
         m.addSeparator();
         m.addItem (5, "Audio settings...");
         m.addItem (6, "MIDI + OSC settings...");
@@ -774,7 +778,9 @@ void MainComponent::buildLiveControls()
                     case 3: sp->renderWav(); break;
                     case 4: sp->exportStems(); break;
                     case 14: sp->showExportInspector(); break;
+#if GUERRERO_INTEGRATION
                     case 16: sp->showGuerreroWorkbench(); break;
+#endif
                     case 5: sp->showAudioSettings(); break;
                     case 6: sp->showSettings(); break;
                     case 7: sp->showClearWarning(); break;

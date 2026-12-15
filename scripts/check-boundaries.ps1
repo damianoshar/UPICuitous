@@ -16,6 +16,7 @@
       B5  the generated Visual Studio project lists every source file on disk
       B6  the Android build compiles every source file on disk
       B7  no production translation unit calls a *ForTest accessor
+      B8  the two surfaces read the shared token set (P7)
 
     B3 and B5 catch the silent omission: a new .cpp that the Projucer does
     not know about is not compiled by the app project, so the gate would pass
@@ -46,11 +47,13 @@
         .\scripts\check-boundaries.ps1             # the checker's tests, then the tree
         .\scripts\check-boundaries.ps1 -SelfTest   # the checker's tests only
         .\scripts\check-boundaries.ps1 -Quiet      # only the summary lines
+        .\scripts\check-boundaries.ps1 -Summary    # also write "N rules, M violations" to stdout
 #>
 [CmdletBinding()]
 param(
     [switch] $SelfTest,
-    [switch] $Quiet
+    [switch] $Quiet,
+    [switch] $Summary
 )
 
 $ErrorActionPreference = "Stop"
@@ -176,6 +179,48 @@ $juceFreeGroups = @(
 # added to the plugin's CMake list in the same commit. The selftests are the
 # plugin's business, not the plugin's.
 $pluginSourcePattern = '^(?!SelfTest)(MainComponent.*|.*Engine)\.cpp$'
+
+# B8: the two surfaces read the shared token set (P7).
+#
+# The stabilization branch brought two surfaces with the application: the
+# Guerrero workbench and the composition laboratory. They were built with
+# their own metrics, so they looked like a different program. P7 puts them
+# on the shared table: the rows, the gaps, the paddings and the action
+# widths are named in Source/UiMetrics.h, and the two surfaces name them
+# from there instead of keeping their own numbers.
+#
+# The rule is a source-level check on purpose. The workbench only compiles
+# with the engine and the laboratory is a separate front-end, so neither of
+# them is in the app's build on a machine without the engine. The check
+# still runs everywhere, and it is the check that says the two surfaces are
+# on the same table.
+$surfaceRoleRule = @{
+    Name = "the shared token set"
+    Surfaces = @(
+        @{
+            File = "Source/GuerreroWorkbench.cpp"
+            Roles = @(
+                "workbenchPanelMargin", "workbenchPanelPadX", "workbenchPanelPadY",
+                "workbenchContentPad", "workbenchHeaderRow", "workbenchTabRow",
+                "workbenchStatusBlock", "workbenchStatusLine", "workbenchActionRow",
+                "workbenchEditorRow", "workbenchCompactRow", "workbenchSummaryRow",
+                "workbenchLabelRow", "workbenchTabWidth", "workbenchCloseButtonWidth",
+                "workbenchActionWidthMin", "workbenchActionWidthMax",
+                "workbenchDocumentActionWidth", "workbenchProjectionActionWidth"
+            )
+        },
+        @{
+            File = "CompositionLab/CompositionLabComponent.cpp"
+            Roles = @(
+                "labShellMargin", "labSidePanelWidth", "labTitleRow", "labCommandRow",
+                "labPlayheadRow", "labLayerRow", "labSourceRow", "labActionRow",
+                "labActionWidthMin", "labActionWidthMax", "labTakeSampleWidth",
+                "labDumpWidth", "labUndoPouredWidth", "labPreviewWidth",
+                "labRemoveSegmentWidth"
+            )
+        }
+    )
+}
 
 # ---------------------------------------------------------------- helpers ---
 
@@ -410,6 +455,39 @@ function Find-ManifestViolations($manifest) {
         }
         foreach ($n in @($manifest.AndroidSources | Where-Object { $names -notcontains $_ })) {
             $violations += "B6 the Android build compiles every source file: the Android build lists Source/$n, which is not on disk"
+        }
+    }
+    return $violations
+}
+
+function Find-SurfaceRoleViolations([hashtable] $contents) {
+    # B8: the two surfaces read the shared token set. Every role each
+    # surface needs is declared in the shared table, and the surface names
+    # it from there; the caption-tooltip rule is the same one the shell
+    # runs.
+    $violations = @()
+    $metrics = $contents["Source/UiMetrics.h"]
+    if ($metrics -eq $null) {
+        $violations += "B8 the shared token set: Source/UiMetrics.h is not in the tree"
+        return $violations
+    }
+
+    foreach ($surface in $surfaceRoleRule.Surfaces) {
+        $text = $contents[$surface.File]
+        if ($text -eq $null) {
+            $violations += "B8 the shared token set: $($surface.File) is not in the tree"
+            continue
+        }
+        foreach ($role in $surface.Roles) {
+            if ($metrics -notmatch ("constexpr\s+int\s+" + [regex]::Escape($role) + "\s*=")) {
+                $violations += "B8 the shared token set: the role '$role' is not declared in Source/UiMetrics.h"
+            }
+            if ($text -notmatch ("\b" + [regex]::Escape($role) + "\b")) {
+                $violations += "B8 the shared token set: $($surface.File) does not name the role '$role'"
+            }
+        }
+        if ($text -notmatch "UpicCaptionTooltips\.h") {
+            $violations += "B8 the shared token set: $($surface.File) does not run the shared caption-tooltip rule"
         }
     }
     return $violations
@@ -703,6 +781,38 @@ target_sources(UPICuitousPluginSmokeTest PRIVATE
     $results += @{ Name = "a hook named in a comment is not a call"
                    Ok = ($v.Count -eq 0) }
 
+    # B8: the shared token set. The surfaces name the roles the shared
+    # table declares, and they run the same caption-tooltip rule.
+    $allRoles = @()
+    foreach ($s in $surfaceRoleRule.Surfaces) { $allRoles += $s.Roles }
+
+    $metricsText = ($allRoles | ForEach-Object { "constexpr int $_ = 1;" }) -join "`n"
+    $surfaceText = (($allRoles -join "`n") + "`n#include `"UpicCaptionTooltips.h`"")
+
+    $clean = @{ "Source/UiMetrics.h" = $metricsText }
+    foreach ($s in $surfaceRoleRule.Surfaces) { $clean[$s.File] = $surfaceText }
+    $v = @(Find-SurfaceRoleViolations $clean)
+    $results += @{ Name = "a surface that names the shared roles has no violation"
+                   Ok = ($v.Count -eq 0) }
+
+    $broken = $clean.Clone()
+    $broken[$surfaceRoleRule.Surfaces[0].File] = "int ownNumber = 24;"
+    $v = @(Find-SurfaceRoleViolations $broken)
+    $results += @{ Name = "a surface that keeps its own numbers is a violation"
+                   Ok = (($v -join " | ") -match "does not name the role") }
+
+    $broken = $clean.Clone()
+    $broken["Source/UiMetrics.h"] = "constexpr int nothing = 1;"
+    $v = @(Find-SurfaceRoleViolations $broken)
+    $results += @{ Name = "a role the shared table does not declare is a violation"
+                   Ok = (($v -join " | ") -match "is not declared in Source/UiMetrics.h") }
+
+    $broken = $clean.Clone()
+    $broken[$surfaceRoleRule.Surfaces[1].File] = ($allRoles -join "`n")
+    $v = @(Find-SurfaceRoleViolations $broken)
+    $results += @{ Name = "a surface that does not run the shared caption rule is a violation"
+                   Ok = (($v -join " | ") -match "does not run the shared caption-tooltip rule") }
+
     $failed = 0
     foreach ($r in $results) {
         if ($r.Ok) { if (-not $Quiet) { Write-Host "PASS  $($r.Name)" } }
@@ -754,31 +864,65 @@ foreach ($rel in $manifest.SourceCpp) {
 }
 $violations += Find-TestHookCallViolations $productionCpp @("Source/Main.cpp")
 
+# B8: the two surfaces read the shared token set. The workbench and the
+# composition laboratory name the roles the shared table declares, and they
+# run the same caption-tooltip rule the shell runs.
+$surfaceFiles = @("Source/UiMetrics.h")
+foreach ($s in $surfaceRoleRule.Surfaces) { $surfaceFiles += $s.File }
+$surfaceContents = @{}
+foreach ($rel in $surfaceFiles) {
+    $p = Join-Path $root ($rel -replace '/', '\')
+    if (Test-Path $p) {
+        $surfaceContents[$rel] = [IO.File]::ReadAllText($p, [Text.Encoding]::UTF8)
+    }
+}
+$violations += Find-SurfaceRoleViolations $surfaceContents
+
 if ($violations.Count -gt 0) {
     Write-Host "dependency-boundary violations:" -ForegroundColor Red
     foreach ($v in $violations) { Write-Host "  $v" -ForegroundColor Red }
     exit 1
 }
 
+# The rules the checker reports, in the order the report lists them. The
+# summary counts the rules it actually reported, so a rule that is added
+# cannot be left out of the count.
+$ruleLines = @()
 foreach ($g in $juceFreeGroups) {
     $n = $g.Files.Count
     $word = if ($n -eq 1) { "file" } else { "files" }
-    Write-Host "    B1/B2 $($g.Name) ($n $word): no JUCE header, no header outside the group"
+    $ruleLines += , @{ Ids = @("B1", "B2")
+                       Text = "B1/B2 $($g.Name) ($n $word): no JUCE header, no header outside the group" }
 }
-Write-Host "    B3 the Projucer project lists all $($manifest.SourceCpp.Count) source files"
-Write-Host "    B4 the plugin's two targets carry the same $($manifest.PluginTargets['UPICuitousPlugin'].Count) source files"
+$ruleLines += , @{ Ids = @("B3")
+                   Text = "B3 the Projucer project lists all $($manifest.SourceCpp.Count) source files" }
+$ruleLines += , @{ Ids = @("B4")
+                   Text = "B4 the plugin's two targets carry the same $($manifest.PluginTargets['UPICuitousPlugin'].Count) source files" }
 if ($manifest.VisualStudio.Count -gt 0) {
-    Write-Host "    B5 the generated Visual Studio project lists all $($manifest.SourceCpp.Count) source files"
+    $ruleLines += , @{ Ids = @("B5")
+                       Text = "B5 the generated Visual Studio project lists all $($manifest.SourceCpp.Count) source files" }
 }
 else {
-    Write-Host "    B5 the generated Visual Studio project: not generated here (skipped)"
+    $ruleLines += , @{ Ids = @("B5")
+                       Text = "B5 the generated Visual Studio project: not generated here (skipped)" }
 }
 if ($manifest.AndroidPresent) {
-    Write-Host "    B6 the Android build compiles all $($manifest.AndroidSources.Count) source files"
+    $ruleLines += , @{ Ids = @("B6")
+                       Text = "B6 the Android build compiles all $($manifest.AndroidSources.Count) source files" }
 }
 else {
-    Write-Host "    B6 the generated Android project: not here (skipped)"
+    $ruleLines += , @{ Ids = @("B6")
+                       Text = "B6 the generated Android project: not here (skipped)" }
 }
-Write-Host "    B7 no production translation unit calls a *ForTest accessor (the screenshot harness in Main.cpp is the one entry point)"
-Write-Host "    dependency boundaries: 7 rules, 0 violations" -ForegroundColor Green
+$ruleLines += , @{ Ids = @("B7")
+                   Text = "B7 no production translation unit calls a *ForTest accessor (the screenshot harness in Main.cpp is the one entry point)" }
+$ruleLines += , @{ Ids = @("B8")
+                   Text = "B8 the two surfaces read the shared token set (the workbench and the composition laboratory name the shared roles)" }
+
+foreach ($r in $ruleLines) { Write-Host "    $($r.Text)" }
+
+$ruleCount = @($ruleLines | ForEach-Object { $_.Ids } | Sort-Object -Unique).Count
+$summaryText = "$ruleCount rules, $($violations.Count) violations"
+Write-Host "    dependency boundaries: $summaryText" -ForegroundColor Green
+if ($Summary) { Write-Output $summaryText }
 exit 0

@@ -5,6 +5,12 @@
 #include "CardTheme.h"
 #include "TypeTheme.h"
 
+// P7: the workbench is part of the application now, so it reads the same
+// token table as the shell and runs the same caption-tooltip rule.
+#include "UiMetrics.h"
+#include "UpicButtonIcons.h"
+#include "UpicCaptionTooltips.h"
+
 #include "guerrero/core/RhythmicRealization.h"
 #include "guerrero/core/ThreadTransforms.h"
 #include "guerrero/core/SoundMassRealization.h"
@@ -21,6 +27,12 @@
 
 namespace upic
 {
+    // P7: the workbench's metrics come from the shared table. The rows, the
+    // gaps, the paddings and the action widths are named there; the editors'
+    // own widths stay where they are, because they are the content's widths.
+    namespace srf = upic::ui_metrics::surfaces;
+    namespace met = upic::ui_metrics;
+
     namespace
     {
         bool parseKnots (const juce::String& text, std::vector<guerrero::CurveKnot>& knots,
@@ -384,6 +396,10 @@ namespace upic
             tabs[i].setClickingTogglesState (true);
             tabs[i].setRadioGroupId (0x6775a1);
             tabs[i].onClick = [this, i] { setTab (i); };
+            // P7: the workbench's tabs are tabs - the role says so, so the
+            // shell's grammar reads them the way it reads its own.
+            upic::buttonIcons::declareRole (tabs[i],
+                upic::ui_metrics::control_roles::tab);
             addAndMakeVisible (tabs[i]);
         }
 
@@ -911,6 +927,14 @@ namespace upic
         actionAdopt.setButtonText ("Adopt arcs");
         actionAdopt.onClick = [this] { triggerAction (10); };
         addAndMakeVisible (actionAdopt);
+
+        // P7: the two action rows are rows of actions. They wear one type
+        // step - the interactive one, because neither of them holds a
+        // primary action - and they can be read back as a row.
+        upic::buttonIcons::declareActionRow ({ &actionLoad, &actionSave, &actionUndo,
+                                               &actionRedo, &actionFreeze, &actionAdopt });
+        upic::buttonIcons::declareActionRow ({ &actionThreads, &actionForm, &actionEvents,
+                                               &actionRebake, &actionExport });
 
         updateActionStates();
 
@@ -3052,7 +3076,7 @@ namespace upic
     {
         g.fillAll (juce::Colour (0xdd0e0e12));
 
-        const auto panel = getLocalBounds().reduced (24);
+        const auto panel = getLocalBounds().reduced (srf::workbenchPanelMargin);
         g.setColour (juce::Colour (0xff1c1c22));
         g.fillRoundedRectangle (panel.toFloat(), 8.0f);
         g.setColour (juce::Colour (0xff44444e));
@@ -3071,27 +3095,31 @@ namespace upic
 
     void GuerreroWorkbench::layoutGeometry (juce::Rectangle<int> area)
     {
-        auto top = area.removeFromTop (28);
+        auto top = area.removeFromTop (srf::workbenchEditorRow);
         curveBox.setBounds (top.removeFromLeft (200));
-        top.removeFromLeft (6);
-        addEnvButton.setBounds (top.removeFromLeft (110).reduced (1, 2));
-        addSeedButton.setBounds (top.removeFromLeft (90).reduced (1, 2));
-        addThreadButton.setBounds (top.removeFromLeft (100).reduced (1, 2));
-        top.removeFromLeft (6);
-        deleteCurveButton.setBounds (top.removeFromLeft (110).reduced (1, 2));
+        top.removeFromLeft (met::rowGap);
+        addEnvButton.setBounds (top.removeFromLeft (110).reduced (srf::workbenchFieldInsetX,
+                                                                 srf::workbenchInset));
+        addSeedButton.setBounds (top.removeFromLeft (90).reduced (srf::workbenchFieldInsetX,
+                                                                  srf::workbenchInset));
+        addThreadButton.setBounds (top.removeFromLeft (100).reduced (srf::workbenchFieldInsetX,
+                                                                    srf::workbenchInset));
+        top.removeFromLeft (met::rowGap);
+        deleteCurveButton.setBounds (top.removeFromLeft (110).reduced (srf::workbenchFieldInsetX,
+                                                                       srf::workbenchInset));
 
         if (hasCurvePreview())
         {
-            area.removeFromTop (6);
+            area.removeFromTop (met::rowGap);
             previewArea = area.removeFromTop (juce::jmin (90, area.getHeight() / 4));
-            area.removeFromTop (6);
+            area.removeFromTop (met::rowGap);
         }
         else
         {
             previewArea = {};
         }
 
-        auto bottom = area.removeFromBottom (30);
+        auto bottom = area.removeFromBottom (srf::workbenchActionRow);
         applyKnotsButton.setBounds (bottom.removeFromRight (130));
         errorLabel.setBounds (bottom);
 
@@ -3100,43 +3128,43 @@ namespace upic
 
     void GuerreroWorkbench::layoutRhythm (juce::Rectangle<int> area)
     {
-        auto top = area.removeFromTop (28);
+        auto top = area.removeFromTop (srf::workbenchEditorRow);
         threadBox.setBounds (top.removeFromLeft (juce::jmin (220, top.getWidth() / 3)));
-        top.removeFromLeft (8);
+        top.removeFromLeft (met::wideGap);
         gridEditor.setBounds (top.removeFromLeft (160));
-        top.removeFromLeft (6);
+        top.removeFromLeft (met::rowGap);
         yacenteEditor.setBounds (top.removeFromLeft (120));
-        top.removeFromLeft (6);
+        top.removeFromLeft (met::rowGap);
         repeatEditor.setBounds (top.removeFromLeft (70));
-        top.removeFromLeft (6);
+        top.removeFromLeft (met::rowGap);
         previewButton.setBounds (top.removeFromLeft (100));
 
-        area.removeFromTop (6);
-        auto policyRow = area.removeFromTop (28);
+        area.removeFromTop (met::rowGap);
+        auto policyRow = area.removeFromTop (srf::workbenchEditorRow);
         durationPolicyBox.setBounds (policyRow.removeFromLeft (130));
-        policyRow.removeFromLeft (6);
+        policyRow.removeFromLeft (met::rowGap);
         durationSeedEditor.setBounds (policyRow.removeFromLeft (100));
 
-        area.removeFromTop (6);
-        auto eventRow = area.removeFromTop (28);
+        area.removeFromTop (met::rowGap);
+        auto eventRow = area.removeFromTop (srf::workbenchEditorRow);
         eventBox.setBounds (eventRow.removeFromLeft (130));
-        eventRow.removeFromLeft (6);
+        eventRow.removeFromLeft (met::rowGap);
         eventFieldsEditor.setBounds (eventRow.removeFromLeft (170));
-        eventRow.removeFromLeft (6);
+        eventRow.removeFromLeft (met::rowGap);
         addEventButton.setBounds (eventRow.removeFromLeft (90));
         editEventButton.setBounds (eventRow.removeFromLeft (90));
         deleteEventButton.setBounds (eventRow.removeFromLeft (100));
-        eventRow.removeFromLeft (6);
+        eventRow.removeFromLeft (met::rowGap);
         realiseEventsButton.setBounds (eventRow.removeFromLeft (175));
-        eventRow.removeFromLeft (6);
+        eventRow.removeFromLeft (met::rowGap);
         eventResult.setBounds (eventRow);
 
-        area.removeFromTop (6);
-        auto materialRow = area.removeFromTop (28);
+        area.removeFromTop (met::rowGap);
+        auto materialRow = area.removeFromTop (srf::workbenchEditorRow);
         materialBox.setBounds (materialRow.removeFromLeft (150));
-        materialRow.removeFromLeft (6);
+        materialRow.removeFromLeft (met::rowGap);
         assignButton.setBounds (materialRow.removeFromLeft (140));
-        materialRow.removeFromLeft (6);
+        materialRow.removeFromLeft (met::rowGap);
         materialResult.setBounds (materialRow);
 
         // A canvas only takes space when it has something to draw; an empty
@@ -3147,7 +3175,7 @@ namespace upic
 
         if (haveRhythm)
         {
-            area.removeFromTop (6);
+            area.removeFromTop (met::rowGap);
             rhythmCanvas = area.removeFromTop (juce::jmin (120, area.getHeight() / 3));
         }
         else
@@ -3157,7 +3185,7 @@ namespace upic
 
         if (haveEvents)
         {
-            area.removeFromTop (6);
+            area.removeFromTop (met::rowGap);
             eventsCanvas = area.removeFromTop (juce::jmin (120, area.getHeight() / 2));
         }
         else
@@ -3165,116 +3193,119 @@ namespace upic
             eventsCanvas = {};
         }
 
-        area.removeFromTop (6);
+        area.removeFromTop (met::rowGap);
         previewText.setBounds (area);
     }
 
     void GuerreroWorkbench::layoutVoices (juce::Rectangle<int> area)
     {
-        auto top = area.removeFromTop (28);
+        auto top = area.removeFromTop (srf::workbenchEditorRow);
         voiceBox.setBounds (top.removeFromLeft (160));
-        top.removeFromLeft (8);
+        top.removeFromLeft (met::wideGap);
         transformBox.setBounds (top.removeFromLeft (180));
-        top.removeFromLeft (8);
+        top.removeFromLeft (met::wideGap);
         transformParamEditor.setBounds (top.removeFromLeft (110));
-        top.removeFromLeft (8);
+        top.removeFromLeft (met::wideGap);
         applyTransformButton.setBounds (top.removeFromLeft (140));
-        top.removeFromLeft (8);
+        top.removeFromLeft (met::wideGap);
         undoButton.setBounds (top.removeFromLeft (100));
 
-        area.removeFromTop (8);
-        auto seedRow = area.removeFromTop (28);
+        area.removeFromTop (met::sectionGap);
+        auto seedRow = area.removeFromTop (srf::workbenchEditorRow);
         seedBox.setBounds (seedRow.removeFromLeft (150));
-        seedRow.removeFromLeft (6);
+        seedRow.removeFromLeft (met::rowGap);
         voiceCountEditor.setBounds (seedRow.removeFromLeft (60));
-        seedRow.removeFromLeft (6);
+        seedRow.removeFromLeft (met::rowGap);
         sendSeedButton.setBounds (seedRow.removeFromLeft (170));
 
-        area.removeFromTop (8);
-        voiceResult.setBounds (area.removeFromTop (24));
+        area.removeFromTop (met::sectionGap);
+        voiceResult.setBounds (area.removeFromTop (srf::workbenchCompactRow));
     }
 
     void GuerreroWorkbench::layoutMasses (juce::Rectangle<int> area)
     {
-        auto top = area.removeFromTop (28);
+        auto top = area.removeFromTop (srf::workbenchEditorRow);
         massBox.setBounds (top.removeFromLeft (150));
-        top.removeFromLeft (8);
+        top.removeFromLeft (met::wideGap);
         massFieldsEditor.setBounds (top.removeFromLeft (250));
-        top.removeFromLeft (8);
+        top.removeFromLeft (met::wideGap);
         applyMassButton.setBounds (top.removeFromLeft (120));
 
         if (! massLines.empty())
         {
-            area.removeFromTop (10);
+            area.removeFromTop (met::wideGap);
             massCanvas = area.removeFromTop (juce::jmin (150, area.getHeight() / 2));
-            area.removeFromTop (6);
+            area.removeFromTop (met::rowGap);
         }
         else
         {
             massCanvas = {};
-            area.removeFromTop (6);
+            area.removeFromTop (met::rowGap);
         }
         massResult.setBounds (area);
     }
 
     void GuerreroWorkbench::layoutForm (juce::Rectangle<int> area)
     {
-        auto row = area.removeFromTop (28);
+        auto row = area.removeFromTop (srf::workbenchEditorRow);
         formTotalEditor.setBounds (row.removeFromLeft (70));
-        row.removeFromLeft (6);
+        row.removeFromLeft (met::rowGap);
         formWeightsEditor.setBounds (row.removeFromLeft (170));
-        row.removeFromLeft (6);
+        row.removeFromLeft (met::rowGap);
         planButton.setBounds (row.removeFromLeft (70));
-        row.removeFromLeft (6);
+        row.removeFromLeft (met::rowGap);
         planResult.setBounds (row);
 
-        area.removeFromTop (6);
-        row = area.removeFromTop (28);
+        area.removeFromTop (met::rowGap);
+        row = area.removeFromTop (srf::workbenchEditorRow);
         sectionBox.setBounds (row.removeFromLeft (150));
-        row.removeFromLeft (6);
+        row.removeFromLeft (met::rowGap);
         sectionFieldsEditor.setBounds (row.removeFromLeft (250));
-        row.removeFromLeft (6);
+        row.removeFromLeft (met::rowGap);
         applySectionButton.setBounds (row.removeFromLeft (120));
-        row.removeFromLeft (6);
+        row.removeFromLeft (met::rowGap);
         sectionResult.setBounds (row);
 
-        area.removeFromTop (6);
-        auto scheduleButtons = area.removeFromTop (28);
+        area.removeFromTop (met::rowGap);
+        auto scheduleButtons = area.removeFromTop (srf::workbenchEditorRow);
         presetButton.setBounds (scheduleButtons.removeFromLeft (110));
-        scheduleButtons.removeFromLeft (6);
+        scheduleButtons.removeFromLeft (met::rowGap);
         validateScheduleButton.setBounds (scheduleButtons.removeFromLeft (140));
-        scheduleButtons.removeFromLeft (6);
+        scheduleButtons.removeFromLeft (met::rowGap);
         scheduleResult.setBounds (scheduleButtons);
 
-        area.removeFromTop (6);
+        area.removeFromTop (met::rowGap);
         auto provenanceArea = area.removeFromBottom (juce::jmin (160, area.getHeight() / 3));
-        auto exportRow = provenanceArea.removeFromTop (28);
+        auto exportRow = provenanceArea.removeFromTop (srf::workbenchEditorRow);
         exportProvenanceButton.setBounds (exportRow.removeFromLeft (130));
-        provenanceArea.removeFromTop (4);
+        provenanceArea.removeFromTop (met::inlineGap);
         provenanceView.setBounds (provenanceArea);
 
-        area.removeFromTop (6);
+        area.removeFromTop (met::rowGap);
         scheduleEditor.setBounds (area);
     }
 
     void GuerreroWorkbench::layoutLayers (juce::Rectangle<int> area)
     {
-        auto top = area.removeFromTop (110);
-        layersRefreshButton.setBounds (top.removeFromRight (100).reduced (0, 2));
-        top.removeFromRight (6);
+        auto top = area.removeFromTop (srf::workbenchSummaryRow);
+        layersRefreshButton.setBounds (top.removeFromRight (100)
+                                           .reduced (0, srf::workbenchInset));
+        top.removeFromRight (met::rowGap);
         layersText.setBounds (top);
-        area.removeFromTop (8);
+        area.removeFromTop (met::sectionGap);
 
-        auto bottom = area.removeFromBottom (28);
-        clearSecondLayerButton.setBounds (bottom.removeFromLeft (150).reduced (0, 1));
-        bottom.removeFromLeft (6);
-        clearReductionsButton.setBounds (bottom.removeFromLeft (150).reduced (0, 1));
-        bottom.removeFromLeft (8);
+        auto bottom = area.removeFromBottom (srf::workbenchEditorRow);
+        clearSecondLayerButton.setBounds (bottom.removeFromLeft (150)
+                                              .reduced (0, srf::workbenchLayerInsetY));
+        bottom.removeFromLeft (met::rowGap);
+        clearReductionsButton.setBounds (bottom.removeFromLeft (150)
+                                             .reduced (0, srf::workbenchLayerInsetY));
+        bottom.removeFromLeft (met::wideGap);
         layersResult.setBounds (bottom);
-        area.removeFromBottom (4);
+        area.removeFromBottom (met::inlineGap);
 
         auto left = area.removeFromLeft (area.getWidth() / 2);
-        left.removeFromRight (6);
+        left.removeFromRight (met::rowGap);
         auto right = area;
         auto topLeft = left.removeFromTop (left.getHeight() / 2);
         auto bottomLeft = left;
@@ -3284,11 +3315,12 @@ namespace upic
         auto cell = [] (juce::Rectangle<int> bounds, juce::Label& label,
                         juce::TextEditor& editor, juce::TextButton& button)
         {
-            label.setBounds (bounds.removeFromTop (18));
-            bounds.removeFromTop (2);
-            button.setBounds (bounds.removeFromBottom (24).removeFromRight (120)
-                                  .reduced (0, 1));
-            bounds.removeFromBottom (4);
+            label.setBounds (bounds.removeFromTop (srf::workbenchLabelRow));
+            bounds.removeFromTop (met::hairlineGap);
+            button.setBounds (bounds.removeFromBottom (srf::workbenchCompactRow)
+                                  .removeFromRight (120)
+                                  .reduced (0, srf::workbenchLayerInsetY));
+            bounds.removeFromBottom (met::inlineGap);
             editor.setBounds (bounds);
         };
         cell (topLeft, metersLabel, metersEditor, applyMetersButton);
@@ -3299,46 +3331,73 @@ namespace upic
 
     void GuerreroWorkbench::resized()
     {
-        auto panel = getLocalBounds().reduced (24);
-        panel.reduce (12, 10);
+        auto panel = getLocalBounds().reduced (srf::workbenchPanelMargin);
+        panel.reduce (srf::workbenchPanelPadX, srf::workbenchPanelPadY);
 
-        auto header = panel.removeFromTop (34);
-        closeButton.setBounds (header.removeFromRight (88).reduced (0, 4));
+        auto header = panel.removeFromTop (srf::workbenchHeaderRow);
+        closeButton.setBounds (header.removeFromRight (srf::workbenchCloseButtonWidth)
+                                   .reduced (0, srf::workbenchCloseInsetY));
         title.setBounds (header);
 
-        auto row = panel.removeFromTop (32);
-        const int tabWidth = juce::jmin (130, row.getWidth() / kTabCount);
+        auto row = panel.removeFromTop (srf::workbenchTabRow);
+        const int tabWidth = juce::jmin (srf::workbenchTabWidth, row.getWidth() / kTabCount);
         for (auto& t : tabs)
-            t.setBounds (row.removeFromLeft (tabWidth).reduced (2, 2));
+            t.setBounds (row.removeFromLeft (tabWidth).reduced (srf::workbenchInset,
+                                                                srf::workbenchInset));
 
-        panel.removeFromTop (8);
+        panel.removeFromTop (met::sectionGap);
 
-        auto statusArea = panel.removeFromBottom (50);
-        documentLine.setBounds (statusArea.removeFromTop (24));
+        auto statusArea = panel.removeFromBottom (srf::workbenchStatusBlock);
+        documentLine.setBounds (statusArea.removeFromTop (srf::workbenchStatusLine));
         projectionLine.setBounds (statusArea);
 
         // The action bars: the projection row, then the document row beneath it
         // (nearest the status lines). Two rows, not one: eleven buttons on a
         // single 1024-wide line would clip "Project threads".
-        auto documentRow = panel.removeFromBottom (30);
-        auto projectionRow = panel.removeFromBottom (30);
+        auto documentRow = panel.removeFromBottom (srf::workbenchActionRow);
+        auto projectionRow = panel.removeFromBottom (srf::workbenchActionRow);
 
-        const int documentWidth = juce::jmin (160, documentRow.getWidth() / 6);
-        actionLoad.setBounds (documentRow.removeFromLeft (documentWidth).reduced (2, 2));
-        actionSave.setBounds (documentRow.removeFromLeft (documentWidth).reduced (2, 2));
-        actionUndo.setBounds (documentRow.removeFromLeft (documentWidth).reduced (2, 2));
-        actionRedo.setBounds (documentRow.removeFromLeft (documentWidth).reduced (2, 2));
-        actionFreeze.setBounds (documentRow.removeFromLeft (documentWidth).reduced (2, 2));
-        actionAdopt.setBounds (documentRow.removeFromLeft (documentWidth).reduced (2, 2));
+        // The two rows share what is left of their own line, under their own
+        // caps and inside the band the action buttons live in. A narrow
+        // window makes the buttons narrower rather than clipping them: the
+        // band is the design, not a promise.
+        const int documentShare = documentRow.getWidth() / 6;
+        const int documentWidth = documentShare < srf::workbenchActionWidthMin
+                                    ? documentShare
+                                    : juce::jmin (srf::workbenchActionWidthMax,
+                                                  juce::jmin (srf::workbenchDocumentActionWidth,
+                                                              documentShare));
+        actionLoad.setBounds (documentRow.removeFromLeft (documentWidth)
+                                  .reduced (srf::workbenchInset, srf::workbenchInset));
+        actionSave.setBounds (documentRow.removeFromLeft (documentWidth)
+                                   .reduced (srf::workbenchInset, srf::workbenchInset));
+        actionUndo.setBounds (documentRow.removeFromLeft (documentWidth)
+                                  .reduced (srf::workbenchInset, srf::workbenchInset));
+        actionRedo.setBounds (documentRow.removeFromLeft (documentWidth)
+                                  .reduced (srf::workbenchInset, srf::workbenchInset));
+        actionFreeze.setBounds (documentRow.removeFromLeft (documentWidth)
+                                    .reduced (srf::workbenchInset, srf::workbenchInset));
+        actionAdopt.setBounds (documentRow.removeFromLeft (documentWidth)
+                                   .reduced (srf::workbenchInset, srf::workbenchInset));
 
-        const int projectionWidth = juce::jmin (150, projectionRow.getWidth() / 5);
-        actionThreads.setBounds (projectionRow.removeFromLeft (projectionWidth).reduced (2, 2));
-        actionForm.setBounds (projectionRow.removeFromLeft (projectionWidth).reduced (2, 2));
-        actionEvents.setBounds (projectionRow.removeFromLeft (projectionWidth).reduced (2, 2));
-        actionRebake.setBounds (projectionRow.removeFromLeft (projectionWidth).reduced (2, 2));
-        actionExport.setBounds (projectionRow.removeFromLeft (projectionWidth).reduced (2, 2));
+        const int projectionShare = projectionRow.getWidth() / 5;
+        const int projectionWidth = projectionShare < srf::workbenchActionWidthMin
+                                    ? projectionShare
+                                    : juce::jmin (srf::workbenchActionWidthMax,
+                                                  juce::jmin (srf::workbenchProjectionActionWidth,
+                                                              projectionShare));
+        actionThreads.setBounds (projectionRow.removeFromLeft (projectionWidth)
+                                     .reduced (srf::workbenchInset, srf::workbenchInset));
+        actionForm.setBounds (projectionRow.removeFromLeft (projectionWidth)
+                                  .reduced (srf::workbenchInset, srf::workbenchInset));
+        actionEvents.setBounds (projectionRow.removeFromLeft (projectionWidth)
+                                    .reduced (srf::workbenchInset, srf::workbenchInset));
+        actionRebake.setBounds (projectionRow.removeFromLeft (projectionWidth)
+                                    .reduced (srf::workbenchInset, srf::workbenchInset));
+        actionExport.setBounds (projectionRow.removeFromLeft (projectionWidth)
+                                    .reduced (srf::workbenchInset, srf::workbenchInset));
 
-        auto content = panel.reduced (12);
+        auto content = panel.reduced (srf::workbenchContentPad);
 
         const bool geometry = currentTab == 0;
         const bool rhythm = currentTab == 1;
@@ -3435,6 +3494,11 @@ namespace upic
         // leaves stale pixels until something else repaints this component;
         // refresh its whole area so a tab switch is immediate.
         repaint();
+
+        // P7: the caption-tooltip rule, the same one the shell runs. A
+        // caption that does not fit its button is ellipsized, and the
+        // tooltip carries the whole caption.
+        captionTooltips.apply (*this);
     }
 
     bool GuerreroWorkbench::keyPressed (const juce::KeyPress& key)

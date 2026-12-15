@@ -705,7 +705,13 @@ void MainComponent::saveGuerreroDocumentWithDialog()
 
 //==============================================================================
 // P2/H9 M1: the workbench shell.
+//
+// The shell lives inside the same guard as the rest of the integration: the
+// workbench is a member of MainComponent, so a build without the engine has
+// no workbench to show.
 //==============================================================================
+#if GUERRERO_INTEGRATION
+
 void MainComponent::showGuerreroWorkbench()
 {
     guerreroWorkbench.setDocument (&guerreroDocument);
@@ -775,3 +781,5 @@ void MainComponent::closeGuerreroWorkbench()
 {
     guerreroWorkbench.setVisible (false);
 }
+
+#endif // GUERRERO_INTEGRATION

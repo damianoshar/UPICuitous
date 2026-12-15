@@ -19,6 +19,7 @@
 #include <JuceHeader.h>
 
 #include "GuerreroDocument.h"
+#include "UpicCaptionTooltips.h"
 #include "guerrero/core/RhythmicRealization.h"
 
 #include <functional>
@@ -345,6 +346,11 @@ namespace upic
 
         Status status;
         int currentTab = 0;
+
+        // P7: the caption-tooltip rule, the same one the shell runs. The
+        // workbench keeps its own memory of it: two surfaces must not
+        // share one.
+        upic::CaptionTooltipRule captionTooltips;
     };
 }
 
