@@ -346,6 +346,47 @@ void upic::runPageCodecChecks (upic::SelfTest& t)
                juce::String (p.nextGroupId));
     }
 
+    // --- the page's own identity (P0.1f) ----------------------------------
+    // The page's index is its place and a place moves; the id is the page's
+    // own identity. It is written when it is not the id the place would
+    // give it, so an old piece is still written byte for byte the way it
+    // was, and a page that moved keeps its identity.
+    {
+        upic::Page p;
+        p.id = 7;
+        const auto v = encode (p);
+        check (has (v, "id") && (int) v.getProperty ("id", 0) == 7,
+               "a page with an identity writes it");
+    }
+    {
+        upic::Page p;
+        p.id = 1;
+        const auto v = upic::pageToVar (p, 1);
+        check (! has (v, "id"),
+               "a page whose identity is the one its place gives it writes no identity");
+        const auto elsewhere = upic::pageToVar (p, 3);
+        check (has (elsewhere, "id") && (int) elsewhere.getProperty ("id", 0) == 1,
+               "the same page writes its identity when its place is another one");
+    }
+    {
+        check (fromJson (R"({"id":0,"arcs":[]})").id == 0,
+               "an identity of zero is refused");
+        check (fromJson (R"({"id":-5,"arcs":[]})").id == 0,
+               "a negative identity is refused");
+        check (fromJson (R"({"id":2000000,"arcs":[]})").id == 0,
+               "an identity past the ceiling is refused");
+        check (fromJson (R"({"arcs":[]})").id == 0,
+               "a page that does not carry an identity has none");
+    }
+    {
+        upic::Page p;
+        p.id = 42;
+        p.durationSec = 12.5;
+        const auto back = decode (encode (p));
+        check (back.id == 42, "the page's identity survives the round trip",
+               juce::String (back.id));
+    }
+
     // --- the caps ---------------------------------------------------------
     {
         juce::String json = R"({"arcs":[)";

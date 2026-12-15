@@ -353,6 +353,10 @@ public:
     // changed. A pointer drag is one transaction, so a drag is one undo step
     // (the review: "coalesce pointer drags into one undo action").
     std::function<void (const juce::String& what)> onEditStart;
+    // Guerrero: regenerate this arc's geometry from its stored recipe.
+    std::function<void (int arcId)> onRegenerateGuerrero;
+    // Guerrero: open the recipe editor for this arc and regenerate on accept.
+    std::function<void (int arcId)> onEditGuerreroRecipe;
     std::function<void()> onEditEnd;
     // R5.5: the gesture's third exit. A gesture that was cancelled (the
     // layer switched under it, a pinch took the pointer over) closes its
@@ -379,6 +383,12 @@ public:
     bool sampleGranularTab = false;
     void setPlaying(bool p);
 
+    // The Guerrero composition's event layer: drawn over the page as short
+    // markers so the notes the event renderer plays are visible. The markers
+    // are in score seconds and Hz; a rest has no pitch.
+    void setGuerreroEventMarkers (std::vector<upic::score_render::EventMarker> markers);
+    int guerreroEventMarkerCountForTest() const { return (int) guerreroEventMarkers.size(); }
+
 private:
     // R5.4: the editing tools are the canvas's controllers - they act on the
     // gesture state below and call the canvas's commands, so they are
@@ -396,6 +406,7 @@ private:
     upic::Page* page = nullptr;
     std::vector<upic::Waveform>* waves = nullptr;
     double* playheadSec = nullptr;
+    std::vector<upic::score_render::EventMarker> guerreroEventMarkers;
     // v1.18: the playhead the audio thread owns is read through the getter;
     // scrubbing goes back through the seek hook.
     std::function<double()> playheadGetter;

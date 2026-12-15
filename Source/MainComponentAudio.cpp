@@ -283,6 +283,17 @@ void MainComponent::startPlayback()
         if (what != upic::TransportOutcome::started)
             return;
 
+        // A new run: any deferred stop raised for the previous run is now stale.
+        transportRun.fetch_add (1, std::memory_order_acq_rel);
+#if GUERRERO_INTEGRATION
+        // Republish so the schedule and the score overlay reflect the current
+        // document and material. The build runs here, on the message thread;
+        // the audio thread only takes the finished snapshot. The event
+        // renderer keeps the transport position, so a Play at 5 s does not
+        // replay the composition's beat-zero notes.
+        publishGuerreroSchedule();
+#endif
+
         // Stopped: a fresh start.
         juce::ScopedLock l(dataLock);
         // the audio thread owns the playhead: only seek when the piece ended
@@ -444,6 +455,9 @@ void MainComponent::applyAudioPreparation (std::uint64_t generation,
     audioSampleRateHz.store ((int) std::lround (sampleRate > 0.0 ? sampleRate : 44100.0),
                              std::memory_order_relaxed);
     engine.prepare(audioSampleRate(), samplesPerBlockExpected);
+#if GUERRERO_INTEGRATION
+    guerreroRenderer.prepare (audioSampleRate());
+#endif
     // v1.33.4 (U6-B): the realtime engine bounds its own work; the scrub
     // preview is a single block and stays exact.
     engine.setOverloadGuardEnabled (true);
@@ -536,6 +550,9 @@ void MainComponent::getNextAudioBlock(const juce::AudioSourceChannelInfo& info)
 
     // Live input runs before the clear: the player buffer initially carries
     // the input channels, and the clear would wipe them.
+#if GUERRERO_INTEGRATION
+    auto* const guerreroSchedule = guerreroSchedulePublisher.take (guerreroScheduleLive);
+#endif
     const bool mon = tapLiveInput(info);
     // v1.33.4 (M24): only the OUTPUT channels are cleared and written. A
     // host layout can have more input channels than output ones (stereo in,
@@ -593,6 +610,12 @@ void MainComponent::getNextAudioBlock(const juce::AudioSourceChannelInfo& info)
     const bool playingAtStart = transportActive();
     const bool transportStarting = (transport() == TransportState::starting);
     {
+#if GUERRERO_INTEGRATION
+        // A page change or a forward loop wrap re-starts the composition
+        // timeline; reverse motion is not a wrap.
+        const int guerreroPageBefore = audioPage;
+        const double guerreroPlayheadBefore = audioPlayhead;
+#endif
         // v1.18 (wave 15): no lock on the audio thread. Take the newest
         // immutable model snapshot and render from it - the message thread
         // owns the live model and frees retired snapshots on its own thread.
@@ -659,6 +682,10 @@ void MainComponent::getNextAudioBlock(const juce::AudioSourceChannelInfo& info)
             seenSeekSerial = seek;
             audioPlayhead = seekTo.load(std::memory_order_relaxed);
             engine.reset();
+#if GUERRERO_INTEGRATION
+            // The composition timeline follows the host seek.
+            guerreroRenderer.seek (audioPlayhead);
+#endif
         }
 
         // The ordinary route's request is one immutable record. Taking it
@@ -759,6 +786,9 @@ void MainComponent::getNextAudioBlock(const juce::AudioSourceChannelInfo& info)
                     : juce::jlimit(0, (int) snap->pages.size() - 1, snap->currentPage);
                 audioPlayhead = 0.0;
                 engine.reset();
+#if GUERRERO_INTEGRATION
+                guerreroRenderer.seek (0.0);
+#endif
             }
 
             // v1.28: gain crossfade between preview and freeze
@@ -867,6 +897,17 @@ void MainComponent::getNextAudioBlock(const juce::AudioSourceChannelInfo& info)
                 }
             }
         }
+
+#if GUERRERO_INTEGRATION
+        if (upic::guerreroTransportWrapped (
+                guerreroPageBefore, audioPage,
+                guerreroPlayheadBefore, audioPlayhead,
+                playRate.load (std::memory_order_relaxed)))
+            guerreroRenderer.seek (0.0);
+
+        if (guerreroRenderer.render (guerreroSchedule, snap, playingAtStart, n, SL, SR))
+            rendered = true;
+#endif
     }
 
     // v1.15: fade the score in/out, so that no block boundary can click
@@ -1239,7 +1280,8 @@ void MainComponent::applyTransportGain (float* SL, float* SR, int n, double sr,
             // message goes through the preallocated mailbox - the old path
             // queued a std::function through callAsync, which allocates a
             // message on the audio thread.
-            postAudioMessage (AudioMessageKind::stopPlayback);
+            postAudioMessage (AudioMessageKind::stopPlayback,
+                                   (int) transportRun.load (std::memory_order_relaxed));
         }
     }
 }
@@ -1417,7 +1459,8 @@ void MainComponent::renderScoreBlock(const ModelSnapshot& snap, float* SL, float
                         playheadAtEnd.store(false, std::memory_order_relaxed);
                         engine.reset(); publishPlayhead();
                         // M6: the preallocated mailbox (no allocation here)
-                        postAudioMessage (AudioMessageKind::stopPlayback);
+                        postAudioMessage (AudioMessageKind::stopPlayback,
+                                   (int) transportRun.load (std::memory_order_relaxed));
                         return;
                     }
                 }
@@ -1447,7 +1490,8 @@ void MainComponent::renderScoreBlock(const ModelSnapshot& snap, float* SL, float
                     playheadAtEnd.store(false, std::memory_order_relaxed);
                     engine.reset(); publishPlayhead();
                     // M6: the preallocated mailbox (no allocation here)
-                    postAudioMessage (AudioMessageKind::stopPlayback);
+                    postAudioMessage (AudioMessageKind::stopPlayback,
+                                   (int) transportRun.load (std::memory_order_relaxed));
                     return;
                 }
             }
@@ -1467,7 +1511,8 @@ void MainComponent::renderScoreBlock(const ModelSnapshot& snap, float* SL, float
                         playheadAtEnd.store(true, std::memory_order_relaxed);
                         engine.reset(); publishPlayhead();
                         // M6: the preallocated mailbox (no allocation here)
-                        postAudioMessage (AudioMessageKind::stopPlayback);
+                        postAudioMessage (AudioMessageKind::stopPlayback,
+                                   (int) transportRun.load (std::memory_order_relaxed));
                         return;
                     }
                 }
@@ -1486,7 +1531,8 @@ void MainComponent::renderScoreBlock(const ModelSnapshot& snap, float* SL, float
                     playheadAtEnd.store(true, std::memory_order_relaxed);
                     engine.reset(); publishPlayhead();
                     // M6: the preallocated mailbox (no allocation here)
-                    postAudioMessage (AudioMessageKind::stopPlayback);
+                    postAudioMessage (AudioMessageKind::stopPlayback,
+                                   (int) transportRun.load (std::memory_order_relaxed));
                     return;
                 }
             }

@@ -129,6 +129,10 @@ void MainComponent::commitPieceModel (const upic::PieceModel& m,
         document.selection().channel = channels.empty() ? -1 : channels.front().id;
         document.selection().sequence = sequences.empty() ? -1 : sequences.front().id;
         pages = m.pages;
+        // P0.1f: every page of the piece carries an identity of its own. A
+        // piece that was built by hand (or by an older version) may have
+        // pages without one; they get the first free id.
+        ensurePageIdsLocked();
         sampleSlots = m.sampleSlots;
     }
     // The frequency-table editor captured a page/space in the piece that was
@@ -412,8 +416,19 @@ void MainComponent::loadFile()
 // shell's work: the wording the user is told, and the commit - the codec
 // decodes the document (Source/PieceCodec.h) and the commit puts it in
 // force. A document that is not a piece leaves the current piece alone.
-bool MainComponent::loadFromURL (const juce::URL& url)
+bool MainComponent::loadFromURL (const juce::URL& url, bool reportToUser)
 {
+    // A failed load is a report, not just a four-second status line: the
+    // status line can be missed while the file dialog is closing. The GUI
+    // shows a warning; the headless hook passes reportToUser=false.
+    auto report = [this, reportToUser] (const juce::String& message)
+    {
+        flash (message);
+        if (reportToUser)
+            juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon,
+                                                    "Load UPIC piece", message);
+    };
+
     const auto read = upic::readDocument (url, (juce::int64) upic::limits::kMaxPieceBytes);
     if (! read.ok)
     {
@@ -424,17 +439,17 @@ bool MainComponent::loadFromURL (const juce::URL& url)
                 // v1.33.4 (M25): the file is not a piece at all - the
                 // current piece is kept, so a bad file cannot wipe the
                 // unsaved work.
-                flash ("Not a UPIC piece (the JSON is broken) - the current piece was kept");
+                report ("Not a UPIC piece (the JSON is broken) - the current piece was kept");
                 break;
 
             case upic::DocumentReadFailure::tooLargeText:
-                // the file's text is over the cap: the piece is kept and
-                // nothing is said (the old behaviour).
+                // the file's text is over the cap: the piece is kept.
+                report ("The file is too large to load - the current piece was kept");
                 break;
 
             default:
                 if (read.error.isNotEmpty())
-                    flash (read.error);
+                    report (read.error);
                 break;
         }
         return false;
@@ -447,18 +462,18 @@ bool MainComponent::loadFromURL (const juce::URL& url)
     {
         if (! loadFromVar (read.document))
         {
-            flash ("This file is not a UPIC piece - the current piece was kept");
+            report ("This file is not a UPIC piece - the current piece was kept");
             return false;
         }
     }
     catch (const std::exception& e)
     {
-        flash (std::string ("Could not load the piece: ") + e.what());
+        report (std::string ("Could not load the piece: ") + e.what());
         return false;
     }
     catch (...)
     {
-        flash ("Could not load the piece");
+        report ("Could not load the piece");
         return false;
     }
     return true;

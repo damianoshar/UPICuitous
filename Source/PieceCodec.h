@@ -232,6 +232,14 @@ namespace upic
                 newPages.push_back (upic::pageFromVar(pv, &renamed));
             }
             noteDrop ("page", "pages", (int) arr->size() - (int) newPages.size());
+            // P0.1f: the pages get their own identity. A page that does not
+            // carry one (an old piece) gets the id its place would give it,
+            // and the ids are made unique: the first page of an id keeps it,
+            // a duplicate gets a free one (and the rename is reported).
+            for (size_t pi = 0; pi < newPages.size(); ++pi)
+                if (newPages[pi].id <= 0)
+                    newPages[pi].id = (int) pi + 1;
+            renamed += upic::uniquifyIds (newPages, 1);
             // the arcs, the sieve zones and the arc points of the pages that
             // were loaded (the page's own parser caps them)
             for (int pi = 0; pi < (int) newPages.size(); ++pi)
@@ -551,7 +559,11 @@ namespace upic
         for (auto& w : m.waveforms) wa.add (upic::waveformToVar (w));
         for (auto& e : m.envelopes) ea.add (upic::envelopeToVar (e));
         for (auto& s : m.sampleSlots) if (s.loaded()) sa.add (upic::sampleSlotToVar (s, includeSampleAudio));
-        for (auto& p : m.pages) pa.add (pageToVar (p));
+        // P0.1f: the page's id is written only when it is not the id its
+        // place would give it, so an old piece is written byte for byte the
+        // way it was and a page that moved keeps its identity.
+        for (size_t i = 0; i < m.pages.size(); ++i)
+            pa.add (pageToVar (m.pages[i], (int) i + 1));
         o->setProperty("waveforms", wa);
         o->setProperty("envelopes", ea);
         // WP2: omitted for a piece that never made a table, so old files and

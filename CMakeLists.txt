@@ -4,7 +4,29 @@ project(UPICuitous VERSION 0.38.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>" CACHE STRING "" FORCE)
+
+# UPIC_ENABLE_ASAN builds the host (and the lab) with AddressSanitizer. MSVC
+# requires the DLL C runtime and a non-Debug configuration; the engine's ASan
+# pass uses the same switch.
+option(UPIC_ENABLE_ASAN "Build with AddressSanitizer" OFF)
+
+if (UPIC_ENABLE_ASAN)
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL" CACHE STRING "" FORCE)
+    if (MSVC)
+        add_compile_options(/fsanitize=address)
+        # The sanitizer enlarges stack frames; the integration suite keeps
+        # large Guerrero temporaries, so reserve a deeper stack for the pass.
+        add_link_options(/fsanitize=address /INCREMENTAL:NO /STACK:16777216)
+        add_compile_definitions(_DISABLE_VECTOR_ANNOTATION _DISABLE_STRING_ANNOTATION
+                                UPIC_ASAN=1)
+    else()
+        add_compile_options(-fsanitize=address -fno-omit-frame-pointer -g)
+        add_link_options(-fsanitize=address)
+    endif()
+    message(STATUS "UPICuitous: AddressSanitizer enabled")
+else()
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>" CACHE STRING "" FORCE)
+endif()
 
 # --- JUCE ---------------------------------------------------------------
 # If you have JUCE checked out locally at ./JUCE it will be used,
@@ -55,9 +77,115 @@ file(GLOB_RECURSE UPIC_SOURCES CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/Source/*.h"
 )
 
+# Optional Guerrero composition engine. The source tree may be supplied from a
+# sibling checkout; without it, the host builds with the integration disabled.
+set(GUERRERO_SOURCE_DIR "" CACHE PATH
+    "Path to Guerrero's Source directory (containing guerrero/upic/GuerreroUpicPlan.h)")
+if (NOT GUERRERO_SOURCE_DIR)
+    foreach(_guerrero_candidate
+        "${CMAKE_CURRENT_SOURCE_DIR}/../Source"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../guerrero/Source"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../../guerrero/Source"
+        "${CMAKE_CURRENT_SOURCE_DIR}/Guerrero/Source"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../Guerrero/Source")
+        if (EXISTS "${_guerrero_candidate}/guerrero/upic/GuerreroUpicPlan.h")
+            set(GUERRERO_SOURCE_DIR "${_guerrero_candidate}")
+            break()
+        endif()
+    endforeach()
+
+    # A workspace may keep the engine in a differently named sibling folder
+    # (for example <workspace>/<engine>/Source). Probe the siblings for any
+    # Source tree that carries the Guerrero UPIC planner, so renaming the
+    # engine folder cannot silently disable the integration.
+    if (NOT GUERRERO_SOURCE_DIR)
+        file(GLOB _guerrero_sibling_sources LIST_DIRECTORIES true
+             "${CMAKE_CURRENT_SOURCE_DIR}/../*/Source")
+        foreach(_guerrero_candidate IN LISTS _guerrero_sibling_sources)
+            if (EXISTS "${_guerrero_candidate}/guerrero/upic/GuerreroUpicPlan.h")
+                set(GUERRERO_SOURCE_DIR "${_guerrero_candidate}")
+                break()
+            endif()
+        endforeach()
+    endif()
+endif()
+
+if (GUERRERO_SOURCE_DIR AND EXISTS "${GUERRERO_SOURCE_DIR}/guerrero/upic/GuerreroUpicPlan.h")
+    get_filename_component(GUERRERO_SOURCE_DIR "${GUERRERO_SOURCE_DIR}" ABSOLUTE)
+    message(STATUS "Guerrero: integrating engine from ${GUERRERO_SOURCE_DIR}")
+    target_include_directories(UPICuitous PRIVATE "${GUERRERO_SOURCE_DIR}")
+    # CompositionIO.cpp includes the vendored, pinned nlohmann/json header.
+    target_include_directories(UPICuitous PRIVATE "${GUERRERO_SOURCE_DIR}/guerrero/third_party")
+    target_compile_definitions(UPICuitous PRIVATE GUERRERO_INTEGRATION=1)
+    set(GUERRERO_AVAILABLE TRUE)
+else()
+    message(WARNING "Guerrero engine not found; UPICuitous will build without Guerrero integration.")
+    list(REMOVE_ITEM UPIC_SOURCES
+        "${CMAKE_CURRENT_SOURCE_DIR}/Source/GuerreroUpicAdapter.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/Source/GuerreroUpicAdapter.h"
+        "${CMAKE_CURRENT_SOURCE_DIR}/Source/SelfTests/SelfTestGuerrero.cpp")
+    target_compile_definitions(UPICuitous PRIVATE GUERRERO_INTEGRATION=0)
+    set(GUERRERO_AVAILABLE FALSE)
+endif()
+
+# The development test hooks and the self-test. The stand-alone app and the
+# self-test build with the hooks on; a shipping configuration sets
+# -DUPIC_ALLOW_TEST_HOOKS=OFF, which removes every self-test translation unit
+# and leaves the hooks out of the headers (P3, test-hook isolation).
+option(UPIC_ALLOW_TEST_HOOKS "Compile the development test hooks and the self-test" ON)
+if (UPIC_ALLOW_TEST_HOOKS)
+    target_compile_definitions(UPICuitous PRIVATE UPIC_ALLOW_TEST_HOOKS=1)
+else()
+    target_compile_definitions(UPICuitous PRIVATE UPIC_ALLOW_TEST_HOOKS=0)
+    foreach(_entry IN LISTS UPIC_SOURCES)
+        get_filename_component(_name "${_entry}" NAME)
+        if (_name MATCHES "^SelfTest")
+            list(REMOVE_ITEM UPIC_SOURCES "${_entry}")
+        endif()
+    endforeach()
+endif()
+
 target_sources(UPICuitous PRIVATE ${UPIC_SOURCES})
 
+if (GUERRERO_AVAILABLE)
+    # The JUCE-free engine, shared by the performance host and CompositionLab.
+    set(GUERRERO_ENGINE_SOURCES
+        "${GUERRERO_SOURCE_DIR}/guerrero/core/Types.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/core/Curves.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/core/ThreadTransforms.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/core/CompositionIO.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/core/SoundMassRealization.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/core/RhythmicRealization.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/core/GenerationProvenance.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/core/Segmentation.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/core/Modulation.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/core/EventHash.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/core/OfflineRender.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/core/FormalPlan.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/core/FormalSection.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/generator/Generator.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/geometry/Geometry3D.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/geometry/Station3D.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/geometry/PointCloudIO.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/image/Pgm.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/image/Bmp.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/image/Contour.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/core/Spline.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/reduction/Reduction.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/upic/GuerreroUpicPlan.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/upic/CompositionMusicXml.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/upic/MidiExport.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/upic/MidiImport.cpp")
+    target_sources(UPICuitous PRIVATE ${GUERRERO_ENGINE_SOURCES})
+endif()
+
+# JUCE_MODAL_LOOPS_PERMITTED gates MessageManager::runDispatchLoopUntil, which
+# the headless self-test uses to deliver queued message-thread work (the WP7
+# check that drains a deferred preview cancellation). Enabling it only compiles
+# that support in; nothing in the app calls a modal loop. The Visual Studio
+# project leaves it at JUCE's default of 0, so both spellings are compiled.
 target_compile_definitions(UPICuitous PRIVATE
+    JUCE_MODAL_LOOPS_PERMITTED=1
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
     JUCE_VST3_CAN_REPLACE_VST2=0
@@ -136,3 +264,60 @@ endif()
 # to configure the project on macOS ("install TARGETS given no BUNDLE
 # DESTINATION for MACOSX_BUNDLE executable").
 install(TARGETS UPICuitous RUNTIME DESTINATION bin BUNDLE DESTINATION .)
+
+# --- CompositionLab: the composition laboratory (Phase 0) -------------------
+# A separate JUCE front-end that links the same JUCE-free engine and the
+# canonical composition document. Phase 0 ships the shell (load a document,
+# show its counts, run the scaffold generator); the score, generator lab, 3D
+# station and reductions arrive in later phases. The boundary gate scans
+# Source/, so this separate directory does not disturb the host manifests.
+option(UPIC_BUILD_COMPOSITION_LAB
+    "Build the CompositionLab composition laboratory" ON)
+
+if (UPIC_BUILD_COMPOSITION_LAB AND GUERRERO_AVAILABLE)
+    juce_add_gui_app(CompositionLab
+        VERSION ${PROJECT_VERSION}
+        COMPANY_NAME "UPICuitous"
+        BUNDLE_ID "org.upicuitous.compositionlab"
+        PRODUCT_NAME "CompositionLab"
+        ICON_BIG ""
+        ICON_SMALL ""
+    )
+    juce_generate_juce_header(CompositionLab)
+
+    file(GLOB_RECURSE COMPOSITION_LAB_SOURCES CONFIGURE_DEPENDS
+        "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/*.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/*.h")
+
+    target_sources(CompositionLab PRIVATE
+        ${COMPOSITION_LAB_SOURCES}
+        ${GUERRERO_ENGINE_SOURCES})
+
+    target_include_directories(CompositionLab PRIVATE
+        "${GUERRERO_SOURCE_DIR}"
+        "${GUERRERO_SOURCE_DIR}/guerrero/third_party")
+
+    target_compile_definitions(CompositionLab PRIVATE
+        GUERRERO_INTEGRATION=1
+        JUCE_WEB_BROWSER=0
+        JUCE_USE_CURL=0
+        JUCE_DISPLAY_SPLASH_SCREEN=0
+        JUCE_REPORT_APP_USAGE=0
+        JUCE_STRICT_REFCOUNTEDPOINTER=1)
+
+    target_link_libraries(CompositionLab PRIVATE
+        juce::juce_audio_utils
+        juce::juce_audio_devices
+        juce::juce_audio_basics
+        juce::juce_gui_extra
+        juce::juce_gui_basics
+        juce::juce_graphics
+        juce::juce_events
+        juce::juce_core
+        juce::juce_data_structures
+        PUBLIC
+            juce::juce_recommended_config_flags
+            juce::juce_recommended_warning_flags)
+
+    install(TARGETS CompositionLab RUNTIME DESTINATION bin BUNDLE DESTINATION .)
+endif()

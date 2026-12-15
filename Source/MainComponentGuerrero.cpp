@@ -1,0 +1,777 @@
+#include "MainComponent.h"
+
+#if GUERRERO_INTEGRATION
+
+#include "ApplicationPaths.h"
+#include "FilePickerService.h"
+#include "PickedFile.h"
+#include "GuerreroProjection.h"
+
+#include <algorithm>
+
+//==============================================================================
+// P0.2b: the message-thread half of the audio handoff.
+//
+// The composition is built into a bounded command stream once, here, and the
+// immutable snapshot is published through the same handover the model uses.
+// The audio thread never builds, allocates or parses.
+//==============================================================================
+
+//==============================================================================
+// P0.1g: the projections, behind one door.
+//
+// The three projections (the threads, the realized form, the discrete events)
+// differ only in WHAT they project. The host does the same three things
+// with every one of them: it projects, it binds the arcs to the canonical
+// document they came from, and it inserts them in one transaction.
+//==============================================================================
+namespace
+{
+    upic::GuerreroProjectionResult projectKind (const guerrero::Composition& c,
+                                                double pageSeconds,
+                                                upic::GuerreroProjectionKind kind)
+    {
+        switch (kind)
+        {
+            case upic::GuerreroProjectionKind::form:
+                return upic::projectCompositionForm (c, pageSeconds);
+            case upic::GuerreroProjectionKind::events:
+                return upic::projectCompositionEvents (c, pageSeconds);
+            case upic::GuerreroProjectionKind::threads:
+                break;
+        }
+        return upic::projectCompositionThreads (c, pageSeconds);
+    }
+
+    juce::String projectionLabel (upic::GuerreroProjectionKind kind)
+    {
+        switch (kind)
+        {
+            case upic::GuerreroProjectionKind::form:
+                return "Project the Guerrero form";
+            case upic::GuerreroProjectionKind::events:
+                return "Project the Guerrero events (approximate)";
+            case upic::GuerreroProjectionKind::threads:
+                break;
+        }
+        return "Project the Guerrero composition";
+    }
+}
+
+upic::GuerreroHostMaterial MainComponent::currentGuerreroMaterial() const
+{
+    upic::GuerreroHostMaterial material;
+
+    material.waveformId = document.selection().wave;
+    material.envelopeId = document.selection().envelope;
+    material.mode = drawMatMode;
+    material.sampleId = drawSampleId;
+    material.refFreq = drawRef;
+
+    // The PM part: the host's own chain. The toolbar carries the first
+    // stage's ratio and index, the feedback and the operator count.
+    material.pmRatio = pmRatioSlider.getValue();
+    material.pmIndex = pmIndexSlider.getValue();
+    material.pmFeedback = pmFeedbackSlider.getValue();
+    material.pmOps =
+        upic::phase_modulation::opsCountForItemId (pmOpsBox.getSelectedId());
+
+    // The index envelope: the toolbar's selection, or 0 - the amplitude
+    // envelope - when the toolbar says "(amp env)".
+    {
+        const int itemId = pmIndexEnvBox.getSelectedId();
+        int envId = 0;
+        if (itemId >= 2)
+        {
+            const juce::ScopedLock l (dataLock);
+            if (itemId - 2 < (int) envelopes.size())
+                envId = envelopes[(size_t)(itemId - 2)].id;
+        }
+        material.pmIndexEnvId = envId;
+    }
+
+    // The deeper stages of the chain: the toolbar carries only the first
+    // stage, so a selected PM arc's own values are used when there is one.
+    {
+        const int selected = score.getSelectedArc();
+        if (selected >= 0)
+        {
+            const juce::ScopedLock l (dataLock);
+            for (const auto& a : curPage().arcs)
+                if (a.id == selected && a.mode == 3)
+                {
+                    material.pmR2 = a.pmR2;
+                    material.pmR3 = a.pmR3;
+                    material.pmI2 = a.pmI2;
+                    material.pmI3 = a.pmI3;
+                    break;
+                }
+        }
+    }
+
+    return material;
+}
+
+void MainComponent::publishGuerreroSchedule()
+{
+    auto* snapshot = new upic::GuerreroScheduleSnapshot();
+    snapshot->generation = ++guerreroScheduleGeneration;
+
+    // The host material the events are played with: the current draw voice.
+    snapshot->material = currentGuerreroMaterial();
+
+    snapshot->voiceMaterials.reserve (guerreroVoiceMaterials.size());
+    for (const auto& entry : guerreroVoiceMaterials)
+        snapshot->voiceMaterials.push_back ({ entry.first, entry.second });
+
+    // The score overlay: one marker per sounded event, at the same sample
+    // positions the renderer plays. Built from the schedule, so the picture
+    // and the sound cannot disagree about where an event is.
+    std::vector<upic::score_render::EventMarker> markers;
+
+    if (guerreroDocument.hasDocument())
+    {
+        upic::GuerreroScheduleOptions options;
+        options.sampleRate = audioSampleRate();
+
+        auto built = upic::buildGuerreroSchedule (guerreroDocument.composition(),
+                                                  options);
+        if (built.success)
+        {
+            snapshot->commands = std::move (built.commands);
+
+            const double rate = juce::jmax (1.0, options.sampleRate);
+            for (const auto& command : snapshot->commands)
+            {
+                if (command.kind != upic::GuerreroCommandKind::NoteOn)
+                    continue;
+
+                upic::score_render::EventMarker marker;
+                marker.startSec = (double) command.sample / rate;
+                marker.endSec = (double) (command.sample + command.durationSamples) / rate;
+                marker.hz = command.frequencyHz;
+                markers.push_back (marker);
+            }
+        }
+        else
+        {
+            flash ("Guerrero schedule: " + juce::String (built.error));
+        }
+    }
+
+    score.setGuerreroEventMarkers (std::move (markers));
+    guerreroSchedulePublisher.publish (snapshot);
+}
+
+#if UPIC_ALLOW_TEST_HOOKS
+void MainComponent::setGuerreroCompositionForTest (guerrero::Composition value)
+{
+    guerreroDocument.setComposition (std::move (value));
+    publishGuerreroSchedule();
+}
+#endif
+
+#if UPIC_ALLOW_TEST_HOOKS
+void MainComponent::setGuerreroVoiceMaterialForTest (
+    std::int64_t voiceId, const upic::GuerreroHostMaterial& material)
+{
+    guerreroVoiceMaterials[voiceId] = material;
+    publishGuerreroSchedule();
+}
+#endif
+
+void MainComponent::projectGuerreroComposition()
+{
+    if (! guerreroDocument.hasDocument())
+    {
+        flash ("Load a Guerrero composition first");
+        return;
+    }
+
+    auto projected = upic::projectCompositionThreads (
+        guerreroDocument.composition(), curPage().durationSec);
+
+    if (! projected.success)
+    {
+        flash ("Guerrero projection: " + juce::String (projected.error));
+        return;
+    }
+
+    bindGuerreroProjection (projected.arcs, upic::GuerreroProjectionKind::threads);
+
+    const int added = insertGuerreroArcs (projected.arcs,
+                                          "Project the Guerrero composition");
+
+    if (added > 0 && projected.skipped > 0)
+        flash ("Projected " + juce::String (added) + " Guerrero threads; "
+               + juce::String ((int) projected.skipped)
+               + " did not fit the page");
+}
+
+#if UPIC_ALLOW_TEST_HOOKS
+int MainComponent::projectGuerreroCompositionForTest()
+{
+    if (! guerreroDocument.hasDocument())
+        return -1;
+
+    auto projected = upic::projectCompositionThreads (
+        guerreroDocument.composition(), curPage().durationSec);
+
+    if (! projected.success)
+        return -1;
+
+    bindGuerreroProjection (projected.arcs, upic::GuerreroProjectionKind::threads);
+
+    return insertGuerreroArcs (projected.arcs,
+                               "Project the Guerrero composition");
+}
+#endif
+
+void MainComponent::projectGuerreroForm()
+{
+    if (! guerreroDocument.hasDocument())
+    {
+        flash ("Load a Guerrero composition first");
+        return;
+    }
+
+    auto projected = upic::projectCompositionForm (
+        guerreroDocument.composition(), curPage().durationSec);
+
+    if (! projected.success)
+    {
+        flash ("Guerrero form projection: " + juce::String (projected.error));
+        return;
+    }
+
+    bindGuerreroProjection (projected.arcs, upic::GuerreroProjectionKind::form);
+
+    const int added = insertGuerreroArcs (projected.arcs,
+                                          "Project the Guerrero form");
+
+    if (added > 0 && projected.skipped > 0)
+        flash ("Projected " + juce::String (added) + " realized parts; "
+               + juce::String ((int) projected.skipped)
+               + " did not fit the page");
+}
+
+#if UPIC_ALLOW_TEST_HOOKS
+int MainComponent::projectGuerreroFormForTest()
+{
+    if (! guerreroDocument.hasDocument())
+        return -1;
+
+    auto projected = upic::projectCompositionForm (
+        guerreroDocument.composition(), curPage().durationSec);
+
+    if (! projected.success)
+        return -1;
+
+    bindGuerreroProjection (projected.arcs, upic::GuerreroProjectionKind::form);
+
+    return insertGuerreroArcs (projected.arcs,
+                               "Project the Guerrero form");
+}
+#endif
+
+void MainComponent::projectGuerreroEvents()
+{
+    if (! guerreroDocument.hasDocument())
+    {
+        flash ("Load a Guerrero composition first");
+        return;
+    }
+
+    auto projected = upic::projectCompositionEvents (
+        guerreroDocument.composition(), curPage().durationSec);
+
+    if (! projected.success)
+    {
+        flash ("Guerrero event projection: " + juce::String (projected.error));
+        return;
+    }
+
+    bindGuerreroProjection (projected.arcs, upic::GuerreroProjectionKind::events);
+
+    const int added = insertGuerreroArcs (
+        projected.arcs, "Project the Guerrero events (approximate)");
+
+    if (added > 0)
+    {
+        juce::String message = "Projected " + juce::String (added) + " note arcs";
+        if (projected.rests > 0)
+            message += "; " + juce::String ((int) projected.rests) + " rests omitted";
+        if (projected.skipped > 0)
+            message += "; " + juce::String ((int) projected.skipped) + " did not fit";
+        message += " (arcs cannot represent note-off/rest semantics)";
+        flash (message);
+    }
+}
+
+#if UPIC_ALLOW_TEST_HOOKS
+int MainComponent::projectGuerreroEventsForTest()
+{
+    if (! guerreroDocument.hasDocument())
+        return -1;
+
+    auto projected = upic::projectCompositionEvents (
+        guerreroDocument.composition(), curPage().durationSec);
+
+    if (! projected.success)
+        return -1;
+
+    bindGuerreroProjection (projected.arcs, upic::GuerreroProjectionKind::events);
+
+    return insertGuerreroArcs (
+        projected.arcs, "Project the Guerrero events (approximate)");
+}
+#endif
+
+//==============================================================================
+// P0.1g: the stale state of a projection.
+//
+// An arc that was projected from the canonical document remembers which
+// document it came from (the document's content identity). When the
+// document's content changes, those arcs are STALE: they do not show the
+// document any more. The host says so, and it can bake them again: the
+// stale arcs go and the projection is made anew from the current document.
+//
+// The identity is the document's CONTENT, so an undo (which brings the
+// earlier content back) makes the projection fresh again - nothing has to
+// be baked then.
+//==============================================================================
+void MainComponent::bindGuerreroProjection (std::vector<upic::GuerreroImportArc>& arcs,
+                                            upic::GuerreroProjectionKind kind) const
+{
+    const auto identity = guerreroDocument.identity();
+
+    // An identity of zero means the document's content could not be hashed.
+    // Nothing can be said about such a document, so nothing is bound.
+    if (identity == 0)
+        return;
+
+    for (auto& a : arcs)
+    {
+        a.documentBinding.bound = true;
+        a.documentBinding.documentIdentity = identity;
+        a.documentBinding.documentRevision = guerreroDocument.revision();
+        a.documentBinding.projection = (int) kind;
+    }
+}
+
+int MainComponent::staleGuerreroArcCount()
+{
+    const auto identity = guerreroDocument.identity();
+    if (identity == 0)
+        return 0;
+
+    int n = 0;
+    const juce::ScopedLock l (dataLock);
+    for (const auto& a : curPage().arcs)
+        if (isStaleGuerreroBinding (a.documentBinding, identity))
+            ++n;
+    return n;
+}
+
+// A binding is stale when it was projected from a DIFFERENT document and the
+// caller has neither frozen it nor adopted it. An adopted arc has no
+// projection to re-run, so it is never stale; a frozen one is kept as it is.
+bool MainComponent::isStaleGuerreroBinding (const upic::GuerreroDocumentBinding& binding,
+                                            std::uint64_t identity)
+{
+    return binding.bound
+        && ! binding.frozen
+        && binding.projection != (int) upic::GuerreroProjectionKind::adopted
+        && binding.documentIdentity != identity;
+}
+
+int MainComponent::freezeGuerreroProjection (bool frozen)
+{
+    const auto identity = guerreroDocument.identity();
+    if (identity == 0)
+    {
+        flash ("Load a Guerrero composition first");
+        return 0;
+    }
+
+    int changed = 0;
+    beginEdit (frozen ? "Freeze the Guerrero projection"
+                      : "Unfreeze the Guerrero projection");
+    {
+        const juce::ScopedLock l (dataLock);
+        for (auto& a : curPage().arcs)
+        {
+            if (! a.documentBinding.bound) continue;
+            if (a.documentBinding.projection == (int) upic::GuerreroProjectionKind::adopted)
+                continue;
+            if (a.documentBinding.frozen == frozen) continue;
+            a.documentBinding.frozen = frozen;
+            ++changed;
+        }
+    }
+
+    if (changed > 0)
+    {
+        refreshBoxes();
+        updateStatus();
+        score.repaint();
+        markModelChanged();
+        publishModelSnapshot();
+    }
+    endEdit();
+
+    flash ((frozen ? "Froze " : "Unfroze ") + juce::String (changed)
+           + " Guerrero arc(s)");
+    return changed;
+}
+
+int MainComponent::rebindGuerreroProjection()
+{
+    const auto identity = guerreroDocument.identity();
+    if (identity == 0)
+    {
+        flash ("Load a Guerrero composition first");
+        return 0;
+    }
+
+    int changed = 0;
+    beginEdit ("Rebind the Guerrero projection to the current document");
+    {
+        const juce::ScopedLock l (dataLock);
+        for (auto& a : curPage().arcs)
+        {
+            if (! a.documentBinding.bound) continue;
+            if (a.documentBinding.documentIdentity == identity
+                && a.documentBinding.documentRevision == guerreroDocument.revision())
+                continue;
+            a.documentBinding.documentIdentity = identity;
+            a.documentBinding.documentRevision = guerreroDocument.revision();
+            ++changed;
+        }
+    }
+
+    if (changed > 0)
+    {
+        refreshBoxes();
+        updateStatus();
+        score.repaint();
+        markModelChanged();
+        publishModelSnapshot();
+    }
+    endEdit();
+
+    flash ("Rebound " + juce::String (changed)
+           + " Guerrero arc(s) to the current document");
+    return changed;
+}
+
+// The workbench's freeze button is a toggle: a page whose bound projections
+// are all held is offered "Unfreeze", anything else "Freeze".
+bool MainComponent::hasFrozenGuerreroArcs()
+{
+    const juce::ScopedLock l (dataLock);
+    for (const auto& a : curPage().arcs)
+        if (a.documentBinding.bound
+            && a.documentBinding.projection != (int) upic::GuerreroProjectionKind::adopted
+            && a.documentBinding.frozen)
+            return true;
+    return false;
+}
+
+int MainComponent::adoptUnboundGuerreroArcs()
+{
+    const auto identity = guerreroDocument.identity();
+    if (identity == 0)
+    {
+        flash ("Load a Guerrero composition first");
+        return 0;
+    }
+
+    int changed = 0;
+    beginEdit ("Adopt the page's unbound Guerrero arcs");
+    {
+        const juce::ScopedLock l (dataLock);
+        for (auto& a : curPage().arcs)
+        {
+            // An arc with Guerrero provenance but no binding is a projection
+            // from a piece written before the binding existed.
+            if (a.documentBinding.bound || ! a.hasGuerrero) continue;
+            a.documentBinding.bound = true;
+            a.documentBinding.documentIdentity = identity;
+            a.documentBinding.documentRevision = guerreroDocument.revision();
+            a.documentBinding.projection = (int) upic::GuerreroProjectionKind::adopted;
+            ++changed;
+        }
+    }
+
+    if (changed > 0)
+    {
+        refreshBoxes();
+        updateStatus();
+        score.repaint();
+        markModelChanged();
+        publishModelSnapshot();
+    }
+    endEdit();
+
+    flash ("Adopted " + juce::String (changed)
+           + " unbound Guerrero arc(s) into the current document");
+    return changed;
+}
+
+void MainComponent::rebakeGuerreroDocument()
+{
+    if (! guerreroDocument.hasDocument())
+    {
+        flash ("Load a Guerrero composition first");
+        return;
+    }
+
+    const auto identity = guerreroDocument.identity();
+    if (identity == 0)
+    {
+        flash ("The Guerrero document has no identity: it cannot be re-baked");
+        return;
+    }
+
+    // The stale arcs of this page, and the projections that made them.
+    std::vector<int> staleIds;
+    std::vector<int> kinds;
+    double pageSeconds = 0.0;
+    {
+        const juce::ScopedLock l (dataLock);
+        pageSeconds = curPage().durationSec;
+        for (const auto& a : curPage().arcs)
+        {
+            if (! isStaleGuerreroBinding (a.documentBinding, identity)) continue;
+            staleIds.push_back (a.id);
+            if (std::find (kinds.begin(), kinds.end(), a.documentBinding.projection)
+                == kinds.end())
+                kinds.push_back (a.documentBinding.projection);
+        }
+    }
+
+    if (staleIds.empty())
+    {
+        flash ("The Guerrero projection on this page is fresh");
+        return;
+    }
+
+    // The projections are run in a fixed order, so the same re-bake always
+    // produces the same page.
+    std::sort (kinds.begin(), kinds.end());
+
+    beginEdit ("Re-bake the Guerrero projection");
+
+    int removed = 0;
+    {
+        const juce::ScopedLock l (dataLock);
+        auto& arcs = curPage().arcs;
+        arcs.erase (std::remove_if (arcs.begin(), arcs.end(),
+                                    [&staleIds] (const upic::Arc& a)
+                                    {
+                                        return std::find (staleIds.begin(), staleIds.end(), a.id)
+                                               != staleIds.end();
+                                    }),
+                    arcs.end());
+        removed = (int) staleIds.size();
+    }
+
+    int added = 0;
+    for (const int kind : kinds)
+    {
+        auto projected = projectKind (guerreroDocument.composition(), pageSeconds,
+                                      (upic::GuerreroProjectionKind) kind);
+        if (! projected.success)
+            continue;
+
+        bindGuerreroProjection (projected.arcs, (upic::GuerreroProjectionKind) kind);
+
+        int skipped = 0;
+        juce::String reason;
+        std::vector<int> ids;
+        added += insertGuerreroArcsInCommand (projected.arcs, &ids, skipped, reason);
+    }
+
+    if (removed > 0 || added > 0)
+    {
+        refreshBoxes();
+        updateStatus();
+        score.repaint();
+        markModelChanged();
+        publishModelSnapshot();
+    }
+
+    endEdit();
+
+    flash ("Re-baked the Guerrero projection: " + juce::String (removed)
+           + " stale arc(s) replaced by " + juce::String (added));
+}
+
+void MainComponent::undoGuerreroDocument()
+{
+    if (! guerreroDocument.undo())
+    {
+        flash ("No Guerrero document change to undo");
+        return;
+    }
+
+    publishGuerreroSchedule();
+    flash ("Guerrero document revision "
+           + juce::String ((int) guerreroDocument.revision()));
+}
+
+void MainComponent::redoGuerreroDocument()
+{
+    if (! guerreroDocument.redo())
+    {
+        flash ("No Guerrero document change to redo");
+        return;
+    }
+
+    publishGuerreroSchedule();
+    flash ("Guerrero document revision "
+           + juce::String ((int) guerreroDocument.revision()));
+}
+
+//==============================================================================
+// P0: the canonical composition document's file commands.
+//
+// These are deliberately separate from the UPIC piece's Save/Open: the
+// composition is the authoritative Guerrero document, while the piece is the
+// renderable projection. Loading one must never replace or invalidate the
+// other, and a failed parse leaves the current composition untouched.
+//==============================================================================
+
+void MainComponent::loadGuerreroDocumentWithDialog()
+{
+    juce::Component::SafePointer<MainComponent> sp (this);
+
+    upic::file_picker::openFile ("Load Guerrero composition",
+                                 upic::paths::documentsDirectory(),
+                                 "*.json",
+        [sp] (const juce::URL& url)
+        {
+            if (sp == nullptr)
+                return;
+
+            juce::String error;
+            if (! sp->guerreroDocument.loadFromURL (url, error))
+            {
+                sp->flash ("Guerrero composition not loaded: " + error);
+                return;
+            }
+
+            const auto& c = sp->guerreroDocument.composition();
+            sp->publishGuerreroSchedule();
+            // The workbench (when it is the one that asked) reloads its lists
+            // and its status from the document that just arrived.
+            sp->guerreroWorkbench.setDocument (&sp->guerreroDocument);
+            sp->refreshGuerreroWorkbench();
+            sp->flash ("Loaded the Guerrero composition: "
+                       + juce::String ((int) c.envelopes.size()) + " envelopes, "
+                       + juce::String ((int) c.threads.size()) + " threads, "
+                       + juce::String ((int) c.events.size()) + " events, "
+                       + juce::String ((int) c.masses.size()) + " masses, "
+                       + juce::String ((int) c.sections.size()) + " sections");
+        });
+}
+
+void MainComponent::saveGuerreroDocumentWithDialog()
+{
+    juce::Component::SafePointer<MainComponent> sp (this);
+
+    upic::file_picker::saveFile ("Save Guerrero composition",
+                                 upic::paths::documentsDirectory(),
+                                 "*.json",
+        [sp] (const juce::URL& url)
+        {
+            if (sp == nullptr)
+                return;
+
+            juce::String error;
+            if (! sp->guerreroDocument.saveToURL (url, error))
+            {
+                sp->flash ("Guerrero composition not saved: " + error);
+                return;
+            }
+
+            sp->flash ("Saved the Guerrero composition as "
+                       + upic::pickedFileName (url));
+        });
+}
+
+#endif // GUERRERO_INTEGRATION
+
+//==============================================================================
+// P2/H9 M1: the workbench shell.
+//==============================================================================
+void MainComponent::showGuerreroWorkbench()
+{
+    guerreroWorkbench.setDocument (&guerreroDocument);
+
+    std::function<void()> refresh = [this] { refreshGuerreroWorkbench(); };
+
+    guerreroWorkbench.onDocumentEdited = [this, refresh]
+    {
+        // A committed edit changes the canonical document: republish the
+        // schedule and refresh the shell's status (the stale count is ours).
+        publishGuerreroSchedule();
+        refresh();
+    };
+
+    // M5: the action bar uses the host's existing commands, never a copy.
+    guerreroWorkbench.onProjectThreads = [this, refresh] { projectGuerreroComposition(); refresh(); };
+    guerreroWorkbench.onProjectForm    = [this, refresh] { projectGuerreroForm(); refresh(); };
+    guerreroWorkbench.onProjectEvents  = [this, refresh] { projectGuerreroEvents(); refresh(); };
+    guerreroWorkbench.onRebake         = [this, refresh] { rebakeGuerreroDocument(); refresh(); };
+    guerreroWorkbench.onExport         = [this] { showExportInspector(); };
+
+    // M6: the document row. The file commands and the history are the host's;
+    // the load runs through the asynchronous picker, so the status is rebuilt
+    // when the picker answers (see loadGuerreroDocumentWithDialog).
+    guerreroWorkbench.onLoadDocument = [this] { loadGuerreroDocumentWithDialog(); };
+    guerreroWorkbench.onSaveDocument = [this] { saveGuerreroDocumentWithDialog(); };
+    guerreroWorkbench.onUndoDocument = [this, refresh]
+    {
+        // The history moves the document, so the lists reload as well as the
+        // status. A no-op undo leaves a half-typed editor alone.
+        const bool can = guerreroDocument.canUndo();
+        undoGuerreroDocument();
+        if (can)
+            guerreroWorkbench.setDocument (&guerreroDocument);
+        refresh();
+    };
+    guerreroWorkbench.onRedoDocument = [this, refresh]
+    {
+        const bool can = guerreroDocument.canRedo();
+        redoGuerreroDocument();
+        if (can)
+            guerreroWorkbench.setDocument (&guerreroDocument);
+        refresh();
+    };
+    guerreroWorkbench.onFreezeProjection = [this, refresh]
+    {
+        freezeGuerreroProjection (! hasFrozenGuerreroArcs());
+        refresh();
+    };
+    guerreroWorkbench.onAdoptArcs = [this, refresh] { adoptUnboundGuerreroArcs(); refresh(); };
+
+    refreshGuerreroWorkbench();
+    guerreroWorkbench.onClose = [this] { closeGuerreroWorkbench(); };
+    guerreroWorkbench.setBounds (getLocalBounds());
+    guerreroWorkbench.setVisible (true);
+    guerreroWorkbench.toFront (true);
+    guerreroWorkbench.grabKeyboardFocus();
+}
+
+void MainComponent::refreshGuerreroWorkbench()
+{
+    guerreroWorkbench.setStatus (upic::GuerreroWorkbench::statusFor (
+        guerreroDocument, staleGuerreroArcCount(), hasFrozenGuerreroArcs()));
+}
+
+void MainComponent::closeGuerreroWorkbench()
+{
+    guerreroWorkbench.setVisible (false);
+}

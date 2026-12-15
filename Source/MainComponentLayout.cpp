@@ -508,6 +508,10 @@ void MainComponent::buildScoreArea()
         publishModelSnapshot();
     };
     score.onUndo = [this]{ undo(); };
+#if GUERRERO_INTEGRATION
+    score.onRegenerateGuerrero = [this] (int arcId) { regenerateGuerreroArc (arcId); };
+    score.onEditGuerreroRecipe = [this] (int arcId) { openGuerreroDialog (arcId); };
+#endif
     score.onRedo = [this]{ redo(); };
     // WP8: the geometric transforms of the drawn curve. The app fills the
     // menu, so the File menu and the canvas show the same items, and it
@@ -794,6 +798,12 @@ MainComponent::~MainComponent()
     // the closed gate and never dereferences this partially torn-down object.
     closeAudioPreviewCallbackGate();
 
+    // R7.2 / host ASan: the audio selector observes the stand-alone host's
+    // device manager. The host is a later member, so without this reset the
+    // selector would outlive the manager and its destructor would remove a
+    // change listener from freed memory.
+    audioSelector.reset();
+
     // appLaf is a member, so it is destroyed before the Component base. Drop
     // the base class's weak reference first; otherwise the LookAndFeel
     // destructor sees a live owner and trips its debug assertion.
@@ -828,6 +838,10 @@ MainComponent::~MainComponent()
         standaloneAudioHost->close();
     snapshotPublisher.retireReader();
     snapshotPublisher.clear();
+#if GUERRERO_INTEGRATION
+    guerreroSchedulePublisher.retireReader (guerreroScheduleLive);
+    guerreroSchedulePublisher.clear();
+#endif
     previewRouter.retireReader();
     previewRouter.clear();
 }
@@ -2555,6 +2569,12 @@ void MainComponent::layoutOverlays (float s)
 
     // v1.30 (UPIC-54): MIDI + OSC settings overlay.
     settingsOverlay.setBounds(getLocalBounds());
+
+    // P2/H9 M1: the Guerrero workbench overlay (a full-window shell).
+#if GUERRERO_INTEGRATION
+    guerreroWorkbench.setBounds (getLocalBounds());
+#endif
+
     if (settingsOverlay.isVisible())
     {
         // R1.3: the card's contents are the overlay engine's.
@@ -2603,4 +2623,10 @@ void MainComponent::layoutOverlays (float s)
         clearCancelBtn.setBounds (toJuceRect (card.cancel));
         clearConfirmBtn.setBounds (toJuceRect (card.confirm));
     }
+
+#if GUERRERO_INTEGRATION
+    // Keep the Guerrero dialog fitted to the app when the window is resized.
+    if (guerreroOverlay != nullptr)
+        guerreroOverlay->setBounds (getLocalBounds());
+#endif
 }

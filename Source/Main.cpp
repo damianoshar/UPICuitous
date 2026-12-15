@@ -4,6 +4,15 @@
 #include "RecoveryRepository.h"
 #include "SelfTests/SelfTest.h"
 
+#include "guerrero/core/CompositionIO.h"
+
+#include <iostream>
+#include <atomic>
+
+#ifndef UPIC_ALLOW_TEST_HOOKS
+ #define UPIC_ALLOW_TEST_HOOKS 1
+#endif
+
 //==============================================================================
 // The documentation screenshots. The app renders its own window offscreen -
 // no window is shown, nothing is captured from the screen and no focus is
@@ -102,6 +111,55 @@ static int writeScreenshot (const juce::String& commandLine)
     return 4;
 }
 
+// Headless handoff check: load a V8 composition, compute the host document
+// identity and project it into the page, then report. This is the host's side
+// of the CompositionLab handoff without opening a window.
+static int checkHandoffDocument (const juce::String& commandLine)
+{
+    const auto args = juce::StringArray::fromTokens (commandLine, true);
+    const int i = args.indexOf ("--document-check");
+    if (i < 0 || i + 1 >= args.size())
+        return 1;
+
+    const juce::File file (args[i + 1].unquoted());
+    if (! file.existsAsFile())
+    {
+        std::cout << "FAIL the file does not exist: "
+                  << file.getFullPathName() << '\n';
+        return 1;
+    }
+
+    const auto loaded = guerrero::loadComposition (
+        file.loadFileAsString().toStdString());
+    if (! loaded.success)
+    {
+        std::cout << "FAIL " << loaded.error << '\n';
+        return 1;
+    }
+
+    const auto& c = loaded.composition;
+    upic::GuerreroDocument document;
+    document.setComposition (c);
+
+    std::cout << "document: " << (int) c.events.size() << " events, "
+              << (int) c.secondLayer.size() << " second-layer, "
+              << (int) c.meters.size() << " meters, "
+              << (int) c.phrases.size() << " phrases, "
+              << (int) c.segmentations.size() << " segments, "
+              << (int) c.rhythmGrids.size() << " grids, "
+              << (int) c.reductions.size() << " reductions, identity "
+              << document.identity() << '\n';
+
+    MainComponent component;
+    component.setSize (1280, 800);
+    component.setGuerreroCompositionForTest (c);
+    const int projected = component.projectGuerreroCompositionForTest();
+    const int stale = component.staleGuerreroArcCount();
+    std::cout << "projection: " << projected << " arc(s) inserted, "
+              << stale << " stale\n";
+    return projected > 0 ? 0 : 1;
+}
+
 class UpicApplication : public juce::JUCEApplication
 {
 public:
@@ -121,6 +179,71 @@ public:
             quit();
             return;
         }
+        if (commandLine.contains("--document-check"))
+        {
+            if (checkHandoffDocument (commandLine) != 0)
+                std::exit (1);
+            quit();
+            return;
+        }
+        if (commandLine.contains ("--device-check"))
+        {
+            // The device pass: open the platform's default output, let it run
+            // briefly and count the callbacks. No device in the environment is
+            // reported, not treated as a failure.
+            juce::AudioDeviceManager manager;
+            const auto error = manager.initialiseWithDefaultDevices (0, 2);
+            if (error.isNotEmpty())
+            {
+                std::cout << "device: unavailable (" << error << '\n';
+                quit();
+                return;
+            }
+
+            struct Counter : public juce::AudioIODeviceCallback
+            {
+                std::atomic<int> blocks { 0 };
+                std::atomic<juce::int64> frames { 0 };
+
+                void audioDeviceAboutToStart (juce::AudioIODevice*) override {}
+                void audioDeviceStopped() override {}
+                void audioDeviceIOCallbackWithContext (
+                    const float* const*, int, float* const* outputChannels,
+                    int totalNumOutputChannels, int numSamples,
+                    const juce::AudioIODeviceCallbackContext&) override
+                {
+                    for (int channel = 0; channel < totalNumOutputChannels;
+                         ++channel)
+                        if (outputChannels[channel] != nullptr)
+                            std::memset (outputChannels[channel], 0,
+                                         (size_t) numSamples * sizeof (float));
+                    ++blocks;
+                    frames += numSamples;
+                }
+            } counter;
+
+            manager.addAudioCallback (&counter);
+            juce::Thread::sleep (1500);
+            manager.removeAudioCallback (&counter);
+            auto* device = manager.getCurrentAudioDevice();
+            std::cout << "device: " << (device != nullptr ? device->getTypeName()
+                                                          : juce::String ("-"))
+                      << " / "
+                      << (device != nullptr ? device->getName()
+                                            : juce::String ("-"))
+                      << " rate "
+                      << (device != nullptr ? device->getCurrentSampleRate() : 0.0)
+                      << " block "
+                      << (device != nullptr ? device->getCurrentBufferSizeSamples()
+                                            : 0)
+                      << " blocks " << counter.blocks.load() << " frames "
+                      << (juce::int64) counter.frames.load() << '\n';
+            manager.closeAudioDevice();
+            quit();
+            return;
+        }
+
+#if UPIC_ALLOW_TEST_HOOKS
         if (commandLine.contains("--selftest"))
         {
             // The headless checks live in SelfTest.cpp - they are much too
@@ -130,6 +253,7 @@ public:
             quit();
             return;
         }
+#endif
         // F5: the app remembers the toolbar's fold levels and the view
         // toggles. The plugin leaves the file alone (a host session owns its
         // own window), and the selftest never enables it.

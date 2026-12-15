@@ -64,6 +64,16 @@ void upic::SelfTest::writeLine (const juce::String& line)
         logStream->write (utf8.getAddress(), (size_t) utf8.sizeInBytes() - 1);
         logStream->flush();
     }
+
+    // A run that dies (a stack overflow, a crash in a device callback) can be
+    // asked to echo every line to stderr as well: the debugger's console then
+    // shows the check it died in, while the file keeps the same lines.
+    if (std::getenv ("UPIC_SELFTEST_ECHO") != nullptr)
+    {
+        const auto utf8 = line.toUTF8();
+        std::fwrite (utf8.getAddress(), 1, (size_t) utf8.sizeInBytes() - 1, stderr);
+        std::fflush (stderr);
+    }
 }
 
 void upic::SelfTest::check (bool ok, const juce::String& name, const juce::String& detail)
@@ -107,6 +117,7 @@ int upic::runSelfTest()
     upic::runDspChecks (t);
     upic::runAudioThreadChecks (t);
     upic::runLoadedPieceChecks (t);
+    upic::runScoreExportChecks (t);
     upic::runLegacyFixtureChecks (t);
     upic::runThreadValueChecks (t);
     upic::runPieceStateChecks (t);
@@ -286,6 +297,14 @@ int upic::runSelfTest()
     upic::runTransportChecks (t);
     upic::runTransportStateChecks (t);
     upic::runChooserChecks (t);
+    // Guerrero engine -> UPIC arc checks (only when the engine is present).
+#if GUERRERO_INTEGRATION
+    upic::runGuerreroChecks (t);
+    upic::runGuerreroDialogChecks (t);   // the parameter dialog and its transactions
+    upic::runGuerreroDocumentChecks (t); // the canonical composition document
+    upic::runGuerreroScheduleChecks (t); // the event scheduler's timing core
+    upic::runGuerreroProjectionChecks (t); // threads -> host arcs
+#endif
     // R1.3 last: the overlay suite opens the audio device selector and
     // refreshes the MIDI device list, and nothing after it should see that.
     upic::runOverlayLayoutCharacterizationChecks (t);

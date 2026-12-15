@@ -1226,6 +1226,7 @@ struct SelfTestAccess
 
     // --- the page, the banks and the selection ----------------------------
     static int pageCount (const MainComponent& mc)                { return (int) mc.pages.size(); }
+    static double pageDuration (const MainComponent& mc)          { return mc.curPage().durationSec; }
     static int pageArcCount (const MainComponent& mc, int page)
     {
         if (page < 0 || page >= (int) mc.pages.size()) return -1;

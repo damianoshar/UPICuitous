@@ -41,6 +41,7 @@ namespace upic
     void runDspChecks (SelfTest& t);
     void runAudioThreadChecks (SelfTest& t);
     void runLoadedPieceChecks (SelfTest& t);
+    void runScoreExportChecks (SelfTest& t);
     void runLegacyFixtureChecks (SelfTest& t); // the v0.29 file compatibility guard
     void runThreadValueChecks (SelfTest& t);
     void runPieceStateChecks (SelfTest& t);
@@ -157,6 +158,11 @@ namespace upic
     void runTransportChecks (SelfTest& t);
     void runTransportStateChecks (SelfTest& t);
     void runChooserChecks (SelfTest& t);
+    void runGuerreroChecks (SelfTest& t);   // Guerrero engine -> UPIC arc
+    void runGuerreroDialogChecks (SelfTest& t);   // the parameter dialog and its transactions
+    void runGuerreroDocumentChecks (SelfTest& t); // the canonical composition document
+    void runGuerreroScheduleChecks (SelfTest& t); // the event scheduler's timing core
+    void runGuerreroProjectionChecks (SelfTest& t); // threads -> host arcs
 
     // Runs every check and returns the number of failures (0 = all passed).
     // The log of the run is written to <temp>/upic_selftest.txt.

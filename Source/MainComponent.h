@@ -1,5 +1,7 @@
 #pragma once
 #include <JuceHeader.h>
+#include "GuerreroImport.h"
+#include "GuerreroDocument.h"
 #include <atomic>
 #include <cstdint>
 #include <cstring>
@@ -12,6 +14,8 @@
 #include "UpicEngine.h"
 #include "DocumentSession.h"
 #include "ModelSnapshot.h"
+#include "GuerreroEventRenderer.h"
+#include "GuerreroWorkbench.h"
 #include "ScoreEditor.h"
 #include "ScoreViewBar.h"
 #include "Knob.h"
@@ -51,6 +55,19 @@
 #include "PreviewRouter.h"         // R6.3: the preview routes
 #include "AudioRuntime.h"          // R6.4: the audio runtime's lifecycle
 #include "StandaloneAudioHost.h"    // R7.2: the stand-alone audio device's adapter
+
+// The Guerrero engine is optional. CMake defines GUERRERO_INTEGRATION to 1
+// when it finds the companion source tree and to 0 when it does not; the
+// Visual Studio project defines neither, so the default is 0 here. Without
+// this the compiler would take the undefined name for 0 anyway, but it
+// would warn about it on every use.
+#ifndef UPIC_ALLOW_TEST_HOOKS
+ #define UPIC_ALLOW_TEST_HOOKS 1
+#endif
+
+#ifndef GUERRERO_INTEGRATION
+ #define GUERRERO_INTEGRATION 0
+#endif
 
 //==============================================================================
 // WP7: the audio preview routes moved to their own owner in R6.3
@@ -480,6 +497,93 @@ public:
     static StemExport exportStemsToDir (const juce::File& dir, const ExportModel& model,
                                         const std::function<bool (int percent)>& progress = {});
 
+    //--------------------------------------------------------------------------
+    // The score exports (MIDI and MusicXML).
+    //
+    // Arcs are continuous pitch contours over score seconds; both file formats
+    // hold discrete notes, so the exports are a projection - like the piece
+    // itself - and every loss is reported, never silent. The export issue
+    // matrix:
+    //
+    //   pitch            rounded to the nearest semitone (quantisedSteps)
+    //   glide            read on a fixed grid; the contour becomes a run of
+    //                    notes (stepSeconds), repeated pitches are merged
+    //   out of 0..127    clamped and counted (clampedPitches)
+    //   envelope         NOT exported (neither format has one)
+    //   wavetable        NOT exported (MIDI: program 0; MusicXML: no instrument)
+    //   PM / modulators  NOT exported (only the arc's own pitch line is)
+    //   Live arcs        NOT exported: a performance source, not a score
+    //   page time warp   NOT exported: the files are in score time
+    //   intensity        the note velocity (MIDI) / a fixed velocity (MusicXML)
+    //   polyphony        MIDI: one track per arc; MusicXML: one part per arc.
+    //                    MusicXML notes that cross a bar line are split and
+    //                    tied; the bar grid is 4/4.
+    //--------------------------------------------------------------------------
+    struct ExportNote
+    {
+        double start = 0.0;   // score seconds
+        double end = 0.0;
+        int pitch = 0;        // MIDI note number 0..127
+        int velocity = 0;     // 1..127
+    };
+
+    struct ExportLine
+    {
+        int arcId = 0;
+        int mode = 0;         // 0 = Osc, 1 = Sample, 3 = PM
+        std::vector<ExportNote> notes;
+    };
+
+    struct ExportReport
+    {
+        int arcs = 0;              // arcs considered on the page
+        int lines = 0;             // exported lines (one per arc)
+        int notes = 0;             // note pairs written
+        int skippedLive = 0;       // Live arcs (a performance source)
+        int skippedEmpty = 0;      // arcs with no usable contour
+        int clampedPitches = 0;    // steps outside MIDI 0..127, clamped
+        int quantisedSteps = 0;    // steps rounded to the nearest semitone
+        double stepSeconds = 0.0;  // the pitch grid the contour was read on
+        bool warpIgnored = false;  // the page's time warp is not in the file
+        juce::String summary() const;
+    };
+
+    // The projection both formats share: every playable arc becomes a line of
+    // discrete notes on the pitch grid. Pure (no I/O, no model access).
+    static bool projectPageToLines (const upic::Page& page,
+                                    double stepSeconds,
+                                    std::vector<ExportLine>& lines,
+                                    ExportReport& report);
+
+    // Standard MIDI file: a conductor track (tempo, 4/4) and one track per
+    // exported line.
+    static bool buildMidiFile (const upic::Page& page,
+                               double stepSeconds,
+                               juce::MidiFile& out,
+                               ExportReport& report);
+
+    // MusicXML 4.0 partwise score: one part per exported line, 4/4 measures,
+    // notes split and tied at bar lines. `musicXmlText` adds the declaration
+    // and the MusicXML doctype to the element tree.
+    static bool buildMusicXmlFile (const upic::Page& page,
+                                   double stepSeconds,
+                                   juce::XmlElement& out,
+                                   ExportReport& report);
+    static juce::String musicXmlText (const juce::XmlElement& score);
+
+    // The File-menu commands: choose a target and write it as a job.
+    void exportMidiWithDialog();
+    void exportMusicXmlWithDialog();
+
+    // The export inspector: the projection's losses before anything is
+    // written, plus what neither format can carry. The text is pure (the
+    // self-test checks it); the panel opens with the two export commands.
+    static juce::String exportInspectorText (const upic::Page& page,
+                                             double stepSeconds,
+                                             const std::vector<ExportLine>& lines,
+                                             const ExportReport& report);
+    void showExportInspector();
+
     // The sample decode, off the message thread: the file is decoded into
     // the import, and the message thread installs it in the slot.
     struct SampleImport
@@ -567,9 +671,16 @@ public:
 
     void paint(juce::Graphics& g) override;
     void resized() override;
+    bool keyPressed (const juce::KeyPress& key) override;
     void timerCallback() override;
     // P1: Escape leaves a focus view when no overlay or value editor owns it.
     bool keyPressed (const juce::KeyPress& k) override;
+
+    // The handoff relies on 64-bit atomics being lock-free; every JUCE 8 target
+    // (Windows, macOS, arm64 Android) provides that. If a target ever does not,
+    // fail the build rather than silently taking a lock on the audio thread.
+    static_assert (std::atomic<uint64_t>::is_always_lock_free,
+                   "the audio handoff requires lock-free 64-bit atomics");
 
 private:
     // --- construction ---
@@ -852,7 +963,8 @@ private:
     struct AudioMessage
     {
         AudioMessageKind kind = AudioMessageKind::none;
-        int generation = 0;  // the page epoch (the guard against a late page)
+        int generation = 0;  // pageChanged: the page epoch; stopPlayback: the
+                             // transport run that raised the stop
         int page = 0;
     };
     static constexpr int kAudioMessageSlots = 32;
@@ -899,7 +1011,13 @@ private:
             switch (slot.kind)
             {
                 case AudioMessageKind::stopPlayback:
-                    stopPlayback (true);
+                    // The request belongs to the transport run that raised it. If the user
+                    // has started a new run since, the message is stale: applying it
+                    // would stop playback that only just began. `generation` carries
+                    // the run id for this kind.
+                    if (slot.generation
+                        == transportRun.load (std::memory_order_relaxed))
+                        stopPlayback (true);
                     break;
 
                 case AudioMessageKind::pageChanged:
@@ -1035,6 +1153,11 @@ private:
     // The job that is running and the thread itself (one job at a time).
     upic::JobRunner jobs;
     std::atomic<int> pageEpoch { 0 };               // message -> audio
+
+    // audio <-> message: the transport run, so a queued stop from an earlier
+    // run cannot stop a run that began after it was posted.
+    std::atomic<std::uint32_t> transportRun { 0 };
+
     int seenPageEpoch = -1;                         // audio
     int audioPage = 0;                              // audio thread's page
     double audioPlayhead = 0.0;                     // audio thread's playhead
@@ -1583,6 +1706,14 @@ private:
 
     upic::Page& curPage();
     const upic::Page& curPage() const;
+    // P0.1f: the next free page id. A page's index is its place and a place
+    // moves; the id is the page's own identity inside the piece. The caller
+    // holds the model lock.
+    int nextPageIdLocked() const;
+    // Gives every page an id if it does not have one yet (an old piece that
+    // was loaded, or a page that was built by hand). The caller holds the
+    // model lock.
+    void ensurePageIdsLocked();
     void refreshBoxes();
     void refreshScoreBinding();
     void updateStatus();
@@ -1745,6 +1876,9 @@ private:
     void pushAmbitus();               // v1.33: the page's ambitus
     void pushWarp();                 // v1.33: the page's acceleration
     void runGenerator(int kind);      // procedural arc generation (nUPIC-style)
+
+    // --- Guerrero integration -------------------------------------------
+    // Guerrero import is declared in the public section below.
     void exportStems();               // one WAV per voice into a folder
     void flash(const juce::String& m); // transient status message (4s)
     void startPlayback(), stopPlayback(bool fromAudio = false);
@@ -1757,7 +1891,7 @@ private:
     // R4.2: the load's file adapter - the shell's half. The adapter itself
     // is the edge's (Source/DocumentRepository.h): this is the wording the
     // user is told and the commit that puts the document in force.
-    bool loadFromURL (const juce::URL& url);
+    bool loadFromURL (const juce::URL& url, bool reportToUser = true);
     void ensureLiveInputFor(std::function<void(bool)> done);
     void requestLiveInput(std::function<void(bool)> done);
     bool enableDeviceInputs();
@@ -1769,6 +1903,258 @@ private:
     juce::String takeName();
 
 public:
+    // --- Guerrero integration -------------------------------------------
+    // Insert arcs produced by the Guerrero composition engine inside ONE undo
+    // transaction, following the runGenerator() mutation contract.
+    //
+    // upic::GuerreroImportArc is the single import contract (GuerreroImport.h),
+    // so this header depends on neither the Guerrero headers nor a second
+    // conversion representation.
+    //
+    // Everything the host owns is decided here: ids come from Page::nextArcId,
+    // material selection comes from the current draw voice, and the page arc cap
+    // and per-arc point cap are enforced before mutation. Arcs that cannot be
+    // inserted are skipped and counted; if nothing is inserted the piece is not
+    // marked dirty and no undo entry is created.
+    //
+    // Returns the number of arcs actually inserted.
+    // Each GuerreroImportArc carries its own optional provenance, so one
+    // generator run can describe several arcs independently.
+    int insertGuerreroArcs(const std::vector<upic::GuerreroImportArc>& arcs,
+                           const juce::String& label,
+                           std::vector<int>* insertedIds = nullptr);
+
+    // The body of the insert, for a command that is already open: a command
+    // that does more than one thing (the re-bake removes arcs and projects
+    // again) is still ONE undo step, and the dispatcher does not nest
+    // transactions. The caller owns the transaction and the publishing.
+    int insertGuerreroArcsInCommand (const std::vector<upic::GuerreroImportArc>& arcs,
+                                     std::vector<int>* insertedIds,
+                                     int& skipped,
+                                     juce::String& lastReason);
+
+#if GUERRERO_INTEGRATION
+    // Generate a Guerrero envelope and a confined seed curve, convert the seed
+    // into an arc and insert it: the complete engine -> host pipeline behind
+    // one call. Uses the default recipe; the dialog path is openGuerreroDialog.
+    void runGuerreroGenerator();
+
+    // Open the Guerrero parameter dialog. `arcId == 0` creates a new arc from
+    // the default recipe; any other value loads that arc's stored recipe for
+    // editing. Refuses arcs that cannot be regenerated (legacy, malformed,
+    // unsupported version, or geometry edited by the user) and explains why.
+    void openGuerreroDialog (int arcId);
+
+    // P0: the canonical Guerrero composition document's file commands. The
+    // document is the authoritative musical model, separate from the UPIC
+    // projection in the piece; a failed load leaves the previous document
+    // untouched. Projection into the piece is a later P0 step.
+    void loadGuerreroDocumentWithDialog();
+    void saveGuerreroDocumentWithDialog();
+
+    // P0.2b: build and publish the audio schedule from the current canonical
+    // composition. Called after a load and when Play starts. The audio thread
+    // takes the immutable snapshot and renders it; this build runs on the
+    // message thread.
+    void publishGuerreroSchedule();
+
+    // P0.2j: the host material the Guerrero events are played with: the
+    // current draw voice. The PM part carries the host's own chain - the
+    // operator count, the first stage's ratio and index, the deeper stages
+    // of the selected PM arc when there is one, and the index envelope.
+    upic::GuerreroHostMaterial currentGuerreroMaterial() const;
+
+    // P0.1b: project the loaded composition's threads into the current page as
+    // arcs, in one undo transaction. Events/masses/sections are not projected
+    // (an arc cannot represent rests or note-offs losslessly).
+    void projectGuerreroComposition();
+
+    // P0.1c: project the realized formal sections (or masses when no sections
+    // exist) into the current page, in one undo transaction.
+    void projectGuerreroForm();
+
+    // P0.1d: project discrete events as one short arc per note (approximate;
+    // rests are omitted and counted).
+    void projectGuerreroEvents();
+
+    // P0.1e: document-level undo/redo over the canonical composition.
+    void undoGuerreroDocument();
+    void redoGuerreroDocument();
+
+    // P0.1g: the stale state of a projection. An arc that was projected
+    // from the canonical document remembers which document it came from, so
+    // the host can tell a fresh projection from a stale one - and bake the
+    // stale arcs again from the current document.
+    void bindGuerreroProjection (std::vector<upic::GuerreroImportArc>& arcs,
+                                 upic::GuerreroProjectionKind kind) const;
+    int staleGuerreroArcCount();
+    void rebakeGuerreroDocument();
+
+    // P0.1g+: freeze a projection against document changes, rebind it to the
+    // current document without re-projecting, and adopt arcs that were saved
+    // before the binding existed (the migration path).
+    static bool isStaleGuerreroBinding (const upic::GuerreroDocumentBinding& binding,
+                                        std::uint64_t identity);
+    int freezeGuerreroProjection (bool frozen);
+    int rebindGuerreroProjection();
+    int adoptUnboundGuerreroArcs();
+
+    // True when at least one bound projection is frozen. The workbench's
+    // freeze button is a toggle: it unfreezes when everything is held.
+    bool hasFrozenGuerreroArcs();
+
+    // P2/H9: the workbench overlay (the document header, the six tabs, the
+    // inspector/status and the two action rows). It edits the canonical
+    // Guerrero document, so every change is one validated, undoable revision.
+    void showGuerreroWorkbench();
+    void closeGuerreroWorkbench();
+
+    // Rebuild the workbench's status and its action row from the current
+    // document and page. Called when it opens, after its edits, and when a
+    // file command it started finishes.
+    void refreshGuerreroWorkbench();
+
+    // Remove and destroy the parameter dialog if one is open. Safe to call
+    // when nothing is open.
+    //
+    // `generation` is the identity of the dialog requesting the close. A
+    // deferred close passes the generation it was created with, so a stale
+    // request cannot close a dialog that opened afterwards. Zero means "close
+    // whatever is current".
+    void closeGuerreroDialog (int generation = 0);
+
+    // Apply a recipe to the model.
+    //
+    // `arcId == 0` inserts a new arc. Otherwise the arc keeps its host id and
+    // all sound-material overrides; only its geometry and stored recipe are
+    // replaced, in a single undoable transaction. On failure `error` explains
+    // why and the model is untouched.
+    bool applyGuerreroRecipe (int arcId, const upic::GuerreroRecipe& recipe,
+                              juce::String& error);
+
+    // Mark any Guerrero arc whose geometry no longer matches the fingerprint
+    // recorded at generation time. Called from endEdit(), so every edit path
+    // is covered by one place rather than by instrumenting each tool.
+    void markEditedGuerreroGeometry();
+
+    // The active parameter dialog, when one is open. Typed as juce::Component
+    // so this header does not depend on the dialog's widget layout.
+    std::unique_ptr<juce::Component> guerreroOverlay;
+
+    // P0: the canonical Guerrero composition document (the engine's V7
+    // document), separate from the UPIC projection in the piece. Loaded and
+    // saved through the File menu; not yet projected into arcs/events.
+    upic::GuerreroDocument guerreroDocument;
+
+    // P2/H9 M1: the workbench shell over the canonical document.
+    upic::GuerreroWorkbench guerreroWorkbench;
+
+    // P0.2b: the audio-thread renderer and the immutable schedule handover.
+    // `guerreroScheduleLive` is audio-thread owned; the publisher is message
+    // thread owned.
+    upic::GuerreroEventRenderer guerreroRenderer;
+    SnapshotHandover<upic::GuerreroScheduleSnapshot> guerreroSchedulePublisher;
+    upic::GuerreroScheduleSnapshot* guerreroScheduleLive = nullptr;
+    std::uint64_t guerreroScheduleGeneration = 0;
+
+    // P0.2e: per-voice host material overrides, copied into the schedule
+    // snapshot on publication. Voices without an entry use the current draw
+    // voice (`snapshot.material`).
+    std::map<std::int64_t, upic::GuerreroHostMaterial> guerreroVoiceMaterials;
+
+    // Page context captured when the dialog opened. Arc ids are page-local and
+    // the transport can advance the active page during playback, so an Apply
+    // must be bound to the page the dialog was opened on - otherwise the same
+    // id on another page would receive the edit.
+    int    guerreroTargetPage = -1;
+    int    guerreroTargetEpoch = -1;
+    int    guerreroTargetArcCount = -1;
+    double guerreroTargetDuration = -1.0;
+    bool guerreroTargetUnchanged() const;
+
+    // Identity of the dialog currently open (0 when none has ever been shown).
+    // Deferred closes compare against it so a late callback cannot destroy a
+    // dialog that replaced the one which scheduled it.
+    int guerreroOverlayGeneration = 0;
+
+    // Test hooks for the dialog lifecycle.
+#if UPIC_ALLOW_TEST_HOOKS
+    int guerreroOverlayGenerationForTest() const { return guerreroOverlayGeneration; }
+    upic::GuerreroWorkbench& guerreroWorkbenchForTest() { return guerreroWorkbench; }
+    upic::GuerreroDocument& guerreroDocumentForTest() { return guerreroDocument; }
+    int freezeGuerreroProjectionForTest (bool frozen) { return freezeGuerreroProjection (frozen); }
+    int rebindGuerreroProjectionForTest() { return rebindGuerreroProjection(); }
+    int adoptUnboundGuerreroArcsForTest() { return adoptUnboundGuerreroArcs(); }
+    int clearGuerreroBindingsForTest();
+#endif
+#endif
+
+    // Regenerate one Guerrero arc from its stored recipe, in place: the host id
+    // and all sound-material overrides are preserved, only the geometry is
+    // replaced. Refuses legacy records, malformed records, unsupported recipe
+    // versions and arcs whose geometry the user has edited.
+    //
+    // Returns false with a flash message explaining which check refused it.
+    bool regenerateGuerreroArc (int arcId);
+
+    // --- test hooks for the Guerrero self-test -------------------------
+#if UPIC_ALLOW_TEST_HOOKS
+    void transformPageForTest (int op) { transformPage (op); }
+    bool guerreroArcGeometryEditedForTest (int arcId) const;
+    uint64_t guerreroArcHashForTest (int arcId) const;
+
+    // Hash computed from the CURRENT points, unlike guerreroArcHashForTest() which
+    // returns the stored provenance hash. Needed to prove whether an apply really
+    // rewrote the geometry.
+    uint64_t guerreroArcLiveHashForTest (int arcId) const;
+    bool guerreroArcHasProvenanceForTest (int arcId) const;
+
+    // Test hook: replace an arc's stored recipe WITHOUT touching its geometry or
+    // fingerprint. Lets a test present a recipe whose regeneration would be
+    // impossible on the current page, which is how the apply ordering is
+    // verified (an unchanged recipe must return before any generation).
+    bool setGuerreroRecipeForTest (int arcId, const upic::GuerreroRecipe& recipe);
+
+#if GUERRERO_INTEGRATION
+    // These hooks name engine types (the composition and the host material),
+    // so they exist only when the engine is compiled in. The Guerrero hooks
+    // below them use plain data and stay available either way.
+    //
+    // P0.2b test hook: install a composition and publish its audio schedule.
+    void setGuerreroCompositionForTest (guerrero::Composition value);
+
+    // P0.2e test hook: assign a host material to one Guerrero voice and
+    // republish the schedule.
+    void setGuerreroVoiceMaterialForTest (
+        std::int64_t voiceId, const upic::GuerreroHostMaterial& material);
+
+    // P0.2j test hook: the material the Guerrero events would be played with
+    // right now - the current draw voice.
+    upic::GuerreroHostMaterial guerreroMaterialForTest() const
+    {
+        return currentGuerreroMaterial();
+    }
+#endif
+
+    // P0.1b test hook: project the installed composition; returns the number
+    // of arcs inserted, or -1 when nothing could be projected.
+    int projectGuerreroCompositionForTest();
+
+    // P0.1c test hook: project the realized form.
+    int projectGuerreroFormForTest();
+
+    // P0.1d test hook: project discrete events as short arcs.
+    int projectGuerreroEventsForTest();
+
+    // Test hooks for page identity: add a copy of the current page (so arc ids
+    // overlap) and switch to it without going through the transport. The page
+    // switch itself is setCurrentPageForTest() above: it already exists for the
+    // WP7 frequency-table test, so it is not declared a second time here.
+    // P0.1f: the page's own identity - the id, not the index.
+    int pageIdForTest (int index) const;
+    int pageCountWithIdsForTest() const;
+    int  addPageCopyForTest();
+#endif
     // v1.33.4 (L15): the save with a file chooser, for the window's
     // unsaved-changes prompt: the app closes only when the piece really was
     // written (a cancelled chooser leaves the window open).
@@ -1807,7 +2193,7 @@ public:
     // R4.2: the load's door for the selftest - the file adapter's result is
     // read and put in force, without a chooser. The production code does
     // not call it.
-    bool loadFromURLForTest (const juce::URL& url) { return loadFromURL (url); }
+    bool loadFromURLForTest (const juce::URL& url) { return loadFromURL (url, false); }
 
     // M4: the Scala tuning import. The file is read through the chooser
     // (a document provider on Android too), and the scale it holds becomes

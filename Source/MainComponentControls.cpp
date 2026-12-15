@@ -388,8 +388,21 @@ void MainComponent::buildToolsControls()
     genBox.addItem("Convergent arborescence", 2);
     genBox.addItem("Echelon (Bourbaki)", 3);
     genBox.addItem("Ordinal spine + branches", 4);
+#if GUERRERO_INTEGRATION
+    genBox.addItem("Guerrero: envelope + seed", 5);
+#endif
     genBox.onChange = [this]{
-        const int kind = genBox.getSelectedId() - 1;
+        const int id = genBox.getSelectedId();
+#if GUERRERO_INTEGRATION
+        if (id == 5)
+        {
+            // Open the parameter dialog rather than generating with defaults.
+            openGuerreroDialog(0);
+            genBox.setSelectedId(0, juce::dontSendNotification);
+            return;
+        }
+#endif
+        const int kind = id - 1;
         if (kind >= 0) runGenerator(kind);
         genBox.setSelectedId(0);
     };
@@ -410,6 +423,7 @@ void MainComponent::buildToolsControls()
                        "Ctrl+A: select all\n"
                        "Ctrl+D: duplicate\n"
                        "Del: delete\n"
+                       "Space: play / stop\n"
                        "R-click: arc menu\n"
                        "centre line: scrub playhead"
                        + juce::String(juce::Desktop::getInstance().getMainMouseSource().isTouch()
@@ -421,6 +435,25 @@ void MainComponent::buildToolsControls()
     kbdHintLab.setFont (upic::type_theme::font (upic::type_theme::look().hint));
     kbdHintLab.setJustificationType(juce::Justification::topLeft);
     kbdHintLab.setColour(juce::Label::textColourId, juce::Colour(upic::text_theme::look().dim));
+}
+
+bool MainComponent::keyPressed (const juce::KeyPress& key)
+{
+    // P3: Space is the transport's play/stop, as in every DAW. A stopped
+    // transport starts; a playing or starting one stops; one that is fading
+    // out (Stopping) resumes, exactly as the Play button does. A handled key
+    // returns true so it does not bubble further.
+    if (key.getKeyCode() == juce::KeyPress::spaceKey
+        && ! key.getModifiers().isAnyModifierKeyDown())
+    {
+        if (transportActive() && ! transportMachine.stopping())
+            stopPlayback();
+        else
+            startPlayback();
+        return true;
+    }
+
+    return false;
 }
 
 // v1.32: the discrete frequency space - the UPIC's "discrete/non-discrete"
@@ -2883,7 +2916,14 @@ void MainComponent::buildSampleControls()
     levelSlider.setName("levelSlider");
     levelSlider.setNormalisableRange (juce::NormalisableRange<double> (sm::kLevelMin, sm::kLevelMax,
                                                                      sm::kLevelInterval, sm::kLevelSkew));
+    // The slot's level is already 1.0 in the model, so this is a view-only
+    // initialisation. It must not notify: a notifying setValue defers the
+    // handler to a later message-thread turn, and that stale callback would
+    // then invalidate a sample-extraction preview armed after the widget was
+    // built (WP7: the extraction follows the material's identity).
     levelSlider.setValue (sm::kDefaultLevel, juce::dontSendNotification);
+    levelSlider.setTooltip ("The slot's level - how loud the material is "
+                            "(1 = as it was loaded)");
     levelSlider.onValueChange = [this]{
         if (document.selection().sampleSlot < 0 || document.selection().sampleSlot >= (int) sampleSlots.size()) return;
         const float v = (float) levelSlider.getValue();

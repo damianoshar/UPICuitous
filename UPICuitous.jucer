@@ -109,7 +109,26 @@
         <FILE id="sW7c05" name="SelfTestWP7Commands.h" compile="0" resource="0" file="Source/SelfTests/SelfTestWP7Commands.h"/>
         <FILE id="sW7i06" name="SelfTestWP7Independence.h" compile="0" resource="0" file="Source/SelfTests/SelfTestWP7Independence.h"/>
         <FILE id="sW7r07" name="SelfTestWP7Realtime.h" compile="0" resource="0" file="Source/SelfTests/SelfTestWP7Realtime.h"/>
-      </GROUP>
+              <FILE id="gSgC1" name="SelfTestGuerrero.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestGuerrero.cpp"/>
+</GROUP>
+      <!-- The Guerrero composition engine and the host projection. -->
+      <FILE id="gDcH1" name="GuerreroDocument.h" compile="0" resource="0" file="Source/GuerreroDocument.h"/>
+      <FILE id="gDcC1" name="GuerreroDocument.cpp" compile="1" resource="0" file="Source/GuerreroDocument.cpp"/>
+      <FILE id="gScH1" name="GuerreroSchedule.h" compile="0" resource="0" file="Source/GuerreroSchedule.h"/>
+      <FILE id="gScC1" name="GuerreroSchedule.cpp" compile="1" resource="0" file="Source/GuerreroSchedule.cpp"/>
+      <FILE id="gEvH1" name="GuerreroEventRenderer.h" compile="0" resource="0" file="Source/GuerreroEventRenderer.h"/>
+      <FILE id="gEvC1" name="GuerreroEventRenderer.cpp" compile="1" resource="0" file="Source/GuerreroEventRenderer.cpp"/>
+      <FILE id="gWbH1" name="GuerreroWorkbench.h" compile="0" resource="0" file="Source/GuerreroWorkbench.h"/>
+      <FILE id="gWbC1" name="GuerreroWorkbench.cpp" compile="1" resource="0" file="Source/GuerreroWorkbench.cpp"/>
+      <FILE id="gWbH2" name="GendynBackend.h" compile="0" resource="0" file="Source/GendynBackend.h"/>
+      <FILE id="gPrH1" name="GuerreroProjection.h" compile="0" resource="0" file="Source/GuerreroProjection.h"/>
+      <FILE id="gPrC1" name="GuerreroProjection.cpp" compile="1" resource="0" file="Source/GuerreroProjection.cpp"/>
+      <FILE id="gMGC1" name="MainComponentGuerrero.cpp" compile="1" resource="0" file="Source/MainComponentGuerrero.cpp"/>
+      <FILE id="gAdH1" name="GuerreroUpicAdapter.h" compile="0" resource="0" file="Source/GuerreroUpicAdapter.h"/>
+      <FILE id="gAdC1" name="GuerreroUpicAdapter.cpp" compile="1" resource="0" file="Source/GuerreroUpicAdapter.cpp"/>
+      <FILE id="gDlH1" name="GuerreroDialog.h" compile="0" resource="0" file="Source/GuerreroDialog.h"/>
+      <FILE id="gImH1" name="GuerreroImport.h" compile="0" resource="0" file="Source/GuerreroImport.h"/>
+      <FILE id="gPvH1" name="GuerreroProvenanceIO.h" compile="0" resource="0" file="Source/GuerreroProvenanceIO.h"/>
       <FILE id="aCnt17" name="AllocCounter.h" compile="0" resource="0" file="Source/AllocCounter.h"/>
       <FILE id="mCcpp2" name="MainComponent.cpp" compile="1" resource="0"
             file="Source/MainComponent.cpp"/>

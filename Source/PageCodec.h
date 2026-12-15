@@ -40,13 +40,22 @@
 
 namespace upic
 {
-    // The page as a piece file carries it: its time, its arcs, its zones,
-    // its ambitus, its spaces and its groups. The optional keys are left
-    // out when they are the defaults, so a plain page stays as small as it
-    // was.
-    inline juce::var pageToVar (const Page& p)
+    // The page as a piece file carries it: its identity, its time, its arcs,
+    // its zones, its ambitus, its spaces and its groups. The optional keys
+    // are left out when they are the defaults, so a plain page stays as
+    // small as it was.
+    //
+    // P0.1f: the page's own id. `positionalId` is the id the page's PLACE in
+    // the piece would give it (the piece codec passes the page's index + 1).
+    // A page that carries exactly that id writes no "id" key at all, so an
+    // old piece - whose pages had no ids - is still written byte for byte
+    // the way it was. A page whose id does not match its place (it was
+    // inserted, deleted or reordered) writes it, and that is what keeps the
+    // identity stable across the edit.
+    inline juce::var pageToVar (const Page& p, int positionalId = 0)
     {
         auto* o = new juce::DynamicObject();
+        if (p.id > 0 && p.id != positionalId) o->setProperty ("id", p.id);
         o->setProperty("duration", p.durationSec);
         if (p.tempoBpm != 120.0) o->setProperty("tempo", p.tempoBpm);
         o->setProperty("nextArcId", p.nextArcId);
@@ -108,6 +117,15 @@ namespace upic
     inline Page pageFromVar (const juce::var& v, int* renamedIds = nullptr)
     {
         Page p;
+        // P0.1f: the page's own identity. A file that does not carry one (an
+        // old piece) leaves the page unassigned - the piece codec gives it
+        // the id its place would give it. An id that is not a possible id
+        // (0, a negative number, one past the ceiling) is refused rather
+        // than believed.
+        {
+            const int fileId = (int) v.getProperty ("id", 0);
+            p.id = (fileId >= 1 && fileId <= limits::kMaxItemId) ? fileId : 0;
+        }
         p.durationSec = limits::clampFinite((double) v.getProperty("duration", 30.0),
                                           kMinPageSeconds, kMaxPageSeconds);
         p.tempoBpm    = limits::clampFinite((double) v.getProperty("tempo", 120.0), 20.0, 400.0);
