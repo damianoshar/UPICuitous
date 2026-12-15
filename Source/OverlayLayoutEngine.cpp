@@ -25,16 +25,18 @@ namespace upic::layout
         // frame's own title.
     }
 
-    AudioOverlayLayout layoutAudioOverlay (const Rect& cardFrame)
+    AudioOverlayLayout layoutAudioOverlay (const Rect& cardFrame, float scale)
     {
         AudioOverlayLayout out;
         Rect card = rect::reduced (cardFrame, ui_metrics::overlayContentPadX,
                                    ui_metrics::overlayContentPadY);
         rect::removeFromTop (card, ui_metrics::modalOverlayTitle);
         rect::removeFromTop (card, ui_metrics::rowGap);
-        Rect btnRow = rect::removeFromBottom (card, ui_metrics::overlayButtonRow);
+        Rect btnRow = rect::removeFromBottom (card,
+                                scaled (ui_metrics::overlayButtonRow, scale));
         rect::removeFromBottom (card, ui_metrics::rowGap);
-        out.okButton = rect::reduced (rect::removeFromRight (btnRow, 120), 2, 2);
+        out.okButton = rect::reduced (rect::removeFromRight (btnRow,
+                                scaled (ui_metrics::overlayAudioOkWidth, scale)), 2, 2);
         out.selector = card;
         return out;
     }
@@ -45,11 +47,14 @@ namespace upic::layout
         Rect card = rect::reduced (cardFrame, ui_metrics::overlayContentPadX,
                                    ui_metrics::overlayContentPadY);
         rect::removeFromTop (card, ui_metrics::modalOverlayTitle);
-        Rect btnRow = rect::removeFromBottom (card, ui_metrics::overlayButtonRow);
+        Rect btnRow = rect::removeFromBottom (card,
+                                scaled (ui_metrics::overlayButtonRow, scale));
         rect::removeFromBottom (card, ui_metrics::rowGap);
-        out.ok = rect::reduced (rect::removeFromRight (btnRow, 100), 2, 2);
+        out.ok = rect::reduced (rect::removeFromRight (btnRow,
+                                scaled (ui_metrics::overlayOkButtonWidth, scale)), 2, 2);
         rect::removeFromRight (btnRow, ui_metrics::sectionGap);
-        out.apply = rect::reduced (rect::removeFromRight (btnRow, 110), 2, 2);
+        out.apply = rect::reduced (rect::removeFromRight (btnRow,
+                                scaled (ui_metrics::overlayApplyButtonWidth, scale)), 2, 2);
 
         // --- MIDI ---
         out.midiSection = rect::reduced (rect::removeFromTop (card, scaled (ui_metrics::listRow, scale)), 2, 2);
@@ -110,17 +115,20 @@ namespace upic::layout
         return out;
     }
 
-    ClearOverlayLayout layoutClearOverlay (const Rect& cardFrame)
+    ClearOverlayLayout layoutClearOverlay (const Rect& cardFrame, float scale)
     {
         ClearOverlayLayout out;
         Rect card = rect::reduced (cardFrame, ui_metrics::overlayContentPadX,
                                    ui_metrics::overlayContentPadY);
         rect::removeFromTop (card, ui_metrics::modalOverlayTitle);
-        Rect btnRow = rect::removeFromBottom (card, ui_metrics::overlayClearButtonRow);
+        Rect btnRow = rect::removeFromBottom (card,
+                                scaled (ui_metrics::overlayClearButtonRow, scale));
         rect::removeFromBottom (card, ui_metrics::rowGap);
-        out.cancel = rect::reduced (rect::removeFromRight (btnRow, 110), 2, 2);
+        out.cancel = rect::reduced (rect::removeFromRight (btnRow,
+                                scaled (ui_metrics::overlayCancelWidth, scale)), 2, 2);
         rect::removeFromRight (btnRow, ui_metrics::sectionGap);
-        out.confirm = rect::reduced (rect::removeFromRight (btnRow, 130), 2, 2);
+        out.confirm = rect::reduced (rect::removeFromRight (btnRow,
+                                scaled (ui_metrics::overlayConfirmWidth, scale)), 2, 2);
         return out;
     }
 }

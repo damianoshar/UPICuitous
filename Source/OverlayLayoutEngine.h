@@ -52,13 +52,15 @@ namespace upic::layout
     };
 
     /** The audio card: the device selector fills it, the OK button sits at
-        the bottom right. */
-    AudioOverlayLayout layoutAudioOverlay (const Rect& cardFrame);
+        the bottom right. P5: the contents follow the layout's scale, like
+        the MIDI + OSC card's do. */
+    AudioOverlayLayout layoutAudioOverlay (const Rect& cardFrame, float scale);
 
     /** The MIDI + OSC card: the buttons at the bottom, then the MIDI rows,
         then the OSC rows. */
     SettingsOverlayLayout layoutSettingsOverlay (const Rect& cardFrame, float scale);
 
-    /** The "clear page?" card: the two buttons at the bottom. */
-    ClearOverlayLayout layoutClearOverlay (const Rect& cardFrame);
+    /** The "clear page?" card: the two buttons at the bottom. P5: the
+        contents follow the layout's scale. */
+    ClearOverlayLayout layoutClearOverlay (const Rect& cardFrame, float scale);
 }

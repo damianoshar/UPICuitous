@@ -1,6 +1,7 @@
 #include <JuceHeader.h>
 #include "../MainComponent.h"
 #include "../BottomLayoutEngine.h"
+#include "../UiMetrics.h"
 #include "SelfTest.h"
 #include "SelfTestAccess.h"
 
@@ -28,8 +29,16 @@ namespace
         { 1024,  700, "compact" },
         {  800,  600, "tablet" },
         {  460,  360, "minimum" },
+        {  640,  400, "small" },
         {  700,  900, "portrait" },
-        {  460, 1400, "tall portrait" }
+        {  460, 1400, "tall portrait" },
+        // P5: the viewport matrix. The pair that straddles the hints
+        // threshold, the pair that straddles the diagonal and the sizes
+        // the plan names.
+        {  819,  699, "below the hints threshold" },
+        {  820,  700, "at the hints threshold" },
+        { 1000, 1001, "square (tall)" },
+        { 1001, 1000, "square (wide)" }
     };
 
     juce::Rectangle<int> windowOf (const MainComponent& mc)
@@ -44,6 +53,13 @@ namespace
             if (auto* r = findComponentByName (*c.getChildComponent (i), name))
                 return r;
         return nullptr;
+    }
+
+    /** The width the bottom layout gets: the window without the shell's own
+        margin (the same area the engine is given). */
+    int bottomAreaWidth (int windowWidth)
+    {
+        return windowWidth - 2 * upic::ui_metrics::shellMargin;
     }
 }
 
@@ -134,7 +150,10 @@ void upic::runBottomLayoutCharacterizationChecks (upic::SelfTest& t)
                    "no arcListBtn");
         }
 
-        // the voice controls: a row in landscape, a column in portrait
+        // the voice controls: P5 puts them where the measured budget says,
+        // not where the window's shape says. A strip is one row, a wrapped
+        // strip is two rows under the editors, and a column stands beside
+        // them.
         juce::Rectangle<int> vb[5];
         bool allVoice = ! voice.isEmpty() && window.contains (voice);
         for (int i = 0; i < 5; ++i)
@@ -143,34 +162,98 @@ void upic::runBottomLayoutCharacterizationChecks (upic::SelfTest& t)
             allVoice = allVoice && ! vb[i].isEmpty() && window.contains (vb[i]);
         }
 
-        if (vp.w > vp.h)
+        namespace resp = upic::ui_metrics::responsive;
+        const float scale = juce::jmax (0.01f, SelfTestAccess::layoutScale (mc));
+        const int areaW = bottomAreaWidth (vp.w);
+        const bool anyEditors = SelfTestAccess::waveEditorVisible (mc)
+                             || SelfTestAccess::envelopeEditorVisible (mc);
+        const auto arrangement = upic::layout::voiceArrangementFor (
+            areaW, scale, anyEditors);
+
         {
-            check (allVoice
-                   && voice.getRight() <= vb[0].getX()
-                   && vb[0].getY() == vb[1].getY() && vb[1].getY() == vb[2].getY()
-                   && vb[2].getY() == vb[3].getY() && vb[3].getY() == vb[4].getY()
-                   && vb[0].getX() < vb[1].getX() && vb[1].getX() < vb[2].getX()
-                   && vb[2].getX() < vb[3].getX() && vb[3].getX() < vb[4].getX(),
-                   "R1.2 the voice controls form one strip at " + at + " size",
-                   voice.toString() + " / " + vb[0].toString() + " / "
-                     + vb[4].toString());
-        }
-        else
-        {
-            check (allVoice
-                   && wave.getRight() <= voice.getX()
-                   && vb[0].getY() == vb[1].getY() && vb[1].getY() == vb[2].getY()
-                   && vb[0].getX() < vb[1].getX() && vb[1].getX() < vb[2].getX()
-                   && vb[0].getY() >= voice.getBottom()
-                   && vb[3].getY() == vb[4].getY()
-                   && vb[3].getX() < vb[4].getX()
-                   && vb[3].getY() >= vb[0].getBottom(),
-                   "R1.2 the voice controls form a column at " + at + " size",
-                   voice.toString() + " / " + vb[0].toString() + " / "
-                     + vb[3].toString());
+            bool ok = allVoice;
+            juce::String detail;
+            if (arrangement == upic::layout::VoiceArrangement::strip)
+            {
+                // one row: the label and the five buttons, left to right
+                ok = ok && voice.getRight() <= vb[0].getX()
+                     && vb[0].getY() == vb[4].getY()
+                     && vb[0].getX() < vb[1].getX() && vb[1].getX() < vb[2].getX()
+                     && vb[2].getX() < vb[3].getX() && vb[3].getX() < vb[4].getX();
+            }
+            else if (arrangement == upic::layout::VoiceArrangement::wrappedStrip)
+            {
+                // two rows: the label and three buttons, then two buttons
+                ok = ok && voice.getRight() <= vb[0].getX()
+                     && vb[0].getY() == vb[1].getY() && vb[1].getY() == vb[2].getY()
+                     && vb[0].getX() < vb[1].getX() && vb[1].getX() < vb[2].getX()
+                     && vb[3].getY() == vb[4].getY()
+                     && vb[3].getX() < vb[4].getX()
+                     && vb[3].getY() > vb[2].getY();
+            }
+            else
+            {
+                // a column beside the editors: the label on top, then the
+                // rows of three and two
+                ok = ok && wave.getRight() <= voice.getX()
+                     && vb[0].getY() == vb[1].getY() && vb[1].getY() == vb[2].getY()
+                     && vb[0].getX() < vb[1].getX() && vb[1].getX() < vb[2].getX()
+                     && vb[0].getY() >= voice.getBottom()
+                     && vb[3].getY() == vb[4].getY()
+                     && vb[3].getX() < vb[4].getX()
+                     && vb[3].getY() >= vb[0].getBottom();
+            }
+            if (! ok)
+                detail << "expected " << (int) arrangement << ": " << voice.toString()
+                       << " / " << vb[0].toString() << " / " << vb[3].toString();
+            check (ok, "P5 the voice controls follow the measured budget at " + at + " size",
+                   detail.trim());
         }
 
-        // the editors share or stack by the room the voice column leaves
+        // P5: a voice button is at least 64 dp wide - the strip wraps
+        // before it crushes one.
+        {
+            bool wide = true;
+            juce::String detail;
+            for (int i = 0; i < 5; ++i)
+            {
+                const int dp = (int) std::lround ((float) vb[i].getWidth() / scale);
+                if (dp < resp::voiceButtonMin)
+                {
+                    wide = false;
+                    detail << "button " << i << " is " << dp << " dp  ";
+                }
+            }
+            check (wide, "P5 every voice button is at least 64 dp at " + at + " size",
+                   detail.trim());
+        }
+
+        // P5: the editors share or stack by the room the voice column
+        // leaves - the measured minimum, not a magic number.
+        if (bothEditors)
+        {
+            const int minCol = (int) std::lround ((float) resp::editorMinWidth * scale);
+            const int gap = (int) std::lround ((float) resp::editorGap * scale);
+            const int colW = (arrangement == upic::layout::VoiceArrangement::column)
+                               ? juce::jmax ((int) std::lround ((float) resp::voiceColumnMin * scale),
+                                             areaW * resp::voiceColumnPercent / 100)
+                               : 0;
+            const int editorsW = areaW - colW;
+            const bool wantSideBySide = editorsW >= minCol * 2 + gap;
+            const bool sideBySide = wave.getY() == env.getY();
+            check (wantSideBySide == sideBySide,
+                   "P5 the editors split by the measured minimum at " + at + " size",
+                   juce::String (editorsW) + " px for the editors, "
+                     + juce::String (minCol * 2 + gap) + " px needed: "
+                     + wave.toString() + " / " + env.toString());
+        }
+
+        // R1.2: the wide portrait window still has the room for two columns.
+        //
+        // P5: the narrow portrait window does not stack the editors any
+        // more - the shape does not decide that, the measured budget does
+        // (the check above compares the layout with the budget at every
+        // viewport, and the engine's own two shapes are checked below).
         if (bothEditors && vp.w == 700 && vp.h == 900)
         {
             check (wave.getY() == env.getY() && wave.getRight() <= env.getX()
@@ -178,15 +261,171 @@ void upic::runBottomLayoutCharacterizationChecks (upic::SelfTest& t)
                    "R1.2 the editors sit side by side in a wide portrait window",
                    wave.toString() + " / " + env.toString());
         }
-        else if (bothEditors && vp.w == 460 && vp.h == 1400)
+    }
+
+    // --- P5: the editors' two shapes, from the engine's own budget ---------
+    // The shape is not the window's: it is the room the row has. A narrow
+    // area with the editors cannot hold two columns at their minimum, so
+    // they stack; a wide one can, so they stand side by side.
+    {
+        upic::layout::BottomLayoutConstraints spec;
+        spec.scale = 1.0f;
+        spec.waveEditor = true;
+        spec.envelopeEditor = true;
+
+        spec.area = { 0, 0, 400, 600 };
+        const auto narrow = upic::layout::layoutBottom (spec);
+        check (! narrow.editorsSideBySide
+               && narrow.waveEditor.editor.getBottom()
+                    <= narrow.envelopeEditor.editor.y,
+               "P5 the editors stack when the budget has no room for two columns",
+               juce::String (narrow.waveEditor.editor.x) + ","
+                 + juce::String (narrow.waveEditor.editor.y) + " / "
+                 + juce::String (narrow.envelopeEditor.editor.x) + ","
+                 + juce::String (narrow.envelopeEditor.editor.y));
+        spec.area = { 0, 0, 900, 600 };
+        const auto wide = upic::layout::layoutBottom (spec);
+        check (wide.editorsSideBySide
+               && wide.waveEditor.editor.getRight()
+                    <= wide.envelopeEditor.editor.x,
+               "P5 the editors stand side by side when the budget has room for two columns",
+               juce::String (wide.waveEditor.editor.x) + ","
+                 + juce::String (wide.waveEditor.editor.y) + " / "
+                 + juce::String (wide.envelopeEditor.editor.x) + ","
+                 + juce::String (wide.envelopeEditor.editor.y));
+    }
+
+    // --- P5: the square window does not flip ---------------------------------
+    // The arrangement is a budget, so the two windows that straddle the
+    // diagonal get the same answer.
+    {
+        auto shapeAt = [&] (int w, int h, upic::layout::VoiceArrangement& arrangement)
         {
-            check (wave.getBottom() <= env.getY()
-                   && wave.getX() == env.getX()
-                   && wave.getWidth() == env.getWidth(),
-                   "R1.2 the editors stack in a narrow portrait window",
-                   "scale " + juce::String (SelfTestAccess::layoutScale (mc), 3) + "  "
-                     + wave.toString() + " / " + env.toString());
+            mc.setSize (w, h);
+            const float scale = SelfTestAccess::layoutScale (mc);
+            arrangement = upic::layout::voiceArrangementFor (
+                bottomAreaWidth (w), scale,
+                SelfTestAccess::waveEditorVisible (mc)
+                || SelfTestAccess::envelopeEditorVisible (mc));
+            // the shape: how many rows the five buttons stand in
+            juce::Rectangle<int> vb[5];
+            for (int i = 0; i < 5; ++i)
+                vb[i] = SelfTestAccess::voiceButtonBounds (mc, i);
+            int rows = 1;
+            for (int i = 1; i < 5; ++i)
+                if (vb[i].getY() != vb[0].getY()) ++rows;
+            return rows;
+        };
+
+        upic::layout::VoiceArrangement tallArrangement = {}, wideArrangement = {};
+        const int tallRows = shapeAt (1000, 1001, tallArrangement);
+        const int wideRows = shapeAt (1001, 1000, wideArrangement);
+
+        check (tallArrangement == wideArrangement && tallRows == wideRows,
+               "P5 the square window does not flip between the strip and the column",
+               juce::String ((int) tallArrangement) + " / "
+                 + juce::String ((int) wideArrangement) + ", "
+                 + juce::String (tallRows) + " / " + juce::String (wideRows)
+                 + " row(s)");
+    }
+
+    // --- P5: the hints panel has a place at every size ----------------------
+    {
+        SelfTestAccess::setShowHints (mc, true);
+
+        mc.setSize (820, 700);
+        check (SelfTestAccess::hintsSidebarVisible (mc)
+               && ! SelfTestAccess::hintsDrawerVisible (mc),
+               "P5 a window that can hold the column shows the hints column",
+               juce::String (SelfTestAccess::hintsSidebarVisible (mc) ? 1 : 0) + " / "
+                 + juce::String (SelfTestAccess::hintsDrawerVisible (mc) ? 1 : 0));
+
+        mc.setSize (819, 699);
+        check (! SelfTestAccess::hintsSidebarVisible (mc)
+               && SelfTestAccess::hintsDrawerVisible (mc),
+               "P5 a window that cannot hold the column shows the hints drawer",
+               juce::String (SelfTestAccess::hintsSidebarVisible (mc) ? 1 : 0) + " / "
+                 + juce::String (SelfTestAccess::hintsDrawerVisible (mc) ? 1 : 0));
+
+        // the toggle never reads "on" with nothing on the screen
+        bool honest = true;
+        juce::String detail;
+        for (const auto& vp : kBottomViewports)
+        {
+            mc.setSize (vp.w, vp.h);
+            const bool on = SelfTestAccess::hintsToggleOn (mc);
+            const bool shown = SelfTestAccess::hintsSidebarVisible (mc)
+                            || SelfTestAccess::hintsDrawerVisible (mc);
+            if (on && ! shown)
+            {
+                honest = false;
+                detail << vp.label << "  ";
+            }
         }
+        check (honest, "P5 the hints toggle is never 'on' with no surface",
+               detail.trim());
+
+        // and the drawer can be closed: it follows the toggle
+        SelfTestAccess::setShowHints (mc, false);
+        check (! SelfTestAccess::hintsDrawerVisible (mc)
+               && ! SelfTestAccess::hintsSidebarVisible (mc),
+               "P5 turning the hints off closes the drawer");
+        SelfTestAccess::setShowHints (mc, true);
+    }
+
+    // --- P5: the arc list's toggle follows its panel -------------------------
+    {
+        namespace resp = upic::ui_metrics::responsive;
+        mc.setSize (1280, 800);
+        SelfTestAccess::setArcListVisible (mc, true);
+        check (SelfTestAccess::arcListPanelVisible (mc)
+               && SelfTestAccess::arcListToggleOn (mc),
+               "P5 the arc list shows when there is room for it",
+               juce::String (SelfTestAccess::arcListPanelBounds (mc).toString()));
+
+        // a canvas that cannot keep its minimum beside the panel turns the
+        // panel (and the toggle) off. The window is tall on purpose: the
+        // fit-shrink only shrinks for the height, and a shrunken layout
+        // would need a narrower panel as well.
+        mc.setSize (430, 3000);
+        const float s = SelfTestAccess::layoutScale (mc);
+        const int areaW = bottomAreaWidth (430);
+        const int panelW = juce::jmin ((int) std::lround ((float) resp::arcListMaxWidth * s),
+                                       juce::jmax (0, areaW
+                                           - (int) std::lround ((float) resp::arcListCanvasMin * s)));
+        const bool wantFits = panelW
+                           >= (int) std::lround ((float) resp::arcListMinWidth * s);
+        check (! wantFits,
+               "P5 the arc list has no room in a narrow window",
+               juce::String (panelW) + " px for the panel, scale "
+                 + juce::String (s, 3));
+        check (! SelfTestAccess::arcListFits (mc),
+               "P5 the shell knows that the arc list does not fit");
+        const bool panelHidden = ! SelfTestAccess::arcListPanelVisible (mc);
+        const bool toggleOff = ! SelfTestAccess::arcListToggleOn (mc);
+        check (panelHidden && toggleOff,
+               "P5 the arc list's toggle is off when the panel cannot fit",
+               juce::String (panelHidden ? 1 : 0) + " / "
+                 + juce::String (toggleOff ? 1 : 0));
+        check (! SelfTestAccess::arcListToggleOn (mc)
+               || SelfTestAccess::arcListPanelVisible (mc),
+               "P5 the arc list's toggle is never 'on' with no panel");
+
+        // the engine's own answer: a canvas that is too narrow for the
+        // panel's minimum says so, whether the panel was asked for or not
+        {
+            upic::layout::BottomLayoutConstraints spec;
+            spec.area = { 0, 0, 400, 600 };
+            spec.scale = 1.0f;
+            spec.arcList = true;
+            const auto narrow = upic::layout::layoutBottom (spec);
+            check (! narrow.arcListFits && ! narrow.arcListVisible,
+                   "P5 the engine says when the arc list cannot fit",
+                   juce::String (narrow.arcListFits ? 1 : 0));
+        }
+
+        mc.setSize (1280, 800);
+        SelfTestAccess::setArcListVisible (mc, false);
     }
 
     // --- the editor toggles --------------------------------------------------

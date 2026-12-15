@@ -31,6 +31,10 @@
 namespace upic::ui_metrics
 {
     // --- rows and blocks (dp) ------------------------------------------------
+    // The shell's own margin: the window's edge to the app's content. It is
+    // the area the bottom layout gets, so the responsive budget is measured
+    // against it.
+    constexpr int shellMargin = 8;
     constexpr int cardHeader = 20;
     constexpr int panelTitle = 26;
     constexpr int controlRow = 26;
@@ -81,6 +85,13 @@ namespace upic::ui_metrics
     constexpr int overlayContentPadY = upic::overlay_card::kPaddingY;
     constexpr int overlayButtonRow = 40;
     constexpr int overlayClearButtonRow = 36;
+    // The action buttons' own widths. P5 scales them with the layout, like
+    // the rows around them.
+    constexpr int overlayOkButtonWidth = 100;
+    constexpr int overlayApplyButtonWidth = 110;
+    constexpr int overlayAudioOkWidth = 120;
+    constexpr int overlayCancelWidth = 110;
+    constexpr int overlayConfirmWidth = 130;
 
     // --- the width roles (P3) -----------------------------------------------
     // A control's width is measured from its caption and its role. The role
@@ -147,6 +158,94 @@ namespace upic::ui_metrics
         const int floor = wanted > minimum ? wanted : minimum;
         return ((floor + width_roles::grid - 1) / width_roles::grid)
                  * width_roles::grid;
+    }
+
+    // --- the responsive roles (P5) -----------------------------------------
+    // A responsive threshold is a named role, not a literal in the layout.
+    // The rule says what the window has to be able to hold - the sidebar's
+    // own width, the two editors' minimums, the arc list's panel - and the
+    // number that says it lives here, with the rest of the table.
+    namespace responsive
+    {
+        // The shell's fit-shrink: the layout may shrink to this factor
+        // before it gives up and folds a group away.
+        constexpr float minScale = 0.55f;
+        // The factor each fit-shrink step takes off, and how many times it
+        // may try before it settles.
+        constexpr float scaleStep = 0.92f;
+        constexpr int fitIterations = 40;
+
+        // --- the hints panel (the sidebar beside the cards, or the drawer) ---
+        // The panel's own width: it follows the window (a share of it),
+        // between these two bounds.
+        constexpr int hintsMinWidth = 190;
+        constexpr int hintsMaxWidth = 260;
+        constexpr int hintsWidthPercent = 20;
+        // The window has to be able to hold the panel beside the cards.
+        // Below this the panel is the drawer (an overlay over the canvas),
+        // so the Hints toggle always has something to show.
+        constexpr int hintsSidebarWidth = 820;
+        constexpr int hintsSidebarHeight = 700;
+        // The hint text's own room: a line's height, the smallest room a
+        // text may have and the padding under it.
+        constexpr int hintsLabelLineHeight = 16;
+        constexpr int hintsLabelMinHeight = 18;
+        constexpr int hintsLabelPad = 2;
+
+        // --- the editors ---
+        // The narrowest an editor column can be and still be an editor.
+        constexpr int editorMinWidth = 260;
+        // The room the two editor columns keep between them. It is the
+        // slack the side-by-side decision needs, not a drawn gap.
+        constexpr int editorGap = 6;
+        // The wave editor's share of the row, and the most it may take.
+        constexpr int waveSharePercent = 42;
+        constexpr int waveMaxSharePercent = 55;
+        // The heights: the score's minimum, the editor's minimum, the
+        // height the editors want (one editor or two), and the cap that
+        // keeps the canvas its own room.
+        constexpr int scoreMinHeight = 150;
+        constexpr int editorMinHeight = 110;
+        constexpr int editorWantHeight = 300;
+        constexpr int editorHeightCapPercent = 42;
+
+        // --- the voice controls ---
+        constexpr int voiceLabelWidth = 140;
+        constexpr int voiceButtonMin = 64;
+        // The strip's own padding and a button's own inset. They are
+        // pixels, not scaled design units, so the strip's budget has to
+        // name them - and they are the insets on ONE side, which the
+        // budget counts twice.
+        constexpr int voiceStripPad = 4;
+        constexpr int voiceButtonMargin = 2;
+        // The column's label row (the column's own header).
+        constexpr int voiceColumnLabelHeight = 20;
+        constexpr int voiceColumnMin = 150;
+        constexpr int voiceColumnPercent = 12;
+
+        // --- the arc list ---
+        // The panel's own width, and the canvas's minimum beside it.
+        constexpr int arcListMinWidth = 180;
+        constexpr int arcListMaxWidth = 300;
+        constexpr int arcListCanvasMin = 240;
+    }
+
+    /** The width the voice strip needs at a given scale: the label and the
+        five buttons at their minimum width, with the margins between them.
+        This is the budget the strip/column decision is made from (P5).
+
+        The button minimum is rounded *up*, so a button in a strip that
+        just fits is never a sliver of its minimum: the strip is only
+        chosen when five whole buttons fit.
+    */
+    constexpr int voiceStripWidth (float scale) noexcept
+    {
+        const float labelF = (float) responsive::voiceLabelWidth * scale;
+        const float buttonF = (float) responsive::voiceButtonMin * scale;
+        const int label = (int) labelF + (labelF > (float) (int) labelF ? 1 : 0);
+        const int button = (int) buttonF + (buttonF > (float) (int) buttonF ? 1 : 0);
+        return label + 5 * (button + 2 * responsive::voiceButtonMargin)
+                 + 2 * responsive::voiceStripPad;
     }
 
     // --- the named control roles (P3) ---------------------------------------

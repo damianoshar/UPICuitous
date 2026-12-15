@@ -1695,6 +1695,26 @@ struct SelfTestAccess
     {
         return mc.focusedPanel != MainComponent::FocusPanel::none;
     }
+
+    // --- P5: the responsive surfaces ----------------------------------------
+    // The hints panel's two places (the sidebar and the drawer), the arc
+    // list's panel and the two toggles that say whether they are on.
+    static bool hintsDrawerVisible (const MainComponent& mc)        { return mc.hintsDrawer.isVisible(); }
+    static bool hintsSidebarVisible (const MainComponent& mc)
+    {
+        return mc.kbdHintLab.isVisible() && mc.matHintLab.isVisible();
+    }
+    static bool hintsToggleOn (const MainComponent& mc)              { return mc.hintsTog.getToggleState(); }
+    static bool showHintsState (const MainComponent& mc)             { return mc.showHints; }
+    static void setShowHints (MainComponent& mc, bool on)
+    {
+        mc.showHints = on;
+        mc.hintsTog.setToggleState (on, juce::dontSendNotification);
+        mc.score.setShowHints (on);
+        mc.resized();
+    }
+    static bool arcListToggleOn (const MainComponent& mc)            { return mc.arcListBtn.getToggleState(); }
+    static bool arcListFits (const MainComponent& mc)                { return mc.arcListFits; }
     static void setWorkspaceSplit (MainComponent& mc, double f) { mc.workspace.setSplit (f); }
 
     // --- the file picker --------------------------------------------------

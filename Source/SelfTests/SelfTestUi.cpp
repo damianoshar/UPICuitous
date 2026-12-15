@@ -1958,12 +1958,24 @@ void upic::runFocusChecks (upic::SelfTest& t)
     }
 
     // P1: Escape is the safety exit, after the editors' own cancel paths.
+    //
+    // P5: the hints drawer is an overlay too, and an open overlay owns the
+    // key (the rule P1 already follows for the modal cards): the first
+    // Escape closes the drawer, the second leaves the focus.
     {
         mc.setFocusedPanel (MainComponent::FocusPanel::score);
         mc.grabKeyboardFocus();
+        check (SelfTestAccess::hintsDrawerVisible (mc),
+               "P5 the score focus gives the hints their drawer");
+        check (mc.keyPressed (juce::KeyPress (juce::KeyPress::escapeKey))
+               && ! SelfTestAccess::hintsDrawerVisible (mc)
+               && SelfTestAccess::focusActive (mc),
+               "P5 Escape closes the hints drawer, and the focus waits");
         check (mc.keyPressed (juce::KeyPress (juce::KeyPress::escapeKey))
                && ! SelfTestAccess::focusActive (mc),
                "P1 Escape leaves the focus view");
+        // the drawer closed the hints - the state the suite started with
+        SelfTestAccess::setShowHints (mc, true);
     }
 
     // the focus is session state, never piece state

@@ -46,13 +46,20 @@ namespace
     // The viewports the layout has to survive: a desktop, the app's own
     // default, a compact desktop, a small tablet and the app's minimum
     // window (the F5 checks use the same minimum).
+    // P5 adds the responsive matrix: the pair that straddles the hints
+    // threshold and the pair that straddles the diagonal.
     struct Viewport { int w, h; const char* label; };
     const Viewport kViewports[] = {
         { 1600, 1000, "desktop" },
         { 1280,  800, "default" },
         { 1024,  700, "compact" },
         {  800,  600, "tablet" },
-        {  460,  360, "minimum" }
+        {  460,  360, "minimum" },
+        {  640,  400, "small" },
+        {  819,  699, "below the hints threshold" },
+        {  820,  700, "at the hints threshold" },
+        { 1000, 1001, "square (tall)" },
+        { 1001, 1000, "square (wide)" }
     };
 
     juce::Component* findByName (juce::Component& c, const juce::String& n)

@@ -4,8 +4,9 @@
     The card engine (R1.1) took the toolbar. This one takes the panels below
     it: the height budget that the editors and the canvas share, the view bar
     row, the editor columns and their library/preset rows, the voice controls
-    (a strip in landscape, a column in portrait), the tab strip, the arc list
-    and the workspace's canvas area.
+    (a strip, a wrapped strip or a column - the measured budget decides, not
+    the window's shape), the tab strip, the arc list and the workspace's
+    canvas area.
 
     It is deliberately free of JUCE, like CardLayoutEngine: the input is a
     specification in design units, the output is rectangles. MainComponent
@@ -34,7 +35,8 @@ namespace upic::layout
         Rect editor;
     };
 
-    /** The voice controls, in their strip (landscape) or column (portrait). */
+    /** The voice controls, in their strip, their wrapped strip or their
+        column - the measured budget decides which one. */
     struct VoiceLayout
     {
         Rect label, assign, del, mute, dup, selectAll;
@@ -78,6 +80,31 @@ namespace upic::layout
         int closeIcon = 32;    // its icon-only fallback
     };
 
+    /** The voice controls' arrangement (P5).
+
+        The strip is one row under the editors; the column is a narrow
+        column beside them; the wrapped strip is the strip on two rows,
+        for the window that is too narrow for one row of buttons at their
+        minimum width.
+    */
+    enum class VoiceArrangement
+    {
+        strip,
+        wrappedStrip,
+        column
+    };
+
+    /** The arrangement the measured budget asks for (P5).
+
+        The strip needs the label and the five buttons at their minimum
+        width; the column needs its own width and two rows. The decision is
+        a budget, not a comparison of the window's width and its height, so
+        a square window does not flip between the two. With no editors the
+        canvas has the room, so the strip is used even when it has to wrap.
+    */
+    VoiceArrangement voiceArrangementFor (int areaWidth, float scale,
+                                          bool anyEditors);
+
     /** Everything the bottom layout needs besides the area and the scale. */
     struct BottomLayoutConstraints
     {
@@ -86,7 +113,6 @@ namespace upic::layout
 
         bool waveEditor = false;
         bool envelopeEditor = false;
-        bool landscape = false;          // the voice controls become a strip
 
         bool arcList = false;
         bool workspace = false;
@@ -109,8 +135,17 @@ namespace upic::layout
         VoiceLayout voice;
         TabStripLayout tabStrip;
 
+        // P5: the voice controls' arrangement and whether the editors sit
+        // side by side. The shell reads them to check its own rules.
+        VoiceArrangement voiceArrangement = VoiceArrangement::strip;
+        bool editorsSideBySide = false;
+
         Rect arcList;
         bool arcListVisible = false;
+        // P5: whether the canvas can hold the arc list's panel at all. It
+        // is a property of the canvas, so the shell knows it even when the
+        // panel is closed.
+        bool arcListFits = true;
 
         Rect canvas;                     // the score's area, or the workspace's
         Rect splitter;

@@ -22,6 +22,7 @@
 #include "EnvelopeEditor.h"
 #include "LibraryManager.h"
 #include "OverlayPanels.h"
+#include "HintsDrawer.h"     // P5: the hints panel's second place (the drawer)
 #include "FreqTableEditor.h"
 #include "AmpTableEditor.h"
 #include "GroupPanel.h"
@@ -1434,6 +1435,11 @@ private:
     juce::TextButton revBtn{ "Rev" };
     upic::Knob refSlider;
     juce::Label slotLab{ {}, "Slot" }, refLab{ {}, "Ref" }, matHintLab;
+    // P5: the hints panel's second place. The sidebar (the column beside
+    // the cards) needs a large window; the drawer is the same two texts as
+    // an overlay card over the canvas, so the Hints toggle always has
+    // something to show.
+    HintsDrawer hintsDrawer;
     // v1.10: how SAMPLE-tab arcs transpose the slot (session-only, like the
     // live pitch mode): varispeed (the original behaviour) stays the default
     juce::ComboBox samplePitchBox;
@@ -1498,6 +1504,9 @@ private:
     juce::TextButton arcListBtn{ "Arcs" };
     ArcListPanel arcListPanel;
     bool showArcList = false;
+    // P5: whether the canvas can hold the arc list's panel. The toggle
+    // says so when the user asks for a panel that does not fit.
+    bool arcListFits = true;
     bool arcListDirty = true;   // the rows have to be rebuilt
 
     // v1.23 (wave 20): the MIDI input foundation - the device list, the

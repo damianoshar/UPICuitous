@@ -2347,6 +2347,9 @@ void MainComponent::buildArcListPanel()
         showArcList = arcListBtn.getToggleState();
         arcListDirty = true;
         resized();
+        // P5: the panel needs its own width. A window that cannot hold it
+        // says so instead of leaving the toggle reading "on" with nothing
+        // on the screen - the layout turns the request down and says why.
     };
     addAndMakeVisible(arcListBtn);
     addAndMakeVisible(arcListPanel);

@@ -72,13 +72,17 @@ void upic::runSnapshotChecks (upic::SelfTest& t)
                 }
 
                 // the layout must be a pure tiling: no overlaps ever
+                // (the hints drawer is an overlay, not a tile: it covers
+                // the canvas on purpose, like the modal cards do)
                 for (int i = 0; i < mc.getNumChildComponents() && ok; ++i)
                 {
                     auto* a = mc.getChildComponent(i);
                     if (! a->isVisible() || a->getBounds().isEmpty()) continue;
+                    if (a->getName() == "hintsDrawer") continue;
                     for (int j = i + 1; j < mc.getNumChildComponents(); ++j)
                     {
                         auto* c2 = mc.getChildComponent(j);
+                        if (c2->getName() == "hintsDrawer") continue;
                         if (c2->isVisible() && ! c2->getBounds().isEmpty()
                             && a->getBounds().intersects(c2->getBounds()))
                         {
@@ -112,7 +116,12 @@ void upic::runSnapshotChecks (upic::SelfTest& t)
                 struct Sz { int w, h; };
                 const Sz sizes[] = { {1920,1080}, {1280,800}, {1024,768}, {1024,600},
                                      {800,600}, {800,480}, {640,400}, {480,700},
-                                     {460,360}, {360,640} };
+                                     {460,360}, {360,640},
+                                     // P5: the viewport matrix - the pair that
+                                     // straddles the hints threshold and the
+                                     // pair that straddles the diagonal.
+                                     {819,699}, {820,700}, {1000,1001}, {1001,1000},
+                                     {1600,1000} };
                 for (auto z : sizes)
                 {
                     juce::String detail;

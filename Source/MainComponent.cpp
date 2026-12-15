@@ -116,6 +116,19 @@ MainComponent::MainComponent(bool pluginMode)
     buildLiveInputControls();
     buildScoreArea();
     buildEditors();
+    // P5: the hints drawer is the last child, so it is drawn over the
+    // canvas and the editors when it is open. A tap on its backdrop (or
+    // Escape) closes it - the Hints toggle follows.
+    hintsDrawer.setName ("hintsDrawer");
+    hintsDrawer.setWantsKeyboardFocus (true);
+    hintsDrawer.onDismiss = [this]{
+        showHints = false;
+        hintsTog.setToggleState (false, juce::dontSendNotification);
+        score.setShowHints (false);
+        resized();
+    };
+    addChildComponent (hintsDrawer);   // the last child: it is drawn on top
+    hintsDrawer.setVisible (false);
     // Theme all slider groups after their builders run. Previously Scrub,
     // Drag smooth, Sample grain and Live grain retained the transparent
     // JUCE value boxes instead of the Master Volume treatment.

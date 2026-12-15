@@ -35,6 +35,7 @@ namespace upic::overlay_card
     {
         AudioSettings = 0,   // the audio settings and the MIDI + OSC settings
         ClearPage,           // the "clear page?" warning
+        Hints,               // the hints drawer (P5)
         Group,               // the arc-group panel
         Channel,             // the mixer
         Sequence,            // the sequence panel
@@ -58,6 +59,7 @@ namespace upic::overlay_card
         {
             case Shell::AudioSettings: return { 560, 600 };
             case Shell::ClearPage:     return { 480, 210 };
+            case Shell::Hints:         return { 420, 340 };
             case Shell::Group:         return { 840, 600 };
             case Shell::Channel:       return { 760, 500 };
             case Shell::Sequence:      return { 820, 540 };

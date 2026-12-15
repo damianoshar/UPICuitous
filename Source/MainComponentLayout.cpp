@@ -229,14 +229,23 @@ void MainComponent::setFocusedPanel (FocusPanel p)
 
 bool MainComponent::keyPressed (const juce::KeyPress& k)
 {
-    if (k.getKeyCode() != juce::KeyPress::escapeKey
-        || focusedPanel == FocusPanel::none)
+    if (k.getKeyCode() != juce::KeyPress::escapeKey)
         return false;
 
     // A modal overlay or a value editor owns Escape; its own cancel path
     // must run before the focus view sees the key.
     if (audioOverlay.isVisible() || settingsOverlay.isVisible()
         || clearOverlay.isVisible())
+        return false;
+
+    // P5: the hints drawer is an overlay too - Escape closes it.
+    if (hintsDrawer.isVisible())
+    {
+        hintsDrawer.onDismiss();
+        return true;
+    }
+
+    if (focusedPanel == FocusPanel::none)
         return false;
 
     if (auto* focused = juce::Component::getCurrentlyFocusedComponent())
@@ -1373,18 +1382,14 @@ void MainComponent::resized()
         shownGroups.push_back (std::move (shown));
     }
 
-    auto b = getLocalBounds().reduced(8);
+    auto b = getLocalBounds().reduced (upic::ui_metrics::shellMargin);
     const int rowH36 = upic::ui_metrics::permanentStrip;
-    const int minScoreH = 150, minEdH = 110;
-    // Landscape (wider than tall): voice controls become a slim strip under
-    // the editors - a tall side column would sit mostly empty on short
-    // screens. Portrait keeps the side column.
-    const bool landscape = getWidth() > getHeight();
+    const int minScoreH = upic::ui_metrics::responsive::scoreMinHeight;
+    const int minEdH = upic::ui_metrics::responsive::editorMinHeight;
     // v1.7 view state: the editors can be hidden individually; with both
     // hidden the voice controls fall back to a slim strip so the canvas
     // takes over the whole bottom area.
     const bool anyEditors = showWaveEd || showEnvEd;
-    const bool stripMode  = landscape || ! anyEditors;
 
     // --- the card layout engine's adapter ----------------------------------
     // CardLayoutEngine owns the geometry (the card flow, the cell packing,
@@ -1565,15 +1570,28 @@ void MainComponent::resized()
         return result.height;
     };
 
-    // the hints sidebar: the long explanations that used to sit in the
+    // The hints panel (P5): the long explanations that used to sit in the
     // toolbar's rows get their own column on the right - the spare space
-    // on a large screen. The Hints toggle shows and hides it. A focus view
-    // has no room for it (F4), and neither has a short window: the cards
-    // need the width more than the hints do. v1.34.1: the width follows the
-    // window (20%, 190-260dp), so a narrower sidebar can buy a whole card.
-    const int sidebarW = (! anyFocus && showHints && getWidth() >= 820
-                          && getHeight() >= 700)
-                           ? juce::jlimit (190, 260, (int) std::lround (getWidth() * 0.2))
+    // on a large screen. The Hints toggle shows and hides it.
+    //
+    // P5: a window that cannot hold the column gets the drawer instead -
+    // the same two texts as an overlay card over the canvas. The toggle
+    // therefore has a visible effect at every size, and "on" always means
+    // that the hints are on the screen. A focus view has no column either
+    // (F4), so it gets the drawer as well.
+    namespace resp = upic::ui_metrics::responsive;
+    const bool hintsOn = showHints;
+    const bool sidebarRoom = ! anyFocus
+                           && getWidth() >= resp::hintsSidebarWidth
+                           && getHeight() >= resp::hintsSidebarHeight;
+    const bool drawerMode = hintsOn && ! sidebarRoom;
+    // v1.34.1: the width follows the window (20%, 190-260dp), so a narrower
+    // sidebar can buy a whole card.
+    const int sidebarW = (hintsOn && sidebarRoom)
+                           ? juce::jlimit (resp::hintsMinWidth, resp::hintsMaxWidth,
+                                           (int) std::lround (getWidth()
+                                               * (float) resp::hintsWidthPercent
+                                               / 100.0f))
                            : 0;
 
     // fit-shrink: wrapping is scale-dependent, so settle by iteration.
@@ -1621,43 +1639,59 @@ void MainComponent::resized()
     auto toolbarHeightAt = [&] (float sc) -> int
     {
         auto area = b;
-        if (sidebarW > 0) area.removeFromRight (sidebarW + 8);
+        if (sidebarW > 0)
+            area.removeFromRight (sidebarW + upic::ui_metrics::sectionGap);
         int colour = 0;
         const int sr = flowStrip (stripGroups, area, sc, false, nullptr, colour);
         const auto eff = buildEffective (false);
         const int cards = layoutCards (eff, area, sc, false, nullptr, colour);
-        return sr * (int) std::lround (rowH36 * sc) + (sr > 0 ? 4 : 0) + cards;
+        return sr * (int) std::lround (rowH36 * sc)
+               + (sr > 0 ? upic::ui_metrics::inlineGap : 0) + cards;
     };
 
     for (int iter = 0; ; ++iter)
     {
         topH = toolbarHeightAt (s);
-        // The editors stack in a narrow portrait window and each gets half
-        // of the shared height budget, so the fit check has to leave room
-        // for two minimum editor heights, not one (v1.35: the four bands
-        // made the toolbar taller, and the old one-height check stopped
-        // shrinking while the stacked editors had no height left).
-        const int voiceColW = juce::jmax ((int) std::lround (150.0f * s),
-                                          b.getWidth() * 12 / 100);
+        // The editors stack in a narrow window and each gets half of the
+        // shared height budget, so the fit check has to leave room for two
+        // minimum editor heights, not one (v1.35: the four bands made the
+        // toolbar taller, and the old one-height check stopped shrinking
+        // while the stacked editors had no height left).
+        //
+        // P5: the voice controls' arrangement and the editors' split come
+        // from the measured budget (the engine's rule), not from the
+        // window's width against its height.
+        const auto arrangement = upic::layout::voiceArrangementFor (
+            b.getWidth(), s, anyEditors);
+        const bool stripMode = arrangement != upic::layout::VoiceArrangement::column;
+        const bool wrappedStrip = arrangement == upic::layout::VoiceArrangement::wrappedStrip;
+        const int voiceColW = juce::jmax ((int) std::lround (
+                                           (float) resp::voiceColumnMin * s),
+                                          b.getWidth() * resp::voiceColumnPercent / 100);
+        // the editors' split budget: two columns at their minimum width and
+        // the gap between them - the same sum the engine measures
+        const int editorSplit = (int) std::lround ((float) resp::editorMinWidth * s) * 2
+                               + (int) std::lround ((float) resp::editorGap * s);
         const bool editorsStack = anyEditors && ! stripMode
-            && b.getWidth() - voiceColW < (int) std::lround (460.0f * s);
-        const int minH = topH + 6
+            && b.getWidth() - voiceColW < editorSplit;
+        const int minH = topH + upic::ui_metrics::rowGap
                        + (int) std::lround (minScoreH * s)
                        // Osc|Sample|Live tab strip
                        + (int) std::lround ((float) upic::ui_metrics::tabRow * s)
                        // F6: the view bar's row comes out of the editors'
                        // height, so the canvas keeps its space
                        + (anyEditors ? (int) std::lround ((editorsStack ? 2 : 1)
-                                                          * minEdH * s) + 6
+                                                          * minEdH * s)
+                                        + upic::ui_metrics::rowGap
                                         + (int) std::lround (
                                               (float) upic::ui_metrics::tabRow * s) : 0)
                        + (stripMode ? (int) std::lround (
                                           (float) upic::ui_metrics::voiceStrip
-                                              * s) : 0);
-        if (minH <= b.getHeight() || iter >= 40) break;
-        if (s > 0.5501f)
+                                              * s) * (wrappedStrip ? 2 : 1) : 0);
+        if (minH <= b.getHeight() || iter >= resp::fitIterations) break;
+        if (s > resp::minScale + 0.0001f)
         {
-            s = juce::jmax (0.55f, s * 0.92f);
+            s = juce::jmax (resp::minScale, s * resp::scaleStep);
             continue;
         }
         // at the minimum scale: fold a group from the end into its header
@@ -1673,10 +1707,27 @@ void MainComponent::resized()
     }
     appLaf.uiScale = s;   // the fonts follow the layout's scale
 
+    // The hints' own font (P5): the text is scaled to the room the panel
+    // has - the sidebar's column or the drawer's card - and the size it
+    // never grows past is the app's hint size. The look and feel scales
+    // the drawn size by the layout's scale, so the size here is the room
+    // divided by that scale.
+    auto hintFontFor = [&] (const juce::Rectangle<int>& room, int lines)
+    {
+        const float safeS = juce::jmax (0.2f, s);
+        const auto& hint = upic::type_theme::look().hint;
+        return juce::Font (upic::type_theme::options ({
+            juce::jlimit (8.0f, hint.size,
+                          (float) room.getHeight() / (float) juce::jmax (1, lines)
+                              / safeS),
+            hint.bold }));
+    };
+
     // top toolbar block: the permanent strip and the cards; the hints get
     // the spare space on the right
     {
-        auto top = b.removeFromTop (juce::jmin (b.getHeight(), topH + 6));
+        auto top = b.removeFromTop (juce::jmin (b.getHeight(),
+                                                 topH + upic::ui_metrics::rowGap));
         toolbarBounds = top;
         toolbarGroups.clear();
         juce::Rectangle<int> sidebar;
@@ -1684,7 +1735,10 @@ void MainComponent::resized()
             sidebar = top.removeFromRight (sidebarW);
         auto area = top;
         if (sidebarW > 0)
-            area.removeFromRight (8);   // the gap between the groups and the sidebar
+            area.removeFromRight (upic::ui_metrics::sectionGap);  // the gap
+                                                                 // between the
+                                                                 // groups and
+                                                                 // the sidebar
 
         // F5: the permanent strip is its own card row (or rows, when the
         // window is narrow), above the folding groups.
@@ -1694,7 +1748,7 @@ void MainComponent::resized()
         permanentStripBounds = area.removeFromTop (stripH);
         colour = 0;
         flowStrip (stripGroups, permanentStripBounds, s, true, &toolbarGroups, colour);
-        if (stripH > 0) area.removeFromTop (4);
+        if (stripH > 0) area.removeFromTop (upic::ui_metrics::inlineGap);
 
         // v1.34: one card per group, wrapped into rows
         int cardRows = 0;
@@ -1708,25 +1762,56 @@ void MainComponent::resized()
         if (sidebarOn)
         {
             toolbarGroups.push_back ({ sidebar, colour, "hints" });
-            auto sb = sidebar.reduced (6, 4);
+            auto sb = sidebar.reduced (upic::ui_metrics::rowGap,
+                                       upic::ui_metrics::inlineGap);
             const int matLines = lineCount (matHintLab.getText());
             const int kbdLines = lineCount (kbdHintLab.getText());
-            const float safeS = juce::jmax (0.2f, s);
-            const int matH = juce::jmin (sb.getHeight(), juce::jmax (18, matLines * 16 + 2));
+            const int matH = juce::jmin (sb.getHeight(),
+                juce::jmax (resp::hintsLabelMinHeight,
+                            matLines * resp::hintsLabelLineHeight + resp::hintsLabelPad));
             auto matRect = sb.removeFromTop (matH);
-            // the text is scaled to the room the sidebar has; the size it
-            // never grows past is the app's hint size
-            const auto& hint = upic::type_theme::look().hint;
-            matHintLab.setFont (juce::Font (upic::type_theme::options ({
-                juce::jlimit (8.0f, hint.size, (float) matRect.getHeight() / (float) juce::jmax (1, matLines) / safeS),
-                hint.bold })));
+            matHintLab.setFont (hintFontFor (matRect, matLines));
             matHintLab.setBounds (matRect);
-            kbdHintLab.setFont (juce::Font (upic::type_theme::options ({
-                juce::jlimit (8.0f, hint.size, (float) sb.getHeight() / (float) juce::jmax (1, kbdLines) / safeS),
-                hint.bold })));
+            kbdHintLab.setFont (hintFontFor (sb, kbdLines));
             kbdHintLab.setBounds (sb);
         }
     }
+
+    // P5: the drawer - the same two hints, as an overlay card over the
+    // canvas, for the window that cannot hold the sidebar. The toggle
+    // that opened it closes it again.
+    //
+    // The drawer covers the *canvas* only: the tab strip above it (with the
+    // Exit and the material tabs) and the view bar below it stay reachable,
+    // so the focus view keeps its way out.
+    juce::Rectangle<int> drawerArea;
+    // A modal card that is open above the drawer keeps its place: the
+    // drawer is an overlay, not the topmost one.
+    auto modalCardOpen = [this] ()
+    {
+        return audioOverlay.isVisible() || settingsOverlay.isVisible()
+            || clearOverlay.isVisible() || groupPanel.isVisible()
+            || seqPanel.isVisible() || ampTableEd.isVisible()
+            || freqTableEd.isVisible() || perfView.isVisible()
+            || (channelPanel != nullptr && channelPanel->isVisible())
+            || (sampleExtractPanel != nullptr && sampleExtractPanel->isVisible());
+    };
+    auto placeHintsDrawer = [&] ()
+    {
+        hintsDrawer.setVisible (drawerMode && ! drawerArea.isEmpty());
+        if (! hintsDrawer.isVisible()) return;
+        // the drawer is drawn over the canvas (the workspace's canvases are
+        // added later, so they have to be put under it)
+        if (! modalCardOpen())
+            hintsDrawer.toFront (false);
+        hintsDrawer.setBounds (drawerArea);
+        // the texts first: the card's rooms follow their line counts
+        hintsDrawer.setTexts (matHintLab.getText(), kbdHintLab.getText());
+        juce::Rectangle<int> matRoom, kbdRoom;
+        hintsDrawer.contentRects (matRoom, kbdRoom);
+        hintsDrawer.setFonts (hintFontFor (matRoom, lineCount (matHintLab.getText())),
+                              hintFontFor (kbdRoom, lineCount (kbdHintLab.getText())));
+    };
 
     // bottom: waveform editor | envelope editor | voice buttons
     //
@@ -1837,7 +1922,7 @@ void MainComponent::resized()
             // the material tabs belong to the score: they stay with it. The
             // view toggles of the other surfaces (Wave, Env, Arcs, Workspace)
             // are dead there, so they go; Hints is live and stays.
-            b.removeFromBottom(6);
+            b.removeFromBottom (upic::ui_metrics::rowGap);
             const auto tabs = upic::layout::layoutTabStrip (
                 toEngineRect (b.removeFromTop ((int) std::lround (
                     (float) upic::ui_metrics::tabRow * s))), s, tabWidths);
@@ -1858,6 +1943,10 @@ void MainComponent::resized()
             viewBar.setBounds (b.removeFromBottom ((int) std::lround (
                 (float) upic::ui_metrics::tabRow * s)));
             score.setBounds (b);
+            // P5: the hints drawer covers the focused canvas - the tab
+            // strip above it keeps the Exit and the material tabs.
+            drawerArea = b;
+            placeHintsDrawer();
         }
         else
         {
@@ -1868,6 +1957,10 @@ void MainComponent::resized()
             waveTog.setVisible (false); arcListBtn.setVisible (false);
             scoreFocusBtn.setVisible (false);
             viewBar.setVisible (false);
+            // P5: the hints toggle is hidden here, so the drawer has
+            // nothing to show and stays closed.
+            drawerArea = {};
+            placeHintsDrawer();
             if (focusWave)
             {
                 waveEd.setVisible (true); waveLib.setVisible (true);
@@ -1909,7 +2002,6 @@ void MainComponent::resized()
     bottomSpec.scale = s;
     bottomSpec.waveEditor = showWaveEd;
     bottomSpec.envelopeEditor = showEnvEd;
-    bottomSpec.landscape = landscape;
     bottomSpec.arcList = showArcList;
     bottomSpec.workspace = workspaceOpen && ! anyFocus;
     bottomSpec.workspaceSplit = workspace.getSplit();
@@ -1968,6 +2060,17 @@ void MainComponent::resized()
     workspaceBtn.setVisible (! anyFocus && bottom.tabStrip.workspaceVisible);   // WP9
 
     // v1.21: the arc list takes the right side of the canvas
+    // P5: "on" means visible. When the canvas cannot keep its minimum
+    // beside the panel, the panel is not shown and the toggle is turned
+    // off - it never reads "on" with an empty space where the panel was.
+    arcListFits = bottom.arcListFits;
+    if (! bottom.arcListVisible && showArcList)
+    {
+        showArcList = false;
+        arcListBtn.setToggleState (false, juce::dontSendNotification);
+        arcListDirty = true;
+        flash ("Not enough room for the arc list - make the window wider");
+    }
     if (bottom.arcListVisible)
     {
         arcListPanel.setBounds (toJuceRect (bottom.arcList));
@@ -1982,6 +2085,10 @@ void MainComponent::resized()
     // canvases stand side by side, and the app's own canvas is the first
     // of them. The focus view is one canvas, so the workspace waits there.
     const auto canvas = toJuceRect (bottom.canvas);
+    // P5: the hints drawer covers the canvas (the workspace's canvases
+    // included) when the window cannot hold the hints column.
+    drawerArea = canvas;
+    placeHintsDrawer();
     if (workspaceOpen && ! anyFocus)
     {
         workspace.setBounds (canvas);
@@ -2408,8 +2515,9 @@ void MainComponent::layoutOverlays (float s)
     if (audioSelector != nullptr && audioOverlay.isVisible())
     {
         // R1.3: the card's contents are the overlay engine's.
+        // P5: every overlay's contents follow the layout's scale.
         const auto card = upic::layout::layoutAudioOverlay (
-            toEngineRect (audioOverlay.cardRect()));
+            toEngineRect (audioOverlay.cardRect()), s);
         audioOkBtn.setBounds (toJuceRect (card.okButton));
         audioSelector->setBounds (toJuceRect (card.selector));
     }
@@ -2458,8 +2566,9 @@ void MainComponent::layoutOverlays (float s)
     if (clearOverlay.isVisible())
     {
         // R1.3: the card's contents are the overlay engine's.
+        // P5: every overlay's contents follow the layout's scale.
         const auto card = upic::layout::layoutClearOverlay (
-            toEngineRect (clearOverlay.cardRect()));
+            toEngineRect (clearOverlay.cardRect()), s);
         clearCancelBtn.setBounds (toJuceRect (card.cancel));
         clearConfirmBtn.setBounds (toJuceRect (card.confirm));
     }
