@@ -39,40 +39,71 @@ namespace upic
     public:
         float uiScale = 1.0f;
 
-        // The buttons' and the toggles' type is the app's, scaled with the
-        // layout; the clamps around it are the look and feel's own.
-        juce::Font buttonFont() const
+        // --- P6: the type step -----------------------------------------------
+        // A row's interactive controls wear ONE type step. The step is the
+        // interactive one - the theme's 15 - unless the row holds a primary
+        // action, and then the whole row wears the primary step (16). The
+        // control says which step its row wears; the caption never does.
+
+        /** The font of the interactive step: the one every control in an
+            ordinary row wears.
+        */
+        juce::Font interactiveFont() const
         {
-            const auto& step = upic::type_theme::look().button;
-            return withDefaultMetrics (upic::type_theme::options (
-                { juce::jlimit (8.0f, step.size, step.size * uiScale), step.bold }));
-        }
-        juce::Font toggleFont() const
-        {
-            const auto& step = upic::type_theme::look().control;
+            const auto& step = upic::type_theme::look().interactive;
             return withDefaultMetrics (upic::type_theme::options (
                 { juce::jlimit (8.0f, step.size, step.size * uiScale), step.bold }));
         }
 
-        juce::Font getTextButtonFont (juce::TextButton&, int) override { return buttonFont(); }
+        /** The font of the primary step: the row that holds a primary
+            action wears it, so the action reads as the important one.
+        */
+        juce::Font primaryFont() const
+        {
+            const auto& step = upic::type_theme::look().primary;
+            return withDefaultMetrics (upic::type_theme::options (
+                { juce::jlimit (8.0f, step.size, step.size * uiScale), step.bold }));
+        }
+
+        /** True when the control's row wears the primary type step. */
+        static bool usesPrimaryStep (const juce::Component* c)
+        {
+            return c != nullptr
+                && upic::buttonIcons::declaredTypeStep (*c)
+                     == upic::ui_metrics::type_steps::primary;
+        }
+
+        /** The font a control wears: the interactive step, or the primary
+            step when the control's row wears it.
+        */
+        juce::Font buttonFont (const juce::Component* c = nullptr) const
+        {
+            return usesPrimaryStep (c) ? primaryFont() : interactiveFont();
+        }
+        juce::Font toggleFont (const juce::Component* c = nullptr) const
+        {
+            return usesPrimaryStep (c) ? primaryFont() : interactiveFont();
+        }
+
+        juce::Font getTextButtonFont (juce::TextButton& b, int) override
+        { return buttonFont (&b); }
 
         /** The fonts in DESIGN units: the layout's scale multiplies them
             when a control is placed. The measurement below is the same
             formula the layout uses, so a control's room and its caption
             cannot disagree - whichever side asks.
         */
-        juce::Font designButtonFont() const
+        juce::Font designButtonFont (const juce::Component* c = nullptr) const
         {
-            const auto& step = upic::type_theme::look().button;
+            const auto& step = usesPrimaryStep (c) ? upic::type_theme::look().primary
+                                                   : upic::type_theme::look().interactive;
             return withDefaultMetrics (upic::type_theme::options (
                 { step.size, step.bold }));
         }
 
-        juce::Font designToggleFont() const
+        juce::Font designToggleFont (const juce::Component* c = nullptr) const
         {
-            const auto& step = upic::type_theme::look().control;
-            return withDefaultMetrics (upic::type_theme::options (
-                { step.size, step.bold }));
+            return designButtonFont (c);
         }
 
         // --- P3: the width roles -------------------------------------------
@@ -80,24 +111,57 @@ namespace upic
         // below uses the same ones, so the two cannot drift: the caption
         // that is measured is the caption that is drawn.
 
-        /** The width of a toggle's indicator: the tick box, or the icon
-            plate when the toggle carries an icon. The icon plate is never
-            narrower than the tick box, so the measurement and the paint
-            cannot disagree about the room the caption gets.
+        /** The width of a toggle's indicator: the room the control's OWN
+            role's indicator takes (P6). The role says which indicator it
+            is - the tick box, the icon plate, the disclosure's chevron or
+            the mixer's letter plate - and the caption never does. The icon
+            plate is never narrower than the tick box, so the measurement
+            and the paint cannot disagree about the room the caption gets.
         */
         int toggleIndicatorWidth (const juce::Component& c,
                                   const juce::Font& font) const
         {
-            const int tick = juce::roundToInt (font.getHeight() * 1.1f);
-            const auto* button = dynamic_cast<const juce::Button*> (&c);
-            if (button != nullptr
-                && upic::buttonIcons::drawableFor (*button) != nullptr)
+            namespace ind = upic::ui_metrics::indicator_roles;
+            switch (upic::buttonIcons::indicatorFor (c))
             {
-                const float sz = juce::jlimit (10.0f, 18.0f,
-                                               font.getHeight() * 1.04f);
-                return juce::jmax (tick, (int) sz);
+                case upic::buttonIcons::ToggleIndicator::iconPlate:
+                    return juce::jmax (indicatorSize (ind::tickBox, font),
+                                       indicatorSize (ind::iconPlate, font));
+                case upic::buttonIcons::ToggleIndicator::disclosure:
+                    return indicatorSize (ind::chevron, font);
+                case upic::buttonIcons::ToggleIndicator::letterPlate:
+                    return indicatorSize (ind::letterPlate, font);
+                case upic::buttonIcons::ToggleIndicator::tickBox:
+                default:
+                    return indicatorSize (ind::tickBox, font);
             }
-            return tick;
+        }
+
+        /** An indicator's own size in pixels: the role's design size
+            scaled with the type. The layout's scale multiplies the font,
+            and the indicator follows the font, so the measurement (in
+            design units) and the paint (at the layout's scale) agree.
+        */
+        static int indicatorSize (int designDp, const juce::Font& font)
+        {
+            const float design = upic::type_theme::look().interactive.size;
+            if (design <= 0.0f) return designDp;
+            return juce::roundToInt ((float) designDp * (font.getHeight() / design));
+        }
+
+        /** The room between a toggle's indicator and its caption. The group
+            header is the one toggle with its own gap: its width is measured
+            by headerWidthFor(), so the paint has to keep the same one or the
+            header's caption would be a few dp narrower than the measurement
+            promised.
+        */
+        int toggleIndicatorGapFor (const juce::Component& c) const
+        {
+            namespace wr = upic::ui_metrics::width_roles;
+            return upic::buttonIcons::indicatorFor (c)
+                     == upic::buttonIcons::ToggleIndicator::disclosure
+                ? wr::headerIndicatorGap
+                : wr::toggleIndicatorGap;
         }
 
         /** The width of a button's side icon (0 when it has none). */
@@ -168,9 +232,19 @@ namespace upic
             }
 
             if (auto* t = dynamic_cast<const juce::ToggleButton*> (c))
+            {
+                // P6: the mixer switch carries its letter IN the plate, so
+                // the caption is not beside it: the button is the compact
+                // pair's width.
+                if (upic::buttonIcons::indicatorFor (*t)
+                    == upic::buttonIcons::ToggleIndicator::letterPlate)
+                    return upic::ui_metrics::roleWidth (0,
+                               toggleIndicatorWidth (*t, font),
+                               upic::ui_metrics::muteSoloCompact, 0);
                 return upic::ui_metrics::roleWidth (textW,
                            toggleIndicatorWidth (*t, font),
-                           wr::textToggle, wr::toggleIndicatorGap);
+                           wr::textToggle, toggleIndicatorGapFor (*t));
+            }
 
             if (auto* b = dynamic_cast<const juce::TextButton*> (c))
                 return upic::ui_metrics::roleWidth (textW,
@@ -228,7 +302,8 @@ namespace upic
         int designWidthFor (const juce::Component* c, const juce::String& caption) const
         {
             const bool isToggle = dynamic_cast<const juce::ToggleButton*> (c) != nullptr;
-            return widthFor (c, caption, isToggle ? designToggleFont() : designButtonFont());
+            return widthFor (c, caption, isToggle ? designToggleFont (c)
+                                                   : designButtonFont (c));
         }
 
         /** The floor a control's role promises, in design units: the width
@@ -258,7 +333,15 @@ namespace upic
                 return wr::textButton;
             }
             if (dynamic_cast<const juce::ToggleButton*> (c) != nullptr)
+            {
+                // P6: the mixer switch is the compact M/S pair: its letter
+                // is in the plate, so the button is the compact pair's
+                // width and not the text toggle's.
+                if (upic::buttonIcons::indicatorFor (*c)
+                    == upic::buttonIcons::ToggleIndicator::letterPlate)
+                    return upic::ui_metrics::muteSoloCompact;
                 return wr::textToggle;
+            }
             if (dynamic_cast<const juce::ComboBox*> (c) != nullptr)
                 return wr::combo;
             return 0;
@@ -328,7 +411,7 @@ namespace upic
             ButtonCaptionLayout out;
             const auto bounds = button.getLocalBounds();
             const auto label = button.getButtonText();
-            out.font = buttonFont();
+            out.font = buttonFont (&button);
 
             const auto* icon = upic::buttonIcons::drawableFor (button);
             if (icon == nullptr)
@@ -418,15 +501,19 @@ namespace upic
         }
 
         /** True when a toggle's caption does not fit the room the paint
-            gives it.
+            gives it. The mixer's letter plate carries its letter IN the
+            plate, so it never has a caption to fit.
         */
         bool toggleCaptionIsEllipsized (const juce::ToggleButton& button) const
         {
             namespace wr = upic::ui_metrics::width_roles;
-            const auto font = toggleFont();
+            if (upic::buttonIcons::indicatorFor (button)
+                == upic::buttonIcons::ToggleIndicator::letterPlate)
+                return false;
+            const auto font = toggleFont (&button);
             const auto area = button.getLocalBounds()
                                   .withTrimmedLeft (toggleIndicatorWidth (button, font)
-                                                    + wr::toggleIndicatorGap)
+                                                    + toggleIndicatorGapFor (button))
                                   .withTrimmedRight (wr::trailing);
             return textWidth (font, button.getButtonText()) > area.getWidth();
         }
@@ -445,25 +532,28 @@ namespace upic
             {
                 const int area = cb->getWidth() - comboFurnitureWidth (*cb)
                                  - upic::ui_metrics::width_roles::comboArrowGap;
-                return textWidth (buttonFont(), cb->getText()) > area;
+                return textWidth (buttonFont (cb), cb->getText()) > area;
             }
             return false;
         }
 
         /** The room a control's caption gets: the width of the area the
             paint draws it in. A control that draws no caption at all (the
-            icon-only Exit) answers -1, and so does a control that is not
-            a caption carrier.
+            icon-only Exit, the mixer's letter plate) answers -1, and so
+            does a control that is not a caption carrier.
         */
         int captionRoomWidth (const juce::Component& c) const
         {
             namespace wr = upic::ui_metrics::width_roles;
             if (auto* t = dynamic_cast<const juce::ToggleButton*> (&c))
             {
-                const auto font = toggleFont();
+                if (upic::buttonIcons::indicatorFor (*t)
+                    == upic::buttonIcons::ToggleIndicator::letterPlate)
+                    return -1;
+                const auto font = toggleFont (t);
                 return t->getLocalBounds()
                          .withTrimmedLeft (toggleIndicatorWidth (*t, font)
-                                           + wr::toggleIndicatorGap)
+                                           + toggleIndicatorGapFor (*t))
                          .withTrimmedRight (wr::trailing).getWidth();
             }
             if (auto* b = dynamic_cast<const juce::TextButton*> (&c))
@@ -485,7 +575,12 @@ namespace upic
         int captionTextWidth (const juce::Component& c) const
         {
             if (auto* t = dynamic_cast<const juce::ToggleButton*> (&c))
-                return textWidth (toggleFont(), t->getButtonText());
+            {
+                if (upic::buttonIcons::indicatorFor (*t)
+                    == upic::buttonIcons::ToggleIndicator::letterPlate)
+                    return 0;
+                return textWidth (toggleFont (t), t->getButtonText());
+            }
             if (auto* b = dynamic_cast<const juce::TextButton*> (&c))
             {
                 const auto layout = buttonCaptionLayout (*b);
@@ -493,7 +588,7 @@ namespace upic
                      : textWidth (layout.font, b->getButtonText());
             }
             if (auto* cb = dynamic_cast<const juce::ComboBox*> (&c))
-                return textWidth (buttonFont(), cb->getText());
+                return textWidth (buttonFont (cb), cb->getText());
             return 0;
         }
 
@@ -576,7 +671,7 @@ namespace upic
             // tooltip carries the whole text - the layout sets it).
             label.setMinimumHorizontalScale (1.0f);
         }
-        juce::Font getComboBoxFont (juce::ComboBox&) override { return buttonFont(); }
+        juce::Font getComboBoxFont (juce::ComboBox& b) override { return buttonFont (&b); }
         juce::Font getLabelFont (juce::Label& l) override
         {
             // A combo's own label already carries the scaled font (the look
@@ -675,41 +770,126 @@ namespace upic
         // room is the same number the measurement used, and a caption that
         // does not fit is ellipsized (the tooltip carries the whole
         // caption).
+        //
+        // P6: the INDICATOR is the control's role, never its caption. The
+        // disclosure draws a chevron, the parameter switch the tick box,
+        // the mode toggle the coloured icon plate and the mixer switch its
+        // own letter. A caption that happens to match the icon table (the
+        // File and the Sieve group headers) cannot turn a tick box into a
+        // plate any more.
         void drawToggleButton (juce::Graphics& g, juce::ToggleButton& button,
                                bool highlighted, bool down) override
         {
             namespace wr = upic::ui_metrics::width_roles;
-            const auto font = toggleFont();
-            const auto fontSize = font.getHeight();
-            const auto tickWidth = fontSize * 1.1f;
-            const auto* icon = upic::buttonIcons::drawableFor (button);
-            if (icon != nullptr && button.getWidth() >= 34)
+            namespace ind = upic::ui_metrics::indicator_roles;
+            const auto font = toggleFont (&button);
+            const auto indicatorW = toggleIndicatorWidth (button, font);
+
+            switch (upic::buttonIcons::indicatorFor (button))
             {
-                const float sz = juce::jlimit (10.0f, 18.0f, fontSize * 1.04f);
-                const float top = ((float) button.getHeight() - sz) * 0.5f;
-                const auto accent = button.findColour (juce::ToggleButton::tickColourId);
-                // The coloured icon plate is an explicit indicator of the
-                // toggle's on/off state, replacing the default tick box.
-                g.setColour (accent.withAlpha (button.getToggleState() ? 0.37f : 0.10f));
-                g.fillRoundedRectangle ({ 2.0f, top - 2.0f, sz + 5.0f, sz + 4.0f }, 3.0f);
-                if (button.getToggleState())
+                case upic::buttonIcons::ToggleIndicator::disclosure:
                 {
-                    g.setColour (accent.withAlpha (0.9f));
-                    g.drawRoundedRectangle ({ 2.0f, top - 2.0f, sz + 5.0f, sz + 4.0f }, 3.0f, 1.1f);
+                    // the group's chevron: down when the group is open,
+                    // right when it is closed.
+                    const float top = ((float) button.getHeight() - indicatorW) * 0.5f;
+                    const float x = 3.0f;
+                    const float w = (float) indicatorW;
+                    juce::Path p;
+                    if (button.getToggleState())
+                    {
+                        p.startNewSubPath (x, top);
+                        p.lineTo (x + w, top);
+                        p.lineTo (x + w * 0.5f, top + w);
+                    }
+                    else
+                    {
+                        p.startNewSubPath (x, top);
+                        p.lineTo (x + w, top + w * 0.5f);
+                        p.lineTo (x, top + w);
+                    }
+                    p.closeSubPath();
+                    g.setColour (button.findColour (juce::ToggleButton::textColourId));
+                    if (! button.isEnabled()) g.setOpacity (0.5f);
+                    g.fillPath (p);
+                    g.setFont (font);
+                    g.drawFittedText (button.getButtonText(),
+                                      button.getLocalBounds()
+                                             .withTrimmedLeft (indicatorW
+                                               + toggleIndicatorGapFor (button))
+                                             .withTrimmedRight (wr::trailing),
+                                      juce::Justification::centredLeft, 1, 0.55f);
+                    return;
                 }
-                icon->drawWithin (g, { 4.0f, top, sz, sz },
-                                  juce::RectanglePlacement::centred,
-                                  button.isEnabled() ? 1.0f : 0.42f);
-                g.setColour (button.findColour (juce::ToggleButton::textColourId));
-                g.setFont (font);
-                if (! button.isEnabled()) g.setOpacity (0.5f);
-                g.drawFittedText (button.getButtonText(),
-                                  button.getLocalBounds().withTrimmedLeft ((int) sz
-                                             + wr::toggleIndicatorGap)
-                                         .withTrimmedRight (wr::trailing),
-                                  juce::Justification::centredLeft, 1, 0.55f);
-                return;
+
+                case upic::buttonIcons::ToggleIndicator::letterPlate:
+                {
+                    // the mixer's M/S pair: a small square with the letter
+                    // IN it. The letter is the caption, so it is not
+                    // repeated beside the plate.
+                    const float w = (float) indicatorW;
+                    const float top = ((float) button.getHeight() - w) * 0.5f;
+                    const juce::Rectangle<float> plate (4.0f, top, w, w);
+                    const auto accent = button.findColour (juce::ToggleButton::tickColourId);
+                    g.setColour (accent.withAlpha (button.getToggleState() ? 0.55f : 0.14f));
+                    g.fillRoundedRectangle (plate, 3.0f);
+                    if (button.getToggleState())
+                    {
+                        g.setColour (accent.withAlpha (0.9f));
+                        g.drawRoundedRectangle (plate, 3.0f, 1.1f);
+                    }
+                    g.setColour (button.findColour (juce::ToggleButton::textColourId));
+                    g.setFont (font);
+                    if (! button.isEnabled()) g.setOpacity (0.5f);
+                    g.drawText (button.getButtonText(), plate,
+                                juce::Justification::centred, false);
+                    return;
+                }
+
+                case upic::buttonIcons::ToggleIndicator::iconPlate:
+                {
+                    // P6: the role decides. A mode toggle wears the plate
+                    // whatever its width is; a caption that does not fit is
+                    // ellipsized and the tooltip carries it whole.
+                    const auto* icon = upic::buttonIcons::toggleDrawableFor (button);
+                    if (icon != nullptr)
+                    {
+                        const float sz = (float) indicatorSize (ind::iconPlate, font);
+                        const float top = ((float) button.getHeight() - sz) * 0.5f;
+                        const auto accent = button.findColour (juce::ToggleButton::tickColourId);
+                        // The coloured icon plate is an explicit indicator
+                        // of the toggle's on/off state, replacing the
+                        // default tick box.
+                        g.setColour (accent.withAlpha (button.getToggleState() ? 0.37f : 0.10f));
+                        g.fillRoundedRectangle ({ (float) ind::iconPlatePad, top - 2.0f,
+                                                  sz + 5.0f, sz + 4.0f }, 3.0f);
+                        if (button.getToggleState())
+                        {
+                            g.setColour (accent.withAlpha (0.9f));
+                            g.drawRoundedRectangle ({ (float) ind::iconPlatePad, top - 2.0f,
+                                                      sz + 5.0f, sz + 4.0f }, 3.0f, 1.1f);
+                        }
+                        icon->drawWithin (g, { (float) ind::iconPlatePad + 2.0f, top, sz, sz },
+                                          juce::RectanglePlacement::centred,
+                                          button.isEnabled() ? 1.0f : 0.42f);
+                        g.setColour (button.findColour (juce::ToggleButton::textColourId));
+                        g.setFont (font);
+                        if (! button.isEnabled()) g.setOpacity (0.5f);
+                        g.drawFittedText (button.getButtonText(),
+                                          button.getLocalBounds().withTrimmedLeft ((int) sz
+                                                 + wr::toggleIndicatorGap)
+                                                     .withTrimmedRight (wr::trailing),
+                                          juce::Justification::centredLeft, 1, 0.55f);
+                        return;
+                    }
+                    break;   // no icon of its own: the tick box below
+                }
+
+                case upic::buttonIcons::ToggleIndicator::tickBox:
+                default:
+                    break;
             }
+
+            const float tickWidth = (float) indicatorW;
             drawTickBox (g, button, 4.0f, ((float) button.getHeight() - tickWidth) * 0.5f,
                          tickWidth, tickWidth, button.getToggleState(), button.isEnabled(),
                          highlighted, down);
@@ -719,7 +899,7 @@ namespace upic
             g.drawFittedText (button.getButtonText(),
                               button.getLocalBounds()
                                      .withTrimmedLeft (toggleIndicatorWidth (button, font)
-                                         + wr::toggleIndicatorGap)
+                                         + toggleIndicatorGapFor (button))
                                      .withTrimmedRight (wr::trailing),
                               juce::Justification::centredLeft, 1, 0.55f);
         }

@@ -248,7 +248,7 @@ namespace upic::ui_metrics
                  + 2 * responsive::voiceStripPad;
     }
 
-    // --- the named control roles (P3) ---------------------------------------
+    // --- the named control roles (P3, P6) -----------------------------------
     // A control that plays a role other than the one its type implies says
     // so, and the look and feel's measurement reads the name. The name says
     // what the control IS, not which text it happens to carry: the symbol
@@ -277,6 +277,36 @@ namespace upic::ui_metrics
         constexpr const char* denseButton = "denseButton";
         constexpr const char* denseCombo = "denseCombo";
 
+        // --- P6: the on/off grammar -----------------------------------------
+        // A control says which indicator it plays. The indicator is never
+        // guessed from the caption: the File and the Sieve group headers
+        // are disclosures, whatever their titles say, and the Sieve
+        // parameter switch is a tick box, whatever its icon table says.
+
+        // the disclosure: a group's header. It draws a chevron and the
+        // group's title.
+        constexpr const char* disclosure = "disclosure";
+
+        // the parameter switch: a setting that is on or off (Snap,
+        // Stepped, Sieve, Mon, OSC on, Multicast). It draws the tick box.
+        constexpr const char* parameterSwitch = "parameterSwitch";
+
+        // the mode toggle: a transport or a mode (Loop, Seq, Rev,
+        // Pressure, Scrub, Mute drag). It draws the coloured icon plate.
+        constexpr const char* modeToggle = "modeToggle";
+
+        // the mixer switch: the performance view's compact M/S pair. It
+        // draws its own letter in a small plate.
+        constexpr const char* mixerSwitch = "mixerSwitch";
+
+        // the tab: the material layers and the view toggles. It draws the
+        // filled segmented button.
+        constexpr const char* tab = "tab";
+
+        // the primary action: OK / Apply / Confirm. The row it is in wears
+        // the primary type step.
+        constexpr const char* primaryAction = "primaryAction";
+
         // The dense row's floors, in design units: the width below which a
         // control is a sliver rather than a control. The command row's
         // floor is the one the narrowest editor column can still keep:
@@ -289,5 +319,43 @@ namespace upic::ui_metrics
         // miniature shape with the caption under it. Its floor is the
         // narrowest width the miniature shape still reads at.
         constexpr int compactShapeMin = 16;
+    }
+
+    // --- the type steps (P6) -----------------------------------------------
+    // A row's interactive controls wear ONE type step. The step is the
+    // interactive one - the theme's 15 - unless the row holds a primary
+    // action, and then the whole row wears the primary step (16). A row
+    // therefore never mixes the two sizes.
+    //
+    // The step travels in the control's own property set, like the role:
+    // the paint, the measurement and the self-tests read the same one.
+    namespace type_steps
+    {
+        // the component property that carries the step's name
+        constexpr const char* property = "upic.typeStep";
+
+        // the interactive step: every control in an ordinary row.
+        constexpr const char* interactive = "interactive";
+        // the primary step: the row that holds a primary action.
+        constexpr const char* primary = "primary";
+    }
+
+    // --- the on/off indicators (P6) ----------------------------------------
+    // The indicators' own sizes, in design units. The tick box and the
+    // chevron follow the type (they are a step high), so these are the
+    // floors and the caps they are measured against.
+    namespace indicator_roles
+    {
+        // the tick box: the parameter switch's own square. It is a step
+        // high, so the measurement and the paint agree.
+        constexpr int tickBox = 16;
+        // the icon plate: the icon's own size, and the plate's padding
+        // around it.
+        constexpr int iconPlate = 18;
+        constexpr int iconPlatePad = 2;
+        // the disclosure's chevron: the triangle's own width.
+        constexpr int chevron = 12;
+        // the mixer's letter plate: the square that holds the M or the S.
+        constexpr int letterPlate = 20;
     }
 }

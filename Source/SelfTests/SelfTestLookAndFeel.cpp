@@ -84,10 +84,14 @@ namespace
         return c.getGreen() > 60 && c.getRed() < 60 && c.getBlue() < 60;
     }
 
-    /** The design size of the app's fonts, and the layout's scale. */
+    /** The design size of the app's fonts, and the layout's scale.
+        P6: the ordinary control wears the interactive step - the primary
+        step belongs to the row that holds a primary action.
+    */
     float designFontHeight (float layoutScale)
     {
-        return juce::jlimit (8.0f, 16.0f, 16.0f * layoutScale);
+        const float design = upic::type_theme::look().interactive.size;
+        return juce::jlimit (8.0f, design, design * layoutScale);
     }
 }
 

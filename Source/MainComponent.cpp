@@ -197,6 +197,35 @@ void MainComponent::buildTransportControls()
     restoreGroupsBtn.onClick = [this]{ restoreAllGroups(); };
     loopBtn.setName("loopBtn");
     seqBtn.setName("seqBtn");
+    revPlayBtn.setName("revPlayBtn");
+    pressBtn.setName("pressBtn");
+    scrubBtn.setName("scrubBtn");
+
+    // --- P6: the on/off grammar -------------------------------------------
+    // The role says which indicator a control plays; the caption never
+    // does. The transport's toggles are modes (they wear the coloured
+    // icon plate), the settings' toggles are parameter switches (they wear
+    // the tick box), and each one says what its state does.
+    upic::buttonIcons::declareToggleRole (loopBtn,
+        upic::ui_metrics::control_roles::modeToggle,
+        "the page loops", "the page plays once");
+    upic::buttonIcons::declareToggleRole (seqBtn,
+        upic::ui_metrics::control_roles::modeToggle,
+        "the pages are sequenced", "the pages are played in order");
+    upic::buttonIcons::declareToggleRole (revPlayBtn,
+        upic::ui_metrics::control_roles::modeToggle,
+        "the page plays backwards", "the page plays forwards");
+    upic::buttonIcons::declareToggleRole (pressBtn,
+        upic::ui_metrics::control_roles::modeToggle,
+        "the pressure is recorded", "the pressure is ignored");
+    upic::buttonIcons::declareToggleRole (scrubBtn,
+        upic::ui_metrics::control_roles::modeToggle,
+        "the score is auditioned while you scrub it",
+        "the score is silent while you scrub it");
+    upic::buttonIcons::declareToggleRole (snapBtn,
+        upic::ui_metrics::control_roles::parameterSwitch,
+        "the selection snaps to the grid", "the selection moves freely");
+
     if (pluginMode_) audioBtn.setVisible(false);
     saveBtn.setVisible (false); loadBtn.setVisible (false); exportBtn.setVisible (false); stemsBtn.setVisible (false); audioBtn.setVisible (false);
     loopBtn.setToggleState(true, juce::dontSendNotification);
@@ -327,6 +356,11 @@ void MainComponent::buildTransportControls()
     engine.setSampleGrainMs(sampleGrainMs);
     scrubEngine.setSampleGrainMs(sampleGrainMs);
     muteDragBtn.setClickingTogglesState(true);
+    muteDragBtn.setName("muteDragBtn");
+    upic::buttonIcons::declareToggleRole (muteDragBtn,
+        upic::ui_metrics::control_roles::modeToggle,
+        "the voice is muted while you drag it",
+        "the voice sounds while you drag it");
     muteDragBtn.setToggleState(muteWhileDragging.load(), juce::dontSendNotification);
     muteDragBtn.onClick = [this]{ muteWhileDragging.store(muteDragBtn.getToggleState(), std::memory_order_relaxed); };
     muteDragBtn.setColour(juce::ToggleButton::tickColourId, juce::Colour(0xff9a5ac8));
@@ -357,6 +391,10 @@ void MainComponent::buildViewToggles()
         t->setClickingTogglesState(true);
         t->setToggleState(true, juce::dontSendNotification);
         t->setColour(juce::TextButton::buttonOnColourId, juce::Colour(0xff3a4a6a));
+        // P6: the strip's buttons are tabs - the filled segmented button
+        // is their appearance, and the role says so.
+        upic::buttonIcons::declareRole (*t,
+            upic::ui_metrics::control_roles::tab);
         addAndMakeVisible(t);
     }
     waveTog.setTooltip("Show/hide the waveform editor");
@@ -374,6 +412,8 @@ void MainComponent::buildViewToggles()
     workspaceBtn.setClickingTogglesState (true);
     workspaceBtn.setToggleState (false, juce::dontSendNotification);
     workspaceBtn.setTooltip ("Show the pages side by side (the workspace)");
+    upic::buttonIcons::declareRole (workspaceBtn,
+        upic::ui_metrics::control_roles::tab);
     addAndMakeVisible (workspaceBtn);
     workspaceBtn.onClick = [this]{ setWorkspaceOpen (workspaceBtn.getToggleState()); };
 
@@ -400,6 +440,11 @@ void MainComponent::buildAudioOverlay()
     audioOverlay.onDismiss = [this]{ closeAudioSettings(); };
     addChildComponent(audioOverlay); // stays hidden until the Audio button opens it
     audioOkBtn.onClick = [this]{ closeAudioSettings(); saveDeviceChoice(); };
+    // P6: the primary action, and the row it is in wears the primary type
+    // step - so the row never mixes the two sizes.
+    upic::buttonIcons::declareRole (audioOkBtn,
+        upic::ui_metrics::control_roles::primaryAction);
+    upic::buttonIcons::declareActionRow ({ &audioOkBtn });
     audioOverlay.addAndMakeVisible(audioOkBtn);
 }
 
@@ -419,6 +464,11 @@ void MainComponent::buildSettingsOverlay()
     oscApplyBtn.setName("oscApplyBtn");
     oscApplyBtn.onClick = [this]{ applyOscSettings(); };
     settingsOverlay.addAndMakeVisible(oscApplyBtn);
+    // P6: Apply is the row's primary action, so the whole row wears the
+    // primary type step.
+    upic::buttonIcons::declareRole (oscApplyBtn,
+        upic::ui_metrics::control_roles::primaryAction);
+    upic::buttonIcons::declareActionRow ({ &settingsOkBtn, &oscApplyBtn });
 
     midiSectionLab.setName("midiSectionLab");
     midiSectionLab.setFont (upic::type_theme::font (upic::type_theme::look().heading));
@@ -451,9 +501,17 @@ void MainComponent::buildSettingsOverlay()
 
     oscMcBtn.setName("oscMcBtn");
     oscMcBtn.setTooltip("Also listen on MobMuPlat's default multicast address.");
+    // P6: a parameter switch - the tick box, not an icon plate.
+    upic::buttonIcons::declareToggleRole (oscMcBtn,
+        upic::ui_metrics::control_roles::parameterSwitch,
+        "the OSC messages also reach MobMuPlat's multicast address",
+        "the OSC messages stay on this machine");
     oscMcBtn.setToggleState(osc.isMulticastEnabled(), juce::dontSendNotification);
     settingsOverlay.addAndMakeVisible(oscMcBtn);
     oscOnBtn.setName("oscOnBtn");
+    upic::buttonIcons::declareToggleRole (oscOnBtn,
+        upic::ui_metrics::control_roles::parameterSwitch,
+        "the OSC messages are sent", "the OSC messages are not sent");
     oscOnBtn.setToggleState(osc.isEnabled(), juce::dontSendNotification);
     settingsOverlay.addAndMakeVisible(oscOnBtn);
     oscGroupLab.setName("oscGroupLab");
@@ -497,6 +555,11 @@ void MainComponent::buildClearOverlay()
     clearCancelBtn.setColour(juce::TextButton::buttonColourId,    juce::Colour(0xff3a3a46));
     clearConfirmBtn.onClick = [this]{ clearCurrentPage(); closeClearWarning(); };
     clearCancelBtn.onClick  = [this]{ closeClearWarning(); };
+    // P6: the confirm is the row's primary action, so the whole row wears
+    // the primary type step.
+    upic::buttonIcons::declareRole (clearConfirmBtn,
+        upic::ui_metrics::control_roles::primaryAction);
+    upic::buttonIcons::declareActionRow ({ &clearConfirmBtn, &clearCancelBtn });
     clearOverlay.addAndMakeVisible(clearConfirmBtn);
     clearOverlay.addAndMakeVisible(clearCancelBtn);
 }

@@ -49,8 +49,8 @@ namespace upic::type_theme
         `caption` (the plots' captions), `scoreLabel` (the score canvas'
         labels), `knobCaption` (the knob's caption), `columnHeader` (the arc
         list's column header), `arcTag` (the score canvas' arc tags),
-        `control` (the toggles' design size) and `button` (the buttons'
-        design size). */
+        `interactive` (the controls' step: one per row) and `primary` (the
+        primary action's row's step). */
     inline const Look& look()
     {
         return theme_registry::active().type;

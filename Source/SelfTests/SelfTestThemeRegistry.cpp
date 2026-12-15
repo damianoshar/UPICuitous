@@ -179,10 +179,10 @@ void upic::runThemeRegistryChecks (upic::SelfTest& t)
            && upic::type_theme::look().columnHeader.bold
            && upic::type_theme::look().arcTag.size == 9.0f
            && upic::type_theme::look().arcTag.bold
-           && upic::type_theme::look().control.size == 15.0f
-           && ! upic::type_theme::look().control.bold
-           && upic::type_theme::look().button.size == 16.0f
-           && ! upic::type_theme::look().button.bold,
+           && upic::type_theme::look().interactive.size == 15.0f
+           && ! upic::type_theme::look().interactive.bold
+           && upic::type_theme::look().primary.size == 16.0f
+           && ! upic::type_theme::look().primary.bold,
            "R5.26 the app's type is the one the app has always painted",
            juce::String (upic::type_theme::look().title.size, 1) + " px title, "
                + juce::String (upic::type_theme::look().hint.size, 1) + " px hint");

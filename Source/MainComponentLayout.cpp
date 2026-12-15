@@ -317,7 +317,17 @@ juce::ToggleButton* MainComponent::ensureGroupToggle (const juce::String& group)
     auto b = std::make_unique<juce::ToggleButton>();
     b->setName (group + "FoldBtn");
     b->setButtonText (groupCaption (group));
-    b->setTooltip ("Show or hide the " + groupCaption (group).toLowerCase() + " controls");
+    // P6: the accessibility name is the caption the user reads, not the
+    // shell's own key ("amp" reads as "Amplitude").
+    b->setTitle (groupCaption (group));
+    b->setTooltip ("Show or hide the " + groupCaption (group).toLowerCase()
+                   + " controls");
+    // P6: a group's header is a disclosure - it draws a chevron and the
+    // group's title. The File and the Sieve headers match the icon table
+    // by their captions, and that no longer turns them into icon plates.
+    upic::buttonIcons::declareToggleRole (*b,
+        upic::ui_metrics::control_roles::disclosure,
+        "the group's controls are shown", "the group's controls are hidden");
     b->onClick = [this, group]
     {
         const auto cur = groupLevelFor (group);
@@ -334,6 +344,10 @@ juce::String MainComponent::groupCaption (const juce::String& group)
 {
     // F5: the caption of a group's disclosure toggle. The scrub section
     // keeps the reference archive's wording ("Scrub settings").
+    //
+    // P6: the captions are sentence case and every group's name is
+    // spelled out - the shell's own keys ("amp", "mod", "ch", "seq") are
+    // not user-facing words.
     if (group == "scrub")  return "Scrub settings";
     if (group == "transport") return "Transport";
     if (group == "pages")  return "Pages";
@@ -351,6 +365,10 @@ juce::String MainComponent::groupCaption (const juce::String& group)
     if (group == "tools")  return "Generator";
     if (group == "drag")   return "Drag";
     if (group == "status") return "Status";
+    if (group == "amp")    return "Amplitude";
+    if (group == "mod")    return "Modulation";
+    if (group == "ch")     return "Channels";
+    if (group == "seq")    return "Sequences";
     return group;
 }
 
@@ -901,11 +919,11 @@ void MainComponent::resized()
         juce::Font f (juce::FontOptions{});
         juce::String text;
         if (auto* t = dynamic_cast<juce::ToggleButton*> (c))
-        { text = t->getButtonText(); f = appLaf.toggleFont(); }
+        { text = t->getButtonText(); f = appLaf.toggleFont (c); }
         else if (auto* b = dynamic_cast<juce::TextButton*> (c))
-        { text = b->getButtonText(); f = appLaf.buttonFont(); }
+        { text = b->getButtonText(); f = appLaf.buttonFont (c); }
         else if (auto* cb = dynamic_cast<juce::ComboBox*> (c))
-        { text = cb->getText(); f = appLaf.buttonFont(); }
+        { text = cb->getText(); f = appLaf.buttonFont (c); }
         else if (auto* l = dynamic_cast<juce::Label*> (c))
         {
             // a label is not a control role: it has no furniture and it is
@@ -926,18 +944,17 @@ void MainComponent::resized()
     // engine hides the cells that do not fit - it never clips a caption.
     upic::layout::TabStripWidths tabWidths;
     {
-        const auto tf = appLaf.toggleFont();
-        const auto bf = appLaf.buttonFont();
-        tabWidths.osc     = appLaf.widthFor (&matOscTog,    matOscTog.getButtonText(),    bf);
-        tabWidths.sample  = appLaf.widthFor (&matSampleTog, matSampleTog.getButtonText(), bf);
-        tabWidths.live    = appLaf.widthFor (&matLiveTog,   matLiveTog.getButtonText(),   bf);
-        tabWidths.pm      = appLaf.widthFor (&matPmTog,     matPmTog.getButtonText(),     bf);
-        tabWidths.hints   = appLaf.widthFor (&hintsTog,     hintsTog.getButtonText(),     bf);
-        tabWidths.env     = appLaf.widthFor (&envTog,       envTog.getButtonText(),       bf);
-        tabWidths.wave    = appLaf.widthFor (&waveTog,      waveTog.getButtonText(),      bf);
-        tabWidths.workspace = appLaf.widthFor (&workspaceBtn, workspaceBtn.getButtonText(), bf);
-        tabWidths.arcList = appLaf.widthFor (&arcListBtn,   arcListBtn.getButtonText(),   bf);
-        tabWidths.close   = appLaf.widthFor (&scoreFocusBtn, scoreFocusBtn.getButtonText(), bf);
+        // P6: each cell is measured with the step its own row wears.
+        tabWidths.osc     = appLaf.widthFor (&matOscTog,    matOscTog.getButtonText(),    appLaf.buttonFont (&matOscTog));
+        tabWidths.sample  = appLaf.widthFor (&matSampleTog, matSampleTog.getButtonText(), appLaf.buttonFont (&matSampleTog));
+        tabWidths.live    = appLaf.widthFor (&matLiveTog,   matLiveTog.getButtonText(),   appLaf.buttonFont (&matLiveTog));
+        tabWidths.pm      = appLaf.widthFor (&matPmTog,     matPmTog.getButtonText(),     appLaf.buttonFont (&matPmTog));
+        tabWidths.hints   = appLaf.widthFor (&hintsTog,     hintsTog.getButtonText(),     appLaf.buttonFont (&hintsTog));
+        tabWidths.env     = appLaf.widthFor (&envTog,       envTog.getButtonText(),       appLaf.buttonFont (&envTog));
+        tabWidths.wave    = appLaf.widthFor (&waveTog,      waveTog.getButtonText(),      appLaf.buttonFont (&waveTog));
+        tabWidths.workspace = appLaf.widthFor (&workspaceBtn, workspaceBtn.getButtonText(), appLaf.buttonFont (&workspaceBtn));
+        tabWidths.arcList = appLaf.widthFor (&arcListBtn,   arcListBtn.getButtonText(),   appLaf.buttonFont (&arcListBtn));
+        tabWidths.close   = appLaf.widthFor (&scoreFocusBtn, scoreFocusBtn.getButtonText(), appLaf.buttonFont (&scoreFocusBtn));
         tabWidths.closeIcon = upic::ui_metrics::width_roles::iconOnlyButton;
     }
 
@@ -1423,7 +1440,7 @@ void MainComponent::resized()
     {
         if (grp.header == nullptr)
             return 0;
-        juce::Font f (upic::type_theme::font (upic::type_theme::look().control));
+        juce::Font f (upic::type_theme::font (upic::type_theme::look().interactive));
         // P3: the header is the group-header role - a toggle with a larger
         // minimum and a larger trailing room.
         return appLaf.headerWidthFor (grp.header, grp.header->getButtonText(), f);
@@ -2193,8 +2210,22 @@ void MainComponent::ensureCaptionTooltips()
         }
 
         juce::String wanted = rec.base;
-        if (appLaf.captionIsEllipsized (c) && ! rec.base.contains (caption))
+
+        // P6: a toggle with a role says its state and what that state
+        // does. The two texts are the control's own, so the tooltip
+        // follows the state - it is rebuilt on every layout. The app's own
+        // wording (the edge's explanations) stays the tooltip's tail.
+        const auto stateTexts = upic::buttonIcons::toggleTexts (c);
+        if (stateTexts.valid())
+        {
+            const bool isOn = dynamic_cast<juce::ToggleButton*> (&c) != nullptr
+                           && dynamic_cast<juce::ToggleButton*> (&c)->getToggleState();
+            wanted = upic::buttonIcons::toggleTooltip (c, isOn);
+        }
+        else if (appLaf.captionIsEllipsized (c) && ! rec.base.contains (caption))
+        {
             wanted = rec.base.isEmpty() ? caption : caption + " - " + rec.base;
+        }
 
         if (wanted != current) tipClient->setTooltip (wanted);
         rec.written = wanted;

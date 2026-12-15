@@ -1,11 +1,13 @@
 #include <JuceHeader.h>
 #include "../MainComponent.h"
 #include "../UiMetrics.h"
+#include "../UpicLookAndFeel.h"
 #include "SelfTest.h"
 #include "SelfTestAccess.h"
 
 #include <cmath>
 #include <functional>
+#include <map>
 #include <memory>
 #include <vector>
 
@@ -26,6 +28,10 @@
 //
 // The suite drives the four viewports the plan names and walks the real
 // component tree - the same tree the user sees.
+//
+// P6 adds the on/off grammar to the same suite: the role a control declares
+// at construction decides which indicator it draws, the caption never does,
+// and a row wears one type step.
 //==============================================================================
 
 namespace
@@ -92,6 +98,23 @@ namespace
     {
         const auto name = c.getName();
         return name.isNotEmpty() ? name + " (" + caption + ")" : caption;
+    }
+
+    /** Every control in the tree, the shell first. */
+    void collectAll (juce::Component& root, std::vector<juce::Component*>& out)
+    {
+        out.push_back (&root);
+        for (int i = 0; i < root.getNumChildComponents(); ++i)
+            collectAll (*root.getChildComponent (i), out);
+    }
+
+    /** The control with that name, anywhere in the tree. */
+    juce::Component* findNamed (const std::vector<juce::Component*>& all,
+                                 const juce::String& name)
+    {
+        for (auto* c : all)
+            if (c->getName() == name) return c;
+        return nullptr;
     }
 }
 
@@ -216,7 +239,7 @@ void upic::runControlWidthChecks (upic::SelfTest& t)
                 const auto cap = captionOf (c);
                 if (! cap.valid || cap.text.isEmpty()) return;
 
-                const auto font = cap.isToggle ? laf.toggleFont() : laf.buttonFont();
+                const auto font = cap.isToggle ? laf.toggleFont (&c) : laf.buttonFont (&c);
                 controls.push_back ({ &c, cap.text, laf.widthFor (&c, cap.text, font) });
             };
 
@@ -320,5 +343,370 @@ void upic::runControlWidthChecks (upic::SelfTest& t)
                "P3 every measured width is on the 4 dp grid at the " + at
                + " viewport",
                offGridList.joinIntoString ("; "));
+    }
+
+    // =========================================================================
+    // P6: one visual grammar for on/off.
+    //
+    // The indicator a toggle draws is the ROLE's, never the caption's. The
+    // File and the Sieve group headers match the icon table by their
+    // captions, and they are disclosures; the Sieve parameter switch matches
+    // it too, and it is a tick box. A row wears ONE type step.
+    // =========================================================================
+    {
+        namespace roles = upic::ui_metrics::control_roles;
+        using upic::buttonIcons::ToggleIndicator;
+
+        // --- the role table ------------------------------------------------
+        {
+            const char* const names[] = {
+                roles::disclosure, roles::parameterSwitch, roles::modeToggle,
+                roles::mixerSwitch, roles::tab, roles::primaryAction };
+            bool apart = true;
+            for (size_t i = 0; i < 6; ++i)
+                for (size_t j = i + 1; j < 6; ++j)
+                    if (juce::String (names[i]) == juce::String (names[j]))
+                        apart = false;
+            check (apart, "P6 the on/off roles are six different words");
+        }
+
+        // --- the real tree -------------------------------------------------
+        std::vector<juce::Component*> all;
+        collectAll (mc, all);
+
+        // every group header is a disclosure
+        {
+            int headers = 0, wrong = 0;
+            juce::String wrongList;
+            for (auto* c : all)
+            {
+                if (! c->getName().endsWith ("FoldBtn")) continue;
+                ++headers;
+                if (! upic::buttonIcons::hasRole (*c, roles::disclosure)
+                    || upic::buttonIcons::indicatorFor (*c)
+                         != ToggleIndicator::disclosure)
+                {
+                    ++wrong;
+                    if (wrongList.isEmpty()) wrongList = c->getName();
+                }
+            }
+            check (headers > 0 && wrong == 0,
+                   "P6 every group header is a disclosure",
+                   juce::String (headers) + " headers"
+                   + (wrongList.isEmpty() ? juce::String()
+                                          : ", wrong: " + wrongList));
+        }
+
+        // the toggles the plan names: the role they declared, and the
+        // indicator that role plays.
+        {
+            struct Expected
+            {
+                const char* name;
+                const char* role;
+                ToggleIndicator indicator;
+            };
+            const Expected expected[] = {
+                // the mode toggles: the coloured icon plate
+                { "loopBtn",         roles::modeToggle,      ToggleIndicator::iconPlate },
+                { "seqBtn",          roles::modeToggle,      ToggleIndicator::iconPlate },
+                { "revPlayBtn",      roles::modeToggle,      ToggleIndicator::iconPlate },
+                { "pressBtn",        roles::modeToggle,      ToggleIndicator::iconPlate },
+                { "scrubBtn",        roles::modeToggle,      ToggleIndicator::iconPlate },
+                { "muteDragBtn",     roles::modeToggle,      ToggleIndicator::iconPlate },
+                { "perfScrubToggle", roles::modeToggle,      ToggleIndicator::iconPlate },
+                { "perfReverseToggle", roles::modeToggle,    ToggleIndicator::iconPlate },
+                { "perfLoopToggle",  roles::modeToggle,      ToggleIndicator::iconPlate },
+                // the parameter switches: the tick box. "Snap" and "Mon"
+                // are looked up by their caption: JUCE names a button after
+                // its text, and the app never renamed those two.
+                { "Snap",            roles::parameterSwitch, ToggleIndicator::tickBox },
+                { "stepBtn",         roles::parameterSwitch, ToggleIndicator::tickBox },
+                { "sieveBtn",        roles::parameterSwitch, ToggleIndicator::tickBox },
+                { "Mon",             roles::parameterSwitch, ToggleIndicator::tickBox },
+                { "oscOnBtn",        roles::parameterSwitch, ToggleIndicator::tickBox },
+                { "oscMcBtn",        roles::parameterSwitch, ToggleIndicator::tickBox }
+            };
+
+            int wrong = 0, missing = 0;
+            juce::String wrongList, missingList;
+            for (const auto& e : expected)
+            {
+                auto* c = findNamed (all, e.name);
+                if (c == nullptr)
+                {
+                    ++missing;
+                    if (missingList.isEmpty()) missingList = e.name;
+                    continue;
+                }
+                if (! upic::buttonIcons::hasRole (*c, e.role)
+                    || upic::buttonIcons::indicatorFor (*c) != e.indicator)
+                {
+                    ++wrong;
+                    if (wrongList.isEmpty()) wrongList = e.name;
+                }
+            }
+            check (missing == 0 && wrong == 0,
+                   "P6 every on/off toggle declares the role the plan names",
+                   (missingList.isEmpty() ? juce::String() : "missing: " + missingList)
+                   + (wrongList.isEmpty() ? juce::String() : "wrong: " + wrongList));
+        }
+
+        // the mixer's M/S pair: the letter plate
+        {
+            int switches = 0, wrong = 0;
+            juce::String wrongList;
+            for (auto* c : all)
+            {
+                const auto name = c->getName();
+                if (! name.startsWith ("perfGroupMuteBtn")
+                    && ! name.startsWith ("perfGroupSoloBtn"))
+                    continue;
+                ++switches;
+                if (! upic::buttonIcons::hasRole (*c, roles::mixerSwitch)
+                    || upic::buttonIcons::indicatorFor (*c)
+                         != ToggleIndicator::letterPlate)
+                {
+                    ++wrong;
+                    if (wrongList.isEmpty()) wrongList = name;
+                }
+            }
+            check (wrong == 0,
+                   "P6 the mixer's M/S pair is the letter plate",
+                   juce::String (switches) + " switches"
+                   + (wrongList.isEmpty() ? juce::String()
+                                          : ", wrong: " + wrongList));
+        }
+
+        // --- the caption table ----------------------------------------------
+        {
+            // The table itself: the shell's own keys are spelled out.
+            struct Key { const char* key; const char* caption; };
+            const Key keys[] = {
+                { "amp", "Amplitude" },
+                { "mod", "Modulation" },
+                { "ch",  "Channels" },
+                { "seq", "Sequences" },
+                { "scrub", "Scrub settings" },
+                { "file", "File" },
+                { "sieve", "Sieve" }
+            };
+
+            int wrong = 0;
+            juce::String wrongList;
+            for (const auto& k : keys)
+            {
+                const auto caption = MainComponent::groupCaption (k.key);
+                if (caption != k.caption)
+                {
+                    ++wrong;
+                    if (wrongList.isEmpty())
+                        wrongList = juce::String (k.key) + " -> \"" + caption + "\"";
+                }
+            }
+            check (wrong == 0,
+                   "P6 the caption table spells the shell's own keys out",
+                   wrongList);
+
+            // ... and the real headers say the same word in the header, the
+            // tooltip and the accessibility name.
+            struct Entry { const char* fold; const char* caption; };
+            const Entry entries[] = {
+                { "ampFoldBtn",  "Amplitude" },
+                { "modFoldBtn",  "Modulation" },
+                { "chFoldBtn",   "Channels" },
+                { "seqFoldBtn",  "Sequences" },
+                { "fileFoldBtn", "File" },
+                { "sieveFoldBtn", "Sieve" },
+                { "scrubFoldBtn", "Scrub settings" }
+            };
+
+            int missing = 0;
+            juce::String missingList;
+            wrong = 0;
+            missing = 0;
+            wrongList.clear();
+            missingList.clear();
+            for (const auto& e : entries)
+            {
+                auto* c = findNamed (all, e.fold);
+                if (c == nullptr)
+                {
+                    ++missing;
+                    if (missingList.isEmpty()) missingList = e.fold;
+                    continue;
+                }
+                auto* t = dynamic_cast<juce::ToggleButton*> (c);
+                const auto caption = t != nullptr ? t->getButtonText() : juce::String();
+                if (caption != e.caption
+                    || ! tooltipOf (*c).contains (caption)
+                    || c->getTitle() != caption)
+                {
+                    ++wrong;
+                    if (wrongList.isEmpty())
+                        wrongList = juce::String (e.fold) + " -> \"" + caption
+                                  + "\" [" + tooltipOf (*c) + "]";
+                }
+            }
+            check (missing == 0 && wrong == 0,
+                   "P6 the group's caption is spelled out in the header, the "
+                   "tooltip and the accessibility name",
+                   (missingList.isEmpty() ? juce::String() : "missing: " + missingList)
+                   + (wrongList.isEmpty() ? juce::String() : "wrong: " + wrongList));
+        }
+
+        // --- the role decides, the caption never does ------------------------
+        {
+            // The File and the Sieve headers match the icon table by their
+            // captions - and they are still disclosures, with no plate.
+            auto* fileHeader = dynamic_cast<juce::Button*> (findNamed (all, "fileFoldBtn"));
+            auto* sieveHeader = dynamic_cast<juce::Button*> (findNamed (all, "sieveFoldBtn"));
+            auto* sieveSwitch = dynamic_cast<juce::Button*> (findNamed (all, "sieveBtn"));
+
+            const bool headersOk =
+                fileHeader != nullptr && sieveHeader != nullptr
+                && upic::buttonIcons::indicatorFor (*fileHeader)
+                     == ToggleIndicator::disclosure
+                && upic::buttonIcons::indicatorFor (*sieveHeader)
+                     == ToggleIndicator::disclosure
+                && upic::buttonIcons::toggleDrawableFor (*fileHeader) == nullptr
+                && upic::buttonIcons::toggleDrawableFor (*sieveHeader) == nullptr;
+
+            // The Sieve switch matches the icon table too - and it is a tick
+            // box, not a plate.
+            const bool switchOk =
+                sieveSwitch != nullptr
+                && upic::buttonIcons::drawableFor (*sieveSwitch) != nullptr
+                && upic::buttonIcons::indicatorFor (*sieveSwitch)
+                     == ToggleIndicator::tickBox
+                && upic::buttonIcons::toggleDrawableFor (*sieveSwitch) == nullptr;
+
+            check (headersOk && switchOk,
+                   "P6 the File and Sieve headers are disclosures and the Sieve "
+                   "switch is a tick box, whatever their captions say");
+        }
+
+        // A toggle with no role wears the plain tick box, even when its
+        // caption is in the icon table: the role is never guessed.
+        {
+            juce::ToggleButton fileHeader { "File" };
+            juce::ToggleButton sieveSwitch { "Sieve" };
+            juce::ToggleButton loopToggle { "Loop" };
+
+            check (upic::buttonIcons::indicatorFor (fileHeader)
+                       == ToggleIndicator::tickBox
+                   && upic::buttonIcons::indicatorFor (sieveSwitch)
+                       == ToggleIndicator::tickBox
+                   && upic::buttonIcons::indicatorFor (loopToggle)
+                       == ToggleIndicator::tickBox,
+                   "P6 a toggle with no role wears the tick box, whatever its "
+                   "caption says");
+
+            // ... and the role is the only thing that changes the indicator.
+            upic::buttonIcons::declareRole (fileHeader, roles::disclosure);
+            upic::buttonIcons::declareRole (sieveSwitch, roles::parameterSwitch);
+            upic::buttonIcons::declareRole (loopToggle, roles::modeToggle);
+            check (upic::buttonIcons::indicatorFor (fileHeader)
+                       == ToggleIndicator::disclosure
+                   && upic::buttonIcons::indicatorFor (sieveSwitch)
+                       == ToggleIndicator::tickBox
+                   && upic::buttonIcons::indicatorFor (loopToggle)
+                       == ToggleIndicator::iconPlate,
+                   "P6 the role alone decides the indicator");
+        }
+
+        // --- one type step per row -------------------------------------------
+        {
+            namespace steps = upic::ui_metrics::type_steps;
+
+            check (upic::type_theme::look().interactive.size == 15.0f
+                   && upic::type_theme::look().primary.size == 16.0f,
+                   "P6 the two control steps are the interactive 15 and the "
+                   "primary 16");
+
+            // Every declared row wears ONE step, and a row with a primary
+            // action wears the primary step.
+            std::map<juce::String, std::vector<juce::Component*>> rows;
+            for (auto* c : all)
+            {
+                const auto row = upic::buttonIcons::actionRowOf (*c);
+                if (row.isEmpty()) continue;
+                rows[row].push_back (c);
+            }
+
+            int mixed = 0, wrongPrimary = 0, stray = 0;
+            juce::String mixedList, strayList;
+
+            for (const auto& row : rows)
+            {
+                const auto step = upic::buttonIcons::declaredTypeStep (*row.second.front());
+                bool hasPrimary = false;
+                for (auto* c : row.second)
+                {
+                    if (upic::buttonIcons::declaredTypeStep (*c) != step) ++mixed;
+                    if (upic::buttonIcons::hasRole (*c, roles::primaryAction))
+                        hasPrimary = true;
+                }
+                if (hasPrimary && step != juce::String (steps::primary))
+                    ++wrongPrimary;
+            }
+
+            // A control that wears the primary step is in a row that holds a
+            // primary action - the primary step never appears on its own.
+            for (auto* c : all)
+            {
+                if (upic::buttonIcons::declaredTypeStep (*c)
+                    != juce::String (steps::primary))
+                    continue;
+                const auto row = upic::buttonIcons::actionRowOf (*c);
+                bool inPrimaryRow = false;
+                if (auto it = rows.find (row); it != rows.end())
+                    for (auto* member : it->second)
+                        if (upic::buttonIcons::hasRole (*member, roles::primaryAction))
+                            inPrimaryRow = true;
+                if (! inPrimaryRow)
+                {
+                    ++stray;
+                    if (strayList.isEmpty()) strayList = c->getName();
+                }
+            }
+
+            check (mixed == 0 && wrongPrimary == 0,
+                   "P6 no row mixes the two type steps",
+                   juce::String ((int) rows.size()) + " rows"
+                   + (mixedList.isEmpty() ? juce::String() : ", mixed: " + mixedList));
+
+            check (stray == 0,
+                   "P6 the primary step only appears on a row that holds a "
+                   "primary action",
+                   strayList);
+
+            // ... and the paint follows: the controls of one row draw their
+            // captions at the same height.
+            if (auto* laf = dynamic_cast<upic::UpicLookAndFeel*> (&mc.getLookAndFeel()))
+            {
+                int uneven = 0;
+                juce::String unevenList;
+                for (const auto& row : rows)
+                {
+                    float height = -1.0f;
+                    for (auto* c : row.second)
+                    {
+                        const auto font = dynamic_cast<juce::ToggleButton*> (c) != nullptr
+                                            ? laf->toggleFont (c) : laf->buttonFont (c);
+                        if (height < 0.0f) height = font.getHeight();
+                        else if (std::abs (height - font.getHeight()) > 0.01f)
+                        {
+                            ++uneven;
+                            if (unevenList.isEmpty()) unevenList = c->getName();
+                        }
+                    }
+                }
+                check (uneven == 0,
+                       "P6 a row's controls draw their captions at the same "
+                       "height",
+                       unevenList);
+            }
+        }
     }
 }

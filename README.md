@@ -571,7 +571,7 @@ The checks live in `Source/SelfTests/` - the runner (`SelfTest.cpp`) and
 the checks by area. `--selftest` is still a mode of the app, so the
 standalone build links them; the VST3 target does not.
 
-`UPICuitous.exe --selftest` runs 4,546 headless checks (DSP, pitch math,
+`UPICuitous.exe --selftest` runs 4,559 headless checks (DSP, pitch math,
 all seven pitch modes, click guard, JSON round-trip, UI layout sweep,
 tab wiring, latency rules, the lock-free model snapshot, the sample
 reverse read, the live reverse, the live grain size, the forced live
@@ -590,7 +590,9 @@ the per-slot Ref and the material's own edits (the Ref that decides the
 ratio, the trim, the fades, the normalise gain, the slot's level and the
 piece from before M5 that keeps its sound),
 the micro-time page, the toolbar's group flow, the hints sidebar and the
-hints drawer, the button text fitting, the capture button's colours, the
+hints drawer, the button text fitting, the on/off grammar (the role that
+decides the indicator, the group's spelled-out captions and the one type step
+per row), the capture button's colours, the
 wavetable
 buttons' colours, the PM preset round trip, the WAV export, the piece
 saver, the MIDI device handling, the sound-affecting settings that

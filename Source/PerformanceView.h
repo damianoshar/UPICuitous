@@ -82,10 +82,16 @@ public:
         addAndMakeVisible (pageBox);
 
         // --- the transport switches (the app's own switches) ---
+        // P6: the transport's switches are modes - they wear the coloured
+        // icon plate, and their tooltip says what their state does.
         scrubToggle.setName ("perfScrubToggle");
         scrubToggle.setButtonText ("Scrub");
         scrubToggle.setClickingTogglesState (true);
         scrubToggle.setTooltip ("Audition the score while you scrub it");
+        upic::buttonIcons::declareToggleRole (scrubToggle,
+            upic::ui_metrics::control_roles::modeToggle,
+            "the score is auditioned while you scrub it",
+            "the score is silent while you scrub it");
         scrubToggle.onClick = [this]
         {
             if (onScrubToggle) onScrubToggle (scrubToggle.getToggleState());
@@ -96,6 +102,9 @@ public:
         reverseToggle.setButtonText ("Reverse");
         reverseToggle.setClickingTogglesState (true);
         reverseToggle.setTooltip ("Play the page backwards");
+        upic::buttonIcons::declareToggleRole (reverseToggle,
+            upic::ui_metrics::control_roles::modeToggle,
+            "the page plays backwards", "the page plays forwards");
         reverseToggle.onClick = [this]
         {
             if (onReverseToggle) onReverseToggle (reverseToggle.getToggleState());
@@ -106,6 +115,9 @@ public:
         loopToggle.setButtonText ("Loop");
         loopToggle.setClickingTogglesState (true);
         loopToggle.setTooltip ("Loop the page");
+        upic::buttonIcons::declareToggleRole (loopToggle,
+            upic::ui_metrics::control_roles::modeToggle,
+            "the page loops", "the page plays once");
         loopToggle.onClick = [this]
         {
             if (onLoopToggle) onLoopToggle (loopToggle.getToggleState());
@@ -225,6 +237,11 @@ public:
             w->mute.setName ("perfGroupMuteBtn" + juce::String (index));
             w->mute.setButtonText ("M");
             w->mute.setTooltip ("Silence the group");
+            // P6: the mixer switch - a small plate with the M or the S in
+            // it, and a tooltip that says what the state does.
+            upic::buttonIcons::declareToggleRole (w->mute,
+                upic::ui_metrics::control_roles::mixerSwitch,
+                "the group is silent", "the group sounds");
             w->mute.onClick = [this, index]
             {
                 if (! onGroupMuteSolo || index >= (int) groupRows.size()) return;
@@ -237,6 +254,9 @@ public:
             w->solo.setName ("perfGroupSoloBtn" + juce::String (index));
             w->solo.setButtonText ("S");
             w->solo.setTooltip ("Play only this group");
+            upic::buttonIcons::declareToggleRole (w->solo,
+                upic::ui_metrics::control_roles::mixerSwitch,
+                "only this group sounds", "every group sounds");
             w->solo.onClick = [this, index]
             {
                 if (! onGroupMuteSolo || index >= (int) groupRows.size()) return;

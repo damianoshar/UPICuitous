@@ -232,7 +232,12 @@ namespace upic
     /** The app's type: the sixteen steps it paints in, by role - the panels'
         titles, the sections' labels, the rows' text, the hints, the plots'
         captions, the score canvas' labels and tags, the arc list's column
-        header, the knob's caption and the controls' design sizes. */
+        header, the knob's caption and the controls' two interactive steps.
+
+        P6: the two control steps are the INTERACTIVE step - the one every
+        control in an ordinary row wears - and the PRIMARY step, which the
+        row that holds a primary action wears. A row never mixes the two.
+    */
     struct TypeLook
     {
         TypeStep title;            // the panels' titles
@@ -249,8 +254,8 @@ namespace upic
         TypeStep knobCaption;      // the knob's caption
         TypeStep columnHeader;     // the arc list's column header
         TypeStep arcTag;           // the score canvas' arc tags
-        TypeStep control;          // the toggles' design size
-        TypeStep button;           // the buttons' design size
+        TypeStep interactive;      // the controls' step: one per row
+        TypeStep primary;          // the primary action's row's step
     };
 
     /** One theme's whole look: every named role, in one value set. */
@@ -336,8 +341,8 @@ namespace upic
                 TypeStep { 10.5f, true  },   // the knob's caption
                 TypeStep {  9.5f, true  },   // the arc list's column header
                 TypeStep {  9.0f, true  },   // the score canvas' arc tags
-                TypeStep { 15.0f, false },   // the toggles' design size
-                TypeStep { 16.0f, false }    // the buttons' design size
+                TypeStep { 15.0f, false },   // the interactive step: one per row
+                TypeStep { 16.0f, false }    // the primary action's row's step
             }
         };
 

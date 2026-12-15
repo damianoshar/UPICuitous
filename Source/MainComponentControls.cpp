@@ -299,6 +299,13 @@ void MainComponent::buildSieveControls()
     //
     // R5.7: the wording is the panel's own - it lives in the edge.
     sieveBtn.setTooltip (sp::tooltip (sp::Control::On));
+    // P6: a parameter switch - the tick box. The caption ("Sieve") matches
+    // the icon table, and that no longer decides the indicator. The role
+    // is declared after the edge's wording, so that wording stays the
+    // tooltip's tail and the state statement goes in front of it.
+    upic::buttonIcons::declareToggleRole (sieveBtn,
+        upic::ui_metrics::control_roles::parameterSwitch,
+        "the arc's own sieve filters it", "the arc plays unfiltered");
     sieveMEdit.setTooltip (sp::tooltip (sp::Control::Modulus));
     sieveREdit.setTooltip (sp::tooltip (sp::Control::Remainders));
 
@@ -436,6 +443,11 @@ void MainComponent::buildStepControls()
                         "is moved through a temperament of equal divisions\n"
                         "per octave, so a glissando is heard as a staircase\n"
                         "of discrete steps. Off = the continuum.");
+    // P6: a parameter switch - the tick box. The role is declared after
+    // the explanation, so that explanation stays the tooltip's tail.
+    upic::buttonIcons::declareToggleRole (stepBtn,
+        upic::ui_metrics::control_roles::parameterSwitch,
+        "the pitch moves in fixed steps", "the pitch moves continuously");
     stepDivSlider.setRange (1.0, 99.0, 1.0);
     stepDivSlider.setValue (12.0, juce::dontSendNotification);
     stepDivSlider.setTooltip ("Equal divisions per octave: 12 is the\n"
@@ -2343,6 +2355,9 @@ void MainComponent::buildArcListPanel()
     arcListBtn.setName("arcListBtn");
     arcListBtn.setClickingTogglesState(true);
     arcListBtn.setTooltip("Show the list of arcs (id, pitch range, time span, page, space)");
+    // P6: the strip's buttons are tabs - the filled segmented button.
+    upic::buttonIcons::declareRole (arcListBtn,
+        upic::ui_metrics::control_roles::tab);
     arcListBtn.onClick = [this]{
         showArcList = arcListBtn.getToggleState();
         arcListDirty = true;
@@ -2535,6 +2550,9 @@ void MainComponent::buildMaterialTabs()
         t->setClickingTogglesState(true);
         t->setRadioGroupId(0x7402);
         t->setColour(juce::TextButton::buttonOnColourId, juce::Colour(0xff3a4a6a));
+        // P6: the material layers are tabs - the filled segmented button.
+        upic::buttonIcons::declareRole (*t,
+            upic::ui_metrics::control_roles::tab);
         addAndMakeVisible(t);
     }
     matLiveTog.setColour(juce::TextButton::buttonOnColourId, juce::Colour(0xff6a4a2a));
@@ -2925,6 +2943,10 @@ void MainComponent::buildSampleControls()
 void MainComponent::buildLiveInputControls()
 {
     // --- v1.4 live input: monitor toggle, capture toggle, input gain ---
+    // P6: a parameter switch - the tick box.
+    upic::buttonIcons::declareToggleRole (monBtn,
+        upic::ui_metrics::control_roles::parameterSwitch,
+        "the input is monitored", "the input is not monitored");
     monBtn.onClick = [this]{
         if (! monBtn.getToggleState()) { monitoring = false; return; }
         ensureLiveInputFor([this](bool ok){

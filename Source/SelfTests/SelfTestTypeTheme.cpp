@@ -201,9 +201,9 @@ void upic::runTypeThemeChecks (upic::SelfTest& t)
     const Type warningCaption{ 13.0f, false };   // the warning's caption
     const Type heading       { 13.0f, true  };   // the MIDI and OSC headings
     const Type title         { 14.0f, true  };   // the panels' titles
-    const Type control       { 15.0f, false };   // the controls' design size
+    const Type interactive   { 15.0f, false };   // the interactive step: one per row
     const Type warningTitle  { 15.0f, true  };   // the warning's title
-    const Type button        { 16.0f, false };   // the buttons' design size
+    const Type primary       { 16.0f, false };   // the primary action's row's step
 
     // The type a panel inherits when it sets none of its own: JUCE's default.
     const Type inherited { juce::Font().getHeight(), juce::Font().isBold() };
@@ -490,12 +490,12 @@ void upic::runTypeThemeChecks (upic::SelfTest& t)
         upic::UpicLookAndFeel laf;
         laf.uiScale = 1.0f;
 
-        check (laf.buttonFont().getHeight() == button.height,
-               "R5.26 the button's font is the app's design size",
+        check (laf.buttonFont().getHeight() == interactive.height,
+               "R5.26 the button's font is the app's interactive step",
                juce::String (laf.buttonFont().getHeight(), 1) + " px");
 
-        check (laf.toggleFont().getHeight() == control.height,
-               "R5.26 the toggle's font is the app's design size",
+        check (laf.toggleFont().getHeight() == interactive.height,
+               "R5.26 the toggle's font is the app's interactive step",
                juce::String (laf.toggleFont().getHeight(), 1) + " px");
 
         juce::ComboBox box;
@@ -579,8 +579,8 @@ void upic::runTypeThemeChecks (upic::SelfTest& t)
     {
         const std::vector<Type> scale = { arcTag, columnHeader, caption, scoreLabel, knobCaption,
                                           small, smallBold, body, section, hint,
-                                          warningCaption, heading, title, control,
-                                          warningTitle, button };
+                                          warningCaption, heading, title, interactive,
+                                          warningTitle, primary };
 
         bool apart = true;
         for (size_t i = 0; i < scale.size(); ++i)
@@ -597,8 +597,8 @@ void upic::runTypeThemeChecks (upic::SelfTest& t)
     {
         const std::vector<Type> scale = { arcTag, columnHeader, caption, scoreLabel, knobCaption,
                                           small, smallBold, body, section, hint,
-                                          warningCaption, heading, title, control,
-                                          warningTitle, button };
+                                          warningCaption, heading, title, interactive,
+                                          warningTitle, primary };
 
         int both = 0;
         for (size_t i = 0; i < scale.size(); ++i)
@@ -710,12 +710,12 @@ void upic::runTypeThemeChecks (upic::SelfTest& t)
             upic::UpicLookAndFeel laf;
             laf.uiScale = 1.0f;
 
-            check (laf.buttonFont().getHeight() == look.button.size,
-                   "R5.26 the button's font is the theme's button",
+            check (laf.buttonFont().getHeight() == look.interactive.size,
+                   "R5.26 the button's font is the theme's interactive step",
                    juce::String (laf.buttonFont().getHeight(), 1) + " px");
 
-            check (laf.toggleFont().getHeight() == look.control.size,
-                   "R5.26 the toggle's font is the theme's control",
+            check (laf.toggleFont().getHeight() == look.interactive.size,
+                   "R5.26 the toggle's font is the theme's interactive step",
                    juce::String (laf.toggleFont().getHeight(), 1) + " px");
         }
 
@@ -726,8 +726,8 @@ void upic::runTypeThemeChecks (upic::SelfTest& t)
                 stepOf (look.heading), stepOf (look.section), stepOf (look.body),
                 stepOf (look.hint), stepOf (look.small), stepOf (look.smallBold),
                 stepOf (look.caption), stepOf (look.scoreLabel), stepOf (look.knobCaption),
-                stepOf (look.columnHeader), stepOf (look.arcTag), stepOf (look.control),
-                stepOf (look.button) };
+                stepOf (look.columnHeader), stepOf (look.arcTag), stepOf (look.interactive),
+                stepOf (look.primary) };
 
             bool apart = true;
             for (size_t i = 0; i < steps.size(); ++i)
