@@ -479,7 +479,10 @@ namespace upic::layout
         const int ownW = atLeast (8, constraints.overflowWidth);
         const int chipH = atLeast (8, scaled (m.cardHeaderH, constraints.scale));
 
-        const int measureW = constraints.snap ? 1000000 : areaW;
+        // Cards are measured at the window's width in both modes: a group that is
+        // wider than the window wraps its own cells (the card resizes, the
+        // cells keep their default sizes); it is not hidden for its width.
+        const int measureW = areaW;
 
         struct Card
         {
@@ -598,11 +601,6 @@ namespace upic::layout
 
                 for (auto k : band.second)
                 {
-                    if (cards[k].w > usableW)
-                    {
-                        hidden.push_back (cards[k].index);
-                        continue;
-                    }
                     if (! line.empty() && lineW + gap + cards[k].w > usableW)
                         flush();
                     line.push_back (k);
@@ -615,16 +613,13 @@ namespace upic::layout
             std::vector<std::vector<size_t>> bandRows;
             std::vector<int> hidden;
 
-            // Fit at the default widths first. If a card is hidden, refit
-            // with the band's own 3-dot reserved on the row, so the 3-dot
-            // sits at the end of the group's last row and is never clipped.
+            // Fit at the window's width first. If a card is hidden by the
+            // height budget, reserve a short row at the bottom of the band
+            // for its own 3-dot, so the access point is never clipped.
             fitBand (areaW, bottom, bandRows, hidden);
-            int usableW = areaW;
             if (! hidden.empty())
-            {
-                usableW = maxOf (1, areaW - ownW - gap);
-                fitBand (usableW, bottom, bandRows, hidden);
-            }
+                fitBand (areaW, bottom > 0 ? maxOf (firstY, bottom - chipH - gap) : 0,
+                         bandRows, hidden);
 
             bool bandHasRows = false;
             int lastRowY = firstY;

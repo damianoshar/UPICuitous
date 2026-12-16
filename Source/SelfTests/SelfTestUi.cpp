@@ -3156,6 +3156,20 @@ void upic::runUiSnapChecks (upic::SelfTest& t)
                "snap: the waveform row has its own 3-dot when a preset does not fit");
     }
 
+    // --- the score keeps its room in snap mode ----------------------------
+    {
+        SelfTestAccess::setSnapUi (mc, true);
+        const int sizes[3][2] = { { 1280, 800 }, { 900, 600 }, { 640, 480 } };
+        for (const auto& sz : sizes)
+        {
+            mc.setSize (sz[0], sz[1]);
+            const auto sb = SelfTestAccess::scoreBounds (mc);
+            check (sb.getHeight() >= 100,
+                   "snap: the score keeps its height at "
+                   + juce::String (sz[0]) + "x" + juce::String (sz[1]));
+        }
+    }
+
     // --- the score row and the off path -----------------------------------
     {
         mc.setSize (500, 800);

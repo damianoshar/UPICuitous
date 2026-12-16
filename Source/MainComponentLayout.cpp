@@ -1733,22 +1733,55 @@ void MainComponent::resized()
             }
         }
 
-        // A card pinned from its band's 3-dot moves to the front of the
-        // toolbar, so the choice is always visible even when the band it
-        // came from had no row left; the other cards fill what fits, and the
-        // ones that no longer fit become hidden again.
+        // A band with a pinned card is promoted to the front as a whole,
+        // with the pinned card first inside it. The chosen card stays with
+        // its own group and neighbours, and the cards that do not fit after
+        // the promotion become hidden again.
         if (snapUi)
         {
-            for (int b = 3; b >= 0; --b)
+            bool anyPin = false;
+            for (const auto& pin : bandPins)
+                if (pin.isNotEmpty()) { anyPin = true; break; }
+
+            if (anyPin)
             {
-                const auto& pin = bandPins[(size_t) b];
-                if (pin.isEmpty()) continue;
-                const auto it = std::find_if (out.begin(), out.end(),
-                    [&] (const FlowGroup& g) { return g.name == pin; });
-                if (it == out.end()) continue;
-                FlowGroup moved = std::move (*it);
-                out.erase (it);
-                out.insert (out.begin(), std::move (moved));
+                std::vector<char> promoted (out.size(), 0);
+                std::vector<std::vector<FlowGroup>> blocks (4);
+
+                for (int bandIdx = 0; bandIdx < 4; ++bandIdx)
+                {
+                    const auto& pin = bandPins[(size_t) bandIdx];
+                    if (pin.isEmpty()) continue;
+
+                    std::vector<size_t> bandIndices;
+                    for (size_t i = 0; i < out.size(); ++i)
+                        if (cardBand (out[i].name) == bandIdx)
+                            bandIndices.push_back (i);
+                    if (bandIndices.empty()) continue;
+
+                    for (auto i : bandIndices)
+                        if (out[i].name == pin)
+                        {
+                            blocks[(size_t) bandIdx].push_back (std::move (out[i]));
+                            promoted[i] = 1;
+                        }
+                    for (auto i : bandIndices)
+                        if (! promoted[i])
+                        {
+                            blocks[(size_t) bandIdx].push_back (std::move (out[i]));
+                            promoted[i] = 1;
+                        }
+                }
+
+                std::vector<FlowGroup> reordered;
+                reordered.reserve (out.size());
+                for (auto& block : blocks)
+                    for (auto& g : block)
+                        reordered.push_back (std::move (g));
+                for (size_t i = 0; i < out.size(); ++i)
+                    if (! promoted[i])
+                        reordered.push_back (std::move (out[i]));
+                out = std::move (reordered);
             }
         }
         return out;
@@ -1857,12 +1890,33 @@ void MainComponent::resized()
         int topBudget = b.getHeight();
         if (snapUi)
         {
-            // The bands come first in snap mode: keep a compact canvas strip
-            // and the tab row, and let the toolbar take the height it needs
-            // for its band rows and their 3-dots. The editors take what is
-            // left; the fixed sizes are worth more than a squeezed toolbar.
-            const int keep = (int) std::lround (100 * s)
-                           + (int) std::lround ((float) upic::ui_metrics::tabRow * s);
+            // The score and the editors keep their minimum heights: the
+            // toolbar may not hide them. Whatever is left above them goes to
+            // the band rows; rows and bands that still do not fit stay behind
+            // their 3-dots. This is the same budget the ordinary layout's
+            // fit check uses, read with the snap scale (1.0).
+            const auto arrangement = upic::layout::voiceArrangementFor (
+                b.getWidth(), s, anyEditors);
+            const bool stripMode = arrangement != upic::layout::VoiceArrangement::column;
+            const bool wrappedStrip = arrangement == upic::layout::VoiceArrangement::wrappedStrip;
+            const int voiceColW = juce::jmax (
+                (int) std::lround ((float) resp::voiceColumnMin * s),
+                b.getWidth() * resp::voiceColumnPercent / 100);
+            const int editorSplit = (int) std::lround ((float) resp::editorMinWidth * s) * 2
+                                  + (int) std::lround ((float) resp::editorGap * s);
+            const bool editorsStack = anyEditors && ! stripMode
+                && b.getWidth() - voiceColW < editorSplit;
+
+            const int keep = upic::ui_metrics::rowGap
+                + (int) std::lround (minScoreH * s)
+                + (int) std::lround ((float) upic::ui_metrics::tabRow * s)
+                + (anyEditors ? (int) std::lround ((editorsStack ? 2 : 1) * minEdH * s)
+                                + upic::ui_metrics::rowGap
+                                + (int) std::lround ((float) upic::ui_metrics::tabRow * s)
+                              : 0)
+                + (stripMode ? (int) std::lround ((float) upic::ui_metrics::voiceStrip * s)
+                                 * (wrappedStrip ? 2 : 1)
+                             : 0);
             topBudget = juce::jmax (0, b.getHeight() - keep);
         }
         auto top = b.removeFromTop (juce::jmin (topBudget,
