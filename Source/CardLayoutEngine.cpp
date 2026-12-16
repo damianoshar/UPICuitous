@@ -479,6 +479,12 @@ namespace upic::layout
         const int ownW = atLeast (8, constraints.overflowWidth);
         const int chipH = atLeast (8, scaled (m.cardHeaderH, constraints.scale));
 
+        CardLayoutResult out;
+        // A window this narrow has no card room at all; laying anything out
+        // would divide by a non-positive width.
+        if (areaW <= 0 || constraints.area.h <= 0)
+            return out;
+
         // Cards are measured at the window's width in both modes: a group that is
         // wider than the window wraps its own cells (the card resizes, the
         // cells keep their default sizes); it is not hidden for its width.
@@ -498,7 +504,6 @@ namespace upic::layout
             cards.push_back ({ (int) i, metrics.width, metrics.height });
         }
 
-        CardLayoutResult out;
         int y = constraints.area.y;
         int rows = 0;
 
@@ -545,10 +550,11 @@ namespace upic::layout
             return out;
         }
 
-        // Snap mode: one 3-dot per band. A band fits its cards at their
-        // default sizes; the ones that do not fit are hidden and listed by
-        // that band's own 3-dot. The band's first row reserves the 3-dot's
-        // width, so the access point itself is never clipped.
+        // Snap mode: one 3-dot per band, and every band keeps a place in the
+        // toolbar. Cards are grouped by band (in band order), each band is
+        // packed into rows at the window's width, and the height budget is
+        // shared so no band is starved: one row each when it fits, a short
+        // 3-dot row otherwise, with the pinned bands' first rows preferred.
         std::vector<std::pair<int, std::vector<size_t>>> bands;
         for (size_t i = 0; i < cards.size(); ++i)
         {
@@ -566,71 +572,170 @@ namespace upic::layout
 
         const int bottom = constraints.area.h > 0
                                ? constraints.area.getBottom() : 0;
+        const int budget = bottom > 0 ? maxOf (0, bottom - constraints.area.y)
+                                      : 1000000;
 
-        for (auto& band : bands)
+        struct Row
         {
-            const int firstY = y;
+            std::vector<size_t> cards;
+            int h = 0;
+        };
 
-            auto fitBand = [&] (int usableW, int bottomLimit,
-                                std::vector<std::vector<size_t>>& bandRows,
-                                std::vector<int>& hidden)
+        const size_t bandCount = bands.size();
+        std::vector<std::vector<Row>> bandRows (bandCount);
+        for (size_t bi = 0; bi < bandCount; ++bi)
+        {
+            Row cur;
+            int curW = 0;
+            for (auto k : bands[bi].second)
             {
-                bandRows.clear();
-                hidden.clear();
-                std::vector<size_t> line;
-                int lineW = 0, lineH = 0;
-                int cy = firstY;
-
-                auto flush = [&]
+                if (! cur.cards.empty() && curW + gap + cards[k].w > areaW)
                 {
-                    if (line.empty()) return;
-                    if (bottomLimit > 0 && cy + lineH > bottomLimit)
+                    bandRows[bi].push_back (cur);
+                    cur = Row{};
+                    curW = 0;
+                }
+                cur.cards.push_back (k);
+                curW += (cur.cards.size() > 1 ? gap : 0) + cards[k].w;
+                cur.h = maxOf (cur.h, cards[k].h);
+            }
+            if (! cur.cards.empty())
+                bandRows[bi].push_back (cur);
+        }
+
+        // How many rows each band may place. `-1` is a 3-dot-only row,
+        // `-2` is a band with no room at all (extreme windows).
+        std::vector<int> allowed (bandCount, 0);
+        std::vector<char> hasCards (bandCount, 0);
+        int firstRows = 0;
+        for (size_t bi = 0; bi < bandCount; ++bi)
+            if (! bandRows[bi].empty())
+            {
+                hasCards[bi] = 1;
+                firstRows += bandRows[bi][0].h + gap;
+            }
+
+        if (firstRows <= budget)
+        {
+            for (size_t bi = 0; bi < bandCount; ++bi)
+                allowed[bi] = bandRows[bi].empty() ? 0 : 1;
+
+            // Extra rows are shared round-robin (one more row per band at a
+            // time), so the first band never swallows the whole budget: every
+            // band hides some of its cards instead of only the last one.
+            int remainingH = budget - firstRows;
+            for (int r = 1; ; ++r)
+            {
+                bool added = false;
+                for (size_t bi = 0; bi < bandCount; ++bi)
+                    if ((int) bandRows[bi].size() > r
+                        && remainingH >= bandRows[bi][(size_t) r].h + gap)
                     {
-                        for (auto k : line)
-                            hidden.push_back (cards[k].index);
+                        remainingH -= bandRows[bi][(size_t) r].h + gap;
+                        allowed[bi] = r + 1;
+                        added = true;
                     }
-                    else
+                if (! added) break;
+            }
+        }
+        else
+        {
+            int chips = 0;
+            for (size_t bi = 0; bi < bandCount; ++bi)
+                if (hasCards[bi]) chips += chipH + gap;
+
+            int placedChipH = 0;
+            if (chips <= budget)
+            {
+                for (size_t bi = 0; bi < bandCount; ++bi)
+                    if (hasCards[bi]) allowed[bi] = -1;
+
+                int freeH = budget - chips;
+                auto upgrade = [&] (size_t bi)
+                {
+                    if (! hasCards[bi] || allowed[bi] >= 1) return;
+                    const int extra = maxOf (0, bandRows[bi][0].h - chipH);
+                    if (freeH >= extra)
                     {
-                        bandRows.push_back (line);
-                        cy += lineH + gap;
+                        freeH -= extra;
+                        allowed[bi] = 1;
                     }
-                    line.clear();
-                    lineW = 0;
-                    lineH = 0;
                 };
 
-                for (auto k : band.second)
+                for (int pinned : constraints.pinnedBands)
+                    if (pinned >= 0 && pinned < (int) bandCount)
+                        upgrade ((size_t) pinned);
+                for (size_t bi = 0; bi < bandCount; ++bi)
+                    upgrade (bi);
+
+                for (size_t bi = 0; bi < bandCount; ++bi)
                 {
-                    if (! line.empty() && lineW + gap + cards[k].w > usableW)
-                        flush();
-                    line.push_back (k);
-                    lineW += (line.size() > 1 ? gap : 0) + cards[k].w;
-                    lineH = maxOf (lineH, cards[k].h);
+                    // A band that kept only its 3-dot row has allowed -1;
+                    // it has no row to extend.
+                    if (allowed[bi] < 1) continue;
+
+                    int r = allowed[bi];
+                    while (r < (int) bandRows[bi].size()
+                           && freeH >= bandRows[bi][(size_t) r].h + gap)
+                    {
+                        freeH -= bandRows[bi][(size_t) r].h + gap;
+                        ++r;
+                    }
+                    allowed[bi] = r;
                 }
-                flush();
-            };
+            }
+            else
+            {
+                for (size_t bi = 0; bi < bandCount; ++bi)
+                    if (hasCards[bi])
+                    {
+                        if (placedChipH + chipH + gap <= budget)
+                        {
+                            allowed[bi] = -1;
+                            placedChipH += chipH + gap;
+                        }
+                        else
+                        {
+                            allowed[bi] = -2;
+                        }
+                    }
+            }
+        }
 
-            std::vector<std::vector<size_t>> bandRows;
-            std::vector<int> hidden;
+        for (size_t bi = 0; bi < bandCount; ++bi)
+        {
+            if (! hasCards[bi]) continue;
+            const int bandId = bands[bi].first;
+            const int placedRows = allowed[bi];
 
-            // Fit at the window's width first. If a card is hidden by the
-            // height budget, reserve a short row at the bottom of the band
-            // for its own 3-dot, so the access point is never clipped.
-            fitBand (areaW, bottom, bandRows, hidden);
-            if (! hidden.empty())
-                fitBand (areaW, bottom > 0 ? maxOf (firstY, bottom - chipH - gap) : 0,
-                         bandRows, hidden);
+            if (placedRows <= 0)
+            {
+                if (placedRows == -2)
+                {
+                    for (auto k : bands[bi].second)
+                        out.hiddenCards.push_back (cards[k].index);
+                    continue;
+                }
 
-            bool bandHasRows = false;
-            int lastRowY = firstY;
+                const int oy = y;
+                out.bandOverflows.push_back ({ bandId,
+                                               { constraints.area.x, oy,
+                                                 ownW, chipH } });
+                for (auto k : bands[bi].second)
+                    out.hiddenCards.push_back (cards[k].index);
+                y += chipH + gap;
+                ++rows;
+                continue;
+            }
+
+            int lastRowY = y;
             int lastRowEnd = constraints.area.x;
             int lastRowH = chipH;
-            for (auto& line : bandRows)
+            for (int r = 0; r < placedRows && r < (int) bandRows[bi].size(); ++r)
             {
                 int x = constraints.area.x;
-                int lineH = 0;
                 const int rowY = y;
-                for (auto k : line)
+                for (auto k : bandRows[bi][(size_t) r].cards)
                 {
                     CardPlacement placed;
                     placed.card = cards[k].index;
@@ -640,39 +745,31 @@ namespace upic::layout
                     out.cards.push_back (std::move (placed));
                     x += cards[k].w + gap;
                     lastRowEnd = x - gap;
-                    lineH = maxOf (lineH, cards[k].h);
                 }
                 lastRowY = rowY;
-                lastRowH = lineH;
-                y += lineH + gap;
+                lastRowH = bandRows[bi][(size_t) r].h;
+                y += bandRows[bi][(size_t) r].h + gap;
                 ++rows;
-                bandHasRows = true;
             }
 
-            for (auto idx : hidden)
-                out.hiddenCards.push_back (idx);
+            for (size_t r = (size_t) placedRows; r < bandRows[bi].size(); ++r)
+                for (auto k : bandRows[bi][r].cards)
+                    out.hiddenCards.push_back (cards[k].index);
 
-            if (! hidden.empty())
+            if ((int) bandRows[bi].size() > placedRows)
             {
                 // The band's own 3-dot sits at the end of its last visible
-                // row, never at the far edge of the window: it belongs to the
-                // group it lists.
+                // row; it is the band's access point, not a window edge.
                 int ox = lastRowEnd + gap;
-                int oy = lastRowY;
-                if (! bandHasRows || ox + ownW > constraints.area.getRight())
+                int oy = lastRowY + maxOf (0, (lastRowH - chipH) / 2);
+                if (ox + ownW > constraints.area.getRight())
                 {
                     ox = constraints.area.x;
-                    oy = bandHasRows ? y : firstY;
+                    oy = y;
                     y = oy + chipH + gap;
                     ++rows;
                 }
-                else
-                {
-                    oy = lastRowY + maxOf (0, (lastRowH - chipH) / 2);
-                }
-
-                out.bandOverflows.push_back ({ band.first,
-                                               { ox, oy, ownW, chipH } });
+                out.bandOverflows.push_back ({ bandId, { ox, oy, ownW, chipH } });
             }
         }
 

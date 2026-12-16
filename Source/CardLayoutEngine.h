@@ -95,6 +95,9 @@ namespace upic::layout
         bool snap = false;
         // The per-group 3-dot's width, in design units (snap mode).
         int overflowWidth = 0;
+        // The bands that carry a pin (snap mode): their first row is
+        // preferred when the height budget is tight.
+        std::vector<int> pinnedBands;
     };
 
     /** One placed cell. Indices refer to the card's item list. */

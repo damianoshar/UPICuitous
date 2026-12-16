@@ -1652,6 +1652,11 @@ void MainComponent::resized()
         // by that band's own 3-dot (bandOut).
         c.snap = snapUi;
         c.overflowWidth = (int) std::lround (36.0f * sc);
+        c.pinnedBands.clear();
+        if (snapUi)
+            for (int b = 0; b < 4; ++b)
+                if (bandPins[(size_t) b].isNotEmpty())
+                    c.pinnedBands.push_back (b);
 
         const auto result = upic::layout::layoutCards (specsOf (list), c);
         if (rowsOut != nullptr) *rowsOut = result.rows;
@@ -1733,55 +1738,24 @@ void MainComponent::resized()
             }
         }
 
-        // A band with a pinned card is promoted to the front as a whole,
-        // with the pinned card first inside it. The chosen card stays with
-        // its own group and neighbours, and the cards that do not fit after
-        // the promotion become hidden again.
+        // A card pinned from its band's 3-dot moves to the front of that same
+        // band. The bands never reorder; the band's own first row is
+        // guaranteed by the height allocation below, so the pinned card is
+        // visible with the neighbours that fit.
         if (snapUi)
         {
-            bool anyPin = false;
-            for (const auto& pin : bandPins)
-                if (pin.isNotEmpty()) { anyPin = true; break; }
-
-            if (anyPin)
+            for (int bandIdx = 0; bandIdx < 4; ++bandIdx)
             {
-                std::vector<char> promoted (out.size(), 0);
-                std::vector<std::vector<FlowGroup>> blocks (4);
-
-                for (int bandIdx = 0; bandIdx < 4; ++bandIdx)
-                {
-                    const auto& pin = bandPins[(size_t) bandIdx];
-                    if (pin.isEmpty()) continue;
-
-                    std::vector<size_t> bandIndices;
-                    for (size_t i = 0; i < out.size(); ++i)
-                        if (cardBand (out[i].name) == bandIdx)
-                            bandIndices.push_back (i);
-                    if (bandIndices.empty()) continue;
-
-                    for (auto i : bandIndices)
-                        if (out[i].name == pin)
-                        {
-                            blocks[(size_t) bandIdx].push_back (std::move (out[i]));
-                            promoted[i] = 1;
-                        }
-                    for (auto i : bandIndices)
-                        if (! promoted[i])
-                        {
-                            blocks[(size_t) bandIdx].push_back (std::move (out[i]));
-                            promoted[i] = 1;
-                        }
-                }
-
-                std::vector<FlowGroup> reordered;
-                reordered.reserve (out.size());
-                for (auto& block : blocks)
-                    for (auto& g : block)
-                        reordered.push_back (std::move (g));
-                for (size_t i = 0; i < out.size(); ++i)
-                    if (! promoted[i])
-                        reordered.push_back (std::move (out[i]));
-                out = std::move (reordered);
+                const auto& pin = bandPins[(size_t) bandIdx];
+                if (pin.isEmpty()) continue;
+                const auto it = std::find_if (out.begin(), out.end(),
+                    [&] (const FlowGroup& g) { return g.name == pin; });
+                if (it == out.end()) continue;
+                FlowGroup moved = std::move (*it);
+                out.erase (it);
+                auto first = std::find_if (out.begin(), out.end(),
+                    [&] (const FlowGroup& g) { return cardBand (g.name) == bandIdx; });
+                out.insert (first, std::move (moved));
             }
         }
         return out;
