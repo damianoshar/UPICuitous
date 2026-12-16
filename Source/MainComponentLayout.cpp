@@ -162,13 +162,11 @@ juce::var MainComponent::sessionSettingsToVar() const
     o->setProperty ("showWaveEd", showWaveEd);
     o->setProperty ("showEnvEd", showEnvEd);
     o->setProperty ("showHints", showHints);
-    // The collapse controls' state: the collapsed flag, the canvas layers,
-    // and what the editors were before the collapse (so a restart while
-    // collapsed still restores them on the second press).
+    // The collapse controls' state: the toolbar cards' collapsed flag and
+    // the canvas layers. The editors are the showWaveEd/showEnvEd toggles'
+    // own state above.
     o->setProperty ("toolsCollapsed", toolsCollapsed);
     o->setProperty ("canvasLayersHidden", canvasLayersHidden);
-    o->setProperty ("collapsedWaveEd", collapsedWaveEd);
-    o->setProperty ("collapsedEnvEd", collapsedEnvEd);
     // F4: the focus view is session state too (never piece state).
     o->setProperty ("focus", (int) focusedPanel);
     auto* g = new juce::DynamicObject();
@@ -186,8 +184,6 @@ void MainComponent::sessionSettingsFromVar (const juce::var& v)
     showHints  = (bool) v.getProperty ("showHints", true);
     toolsCollapsed = (bool) v.getProperty ("toolsCollapsed", false);
     canvasLayersHidden = (bool) v.getProperty ("canvasLayersHidden", false);
-    collapsedWaveEd = (bool) v.getProperty ("collapsedWaveEd", showWaveEd);
-    collapsedEnvEd  = (bool) v.getProperty ("collapsedEnvEd",  showEnvEd);
     waveTog.setToggleState (showWaveEd, juce::dontSendNotification);
     envTog.setToggleState (showEnvEd, juce::dontSendNotification);
     hintsTog.setToggleState (showHints, juce::dontSendNotification);
@@ -333,7 +329,20 @@ void MainComponent::setGroupLevel (const juce::String& group, GroupLevel level)
 
 void MainComponent::restoreAllGroups()
 {
+    // Restore is the way back from every view hide: Collapse's cards (while
+    // Collapse is on it overrides every card's fold level, so it has to be
+    // cleared or the cards would stay folded), Layers' guide layers, the
+    // envelope and waveform panels Panels puts away, and the per-card fold
+    // levels.
+    if (toolsCollapsed)
+        setToolsCollapsed (false);
+    if (canvasLayersHidden)
+        setCanvasLayersHidden (false);
     groupLevels.clear();
+    showWaveEd = true;
+    showEnvEd  = true;
+    waveTog.setToggleState (true, juce::dontSendNotification);
+    envTog.setToggleState  (true, juce::dontSendNotification);
     resized();
 }
 
@@ -358,6 +367,15 @@ juce::ToggleButton* MainComponent::ensureGroupToggle (const juce::String& group)
         "the group's controls are shown", "the group's controls are hidden");
     b->onClick = [this, group]
     {
+        if (toolsCollapsed)
+        {
+            // A click on a folded card's header while Collapse is on is the
+            // user asking for that card: give the tool area back first,
+            // then expand the group.
+            setToolsCollapsed (false);
+            setGroupLevel (group, GroupLevel::expanded);
+            return;
+        }
         const auto cur = groupLevelFor (group);
         setGroupLevel (group, cur == GroupLevel::expanded ? GroupLevel::collapsed
                                                           : GroupLevel::expanded);
@@ -905,6 +923,10 @@ void MainComponent::resized()
     // its icon-only fallback.
     updateFocusButtons();
 
+    // The Panels face follows the panels it puts away, so any layout pass
+    // (an open surface, a closed editor, a session load) keeps it honest.
+    syncPanelsToggle();
+
     // All sizes below are *design units* (dp). On high-density displays the
     // whole component tree is placed in dp space (Main.cpp sets the JUCE
     // global scale factor to the display density), so controls keep a
@@ -1411,7 +1433,11 @@ void MainComponent::resized()
             continue;
         }
 
-        const auto level = groupLevelFor (grp.name);
+        // Collapse folds every toolbar card to its header (File, Transport,
+        // Sequences, ...) without touching the user's own fold levels; a
+        // second press brings the cards back exactly as they were.
+        const auto level = toolsCollapsed ? GroupLevel::collapsed
+                                          : groupLevelFor (grp.name);
 
         auto* fold = ensureGroupToggle (grp.name);
         fold->setVisible (true);

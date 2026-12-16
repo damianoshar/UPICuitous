@@ -3051,11 +3051,17 @@ void MainComponent::buildLiveInputControls()
 // model change. The piece, the undo history and the audio are untouched.
 //
 //   closeToolPanels()       every floating tool surface goes, each through
-//                           its own close path; the destructive clear-page
+//                           its own close path, and the bottom envelope and
+//                           waveform editor panels go through their Wave/Env
+//                           view toggles; the destructive clear-page
 //                           confirmation is a question, not a tool, and stays.
-//   setToolsCollapsed(on)   the tool area (the bottom editors and the four
-//                           panel cards) goes; a second press brings the
-//                           editors back exactly as they were.
+//   toggleToolPanels()      the Panels button: when a panel is open it is the
+//                           close path above; when the panels are already
+//                           closed it brings the envelope and waveform panels
+//                           back. The button face follows the closed state.
+//   setToolsCollapsed(on)   every toolbar card folds to its header without
+//                           touching the user's fold levels; a second press
+//                           brings the cards back exactly as they were.
 //   setCanvasLayersHidden   the canvas's guide layers (the grid, the
 //                           on-canvas hints and the sieve/zone guides) go.
 //   closeAllTools()         the three at once.
@@ -3065,6 +3071,10 @@ void MainComponent::raiseCollapseControls()
     // An open tool surface is a full-window child brought to the front. The
     // four collapse controls are the way out of it, so they stand above it.
     // The modal questions stay above the strip.
+    //
+    // Opening a surface changes what Panels has to close, so the Panels face
+    // is refreshed here too - every tool-show path already calls this.
+    syncPanelsToggle();
     if (clearOverlay.isVisible())
         return;
 #if GUERRERO_INTEGRATION
@@ -3073,6 +3083,66 @@ void MainComponent::raiseCollapseControls()
 #endif
     for (auto* b : { &closePanelsBtn, &collapseToolsBtn, &hideLayersBtn, &closeAllToolsBtn })
         b->toFront (false);
+}
+
+bool MainComponent::anyToolSurfaceOpen() const
+{
+    // Every floating tool surface Panels closes, in the order closeToolPanels
+    // closes them. The hints are not counted: they have their own toggle, and
+    // the Panels face is about the tool panels.
+    return freqTableEd.isVisible()
+        || ampTableEd.isVisible()
+        || groupPanel.isVisible()
+        || seqPanel.isVisible()
+        || perfView.isVisible()
+        || (channelPanel != nullptr && channelPanel->isVisible())
+        || (sampleExtractPanel != nullptr && sampleExtractPanel->isVisible())
+        || audioOverlay.isVisible()
+        || settingsOverlay.isVisible()
+#if GUERRERO_INTEGRATION
+        || guerreroWorkbench.isVisible()
+#endif
+        ;
+}
+
+bool MainComponent::anyPanelOpen() const
+{
+    // What a Panels press acts on: the editor panels, the hints and every
+    // floating tool surface. Only when none of them is open does the press
+    // read as "bring the envelope and waveform panels back".
+    return showWaveEd || showEnvEd || showHints || hintsDrawer.isVisible()
+        || anyToolSurfaceOpen();
+}
+
+bool MainComponent::toolPanelsClosed() const
+{
+    // The face's own state: the tool panels it puts away (the envelope and
+    // waveform editor panels and every floating tool surface) are closed.
+    // The hints have their own toggle and do not hold the face dark.
+    return ! showWaveEd && ! showEnvEd && ! anyToolSurfaceOpen();
+}
+
+void MainComponent::syncPanelsToggle()
+{
+    closePanelsBtn.setToggleState (toolPanelsClosed(), juce::dontSendNotification);
+}
+
+void MainComponent::toggleToolPanels()
+{
+    if (! anyPanelOpen())
+    {
+        // Nothing is open: the press brings the envelope and waveform panels
+        // back the way the Wave and Env toggles do.
+        showWaveEd = true;
+        showEnvEd  = true;
+        waveTog.setToggleState (true, juce::dontSendNotification);
+        envTog.setToggleState  (true, juce::dontSendNotification);
+        resized();
+        flash ("The envelope and waveform panels are back");
+        return;
+    }
+
+    closeToolPanels();
 }
 
 void MainComponent::applyCanvasLayers()
@@ -3111,6 +3181,16 @@ void MainComponent::closeToolPanels()
 #if GUERRERO_INTEGRATION
     closeGuerreroWorkbench();
 #endif
+    // The envelope and waveform panels are the bottom editor view toggles:
+    // closing the panels turns both off, and their own Wave/Env toggles
+    // bring them back.
+    if (showWaveEd || showEnvEd || waveTog.getToggleState() || envTog.getToggleState())
+    {
+        showWaveEd = false;
+        showEnvEd  = false;
+        waveTog.setToggleState (false, juce::dontSendNotification);
+        envTog.setToggleState  (false, juce::dontSendNotification);
+    }
     // The hints are one view toggle: the sidebar and the drawer go together
     // when the toggle is taken down.
     if (showHints || hintsDrawer.isVisible())
@@ -3120,6 +3200,7 @@ void MainComponent::closeToolPanels()
         hintsDrawer.setVisible (false);
     }
     applyCanvasLayers();
+    syncPanelsToggle();
     resized();
     flash ("Closed every open tool panel");
 }
@@ -3130,30 +3211,13 @@ void MainComponent::setToolsCollapsed (bool on)
     if (toolsCollapsed == on)
         return;
 
-    if (on)
-    {
-        // Remember the editors so the second press restores them exactly.
-        collapsedWaveEd = showWaveEd;
-        collapsedEnvEd  = showEnvEd;
-        // The four full-window panel cards are part of the tool area.
-        closeGroupPanel();
-        closeSequencePanel();
-        closePerformanceView();
-        closeChannelPanel();
-        showWaveEd = false;
-        showEnvEd  = false;
-    }
-    else
-    {
-        showWaveEd = collapsedWaveEd;
-        showEnvEd  = collapsedEnvEd;
-    }
-
+    // Collapse is the toolbar cards' view toggle only: the layout folds
+    // every card (File, Transport, Sequences, ...) to its header while
+    // toolsCollapsed is on, without touching the user's own fold levels,
+    // the bottom editors, the open tool panels or the canvas layers.
     toolsCollapsed = on;
-    waveTog.setToggleState (showWaveEd, juce::dontSendNotification);
-    envTog.setToggleState  (showEnvEd,  juce::dontSendNotification);
     resized();
-    flash (on ? "The tool area is collapsed" : "The tool area is back");
+    flash (on ? "The toolbar cards are collapsed" : "The toolbar cards are back");
 }
 
 void MainComponent::setCanvasLayersHidden (bool on)
@@ -3173,5 +3237,5 @@ void MainComponent::closeAllTools()
     closeToolPanels();
     setToolsCollapsed (true);
     setCanvasLayersHidden (true);
-    flash ("Closed every tool, collapsed the tool area and hid the canvas layers");
+    flash ("Closed every tool, collapsed the toolbar cards and hid the canvas layers");
 }

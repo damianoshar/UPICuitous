@@ -2365,6 +2365,9 @@ void upic::runCollapseChecks (upic::SelfTest& t)
                && upic::buttonIcons::declaredRole (*layersBtn)
                    == upic::ui_metrics::control_roles::tab,
                "collapse: the two toggles wear the tab role");
+        check (! panelsBtn->getToggleState() && ! collapseBtn->getToggleState()
+               && ! layersBtn->getToggleState(),
+               "collapse: the three stateful faces start off");
     }
 
     // --- the four controls own the real click -----------------------------
@@ -2456,6 +2459,20 @@ void upic::runCollapseChecks (upic::SelfTest& t)
         check (settingsShown && hit2 == panelsBtn
                && settingsOverlay != nullptr && ! settingsOverlay->isVisible(),
                "collapse: a real click on Panels closes the settings overlay");
+
+        // Collapse is a real toggle click too: the first real click folds
+        // every toolbar card to its header, the second brings them back.
+        auto* fileControls = find ("settingsBtn");
+        auto* collapseHit = clickCentre (*collapseBtn);
+        check (collapseHit == collapseBtn
+               && SelfTestAccess::toolsCollapsed (mc)
+               && fileControls != nullptr && ! fileControls->isVisible(),
+               "collapse: a real click at Collapse folds the toolbar cards");
+        collapseHit = clickCentre (*collapseBtn);
+        check (collapseHit == collapseBtn
+               && ! SelfTestAccess::toolsCollapsed (mc)
+               && fileControls != nullptr && fileControls->isVisible(),
+               "collapse: a second real click at Collapse brings the toolbar cards back");
     }
 
     const juce::String piece0 = juce::JSON::toString (mc.pieceToVar());
@@ -2464,8 +2481,14 @@ void upic::runCollapseChecks (upic::SelfTest& t)
     const int sieveM0 = score->getSieveM();
     const std::vector<int> sieveR0 = score->getSieveR();
 
-    // --- Panels: every open tool surface goes -----------------------------
+    // --- Panels: every open tool surface and the editor panels go ---------
     {
+        // The real Panels click above turned the editor panels off; bring
+        // them back so Panels can be seen closing them here.
+        waveTog->setToggleState (true, juce::dontSendNotification);
+        waveTog->onClick();
+        envTog->setToggleState (true, juce::dontSendNotification);
+        envTog->onClick();
         SelfTestAccess::setShowHints (mc, true);
         SelfTestAccess::openFreqTable (mc, 0);
         SelfTestAccess::openAmpTableEditor (mc);
@@ -2487,8 +2510,11 @@ void upic::runCollapseChecks (upic::SelfTest& t)
             && SelfTestAccess::channelPanelOpen (mc)
             && SelfTestAccess::sampleExtractPanelOpen (mc)
             && settings != nullptr && settings->isVisible()
-            && clear != nullptr && clear->isVisible();
-        check (open, "collapse: the tool surfaces are open for Panels");
+            && clear != nullptr && clear->isVisible()
+            && SelfTestAccess::waveEditorVisible (mc)
+            && SelfTestAccess::envelopeEditorVisible (mc)
+            && waveTog->getToggleState() && envTog->getToggleState();
+        check (open, "collapse: the tool surfaces and editor panels are open for Panels");
 
         const juce::String pieceBefore = juce::JSON::toString (mc.pieceToVar());
         const int undoBefore = mc.undoDepth();
@@ -2509,6 +2535,21 @@ void upic::runCollapseChecks (upic::SelfTest& t)
                && ! SelfTestAccess::hintsToggleOn (mc)
                && ! SelfTestAccess::hintsSidebarVisible (mc),
                "collapse: Panels closes the hints and turns Hints off");
+        check (! SelfTestAccess::waveEditorShown (mc)
+               && ! SelfTestAccess::envelopeEditorShown (mc)
+               && ! waveTog->getToggleState() && ! envTog->getToggleState()
+               && ! SelfTestAccess::waveEditorVisible (mc)
+               && ! SelfTestAccess::envelopeEditorVisible (mc),
+               "collapse: Panels hides the envelope and waveform panels and turns Wave/Env off");
+        check (panelsBtn->getToggleState(),
+               "collapse: the Panels face lights up once the panels are closed");
+        {
+            auto* fileFoldAfterPanels = dynamic_cast<juce::Button*> (find ("fileFoldBtn"));
+            auto* settingsAfterPanels = find ("settingsBtn");
+            check (fileFoldAfterPanels != nullptr && fileFoldAfterPanels->getToggleState()
+                   && settingsAfterPanels != nullptr && settingsAfterPanels->isVisible(),
+                   "collapse: Panels leaves the toolbar cards to Collapse");
+        }
         check (juce::JSON::toString (mc.pieceToVar()) == pieceBefore
                && mc.undoDepth() == undoBefore,
                "collapse: Panels changes no piece state and adds no undo step");
@@ -2539,6 +2580,56 @@ void upic::runCollapseChecks (upic::SelfTest& t)
         mc.setFocusedPanel (MainComponent::FocusPanel::none);
         SelfTestAccess::setShowHints (mc, true);
     }
+
+    // Panels turned the editor panels off; Restore brings them back.
+    {
+        check (! SelfTestAccess::waveEditorVisible (mc)
+               && ! SelfTestAccess::envelopeEditorVisible (mc)
+               && ! waveTog->getToggleState() && ! envTog->getToggleState(),
+               "collapse: the editor panels are still closed before Restore");
+        auto* restoreAfterPanels = dynamic_cast<juce::Button*> (find ("restoreGroupsBtn"));
+        check (restoreAfterPanels != nullptr,
+               "collapse: the Restore button is there for the editor panels");
+        if (restoreAfterPanels != nullptr)
+            restoreAfterPanels->onClick();
+        check (SelfTestAccess::waveEditorShown (mc)
+               && SelfTestAccess::envelopeEditorShown (mc)
+               && waveTog->getToggleState() && envTog->getToggleState()
+               && SelfTestAccess::waveEditorVisible (mc)
+               && SelfTestAccess::envelopeEditorVisible (mc)
+               && ! panelsBtn->getToggleState(),
+               "collapse: Restore brings the envelope and waveform panels back");
+    }
+
+    // Panels is a toggle in behaviour: a second press from the closed state
+    // brings the panels back, and a further press closes them again.
+    panelsBtn->onClick();
+    check (! SelfTestAccess::waveEditorVisible (mc)
+           && ! SelfTestAccess::envelopeEditorVisible (mc)
+           && panelsBtn->getToggleState(),
+           "collapse: Panels closes the editor panels again and lights its face");
+    panelsBtn->onClick();
+    check (SelfTestAccess::waveEditorVisible (mc)
+           && SelfTestAccess::envelopeEditorVisible (mc)
+           && waveTog->getToggleState() && envTog->getToggleState()
+           && ! panelsBtn->getToggleState(),
+           "collapse: a second Panels press brings the envelope and waveform panels back");
+    panelsBtn->onClick();
+    check (! SelfTestAccess::waveEditorVisible (mc)
+           && ! SelfTestAccess::envelopeEditorVisible (mc)
+           && panelsBtn->getToggleState(),
+           "collapse: Panels closes the editor panels for the toggle checks");
+
+    // Panels again, then the Wave and Env toggles bring the panels back one
+    // by one for the Collapse and Layers checks.
+    SelfTestAccess::setShowHints (mc, true);
+    waveTog->setToggleState (true, juce::dontSendNotification);
+    waveTog->onClick();
+    envTog->setToggleState (true, juce::dontSendNotification);
+    envTog->onClick();
+    check (SelfTestAccess::waveEditorVisible (mc)
+           && SelfTestAccess::envelopeEditorVisible (mc),
+           "collapse: the Wave and Env toggles bring the editor panels back");
 
     // --- Layers: the canvas's guide layers go; the arcs stay --------------
     {
@@ -2579,15 +2670,68 @@ void upic::runCollapseChecks (upic::SelfTest& t)
         check (score->getShowGrid() && score->getShowGuides()
                && ! score->getShowHints(),
                "collapse: showing the layers keeps Hints off when its toggle is off");
+
+        // Restore is the way back from Layers too.
+        layersBtn->setToggleState (true, juce::dontSendNotification);
+        layersBtn->onClick();
+        check (SelfTestAccess::canvasLayersHidden (mc)
+               && layersBtn->getToggleState()
+               && ! score->getShowGrid() && ! score->getShowGuides(),
+               "collapse: the layers are hidden before Restore");
+        {
+            auto* restoreAfterLayers = dynamic_cast<juce::Button*> (find ("restoreGroupsBtn"));
+            check (restoreAfterLayers != nullptr,
+                   "collapse: the Restore button is there for the layers");
+            if (restoreAfterLayers != nullptr)
+                restoreAfterLayers->onClick();
+        }
+        check (! SelfTestAccess::canvasLayersHidden (mc)
+               && ! layersBtn->getToggleState()
+               && score->getShowGrid() && score->getShowGuides(),
+               "collapse: Restore brings the canvas guide layers back");
         SelfTestAccess::setShowHints (mc, true);
     }
 
-    // --- Collapse: the tool area goes and comes back ----------------------
+    // --- Collapse: the toolbar cards fold and come back -------------------
     {
         check (SelfTestAccess::waveEditorVisible (mc)
                && SelfTestAccess::envelopeEditorVisible (mc)
                && waveTog->getToggleState() && envTog->getToggleState(),
                "collapse: the editors start visible");
+
+        // Collapse folds every toolbar card (File, Transport, Sequences, ...)
+        // to its header; the user's own fold levels must come back on the
+        // second press. The editors, open panels and layers are separate.
+        auto* fileFold = dynamic_cast<juce::Button*> (find ("fileFoldBtn"));
+        auto* transportFold = dynamic_cast<juce::Button*> (find ("transportFoldBtn"));
+        auto* seqFold = dynamic_cast<juce::Button*> (find ("seqFoldBtn"));
+        auto* levelsFold = dynamic_cast<juce::Button*> (find ("levelsFoldBtn"));
+        auto* restoreBtn = dynamic_cast<juce::Button*> (find ("restoreGroupsBtn"));
+        auto* settingsC = find ("settingsBtn");
+        auto* seqBtnC = find ("seqBtn");
+        auto* seqRecC = find ("seqRecBtn");
+        auto* intenC = find ("intenSlider");
+        check (fileFold != nullptr && transportFold != nullptr && seqFold != nullptr
+               && levelsFold != nullptr && restoreBtn != nullptr
+               && settingsC != nullptr && seqBtnC != nullptr
+               && seqRecC != nullptr && intenC != nullptr
+               && fileFold->getToggleState() && transportFold->getToggleState()
+               && seqFold->getToggleState() && levelsFold->getToggleState()
+               && settingsC->isVisible() && seqBtnC->isVisible()
+               && seqRecC->isVisible() && intenC->isVisible(),
+               "collapse: the toolbar cards start expanded for Collapse");
+        if (fileFold == nullptr || transportFold == nullptr || seqFold == nullptr
+            || levelsFold == nullptr || restoreBtn == nullptr
+            || settingsC == nullptr || seqBtnC == nullptr
+            || seqRecC == nullptr || intenC == nullptr)
+            return;
+
+        // Fold the Levels card one by one first: that level is the user's
+        // own state and Collapse must leave it alone.
+        levelsFold->onClick();
+        check (mc.groupLevelFor ("levels") == MainComponent::GroupLevel::collapsed
+               && ! intenC->isVisible(),
+               "collapse: a card folded one by one hides its controls");
 
         SelfTestAccess::openGroupPanel (mc);
         SelfTestAccess::openSeqPanel (mc);
@@ -2598,19 +2742,30 @@ void upic::runCollapseChecks (upic::SelfTest& t)
         collapseBtn->setToggleState (true, juce::dontSendNotification);
         collapseBtn->onClick();
         check (SelfTestAccess::toolsCollapsed (mc) && collapseBtn->getToggleState()
-               && ! waveTog->getToggleState() && ! envTog->getToggleState()
-               && ! SelfTestAccess::waveEditorShown (mc)
-               && ! SelfTestAccess::envelopeEditorShown (mc)
-               && ! SelfTestAccess::waveEditorVisible (mc)
-               && ! SelfTestAccess::envelopeEditorVisible (mc),
-               "collapse: Collapse puts the editors away and turns their toggles off");
-        check (! SelfTestAccess::groupPanelOpen (mc)
-               && ! SelfTestAccess::seqPanelOpen (mc)
-               && ! SelfTestAccess::perfViewOpen (mc)
-               && ! SelfTestAccess::channelPanelOpen (mc),
-               "collapse: Collapse closes the four panel cards");
-        check (SelfTestAccess::freqTableOpen (mc),
-               "collapse: Collapse leaves the independent table cards alone");
+               && waveTog->getToggleState() && envTog->getToggleState()
+               && SelfTestAccess::waveEditorShown (mc)
+               && SelfTestAccess::envelopeEditorShown (mc)
+               && SelfTestAccess::waveEditorVisible (mc)
+               && SelfTestAccess::envelopeEditorVisible (mc),
+               "collapse: Collapse leaves the editors and their toggles alone");
+        check (SelfTestAccess::groupPanelOpen (mc)
+               && SelfTestAccess::seqPanelOpen (mc)
+               && SelfTestAccess::perfViewOpen (mc)
+               && SelfTestAccess::channelPanelOpen (mc)
+               && SelfTestAccess::freqTableOpen (mc),
+               "collapse: Collapse leaves the open tool panels and table cards alone");
+        check (! fileFold->getToggleState() && ! transportFold->getToggleState()
+               && ! seqFold->getToggleState() && ! levelsFold->getToggleState()
+               && fileFold->isVisible() && transportFold->isVisible()
+               && seqFold->isVisible() && levelsFold->isVisible()
+               && ! settingsC->isVisible() && ! seqBtnC->isVisible()
+               && ! seqRecC->isVisible() && ! intenC->isVisible(),
+               "collapse: Collapse folds every toolbar card to its header");
+        check (mc.groupLevelFor ("file") == MainComponent::GroupLevel::expanded
+               && mc.groupLevelFor ("transport") == MainComponent::GroupLevel::expanded
+               && mc.groupLevelFor ("seq") == MainComponent::GroupLevel::expanded
+               && mc.groupLevelFor ("levels") == MainComponent::GroupLevel::collapsed,
+               "collapse: Collapse keeps the user's own fold levels");
         check (juce::JSON::toString (mc.pieceToVar()) == piece0
                && mc.undoDepth() == undo0,
                "collapse: Collapse changes no piece state and adds no undo step");
@@ -2623,9 +2778,54 @@ void upic::runCollapseChecks (upic::SelfTest& t)
                && SelfTestAccess::envelopeEditorShown (mc)
                && SelfTestAccess::waveEditorVisible (mc)
                && SelfTestAccess::envelopeEditorVisible (mc),
-               "collapse: a second press brings the editors back exactly");
+               "collapse: a second press keeps the editors exactly as they were");
+        check (fileFold->getToggleState() && transportFold->getToggleState()
+               && seqFold->getToggleState() && ! levelsFold->getToggleState()
+               && settingsC->isVisible() && seqBtnC->isVisible()
+               && seqRecC->isVisible() && ! intenC->isVisible()
+               && mc.groupLevelFor ("file") == MainComponent::GroupLevel::expanded
+               && mc.groupLevelFor ("levels") == MainComponent::GroupLevel::collapsed,
+               "collapse: a second press restores the toolbar cards exactly");
+        check (SelfTestAccess::groupPanelOpen (mc)
+               && SelfTestAccess::seqPanelOpen (mc)
+               && SelfTestAccess::perfViewOpen (mc)
+               && SelfTestAccess::channelPanelOpen (mc),
+               "collapse: the open tool panels stay open across Collapse");
 
-        // the editors' own on/off state is remembered, not overwritten
+        // A click on a folded card's header gives the toolbar cards back
+        // first, then expands that group.
+        collapseBtn->setToggleState (true, juce::dontSendNotification);
+        collapseBtn->onClick();
+        check (SelfTestAccess::toolsCollapsed (mc)
+               && ! settingsC->isVisible() && fileFold->isVisible(),
+               "collapse: the cards are folded before the header click");
+        fileFold->onClick();
+        check (! SelfTestAccess::toolsCollapsed (mc)
+               && ! collapseBtn->getToggleState()
+               && fileFold->getToggleState()
+               && settingsC->isVisible() && seqBtnC->isVisible()
+               && seqRecC->isVisible()
+               && SelfTestAccess::waveEditorVisible (mc)
+               && SelfTestAccess::envelopeEditorVisible (mc),
+               "collapse: a folded card's header expands the toolbar cards first");
+
+        // Restore is the way back from Collapse as well.
+        collapseBtn->setToggleState (true, juce::dontSendNotification);
+        collapseBtn->onClick();
+        check (SelfTestAccess::toolsCollapsed (mc) && ! settingsC->isVisible(),
+               "collapse: the cards are folded before Restore");
+        restoreBtn->onClick();
+        check (! SelfTestAccess::toolsCollapsed (mc)
+               && ! collapseBtn->getToggleState()
+               && fileFold->getToggleState() && levelsFold->getToggleState()
+               && settingsC->isVisible() && seqBtnC->isVisible()
+               && seqRecC->isVisible() && intenC->isVisible()
+               && SelfTestAccess::waveEditorVisible (mc)
+               && SelfTestAccess::envelopeEditorVisible (mc),
+               "collapse: Restore expands every toolbar card again");
+
+        // A selective editor state is the editor toggles' own business:
+        // Collapse and the editor toggles are separate.
         envTog->setToggleState (false, juce::dontSendNotification);
         envTog->onClick();
         check (SelfTestAccess::waveEditorShown (mc)
@@ -2633,33 +2833,33 @@ void upic::runCollapseChecks (upic::SelfTest& t)
                "collapse: Env off hides only the envelope editor");
         collapseBtn->setToggleState (true, juce::dontSendNotification);
         collapseBtn->onClick();
-        collapseBtn->setToggleState (false, juce::dontSendNotification);
-        collapseBtn->onClick();
-        check (waveTog->getToggleState() && ! envTog->getToggleState()
-               && SelfTestAccess::waveEditorShown (mc)
-               && ! SelfTestAccess::envelopeEditorShown (mc)
-               && SelfTestAccess::waveEditorVisible (mc)
-               && ! SelfTestAccess::envelopeEditorVisible (mc),
-               "collapse: expanding restores the editors exactly as they were");
-
-        envTog->setToggleState (true, juce::dontSendNotification);
-        envTog->onClick();
-
-        // a click on an editor's own toggle expands the tool area first
-        collapseBtn->setToggleState (true, juce::dontSendNotification);
-        collapseBtn->onClick();
-        check (SelfTestAccess::toolsCollapsed (mc) && ! waveTog->getToggleState(),
-               "collapse: Collapse is on before the toggle click");
+        check (SelfTestAccess::toolsCollapsed (mc) && waveTog->getToggleState()
+               && ! envTog->getToggleState(),
+               "collapse: Collapse is on before the editor toggle click");
+        waveTog->setToggleState (false, juce::dontSendNotification);
+        waveTog->onClick();
+        check (SelfTestAccess::toolsCollapsed (mc)
+               && ! SelfTestAccess::waveEditorVisible (mc)
+               && ! SelfTestAccess::envelopeEditorVisible (mc)
+               && ! settingsC->isVisible(),
+               "collapse: an editor toggle leaves the collapsed toolbar cards alone");
         waveTog->setToggleState (true, juce::dontSendNotification);
         waveTog->onClick();
+        envTog->setToggleState (true, juce::dontSendNotification);
+        envTog->onClick();
+        collapseBtn->setToggleState (false, juce::dontSendNotification);
+        collapseBtn->onClick();
         check (! SelfTestAccess::toolsCollapsed (mc)
-               && ! collapseBtn->getToggleState()
                && waveTog->getToggleState() && envTog->getToggleState()
-               && SelfTestAccess::waveEditorShown (mc)
-               && SelfTestAccess::envelopeEditorShown (mc)
                && SelfTestAccess::waveEditorVisible (mc)
                && SelfTestAccess::envelopeEditorVisible (mc),
-               "collapse: an editor's own toggle expands the tool area first");
+               "collapse: the editor toggles and a second press leave every editor and card as they were");
+
+        SelfTestAccess::closeGroupPanel (mc);
+        SelfTestAccess::closeSeqPanel (mc);
+        SelfTestAccess::closePerfView (mc);
+        SelfTestAccess::closeChannelPanel (mc);
+        mc.restoreAllGroups();
     }
 
     // --- Close all: the three at once -------------------------------------
@@ -2683,13 +2883,24 @@ void upic::runCollapseChecks (upic::SelfTest& t)
                && ! SelfTestAccess::showHintsState (mc)
                && ! SelfTestAccess::hintsToggleOn (mc)
                && SelfTestAccess::toolsCollapsed (mc)
+               && ! waveTog->getToggleState() && ! envTog->getToggleState()
                && ! SelfTestAccess::waveEditorVisible (mc)
                && ! SelfTestAccess::envelopeEditorVisible (mc)
                && SelfTestAccess::canvasLayersHidden (mc)
                && ! score->getShowGrid() && ! score->getShowGuides()
                && ! score->getShowHints()
+               && panelsBtn->getToggleState()
                && collapseBtn->getToggleState() && layersBtn->getToggleState(),
                "collapse: Close all closes the panels, collapses the tools and hides the layers at once");
+        {
+            auto* fileFoldAfterAll = dynamic_cast<juce::Button*> (find ("fileFoldBtn"));
+            auto* settingsAfterAll = find ("settingsBtn");
+            auto* seqBtnAfterAll = find ("seqBtn");
+            check (fileFoldAfterAll != nullptr && ! fileFoldAfterAll->getToggleState()
+                   && settingsAfterAll != nullptr && ! settingsAfterAll->isVisible()
+                   && seqBtnAfterAll != nullptr && ! seqBtnAfterAll->isVisible(),
+                   "collapse: Close all folds the toolbar cards too");
+        }
         check (juce::JSON::toString (mc.pieceToVar()) == pieceBefore
                && mc.undoDepth() == undoBefore
                && score->getSieveOn() == sieve0
@@ -2703,14 +2914,23 @@ void upic::runCollapseChecks (upic::SelfTest& t)
         const auto saved = mc.sessionSettingsToVar();
         check (saved.hasProperty ("toolsCollapsed")
                && saved.hasProperty ("canvasLayersHidden")
-               && saved.hasProperty ("collapsedWaveEd")
-               && saved.hasProperty ("collapsedEnvEd"),
+               && saved.hasProperty ("showWaveEd")
+               && saved.hasProperty ("showEnvEd"),
                "collapse: the session settings carry the collapse controls");
 
         collapseBtn->setToggleState (false, juce::dontSendNotification);
         collapseBtn->onClick();
         layersBtn->setToggleState (false, juce::dontSendNotification);
         layersBtn->onClick();
+        check (! SelfTestAccess::toolsCollapsed (mc)
+               && ! SelfTestAccess::canvasLayersHidden (mc)
+               && ! SelfTestAccess::waveEditorVisible (mc)
+               && ! SelfTestAccess::envelopeEditorVisible (mc),
+               "collapse: Collapse and Layers leave the closed editor panels closed");
+        waveTog->setToggleState (true, juce::dontSendNotification);
+        waveTog->onClick();
+        envTog->setToggleState (true, juce::dontSendNotification);
+        envTog->onClick();
         SelfTestAccess::setShowHints (mc, true);
         check (! SelfTestAccess::toolsCollapsed (mc)
                && ! SelfTestAccess::canvasLayersHidden (mc)
@@ -2723,6 +2943,7 @@ void upic::runCollapseChecks (upic::SelfTest& t)
         mc.sessionSettingsFromVar (saved);
         check (SelfTestAccess::toolsCollapsed (mc)
                && SelfTestAccess::canvasLayersHidden (mc)
+               && panelsBtn->getToggleState()
                && collapseBtn->getToggleState() && layersBtn->getToggleState()
                && ! waveTog->getToggleState() && ! envTog->getToggleState()
                && ! SelfTestAccess::waveEditorVisible (mc)
@@ -2730,16 +2951,47 @@ void upic::runCollapseChecks (upic::SelfTest& t)
                && ! score->getShowGrid() && ! score->getShowGuides()
                && ! score->getShowHints(),
                "collapse: a session round trip restores the collapsed state, layers and toggles");
+        {
+            auto* fileFoldRound = dynamic_cast<juce::Button*> (find ("fileFoldBtn"));
+            auto* transportFoldRound = dynamic_cast<juce::Button*> (find ("transportFoldBtn"));
+            auto* settingsRound = find ("settingsBtn");
+            auto* seqBtnRound = find ("seqBtn");
+            check (fileFoldRound != nullptr && transportFoldRound != nullptr
+                   && settingsRound != nullptr && seqBtnRound != nullptr
+                   && ! fileFoldRound->getToggleState()
+                   && ! transportFoldRound->getToggleState()
+                   && ! settingsRound->isVisible() && ! seqBtnRound->isVisible(),
+                   "collapse: a session round trip keeps the toolbar cards folded");
+        }
 
         collapseBtn->setToggleState (false, juce::dontSendNotification);
         collapseBtn->onClick();
+        check (! SelfTestAccess::waveEditorVisible (mc)
+               && ! SelfTestAccess::envelopeEditorVisible (mc)
+               && SelfTestAccess::canvasLayersHidden (mc)
+               && ! score->getShowGrid() && ! score->getShowGuides(),
+               "collapse: expanding after the round trip restores the cards and leaves the closed editors closed");
+        {
+            auto* fileFoldRound = dynamic_cast<juce::Button*> (find ("fileFoldBtn"));
+            auto* transportFoldRound = dynamic_cast<juce::Button*> (find ("transportFoldBtn"));
+            auto* settingsRound = find ("settingsBtn");
+            auto* seqBtnRound = find ("seqBtn");
+            check (fileFoldRound != nullptr && transportFoldRound != nullptr
+                   && settingsRound != nullptr && seqBtnRound != nullptr
+                   && fileFoldRound->getToggleState()
+                   && transportFoldRound->getToggleState()
+                   && settingsRound->isVisible() && seqBtnRound->isVisible(),
+                   "collapse: expanding after the round trip restores the toolbar cards");
+        }
+        waveTog->setToggleState (true, juce::dontSendNotification);
+        waveTog->onClick();
+        envTog->setToggleState (true, juce::dontSendNotification);
+        envTog->onClick();
         check (SelfTestAccess::waveEditorShown (mc)
                && SelfTestAccess::envelopeEditorShown (mc)
                && SelfTestAccess::waveEditorVisible (mc)
-               && SelfTestAccess::envelopeEditorVisible (mc)
-               && SelfTestAccess::canvasLayersHidden (mc)
-               && ! score->getShowGrid() && ! score->getShowGuides(),
-               "collapse: expanding after the round trip restores the remembered editors");
+               && SelfTestAccess::envelopeEditorVisible (mc),
+               "collapse: the Wave and Env toggles restore the editors after the round trip");
         layersBtn->setToggleState (false, juce::dontSendNotification);
         layersBtn->onClick();
         check (! SelfTestAccess::canvasLayersHidden (mc)
@@ -2759,6 +3011,13 @@ void upic::runCollapseChecks (upic::SelfTest& t)
                && SelfTestAccess::waveEditorVisible (mc)
                && ! SelfTestAccess::envelopeEditorVisible (mc),
                "collapse: an old session without the collapse fields loads uncollapsed");
+        {
+            auto* fileFoldOld = dynamic_cast<juce::Button*> (find ("fileFoldBtn"));
+            auto* settingsOld = find ("settingsBtn");
+            check (fileFoldOld != nullptr && fileFoldOld->getToggleState()
+                   && settingsOld != nullptr && settingsOld->isVisible(),
+                   "collapse: an old session loads with the toolbar cards expanded");
+        }
     }
 
     check (juce::JSON::toString (mc.pieceToVar()) == piece0

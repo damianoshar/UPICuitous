@@ -203,7 +203,8 @@ void MainComponent::buildTransportControls()
     // fold level, so a hidden group is never lost.
     addAndMakeVisible (restoreGroupsBtn);
     restoreGroupsBtn.setName ("restoreGroupsBtn");
-    restoreGroupsBtn.setTooltip ("Expand every toolbar group again");
+    restoreGroupsBtn.setTooltip ("Expand every toolbar group again and bring back "
+                                 "the envelope and waveform panels");
     restoreGroupsBtn.onClick = [this]{ restoreAllGroups(); };
     loopBtn.setName("loopBtn");
     seqBtn.setName("seqBtn");
@@ -411,27 +412,10 @@ void MainComponent::buildViewToggles()
     envTog.setTooltip("Show/hide the envelope editor");
     hintsTog.setTooltip("Show/hide the instruction hints");
     waveTog.onClick  = [this]{
-        if (toolsCollapsed)
-        {
-            // A click on an editor's toggle is the user asking for that
-            // editor: the collapse gives the area back, the clicked editor
-            // stays on and the other one returns as it was remembered.
-            toolsCollapsed = false;
-            collapseToolsBtn.setToggleState (false, juce::dontSendNotification);
-            showEnvEd = collapsedEnvEd;
-            envTog.setToggleState (showEnvEd, juce::dontSendNotification);
-        }
         showWaveEd = waveTog.getToggleState();
         resized();
     };
     envTog.onClick   = [this]{
-        if (toolsCollapsed)
-        {
-            toolsCollapsed = false;
-            collapseToolsBtn.setToggleState (false, juce::dontSendNotification);
-            showWaveEd = collapsedWaveEd;
-            waveTog.setToggleState (showWaveEd, juce::dontSendNotification);
-        }
         showEnvEd = envTog.getToggleState();
         resized();
     };
@@ -471,9 +455,13 @@ void MainComponent::buildCollapseControls()
     // The four collapse controls. They sit in the permanent strip, so the
     // way back from a collapse is never one of the things a collapse hides.
     //
-    //   Panels    an action: closes every open tool surface.
-    //   Collapse  a toggle: puts the tool area (the editors and the panels)
-    //             away and brings it back on a second press.
+    //   Panels    closes every open tool surface and the bottom
+    //             envelope/waveform editor panels; its face lights up while
+    //             the panels are closed, and a press from that state brings
+    //             the envelope and waveform panels back.
+    //   Collapse  a toggle: folds every toolbar card (File, Transport,
+    //             Sequences, ...) to its header and brings it back on a
+    //             second press.
     //   Layers    a toggle: hides the canvas's guide layers.
     //   Close all the three at once.
     //
@@ -482,9 +470,13 @@ void MainComponent::buildCollapseControls()
         addAndMakeVisible (*b);
 
     closePanelsBtn.setName ("closePanelsBtn");
+    closePanelsBtn.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff3a4a6a));
     closePanelsBtn.setTooltip ("Close every open tool panel (the mixer, the tables, "
-                               "the workbench, the settings and the hints)");
-    closePanelsBtn.onClick = [this]{ closeToolPanels(); };
+                               "the workbench, the settings, the hints and the "
+                               "envelope and waveform panels); press again when the "
+                               "panels are closed to bring the envelope and waveform "
+                               "panels back");
+    closePanelsBtn.onClick = [this]{ toggleToolPanels(); };
 
     collapseToolsBtn.setName ("collapseToolsBtn");
     collapseToolsBtn.setClickingTogglesState (true);
@@ -492,8 +484,8 @@ void MainComponent::buildCollapseControls()
     collapseToolsBtn.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff3a4a6a));
     upic::buttonIcons::declareRole (collapseToolsBtn,
         upic::ui_metrics::control_roles::tab);
-    collapseToolsBtn.setTooltip ("Collapse the tool area - the panels and the editors - "
-                                 "down to the canvas; press again to bring it back");
+    collapseToolsBtn.setTooltip ("Collapse the toolbar cards (File, Transport, Sequences and the rest) "
+                                 "to their headers; press again to bring them back");
     collapseToolsBtn.onClick = [this]{ setToolsCollapsed (collapseToolsBtn.getToggleState()); };
 
     hideLayersBtn.setName ("hideLayersBtn");
@@ -507,8 +499,8 @@ void MainComponent::buildCollapseControls()
     hideLayersBtn.onClick = [this]{ setCanvasLayersHidden (hideLayersBtn.getToggleState()); };
 
     closeAllToolsBtn.setName ("closeAllToolsBtn");
-    closeAllToolsBtn.setTooltip ("Close every tool panel, collapse the tool area "
-                                 "and hide the canvas layers - all at once");
+    closeAllToolsBtn.setTooltip ("Close every tool panel and the editors, collapse the "
+                                 "toolbar cards and hide the canvas layers - all at once");
     closeAllToolsBtn.onClick = [this]{ closeAllTools(); };
 }
 

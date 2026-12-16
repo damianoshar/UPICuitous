@@ -630,6 +630,8 @@ public:
     enum class GroupLevel : int { expanded = 0, collapsed = 1 };
     void setGroupLevel (const juce::String& group, GroupLevel level);
     GroupLevel groupLevelFor (const juce::String& group) const;
+    // Expand every group, clear Collapse and bring the envelope and waveform
+    // editor panels back (Panels turns them off).
     void restoreAllGroups();
     // The caption of a group's disclosure toggle.
     static juce::String groupCaption (const juce::String& group);
@@ -677,15 +679,27 @@ public:
     //
     //   Panels    close every floating tool surface (the settings overlays,
     //             the table editors, the mixer/group/sequence/performance
-    //             cards, the workbench and the hints drawer). The clear-page
+    //             cards, the workbench and the hints drawer) and the bottom
+    //             envelope/waveform editor panels. Its face lights up while
+    //             the panels are closed, and a press from that state brings
+    //             the envelope and waveform panels back. The clear-page
     //             confirmation is left alone - it is a question, not a tool.
-    //   Collapse  put the tool area away: the bottom wave/envelope editors
-    //             go and the panel cards close. A second press brings the
-    //             editors back exactly as they were.
+    //   Collapse  fold every toolbar card (File, Transport, Sequences, ...)
+    //             to its header without touching the user's own fold
+    //             levels, the editors or the open tool panels. A second
+    //             press brings the cards back exactly as they were.
     //   Layers    hide the canvas's guide layers (the grid, the on-canvas
     //             hints and the sieve/zone guides) - the arcs stay.
     //   Close all the three at once.
     void closeToolPanels();
+    // The Panels toggle's own state: any open floating tool surface, and
+    // the envelope/waveform editor panels (the face), plus the hints for
+    // the press decision.
+    bool anyToolSurfaceOpen() const;
+    bool anyPanelOpen() const;
+    bool toolPanelsClosed() const;
+    void syncPanelsToggle();
+    void toggleToolPanels();
     void setToolsCollapsed (bool on);
     void setCanvasLayersHidden (bool on);
     void closeAllTools();
@@ -694,10 +708,9 @@ public:
     // questions (the clear-page confirmation and the Guerrero dialog) stay
     // above the strip.
     void raiseCollapseControls();
-    // The editors as the layout sees them: the user's view toggle and the
-    // collapse together decide.
-    bool waveEditorShown() const { return showWaveEd && ! toolsCollapsed; }
-    bool envelopeEditorShown() const { return showEnvEd && ! toolsCollapsed; }
+    // The editors as the layout sees them: their own view toggles decide.
+    bool waveEditorShown() const { return showWaveEd; }
+    bool envelopeEditorShown() const { return showEnvEd; }
     // Push the canvas's view layers from the app's state: the grid, the
     // sieve/zone guides and the on-canvas hints follow the Layers switch;
     // the hints also follow the Hints toggle.
@@ -1406,16 +1419,17 @@ private:
     juce::TextButton waveTog{ "Wave" }, envTog{ "Env" }, hintsTog{ "Hints" };
     bool showWaveEd = true, showEnvEd = true, showHints = true;
 
-    // The collapse controls in the permanent strip. `toolsCollapsed` puts
-    // the tool area away; the two `collapsed*` values are what the editors
-    // were before, so the second press restores them exactly.
+    // The collapse controls in the permanent strip. `toolsCollapsed` folds
+    // every toolbar card to its header in the layout; `canvasLayersHidden`
+    // hides the canvas guide layers. The bottom editors are the view
+    // toggles' own state (`showWaveEd`/`showEnvEd`), which Panels turns off
+    // and Restore brings back.
     juce::TextButton closePanelsBtn{ "Panels" };
     juce::TextButton collapseToolsBtn{ "Collapse" };
     juce::TextButton hideLayersBtn{ "Layers" };
     juce::TextButton closeAllToolsBtn{ "Close all" };
     bool toolsCollapsed = false;
     bool canvasLayersHidden = false;
-    bool collapsedWaveEd = true, collapsedEnvEd = true;
 
     // F5: the fold state per group (session state) and the strip that keeps
     // the essential controls reachable at every level.

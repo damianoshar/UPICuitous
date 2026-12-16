@@ -1214,7 +1214,9 @@ struct SelfTestAccess
     static void openChannelPanel (MainComponent& mc)              { mc.showChannelPanel(); }
     static void closeChannelPanel (MainComponent& mc)             { mc.closeChannelPanel(); }
     static void openGroupPanel (MainComponent& mc)                { mc.showGroupPanel(); }
+    static void closeGroupPanel (MainComponent& mc)               { mc.closeGroupPanel(); }
     static void openSeqPanel (MainComponent& mc)                  { mc.showSequencePanel(); }
+    static void closeSeqPanel (MainComponent& mc)                 { mc.closeSequencePanel(); }
     static void openPerfView (MainComponent& mc)                  { mc.showPerformanceView(); }
     static void closePerfView (MainComponent& mc)                 { mc.closePerformanceView(); }
     static void openSampleExtract (MainComponent& mc)             { mc.openSampleExtractPanel(); }
