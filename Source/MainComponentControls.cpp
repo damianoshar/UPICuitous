@@ -3241,55 +3241,64 @@ void MainComponent::closeAllTools()
 }
 
 //==============================================================================
-// The snap-UI overflow: one 3-dot per compact toolbar group, and the in-app
-// panel that shows the open group's real controls at their default sizes.
+// The snap-UI overflow: one 3-dot per toolbar band. The band's hidden cards
+// are listed in its menu; choosing one pins it to the front of the band, so
+// it comes back with as many other cards as fit. No per-card button and no
+// panel: the cards themselves are the overflow.
 //
-// A compact group keeps its header and its own 3-dot in the card flow; its
-// controls are hidden until that 3-dot opens the panel. The panel is a child
-// of the window (not a desktop popup), so it behaves inside a VST3 host; the
-// same control pointers are laid out inside it and return to the toolbar on
-// close. Nothing here is a command: the panel is view state only.
+// Like the rest of the view state, the pin and the menu never touch the
+// piece, the undo history, the audio or the sieve.
 
-void MainComponent::buildOverflowPanel()
+void MainComponent::buildBandOverflowControls()
 {
-    overflowCard.setName ("groupOverflowPanel");
-    overflowCard.setVisible (false);
-    addChildComponent (overflowCard);
-
-    overflowCloseBtn.setName ("groupOverflowCloseBtn");
-    overflowCloseBtn.setTooltip ("Close the group's overflow panel");
-    overflowCloseBtn.setColour (juce::TextButton::buttonOnColourId,
-                                juce::Colour (0xff3a4a6a));
-    overflowCloseBtn.onClick = [this]{ closeGroupOverflow(); };
-    addChildComponent (overflowCloseBtn);
-    overflowCloseBtn.setVisible (false);
+    for (auto& hidden : bandHiddenCards) hidden.clear();
+    for (auto& b : bandOverflowBtns)
+        if (b != nullptr) b->setVisible (false);
 }
 
-juce::TextButton& MainComponent::ensureGroupOverflowBtn (const juce::String& group)
+juce::TextButton& MainComponent::ensureBandOverflowBtn (int band)
 {
-    auto it = groupOverflowBtns.find (group);
-    if (it != groupOverflowBtns.end())
-        return *it->second;
-
-    auto b = std::make_unique<juce::TextButton>();
-    b->setName ("groupOverflowBtn_" + group);
-    b->setTooltip (groupCaption (group) + " options");
-    b->setTitle (groupCaption (group) + " options");
-    b->setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff3a4a6a));
-    upic::buttonIcons::declareRole (*b, upic::ui_metrics::control_roles::tab);
-    b->onClick = [this, group]
+    band = juce::jlimit (0, 3, band);
+    auto& slot = bandOverflowBtns[(size_t) band];
+    if (slot == nullptr)
     {
-        if (overflowGroup == group)
-            closeGroupOverflow();
-        else
-            openGroupOverflow (group);
-    };
-    addChildComponent (*b);
-    b->setVisible (false);
+        slot = std::make_unique<juce::TextButton>();
+        slot->setName ("bandOverflowBtn_" + juce::String (band));
+        slot->setTitle ("Toolbar band " + juce::String (band + 1) + " options");
+        slot->setTooltip ("Show the cards in this band that do not fit this window");
+        slot->setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff3a4a6a));
+        upic::buttonIcons::declareRole (*slot, upic::ui_metrics::control_roles::tab);
+        slot->onClick = [this, band]{ showBandOverflowMenu (band); };
+        addChildComponent (*slot);
+        slot->setVisible (false);
+    }
+    return *slot;
+}
 
-    auto* raw = b.get();
-    groupOverflowBtns[group] = std::move (b);
-    return *raw;
+void MainComponent::showBandOverflowMenu (int band)
+{
+    if (band < 0 || band >= 4) return;
+    const auto& hidden = bandHiddenCards[(size_t) band];
+    if (hidden.empty()) return;
+
+    juce::PopupMenu m;
+    for (size_t i = 0; i < hidden.size(); ++i)
+        m.addItem ((int) i + 1, groupCaption (hidden[i]));
+    if (bandPins[(size_t) band].isNotEmpty())
+        m.addItem (1000, "Show the band's own order again");
+
+    auto& owner = ensureBandOverflowBtn (band);
+    juce::Component::SafePointer<MainComponent> sp (this);
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&owner),
+        [sp, band] (int r)
+        {
+            if (sp == nullptr || r == 0) return;
+            if (r == 1000)
+                sp->bandPins[(size_t) band].clear();
+            else if (r >= 1 && r <= (int) sp->bandHiddenCards[(size_t) band].size())
+                sp->bandPins[(size_t) band] = sp->bandHiddenCards[(size_t) band][(size_t) (r - 1)];
+            sp->resized();
+        });
 }
 
 void MainComponent::showEditorOverflowMenu (juce::TextButton& owner,
@@ -3316,17 +3325,3 @@ void MainComponent::showEditorOverflowMenu (juce::TextButton& owner,
         });
 }
 
-void MainComponent::openGroupOverflow (const juce::String& group)
-{
-    overflowGroup = group;
-    resized();
-}
-
-void MainComponent::closeGroupOverflow()
-{
-    if (overflowGroup.isEmpty())
-        return;
-    overflowGroup.clear();
-    overflowOwner = nullptr;
-    resized();
-}

@@ -264,13 +264,6 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
         || clearOverlay.isVisible())
         return false;
 
-    // The snap-UI group panel is dismissed by Escape as well.
-    if (overflowGroup.isNotEmpty())
-    {
-        closeGroupOverflow();
-        return true;
-    }
-
     // P5: the hints drawer is an overlay too - Escape closes it.
     if (hintsDrawer.isVisible())
     {
@@ -1648,20 +1641,22 @@ void MainComponent::resized()
     auto layoutCards = [&] (const std::vector<FlowGroup>& list, juce::Rectangle<int> area,
                             float sc, bool place, std::vector<ToolbarCard>* rects,
                             int& groupColour, int* rowsOut = nullptr,
-                            std::vector<upic::layout::CompactCardPlacement>* compactOut = nullptr) -> int
+                            std::vector<upic::layout::BandOverflowPlacement>* bandOut = nullptr,
+                            std::vector<int>* hiddenOut = nullptr) -> int
     {
         upic::layout::CardLayoutConstraints c;
         c.area = toEngineRect (area);
         c.scale = sc;
         c.metrics = layoutMetrics();
-        // Snap mode: no card is shrunk; a group that does not fit becomes a
-        // compact chip with its own 3-dot (compactOut).
+        // Snap mode: no card is shrunk; each band's hidden cards are listed
+        // by that band's own 3-dot (bandOut).
         c.snap = snapUi;
         c.overflowWidth = (int) std::lround (36.0f * sc);
 
         const auto result = upic::layout::layoutCards (specsOf (list), c);
         if (rowsOut != nullptr) *rowsOut = result.rows;
-        if (compactOut != nullptr) *compactOut = result.compactCards;
+        if (bandOut != nullptr) *bandOut = result.bandOverflows;
+        if (hiddenOut != nullptr) *hiddenOut = result.hiddenCards;
         for (const auto& placed : result.cards)
         {
             const auto& grp = list[(size_t) placed.card];
@@ -1738,6 +1733,25 @@ void MainComponent::resized()
             }
         }
 
+        // A card pinned from its band's 3-dot moves to the front of that
+        // band; the band then fills with the cards that fit, and the ones
+        // that no longer fit become hidden again.
+        if (snapUi)
+        {
+            for (int b = 0; b < 4; ++b)
+            {
+                const auto& pin = bandPins[(size_t) b];
+                if (pin.isEmpty()) continue;
+                const auto it = std::find_if (out.begin(), out.end(),
+                    [&] (const FlowGroup& g) { return g.name == pin; });
+                if (it == out.end()) continue;
+                FlowGroup moved = std::move (*it);
+                out.erase (it);
+                auto first = std::find_if (out.begin(), out.end(),
+                    [&] (const FlowGroup& g) { return cardBand (g.name) == b; });
+                out.insert (first, std::move (moved));
+            }
+        }
         return out;
     };
 
@@ -1878,24 +1892,19 @@ void MainComponent::resized()
         // v1.34: one card per group, wrapped into rows. In snap mode a group
         // that does not fit becomes a compact chip with its own 3-dot; no
         // group is globally hidden.
-        for (auto& kv : groupOverflowBtns)
-            kv.second->setVisible (false);
+        for (auto& b : bandOverflowBtns)
+            if (b != nullptr) b->setVisible (false);
+        for (auto& hidden : bandHiddenCards) hidden.clear();
 
         int cardRows = 0;
-        std::vector<upic::layout::CompactCardPlacement> compactCards;
+        std::vector<int> hiddenCards;
+        std::vector<upic::layout::BandOverflowPlacement> bandOverflows;
         const auto cardGroups = buildEffective (true);
         layoutCards (cardGroups, area, s, true, &toolbarGroups, colour,
-                     &cardRows, &compactCards);
+                     &cardRows, &bandOverflows, &hiddenCards);
 
-        for (const auto& cp : compactCards)
+        auto hideCard = [this] (const FlowGroup& grp)
         {
-            if (cp.card < 0 || cp.card >= (int) cardGroups.size()) continue;
-            const auto& grp = cardGroups[(size_t) cp.card];
-            auto& btn = ensureGroupOverflowBtn (grp.name);
-            const auto own = toJuceRect (cp.overflow);
-            btn.setBounds (own);
-            btn.setVisible (true);
-            btn.toFront (false);
             auto hideOne = [this] (juce::Component* c)
             {
                 if (c == nullptr) return;
@@ -1904,104 +1913,28 @@ void MainComponent::resized()
             };
             hideOne (grp.header);
             for (auto& it : grp.items) { hideOne (it.comp); hideOne (it.label); }
+        };
+
+        for (auto idx : hiddenCards)
+        {
+            if (idx < 0 || idx >= (int) cardGroups.size()) continue;
+            const auto& grp = cardGroups[(size_t) idx];
+            const int band = cardBand (grp.name);
+            if (band >= 0 && band < 4)
+                bandHiddenCards[(size_t) band].push_back (grp.name);
+            hideCard (grp);
         }
 
-        // The open group's panel: the group's real controls are laid out in
-        // the card at their default sizes and return on the next layout.
-        const bool groupIsCompact = std::any_of (compactCards.begin(), compactCards.end(),
-            [&] (const upic::layout::CompactCardPlacement& cp)
-            {
-                return cp.card >= 0 && cp.card < (int) cardGroups.size()
-                    && cardGroups[(size_t) cp.card].name == overflowGroup;
-            });
-
-        if (snapUi && overflowGroup.isNotEmpty() && groupIsCompact)
+        for (const auto& bo : bandOverflows)
         {
-            const auto git = std::find_if (cardGroups.begin(), cardGroups.end(),
-                [this] (const FlowGroup& g) { return g.name == overflowGroup; });
-            if (git != cardGroups.end())
-            {
-                std::vector<FlowGroup> one { *git };
-
-                upic::layout::CardLayoutConstraints natural;
-                natural.area = { 0, 0, 4000, 4000 };
-                natural.scale = s;
-                natural.metrics = layoutMetrics();
-                const auto naturalResult = upic::layout::layoutCards (specsOf (one), natural);
-                const int naturalW = naturalResult.cards.empty()
-                                         ? (int) std::lround (320 * s)
-                                         : naturalResult.cards[0].bounds.w;
-                const int naturalH = naturalResult.cards.empty()
-                                         ? (int) std::lround (200 * s)
-                                         : naturalResult.cards[0].bounds.h;
-
-                const auto bit = groupOverflowBtns.find (overflowGroup);
-                juce::Rectangle<int> anchor;
-                if (bit != groupOverflowBtns.end() && bit->second->isVisible())
-                    anchor = bit->second->getBounds();
-                else if (git->header != nullptr)
-                    anchor = git->header->getBounds();
-                else
-                    anchor = area;
-
-                const auto window = getLocalBounds().reduced (10);
-                const int pw = juce::jmin (naturalW, window.getWidth());
-                const int ph = juce::jmin (naturalH, window.getHeight());
-                int px = juce::jlimit (window.getX(),
-                                       juce::jmax (window.getX(),
-                                                   window.getRight() - pw),
-                                       anchor.getX());
-                // The panel opens under the toolbar, over the canvas, so it
-                // never covers another group's chip. When the window is too
-                // short for that, it flips above the chip.
-                int py = juce::jmax (area.getBottom(), toolbarBounds.getBottom()) + 6;
-                if (py + ph > window.getBottom())
-                    py = juce::jmax (window.getY(), anchor.getY() - ph - 6);
-                const juce::Rectangle<int> panel (px, py, pw, ph);
-
-                overflowCard.setBounds (panel);
-                overflowCard.title = groupCaption (overflowGroup);
-                overflowCard.setVisible (true);
-                overflowCard.toFront (false);
-
-                const int closeSize = (int) std::lround (22 * s);
-                overflowCloseBtn.setBounds (panel.getRight() - closeSize - 6,
-                                            panel.getY() + 5, closeSize, closeSize);
-                overflowCloseBtn.setVisible (true);
-                overflowOwner = bit != groupOverflowBtns.end() ? bit->second.get()
-                                                              : nullptr;
-
-                if (git->header != nullptr) git->header->setVisible (true);
-                for (auto& it : git->items)
-                {
-                    if (it.comp != nullptr) it.comp->setVisible (true);
-                    if (it.label != nullptr) it.label->setVisible (true);
-                }
-
-                upic::layout::CardLayoutConstraints panelConstraints;
-                panelConstraints.area = toEngineRect (panel);
-                panelConstraints.scale = s;
-                panelConstraints.metrics = layoutMetrics();
-                const auto panelResult = upic::layout::layoutCards (specsOf (one),
-                                                                    panelConstraints);
-                if (! panelResult.cards.empty())
-                    applyCard (one[0], panelResult.cards[0], s);
-
-                if (git->header != nullptr) git->header->toFront (false);
-                for (auto& it : git->items)
-                {
-                    if (it.comp != nullptr) it.comp->toFront (false);
-                    if (it.label != nullptr) it.label->toFront (false);
-                }
-                overflowCloseBtn.toFront (false);
-            }
-        }
-        else
-        {
-            overflowCard.setVisible (false);
-            overflowCloseBtn.setVisible (false);
-            if (overflowGroup.isNotEmpty() && (! snapUi || ! groupIsCompact))
-                overflowGroup.clear();
+            if (bo.band < 0 || bo.band >= 4) continue;
+            auto& btn = ensureBandOverflowBtn (bo.band);
+            btn.setBounds (toJuceRect (bo.bounds));
+            const int count = (int) bandHiddenCards[(size_t) bo.band].size();
+            btn.setTooltip ("Show the cards of this band that do not fit ("
+                            + juce::String (count) + ")");
+            btn.setVisible (true);
+            btn.toFront (false);
         }
         toolbarRows = stripRows + cardRows;
 

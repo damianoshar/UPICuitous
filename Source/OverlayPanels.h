@@ -70,34 +70,6 @@ struct AudioOverlay : juce::Component
 };
 
 //------------------------------------------------------------------------------//
-// The per-group overflow panel's card: the frame the snap-UI lays the open
-// group's real controls into. The owner sets the title and places the
-// controls; the card only paints the themed frame.
-//------------------------------------------------------------------------------//
-struct GroupOverflowCard : juce::Component
-{
-    juce::String title;
-
-    void paint(juce::Graphics& g) override
-    {
-        const auto r = getLocalBounds().toFloat();
-        g.setColour (juce::Colour (upic::card_theme::look().fill));
-        g.fillRoundedRectangle (r, upic::card_theme::look().radius);
-        g.setColour (juce::Colour (upic::card_theme::look().border));
-        g.drawRoundedRectangle (r.reduced (upic::card_theme::look().borderInset),
-                                upic::card_theme::look().radius,
-                                upic::card_theme::look().borderWidth);
-        if (title.isNotEmpty())
-        {
-            g.setFont (upic::type_theme::font (upic::type_theme::look().title));
-            g.setColour (juce::Colour (upic::card_theme::look().title));
-            g.drawText (title, getLocalBounds().reduced (12, 0).removeFromTop (22),
-                        juce::Justification::centredLeft);
-        }
-    }
-};
-
-//------------------------------------------------------------------------------//
 // The "Clear page?" warning. Clearing is destructive, so it asks first.
 //------------------------------------------------------------------------------//
 struct ClearOverlay : juce::Component

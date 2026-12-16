@@ -69,7 +69,7 @@ inline juce::String iconName (const juce::Button& button)
 {
     // The per-group snap-UI 3-dots share one pictogram and carry their group
     // in the name, so they are matched by prefix before the exact table.
-    if (button.getName().startsWith ("groupOverflowBtn_"))
+    if (button.getName().startsWith ("bandOverflowBtn_"))
         return "more-horizontal";
 
     // Explicitly assigned component names win over a temporary label change

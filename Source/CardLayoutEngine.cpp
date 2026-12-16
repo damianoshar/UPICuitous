@@ -481,19 +481,10 @@ namespace upic::layout
 
         const int measureW = constraints.snap ? 1000000 : areaW;
 
-        auto chipWidth = [&] (int) -> int
-        {
-            // The compact access point is the group's own 3-dot: the group's
-            // name lives in its tooltip and accessible title, so the chip
-            // costs one button's width, not a whole header.
-            return atLeast (8, ownW);
-        };
-
         struct Card
         {
             int index = -1;
             int w = 0, h = 0;
-            bool compact = false;
         };
 
         std::vector<Card> cards;
@@ -501,91 +492,38 @@ namespace upic::layout
         for (size_t i = 0; i < list.size(); ++i)
         {
             const auto metrics = cardMetrics (list[i], constraints.scale, measureW, m);
-            Card c { (int) i, metrics.width, metrics.height, false };
-            if (constraints.snap && c.w > areaW)
-            {
-                // Wider than the window: the group keeps a chip with its own
-                // 3-dot; its controls are laid out only in its panel.
-                c.compact = true;
-                c.w = chipWidth (c.index);
-                c.h = chipH;
-            }
-            cards.push_back (c);
-        }
-
-        // v1.34.5: every card keeps its own width - the status card is
-        // measured to its text, so it packs into a row like the others
-        // instead of being stretched over the rest of the line.
-        std::vector<std::vector<size_t>> rowCards;
-        std::vector<int> rowW, rowH;
-        for (size_t i = 0; i < cards.size(); ++i)
-        {
-            // A new band always starts a new row: the band's first card is
-            // therefore at the layout's left edge, whatever the previous
-            // row had left over.
-            const bool newBand = i > 0 && list[i].band != list[i - 1].band;
-            if (rowCards.empty() || newBand
-                || rowW.back() + gap + cards[i].w > areaW)
-            {
-                rowCards.push_back ({});
-                rowW.push_back (0);
-                rowH.push_back (0);
-            }
-            rowCards.back().push_back (i);
-            rowW.back() += (rowCards.back().size() > 1 ? gap : 0) + cards[i].w;
-            rowH.back() = maxOf (rowH.back(), cards[i].h);
+            cards.push_back ({ (int) i, metrics.width, metrics.height });
         }
 
         CardLayoutResult out;
         int y = constraints.area.y;
         int rows = 0;
 
-        auto addCompact = [&] (int cardIndex, int x, int cy, int w, int h)
+        if (! constraints.snap)
         {
-            CompactCardPlacement p;
-            p.card = cardIndex;
-            p.bounds = { x, cy, w, h };
-            p.overflow = { p.bounds.getRight() - ownW, cy, ownW, h };
-            out.compactCards.push_back (p);
-        };
-
-        for (size_t r = 0; r < rowCards.size(); ++r)
-        {
-            // Snap mode: the toolbar has a height budget (the canvas keeps
-            // its room). The rows past it keep every group as a short chip,
-            // so no group loses its own 3-dot.
-            if (constraints.snap && constraints.area.h > 0
-                && y + rowH[r] > constraints.area.getBottom())
+            // The ordinary layout, unchanged: every card keeps its width and
+            // wraps into rows; nothing is hidden.
+            std::vector<std::vector<size_t>> rowCards;
+            std::vector<int> rowW, rowH;
+            for (size_t i = 0; i < cards.size(); ++i)
             {
-                int cx = constraints.area.x;
-                int cy = y;
-                for (size_t rr = r; rr < rowCards.size(); ++rr)
-                    for (auto k : rowCards[rr])
-                    {
-                        const int cw = chipWidth (cards[k].index);
-                        if (cx > constraints.area.x
-                            && cx + cw > constraints.area.getRight())
-                        {
-                            cx = constraints.area.x;
-                            cy += chipH + gap;
-                            ++rows;
-                        }
-                        addCompact (cards[k].index, cx, cy, cw, chipH);
-                        cx += cw + gap;
-                    }
-                y = cy + chipH;
-                ++rows;
-                break;
+                const bool newBand = i > 0 && list[i].band != list[i - 1].band;
+                if (rowCards.empty() || newBand
+                    || rowW.back() + gap + cards[i].w > areaW)
+                {
+                    rowCards.push_back ({});
+                    rowW.push_back (0);
+                    rowH.push_back (0);
+                }
+                rowCards.back().push_back (i);
+                rowW.back() += (rowCards.back().size() > 1 ? gap : 0) + cards[i].w;
+                rowH.back() = maxOf (rowH.back(), cards[i].h);
             }
 
-            int x = constraints.area.x;
-            for (auto k : rowCards[r])
+            for (size_t r = 0; r < rowCards.size(); ++r)
             {
-                if (cards[k].compact)
-                {
-                    addCompact (cards[k].index, x, y, cards[k].w, cards[k].h);
-                }
-                else
+                int x = constraints.area.x;
+                for (auto k : rowCards[r])
                 {
                     CardPlacement placed;
                     placed.card = cards[k].index;
@@ -593,11 +531,141 @@ namespace upic::layout
                     placeCardCells (list[(size_t) placed.card], placed.bounds,
                                     constraints.scale, m, placed);
                     out.cards.push_back (std::move (placed));
+                    x += cards[k].w + gap;
                 }
-                x += cards[k].w + gap;
+                y += rowH[r] + gap;
+                ++rows;
             }
-            y += rowH[r] + gap;
-            ++rows;
+
+            out.rows = rows;
+            out.height = maxOf (0, y - gap - constraints.area.y);
+            return out;
+        }
+
+        // Snap mode: one 3-dot per band. A band fits its cards at their
+        // default sizes; the ones that do not fit are hidden and listed by
+        // that band's own 3-dot. The band's first row reserves the 3-dot's
+        // width, so the access point itself is never clipped.
+        std::vector<std::pair<int, std::vector<size_t>>> bands;
+        for (size_t i = 0; i < cards.size(); ++i)
+        {
+            const int band = list[i].band;
+            auto it = std::find_if (bands.begin(), bands.end(),
+                [band] (const std::pair<int, std::vector<size_t>>& b)
+                { return b.first == band; });
+            if (it == bands.end())
+            {
+                bands.push_back ({ band, {} });
+                it = bands.end() - 1;
+            }
+            it->second.push_back (i);
+        }
+
+        const int bottom = constraints.area.h > 0
+                               ? constraints.area.getBottom() : 0;
+        int hiddenOnlyBands = 0;
+
+        for (auto& band : bands)
+        {
+            const int firstY = y;
+
+            auto fitBand = [&] (int usableW,
+                                std::vector<std::vector<size_t>>& bandRows,
+                                std::vector<int>& hidden)
+            {
+                bandRows.clear();
+                hidden.clear();
+                std::vector<size_t> line;
+                int lineW = 0, lineH = 0;
+                int cy = firstY;
+
+                auto flush = [&]
+                {
+                    if (line.empty()) return;
+                    if (bottom > 0 && cy + lineH > bottom)
+                    {
+                        for (auto k : line)
+                            hidden.push_back (cards[k].index);
+                    }
+                    else
+                    {
+                        bandRows.push_back (line);
+                        cy += lineH + gap;
+                    }
+                    line.clear();
+                    lineW = 0;
+                    lineH = 0;
+                };
+
+                for (auto k : band.second)
+                {
+                    if (cards[k].w > usableW)
+                    {
+                        hidden.push_back (cards[k].index);
+                        continue;
+                    }
+                    if (! line.empty() && lineW + gap + cards[k].w > usableW)
+                        flush();
+                    line.push_back (k);
+                    lineW += (line.size() > 1 ? gap : 0) + cards[k].w;
+                    lineH = maxOf (lineH, cards[k].h);
+                }
+                flush();
+            };
+
+            std::vector<std::vector<size_t>> bandRows;
+            std::vector<int> hidden;
+
+            int usableW = areaW;
+            fitBand (usableW, bandRows, hidden);
+            if (! hidden.empty())
+            {
+                usableW = maxOf (1, areaW - ownW - gap);
+                fitBand (usableW, bandRows, hidden);
+            }
+
+            bool bandHasRows = false;
+            for (auto& line : bandRows)
+            {
+                int x = constraints.area.x;
+                int lineH = 0;
+                for (auto k : line)
+                {
+                    CardPlacement placed;
+                    placed.card = cards[k].index;
+                    placed.bounds = { x, y, cards[k].w, cards[k].h };
+                    placeCardCells (list[(size_t) placed.card], placed.bounds,
+                                    constraints.scale, m, placed);
+                    out.cards.push_back (std::move (placed));
+                    x += cards[k].w + gap;
+                    lineH = maxOf (lineH, cards[k].h);
+                }
+                y += lineH + gap;
+                ++rows;
+                bandHasRows = true;
+            }
+
+            for (auto idx : hidden)
+                out.hiddenCards.push_back (idx);
+
+            if (! hidden.empty())
+            {
+                int oy = firstY;
+                if (bottom > 0 && oy + chipH > bottom)
+                    oy = maxOf (constraints.area.y, bottom - chipH);
+                if (! bandHasRows && bottom > 0)
+                {
+                    oy = maxOf (constraints.area.y,
+                                bottom - chipH - hiddenOnlyBands * (chipH + gap));
+                    ++hiddenOnlyBands;
+                }
+
+                int ox = constraints.area.x + usableW + gap;
+                ox = minOf (ox, constraints.area.getRight() - ownW);
+                ox = maxOf (constraints.area.x, ox);
+                out.bandOverflows.push_back ({ band.first,
+                                               { ox, oy, ownW, chipH } });
+            }
         }
 
         out.rows = rows;

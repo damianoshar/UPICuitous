@@ -2,6 +2,7 @@
 #include <JuceHeader.h>
 #include "GuerreroImport.h"
 #include "GuerreroDocument.h"
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <cstring>
@@ -703,13 +704,12 @@ public:
     void setToolsCollapsed (bool on);
     void setCanvasLayersHidden (bool on);
     void closeAllTools();
-    // The snap-UI overflow: one 3-dot per compact toolbar group, and the
-    // internal panel that shows the open group's controls at default size.
-    void buildOverflowPanel();
-    juce::TextButton& ensureGroupOverflowBtn (const juce::String& group);
-    void openGroupOverflow (const juce::String& group);
-    void closeGroupOverflow();
-    // The waveform and envelope preset rows' own 3-dots.
+    // The snap-UI overflow: one 3-dot per toolbar band, listing the cards of
+    // that band that do not fit; choosing one pins it to the front of the
+    // band. The waveform and envelope rows have their own 3-dots.
+    void buildBandOverflowControls();
+    juce::TextButton& ensureBandOverflowBtn (int band);
+    void showBandOverflowMenu (int band);
     void showEditorOverflowMenu (juce::TextButton& owner,
                                  const std::vector<juce::Component*>& hidden);
     // The four collapse controls stay above every full-window tool surface:
@@ -1446,15 +1446,11 @@ private:
     bool toolsCollapsed = false;
     bool canvasLayersHidden = false;
 
-    // Snap-UI overflow: one 3-dot per compact toolbar group. `overflowGroup`
-    // is the group whose panel is open; its real controls are laid out in
-    // `overflowCard` at their default sizes and return to the toolbar on
-    // close. The map lazily creates a button per group.
-    std::map<juce::String, std::unique_ptr<juce::TextButton>> groupOverflowBtns;
-    juce::String overflowGroup;
-    juce::Component* overflowOwner = nullptr;
-    GroupOverflowCard overflowCard;
-    juce::TextButton overflowCloseBtn{ "Close" };
+    // Snap-UI overflow: one 3-dot per band, with the hidden card names its
+    // menu lists and the card pinned to the front of the band.
+    std::array<juce::String, 4> bandPins;
+    std::array<std::vector<juce::String>, 4> bandHiddenCards;
+    std::array<std::unique_ptr<juce::TextButton>, 4> bandOverflowBtns;
     juce::TextButton wavePresetOverflowBtn{ "More" }, envPresetOverflowBtn{ "More" };
     std::vector<juce::Component*> waveHiddenPresets, envHiddenPresets;
 

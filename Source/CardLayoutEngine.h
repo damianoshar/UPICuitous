@@ -117,16 +117,13 @@ namespace upic::layout
         std::vector<CellPlacement> cells;
     };
 
-    /** One group that could not be shown at its default size (snap mode). The
-        chip is the group's compact access point: its header plus its own
-        3-dot, or the 3-dot alone when even that does not fit. The group's
-        controls are not placed by the engine; the caller hides them until the
-        group's own 3-dot opens its overflow panel. */
-    struct CompactCardPlacement
+    /** One band's 3-dot in snap mode: a band that has hidden cards shows one,
+        and its menu lists those cards. `band` is the card specification's
+        band index. */
+    struct BandOverflowPlacement
     {
-        int card = -1;
-        Rect bounds;    // the chip, in the layout's coordinates
-        Rect overflow;  // the group's 3-dot inside the chip
+        int band = -1;
+        Rect bounds;
     };
 
     struct CardLayoutResult
@@ -134,8 +131,10 @@ namespace upic::layout
         int rows = 0;
         int height = 0;
         std::vector<CardPlacement> cards;
-        // Snap mode only: the per-group compact chips, in layout order.
-        std::vector<CompactCardPlacement> compactCards;
+        // Snap mode only: the cards that did not fit, in band order.
+        std::vector<int> hiddenCards;
+        // Snap mode only: one 3-dot per band with hidden cards.
+        std::vector<BandOverflowPlacement> bandOverflows;
     };
 
     /** Lay the cards out in rows, measuring and placing them. */
