@@ -41,7 +41,7 @@ inline const ButtonMapping buttonMappings[] = {
     {"closePanelsBtn", "x"}, {"collapseToolsBtn", "panel-bottom"},
     {"hideLayersBtn", "layers"}, {"closeAllToolsBtn", "x"},
     // The snap-UI overflow: the 3-dot that shows the groups that do not fit
-    {"overflowBtn", "more-horizontal"},
+    {"overflowBtn", "more-horizontal"}, {"viewOverflowBtn", "more-horizontal"},
     // Wavetable shape controls (pictograms plus original captions)
     {"wSine", "wave-sine"}, {"Sine", "wave-sine"},
     {"Saw", "wave-saw"}, {"Sqr", "wave-square"},

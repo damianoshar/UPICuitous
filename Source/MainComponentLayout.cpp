@@ -2124,6 +2124,7 @@ void MainComponent::resized()
             // F6: the view bar keeps its own row, under the canvas
             viewBar.setVisible (true);
             viewBar.setLayoutScale (s);
+            viewBar.setSnapMode (snapUi);
             viewBar.setBounds (b.removeFromBottom ((int) std::lround (
                 (float) upic::ui_metrics::tabRow * s)));
             score.setBounds (b);
@@ -2200,6 +2201,7 @@ void MainComponent::resized()
     // the canvas's own area (there is nothing else to give).
     viewBar.setVisible (true);
     viewBar.setLayoutScale (s);
+    viewBar.setSnapMode (snapUi);
     viewBar.setBounds (toJuceRect (bottom.viewBar));
 
     waveEd.setVisible(waveEditorShown());

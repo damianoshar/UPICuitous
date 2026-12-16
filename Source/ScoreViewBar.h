@@ -1,9 +1,12 @@
 #pragma once
 #include <JuceHeader.h>
+#include <algorithm>
+#include <array>
 #include "TextTheme.h"
 #include "TypeTheme.h"   // R5.26: the app's typography, at an edge of its own
 #include "UiMetrics.h"   // P3: the width roles the layout and the paint share
 #include "UpicLookAndFeel.h"   // P3: the look and feel owns the measurement
+#include "CardLayoutEngine.h"  // the snap-UI row overflow solver
 
 //==============================================================================
 // F6 (2026-11-17): the score's view bar.
@@ -27,6 +30,13 @@ public:
         for (auto* b : { &zoomInBtn, &zoomOutBtn, &fitBtn, &fitSelBtn,
                          &resetBtn, &fineBtn })
             addAndMakeVisible (b);
+
+        // The snap-UI 3-dot: the commands that do not fit move here instead
+        // of being squeezed or hidden without a way back.
+        moreBtn.setName ("viewOverflowBtn");
+        moreBtn.setTooltip ("Show the view commands that do not fit this window");
+        moreBtn.onClick = [this] { showMoreMenu(); };
+        addChildComponent (moreBtn);
 
         zoomInBtn.setTooltip  ("Zoom in (the view's centre stays)");
         zoomOutBtn.setTooltip ("Zoom out (the view's centre stays)");
@@ -78,6 +88,7 @@ public:
     juce::TextButton zoomInBtn { "Zoom +" }, zoomOutBtn { "Zoom -" },
                       fitBtn { "Fit" }, fitSelBtn { "Fit sel" },
                       resetBtn { "Reset" }, fineBtn { "Fine" };
+    juce::TextButton moreBtn { "More" };
     juce::Label readoutLab;
     juce::TextEditor timeEdit, freqEdit;
 
@@ -101,6 +112,15 @@ public:
             l->setFont (juce::Font (upic::type_theme::options ({ f, bold.bold })));
         for (auto* e : { &timeEdit, &freqEdit })
             e->setFont (juce::Font (upic::type_theme::options ({ f, plain.bold })));
+        resized();
+    }
+
+    // The snap-UI mode: the buttons keep their default widths and the ones
+    // that do not fit move to the 3-dot instead of being squeezed.
+    void setSnapMode (bool on)
+    {
+        if (snapMode == on) return;
+        snapMode = on;
         resized();
     }
 
@@ -138,6 +158,11 @@ public:
         auto r = getLocalBounds().reduced (2);
         const float sc = layoutScale;
         const int gap = juce::jmax (1, (int) std::lround (3.0f * sc));
+        if (! snapMode)
+        {
+            moreBtn.setVisible (false);
+            snapHiddenButtons.clear();
+        }
 
         // P3: the bar's buttons are measured with the app's role formula
         // (the look and feel owns it), so a caption is never narrower than
@@ -152,6 +177,72 @@ public:
         const int fieldW = (int) std::lround (62.0f * sc);
         const int labW = (int) std::lround (9.0f * sc);
         const int readoutMin = (int) std::lround (140.0f * sc);
+
+        if (snapMode)
+        {
+            const int fieldsW = 2 * (labW + fieldW) + 2 * gap;
+            const int moreW = (int) std::lround (34.0f * sc);
+            juce::Rectangle<int> fieldsArea;
+            const bool fieldsSnap = r.getWidth() >= fieldsW + moreW + 2 * gap;
+            if (fieldsSnap)
+            {
+                fieldsArea = r.removeFromRight (fieldsW);
+                r.removeFromRight (gap);
+            }
+            timeLab.setVisible (fieldsSnap);
+            freqLab.setVisible (fieldsSnap);
+            timeEdit.setVisible (fieldsSnap);
+            freqEdit.setVisible (fieldsSnap);
+            if (fieldsSnap)
+            {
+                auto right = fieldsArea;
+                timeLab.setBounds (right.removeFromLeft (labW).reduced (0, 2));
+                timeEdit.setBounds (right.removeFromLeft (fieldW).reduced (1));
+                freqLab.setBounds (right.removeFromLeft (labW).reduced (0, 2));
+                freqEdit.setBounds (right.removeFromLeft (fieldW).reduced (1));
+            }
+
+            std::array<juce::TextButton*, 6> btns { &zoomInBtn, &zoomOutBtn,
+                                                    &fitBtn, &fitSelBtn,
+                                                    &resetBtn, &fineBtn };
+            const std::vector<int> widths { zoomW, zoomOutW, fitW, fitSelW,
+                                            resetW, fineW };
+            const auto sol = upic::layout::solveRowOverflow (
+                r.getWidth(), widths, gap, moreW);
+
+            snapHiddenButtons.clear();
+            int x = r.getX();
+            for (int i = 0; i < (int) btns.size(); ++i)
+            {
+                const bool visible = std::find (sol.visible.begin(), sol.visible.end(), i)
+                                     != sol.visible.end();
+                btns[(size_t) i]->setVisible (visible);
+                if (visible)
+                {
+                    btns[(size_t) i]->setBounds (x, r.getY() + 1,
+                                                 widths[(size_t) i],
+                                                 juce::jmax (1, r.getHeight() - 2));
+                    x += widths[(size_t) i] + gap;
+                }
+                else
+                {
+                    snapHiddenButtons.push_back (btns[(size_t) i]);
+                }
+            }
+
+            moreBtn.setVisible (! snapHiddenButtons.empty());
+            if (! snapHiddenButtons.empty())
+            {
+                moreBtn.setBounds (x, r.getY() + 1, moreW,
+                                   juce::jmax (1, r.getHeight() - 2));
+                x += moreW + gap;
+            }
+
+            auto readout = r.withLeft (juce::jmin (x, r.getRight()));
+            readoutLab.setBounds (readout.reduced (1, 2));
+            readoutLab.setVisible (readout.getWidth() > 4);
+            return;
+        }
 
         const int fitsW = fitW + fitSelW + resetW + fineW + 4 * gap;
         const int fieldsW = 2 * (labW + fieldW) + 2 * gap;
@@ -203,6 +294,31 @@ public:
 private:
     juce::Label timeLab, freqLab;
     float layoutScale = 1.0f;
+    bool snapMode = false;
+    std::vector<juce::TextButton*> snapHiddenButtons;
+
+    void showMoreMenu()
+    {
+        if (snapHiddenButtons.empty())
+            return;
+
+        juce::PopupMenu m;
+        for (size_t i = 0; i < snapHiddenButtons.size(); ++i)
+        {
+            auto* b = snapHiddenButtons[i];
+            m.addItem ((int) i + 1, b->getButtonText(), true,
+                       b->getClickingTogglesState() && b->getToggleState());
+        }
+
+        juce::Component::SafePointer<ScoreViewBar> sp (this);
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&moreBtn),
+            [sp] (int r)
+            {
+                if (sp == nullptr || r == 0) return;
+                if (r >= 1 && r <= (int) sp->snapHiddenButtons.size())
+                    sp->snapHiddenButtons[(size_t) (r - 1)]->triggerClick();
+            });
+    }
 
     /** The width a button needs for its whole caption, in design units.
         P3: the app's look and feel owns the measurement (the role
