@@ -769,6 +769,7 @@ void MainComponent::showGuerreroWorkbench()
     guerreroWorkbench.setVisible (true);
     guerreroWorkbench.toFront (true);
     guerreroWorkbench.grabKeyboardFocus();
+    raiseCollapseControls();
 }
 
 void MainComponent::refreshGuerreroWorkbench()

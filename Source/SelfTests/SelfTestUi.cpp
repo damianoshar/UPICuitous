@@ -2367,6 +2367,97 @@ void upic::runCollapseChecks (upic::SelfTest& t)
                "collapse: the two toggles wear the tab role");
     }
 
+    // --- the four controls own the real click -----------------------------
+    // An open tool surface is a full-window child, so a click at the Panels
+    // button has to land on the button and not on the panel's backdrop.
+    {
+        // A component created in a test starts hidden; getComponentAt (like
+        // the window's mouse dispatch) only walks a visible root.
+        mc.setVisible (true);
+        auto hitAtCentre = [&mc] (const juce::Component& c) -> juce::Component*
+        {
+            return mc.getComponentAt (c.getBounds().getCentre());
+        };
+        auto clickCentre = [&mc] (const juce::Component& c) -> juce::Component*
+        {
+            const auto centre = c.getBounds().getCentre();
+            auto* hit = mc.getComponentAt (centre);
+            if (hit == nullptr) return nullptr;
+
+            const auto now = juce::Time::getCurrentTime();
+            const auto src = juce::Desktop::getInstance().getMainMouseSource();
+            const auto local = hit->getLocalPoint (&mc, centre.toFloat());
+            juce::MouseEvent down (src, local, juce::ModifierKeys(), 1.0f,
+                                   0.0f, 0.0f, 0.0f, 0.0f, hit, hit, now,
+                                   local, now, 1, false);
+            hit->mouseDown (down);
+            juce::MouseEvent up (src, local, juce::ModifierKeys(), 1.0f,
+                                 0.0f, 0.0f, 0.0f, 0.0f, hit, hit, now,
+                                 local, now, 1, false);
+            hit->mouseUp (up);
+            return hit;
+        };
+
+        check (hitAtCentre (*panelsBtn) == panelsBtn
+               && hitAtCentre (*collapseBtn) == collapseBtn
+               && hitAtCentre (*layersBtn) == layersBtn
+               && hitAtCentre (*allBtn) == allBtn,
+               "collapse: the four controls own their centres in the normal view");
+
+        SelfTestAccess::setShowHints (mc, true);
+        SelfTestAccess::openFreqTable (mc, 0);
+        SelfTestAccess::openAmpTableEditor (mc);
+        SelfTestAccess::openGroupPanel (mc);
+        SelfTestAccess::openSeqPanel (mc);
+        SelfTestAccess::openPerfView (mc);
+        SelfTestAccess::openChannelPanel (mc);
+        SelfTestAccess::openSampleExtract (mc);
+        // The two settings surfaces are exclusive: showing the audio overlay
+        // closes the MIDI/OSC one, so it is the open overlay here.
+        SelfTestAccess::showAudioOverlay (mc);
+
+        check (hitAtCentre (*panelsBtn) == panelsBtn
+               && hitAtCentre (*collapseBtn) == collapseBtn
+               && hitAtCentre (*layersBtn) == layersBtn
+               && hitAtCentre (*allBtn) == allBtn,
+               "collapse: the four controls sit above every open tool surface");
+
+        // A narrow window wraps the strip onto more rows; the controls still
+        // own their centres above the full-window surfaces.
+        mc.setSize (900, 600);
+        check (hitAtCentre (*panelsBtn) == panelsBtn
+               && hitAtCentre (*collapseBtn) == collapseBtn
+               && hitAtCentre (*layersBtn) == layersBtn
+               && hitAtCentre (*allBtn) == allBtn,
+               "collapse: the four controls stay clickable in a wrapped strip");
+        mc.setSize (1280, 800);
+
+        auto* audioOverlay = SelfTestAccess::overlay (mc, "audio");
+        auto* settingsOverlay = SelfTestAccess::overlay (mc, "settings");
+        auto* hit = clickCentre (*panelsBtn);
+        check (hit == panelsBtn,
+               "collapse: a real click at Panels lands on the Panels button",
+               hit != nullptr ? hit->getName() : juce::String ("none"));
+        check (! SelfTestAccess::freqTableOpen (mc)
+               && ! SelfTestAccess::ampTableEditorOpen (mc)
+               && ! SelfTestAccess::groupPanelOpen (mc)
+               && ! SelfTestAccess::seqPanelOpen (mc)
+               && ! SelfTestAccess::perfViewOpen (mc)
+               && ! SelfTestAccess::channelPanelOpen (mc)
+               && ! SelfTestAccess::sampleExtractPanelOpen (mc)
+               && ! SelfTestAccess::showHintsState (mc)
+               && audioOverlay != nullptr && ! audioOverlay->isVisible(),
+               "collapse: a real click on Panels closes every open tool surface");
+
+        // The MIDI/OSC settings overlay is the other exclusive surface.
+        SelfTestAccess::showSettingsOverlay (mc);
+        const bool settingsShown = settingsOverlay != nullptr && settingsOverlay->isVisible();
+        auto* hit2 = clickCentre (*panelsBtn);
+        check (settingsShown && hit2 == panelsBtn
+               && settingsOverlay != nullptr && ! settingsOverlay->isVisible(),
+               "collapse: a real click on Panels closes the settings overlay");
+    }
+
     const juce::String piece0 = juce::JSON::toString (mc.pieceToVar());
     const int undo0 = mc.undoDepth();
     const bool sieve0 = score->getSieveOn();

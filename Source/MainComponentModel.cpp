@@ -1621,6 +1621,7 @@ bool MainComponent::libraryImportFreqTable()
                                       + juce::String (page + 1) + ", space "
                                       + juce::String (space + 1));
     }
+    raiseCollapseControls();
 
     flash ("Imported \"" + asset.name + "\" into page "
            + juce::String (page + 1) + ", space " + juce::String (space + 1));

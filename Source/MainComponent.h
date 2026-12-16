@@ -689,6 +689,11 @@ public:
     void setToolsCollapsed (bool on);
     void setCanvasLayersHidden (bool on);
     void closeAllTools();
+    // The four collapse controls stay above every full-window tool surface:
+    // an open panel must never cover the button that closes it. The modal
+    // questions (the clear-page confirmation and the Guerrero dialog) stay
+    // above the strip.
+    void raiseCollapseControls();
     // The editors as the layout sees them: the user's view toggle and the
     // collapse together decide.
     bool waveEditorShown() const { return showWaveEd && ! toolsCollapsed; }

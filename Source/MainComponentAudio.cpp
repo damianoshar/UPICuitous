@@ -1706,6 +1706,7 @@ void MainComponent::showAudioSettings()
     audioOverlay.setVisible(true);
     audioOverlay.toFront(false);
     resized(); // position the selector + OK button inside the card
+    raiseCollapseControls();
 }
 
 void MainComponent::closeAudioSettings()

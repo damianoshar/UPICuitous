@@ -406,6 +406,7 @@ void MainComponent::showSettings()
     settingsOverlay.setVisible(true);
     settingsOverlay.toFront(false);
     resized();
+    raiseCollapseControls();
 }
 
 void MainComponent::closeSettings()

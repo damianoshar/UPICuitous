@@ -113,6 +113,7 @@ void MainComponent::openSampleExtractPanel()
     sampleExtractPanel->setVisible (true);
     sampleExtractPanel->toFront (true);
     sampleExtractPanel->grabKeyboardFocus();
+    raiseCollapseControls();
 
     if (autoPreview)
         restartSampleExtractPreview();

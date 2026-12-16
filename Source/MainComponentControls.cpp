@@ -1032,6 +1032,7 @@ void MainComponent::showFreqTableEditor (int space)
                                   + juce::String (freqTableSpace + 1));
     freqTableEd.setBounds (getLocalBounds());
     freqTableEd.toFront (true);
+    raiseCollapseControls();
 }
 
 void MainComponent::closeFreqTableEditor()
@@ -1255,6 +1256,7 @@ void MainComponent::showAmpTableEditor()
     ampTableEd.open (ampTables, uses, juce::jmax (0, idx));
     ampTableEd.setBounds (getLocalBounds());
     ampTableEd.toFront (true);
+    raiseCollapseControls();
 }
 
 void MainComponent::closeAmpTableEditor()
@@ -1473,6 +1475,7 @@ void MainComponent::showGroupPanel()
     groupPanel.toFront (true);
     groupPanel.grabKeyboardFocus();
     groupPanel.setBounds (getLocalBounds());
+    raiseCollapseControls();
 }
 
 void MainComponent::closeGroupPanel()
@@ -1582,6 +1585,7 @@ void MainComponent::showPerformanceView()
     perfView.setBounds (getLocalBounds());
     perfView.open();
     refreshPerformanceView();
+    raiseCollapseControls();
 }
 
 void MainComponent::closePerformanceView()
@@ -1747,6 +1751,7 @@ void MainComponent::showSequencePanel()
     seqPanel.toFront (true);
     seqPanel.grabKeyboardFocus();
     seqPanel.setBounds (getLocalBounds());
+    raiseCollapseControls();
 }
 
 void MainComponent::closeSequencePanel()
@@ -2173,6 +2178,7 @@ void MainComponent::showChannelPanel()
     channelPanel->setVisible (true);
     channelPanel->toFront (true);
     channelPanel->setBounds (getLocalBounds());
+    raiseCollapseControls();
 }
 
 void MainComponent::closeChannelPanel()
@@ -3053,6 +3059,21 @@ void MainComponent::buildLiveInputControls()
 //   setCanvasLayersHidden   the canvas's guide layers (the grid, the
 //                           on-canvas hints and the sieve/zone guides) go.
 //   closeAllTools()         the three at once.
+
+void MainComponent::raiseCollapseControls()
+{
+    // An open tool surface is a full-window child brought to the front. The
+    // four collapse controls are the way out of it, so they stand above it.
+    // The modal questions stay above the strip.
+    if (clearOverlay.isVisible())
+        return;
+#if GUERRERO_INTEGRATION
+    if (guerreroOverlay != nullptr && guerreroOverlay->isVisible())
+        return;
+#endif
+    for (auto* b : { &closePanelsBtn, &collapseToolsBtn, &hideLayersBtn, &closeAllToolsBtn })
+        b->toFront (false);
+}
 
 void MainComponent::applyCanvasLayers()
 {
