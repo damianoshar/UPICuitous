@@ -485,10 +485,11 @@ namespace upic::layout
         if (areaW <= 0 || constraints.area.h <= 0)
             return out;
 
-        // Cards are measured at the window's width in both modes: a group that is
-        // wider than the window wraps its own cells (the card resizes, the
-        // cells keep their default sizes); it is not hidden for its width.
-        const int measureW = areaW;
+        // Cards are measured at the width they will get. In snap mode the
+        // band's own 3-dot is reserved at the end of the row, so the cards
+        // wrap to the row's usable width and the 3-dot never overlaps one.
+        const int snapUsableW = maxOf (1, areaW - ownW - gap);
+        const int measureW = constraints.snap ? snapUsableW : areaW;
 
         struct Card
         {
@@ -582,6 +583,7 @@ namespace upic::layout
         };
 
         const size_t bandCount = bands.size();
+        const int packW = constraints.snap ? snapUsableW : areaW;
         std::vector<std::vector<Row>> bandRows (bandCount);
         for (size_t bi = 0; bi < bandCount; ++bi)
         {
@@ -589,7 +591,7 @@ namespace upic::layout
             int curW = 0;
             for (auto k : bands[bi].second)
             {
-                if (! cur.cards.empty() && curW + gap + cards[k].w > areaW)
+                if (! cur.cards.empty() && curW + gap + cards[k].w > packW)
                 {
                     bandRows[bi].push_back (cur);
                     cur = Row{};
@@ -617,26 +619,11 @@ namespace upic::layout
 
         if (firstRows <= budget)
         {
+            // One row per band, in band order. A band never wraps onto a
+            // second row: the cards that do not fit the row are hidden and
+            // listed by that band's own 3-dot, so the order stays put.
             for (size_t bi = 0; bi < bandCount; ++bi)
                 allowed[bi] = bandRows[bi].empty() ? 0 : 1;
-
-            // Extra rows are shared round-robin (one more row per band at a
-            // time), so the first band never swallows the whole budget: every
-            // band hides some of its cards instead of only the last one.
-            int remainingH = budget - firstRows;
-            for (int r = 1; ; ++r)
-            {
-                bool added = false;
-                for (size_t bi = 0; bi < bandCount; ++bi)
-                    if ((int) bandRows[bi].size() > r
-                        && remainingH >= bandRows[bi][(size_t) r].h + gap)
-                    {
-                        remainingH -= bandRows[bi][(size_t) r].h + gap;
-                        allowed[bi] = r + 1;
-                        added = true;
-                    }
-                if (! added) break;
-            }
         }
         else
         {
@@ -667,22 +654,6 @@ namespace upic::layout
                         upgrade ((size_t) pinned);
                 for (size_t bi = 0; bi < bandCount; ++bi)
                     upgrade (bi);
-
-                for (size_t bi = 0; bi < bandCount; ++bi)
-                {
-                    // A band that kept only its 3-dot row has allowed -1;
-                    // it has no row to extend.
-                    if (allowed[bi] < 1) continue;
-
-                    int r = allowed[bi];
-                    while (r < (int) bandRows[bi].size()
-                           && freeH >= bandRows[bi][(size_t) r].h + gap)
-                    {
-                        freeH -= bandRows[bi][(size_t) r].h + gap;
-                        ++r;
-                    }
-                    allowed[bi] = r;
-                }
             }
             else
             {
