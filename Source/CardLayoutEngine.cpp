@@ -476,42 +476,50 @@ namespace upic::layout
         const auto& m = constraints.metrics;
         const int gap = atLeast (2, scaled (m.cardGap, constraints.scale));
         const int areaW = constraints.area.w;
+        const int ownW = atLeast (8, constraints.overflowWidth);
+        const int chipH = atLeast (8, scaled (m.cardHeaderH, constraints.scale));
+
+        const int measureW = constraints.snap ? 1000000 : areaW;
+
+        auto chipWidth = [&] (int) -> int
+        {
+            // The compact access point is the group's own 3-dot: the group's
+            // name lives in its tooltip and accessible title, so the chip
+            // costs one button's width, not a whole header.
+            return atLeast (8, ownW);
+        };
 
         struct Card
         {
             int index = -1;
             int w = 0, h = 0;
+            bool compact = false;
         };
-
-        // In snap mode the cards are measured at their natural default width:
-        // the area's width must not shrink a card, it only decides whether the
-        // card fits at all (a card that does not fit goes to the 3-dot).
-        const int measureW = constraints.snap ? 1000000 : areaW;
 
         std::vector<Card> cards;
         cards.reserve (list.size());
         for (size_t i = 0; i < list.size(); ++i)
         {
             const auto metrics = cardMetrics (list[i], constraints.scale, measureW, m);
-            cards.push_back ({ (int) i, metrics.width, metrics.height });
+            Card c { (int) i, metrics.width, metrics.height, false };
+            if (constraints.snap && c.w > areaW)
+            {
+                // Wider than the window: the group keeps a chip with its own
+                // 3-dot; its controls are laid out only in its panel.
+                c.compact = true;
+                c.w = chipWidth (c.index);
+                c.h = chipH;
+            }
+            cards.push_back (c);
         }
 
         // v1.34.5: every card keeps its own width - the status card is
         // measured to its text, so it packs into a row like the others
         // instead of being stretched over the rest of the line.
-        CardLayoutResult out;
         std::vector<std::vector<size_t>> rowCards;
         std::vector<int> rowW, rowH;
         for (size_t i = 0; i < cards.size(); ++i)
         {
-            // Snap mode: a card wider than the whole area never shrinks -
-            // it belongs to the 3-dot. The rows are built from the rest.
-            if (constraints.snap && cards[i].w > areaW)
-            {
-                out.hiddenCards.push_back (cards[i].index);
-                continue;
-            }
-
             // A new band always starts a new row: the band's first card is
             // therefore at the layout's left edge, whatever the previous
             // row had left over.
@@ -528,36 +536,71 @@ namespace upic::layout
             rowH.back() = maxOf (rowH.back(), cards[i].h);
         }
 
+        CardLayoutResult out;
         int y = constraints.area.y;
+        int rows = 0;
+
+        auto addCompact = [&] (int cardIndex, int x, int cy, int w, int h)
+        {
+            CompactCardPlacement p;
+            p.card = cardIndex;
+            p.bounds = { x, cy, w, h };
+            p.overflow = { p.bounds.getRight() - ownW, cy, ownW, h };
+            out.compactCards.push_back (p);
+        };
+
         for (size_t r = 0; r < rowCards.size(); ++r)
         {
-            // Snap mode: the toolbar area has a height cap too (the canvas
-            // keeps its room), so the rows past the bottom are unavailable
-            // rather than clipped.
+            // Snap mode: the toolbar has a height budget (the canvas keeps
+            // its room). The rows past it keep every group as a short chip,
+            // so no group loses its own 3-dot.
             if (constraints.snap && constraints.area.h > 0
                 && y + rowH[r] > constraints.area.getBottom())
             {
+                int cx = constraints.area.x;
+                int cy = y;
                 for (size_t rr = r; rr < rowCards.size(); ++rr)
                     for (auto k : rowCards[rr])
-                        out.hiddenCards.push_back (cards[k].index);
+                    {
+                        const int cw = chipWidth (cards[k].index);
+                        if (cx > constraints.area.x
+                            && cx + cw > constraints.area.getRight())
+                        {
+                            cx = constraints.area.x;
+                            cy += chipH + gap;
+                            ++rows;
+                        }
+                        addCompact (cards[k].index, cx, cy, cw, chipH);
+                        cx += cw + gap;
+                    }
+                y = cy + chipH;
+                ++rows;
                 break;
             }
 
             int x = constraints.area.x;
             for (auto k : rowCards[r])
             {
-                CardPlacement placed;
-                placed.card = cards[k].index;
-                placed.bounds = { x, y, cards[k].w, cards[k].h };
-                placeCardCells (list[(size_t) placed.card], placed.bounds,
-                                constraints.scale, m, placed);
-                out.cards.push_back (std::move (placed));
+                if (cards[k].compact)
+                {
+                    addCompact (cards[k].index, x, y, cards[k].w, cards[k].h);
+                }
+                else
+                {
+                    CardPlacement placed;
+                    placed.card = cards[k].index;
+                    placed.bounds = { x, y, cards[k].w, cards[k].h };
+                    placeCardCells (list[(size_t) placed.card], placed.bounds,
+                                    constraints.scale, m, placed);
+                    out.cards.push_back (std::move (placed));
+                }
                 x += cards[k].w + gap;
             }
             y += rowH[r] + gap;
-            ++out.rows;
+            ++rows;
         }
 
+        out.rows = rows;
         out.height = maxOf (0, y - gap - constraints.area.y);
         return out;
     }

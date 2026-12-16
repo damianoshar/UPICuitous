@@ -3241,48 +3241,68 @@ void MainComponent::closeAllTools()
 }
 
 //==============================================================================
-// The snap-UI overflow: the 3-dot that stands for the toolbar groups that do
-// not fit the window at their default sizes.
+// The snap-UI overflow: one 3-dot per compact toolbar group, and the in-app
+// panel that shows the open group's real controls at their default sizes.
 //
-// The button is not in the card flow: the card layout reserves its width on
-// the toolbar's right edge while it is showing, so the cards keep their full
-// default widths and one of them is not clipped behind it. Choosing a group
-// from the menu pins it to the front of its band; the group that was there
-// moves to the 3-dot instead.
+// A compact group keeps its header and its own 3-dot in the card flow; its
+// controls are hidden until that 3-dot opens the panel. The panel is a child
+// of the window (not a desktop popup), so it behaves inside a VST3 host; the
+// same control pointers are laid out inside it and return to the toolbar on
+// close. Nothing here is a command: the panel is view state only.
 
-void MainComponent::buildOverflowControl()
+void MainComponent::buildOverflowPanel()
 {
-    overflowBtn.setName ("overflowBtn");
-    overflowBtn.setColour (juce::TextButton::buttonOnColourId,
-                           juce::Colour (0xff3a4a6a));
-    upic::buttonIcons::declareRole (overflowBtn,
-        upic::ui_metrics::control_roles::tab);
-    overflowBtn.setTooltip ("Show the toolbar groups that do not fit this window");
-    overflowBtn.onClick = [this]{ showOverflowMenu(); };
-    addChildComponent (overflowBtn);
-    overflowBtn.setVisible (false);
+    overflowCard.setName ("groupOverflowPanel");
+    overflowCard.setVisible (false);
+    addChildComponent (overflowCard);
+
+    overflowCloseBtn.setName ("groupOverflowCloseBtn");
+    overflowCloseBtn.setTooltip ("Close the group's overflow panel");
+    overflowCloseBtn.setColour (juce::TextButton::buttonOnColourId,
+                                juce::Colour (0xff3a4a6a));
+    overflowCloseBtn.onClick = [this]{ closeGroupOverflow(); };
+    addChildComponent (overflowCloseBtn);
+    overflowCloseBtn.setVisible (false);
 }
 
-void MainComponent::showOverflowMenu()
+juce::TextButton& MainComponent::ensureGroupOverflowBtn (const juce::String& group)
 {
-    if (snapHiddenGroups.empty())
+    auto it = groupOverflowBtns.find (group);
+    if (it != groupOverflowBtns.end())
+        return *it->second;
+
+    auto b = std::make_unique<juce::TextButton>();
+    b->setName ("groupOverflowBtn_" + group);
+    b->setTooltip (groupCaption (group) + " options");
+    b->setTitle (groupCaption (group) + " options");
+    b->setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff3a4a6a));
+    upic::buttonIcons::declareRole (*b, upic::ui_metrics::control_roles::tab);
+    b->onClick = [this, group]
+    {
+        if (overflowGroup == group)
+            closeGroupOverflow();
+        else
+            openGroupOverflow (group);
+    };
+    addChildComponent (*b);
+    b->setVisible (false);
+
+    auto* raw = b.get();
+    groupOverflowBtns[group] = std::move (b);
+    return *raw;
+}
+
+void MainComponent::openGroupOverflow (const juce::String& group)
+{
+    overflowGroup = group;
+    resized();
+}
+
+void MainComponent::closeGroupOverflow()
+{
+    if (overflowGroup.isEmpty())
         return;
-
-    juce::PopupMenu m;
-    for (size_t i = 0; i < snapHiddenGroups.size(); ++i)
-        m.addItem ((int) i + 1, groupCaption (snapHiddenGroups[i]));
-    if (snapPinnedGroup.isNotEmpty())
-        m.addItem (1000, "Show the window's own order again");
-
-    juce::Component::SafePointer<MainComponent> sp (this);
-    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&overflowBtn),
-        [sp] (int r)
-        {
-            if (sp == nullptr || r == 0) return;
-            if (r == 1000)
-                sp->snapPinnedGroup.clear();
-            else if (r >= 1 && r <= (int) sp->snapHiddenGroups.size())
-                sp->snapPinnedGroup = sp->snapHiddenGroups[(size_t) (r - 1)];
-            sp->resized();
-        });
+    overflowGroup.clear();
+    overflowOwner = nullptr;
+    resized();
 }

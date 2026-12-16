@@ -264,6 +264,13 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
         || clearOverlay.isVisible())
         return false;
 
+    // The snap-UI group panel is dismissed by Escape as well.
+    if (overflowGroup.isNotEmpty())
+    {
+        closeGroupOverflow();
+        return true;
+    }
+
     // P5: the hints drawer is an overlay too - Escape closes it.
     if (hintsDrawer.isVisible())
     {
@@ -1641,19 +1648,20 @@ void MainComponent::resized()
     auto layoutCards = [&] (const std::vector<FlowGroup>& list, juce::Rectangle<int> area,
                             float sc, bool place, std::vector<ToolbarCard>* rects,
                             int& groupColour, int* rowsOut = nullptr,
-                            std::vector<int>* hiddenOut = nullptr) -> int
+                            std::vector<upic::layout::CompactCardPlacement>* compactOut = nullptr) -> int
     {
         upic::layout::CardLayoutConstraints c;
         c.area = toEngineRect (area);
         c.scale = sc;
         c.metrics = layoutMetrics();
-        // Snap mode: no card is shrunk; the ones that do not fit are hidden
-        // and reported through hiddenOut for the 3-dot.
+        // Snap mode: no card is shrunk; a group that does not fit becomes a
+        // compact chip with its own 3-dot (compactOut).
         c.snap = snapUi;
+        c.overflowWidth = (int) std::lround (36.0f * sc);
 
         const auto result = upic::layout::layoutCards (specsOf (list), c);
         if (rowsOut != nullptr) *rowsOut = result.rows;
-        if (hiddenOut != nullptr) *hiddenOut = result.hiddenCards;
+        if (compactOut != nullptr) *compactOut = result.compactCards;
         for (const auto& placed : result.cards)
         {
             const auto& grp = list[(size_t) placed.card];
@@ -1730,21 +1738,6 @@ void MainComponent::resized()
             }
         }
 
-        // The group the user picked from the 3-dot moves to the very front of
-        // the card list, so it is the first one laid out and stays visible
-        // whether the window was short on width or on height; the layout then
-        // decides the rest again.
-        if (snapUi && snapPinnedGroup.isNotEmpty())
-        {
-            const auto pinned = std::find_if (out.begin(), out.end(),
-                [this] (const FlowGroup& g) { return g.name == snapPinnedGroup; });
-            if (pinned != out.end())
-            {
-                FlowGroup moved = std::move (*pinned);
-                out.erase (pinned);
-                out.insert (out.begin(), std::move (moved));
-            }
-        }
         return out;
     };
 
@@ -1882,36 +1875,27 @@ void MainComponent::resized()
         flowStrip (stripGroups, permanentStripBounds, s, true, &toolbarGroups, colour);
         if (stripH > 0) area.removeFromTop (upic::ui_metrics::inlineGap);
 
-        // Snap mode: probe once at the full width to see whether the 3-dot
-        // is needed, reserve its room on the right edge, then lay the cards
-        // out for real. The reserve keeps every card at its default size.
-        auto cardArea = area;
-        snapHiddenGroups.clear();
-        if (snapUi && ! area.isEmpty())
-        {
-            const int ow = (int) std::lround (40 * s);
-            const int og = (int) std::lround (upic::ui_metrics::rowGap * s);
-            std::vector<int> probeHidden;
-            int probeColour = colour;
-            layoutCards (buildEffective (false), cardArea, s, false, nullptr,
-                         probeColour, nullptr, &probeHidden);
-            if (! probeHidden.empty())
-                cardArea.removeFromRight (ow + og);
-        }
+        // v1.34: one card per group, wrapped into rows. In snap mode a group
+        // that does not fit becomes a compact chip with its own 3-dot; no
+        // group is globally hidden.
+        for (auto& kv : groupOverflowBtns)
+            kv.second->setVisible (false);
 
-        // v1.34: one card per group, wrapped into rows
         int cardRows = 0;
-        std::vector<int> hiddenCards;
+        std::vector<upic::layout::CompactCardPlacement> compactCards;
         const auto cardGroups = buildEffective (true);
-        layoutCards (cardGroups, cardArea, s, true, &toolbarGroups, colour,
-                     &cardRows, &hiddenCards);
+        layoutCards (cardGroups, area, s, true, &toolbarGroups, colour,
+                     &cardRows, &compactCards);
 
-        // The hidden groups are not drawn at all; the 3-dot stands for them.
-        for (auto idx : hiddenCards)
+        for (const auto& cp : compactCards)
         {
-            if (idx < 0 || idx >= (int) cardGroups.size()) continue;
-            const auto& grp = cardGroups[(size_t) idx];
-            snapHiddenGroups.push_back (grp.name);
+            if (cp.card < 0 || cp.card >= (int) cardGroups.size()) continue;
+            const auto& grp = cardGroups[(size_t) cp.card];
+            auto& btn = ensureGroupOverflowBtn (grp.name);
+            const auto own = toJuceRect (cp.overflow);
+            btn.setBounds (own);
+            btn.setVisible (true);
+            btn.toFront (false);
             auto hideOne = [this] (juce::Component* c)
             {
                 if (c == nullptr) return;
@@ -1922,20 +1906,102 @@ void MainComponent::resized()
             for (auto& it : grp.items) { hideOne (it.comp); hideOne (it.label); }
         }
 
-        if (snapUi && ! snapHiddenGroups.empty())
+        // The open group's panel: the group's real controls are laid out in
+        // the card at their default sizes and return on the next layout.
+        const bool groupIsCompact = std::any_of (compactCards.begin(), compactCards.end(),
+            [&] (const upic::layout::CompactCardPlacement& cp)
+            {
+                return cp.card >= 0 && cp.card < (int) cardGroups.size()
+                    && cardGroups[(size_t) cp.card].name == overflowGroup;
+            });
+
+        if (snapUi && overflowGroup.isNotEmpty() && groupIsCompact)
         {
-            const int ow = (int) std::lround (40 * s);
-            const int oh = (int) std::lround (26 * s);
-            const int og = (int) std::lround (upic::ui_metrics::rowGap * s);
-            overflowBtn.setBounds (cardArea.getRight() + og, cardArea.getY(), ow, oh);
-            overflowBtn.setTooltip ("Show the toolbar groups that do not fit this window ("
-                                    + juce::String ((int) snapHiddenGroups.size()) + ")");
-            overflowBtn.setVisible (true);
-            overflowBtn.toFront (false);
+            const auto git = std::find_if (cardGroups.begin(), cardGroups.end(),
+                [this] (const FlowGroup& g) { return g.name == overflowGroup; });
+            if (git != cardGroups.end())
+            {
+                std::vector<FlowGroup> one { *git };
+
+                upic::layout::CardLayoutConstraints natural;
+                natural.area = { 0, 0, 4000, 4000 };
+                natural.scale = s;
+                natural.metrics = layoutMetrics();
+                const auto naturalResult = upic::layout::layoutCards (specsOf (one), natural);
+                const int naturalW = naturalResult.cards.empty()
+                                         ? (int) std::lround (320 * s)
+                                         : naturalResult.cards[0].bounds.w;
+                const int naturalH = naturalResult.cards.empty()
+                                         ? (int) std::lround (200 * s)
+                                         : naturalResult.cards[0].bounds.h;
+
+                const auto bit = groupOverflowBtns.find (overflowGroup);
+                juce::Rectangle<int> anchor;
+                if (bit != groupOverflowBtns.end() && bit->second->isVisible())
+                    anchor = bit->second->getBounds();
+                else if (git->header != nullptr)
+                    anchor = git->header->getBounds();
+                else
+                    anchor = area;
+
+                const auto window = getLocalBounds().reduced (10);
+                const int pw = juce::jmin (naturalW, window.getWidth());
+                const int ph = juce::jmin (naturalH, window.getHeight());
+                int px = juce::jlimit (window.getX(),
+                                       juce::jmax (window.getX(),
+                                                   window.getRight() - pw),
+                                       anchor.getX());
+                // The panel opens under the toolbar, over the canvas, so it
+                // never covers another group's chip. When the window is too
+                // short for that, it flips above the chip.
+                int py = juce::jmax (area.getBottom(), toolbarBounds.getBottom()) + 6;
+                if (py + ph > window.getBottom())
+                    py = juce::jmax (window.getY(), anchor.getY() - ph - 6);
+                const juce::Rectangle<int> panel (px, py, pw, ph);
+
+                overflowCard.setBounds (panel);
+                overflowCard.title = groupCaption (overflowGroup);
+                overflowCard.setVisible (true);
+                overflowCard.toFront (false);
+
+                const int closeSize = (int) std::lround (22 * s);
+                overflowCloseBtn.setBounds (panel.getRight() - closeSize - 6,
+                                            panel.getY() + 5, closeSize, closeSize);
+                overflowCloseBtn.setVisible (true);
+                overflowOwner = bit != groupOverflowBtns.end() ? bit->second.get()
+                                                              : nullptr;
+
+                if (git->header != nullptr) git->header->setVisible (true);
+                for (auto& it : git->items)
+                {
+                    if (it.comp != nullptr) it.comp->setVisible (true);
+                    if (it.label != nullptr) it.label->setVisible (true);
+                }
+
+                upic::layout::CardLayoutConstraints panelConstraints;
+                panelConstraints.area = toEngineRect (panel);
+                panelConstraints.scale = s;
+                panelConstraints.metrics = layoutMetrics();
+                const auto panelResult = upic::layout::layoutCards (specsOf (one),
+                                                                    panelConstraints);
+                if (! panelResult.cards.empty())
+                    applyCard (one[0], panelResult.cards[0], s);
+
+                if (git->header != nullptr) git->header->toFront (false);
+                for (auto& it : git->items)
+                {
+                    if (it.comp != nullptr) it.comp->toFront (false);
+                    if (it.label != nullptr) it.label->toFront (false);
+                }
+                overflowCloseBtn.toFront (false);
+            }
         }
         else
         {
-            overflowBtn.setVisible (false);
+            overflowCard.setVisible (false);
+            overflowCloseBtn.setVisible (false);
+            if (overflowGroup.isNotEmpty() && (! snapUi || ! groupIsCompact))
+                overflowGroup.clear();
         }
         toolbarRows = stripRows + cardRows;
 

@@ -90,8 +90,11 @@ namespace upic::layout
 
         // The snap-UI mode: every card is measured at its natural default
         // size. A card that does not fit the area's width or height is not
-        // placed and not shrunk; it is reported in hiddenCards instead.
+        // shrunk: it becomes a compact chip whose own 3-dot gives access to
+        // its controls.
         bool snap = false;
+        // The per-group 3-dot's width, in design units (snap mode).
+        int overflowWidth = 0;
     };
 
     /** One placed cell. Indices refer to the card's item list. */
@@ -114,14 +117,25 @@ namespace upic::layout
         std::vector<CellPlacement> cells;
     };
 
+    /** One group that could not be shown at its default size (snap mode). The
+        chip is the group's compact access point: its header plus its own
+        3-dot, or the 3-dot alone when even that does not fit. The group's
+        controls are not placed by the engine; the caller hides them until the
+        group's own 3-dot opens its overflow panel. */
+    struct CompactCardPlacement
+    {
+        int card = -1;
+        Rect bounds;    // the chip, in the layout's coordinates
+        Rect overflow;  // the group's 3-dot inside the chip
+    };
+
     struct CardLayoutResult
     {
         int rows = 0;
         int height = 0;
         std::vector<CardPlacement> cards;
-        // Snap mode only: the cards that did not fit (indices into the input
-        // list), in layout order. Empty in the ordinary layout.
-        std::vector<int> hiddenCards;
+        // Snap mode only: the per-group compact chips, in layout order.
+        std::vector<CompactCardPlacement> compactCards;
     };
 
     /** Lay the cards out in rows, measuring and placing them. */

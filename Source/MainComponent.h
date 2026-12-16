@@ -703,10 +703,12 @@ public:
     void setToolsCollapsed (bool on);
     void setCanvasLayersHidden (bool on);
     void closeAllTools();
-    // The snap-UI overflow: the 3-dot that holds the toolbar groups that do
-    // not fit the window, and the menu that brings one of them back.
-    void buildOverflowControl();
-    void showOverflowMenu();
+    // The snap-UI overflow: one 3-dot per compact toolbar group, and the
+    // internal panel that shows the open group's controls at default size.
+    void buildOverflowPanel();
+    juce::TextButton& ensureGroupOverflowBtn (const juce::String& group);
+    void openGroupOverflow (const juce::String& group);
+    void closeGroupOverflow();
     // The four collapse controls stay above every full-window tool surface:
     // an open panel must never cover the button that closes it. The modal
     // questions (the clear-page confirmation and the Guerrero dialog) stay
@@ -1441,12 +1443,15 @@ private:
     bool toolsCollapsed = false;
     bool canvasLayersHidden = false;
 
-    // Snap-UI overflow: the 3-dot at the toolbar's right edge and the groups
-    // it currently holds. `snapPinnedGroup` is the group the user picked from
-    // the 3-dot menu; it moves to the front of its band on the next layout.
-    juce::TextButton overflowBtn{ "More" };
-    std::vector<juce::String> snapHiddenGroups;
-    juce::String snapPinnedGroup;
+    // Snap-UI overflow: one 3-dot per compact toolbar group. `overflowGroup`
+    // is the group whose panel is open; its real controls are laid out in
+    // `overflowCard` at their default sizes and return to the toolbar on
+    // close. The map lazily creates a button per group.
+    std::map<juce::String, std::unique_ptr<juce::TextButton>> groupOverflowBtns;
+    juce::String overflowGroup;
+    juce::Component* overflowOwner = nullptr;
+    GroupOverflowCard overflowCard;
+    juce::TextButton overflowCloseBtn{ "Close" };
 
     // F5: the fold state per group (session state) and the strip that keeps
     // the essential controls reachable at every level.
