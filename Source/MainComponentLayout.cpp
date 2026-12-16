@@ -1730,9 +1730,10 @@ void MainComponent::resized()
             }
         }
 
-        // The group the user picked from the 3-dot moves to the front of its
-        // band, so it is the one that stays visible; the window is unchanged
-        // and the layout decides the rest again.
+        // The group the user picked from the 3-dot moves to the very front of
+        // the card list, so it is the first one laid out and stays visible
+        // whether the window was short on width or on height; the layout then
+        // decides the rest again.
         if (snapUi && snapPinnedGroup.isNotEmpty())
         {
             const auto pinned = std::find_if (out.begin(), out.end(),
@@ -1741,10 +1742,7 @@ void MainComponent::resized()
             {
                 FlowGroup moved = std::move (*pinned);
                 out.erase (pinned);
-                const int band = cardBand (moved.name);
-                auto first = std::find_if (out.begin(), out.end(),
-                    [&] (const FlowGroup& g) { return cardBand (g.name) == band; });
-                out.insert (first, std::move (moved));
+                out.insert (out.begin(), std::move (moved));
             }
         }
         return out;
