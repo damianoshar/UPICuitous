@@ -185,7 +185,7 @@ void MainComponent::sessionSettingsFromVar (const juce::var& v)
     showHints  = (bool) v.getProperty ("showHints", true);
     toolsCollapsed = (bool) v.getProperty ("toolsCollapsed", false);
     canvasLayersHidden = (bool) v.getProperty ("canvasLayersHidden", false);
-    snapUi = (bool) v.getProperty ("snapUi", true);
+    snapUi = (bool) v.getProperty ("snapUi", false);
     waveTog.setToggleState (showWaveEd, juce::dontSendNotification);
     envTog.setToggleState (showEnvEd, juce::dontSendNotification);
     hintsTog.setToggleState (showHints, juce::dontSendNotification);

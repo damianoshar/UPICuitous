@@ -1,6 +1,7 @@
 #include <JuceHeader.h>
 #include "../MainComponent.h"
 #include "../UpicButtonIcons.h"
+#include "../CardLayoutEngine.h"
 #include "SelfTest.h"
 #include "SelfTestAccess.h"
 #include "SelfTestPageAccess.h"
@@ -3026,4 +3027,149 @@ void upic::runCollapseChecks (upic::SelfTest& t)
            && score->getSieveM() == sieveM0
            && score->getSieveR() == sieveR0,
            "collapse: the whole suite changes no piece state, undo step or sieve");
+}
+
+//==============================================================================
+// The snap-UI and its per-band 3-dots.
+void upic::runUiSnapChecks (upic::SelfTest& t)
+{
+    auto check = [&t] (bool ok, const juce::String& name)
+    { t.check (ok, name); };
+
+    // --- the pure row solver ----------------------------------------------
+    {
+        const auto all = upic::layout::solveRowOverflow (100, { 30, 30, 30 }, 4, 20);
+        check (all.visible.size() == 3 && all.hidden.empty() && all.overflowX < 0,
+               "snap: a row that fits has no 3-dot");
+
+        const auto over = upic::layout::solveRowOverflow (70, { 30, 30, 30 }, 4, 20);
+        check (over.visible == std::vector<int> { 0 }
+               && over.hidden == std::vector<int> { 1, 2 }
+               && over.overflowX == 34,
+               "snap: the 3-dot reserves its width before the items");
+
+        const auto single = upic::layout::solveRowOverflow (100, { 200 }, 4, 20);
+        check (single.visible.empty() && single.hidden == std::vector<int> { 0 }
+               && single.overflowX == 0,
+               "snap: an oversized item is hidden, never shrunk");
+
+        const auto empty = upic::layout::solveRowOverflow (100, {}, 4, 20);
+        check (empty.visible.empty() && empty.hidden.empty() && empty.overflowX < 0,
+               "snap: an empty row has no 3-dot");
+    }
+
+    auto mcHolder = std::make_unique<MainComponent> (true);
+    auto& mc = *mcHolder;
+    mc.setSize (1280, 800);
+    mc.setVisible (true);
+
+    auto find = [&] (const juce::String& name) -> juce::Component*
+    {
+        juce::Component* found = nullptr;
+        std::function<void (juce::Component&)> walk = [&] (juce::Component& c)
+        {
+            if (found != nullptr) return;
+            for (int i = 0; i < c.getNumChildComponents(); ++i)
+            {
+                auto* child = c.getChildComponent (i);
+                if (child == nullptr) continue;
+                if (child->getName() == name) { found = child; return; }
+                walk (*child);
+            }
+        };
+        walk (mc);
+        return found;
+    };
+
+    // --- the session setting ----------------------------------------------
+    {
+        const auto saved = mc.sessionSettingsToVar();
+        check (saved.hasProperty ("snapUi") && ! (bool) saved.getProperty ("snapUi", true),
+               "snap: the session carries the setting, off by default");
+
+        mc.sessionSettingsFromVar (juce::JSON::parse ("{\"snapUi\":true}"));
+        check (SelfTestAccess::snapUiState (mc),
+               "snap: the session restores the on setting");
+
+        mc.sessionSettingsFromVar (juce::JSON::parse ("{\"snapUi\":false}"));
+        check (! SelfTestAccess::snapUiState (mc),
+               "snap: the session restores the off setting");
+
+        mc.sessionSettingsFromVar (juce::JSON::parse ("{\"snapUi\":true}"));
+    }
+
+    // --- one 3-dot per band with hidden cards -----------------------------
+    mc.setSize (900, 600);
+    int visibleBands = 0;
+    for (int b = 0; b < 4; ++b)
+    {
+        auto* btn = find ("bandOverflowBtn_" + juce::String (b));
+        if (btn != nullptr && btn->isVisible()) ++visibleBands;
+    }
+    check (visibleBands >= 1 && visibleBands <= 4,
+           "snap: only the bands with hidden cards show a 3-dot");
+
+    int hiddenBand = -1;
+    juce::String hiddenCard;
+    for (int b = 0; b < 4 && hiddenBand < 0; ++b)
+    {
+        const auto names = SelfTestAccess::bandHidden (mc, b);
+        if (! names.empty())
+        {
+            hiddenBand = b;
+            hiddenCard = names.front();
+        }
+    }
+    check (hiddenBand >= 0 && hiddenCard.isNotEmpty(),
+           "snap: a band with a 3-dot lists its hidden cards");
+    if (hiddenBand >= 0)
+    {
+        auto* header = find (hiddenCard + "FoldBtn");
+        check (header != nullptr && ! header->isVisible(),
+               "snap: a hidden card's header is not drawn");
+
+        const auto piece = juce::JSON::toString (mc.pieceToVar());
+        const int undo = mc.undoDepth();
+        SelfTestAccess::setBandPin (mc, hiddenBand, hiddenCard);
+        check (SelfTestAccess::bandPin (mc, hiddenBand) == hiddenCard,
+               "snap: choosing a hidden card pins it to its band");
+        check (header != nullptr && header->isVisible(),
+               "snap: the pinned card becomes visible again");
+        check (juce::JSON::toString (mc.pieceToVar()) == piece
+               && mc.undoDepth() == undo,
+               "snap: pinning changes no piece state and adds no undo step");
+        SelfTestAccess::setBandPin (mc, hiddenBand, {});
+    }
+
+    // --- the preset rows keep their default widths ------------------------
+    {
+        auto* waveBtn = find ("wSine");
+        const int wide = waveBtn != nullptr ? waveBtn->getWidth() : 0;
+        mc.setSize (600, 700);
+        auto* narrowBtn = find ("wSine");
+        const int narrow = narrowBtn != nullptr && narrowBtn->isVisible()
+                               ? narrowBtn->getWidth() : 0;
+        check (wide > 0 && (narrow == 0 || narrow == wide),
+               "snap: a visible preset keeps its default width");
+        auto* overflow = find ("waveOverflowBtn");
+        check (overflow != nullptr && overflow->isVisible(),
+               "snap: the waveform row has its own 3-dot when a preset does not fit");
+    }
+
+    // --- the score row and the off path -----------------------------------
+    {
+        mc.setSize (500, 800);
+        auto* scoreOverflow = find ("viewOverflowBtn");
+        check (scoreOverflow != nullptr && scoreOverflow->isVisible(),
+               "snap: the score view bar has its own 3-dot when it is narrow");
+
+        SelfTestAccess::setSnapUi (mc, false);
+        check (! SelfTestAccess::snapUiState (mc),
+               "snap: the setting can be turned off");
+        bool anyBand = false;
+        for (int b = 0; b < 4; ++b)
+            if (auto* btn = find ("bandOverflowBtn_" + juce::String (b)))
+                if (btn->isVisible()) anyBand = true;
+        check (! anyBand, "snap: the off path hides every band 3-dot");
+    }
 }

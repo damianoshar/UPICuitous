@@ -154,6 +154,7 @@ namespace upic
     void runFocusChecks (SelfTest& t);    // F4: the focus views
     void runViewChecks (SelfTest& t);     // F6: the view commands and the precision
     void runCollapseChecks (SelfTest& t); // the collapse controls: Panels, Collapse, Layers, Close all
+    void runUiSnapChecks (SelfTest& t);   // the fixed-size UI and its per-band 3-dots
     void runKnobChecks (SelfTest& t);     // F11: the knob row
     void runMidiInputChecks (SelfTest& t);
     void runEnvelopeChecks (SelfTest& t);

@@ -1429,10 +1429,11 @@ private:
     bool showWaveEd = true, showEnvEd = true, showHints = true;
 
     // The fixed-size UI mode: every element keeps its default (maximised
-    // window) size, and groups that do not fit reflow or move to the 3-dot
-    // overflow instead of being resized. Session state, never piece state.
-    // A session saved before the setting existed loads with it on.
-    bool snapUi = true;
+    // window) size, and the bands that do not fit move their hidden cards
+    // behind the band's 3-dot instead of resizing. Session state, never
+    // piece state. A session saved before the setting existed loads with it
+    // off, so the established layout stays the default.
+    bool snapUi = false;
 
     // The collapse controls in the permanent strip. `toolsCollapsed` folds
     // every toolbar card to its header in the layout; `canvasLayersHidden`

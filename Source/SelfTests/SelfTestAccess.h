@@ -1719,6 +1719,29 @@ struct SelfTestAccess
     // --- the collapse controls -------------------------------------------
     static bool toolsCollapsed (const MainComponent& mc)            { return mc.toolsCollapsed; }
     static bool canvasLayersHidden (const MainComponent& mc)        { return mc.canvasLayersHidden; }
+    static bool snapUiState (const MainComponent& mc)                { return mc.snapUi; }
+    static void setSnapUi (MainComponent& mc, bool on)
+    {
+        mc.snapUi = on;
+        mc.resized();
+    }
+    static juce::String bandPin (const MainComponent& mc, int band)
+    {
+        return band >= 0 && band < 4 ? mc.bandPins[(size_t) band] : juce::String();
+    }
+    static void setBandPin (MainComponent& mc, int band, const juce::String& card)
+    {
+        if (band >= 0 && band < 4)
+        {
+            mc.bandPins[(size_t) band] = card;
+            mc.resized();
+        }
+    }
+    static std::vector<juce::String> bandHidden (const MainComponent& mc, int band)
+    {
+        return band >= 0 && band < 4 ? mc.bandHiddenCards[(size_t) band]
+                                     : std::vector<juce::String>();
+    }
     static bool waveEditorShown (const MainComponent& mc)           { return mc.waveEditorShown(); }
     static bool envelopeEditorShown (const MainComponent& mc)       { return mc.envelopeEditorShown(); }
     static bool arcListToggleOn (const MainComponent& mc)            { return mc.arcListBtn.getToggleState(); }
