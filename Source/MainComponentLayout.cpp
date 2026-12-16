@@ -1640,15 +1640,20 @@ void MainComponent::resized()
     // than the window wraps its own cells inside itself.
     auto layoutCards = [&] (const std::vector<FlowGroup>& list, juce::Rectangle<int> area,
                             float sc, bool place, std::vector<ToolbarCard>* rects,
-                            int& groupColour, int* rowsOut = nullptr) -> int
+                            int& groupColour, int* rowsOut = nullptr,
+                            std::vector<int>* hiddenOut = nullptr) -> int
     {
         upic::layout::CardLayoutConstraints c;
         c.area = toEngineRect (area);
         c.scale = sc;
         c.metrics = layoutMetrics();
+        // Snap mode: no card is shrunk; the ones that do not fit are hidden
+        // and reported through hiddenOut for the 3-dot.
+        c.snap = snapUi;
 
         const auto result = upic::layout::layoutCards (specsOf (list), c);
         if (rowsOut != nullptr) *rowsOut = result.rows;
+        if (hiddenOut != nullptr) *hiddenOut = result.hiddenCards;
         for (const auto& placed : result.cards)
         {
             const auto& grp = list[(size_t) placed.card];
@@ -1724,6 +1729,24 @@ void MainComponent::resized()
                 out.push_back (shownGroups[i]);
             }
         }
+
+        // The group the user picked from the 3-dot moves to the front of its
+        // band, so it is the one that stays visible; the window is unchanged
+        // and the layout decides the rest again.
+        if (snapUi && snapPinnedGroup.isNotEmpty())
+        {
+            const auto pinned = std::find_if (out.begin(), out.end(),
+                [this] (const FlowGroup& g) { return g.name == snapPinnedGroup; });
+            if (pinned != out.end())
+            {
+                FlowGroup moved = std::move (*pinned);
+                out.erase (pinned);
+                const int band = cardBand (moved.name);
+                auto first = std::find_if (out.begin(), out.end(),
+                    [&] (const FlowGroup& g) { return cardBand (g.name) == band; });
+                out.insert (first, std::move (moved));
+            }
+        }
         return out;
     };
 
@@ -1740,6 +1763,15 @@ void MainComponent::resized()
                + (sr > 0 ? upic::ui_metrics::inlineGap : 0) + cards;
     };
 
+    if (snapUi)
+    {
+        // Every element keeps its default size: no scale-down and no
+        // automatic folding. The rows that do not fit go to the 3-dot.
+        s = 1.0f;
+        topH = toolbarHeightAt (s);
+    }
+    else
+    {
     for (int iter = 0; ; ++iter)
     {
         topH = toolbarHeightAt (s);
@@ -1796,6 +1828,7 @@ void MainComponent::resized()
         if (target < 0) break;
         autoCollapsed[(size_t) target] = 1;
     }
+    }
     appLaf.uiScale = s;   // the fonts follow the layout's scale
 
     // The hints' own font (P5): the text is scaled to the room the panel
@@ -1817,7 +1850,17 @@ void MainComponent::resized()
     // top toolbar block: the permanent strip and the cards; the hints get
     // the spare space on the right
     {
-        auto top = b.removeFromTop (juce::jmin (b.getHeight(),
+        int topBudget = b.getHeight();
+        if (snapUi)
+        {
+            // Keep the canvas and the editors' minimum in view; the toolbar
+            // rows past this budget move to the 3-dot as well.
+            const int keep = (int) std::lround (minScoreH * s)
+                           + (int) std::lround ((float) upic::ui_metrics::tabRow * s)
+                           + (anyEditors ? (int) std::lround (minEdH * s) : 0);
+            topBudget = juce::jmax (0, b.getHeight() - keep);
+        }
+        auto top = b.removeFromTop (juce::jmin (topBudget,
                                                  topH + upic::ui_metrics::rowGap));
         toolbarBounds = top;
         toolbarGroups.clear();
@@ -1841,9 +1884,61 @@ void MainComponent::resized()
         flowStrip (stripGroups, permanentStripBounds, s, true, &toolbarGroups, colour);
         if (stripH > 0) area.removeFromTop (upic::ui_metrics::inlineGap);
 
+        // Snap mode: probe once at the full width to see whether the 3-dot
+        // is needed, reserve its room on the right edge, then lay the cards
+        // out for real. The reserve keeps every card at its default size.
+        auto cardArea = area;
+        snapHiddenGroups.clear();
+        if (snapUi && ! area.isEmpty())
+        {
+            const int ow = (int) std::lround (40 * s);
+            const int og = (int) std::lround (upic::ui_metrics::rowGap * s);
+            std::vector<int> probeHidden;
+            int probeColour = colour;
+            layoutCards (buildEffective (false), cardArea, s, false, nullptr,
+                         probeColour, nullptr, &probeHidden);
+            if (! probeHidden.empty())
+                cardArea.removeFromRight (ow + og);
+        }
+
         // v1.34: one card per group, wrapped into rows
         int cardRows = 0;
-        layoutCards (buildEffective (true), area, s, true, &toolbarGroups, colour, &cardRows);
+        std::vector<int> hiddenCards;
+        const auto cardGroups = buildEffective (true);
+        layoutCards (cardGroups, cardArea, s, true, &toolbarGroups, colour,
+                     &cardRows, &hiddenCards);
+
+        // The hidden groups are not drawn at all; the 3-dot stands for them.
+        for (auto idx : hiddenCards)
+        {
+            if (idx < 0 || idx >= (int) cardGroups.size()) continue;
+            const auto& grp = cardGroups[(size_t) idx];
+            snapHiddenGroups.push_back (grp.name);
+            auto hideOne = [this] (juce::Component* c)
+            {
+                if (c == nullptr) return;
+                c->setVisible (false);
+                foldHidden.push_back (c);
+            };
+            hideOne (grp.header);
+            for (auto& it : grp.items) { hideOne (it.comp); hideOne (it.label); }
+        }
+
+        if (snapUi && ! snapHiddenGroups.empty())
+        {
+            const int ow = (int) std::lround (40 * s);
+            const int oh = (int) std::lround (26 * s);
+            const int og = (int) std::lround (upic::ui_metrics::rowGap * s);
+            overflowBtn.setBounds (cardArea.getRight() + og, cardArea.getY(), ow, oh);
+            overflowBtn.setTooltip ("Show the toolbar groups that do not fit this window ("
+                                    + juce::String ((int) snapHiddenGroups.size()) + ")");
+            overflowBtn.setVisible (true);
+            overflowBtn.toFront (false);
+        }
+        else
+        {
+            overflowBtn.setVisible (false);
+        }
         toolbarRows = stripRows + cardRows;
 
         // the two explanation labels live in the sidebar now

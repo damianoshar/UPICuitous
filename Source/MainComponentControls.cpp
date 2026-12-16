@@ -3239,3 +3239,50 @@ void MainComponent::closeAllTools()
     setCanvasLayersHidden (true);
     flash ("Closed every tool, collapsed the toolbar cards and hid the canvas layers");
 }
+
+//==============================================================================
+// The snap-UI overflow: the 3-dot that stands for the toolbar groups that do
+// not fit the window at their default sizes.
+//
+// The button is not in the card flow: the card layout reserves its width on
+// the toolbar's right edge while it is showing, so the cards keep their full
+// default widths and one of them is not clipped behind it. Choosing a group
+// from the menu pins it to the front of its band; the group that was there
+// moves to the 3-dot instead.
+
+void MainComponent::buildOverflowControl()
+{
+    overflowBtn.setName ("overflowBtn");
+    overflowBtn.setColour (juce::TextButton::buttonOnColourId,
+                           juce::Colour (0xff3a4a6a));
+    upic::buttonIcons::declareRole (overflowBtn,
+        upic::ui_metrics::control_roles::tab);
+    overflowBtn.setTooltip ("Show the toolbar groups that do not fit this window");
+    overflowBtn.onClick = [this]{ showOverflowMenu(); };
+    addChildComponent (overflowBtn);
+    overflowBtn.setVisible (false);
+}
+
+void MainComponent::showOverflowMenu()
+{
+    if (snapHiddenGroups.empty())
+        return;
+
+    juce::PopupMenu m;
+    for (size_t i = 0; i < snapHiddenGroups.size(); ++i)
+        m.addItem ((int) i + 1, groupCaption (snapHiddenGroups[i]));
+    if (snapPinnedGroup.isNotEmpty())
+        m.addItem (1000, "Show the window's own order again");
+
+    juce::Component::SafePointer<MainComponent> sp (this);
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&overflowBtn),
+        [sp] (int r)
+        {
+            if (sp == nullptr || r == 0) return;
+            if (r == 1000)
+                sp->snapPinnedGroup.clear();
+            else if (r >= 1 && r <= (int) sp->snapHiddenGroups.size())
+                sp->snapPinnedGroup = sp->snapHiddenGroups[(size_t) (r - 1)];
+            sp->resized();
+        });
+}

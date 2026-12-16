@@ -703,6 +703,10 @@ public:
     void setToolsCollapsed (bool on);
     void setCanvasLayersHidden (bool on);
     void closeAllTools();
+    // The snap-UI overflow: the 3-dot that holds the toolbar groups that do
+    // not fit the window, and the menu that brings one of them back.
+    void buildOverflowControl();
+    void showOverflowMenu();
     // The four collapse controls stay above every full-window tool surface:
     // an open panel must never cover the button that closes it. The modal
     // questions (the clear-page confirmation and the Guerrero dialog) stay
@@ -1436,6 +1440,13 @@ private:
     juce::TextButton closeAllToolsBtn{ "Close all" };
     bool toolsCollapsed = false;
     bool canvasLayersHidden = false;
+
+    // Snap-UI overflow: the 3-dot at the toolbar's right edge and the groups
+    // it currently holds. `snapPinnedGroup` is the group the user picked from
+    // the 3-dot menu; it moves to the front of its band on the next layout.
+    juce::TextButton overflowBtn{ "More" };
+    std::vector<juce::String> snapHiddenGroups;
+    juce::String snapPinnedGroup;
 
     // F5: the fold state per group (session state) and the strip that keeps
     // the essential controls reachable at every level.

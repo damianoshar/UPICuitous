@@ -87,6 +87,11 @@ namespace upic::layout
         Rect area;
         float scale = 1.0f;
         LayoutMetrics metrics;
+
+        // The snap-UI mode: every card is measured at its natural default
+        // size. A card that does not fit the area's width or height is not
+        // placed and not shrunk; it is reported in hiddenCards instead.
+        bool snap = false;
     };
 
     /** One placed cell. Indices refer to the card's item list. */
@@ -114,6 +119,9 @@ namespace upic::layout
         int rows = 0;
         int height = 0;
         std::vector<CardPlacement> cards;
+        // Snap mode only: the cards that did not fit (indices into the input
+        // list), in layout order. Empty in the ordinary layout.
+        std::vector<int> hiddenCards;
     };
 
     /** Lay the cards out in rows, measuring and placing them. */

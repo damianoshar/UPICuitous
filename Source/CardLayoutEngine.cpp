@@ -483,21 +483,35 @@ namespace upic::layout
             int w = 0, h = 0;
         };
 
+        // In snap mode the cards are measured at their natural default width:
+        // the area's width must not shrink a card, it only decides whether the
+        // card fits at all (a card that does not fit goes to the 3-dot).
+        const int measureW = constraints.snap ? 1000000 : areaW;
+
         std::vector<Card> cards;
         cards.reserve (list.size());
         for (size_t i = 0; i < list.size(); ++i)
         {
-            const auto metrics = cardMetrics (list[i], constraints.scale, areaW, m);
+            const auto metrics = cardMetrics (list[i], constraints.scale, measureW, m);
             cards.push_back ({ (int) i, metrics.width, metrics.height });
         }
 
         // v1.34.5: every card keeps its own width - the status card is
         // measured to its text, so it packs into a row like the others
         // instead of being stretched over the rest of the line.
+        CardLayoutResult out;
         std::vector<std::vector<size_t>> rowCards;
         std::vector<int> rowW, rowH;
         for (size_t i = 0; i < cards.size(); ++i)
         {
+            // Snap mode: a card wider than the whole area never shrinks -
+            // it belongs to the 3-dot. The rows are built from the rest.
+            if (constraints.snap && cards[i].w > areaW)
+            {
+                out.hiddenCards.push_back (cards[i].index);
+                continue;
+            }
+
             // A new band always starts a new row: the band's first card is
             // therefore at the layout's left edge, whatever the previous
             // row had left over.
@@ -514,10 +528,21 @@ namespace upic::layout
             rowH.back() = maxOf (rowH.back(), cards[i].h);
         }
 
-        CardLayoutResult out;
         int y = constraints.area.y;
         for (size_t r = 0; r < rowCards.size(); ++r)
         {
+            // Snap mode: the toolbar area has a height cap too (the canvas
+            // keeps its room), so the rows past the bottom are unavailable
+            // rather than clipped.
+            if (constraints.snap && constraints.area.h > 0
+                && y + rowH[r] > constraints.area.getBottom())
+            {
+                for (size_t rr = r; rr < rowCards.size(); ++rr)
+                    for (auto k : rowCards[rr])
+                        out.hiddenCards.push_back (cards[k].index);
+                break;
+            }
+
             int x = constraints.area.x;
             for (auto k : rowCards[r])
             {

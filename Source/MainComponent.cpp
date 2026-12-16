@@ -102,6 +102,7 @@ MainComponent::MainComponent(bool pluginMode)
     buildTransportControls();
     buildViewToggles();
     buildCollapseControls();
+    buildOverflowControl();
     buildAudioOverlay();
     buildSettingsOverlay();
     buildClearOverlay();
