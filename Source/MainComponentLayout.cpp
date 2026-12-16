@@ -167,6 +167,7 @@ juce::var MainComponent::sessionSettingsToVar() const
     // own state above.
     o->setProperty ("toolsCollapsed", toolsCollapsed);
     o->setProperty ("canvasLayersHidden", canvasLayersHidden);
+    o->setProperty ("snapUi", snapUi);
     // F4: the focus view is session state too (never piece state).
     o->setProperty ("focus", (int) focusedPanel);
     auto* g = new juce::DynamicObject();
@@ -184,6 +185,7 @@ void MainComponent::sessionSettingsFromVar (const juce::var& v)
     showHints  = (bool) v.getProperty ("showHints", true);
     toolsCollapsed = (bool) v.getProperty ("toolsCollapsed", false);
     canvasLayersHidden = (bool) v.getProperty ("canvasLayersHidden", false);
+    snapUi = (bool) v.getProperty ("snapUi", true);
     waveTog.setToggleState (showWaveEd, juce::dontSendNotification);
     envTog.setToggleState (showEnvEd, juce::dontSendNotification);
     hintsTog.setToggleState (showHints, juce::dontSendNotification);

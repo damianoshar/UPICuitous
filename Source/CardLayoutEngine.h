@@ -144,4 +144,22 @@ namespace upic::layout
     /** Lay the permanent strip out: compact rows, no cards. */
     StripLayoutResult layoutStrip (const std::vector<CardSpecification>& cards,
                                    const CardLayoutConstraints& constraints);
+
+    /** One row's fixed-size overflow decision (the snap-UI mode). Widths and
+        gap are design units. The 3-dot reserves its own width when at least
+        one item does not fit; an item that does not fit is hidden, never
+        shrunk. `overflowX` is -1 when nothing is hidden, so the caller can
+        keep today's layout exactly when everything fits. */
+    struct RowOverflowResult
+    {
+        std::vector<int> visible;   // indices into the widths, in order
+        std::vector<int> hidden;
+        int overflowX = -1;
+        int overflowWidth = 0;
+        int usedWidth = 0;
+    };
+
+    RowOverflowResult solveRowOverflow (int availableWidth,
+                                        const std::vector<int>& widths,
+                                        int gap, int overflowWidth);
 }

@@ -770,6 +770,10 @@ void MainComponent::buildLiveControls()
         m.addItem (5, "Audio settings...");
         m.addItem (6, "MIDI + OSC settings...");
         m.addItem (7, "Clear page...");
+        // The fixed-size UI: every element keeps its default size and the
+        // groups that do not fit move to the 3-dot overflow.
+        m.addItem (15, snapUi ? "Snap the UI elements: on"
+                              : "Snap the UI elements: off");
         // M4: the tuning - the scale the drawing snaps to. The arcs hold
         // frequencies, so a tuning does not retune what is already drawn.
         m.addSeparator();
@@ -856,6 +860,14 @@ void MainComponent::buildLiveControls()
                              break;                    // v1.33.4 (H3)
                     case 12: sp->importScalaTuning(); break;  // M4
                     case 13: sp->applyTuning (upic::Tuning{}); break;  // M4
+                    case 15:
+                        sp->snapUi = ! sp->snapUi;
+                        sp->saveSessionSettings();
+                        sp->resized();
+                        sp->flash (sp->snapUi
+                                       ? "The UI snaps to its default sizes"
+                                       : "The UI follows the window again");
+                        break;
                     default:
                         // WP8: the transform menu's items are 200 and up.
                         // WP9: the convert menu's items are 300 and up.

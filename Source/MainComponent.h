@@ -1419,6 +1419,12 @@ private:
     juce::TextButton waveTog{ "Wave" }, envTog{ "Env" }, hintsTog{ "Hints" };
     bool showWaveEd = true, showEnvEd = true, showHints = true;
 
+    // The fixed-size UI mode: every element keeps its default (maximised
+    // window) size, and groups that do not fit reflow or move to the 3-dot
+    // overflow instead of being resized. Session state, never piece state.
+    // A session saved before the setting existed loads with it on.
+    bool snapUi = true;
+
     // The collapse controls in the permanent strip. `toolsCollapsed` folds
     // every toolbar card to its header in the layout; `canvasLayersHidden`
     // hides the canvas guide layers. The bottom editors are the view

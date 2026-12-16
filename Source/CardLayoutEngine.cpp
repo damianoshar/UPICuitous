@@ -622,4 +622,53 @@ namespace upic::layout
         out.height = out.rows * rh;
         return out;
     }
+
+    RowOverflowResult solveRowOverflow (int availableWidth,
+                                        const std::vector<int>& widths,
+                                        int gap, int overflowWidth)
+    {
+        RowOverflowResult out;
+        out.overflowWidth = overflowWidth;
+
+        int total = 0;
+        for (size_t i = 0; i < widths.size(); ++i)
+        {
+            total += widths[i];
+            if (i > 0) total += gap;
+        }
+
+        // Everything fits (or there is nothing to solve): no 3-dot, and the
+        // caller's ordinary layout stays exactly as it was.
+        if (widths.empty() || overflowWidth <= 0 || total <= availableWidth)
+        {
+            out.visible.reserve (widths.size());
+            for (size_t i = 0; i < widths.size(); ++i)
+                out.visible.push_back ((int) i);
+            out.usedWidth = total;
+            return out;
+        }
+
+        // Reserve the 3-dot first: the access point must always fit.
+        int limit = availableWidth - overflowWidth - gap;
+        if (limit < 0) limit = 0;
+
+        int x = 0;
+        for (size_t i = 0; i < widths.size(); ++i)
+        {
+            const int need = widths[i] + (out.visible.empty() ? 0 : gap);
+            if (x + need <= limit)
+            {
+                out.visible.push_back ((int) i);
+                x += need;
+            }
+            else
+            {
+                out.hidden.push_back ((int) i);
+            }
+        }
+
+        out.overflowX = out.visible.empty() ? 0 : x + gap;
+        out.usedWidth = out.overflowX + overflowWidth;
+        return out;
+    }
 }

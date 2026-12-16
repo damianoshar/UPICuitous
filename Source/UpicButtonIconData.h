@@ -57,6 +57,7 @@ inline const Definition definitions[] = {
     {"wave-square", R"UPICICON(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#e9edf7" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 18V6h6v12h7V6h7v12"/></svg>)UPICICON"},
     {"wave-triangle", R"UPICICON(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#e9edf7" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 18 7 5 14 19 20 5 22 10"/></svg>)UPICICON"},
     {"x", R"UPICICON(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#e9edf7" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>)UPICICON"},
+    {"more-horizontal", R"UPICICON(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="#e9edf7" stroke="none"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>)UPICICON"},
     {"zone", R"UPICICON(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#e9edf7" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="1" stroke-dasharray="3 3"/><path d="M3 12h18" opacity="0.4"/></svg>)UPICICON"},
 };
 inline const juce::Drawable* find (const juce::String& name)
