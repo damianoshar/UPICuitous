@@ -184,7 +184,10 @@ namespace upic
             // zone's own sieve and time grid are visible inside the zone. The
             // pitch guides are Hz/MIDI, so they belong to the Osc layer only
             // (Sample and Live map the vertical axis to ratios).
-            if (s.page)
+            //
+            // The guides are the view's, not the piece's: the Layers view
+            // switch takes them down without touching the sieve or the zones.
+            if (s.page && s.showGuides)
             {
                 const bool pitchGuides = (s.layer == 0);
                 auto drawSievePitches = [&](int m, const std::vector<int>& R,

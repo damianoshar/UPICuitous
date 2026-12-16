@@ -182,6 +182,7 @@ public:
     void setSnap(bool s);
 
     void setShowGrid(bool s);
+    bool getShowGrid() const;
 
     // v1.8: one tab strip - each material is a canvas layer (0 osc, 1 sample,
     // 2 live). Same page and timeline as before (time zoom/scroll/playhead
@@ -196,6 +197,12 @@ public:
     void setShowHints(bool on);
 
     bool getShowHints() const;
+
+    // The guide layers: the sieve's allowed pitches and the zones' own time
+    // grids. A view switch takes them down without touching the piece.
+    void setShowGuides(bool on);
+
+    bool getShowGuides() const;
 
     // v1.1: pen pressure -> per-point intensity multiplier (i, default 1)
     void setRecordPressure(bool on);
@@ -431,6 +438,7 @@ private:
     bool snap = true, showGrid = true, isPlaying = false;
     int layer = 0;               // v1.8: 0 osc / 1 sample / 2 live - the tab is the material
     bool showHints = true;       // v1.7: instruction lines on/off
+    bool showGuides = true;      // the sieve's pitches and the zones' time grids
     double timeZoom = 1.0, timeOffset = 0.0;
     double freqZoom = 1.0, freqOffset = 0.0; // pitch view window in norm space
     bool fineDrawing = false;   // F6: the stroke is not simplified

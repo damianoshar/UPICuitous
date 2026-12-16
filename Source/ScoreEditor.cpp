@@ -172,6 +172,9 @@ void ScoreEditor::setSnap(bool s)
 void ScoreEditor::setShowGrid(bool s)
 { showGrid = s; repaint(); }
 
+bool ScoreEditor::getShowGrid() const
+{ return showGrid; }
+
 void ScoreEditor::setLayer(int m)
 {
         m = juce::jlimit(0, 3, m);
@@ -195,6 +198,12 @@ void ScoreEditor::setShowHints(bool on)
 
 bool ScoreEditor::getShowHints() const
 { return showHints; }
+
+void ScoreEditor::setShowGuides(bool on)
+{ showGuides = on; repaint(); }
+
+bool ScoreEditor::getShowGuides() const
+{ return showGuides; }
 
 void ScoreEditor::setRecordPressure(bool on)
 { recordPressure = on; }
@@ -709,6 +718,7 @@ void ScoreEditor::paint(juce::Graphics& g)
     s.layer = layer;
     s.showGrid = showGrid;
     s.showHints = showHints;
+    s.showGuides = showGuides;
     s.sieveOn = sieveOn;
     s.sieveM = sieveM;
     s.timeGrid = timeGrid;

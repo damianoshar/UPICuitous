@@ -101,6 +101,7 @@ MainComponent::MainComponent(bool pluginMode)
     //     on its own. The order is the order they appear in the window.
     buildTransportControls();
     buildViewToggles();
+    buildCollapseControls();
     buildAudioOverlay();
     buildSettingsOverlay();
     buildClearOverlay();
@@ -133,7 +134,7 @@ MainComponent::MainComponent(bool pluginMode)
     hintsDrawer.onDismiss = [this]{
         showHints = false;
         hintsTog.setToggleState (false, juce::dontSendNotification);
-        score.setShowHints (false);
+        applyCanvasLayers();
         resized();
     };
     addChildComponent (hintsDrawer);   // the last child: it is drawn on top
@@ -409,10 +410,36 @@ void MainComponent::buildViewToggles()
     waveTog.setTooltip("Show/hide the waveform editor");
     envTog.setTooltip("Show/hide the envelope editor");
     hintsTog.setTooltip("Show/hide the instruction hints");
-    waveTog.onClick  = [this]{ showWaveEd = waveTog.getToggleState();  resized(); };
-    envTog.onClick   = [this]{ showEnvEd  = envTog.getToggleState();  resized(); };
-    hintsTog.onClick = [this]{ showHints  = hintsTog.getToggleState();
-                               score.setShowHints(showHints); resized(); };
+    waveTog.onClick  = [this]{
+        if (toolsCollapsed)
+        {
+            // A click on an editor's toggle is the user asking for that
+            // editor: the collapse gives the area back, the clicked editor
+            // stays on and the other one returns as it was remembered.
+            toolsCollapsed = false;
+            collapseToolsBtn.setToggleState (false, juce::dontSendNotification);
+            showEnvEd = collapsedEnvEd;
+            envTog.setToggleState (showEnvEd, juce::dontSendNotification);
+        }
+        showWaveEd = waveTog.getToggleState();
+        resized();
+    };
+    envTog.onClick   = [this]{
+        if (toolsCollapsed)
+        {
+            toolsCollapsed = false;
+            collapseToolsBtn.setToggleState (false, juce::dontSendNotification);
+            showWaveEd = collapsedWaveEd;
+            waveTog.setToggleState (showWaveEd, juce::dontSendNotification);
+        }
+        showEnvEd = envTog.getToggleState();
+        resized();
+    };
+    hintsTog.onClick = [this]{
+        showHints = hintsTog.getToggleState();
+        applyCanvasLayers();
+        resized();
+    };
 
     // WP9: the workspace toggle. It opens the multi-page workspace: two to
     // four pages side by side, each on its own canvas, all of them on the
@@ -437,6 +464,52 @@ void MainComponent::buildViewToggles()
         resized();
     };
     workspaceSplitter.onSplitEnd = [this]{ endEdit(); };
+}
+
+void MainComponent::buildCollapseControls()
+{
+    // The four collapse controls. They sit in the permanent strip, so the
+    // way back from a collapse is never one of the things a collapse hides.
+    //
+    //   Panels    an action: closes every open tool surface.
+    //   Collapse  a toggle: puts the tool area (the editors and the panels)
+    //             away and brings it back on a second press.
+    //   Layers    a toggle: hides the canvas's guide layers.
+    //   Close all the three at once.
+    //
+    // They are view state only: no command, no undo step, no model change.
+    for (auto* b : { &closePanelsBtn, &collapseToolsBtn, &hideLayersBtn, &closeAllToolsBtn })
+        addAndMakeVisible (*b);
+
+    closePanelsBtn.setName ("closePanelsBtn");
+    closePanelsBtn.setTooltip ("Close every open tool panel (the mixer, the tables, "
+                               "the workbench, the settings and the hints)");
+    closePanelsBtn.onClick = [this]{ closeToolPanels(); };
+
+    collapseToolsBtn.setName ("collapseToolsBtn");
+    collapseToolsBtn.setClickingTogglesState (true);
+    collapseToolsBtn.setToggleState (false, juce::dontSendNotification);
+    collapseToolsBtn.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff3a4a6a));
+    upic::buttonIcons::declareRole (collapseToolsBtn,
+        upic::ui_metrics::control_roles::tab);
+    collapseToolsBtn.setTooltip ("Collapse the tool area - the panels and the editors - "
+                                 "down to the canvas; press again to bring it back");
+    collapseToolsBtn.onClick = [this]{ setToolsCollapsed (collapseToolsBtn.getToggleState()); };
+
+    hideLayersBtn.setName ("hideLayersBtn");
+    hideLayersBtn.setClickingTogglesState (true);
+    hideLayersBtn.setToggleState (false, juce::dontSendNotification);
+    hideLayersBtn.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff3a4a6a));
+    upic::buttonIcons::declareRole (hideLayersBtn,
+        upic::ui_metrics::control_roles::tab);
+    hideLayersBtn.setTooltip ("Hide the canvas's guide layers (the grid, the hints "
+                              "and the sieve guides); the arcs stay");
+    hideLayersBtn.onClick = [this]{ setCanvasLayersHidden (hideLayersBtn.getToggleState()); };
+
+    closeAllToolsBtn.setName ("closeAllToolsBtn");
+    closeAllToolsBtn.setTooltip ("Close every tool panel, collapse the tool area "
+                                 "and hide the canvas layers - all at once");
+    closeAllToolsBtn.onClick = [this]{ closeAllTools(); };
 }
 
 void MainComponent::buildAudioOverlay()

@@ -71,6 +71,10 @@ namespace upic
 
             int layer = 0;            // 0 osc / 1 sample / 2 live
             bool showGrid = true;
+            // The guide layers: the sieve's allowed pitches and the zones'
+            // own time grids. The view can switch them off without touching
+            // the page - the sieve and the zones are the piece's.
+            bool showGuides = true;
             bool showHints = true;
             bool sieveOn = false;
             int sieveM = 12;

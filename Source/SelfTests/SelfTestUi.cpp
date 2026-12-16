@@ -1,5 +1,6 @@
 #include <JuceHeader.h>
 #include "../MainComponent.h"
+#include "../UpicButtonIcons.h"
 #include "SelfTest.h"
 #include "SelfTestAccess.h"
 #include "SelfTestPageAccess.h"
@@ -2292,4 +2293,387 @@ void upic::runViewChecks (upic::SelfTest& t)
                    "F6 the view bar's Fine toggle switches back");
         }
     }
+}
+
+//==============================================================================
+// The collapse controls: four buttons in the permanent strip. Panels closes
+// every open tool surface; Collapse puts the tool area away and brings it
+// back; Layers hides the canvas guide layers; Close all does the three at
+// once. They are view state only - no piece change, no undo step, and the
+// sieve and zone model state are untouched.
+void upic::runCollapseChecks (upic::SelfTest& t)
+{
+    auto check = [&t] (bool ok, const juce::String& name, const juce::String& detail = {})
+    {
+        t.check (ok, name, detail);
+    };
+
+    std::function<juce::Component*(juce::Component&, const juce::String&)> findByName =
+        [&findByName] (juce::Component& c, const juce::String& n) -> juce::Component* {
+            if (c.getName() == n) return &c;
+            for (int i = 0; i < c.getNumChildComponents(); ++i)
+                if (auto* r = findByName (*c.getChildComponent (i), n)) return r;
+            return nullptr;
+        };
+    std::function<juce::Button*(juce::Component&, const juce::String&)> findButton =
+        [&findButton] (juce::Component& c, const juce::String& text) -> juce::Button* {
+            if (auto* b = dynamic_cast<juce::Button*> (&c))
+                if (b->getButtonText() == text) return b;
+            for (int i = 0; i < c.getNumChildComponents(); ++i)
+                if (auto* r = findButton (*c.getChildComponent (i), text)) return r;
+            return nullptr;
+        };
+
+    auto mcHolder = std::make_unique<MainComponent> (true);
+    auto& mc = *mcHolder;
+    mc.setSize (1280, 800);
+
+    auto find = [&] (const juce::String& n) { return findByName (mc, n); };
+    auto* score = dynamic_cast<ScoreEditor*> (find ("score"));
+    auto* panelsBtn = dynamic_cast<juce::TextButton*> (find ("closePanelsBtn"));
+    auto* collapseBtn = dynamic_cast<juce::TextButton*> (find ("collapseToolsBtn"));
+    auto* layersBtn = dynamic_cast<juce::TextButton*> (find ("hideLayersBtn"));
+    auto* allBtn = dynamic_cast<juce::TextButton*> (find ("closeAllToolsBtn"));
+    auto* waveTog = findButton (mc, "Wave");
+    auto* envTog = findButton (mc, "Env");
+
+    check (score != nullptr && panelsBtn != nullptr && collapseBtn != nullptr
+           && layersBtn != nullptr && allBtn != nullptr
+           && waveTog != nullptr && envTog != nullptr,
+           "collapse: the four controls and the view toggles exist");
+    if (score == nullptr || panelsBtn == nullptr || collapseBtn == nullptr
+        || layersBtn == nullptr || allBtn == nullptr
+        || waveTog == nullptr || envTog == nullptr)
+        return;
+
+    // --- the four controls live in the permanent strip --------------------
+    {
+        const auto strip = SelfTestAccess::permanentStripBounds (mc);
+        check (strip.contains (panelsBtn->getBounds())
+               && strip.contains (collapseBtn->getBounds())
+               && strip.contains (layersBtn->getBounds())
+               && strip.contains (allBtn->getBounds()),
+               "collapse: the four controls live in the permanent strip",
+               strip.toString());
+        check (upic::buttonIcons::iconName (*panelsBtn) == "x"
+               && upic::buttonIcons::iconName (*collapseBtn) == "panel-bottom"
+               && upic::buttonIcons::iconName (*layersBtn) == "layers"
+               && upic::buttonIcons::iconName (*allBtn) == "x",
+               "collapse: the four controls carry their icons");
+        check (upic::buttonIcons::declaredRole (*collapseBtn)
+                   == upic::ui_metrics::control_roles::tab
+               && upic::buttonIcons::declaredRole (*layersBtn)
+                   == upic::ui_metrics::control_roles::tab,
+               "collapse: the two toggles wear the tab role");
+    }
+
+    const juce::String piece0 = juce::JSON::toString (mc.pieceToVar());
+    const int undo0 = mc.undoDepth();
+    const bool sieve0 = score->getSieveOn();
+    const int sieveM0 = score->getSieveM();
+    const std::vector<int> sieveR0 = score->getSieveR();
+
+    // --- Panels: every open tool surface goes -----------------------------
+    {
+        SelfTestAccess::setShowHints (mc, true);
+        SelfTestAccess::openFreqTable (mc, 0);
+        SelfTestAccess::openAmpTableEditor (mc);
+        SelfTestAccess::openGroupPanel (mc);
+        SelfTestAccess::openSeqPanel (mc);
+        SelfTestAccess::openPerfView (mc);
+        SelfTestAccess::openChannelPanel (mc);
+        SelfTestAccess::openSampleExtract (mc);
+        SelfTestAccess::showSettingsOverlay (mc);
+        SelfTestAccess::showClearOverlay (mc);
+
+        auto* settings = SelfTestAccess::overlay (mc, "settings");
+        auto* clear = SelfTestAccess::overlay (mc, "clear");
+        const bool open = SelfTestAccess::freqTableOpen (mc)
+            && SelfTestAccess::ampTableEditorOpen (mc)
+            && SelfTestAccess::groupPanelOpen (mc)
+            && SelfTestAccess::seqPanelOpen (mc)
+            && SelfTestAccess::perfViewOpen (mc)
+            && SelfTestAccess::channelPanelOpen (mc)
+            && SelfTestAccess::sampleExtractPanelOpen (mc)
+            && settings != nullptr && settings->isVisible()
+            && clear != nullptr && clear->isVisible();
+        check (open, "collapse: the tool surfaces are open for Panels");
+
+        const juce::String pieceBefore = juce::JSON::toString (mc.pieceToVar());
+        const int undoBefore = mc.undoDepth();
+        panelsBtn->onClick();
+
+        check (! SelfTestAccess::freqTableOpen (mc)
+               && ! SelfTestAccess::ampTableEditorOpen (mc)
+               && ! SelfTestAccess::groupPanelOpen (mc)
+               && ! SelfTestAccess::seqPanelOpen (mc)
+               && ! SelfTestAccess::perfViewOpen (mc)
+               && ! SelfTestAccess::channelPanelOpen (mc)
+               && ! SelfTestAccess::sampleExtractPanelOpen (mc)
+               && settings != nullptr && ! settings->isVisible(),
+               "collapse: Panels closes every open tool surface");
+        check (clear != nullptr && clear->isVisible(),
+               "collapse: Panels leaves the clear-page confirmation alone");
+        check (! SelfTestAccess::showHintsState (mc)
+               && ! SelfTestAccess::hintsToggleOn (mc)
+               && ! SelfTestAccess::hintsSidebarVisible (mc),
+               "collapse: Panels closes the hints and turns Hints off");
+        check (juce::JSON::toString (mc.pieceToVar()) == pieceBefore
+               && mc.undoDepth() == undoBefore,
+               "collapse: Panels changes no piece state and adds no undo step");
+        SelfTestAccess::closeOverlays (mc);
+    }
+
+    // the audio overlay goes through its own close path
+    {
+        SelfTestAccess::showAudioOverlay (mc);
+        auto* audio = SelfTestAccess::overlay (mc, "audio");
+        check (audio != nullptr && audio->isVisible(),
+               "collapse: the audio settings overlay is open for Panels");
+        panelsBtn->onClick();
+        check (audio != nullptr && ! audio->isVisible(),
+               "collapse: Panels closes the audio settings overlay");
+    }
+
+    // the hints drawer in a focus view closes with Panels too
+    {
+        SelfTestAccess::setShowHints (mc, true);
+        mc.setFocusedPanel (MainComponent::FocusPanel::score);
+        check (SelfTestAccess::hintsDrawerVisible (mc),
+               "collapse: the score focus gives the hints their drawer");
+        panelsBtn->onClick();
+        check (! SelfTestAccess::hintsDrawerVisible (mc)
+               && ! SelfTestAccess::showHintsState (mc),
+               "collapse: Panels closes the hints drawer");
+        mc.setFocusedPanel (MainComponent::FocusPanel::none);
+        SelfTestAccess::setShowHints (mc, true);
+    }
+
+    // --- Layers: the canvas's guide layers go; the arcs stay --------------
+    {
+        check (! SelfTestAccess::canvasLayersHidden (mc)
+               && score->getShowGrid() && score->getShowGuides() && score->getShowHints(),
+               "collapse: the canvas guide layers start visible");
+
+        layersBtn->setToggleState (true, juce::dontSendNotification);
+        layersBtn->onClick();
+        check (SelfTestAccess::canvasLayersHidden (mc) && layersBtn->getToggleState()
+               && ! score->getShowGrid() && ! score->getShowGuides()
+               && ! score->getShowHints(),
+               "collapse: Layers hides the grid, the guides and the canvas hints");
+        check (SelfTestAccess::showHintsState (mc)
+               && SelfTestAccess::hintsToggleOn (mc)
+               && SelfTestAccess::hintsSidebarVisible (mc),
+               "collapse: Layers leaves the Hints sidebar to its own toggle");
+
+        layersBtn->setToggleState (false, juce::dontSendNotification);
+        layersBtn->onClick();
+        check (! SelfTestAccess::canvasLayersHidden (mc)
+               && score->getShowGrid() && score->getShowGuides() && score->getShowHints(),
+               "collapse: Layers brings the canvas guide layers back");
+        check (juce::JSON::toString (mc.pieceToVar()) == piece0
+               && mc.undoDepth() == undo0
+               && score->getSieveOn() == sieve0 && score->getSieveM() == sieveM0
+               && score->getSieveR() == sieveR0,
+               "collapse: Layers changes no piece state, undo step or sieve");
+
+        // the on-canvas hints follow both switches
+        SelfTestAccess::setShowHints (mc, false);
+        layersBtn->setToggleState (true, juce::dontSendNotification);
+        layersBtn->onClick();
+        check (! score->getShowHints(),
+               "collapse: hiding the layers hides the canvas hints");
+        layersBtn->setToggleState (false, juce::dontSendNotification);
+        layersBtn->onClick();
+        check (score->getShowGrid() && score->getShowGuides()
+               && ! score->getShowHints(),
+               "collapse: showing the layers keeps Hints off when its toggle is off");
+        SelfTestAccess::setShowHints (mc, true);
+    }
+
+    // --- Collapse: the tool area goes and comes back ----------------------
+    {
+        check (SelfTestAccess::waveEditorVisible (mc)
+               && SelfTestAccess::envelopeEditorVisible (mc)
+               && waveTog->getToggleState() && envTog->getToggleState(),
+               "collapse: the editors start visible");
+
+        SelfTestAccess::openGroupPanel (mc);
+        SelfTestAccess::openSeqPanel (mc);
+        SelfTestAccess::openPerfView (mc);
+        SelfTestAccess::openChannelPanel (mc);
+        SelfTestAccess::openFreqTable (mc, 0);
+
+        collapseBtn->setToggleState (true, juce::dontSendNotification);
+        collapseBtn->onClick();
+        check (SelfTestAccess::toolsCollapsed (mc) && collapseBtn->getToggleState()
+               && ! waveTog->getToggleState() && ! envTog->getToggleState()
+               && ! SelfTestAccess::waveEditorShown (mc)
+               && ! SelfTestAccess::envelopeEditorShown (mc)
+               && ! SelfTestAccess::waveEditorVisible (mc)
+               && ! SelfTestAccess::envelopeEditorVisible (mc),
+               "collapse: Collapse puts the editors away and turns their toggles off");
+        check (! SelfTestAccess::groupPanelOpen (mc)
+               && ! SelfTestAccess::seqPanelOpen (mc)
+               && ! SelfTestAccess::perfViewOpen (mc)
+               && ! SelfTestAccess::channelPanelOpen (mc),
+               "collapse: Collapse closes the four panel cards");
+        check (SelfTestAccess::freqTableOpen (mc),
+               "collapse: Collapse leaves the independent table cards alone");
+        check (juce::JSON::toString (mc.pieceToVar()) == piece0
+               && mc.undoDepth() == undo0,
+               "collapse: Collapse changes no piece state and adds no undo step");
+
+        collapseBtn->setToggleState (false, juce::dontSendNotification);
+        collapseBtn->onClick();
+        check (! SelfTestAccess::toolsCollapsed (mc)
+               && waveTog->getToggleState() && envTog->getToggleState()
+               && SelfTestAccess::waveEditorShown (mc)
+               && SelfTestAccess::envelopeEditorShown (mc)
+               && SelfTestAccess::waveEditorVisible (mc)
+               && SelfTestAccess::envelopeEditorVisible (mc),
+               "collapse: a second press brings the editors back exactly");
+
+        // the editors' own on/off state is remembered, not overwritten
+        envTog->setToggleState (false, juce::dontSendNotification);
+        envTog->onClick();
+        check (SelfTestAccess::waveEditorShown (mc)
+               && ! SelfTestAccess::envelopeEditorShown (mc),
+               "collapse: Env off hides only the envelope editor");
+        collapseBtn->setToggleState (true, juce::dontSendNotification);
+        collapseBtn->onClick();
+        collapseBtn->setToggleState (false, juce::dontSendNotification);
+        collapseBtn->onClick();
+        check (waveTog->getToggleState() && ! envTog->getToggleState()
+               && SelfTestAccess::waveEditorShown (mc)
+               && ! SelfTestAccess::envelopeEditorShown (mc)
+               && SelfTestAccess::waveEditorVisible (mc)
+               && ! SelfTestAccess::envelopeEditorVisible (mc),
+               "collapse: expanding restores the editors exactly as they were");
+
+        envTog->setToggleState (true, juce::dontSendNotification);
+        envTog->onClick();
+
+        // a click on an editor's own toggle expands the tool area first
+        collapseBtn->setToggleState (true, juce::dontSendNotification);
+        collapseBtn->onClick();
+        check (SelfTestAccess::toolsCollapsed (mc) && ! waveTog->getToggleState(),
+               "collapse: Collapse is on before the toggle click");
+        waveTog->setToggleState (true, juce::dontSendNotification);
+        waveTog->onClick();
+        check (! SelfTestAccess::toolsCollapsed (mc)
+               && ! collapseBtn->getToggleState()
+               && waveTog->getToggleState() && envTog->getToggleState()
+               && SelfTestAccess::waveEditorShown (mc)
+               && SelfTestAccess::envelopeEditorShown (mc)
+               && SelfTestAccess::waveEditorVisible (mc)
+               && SelfTestAccess::envelopeEditorVisible (mc),
+               "collapse: an editor's own toggle expands the tool area first");
+    }
+
+    // --- Close all: the three at once -------------------------------------
+    {
+        SelfTestAccess::setShowHints (mc, true);
+        SelfTestAccess::openGroupPanel (mc);
+        SelfTestAccess::openChannelPanel (mc);
+        check (SelfTestAccess::freqTableOpen (mc)
+               && SelfTestAccess::groupPanelOpen (mc)
+               && SelfTestAccess::channelPanelOpen (mc)
+               && score->getShowGrid(),
+               "collapse: the surfaces are open for Close all");
+
+        const juce::String pieceBefore = juce::JSON::toString (mc.pieceToVar());
+        const int undoBefore = mc.undoDepth();
+        allBtn->onClick();
+
+        check (! SelfTestAccess::freqTableOpen (mc)
+               && ! SelfTestAccess::groupPanelOpen (mc)
+               && ! SelfTestAccess::channelPanelOpen (mc)
+               && ! SelfTestAccess::showHintsState (mc)
+               && ! SelfTestAccess::hintsToggleOn (mc)
+               && SelfTestAccess::toolsCollapsed (mc)
+               && ! SelfTestAccess::waveEditorVisible (mc)
+               && ! SelfTestAccess::envelopeEditorVisible (mc)
+               && SelfTestAccess::canvasLayersHidden (mc)
+               && ! score->getShowGrid() && ! score->getShowGuides()
+               && ! score->getShowHints()
+               && collapseBtn->getToggleState() && layersBtn->getToggleState(),
+               "collapse: Close all closes the panels, collapses the tools and hides the layers at once");
+        check (juce::JSON::toString (mc.pieceToVar()) == pieceBefore
+               && mc.undoDepth() == undoBefore
+               && score->getSieveOn() == sieve0
+               && score->getSieveM() == sieveM0
+               && score->getSieveR() == sieveR0,
+               "collapse: Close all changes no piece state, undo step or sieve");
+    }
+
+    // --- the session settings round trip ----------------------------------
+    {
+        const auto saved = mc.sessionSettingsToVar();
+        check (saved.hasProperty ("toolsCollapsed")
+               && saved.hasProperty ("canvasLayersHidden")
+               && saved.hasProperty ("collapsedWaveEd")
+               && saved.hasProperty ("collapsedEnvEd"),
+               "collapse: the session settings carry the collapse controls");
+
+        collapseBtn->setToggleState (false, juce::dontSendNotification);
+        collapseBtn->onClick();
+        layersBtn->setToggleState (false, juce::dontSendNotification);
+        layersBtn->onClick();
+        SelfTestAccess::setShowHints (mc, true);
+        check (! SelfTestAccess::toolsCollapsed (mc)
+               && ! SelfTestAccess::canvasLayersHidden (mc)
+               && SelfTestAccess::waveEditorVisible (mc)
+               && SelfTestAccess::envelopeEditorVisible (mc)
+               && score->getShowGrid() && score->getShowGuides()
+               && score->getShowHints(),
+               "collapse: the controls return the shell to its normal view");
+
+        mc.sessionSettingsFromVar (saved);
+        check (SelfTestAccess::toolsCollapsed (mc)
+               && SelfTestAccess::canvasLayersHidden (mc)
+               && collapseBtn->getToggleState() && layersBtn->getToggleState()
+               && ! waveTog->getToggleState() && ! envTog->getToggleState()
+               && ! SelfTestAccess::waveEditorVisible (mc)
+               && ! SelfTestAccess::envelopeEditorVisible (mc)
+               && ! score->getShowGrid() && ! score->getShowGuides()
+               && ! score->getShowHints(),
+               "collapse: a session round trip restores the collapsed state, layers and toggles");
+
+        collapseBtn->setToggleState (false, juce::dontSendNotification);
+        collapseBtn->onClick();
+        check (SelfTestAccess::waveEditorShown (mc)
+               && SelfTestAccess::envelopeEditorShown (mc)
+               && SelfTestAccess::waveEditorVisible (mc)
+               && SelfTestAccess::envelopeEditorVisible (mc)
+               && SelfTestAccess::canvasLayersHidden (mc)
+               && ! score->getShowGrid() && ! score->getShowGuides(),
+               "collapse: expanding after the round trip restores the remembered editors");
+        layersBtn->setToggleState (false, juce::dontSendNotification);
+        layersBtn->onClick();
+        check (! SelfTestAccess::canvasLayersHidden (mc)
+               && score->getShowGrid() && score->getShowGuides()
+               && ! score->getShowHints(),
+               "collapse: the layers return after the round trip and Hints stays off");
+
+        // a session saved before the four controls existed
+        const auto legacy = juce::JSON::parse (
+            "{\"showWaveEd\":true,\"showEnvEd\":false,\"showHints\":true}");
+        mc.sessionSettingsFromVar (legacy);
+        check (! SelfTestAccess::toolsCollapsed (mc)
+               && ! SelfTestAccess::canvasLayersHidden (mc)
+               && ! collapseBtn->getToggleState() && ! layersBtn->getToggleState()
+               && score->getShowGrid() && score->getShowGuides()
+               && score->getShowHints()
+               && SelfTestAccess::waveEditorVisible (mc)
+               && ! SelfTestAccess::envelopeEditorVisible (mc),
+               "collapse: an old session without the collapse fields loads uncollapsed");
+    }
+
+    check (juce::JSON::toString (mc.pieceToVar()) == piece0
+           && mc.undoDepth() == undo0
+           && score->getSieveOn() == sieve0
+           && score->getSieveM() == sieveM0
+           && score->getSieveR() == sieveR0,
+           "collapse: the whole suite changes no piece state, undo step or sieve");
 }

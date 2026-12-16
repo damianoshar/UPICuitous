@@ -37,6 +37,9 @@ inline const ButtonMapping buttonMappings[] = {
     {"Live", "mic"}, {"PM", "audio-lines"},
     {"Wave", "wave-sine"}, {"Env", "env-percussive"}, {"Hints", "eye"},
     {"Arcs", "arc"}, {"arcListBtn", "arc"},
+    // The collapse controls (the permanent strip)
+    {"closePanelsBtn", "x"}, {"collapseToolsBtn", "panel-bottom"},
+    {"hideLayersBtn", "layers"}, {"closeAllToolsBtn", "x"},
     // Wavetable shape controls (pictograms plus original captions)
     {"wSine", "wave-sine"}, {"Sine", "wave-sine"},
     {"Saw", "wave-saw"}, {"Sqr", "wave-square"},

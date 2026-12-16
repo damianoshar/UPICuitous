@@ -670,6 +670,34 @@ public:
     enum class FocusPanel : int { none = 0, score = 1, wave = 2, env = 3 };
     void setFocusedPanel (FocusPanel p);
 
+    // --- the collapse controls -------------------------------------------
+    // Four controls in the permanent strip - one per way of clearing the
+    // screen and one that does all three. They are view state only: the
+    // piece, the undo history and the audio never change.
+    //
+    //   Panels    close every floating tool surface (the settings overlays,
+    //             the table editors, the mixer/group/sequence/performance
+    //             cards, the workbench and the hints drawer). The clear-page
+    //             confirmation is left alone - it is a question, not a tool.
+    //   Collapse  put the tool area away: the bottom wave/envelope editors
+    //             go and the panel cards close. A second press brings the
+    //             editors back exactly as they were.
+    //   Layers    hide the canvas's guide layers (the grid, the on-canvas
+    //             hints and the sieve/zone guides) - the arcs stay.
+    //   Close all the three at once.
+    void closeToolPanels();
+    void setToolsCollapsed (bool on);
+    void setCanvasLayersHidden (bool on);
+    void closeAllTools();
+    // The editors as the layout sees them: the user's view toggle and the
+    // collapse together decide.
+    bool waveEditorShown() const { return showWaveEd && ! toolsCollapsed; }
+    bool envelopeEditorShown() const { return showEnvEd && ! toolsCollapsed; }
+    // Push the canvas's view layers from the app's state: the grid, the
+    // sieve/zone guides and the on-canvas hints follow the Layers switch;
+    // the hints also follow the Hints toggle.
+    void applyCanvasLayers();
+
     void paint(juce::Graphics& g) override;
     void resized() override;
     // The two keyboard doors: Space is the transport's play/stop, and P1's
@@ -692,6 +720,7 @@ private:
     // own method, in the order the groups appear in the window.
     void buildTransportControls();
     void buildViewToggles();
+    void buildCollapseControls();
     void buildAudioOverlay();
     void buildSettingsOverlay();
     void buildClearOverlay();
@@ -1371,6 +1400,17 @@ private:
     // the same strip)
     juce::TextButton waveTog{ "Wave" }, envTog{ "Env" }, hintsTog{ "Hints" };
     bool showWaveEd = true, showEnvEd = true, showHints = true;
+
+    // The collapse controls in the permanent strip. `toolsCollapsed` puts
+    // the tool area away; the two `collapsed*` values are what the editors
+    // were before, so the second press restores them exactly.
+    juce::TextButton closePanelsBtn{ "Panels" };
+    juce::TextButton collapseToolsBtn{ "Collapse" };
+    juce::TextButton hideLayersBtn{ "Layers" };
+    juce::TextButton closeAllToolsBtn{ "Close all" };
+    bool toolsCollapsed = false;
+    bool canvasLayersHidden = false;
+    bool collapsedWaveEd = true, collapsedEnvEd = true;
 
     // F5: the fold state per group (session state) and the strip that keeps
     // the essential controls reachable at every level.

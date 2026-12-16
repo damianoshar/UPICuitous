@@ -294,6 +294,7 @@ int upic::runSelfTest()
     upic::runInterfaceChecks (t);
     upic::runFocusChecks (t);
     upic::runViewChecks (t);
+    upic::runCollapseChecks (t);
     upic::runKnobChecks (t);
     upic::runMidiInputChecks (t);
     upic::runEnvelopeChecks (t);

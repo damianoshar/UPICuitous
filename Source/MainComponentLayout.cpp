@@ -162,6 +162,13 @@ juce::var MainComponent::sessionSettingsToVar() const
     o->setProperty ("showWaveEd", showWaveEd);
     o->setProperty ("showEnvEd", showEnvEd);
     o->setProperty ("showHints", showHints);
+    // The collapse controls' state: the collapsed flag, the canvas layers,
+    // and what the editors were before the collapse (so a restart while
+    // collapsed still restores them on the second press).
+    o->setProperty ("toolsCollapsed", toolsCollapsed);
+    o->setProperty ("canvasLayersHidden", canvasLayersHidden);
+    o->setProperty ("collapsedWaveEd", collapsedWaveEd);
+    o->setProperty ("collapsedEnvEd", collapsedEnvEd);
     // F4: the focus view is session state too (never piece state).
     o->setProperty ("focus", (int) focusedPanel);
     auto* g = new juce::DynamicObject();
@@ -177,10 +184,16 @@ void MainComponent::sessionSettingsFromVar (const juce::var& v)
     showWaveEd = (bool) v.getProperty ("showWaveEd", true);
     showEnvEd  = (bool) v.getProperty ("showEnvEd", true);
     showHints  = (bool) v.getProperty ("showHints", true);
+    toolsCollapsed = (bool) v.getProperty ("toolsCollapsed", false);
+    canvasLayersHidden = (bool) v.getProperty ("canvasLayersHidden", false);
+    collapsedWaveEd = (bool) v.getProperty ("collapsedWaveEd", showWaveEd);
+    collapsedEnvEd  = (bool) v.getProperty ("collapsedEnvEd",  showEnvEd);
     waveTog.setToggleState (showWaveEd, juce::dontSendNotification);
     envTog.setToggleState (showEnvEd, juce::dontSendNotification);
     hintsTog.setToggleState (showHints, juce::dontSendNotification);
-    score.setShowHints (showHints);
+    collapseToolsBtn.setToggleState (toolsCollapsed, juce::dontSendNotification);
+    hideLayersBtn.setToggleState (canvasLayersHidden, juce::dontSendNotification);
+    applyCanvasLayers();
     focusedPanel = (FocusPanel) juce::jlimit (0, 3,
                                 (int) v.getProperty ("focus", 0));
     updateFocusButtons();
@@ -1353,6 +1366,13 @@ void MainComponent::resized()
                                        FL(&toolLab, 36, &toolBox, 120) };
     if (! anyFocus)
         stripItems.push_back (F(&restoreGroupsBtn, 84));
+    // The collapse controls: Panels, Collapse, Layers and Close all. They
+    // stay in every view - including a focus view - because the way back
+    // from a collapse must never be one of the things a collapse hides.
+    stripItems.push_back (F(&closePanelsBtn, 72));
+    stripItems.push_back (F(&collapseToolsBtn, 84));
+    stripItems.push_back (F(&hideLayersBtn, 72));
+    stripItems.push_back (F(&closeAllToolsBtn, 88));
     std::vector<FlowGroup> stripGroups;
     stripGroups.push_back ({ "permanent", std::move (stripItems) });
     restoreGroupsBtn.setVisible (! anyFocus);
@@ -1432,7 +1452,7 @@ void MainComponent::resized()
     // v1.7 view state: the editors can be hidden individually; with both
     // hidden the voice controls fall back to a slim strip so the canvas
     // takes over the whole bottom area.
-    const bool anyEditors = showWaveEd || showEnvEd;
+    const bool anyEditors = waveEditorShown() || envelopeEditorShown();
 
     // --- the card layout engine's adapter ----------------------------------
     // CardLayoutEngine owns the geometry (the card flow, the cell packing,
@@ -2043,8 +2063,8 @@ void MainComponent::resized()
     upic::layout::BottomLayoutConstraints bottomSpec;
     bottomSpec.area = toEngineRect (b);
     bottomSpec.scale = s;
-    bottomSpec.waveEditor = showWaveEd;
-    bottomSpec.envelopeEditor = showEnvEd;
+    bottomSpec.waveEditor = waveEditorShown();
+    bottomSpec.envelopeEditor = envelopeEditorShown();
     bottomSpec.arcList = showArcList;
     bottomSpec.workspace = workspaceOpen && ! anyFocus;
     bottomSpec.workspaceSplit = workspace.getSplit();
@@ -2061,15 +2081,15 @@ void MainComponent::resized()
     viewBar.setLayoutScale (s);
     viewBar.setBounds (toJuceRect (bottom.viewBar));
 
-    waveEd.setVisible(showWaveEd);
-    waveLib.setVisible(showWaveEd);
-    for (auto* w : wbtns) w->setVisible(showWaveEd);
-    if (showWaveEd) applyEditorLayout (bottom.waveEditor, waveEd, waveLib, wbtns, &waveFocusBtn);
+    waveEd.setVisible(waveEditorShown());
+    waveLib.setVisible(waveEditorShown());
+    for (auto* w : wbtns) w->setVisible(waveEditorShown());
+    if (waveEditorShown()) applyEditorLayout (bottom.waveEditor, waveEd, waveLib, wbtns, &waveFocusBtn);
 
-    envEd.setVisible(showEnvEd);
-    envLib.setVisible(showEnvEd);
-    for (auto* eb : ebtns) eb->setVisible(showEnvEd);
-    if (showEnvEd) applyEditorLayout (bottom.envelopeEditor, envEd, envLib, ebtns, &envFocusBtn);
+    envEd.setVisible(envelopeEditorShown());
+    envLib.setVisible(envelopeEditorShown());
+    for (auto* eb : ebtns) eb->setVisible(envelopeEditorShown());
+    if (envelopeEditorShown()) applyEditorLayout (bottom.envelopeEditor, envEd, envLib, ebtns, &envFocusBtn);
 
     // F4: leaving a focus view restores everything the focus hid.
     score.setVisible (true);
@@ -2084,8 +2104,8 @@ void MainComponent::resized()
     envTog.setVisible (true); waveTog.setVisible (true);
     // the focus buttons: the panels carry their own
     scoreFocusBtn.setVisible (true);
-    waveFocusBtn.setVisible (showWaveEd);
-    envFocusBtn.setVisible (showEnvEd);
+    waveFocusBtn.setVisible (waveEditorShown());
+    envFocusBtn.setVisible (envelopeEditorShown());
 
     // voice controls: the engine already chose the side column (portrait
     // with editors) or the slim strip
@@ -2353,7 +2373,9 @@ void MainComponent::buildWorkspaceCanvases()
         ScoreEditor& ed = *c;
         ed.setTool (score.getTool());
         ed.setLayer (score.getLayer());
-        ed.setShowHints (showHints);
+        ed.setShowGrid (! canvasLayersHidden);
+        ed.setShowHints (showHints && ! canvasLayersHidden);
+        ed.setShowGuides (! canvasLayersHidden);
         ed.setRecordPressure (recordPressure);
         ed.setSieve (sieveOn, sieveM, sieveR);
         ed.setStickiness (stickiness);

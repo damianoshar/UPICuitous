@@ -3036,3 +3036,121 @@ void MainComponent::buildLiveInputControls()
     statusLab.setFont (upic::type_theme::font (upic::type_theme::look().hint));
     statusLab.setJustificationType(juce::Justification::centredRight);
 }
+
+//==============================================================================
+// The collapse controls: four buttons in the permanent strip that put the
+// tool surfaces away.
+//
+// They are view state only - nothing here is a command, an undo step or a
+// model change. The piece, the undo history and the audio are untouched.
+//
+//   closeToolPanels()       every floating tool surface goes, each through
+//                           its own close path; the destructive clear-page
+//                           confirmation is a question, not a tool, and stays.
+//   setToolsCollapsed(on)   the tool area (the bottom editors and the four
+//                           panel cards) goes; a second press brings the
+//                           editors back exactly as they were.
+//   setCanvasLayersHidden   the canvas's guide layers (the grid, the
+//                           on-canvas hints and the sieve/zone guides) go.
+//   closeAllTools()         the three at once.
+
+void MainComponent::applyCanvasLayers()
+{
+    // The grid and the guides follow the Layers switch; the on-canvas hint
+    // text follows the Layers switch AND the Hints toggle. The workspace
+    // canvases show the same view layers as the app's own canvas.
+    const bool gridOn  = ! canvasLayersHidden;
+    const bool hintsOn = showHints && ! canvasLayersHidden;
+    auto apply = [gridOn, hintsOn] (ScoreEditor& ed)
+    {
+        ed.setShowGrid (gridOn);
+        ed.setShowGuides (gridOn);
+        ed.setShowHints (hintsOn);
+    };
+    apply (score);
+    for (auto& c : workspaceScores)
+        if (c != nullptr) apply (*c);
+}
+
+void MainComponent::closeToolPanels()
+{
+    // Each surface closes the way its own close button closes it.
+    closeAudioSettings();
+    closeSettings();
+    closeFreqTableEditor();
+    closeAmpTableEditor();
+    closeGroupPanel();
+    closeSequencePanel();
+    closePerformanceView();
+    closeChannelPanel();
+    // The panel is lazy: when it was never opened there is nothing to
+    // close (and nothing to publish).
+    if (sampleExtractPanel != nullptr)
+        closeSampleExtractPanel();
+#if GUERRERO_INTEGRATION
+    closeGuerreroWorkbench();
+#endif
+    // The hints are one view toggle: the sidebar and the drawer go together
+    // when the toggle is taken down.
+    if (showHints || hintsDrawer.isVisible())
+    {
+        showHints = false;
+        hintsTog.setToggleState (false, juce::dontSendNotification);
+        hintsDrawer.setVisible (false);
+    }
+    applyCanvasLayers();
+    resized();
+    flash ("Closed every open tool panel");
+}
+
+void MainComponent::setToolsCollapsed (bool on)
+{
+    collapseToolsBtn.setToggleState (on, juce::dontSendNotification);
+    if (toolsCollapsed == on)
+        return;
+
+    if (on)
+    {
+        // Remember the editors so the second press restores them exactly.
+        collapsedWaveEd = showWaveEd;
+        collapsedEnvEd  = showEnvEd;
+        // The four full-window panel cards are part of the tool area.
+        closeGroupPanel();
+        closeSequencePanel();
+        closePerformanceView();
+        closeChannelPanel();
+        showWaveEd = false;
+        showEnvEd  = false;
+    }
+    else
+    {
+        showWaveEd = collapsedWaveEd;
+        showEnvEd  = collapsedEnvEd;
+    }
+
+    toolsCollapsed = on;
+    waveTog.setToggleState (showWaveEd, juce::dontSendNotification);
+    envTog.setToggleState  (showEnvEd,  juce::dontSendNotification);
+    resized();
+    flash (on ? "The tool area is collapsed" : "The tool area is back");
+}
+
+void MainComponent::setCanvasLayersHidden (bool on)
+{
+    hideLayersBtn.setToggleState (on, juce::dontSendNotification);
+    if (canvasLayersHidden == on)
+        return;
+
+    canvasLayersHidden = on;
+    applyCanvasLayers();
+    resized();
+    flash (on ? "The canvas layers are hidden" : "The canvas layers are back");
+}
+
+void MainComponent::closeAllTools()
+{
+    closeToolPanels();
+    setToolsCollapsed (true);
+    setCanvasLayersHidden (true);
+    flash ("Closed every tool, collapsed the tool area and hid the canvas layers");
+}
