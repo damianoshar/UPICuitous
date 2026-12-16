@@ -218,6 +218,10 @@
       <FILE id="txtTh88" name="TextTheme.h" compile="0" resource="0" file="Source/TextTheme.h"/>
       <FILE id="arcTh90" name="ArcListTheme.h" compile="0" resource="0" file="Source/ArcListTheme.h"/>
       <FILE id="typTh92" name="TypeTheme.h" compile="0" resource="0" file="Source/TypeTheme.h"/>
+      <FILE id="pltTh93" name="PlotTheme.h" compile="0" resource="0" file="Source/PlotTheme.h"/>
+      <FILE id="wndTh94" name="WindowTheme.h" compile="0" resource="0" file="Source/WindowTheme.h"/>
+      <FILE id="smpTh95" name="SampleTheme.h" compile="0" resource="0" file="Source/SampleTheme.h"/>
+      <FILE id="wbkTh96" name="WorkbenchTheme.h" compile="0" resource="0" file="Source/WorkbenchTheme.h"/>
       <FILE id="tpsM94" name="TransportStateMachine.h" compile="0" resource="0" file="Source/TransportStateMachine.h"/>
       <FILE id="sPbl95" name="SnapshotPublisher.h" compile="0" resource="0" file="Source/SnapshotPublisher.h"/>
       <FILE id="sPvr96" name="PreviewRouter.h" compile="0" resource="0" file="Source/PreviewRouter.h"/>

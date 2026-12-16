@@ -1,6 +1,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include "WindowTheme.h"
 
 namespace upic
 {
@@ -20,5 +21,9 @@ namespace upic
     // v1.33.3: one dark surface for the whole window. Pure black made the
     // cards look like they left holes and shadows wherever the background
     // showed through - in the toolbar, around the score and in the editors.
-    inline juce::Colour uiBackground() { return juce::Colour (0xff131720); }
+    //
+    // P8: the colour itself moved into the theme registry
+    // (`Source/ThemeRegistry.h`), so a theme can change it; this is the door
+    // the app's own code reads.
+    inline juce::Colour uiBackground() { return juce::Colour (window_theme::look().backdrop); }
 }

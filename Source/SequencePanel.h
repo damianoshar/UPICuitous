@@ -8,6 +8,8 @@
 #include "CanvasTheme.h"
 #include "CurvePlot.h"
 #include "ControlTheme.h"
+#include "PlotTheme.h"
+#include "TextTheme.h"
 #include "TypeTheme.h"   // R5.26: the app's typography, at an edge of its own
 #include "UiMetrics.h"
 
@@ -157,7 +159,7 @@ public:
 
         const auto* s = (sel >= 0 && sel < (int) seqs.size()) ? &seqs[(size_t) sel] : nullptr;
         g.setFont (upic::type_theme::font (upic::type_theme::look().title));
-        g.setColour (juce::Colour (0xffc8c8d0));
+        g.setColour (juce::Colour (upic::card_theme::look().title));
         g.drawText (s != nullptr ? "Performance sequence - " + s->name
                                  : juce::String ("Performance sequence"),
                     card.reduced (18, 0).removeFromTop (titleH),
@@ -177,9 +179,9 @@ public:
         for (int p = 0; p < pages; ++p)
         {
             const float y = plot.getBottom() - (float) p * laneH;
-            g.setColour (juce::Colour (0xff2a2a36));
+            g.setColour (juce::Colour (upic::plot_theme::look().gridLine));
             g.drawHorizontalLine ((int) y, plot.getX(), plot.getRight());
-            g.setColour (juce::Colour (0xff7a7a88));
+            g.setColour (juce::Colour (upic::text_theme::look().muted));
             g.drawText ("page " + juce::String (p + 1),
                         juce::Rectangle<float> (plot.getX() + 4.0f, y - 11.0f, 70.0f, 10.0f),
                         juce::Justification::centredLeft);
@@ -198,19 +200,19 @@ public:
                 if (! started) { path.startNewSubPath (x, y); started = true; }
                 else path.lineTo (x, y);
             }
-            g.setColour (juce::Colour (0xff5ac8fa));
+            g.setColour (juce::Colour (upic::plot_theme::look().curve));
             g.strokePath (path, juce::PathStrokeType (1.8f));
 
             // the selected point, for Trim / Replace
             if (selectedPoint >= 0 && selectedPoint < (int) line.size())
             {
                 const auto& p = line[(size_t) selectedPoint];
-                g.setColour (juce::Colour (0xffffd060));
+                g.setColour (juce::Colour (upic::plot_theme::look().playhead));
                 g.fillEllipse (xFor (p, len) - 4.0f, yFor (p, pages) - 4.0f, 8.0f, 8.0f);
             }
         }
 
-        g.setColour (juce::Colour (0xff7a7a88));
+        g.setColour (juce::Colour (upic::text_theme::look().muted));
         g.setFont (upic::type_theme::font (upic::type_theme::look().caption));
         const juce::String info = s != nullptr
             ? juce::String ((int) s->points.size()) + " points  /  "

@@ -1,6 +1,7 @@
 #include "MainComponent.h"
 #include "TextTheme.h"   // R5.24: the app's text, at an edge of its own
 #include "TypeTheme.h"   // R5.26: the app's typography, at an edge of its own
+#include "WindowTheme.h" // P8: the window's own backdrop and its toolbar cards
 #include "CardLayoutEngine.h"
 #include "BottomLayoutEngine.h"
 #include "OverlayLayoutEngine.h"
@@ -790,8 +791,8 @@ void MainComponent::updateWaveButtonColours()
         const auto c = upic::paletteColour (i);
         shape[i]->setColour (juce::TextButton::buttonColourId,   c.withAlpha (0.55f));
         shape[i]->setColour (juce::TextButton::buttonOnColourId, c);
-        shape[i]->setColour (juce::TextButton::textColourOffId,  juce::Colours::white);
-        shape[i]->setColour (juce::TextButton::textColourOnId,   juce::Colours::black);
+        shape[i]->setColour (juce::TextButton::textColourOffId,  juce::Colour(upic::text_theme::look().strong));
+        shape[i]->setColour (juce::TextButton::textColourOnId,   juce::Colour(upic::text_theme::look().onAccent));
     }
     juce::Colour cur = upic::paletteColour (0);
     for (auto& w : waveforms)
@@ -800,8 +801,8 @@ void MainComponent::updateWaveButtonColours()
     {
         b->setColour (juce::TextButton::buttonColourId,   cur.withAlpha (0.40f));
         b->setColour (juce::TextButton::buttonOnColourId, cur.withAlpha (0.75f));
-        b->setColour (juce::TextButton::textColourOffId,  juce::Colours::white);
-        b->setColour (juce::TextButton::textColourOnId,   juce::Colours::black);
+        b->setColour (juce::TextButton::textColourOffId,  juce::Colour(upic::text_theme::look().strong));
+        b->setColour (juce::TextButton::textColourOnId,   juce::Colour(upic::text_theme::look().onAccent));
     }
 }
 
@@ -866,18 +867,15 @@ void MainComponent::paint(juce::Graphics& g)
     g.fillAll (upic::uiBackground());
     // one subtle card per toolbar row, so the transport / voice / material /
     // groove groups read as separate blocks (each with a faint tint)
-    static const juce::Colour fills[]   { juce::Colour (0xff161a24), juce::Colour (0xff16161e),
-                                          juce::Colour (0xff161f19), juce::Colour (0xff1e1622) };
-    static const juce::Colour borders[] { juce::Colour (0xff2f3a4e), juce::Colour (0xff30303e),
-                                          juce::Colour (0xff30493a), juce::Colour (0xff483048) };
+    const auto& win = upic::window_theme::look();
     for (auto& card : toolbarGroups)
     {
         auto r = card.area;
         if (r.isEmpty()) continue;
         auto rf = r.toFloat().reduced (1.0f, 2.0f);
-        g.setColour (fills[(size_t) (card.colour & 3)]);
+        g.setColour (juce::Colour (win.toolbarFill[(size_t) (card.colour & 3)]));
         g.fillRoundedRectangle (rf, 7.0f);
-        g.setColour (borders[(size_t) (card.colour & 3)]);
+        g.setColour (juce::Colour (win.toolbarBorder[(size_t) (card.colour & 3)]));
         g.drawRoundedRectangle (rf, 7.0f, 1.0f);
     }
 }

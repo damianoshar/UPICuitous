@@ -4,6 +4,9 @@
 
 #include <JuceHeader.h>
 #include "GuerreroImport.h"
+#include "CardTheme.h"
+#include "TextTheme.h"
+#include "TypeTheme.h"
 
 #include <cerrno>
 #include <cmath>
@@ -191,24 +194,26 @@ struct GuerreroParamOverlay : juce::Component
     //--------------------------------------------------------------------------
     void paint (juce::Graphics& g) override
     {
-        g.fillAll (juce::Colour (0xcc000000));
+        // R5.12: the card's frame is the theme's frame.
+        g.fillAll (juce::Colour (upic::card_theme::look().backdrop));
 
         auto card = cardRect();
-        g.setColour (juce::Colour (0xff1e1e26));
-        g.fillRoundedRectangle (card.toFloat(), 6.0f);
-        g.setColour (juce::Colour (0xff34343f));
-        g.drawRoundedRectangle (card.toFloat().reduced (0.5f), 6.0f, 1.0f);
+        g.setColour (juce::Colour (upic::card_theme::look().fill));
+        g.fillRoundedRectangle (card.toFloat(), upic::card_theme::look().radius);
+        g.setColour (juce::Colour (upic::card_theme::look().border));
+        g.drawRoundedRectangle (card.toFloat().reduced (upic::card_theme::look().borderInset),
+                                upic::card_theme::look().radius, upic::card_theme::look().borderWidth);
 
         auto inner = card.reduced (14, 0);
-        g.setFont (juce::Font (juce::FontOptions (14.0f, juce::Font::bold)));
-        g.setColour (juce::Colour (0xffc8c8d0));
+        g.setFont (upic::type_theme::font (upic::type_theme::look().title));
+        g.setColour (juce::Colour (upic::card_theme::look().title));
         g.drawText (title, inner.removeFromTop (titleH), juce::Justification::centredLeft);
 
         if (status.isNotEmpty())
         {
             auto statusArea = card.reduced (14, 0).removeFromBottom (buttonH + 20).removeFromTop (20);
-            g.setFont (juce::Font (juce::FontOptions (12.0f)));
-            g.setColour (juce::Colour (0xffe0a040));
+            g.setFont (upic::type_theme::font (upic::type_theme::look().body));
+            g.setColour (juce::Colour (upic::text_theme::look().warning));
             g.drawFittedText (status, statusArea, juce::Justification::centredLeft, 2);
         }
     }
@@ -394,7 +399,7 @@ private:
         auto* lab = ownedLabels.add (new juce::Label());
         lab->setText (name, juce::dontSendNotification);
         lab->setFont (juce::Font (juce::FontOptions (12.0f)));
-        lab->setColour (juce::Label::textColourId, juce::Colour (0xffb8b8c2));
+        lab->setColour (juce::Label::textColourId, juce::Colour (upic::text_theme::look().fieldLabel));
         content.addAndMakeVisible (lab);
         content.addAndMakeVisible (control);
         rows.push_back ({ lab, &control });

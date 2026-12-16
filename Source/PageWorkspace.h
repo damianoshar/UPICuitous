@@ -2,6 +2,7 @@
 #include <JuceHeader.h>
 #include <vector>
 #include "ScoreEditor.h"
+#include "WindowTheme.h"
 
 //==============================================================================
 // WP9: the multi-page workspace.
@@ -188,7 +189,7 @@ public:
 
     void paint (juce::Graphics& g) override
     {
-        g.setColour (juce::Colour (0xff30d158));
+        g.setColour (juce::Colour (upic::window_theme::look().splitter));
         g.fillRect (getLocalBounds());
     }
 

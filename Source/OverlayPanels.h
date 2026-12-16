@@ -14,6 +14,7 @@
 #include <JuceHeader.h>
 #include "OverlayCard.h"
 #include "CardTheme.h"
+#include "TextTheme.h"
 #include "TypeTheme.h"   // R5.26: the app's typography, at an edge of its own
 
 //------------------------------------------------------------------------------//
@@ -45,7 +46,7 @@ struct AudioOverlay : juce::Component
         g.drawRoundedRectangle(card.toFloat().reduced(upic::card_theme::look().borderInset),
                                upic::card_theme::look().radius, upic::card_theme::look().borderWidth);
         g.setFont (upic::type_theme::font (upic::type_theme::look().title));
-        g.setColour(juce::Colour(0xffc8c8d0));
+        g.setColour(juce::Colour(upic::card_theme::look().title));
         g.drawText(title, card.reduced(12, 0).removeFromTop(titleH),
                    juce::Justification::centredLeft);
     }
@@ -97,11 +98,11 @@ struct ClearOverlay : juce::Component
                                upic::card_theme::look().radius, upic::card_theme::look().borderWidth);
         auto inner = card.reduced(16, 0);
         g.setFont (upic::type_theme::font (upic::type_theme::look().warningTitle));
-        g.setColour(juce::Colour(0xffe0a040));
+        g.setColour(juce::Colour(upic::text_theme::look().warning));
         g.drawText("Clear page " + juce::String(pageNumber) + "?",
                    inner.removeFromTop(titleH), juce::Justification::centredLeft);
         g.setFont (upic::type_theme::font (upic::type_theme::look().warningCaption));
-        g.setColour(juce::Colour(0xffc8c8d0));
+        g.setColour(juce::Colour(upic::card_theme::look().title));
         inner.removeFromBottom(54);
         g.drawFittedText("This deletes every arc on this page.\nThis cannot be undone.",
                          inner, juce::Justification::centredLeft, 3);

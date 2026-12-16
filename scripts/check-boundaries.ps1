@@ -17,6 +17,7 @@
       B6  the Android build compiles every source file on disk
       B7  no production translation unit calls a *ForTest accessor
       B8  the two surfaces read the shared token set (P7)
+      B9  no production file writes a colour value (P8)
 
     B3 and B5 catch the silent omission: a new .cpp that the Projucer does
     not know about is not compiled by the app project, so the gate would pass
@@ -42,6 +43,13 @@
 
     The check is a source-level check on purpose: it runs in a second, it
     needs no build, and it works on a tree that does not compile yet.
+
+    B9 keeps the colour values in the theme registry. The registry
+    (Source/ThemeRegistry.h) is the one place a colour lives, so a theme can
+    change it; a colour written at the call site is a colour no theme can
+    reach. The rule's exception list names every value that is allowed to
+    stay where it is, and says why, so the list lives in the checker and not
+    in a comment.
 
     Usage:
         .\scripts\check-boundaries.ps1             # the checker's tests, then the tree
@@ -220,6 +228,173 @@ $surfaceRoleRule = @{
             )
         }
     )
+}
+
+# B9: the colour values live in the theme registry (P8).
+#
+# The registry (Source/ThemeRegistry.h) is the one place a colour lives, so a
+# theme can change it. A colour written at the call site is a colour no theme
+# can ever reach, and a colour written twice is a colour that can drift.
+#
+# The rule is a source-level check on purpose: it runs in a second, it needs
+# no build, and it works on a tree that does not compile yet.
+#
+# The check looks for a colour value written in code: a hex literal of six
+# or eight digits (an ARGB or an RGB) or a named JUCE colour. Comments and
+# string literals are left alone - a colour named in a comment paints
+# nothing.
+#
+# The exception list names every value that is allowed to stay where it is,
+# and says why. There are three kinds:
+#
+#   - the files that hold the values: the registry itself, the arcs'
+#     palette (the piece's data) and the score renderer (out of scope for
+#     P8: the renderer is not changed until the score's own look is in
+#     scope);
+#   - the pieces' own colours: an arc, a channel, a group, an envelope and
+#     a wave keep their colour in the piece, so it is data and not a theme;
+#   - the buttons' own on-colours: the mute's red, the solo's green, the
+#     transport's green and red. They are what the button means, and
+#     Source/ControlTheme.h says so.
+#
+# The list is deliberately explicit: a new colour at a call site has to be
+# added here, with a reason, before the rule lets it through.
+$colourValueRule = @{
+    Name = "the theme tokens"
+
+    # the files that hold values instead of reading them
+    Exempt = @(
+        "Source/ThemeRegistry.h",   # the registry: the values live here
+        "Source/UpicTheme.h",       # the arcs' palette: the piece's data
+        "Source/ScoreRenderer.cpp"  # the score renderer: out of scope for P8
+    )
+
+    # the registry's own doors: a role that only its own door names is a
+    # role that nobody paints with
+    Doors = @(
+        "Source/CardTheme.h", "Source/CanvasTheme.h", "Source/ListTheme.h",
+        "Source/ScoreGridTheme.h", "Source/ScoreZoneTheme.h",
+        "Source/ScoreChromeTheme.h", "Source/ScoreGuideTheme.h",
+        "Source/ScoreGestureTheme.h", "Source/ControlTheme.h",
+        "Source/TextTheme.h", "Source/ArcListTheme.h", "Source/TypeTheme.h",
+        "Source/PlotTheme.h", "Source/WindowTheme.h", "Source/SampleTheme.h",
+        "Source/WorkbenchTheme.h"
+    )
+
+    # the values that may stay at the call site, per file
+    Allowed = @{
+        # --- the pieces' own colours: data, not a theme ---
+        "Source/AmplitudeTable.h"   = @("0xff5aa0c8")   # the built-in curve's colour
+        "Source/ArcGroup.h"         = @("0xff5ac8fa")   # a new group's colour
+        "Source/ArcGroupCodec.h"    = @("0xff5ac8fa")   # a decoded group's fallback
+        "Source/ArcListPanel.h"     = @("0xffc9c9d4")   # a group row's neutral colour
+        "Source/Channel.h"          = @("0xff5ac8fa")   # a new channel's colour
+        "Source/ChannelCodec.h"     = @("0xff5ac8fa")   # a decoded channel's fallback
+        "Source/Envelope.h"         = @("Colours::orange")   # a new envelope's colour
+        "Source/EnvelopeCodec.h"    = @("0xffff9f0a")   # a decoded envelope's fallback
+        "Source/UserLibrary.h"      = @("Colours::white")    # an asset's own colour
+        "Source/Waveform.h"         = @("Colours::cyan")     # a new wave's colour
+        "Source/WaveformCodec.h"    = @("0xff5ac8fa")   # a decoded wave's fallback
+        "Source/MainComponentControls.cpp" = @(
+            "0xff5aa0c8",             # a new amplitude table's colour
+            "0xff5ac8fa", "0xff9a7ad0", "0xff6ac08a",   # the group's palette
+            "0xffd0a050", "0xffd07272", "0xff50b8b8",   # the channel's palette
+            "0xff3a4a6a", "0xff6a4a2a", "0xff6a2a6a",   # the material tabs' own faces
+            "0xff2a6a3a", "0xff6a2a2a"                 # the capture button's faces
+        )
+        "Source/MainComponentModel.cpp" = @(
+            "0xffa07fd8", "0xff5ac8fa",               # a library item's own colour
+            "0xff64d2ff", "0xffd2a664",               # the arc-list groups' accents
+            "0xffd26464", "0xffa664d2"
+        )
+        "Source/MainComponentSampleExtract.cpp" = @("Colours::white")  # a flat envelope
+
+        # --- the buttons' own on-colours: what the button means ---
+        "Source/MainComponent.cpp" = @(
+            "0xff2a6a3a", "0xff3a8a4a", "0xff6a2a2a",   # the transport's faces
+            "0xff4a7ac8", "0xffc07830", "0xff9a5ac8",   # the toggles' ticks
+            "0xff5a9ac8", "0xff3a9a5a",
+            "0xff3a4a6a",                               # a view toggle's face
+            "0xff8a2a2a", "0xffaa3a3a", "0xff3a3a46",   # the clear confirmation
+            "0xff7a2a2a", "0xff9a3a3a"                 # the clear button
+        )
+        "Source/ChannelPanel.h"   = @("0xffa04a4a", "0xff4a8a4a")  # the mute and the solo
+        "Source/GroupPanel.h"     = @("0xffa04a4a", "0xff4a8a4a")  # the mute and the solo
+        "Source/SequencePanel.h"  = @("0xffa04a4a")                # a group's mute
+        "Source/FreqTableEditor.h" = @("0xff4a6a9a")               # the editor's own face
+        "Source/SampleExtractPanel.h" = @("0xff2f6f9f")            # the preview's face
+
+        # --- the tree's other hex values ---
+        "Source/GuerreroWorkbench.cpp" = @("0x6775a1")  # the tabs' radio group id
+    }
+}
+
+function Remove-CodeComments([string] $text) {
+    # the code without its comments and its string literals. A colour named
+    # in a comment paints nothing, and a colour inside a string is data.
+    #
+    # The block comments go first (a comment may hold a quote), then the
+    # strings (so a "//" inside a string does not start a comment), then the
+    # line comments.
+    $out = [regex]::Replace($text, '(?s)/\*.*?\*/', ' ')
+    $out = [regex]::Replace($out, '(?s)"(?:\\.|[^"\\])*"', '""')
+    $out = [regex]::Replace($out, '(?m)//.*$', ' ')
+    return $out
+}
+
+function Find-ColourValueViolations([hashtable] $contents, $rule) {
+    # B9: the colour values live in the theme registry. A production file may
+    # not write a colour value; the rule's list names the ones that may.
+    $violations = @()
+    $rx = [regex] '(?<![0-9a-fA-Fx])0x[0-9a-fA-F]{6}(?![0-9a-fA-F])|(?<![0-9a-fA-Fx])0x[0-9a-fA-F]{8}(?![0-9a-fA-F])|Colours::[A-Za-z_][A-Za-z0-9_]*'
+
+    foreach ($rel in ($contents.Keys | Sort-Object)) {
+        if ($rule.Exempt -contains $rel) { continue }
+        $allowed = @()
+        if ($rule.Allowed.ContainsKey($rel)) { $allowed = @($rule.Allowed[$rel]) }
+
+        $text = Remove-CodeComments $contents[$rel]
+        foreach ($line in ($text -split "`n")) {
+            foreach ($m in $rx.Matches($line)) {
+                $value = $m.Value
+                if ($allowed -contains $value) { continue }
+                $violations += "B9 $($rule.Name): $rel writes the colour value '$value', which is not in the rule's list"
+            }
+        }
+    }
+    return $violations
+}
+
+function Find-OrphanRoleViolations([hashtable] $contents, $registryRel, $rule) {
+    # B9, the other half: every role the registry names is read by at least
+    # one site. A role that nobody reads paints nothing: it is a name that
+    # can drift away from the look without anything noticing.
+    #
+    # The roles are the registry's own colour members - the ones that hold a
+    # colour. A site reads a role by naming it as a member, so the check is
+    # a member access somewhere in the production tree.
+    $violations = @()
+    if (-not $contents.ContainsKey($registryRel)) { return $violations }
+
+    $registry = Remove-CodeComments $contents[$registryRel]
+    $roles = @([regex]::Matches($registry, 'std::uint32_t\s+(\w+)\s*(\[\d+\])?\s*=') |
+               ForEach-Object { $_.Groups[1].Value } |
+               Sort-Object -Unique)
+
+    $body = @()
+    foreach ($rel in ($contents.Keys | Sort-Object)) {
+        if ($rel -eq $registryRel) { continue }
+        if ($rule.Doors -contains $rel) { continue }
+        $body += (Remove-CodeComments $contents[$rel])
+    }
+    $all = $body -join "`n"
+
+    foreach ($role in $roles) {
+        if ($all -notmatch "\.$role\b") {
+            $violations += "B9 $($rule.Name): the role '$role' is named in the registry but no site reads it"
+        }
+    }
+    return $violations
 }
 
 # ---------------------------------------------------------------- helpers ---
@@ -813,6 +988,100 @@ target_sources(UPICuitousPluginSmokeTest PRIVATE
     $results += @{ Name = "a surface that does not run the shared caption rule is a violation"
                    Ok = (($v -join " | ") -match "does not run the shared caption-tooltip rule") }
 
+    # B9: the colour values live in the theme registry. A production file may
+    # not write one; the rule's list names the ones that may.
+    $colourRule = @{
+        Name    = "the test theme tokens"
+        Exempt  = @("Source/ThemeRegistry.h")
+        Doors   = @()
+        Allowed = @{ "Source/Engine.cpp" = @("0xff5ac8fa") }
+    }
+
+    $cleanColours = @{ "Source/Engine.cpp" = "g.setColour (juce::Colour (upic::card_theme::look().fill));`n" }
+    $v = @(Find-ColourValueViolations $cleanColours $colourRule)
+    $results += @{ Name = "a production file that reads the registry has no violation"
+                   Ok = ($v.Count -eq 0) }
+
+    $hex = @{ "Source/Engine.cpp" = "g.setColour (juce::Colour (0xff123456));`n" }
+    $v = @(Find-ColourValueViolations $hex $colourRule)
+    $results += @{ Name = "a production file that writes a colour literal is a violation"
+                   Ok = ($v.Count -eq 1) }
+
+    $named = @{ "Source/Engine.cpp" = "g.setColour (juce::Colours::white);`n" }
+    $v = @(Find-ColourValueViolations $named $colourRule)
+    $results += @{ Name = "a production file that writes a named colour is a violation"
+                   Ok = ($v.Count -eq 1) }
+
+    $allowed = @{ "Source/Engine.cpp" = "g.setColour (juce::Colour (0xff5ac8fa));`n" }
+    $v = @(Find-ColourValueViolations $allowed $colourRule)
+    $results += @{ Name = "a colour the rule's list names is allowed"
+                   Ok = ($v.Count -eq 0) }
+
+    $comment = @{ "Source/Engine.cpp" = "// the old colour was 0xff123456`n" }
+    $v = @(Find-ColourValueViolations $comment $colourRule)
+    $results += @{ Name = "a colour named in a comment is not a violation"
+                   Ok = ($v.Count -eq 0) }
+
+    $blockComment = @{ "Source/Engine.cpp" = "/* the old colour was 0xff123456 */`n" }
+    $v = @(Find-ColourValueViolations $blockComment $colourRule)
+    $results += @{ Name = "a colour named in a block comment is not a violation"
+                   Ok = ($v.Count -eq 0) }
+
+    $exempt = @{ "Source/ThemeRegistry.h" = "0xff123456`n" }
+    $v = @(Find-ColourValueViolations $exempt $colourRule)
+    $results += @{ Name = "the registry itself may hold the values"
+                   Ok = ($v.Count -eq 0) }
+
+    $short = @{ "Source/Engine.cpp" = "const int flags = 0x1006;`n" }
+    $v = @(Find-ColourValueViolations $short $colourRule)
+    $results += @{ Name = "a hex value that is not a colour length is not a violation"
+                   Ok = ($v.Count -eq 0) }
+
+    $alpha = @{ "Source/Engine.cpp" = "g.setColour (juce::Colour (0xff123456).withAlpha (0.5f));`n" }
+    $v = @(Find-ColourValueViolations $alpha $colourRule)
+    $results += @{ Name = "an alpha modifier does not hide the colour"
+                   Ok = ($v.Count -eq 1) }
+
+    # B9, the other half: every role the registry names is read by a site.
+    $registryText = @'
+        struct PlotLook
+        {
+            std::uint32_t gridLine = 0;
+            std::uint32_t curve = 0;
+        };
+'@
+    $read = @{ "Source/ThemeRegistry.h" = $registryText
+               "Source/Engine.cpp" = "g.setColour (juce::Colour (upic::plot_theme::look().gridLine));`n" }
+    $v = @(Find-OrphanRoleViolations $read "Source/ThemeRegistry.h" $colourRule)
+    $results += @{ Name = "a role a site reads is not an orphan"
+                   Ok = ($v.Count -eq 1) -and ($v[0] -match "'curve'") }
+
+    $all = @{ "Source/ThemeRegistry.h" = $registryText
+              "Source/Engine.cpp" = "g.setColour (juce::Colour (upic::plot_theme::look().gridLine));`n
+                                     g.setColour (juce::Colour (upic::plot_theme::look().curve));`n" }
+    $v = @(Find-OrphanRoleViolations $all "Source/ThemeRegistry.h" $colourRule)
+    $results += @{ Name = "a registry whose every role is read has no orphan"
+                   Ok = ($v.Count -eq 0) }
+
+    $none = @{ "Source/ThemeRegistry.h" = $registryText
+               "Source/Engine.cpp" = "// nothing reads the roles`n" }
+    $v = @(Find-OrphanRoleViolations $none "Source/ThemeRegistry.h" $colourRule)
+    $results += @{ Name = "a role nobody reads is an orphan"
+                   Ok = ($v.Count -eq 2) }
+
+    $doorRule = @{
+        Name    = "the test theme tokens"
+        Exempt  = @("Source/ThemeRegistry.h")
+        Doors   = @("Source/PlotTheme.h")
+        Allowed = @{}
+    }
+    $doorOnly = @{ "Source/ThemeRegistry.h" = $registryText
+                   "Source/PlotTheme.h" = "return theme_registry::active().plot;`n"
+                   "Source/Engine.cpp" = "g.setColour (juce::Colour (upic::plot_theme::look().gridLine));`n" }
+    $v = @(Find-OrphanRoleViolations $doorOnly "Source/ThemeRegistry.h" $doorRule)
+    $results += @{ Name = "a role only its own door names is an orphan"
+                   Ok = ($v.Count -eq 1) -and ($v[0] -match "'curve'") }
+
     $failed = 0
     foreach ($r in $results) {
         if ($r.Ok) { if (-not $Quiet) { Write-Host "PASS  $($r.Name)" } }
@@ -878,6 +1147,28 @@ foreach ($rel in $surfaceFiles) {
 }
 $violations += Find-SurfaceRoleViolations $surfaceContents
 
+# B9: the colour values live in the theme registry. Every production file
+# outside the selftests is scanned, and the rule's list names the values
+# that are allowed to stay where they are.
+$colourFiles = @()
+$colourDir = Join-Path $root "Source"
+if (Test-Path $colourDir) {
+    $colourFiles = @(Get-ChildItem $colourDir -Recurse -File |
+                     Where-Object { $_.Extension -in @(".h", ".cpp") } |
+                     Where-Object { $_.FullName -notmatch '[\\/]SelfTests[\\/]' } |
+                     Sort-Object FullName |
+                     ForEach-Object { "Source/" + ($_.FullName.Substring($colourDir.Length + 1) -replace '\\', '/') })
+}
+$colourContents = @{}
+foreach ($rel in $colourFiles) {
+    $p = Join-Path $root ($rel -replace '/', '\')
+    if (Test-Path $p) {
+        $colourContents[$rel] = [IO.File]::ReadAllText($p, [Text.Encoding]::UTF8)
+    }
+}
+$violations += Find-ColourValueViolations $colourContents $colourValueRule
+$violations += Find-OrphanRoleViolations $colourContents "Source/ThemeRegistry.h" $colourValueRule
+
 if ($violations.Count -gt 0) {
     Write-Host "dependency-boundary violations:" -ForegroundColor Red
     foreach ($v in $violations) { Write-Host "  $v" -ForegroundColor Red }
@@ -918,6 +1209,8 @@ $ruleLines += , @{ Ids = @("B7")
                    Text = "B7 no production translation unit calls a *ForTest accessor (the screenshot harness in Main.cpp is the one entry point)" }
 $ruleLines += , @{ Ids = @("B8")
                    Text = "B8 the two surfaces read the shared token set (the workbench and the composition laboratory name the shared roles)" }
+$ruleLines += , @{ Ids = @("B9")
+                   Text = "B9 no production file writes a colour value ($($colourFiles.Count) files; the theme registry holds the values)" }
 
 foreach ($r in $ruleLines) { Write-Host "    $($r.Text)" }
 

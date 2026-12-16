@@ -11,6 +11,7 @@
 #include "UpicTheme.h"
 #include "Waveform.h"
 #include "ControlTheme.h"
+#include "SampleTheme.h"
 #include "TextTheme.h"
 #include "TypeTheme.h"   // R5.26: the app's typography, at an edge of its own
 #include "UiMetrics.h"
@@ -357,13 +358,13 @@ public:
     //=== the drawing ========================================================
     void paint (juce::Graphics& g) override
     {
-        g.fillAll (juce::Colour (0xff20202a));
+        g.fillAll (juce::Colour (upic::sample_theme::look().panelFill));
 
         auto wave = getLocalBounds().reduced (8).withTrimmedTop (infoHeight + 8)
                                           .withTrimmedBottom (buttonBarHeight() + 8);
         if (wave.getWidth() <= 8 || wave.getHeight() <= 8) return;
 
-        g.setColour (juce::Colour (0xff2c2c38));
+        g.setColour (juce::Colour (upic::sample_theme::look().plotFill));
         g.fillRect (wave);
 
         if (! hasMaterial())
@@ -386,11 +387,11 @@ public:
             const double x1 = (double) (cycleInfo.startSample + cycleInfo.lengthSamples) / (double) n;
             const auto band = wave.withX ((int) std::lround (wave.getX() + x0 * wave.getWidth()))
                                    .withWidth (juce::jmax (2, (int) std::lround ((x1 - x0) * wave.getWidth())));
-            g.setColour (juce::Colour (0xff5ac8fa).withAlpha (0.18f));
+            g.setColour (juce::Colour (upic::sample_theme::look().cycleBand).withAlpha (0.18f));
             g.fillRect (band);
         }
 
-        g.setColour (juce::Colour (0xff9a9aa5));
+        g.setColour (juce::Colour (upic::sample_theme::look().trace));
         for (int px = 0; px < wave.getWidth(); px += 2)
         {
             const int i0 = (int) ((juce::int64) px * n / wave.getWidth());

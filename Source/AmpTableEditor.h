@@ -8,6 +8,7 @@
 #include "CurvePlot.h"
 #include "ListTheme.h"
 #include "ControlTheme.h"
+#include "PlotTheme.h"
 #include "TextTheme.h"
 #include "TypeTheme.h"   // R5.26: the app's typography, at an edge of its own
 #include "UiMetrics.h"
@@ -219,7 +220,7 @@ public:
                                 upic::card_theme::look().radius, upic::card_theme::look().borderWidth);
 
         g.setFont (upic::type_theme::font (upic::type_theme::look().title));
-        g.setColour (juce::Colour (0xffc8c8d0));
+        g.setColour (juce::Colour (upic::card_theme::look().title));
         g.drawText ("Amplitude tables", card.reduced (18, 0).removeFromTop (titleH),
                     juce::Justification::centredLeft);
 
@@ -254,7 +255,7 @@ public:
         const auto plot = plotRect();
         g.setColour (juce::Colour (upic::canvas_theme::look().overlay.fill));
         g.fillRect (plot);
-        g.setColour (juce::Colour (0xff2a2a36));
+        g.setColour (juce::Colour (upic::plot_theme::look().gridLine));
         for (int q = 1; q < 4; ++q)
         {
             const float x = upic::curve_plot::xFor (curvePlot(), (float) q / 4.0f);
@@ -266,7 +267,7 @@ public:
         g.drawRect (plot, upic::canvas_theme::look().borderWidth);
 
         // the identity diagonal (what "no table" means)
-        g.setColour (juce::Colour (0x506a7a96));
+        g.setColour (juce::Colour (upic::plot_theme::look().diagonal));
         g.drawLine (plot.getX(), plot.getBottom(), plot.getRight(), plot.getY(), 1.0f);
 
         // the curve: from the selected table, or the drag preview
@@ -279,11 +280,11 @@ public:
             path.startNewSubPath (xFor ((*pts)[0].x), yFor ((*pts)[0].y));
             for (size_t i = 1; i < pts->size(); ++i)
                 path.lineTo (xFor ((*pts)[i].x), yFor ((*pts)[i].y));
-            g.setColour (juce::Colour (0xff5ac8fa));
+            g.setColour (juce::Colour (upic::plot_theme::look().curve));
             g.strokePath (path, juce::PathStrokeType (2.0f));
         }
 
-        g.setColour (juce::Colour (0xff7a7a88));
+        g.setColour (juce::Colour (upic::text_theme::look().muted));
         g.setFont (upic::type_theme::font (upic::type_theme::look().caption));
         g.drawText ("envelope output ->", juce::Rectangle<float> (plot.getX(),
                                                                   plot.getBottom() + 2.0f,

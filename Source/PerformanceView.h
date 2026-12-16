@@ -9,6 +9,8 @@
 #include "CanvasTheme.h"
 #include "CurvePlot.h"
 #include "ControlTheme.h"
+#include "PlotTheme.h"
+#include "TextTheme.h"
 #include "TypeTheme.h"   // R5.26: the app's typography, at an edge of its own
 #include "UiMetrics.h"
 
@@ -421,14 +423,14 @@ public:
                                 upic::card_theme::look().radius, upic::card_theme::look().borderWidth);
 
         g.setFont (upic::type_theme::font (upic::type_theme::look().title));
-        g.setColour (juce::Colour (0xffc8c8d0));
+        g.setColour (juce::Colour (upic::card_theme::look().title));
         g.drawText ("Performance", card.reduced (18, 0).removeFromTop (titleH),
                     juce::Justification::centredLeft);
 
         // the trajectory
         paintTrajectory (g, plotRect());
 
-        g.setColour (juce::Colour (0xff7a7a88));
+        g.setColour (juce::Colour (upic::text_theme::look().muted));
         g.setFont (upic::type_theme::font (upic::type_theme::look().caption));
         g.drawText (footerText(), card.reduced (18, 0).removeFromBottom (18),
                     juce::Justification::centredLeft);
@@ -575,9 +577,9 @@ private:
         for (int p = 0; p < pages; ++p)
         {
             const float y = plot.getBottom() - (float) p * laneH;
-            g.setColour (juce::Colour (0xff2a2a36));
+            g.setColour (juce::Colour (upic::plot_theme::look().gridLine));
             g.drawHorizontalLine ((int) y, plot.getX(), plot.getRight());
-            g.setColour (juce::Colour (0xff7a7a88));
+            g.setColour (juce::Colour (upic::text_theme::look().muted));
             g.drawText ("page " + juce::String (p + 1),
                         juce::Rectangle<float> (plot.getX() + 4.0f, y - 11.0f, 70.0f, 10.0f),
                         juce::Justification::centredLeft);
@@ -597,7 +599,7 @@ private:
                 if (! started) { path.startNewSubPath (x, y); started = true; }
                 else path.lineTo (x, y);
             }
-            g.setColour (juce::Colour (0xff5ac8fa));
+            g.setColour (juce::Colour (upic::plot_theme::look().curve));
             g.strokePath (path, juce::PathStrokeType (1.8f));
         }
 
@@ -608,11 +610,11 @@ private:
             const float y = yFor (trail.empty() ? TrailPoint { currentPage, playheadSec, 0.0 }
                                                 : trail.back(),
                                   pages, laneH, plot);
-            g.setColour (juce::Colour (0xffffd060));
+            g.setColour (juce::Colour (upic::plot_theme::look().playhead));
             g.fillEllipse (x - 4.0f, y - 4.0f, 8.0f, 8.0f);
         }
 
-        g.setColour (juce::Colour (0xff7a7a88));
+        g.setColour (juce::Colour (upic::text_theme::look().muted));
         g.setFont (upic::type_theme::font (upic::type_theme::look().caption));
         g.drawText (trail.empty() ? "The playhead's path appears here while it plays"
                                   : juce::String ((int) trail.size()) + " samples",

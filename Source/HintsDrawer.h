@@ -88,7 +88,7 @@ struct HintsDrawer : juce::Component
                                 upic::card_theme::look().borderWidth);
 
         g.setFont (upic::type_theme::font (upic::type_theme::look().title));
-        g.setColour (juce::Colour (0xffc8c8d0));
+        g.setColour (juce::Colour (upic::card_theme::look().title));
         g.drawText ("Hints", card.reduced (12, 0).removeFromTop (titleH),
                     juce::Justification::centredLeft);
 

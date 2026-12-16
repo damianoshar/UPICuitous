@@ -257,7 +257,7 @@ public:
                                 upic::card_theme::look().radius, upic::card_theme::look().borderWidth);
 
         g.setFont (upic::type_theme::font (upic::type_theme::look().title));
-        g.setColour (juce::Colour (0xffc8c8d0));
+        g.setColour (juce::Colour (upic::card_theme::look().title));
         g.drawText ("Arc groups", card.reduced (18, 0).removeFromTop (titleH),
                     juce::Justification::centredLeft);
 
@@ -291,13 +291,13 @@ public:
 
         if (shownGroups.empty())
         {
-            g.setColour (juce::Colour (0xff7a7a88));
+            g.setColour (juce::Colour (upic::text_theme::look().muted));
             g.setFont (upic::type_theme::font (upic::type_theme::look().small));
             g.drawFittedText ("No groups yet. Select arcs and press New,\n"
                               "then Add sel.",
                               list.reduced (10), juce::Justification::centred, 3);
         }
-        g.setColour (juce::Colour (0xff7a7a88));
+        g.setColour (juce::Colour (upic::text_theme::look().muted));
         g.setFont (upic::type_theme::font (upic::type_theme::look().caption));
         g.drawText ("groups never change the arcs' own data",
                     card.reduced (18, 0).removeFromBottom (16),

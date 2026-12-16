@@ -280,8 +280,8 @@ void MainComponent::buildSieveControls()
     sieveMEdit.setName("sieveMEdit");
     sieveREdit.setName("sieveREdit");
     sieveBtn.setName("sieveBtn");
-    sieveMEdit.setTextToShowWhenEmpty("m=12", juce::Colour(0xff6a6a76));
-    sieveREdit.setTextToShowWhenEmpty("0,7", juce::Colour(0xff6a6a76));
+    sieveMEdit.setTextToShowWhenEmpty("m=12", juce::Colour(upic::text_theme::look().placeholder));
+    sieveREdit.setTextToShowWhenEmpty("0,7", juce::Colour(upic::text_theme::look().placeholder));
     sieveMEdit.setFont (upic::type_theme::font (upic::type_theme::look().body));
     sieveREdit.setFont (upic::type_theme::font (upic::type_theme::look().body));
     sieveMEdit.setText("12");

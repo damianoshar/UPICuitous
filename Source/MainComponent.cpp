@@ -310,7 +310,7 @@ void MainComponent::buildTransportControls()
         l->setColour(juce::Label::textColourId, juce::Colour(upic::text_theme::look().strong));
         // the label is plain text on the toolbar card (the reference's
         // labels carry no plate of their own)
-        l->setColour(juce::Label::backgroundColourId, juce::Colours::transparentBlack);
+        l->setColour(juce::Label::backgroundColourId, juce::Colour(upic::text_theme::look().labelBackground));
         addAndMakeVisible(l);
     }
     scrubLenSlider.setTextValueSuffix(" ms");
@@ -348,7 +348,7 @@ void MainComponent::buildTransportControls()
     grainLab.setJustificationType(juce::Justification::centredRight);
     grainLab.setFont (upic::type_theme::font (upic::type_theme::look().section));
     grainLab.setColour(juce::Label::textColourId, juce::Colour(upic::text_theme::look().strong));
-    grainLab.setColour(juce::Label::backgroundColourId, juce::Colours::transparentBlack);
+    grainLab.setColour(juce::Label::backgroundColourId, juce::Colour(upic::text_theme::look().labelBackground));
     addAndMakeVisible(grainLab);
     grainSlider.setNumDecimalPlacesToDisplay(0);
     grainSlider.setName ("grainSlider");
@@ -377,7 +377,7 @@ void MainComponent::buildTransportControls()
     dragSmoothLab.setJustificationType(juce::Justification::centredRight);
     dragSmoothLab.setFont (upic::type_theme::font (upic::type_theme::look().section));
     dragSmoothLab.setColour(juce::Label::textColourId, juce::Colour(upic::text_theme::look().strong));
-    dragSmoothLab.setColour(juce::Label::backgroundColourId, juce::Colours::transparentBlack);
+    dragSmoothLab.setColour(juce::Label::backgroundColourId, juce::Colour(upic::text_theme::look().labelBackground));
     addAndMakeVisible(dragSmoothLab);
     dragSmoothSlider.setNumDecimalPlacesToDisplay(0);
     dragSmoothSlider.setName ("dragSmoothSlider");
@@ -481,16 +481,16 @@ void MainComponent::buildSettingsOverlay()
 
     midiSectionLab.setName("midiSectionLab");
     midiSectionLab.setFont (upic::type_theme::font (upic::type_theme::look().heading));
-    midiSectionLab.setColour(juce::Label::textColourId, juce::Colour(0xffe0a040));
+    midiSectionLab.setColour(juce::Label::textColourId, juce::Colour(upic::text_theme::look().warning));
     oscSectionLab.setName("oscSectionLab");
     oscSectionLab.setFont (upic::type_theme::font (upic::type_theme::look().heading));
-    oscSectionLab.setColour(juce::Label::textColourId, juce::Colour(0xff64d2ff));
+    oscSectionLab.setColour(juce::Label::textColourId, juce::Colour(upic::text_theme::look().accent));
     settingsOverlay.addAndMakeVisible(midiSectionLab);
     settingsOverlay.addAndMakeVisible(oscSectionLab);
 
     oscStatusLab.setName("oscStatusLab");
     oscStatusLab.setFont (upic::type_theme::font (upic::type_theme::look().body));
-    oscStatusLab.setColour(juce::Label::textColourId, juce::Colour(0xff9a9aa6));
+    oscStatusLab.setColour(juce::Label::textColourId, juce::Colour(upic::text_theme::look().status));
     oscStatusLab.setJustificationType(juce::Justification::centredLeft);
     settingsOverlay.addAndMakeVisible(oscStatusLab);
 
@@ -667,7 +667,7 @@ void MainComponent::buildLiveControls()
     liveGrainLab.setJustificationType(juce::Justification::centredRight);
     liveGrainLab.setFont (upic::type_theme::font (upic::type_theme::look().section));
     liveGrainLab.setColour(juce::Label::textColourId, juce::Colour(upic::text_theme::look().strong));
-    liveGrainLab.setColour(juce::Label::backgroundColourId, juce::Colours::transparentBlack);
+    liveGrainLab.setColour(juce::Label::backgroundColourId, juce::Colour(upic::text_theme::look().labelBackground));
     liveGrainSlider.setName("liveGrainSlider");
     liveGrainSlider.setNumDecimalPlacesToDisplay(0);
     liveGrainSlider.setTextValueSuffix(" ms");

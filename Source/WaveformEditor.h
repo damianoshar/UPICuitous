@@ -2,6 +2,7 @@
 #include <JuceHeader.h>
 #include "UpicModel.h"
 #include "CanvasTheme.h"
+#include "PlotTheme.h"
 #include "TypeTheme.h"   // R5.26: the app's typography, at an edge of its own
 
 // Drawable single-cycle wavetable editor (1024 samples).
@@ -48,7 +49,7 @@ public:
     {
         g.fillAll (upic::uiBackground());
         auto r = getLocalBounds().toFloat();
-        g.setColour(juce::Colour(0xff8a8a99));
+        g.setColour(juce::Colour(upic::plot_theme::look().heading));
         g.setFont (upic::type_theme::font (upic::type_theme::look().small));
         g.drawSingleLineText(sampleSlots != nullptr ? "MATERIAL (sample - drag the edges to trim)"
                                                     : "WAVETABLE (draw / drag)",
@@ -62,7 +63,7 @@ public:
         if (const upic::SampleSlot* s = currentSample(); s != nullptr && s->data != nullptr)
         {
             const auto& buf = *s->data;
-            g.setColour(juce::Colour(0xff2e2e3a));
+            g.setColour(juce::Colour(upic::plot_theme::look().zeroLine));
             g.drawHorizontalLine((int) plot.getCentreY(), plot.getX(), plot.getRight());
 
             const int n = buf.getNumSamples();
@@ -88,7 +89,8 @@ public:
                     mn = juce::jmin(mn, v); mx = juce::jmax(mx, v);
                 }
                 const bool outside = (a < rStart || a >= rEnd);
-                g.setColour(outside ? juce::Colour(0xff2a5a70) : juce::Colour(0xff64d2ff));
+                g.setColour(outside ? juce::Colour(upic::plot_theme::look().sampleOutside)
+                                    : juce::Colour(upic::plot_theme::look().sampleInside));
                 g.drawVerticalLine((int) (plot.getX() + (float) px),
                                    plot.getCentreY() - mx * halfH,
                                    plot.getCentreY() - mn * halfH);
@@ -99,14 +101,14 @@ public:
             {
                 const float x0 = edgeX (*s, rStart, plot);
                 const float x1 = edgeX (*s, rEnd, plot);
-                g.setColour(juce::Colour(0xffffd166));
+                g.setColour(juce::Colour(upic::plot_theme::look().handle));
                 g.drawVerticalLine((int) x0, plot.getY(), plot.getBottom());
                 g.drawVerticalLine((int) x1, plot.getY(), plot.getBottom());
                 g.fillRect(juce::Rectangle<float> (x0 - 2.0f, plot.getY(), 4.0f, 7.0f));
                 g.fillRect(juce::Rectangle<float> (x1 - 2.0f, plot.getY(), 4.0f, 7.0f));
             }
 
-            g.setColour(juce::Colour(0xffc9c9d4));
+            g.setColour(juce::Colour(upic::plot_theme::look().caption));
             g.setFont (upic::type_theme::font (upic::type_theme::look().caption));
             juce::String info = s->name + "  " + juce::String(s->durationSec(), 1) + "s @ "
                               + juce::String((int) s->sampleRate) + "Hz  [slot " + juce::String(s->id) + "]";
@@ -126,17 +128,17 @@ public:
             if (playhead >= 0.0 && playhead <= 1.0)
             {
                 int px = (int) (plot.getX() + playhead * plot.getWidth());
-                g.setColour(juce::Colour(0xffffd166));
+                g.setColour(juce::Colour(upic::plot_theme::look().handle));
                 g.drawVerticalLine(px, plot.getY(), plot.getBottom());
             }
             return;
         }
 
         const upic::Waveform* w = current();
-        if (w == nullptr) { g.setColour(juce::Colours::grey); g.drawSingleLineText("no waveform", (int)plot.getX()+8, (int)plot.getCentreY()); return; }
+        if (w == nullptr) { g.setColour(juce::Colour(upic::plot_theme::look().empty)); g.drawSingleLineText("no waveform", (int)plot.getX()+8, (int)plot.getCentreY()); return; }
 
         // zero line
-        g.setColour(juce::Colour(0xff2e2e3a));
+        g.setColour(juce::Colour(upic::plot_theme::look().zeroLine));
         g.drawHorizontalLine((int)plot.getCentreY(), plot.getX(), plot.getRight());
 
         // ghost of other waves faint
@@ -147,7 +149,7 @@ public:
         const int n = (int) w->samples.size();
         if (n <= 0)
         {
-            g.setColour(juce::Colours::grey);
+            g.setColour(juce::Colour(upic::plot_theme::look().empty));
             g.drawSingleLineText("no waveform", (int) plot.getX() + 8, (int) plot.getCentreY());
             return;
         }
@@ -168,7 +170,7 @@ public:
         g.setColour(w->colour.withAlpha(0.25f)); g.fillPath(fill);
         g.setColour(w->colour); g.strokePath(p, juce::PathStrokeType(1.6f));
 
-        g.setColour(juce::Colour(0xffc9c9d4));
+        g.setColour(juce::Colour(upic::plot_theme::look().caption));
         g.setFont (upic::type_theme::font (upic::type_theme::look().caption));
         g.drawSingleLineText(w->name + "  [" + juce::String(w->id) + "]", (int)plot.getX() + 6, (int)plot.getBottom() - 6);
     }

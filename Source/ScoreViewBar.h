@@ -62,7 +62,7 @@ public:
         }
         for (auto* e : { &timeEdit, &freqEdit })
         {
-            e->setTextToShowWhenEmpty ("-", juce::Colour (0xff7a7a86));
+            e->setTextToShowWhenEmpty ("-", juce::Colour (upic::text_theme::look().dim));
             e->setEnabled (false);
         }
         timeEdit.setTooltip ("The selected point's time (ms) - Enter writes it");

@@ -3,6 +3,7 @@
 #include <functional>
 #include <vector>
 #include "UpicTheme.h"
+#include "ArcListTheme.h"
 #include "UiMetrics.h"        // P3: the width roles the layout and the paint share
 #include "UpicButtonIcons.h"  // P3: the named control roles
 #include "UpicLookAndFeel.h"  // P3: the measurement the row's widths come from
@@ -292,7 +293,7 @@ public:
             const auto c = list[(size_t) selected].colour;
             g.setColour (c);
             g.fillRoundedRectangle (swatch.toFloat(), 2.0f);
-            g.setColour (juce::Colours::black.withAlpha (0.55f));
+            g.setColour(juce::Colour(upic::arc_list_theme::look().swatchFrame).withAlpha (0.55f));
             g.drawRoundedRectangle (swatch.toFloat(), 2.0f, 1.0f);
         }
     }

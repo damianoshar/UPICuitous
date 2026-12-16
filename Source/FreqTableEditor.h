@@ -7,6 +7,8 @@
 #include "CanvasTheme.h"
 #include "CurvePlot.h"
 #include "ControlTheme.h"
+#include "PlotTheme.h"
+#include "TextTheme.h"
 #include "TypeTheme.h"   // R5.26: the app's typography, at an edge of its own
 #include "UiMetrics.h"
 
@@ -159,7 +161,7 @@ public:
                                 upic::card_theme::look().radius, upic::card_theme::look().borderWidth);
 
         g.setFont (upic::type_theme::font (upic::type_theme::look().title));
-        g.setColour (juce::Colour (0xffc8c8d0));
+        g.setColour (juce::Colour (upic::card_theme::look().title));
         g.drawText (title, card.reduced (18, 0).removeFromTop (titleH),
                     juce::Justification::centredLeft);
 
@@ -174,14 +176,14 @@ public:
         for (int oct = (int) std::ceil (loLog); oct <= (int) std::floor (hiLog); ++oct)
         {
             const float yy = yForLog2 ((double) oct);
-            g.setColour (juce::Colour (0xff2a2a36));
+            g.setColour (juce::Colour (upic::plot_theme::look().gridLine));
             g.drawHorizontalLine ((int) yy, plot.getX(), plot.getRight());
-            g.setColour (juce::Colour (0xff7a7a88));
+            g.setColour (juce::Colour (upic::text_theme::look().muted));
             g.drawText (juce::String (std::lround (std::exp2 ((double) oct))) + " Hz",
                         juce::Rectangle<float> (plot.getX() + 4.0f, yy - 11.0f, 70.0f, 10.0f),
                         juce::Justification::centredLeft);
         }
-        g.setColour (juce::Colour (0xff2a2a36));
+        g.setColour (juce::Colour (upic::plot_theme::look().gridLine));
         for (int q = 0; q <= 4; ++q)
         {
             const float xx = xForNorm ((float) q / 4.0f);
@@ -194,7 +196,7 @@ public:
         g.setColour (juce::Colour (upic::canvas_theme::look().overlay.border));
         g.drawRect (plot, upic::canvas_theme::look().borderWidth);
         g.setFont (upic::type_theme::font (upic::type_theme::look().caption));
-        g.setColour (juce::Colour (0xff7a8aa8));
+        g.setColour (juce::Colour (upic::plot_theme::look().captionRange));
         g.drawText (juce::String (sLo, 1) + " - " + juce::String (sHi, 1) + " Hz",
                     juce::Rectangle<float> (plot.getRight() - 130.0f, plot.getBottom() + 2.0f,
                                             126.0f, 12.0f),
@@ -216,18 +218,19 @@ public:
             path.startNewSubPath (xForNorm (0.0f), yForLog2 (std::log2 (sLo)));
             path.lineTo (xForNorm (1.0f), yForLog2 (std::log2 (sHi)));
         }
-        g.setColour (usePts || dragging ? juce::Colour (0xff5ac8fa) : juce::Colour (0x805ac8fa));
+        g.setColour (usePts || dragging ? juce::Colour (upic::plot_theme::look().curve)
+                                        : juce::Colour (upic::plot_theme::look().curveFaint));
         g.strokePath (path, juce::PathStrokeType (2.0f));
 
         if (shownDef.inverted || invertBtn.getToggleState())
         {
-            g.setColour (juce::Colour (0xffc07830));
+            g.setColour (juce::Colour (upic::plot_theme::look().captionWarning));
             g.setFont (upic::type_theme::font (upic::type_theme::look().caption));
             g.drawText ("inverted", plot.reduced (6.0f).removeFromBottom (14.0f),
                         juce::Justification::centredRight);
         }
 
-        g.setColour (juce::Colour (0xff7a7a88));
+        g.setColour (juce::Colour (upic::text_theme::look().muted));
         g.setFont (upic::type_theme::font (upic::type_theme::look().caption));
         g.drawText ("drawing position  (bottom -> top of the page)",
                     juce::Rectangle<float> (plot.getX(), plot.getBottom() + 2.0f,

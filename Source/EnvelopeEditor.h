@@ -2,6 +2,8 @@
 #include <JuceHeader.h>
 #include "UpicModel.h"
 #include "CanvasTheme.h"
+#include "PlotTheme.h"
+#include "TextTheme.h"
 #include "TypeTheme.h"   // R5.26: the app's typography, at an edge of its own
 #include "CurvePlot.h"
 #include "UiMetrics.h"        // P3: the width roles the layout and the paint share
@@ -214,7 +216,7 @@ public:
         updateButtons();   // a preset applied elsewhere may have changed the count
         g.fillAll (upic::uiBackground());
         auto r = getLocalBounds().toFloat();
-        g.setColour(juce::Colour(0xff8a8a99));
+        g.setColour(juce::Colour(upic::plot_theme::look().heading));
         g.setFont (upic::type_theme::font (upic::type_theme::look().small));
         const upic::Envelope* e = current();
         g.drawSingleLineText("ENVELOPE"
@@ -257,13 +259,14 @@ public:
         {
             auto q = toPixel(e->points[i], plot);
             const bool isSel = isSelected((int) i);
-            g.setColour(isSel ? juce::Colours::white : e->colour.brighter(0.4f));
+            g.setColour(isSel ? juce::Colour(upic::text_theme::look().strong)
+                              : e->colour.brighter(0.4f));
             g.fillEllipse(q.x - 4, q.y - 4, 8, 8);
-            g.setColour(juce::Colours::black.withAlpha(0.6f));
+            g.setColour(juce::Colour(upic::text_theme::look().onAccent).withAlpha(0.6f));
             g.drawEllipse(q.x - 4, q.y - 4, 8, 8, 1.0f);
             if (isSel)
             {
-                g.setColour(juce::Colours::white);
+                g.setColour(juce::Colour(upic::text_theme::look().strong));
                 g.drawEllipse(q.x - 7, q.y - 7, 14, 14, 1.5f);
             }
         }
@@ -272,12 +275,12 @@ public:
         if (candX >= 0.0f)
         {
             auto q = toPixel({ candX, e->valueAt(candX) }, plot);
-            g.setColour(juce::Colours::white.withAlpha(0.85f));
+            g.setColour(juce::Colour(upic::text_theme::look().strong).withAlpha(0.85f));
             g.drawEllipse(q.x - 5, q.y - 5, 10, 10, 1.2f);
             g.drawLine(q.x, q.y - 9, q.x, q.y + 9, 1.0f);
         }
 
-        g.setColour(juce::Colour(0xffc9c9d4)); g.setFont (upic::type_theme::font (upic::type_theme::look().caption));
+        g.setColour(juce::Colour(upic::plot_theme::look().caption)); g.setFont (upic::type_theme::font (upic::type_theme::look().caption));
         g.drawSingleLineText(e->name + "  [" + juce::String(e->id) + "]", (int)plot.getX() + 6, (int)plot.getBottom() - 6);
     }
 

@@ -7,6 +7,7 @@
 #include "CurvePlot.h"
 #include "ListTheme.h"
 #include "ControlTheme.h"
+#include "PlotTheme.h"
 #include "TextTheme.h"
 #include "TypeTheme.h"   // R5.26: the app's typography, at an edge of its own
 #include "UiMetrics.h"
@@ -129,11 +130,11 @@ public:
         // reached at all - they could not even be selected.
         listScrollBar.setName ("chScrollBar");
         listScrollBar.setColour (juce::ScrollBar::backgroundColourId,
-                                 juce::Colour (0xff14141a));
+                                 juce::Colour (upic::list_theme::look().scrollBackground));
         listScrollBar.setColour (juce::ScrollBar::thumbColourId,
-                                 juce::Colour (0xff5a6a8a));
+                                 juce::Colour (upic::list_theme::look().scrollThumb));
         listScrollBar.setColour (juce::ScrollBar::trackColourId,
-                                 juce::Colour (0xff24242c));
+                                 juce::Colour (upic::list_theme::look().scrollTrack));
         listScrollBar.setSingleStepSize (1.0);
         listScrollBar.setAutoHide (true);
         listScrollBar.addListener (this);
@@ -277,7 +278,7 @@ public:
                                 upic::card_theme::look().radius, upic::card_theme::look().borderWidth);
 
         g.setFont (upic::type_theme::font (upic::type_theme::look().title));
-        g.setColour (juce::Colour (0xffc8c8d0));
+        g.setColour (juce::Colour (upic::card_theme::look().title));
         g.drawText ("Mixer channels", card.reduced (18, 0).removeFromTop (titleH),
                     juce::Justification::centredLeft);
 
@@ -306,7 +307,7 @@ public:
         }
         if (shown.empty())
         {
-            g.setColour (juce::Colour (0xff7a7a88));
+            g.setColour (juce::Colour (upic::text_theme::look().muted));
             g.setFont (upic::type_theme::font (upic::type_theme::look().small));
             g.drawFittedText ("No channels. Arcs play on Main.\nPress New to add one.",
                               list.reduced (10), juce::Justification::centred, 3);
@@ -317,7 +318,7 @@ public:
         g.fillRect (plot);
         g.setColour (juce::Colour (upic::canvas_theme::look().overlay.border));
         g.drawRect (plot, upic::canvas_theme::look().borderWidth);
-        g.setColour (juce::Colour (0xff2a2a36));
+        g.setColour (juce::Colour (upic::plot_theme::look().gridLine));
         for (int q = 1; q < 4; ++q)
             g.drawHorizontalLine ((int) (plot.getY() + plot.getHeight() * (float) q / 4.0f),
                                   plot.getX(), plot.getRight());
@@ -331,15 +332,15 @@ public:
             path.startNewSubPath (xFor ((*pts)[0].x), yFor ((*pts)[0].y));
             for (size_t i = 1; i < pts->size(); ++i)
                 path.lineTo (xFor ((*pts)[i].x), yFor ((*pts)[i].y));
-            g.setColour (juce::Colour (0xff5ac8fa));
+            g.setColour (juce::Colour (upic::plot_theme::look().curve));
             g.strokePath (path, juce::PathStrokeType (2.0f));
         }
         else
         {
-            g.setColour (juce::Colour (0x605ac8fa));
+            g.setColour (juce::Colour (upic::plot_theme::look().reference));
             g.drawHorizontalLine ((int) yFor (1.0f), plot.getX(), plot.getRight());
         }
-        g.setColour (juce::Colour (0xff7a7a88));
+        g.setColour (juce::Colour (upic::text_theme::look().muted));
         g.setFont (upic::type_theme::font (upic::type_theme::look().caption));
         g.drawText ("channel gain curve (draw, or use a preset)",
                     juce::Rectangle<float> (plot.getX(), plot.getBottom() + 2.0f,

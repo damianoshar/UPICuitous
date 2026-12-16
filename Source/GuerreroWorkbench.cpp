@@ -10,6 +10,7 @@
 #include "UiMetrics.h"
 #include "UpicButtonIcons.h"
 #include "UpicCaptionTooltips.h"
+#include "WorkbenchTheme.h"
 
 #include "guerrero/core/RhythmicRealization.h"
 #include "guerrero/core/ThreadTransforms.h"
@@ -32,6 +33,9 @@ namespace upic
     // own widths stay where they are, because they are the content's widths.
     namespace srf = upic::ui_metrics::surfaces;
     namespace met = upic::ui_metrics;
+
+    // P8: the workbench's colours come from the shared token table too.
+    namespace wb = upic::workbench_theme;
 
     namespace
     {
@@ -387,7 +391,7 @@ namespace upic
     {
         title.setText ("Guerrero workbench", juce::dontSendNotification);
         title.setFont (upic::type_theme::font (upic::type_theme::look().warningTitle));
-        title.setColour (juce::Label::textColourId, juce::Colour (0xffe8e8f0));
+        title.setColour (juce::Label::textColourId, juce::Colour (wb::look().title));
         addAndMakeVisible (title);
 
         for (int i = 0; i < kTabCount; ++i)
@@ -416,7 +420,7 @@ namespace upic
         {
             label.setText (text, juce::dontSendNotification);
             label.setFont (juce::Font (juce::FontOptions (11.5f)));
-            label.setColour (juce::Label::textColourId, juce::Colour (0xffc8c8d0));
+            label.setColour (juce::Label::textColourId, juce::Colour (wb::look().body));
             addAndMakeVisible (label);
         };
         auto makeLayerEditor = [this] (juce::TextEditor& editor)
@@ -504,20 +508,20 @@ namespace upic
 
         layersResult.setFont (juce::Font (juce::FontOptions (11.5f)));
         layersResult.setColour (juce::Label::textColourId,
-                                juce::Colour (0xffc8c8d0));
+                                juce::Colour (wb::look().body));
         addAndMakeVisible (layersResult);
 
         placeholder.setJustificationType (juce::Justification::centred);
         placeholder.setFont (upic::type_theme::font (upic::type_theme::look().warningCaption));
-        placeholder.setColour (juce::Label::textColourId, juce::Colour (0xffa8a8b4));
+        placeholder.setColour (juce::Label::textColourId, juce::Colour (wb::look().placeholder));
         addAndMakeVisible (placeholder);
 
         documentLine.setFont (upic::type_theme::font (upic::type_theme::look().warningCaption));
-        documentLine.setColour (juce::Label::textColourId, juce::Colour (0xffc8c8d0));
+        documentLine.setColour (juce::Label::textColourId, juce::Colour (wb::look().body));
         addAndMakeVisible (documentLine);
 
         projectionLine.setFont (upic::type_theme::font (upic::type_theme::look().warningCaption));
-        projectionLine.setColour (juce::Label::textColourId, juce::Colour (0xffc8c8d0));
+        projectionLine.setColour (juce::Label::textColourId, juce::Colour (wb::look().body));
         addAndMakeVisible (projectionLine);
 
         closeButton.setButtonText ("Close");
@@ -549,7 +553,7 @@ namespace upic
         addAndMakeVisible (applyKnotsButton);
 
         errorLabel.setFont (upic::type_theme::font (upic::type_theme::look().warningCaption));
-        errorLabel.setColour (juce::Label::textColourId, juce::Colour (0xffd08080));
+        errorLabel.setColour (juce::Label::textColourId, juce::Colour (wb::look().error));
         addAndMakeVisible (errorLabel);
 
         addEnvButton.setButtonText ("Add envelope");
@@ -664,7 +668,7 @@ namespace upic
         addAndMakeVisible (undoButton);
 
         voiceResult.setFont (upic::type_theme::font (upic::type_theme::look().warningCaption));
-        voiceResult.setColour (juce::Label::textColourId, juce::Colour (0xffc8c8d0));
+        voiceResult.setColour (juce::Label::textColourId, juce::Colour (wb::look().body));
         addAndMakeVisible (voiceResult);
 
         seedBox.setTextWhenNothingSelected ("No seed selected");
@@ -736,7 +740,7 @@ namespace upic
         addAndMakeVisible (realiseEventsButton);
 
         eventResult.setFont (upic::type_theme::font (upic::type_theme::look().warningCaption));
-        eventResult.setColour (juce::Label::textColourId, juce::Colour (0xffc8c8d0));
+        eventResult.setColour (juce::Label::textColourId, juce::Colour (wb::look().body));
         addAndMakeVisible (eventResult);
 
         // Material assignment (A/B/C).
@@ -760,7 +764,7 @@ namespace upic
         addAndMakeVisible (assignButton);
 
         materialResult.setFont (upic::type_theme::font (upic::type_theme::look().warningCaption));
-        materialResult.setColour (juce::Label::textColourId, juce::Colour (0xffc8c8d0));
+        materialResult.setColour (juce::Label::textColourId, juce::Colour (wb::look().body));
         addAndMakeVisible (materialResult);
 
         // Masses (M3).
@@ -814,7 +818,7 @@ namespace upic
         addAndMakeVisible (planButton);
 
         planResult.setFont (upic::type_theme::font (upic::type_theme::look().warningCaption));
-        planResult.setColour (juce::Label::textColourId, juce::Colour (0xffc8c8d0));
+        planResult.setColour (juce::Label::textColourId, juce::Colour (wb::look().body));
         addAndMakeVisible (planResult);
 
         sectionFieldsEditor.setMultiLine (false);
@@ -837,7 +841,7 @@ namespace upic
         addAndMakeVisible (applySectionButton);
 
         sectionResult.setFont (upic::type_theme::font (upic::type_theme::look().warningCaption));
-        sectionResult.setColour (juce::Label::textColourId, juce::Colour (0xffc8c8d0));
+        sectionResult.setColour (juce::Label::textColourId, juce::Colour (wb::look().body));
         addAndMakeVisible (sectionResult);
 
         scheduleEditor.setMultiLine (true, true);
@@ -863,7 +867,7 @@ namespace upic
         addAndMakeVisible (validateScheduleButton);
 
         scheduleResult.setFont (upic::type_theme::font (upic::type_theme::look().warningCaption));
-        scheduleResult.setColour (juce::Label::textColourId, juce::Colour (0xffc8c8d0));
+        scheduleResult.setColour (juce::Label::textColourId, juce::Colour (wb::look().body));
         addAndMakeVisible (scheduleResult);
 
         provenanceView.setMultiLine (true);
@@ -2814,9 +2818,9 @@ namespace upic
             return;
 
         auto area = previewArea.toFloat().reduced (6.0f);
-        g.setColour (juce::Colour (0xff121218));
+        g.setColour (juce::Colour (wb::look().canvasFill));
         g.fillRoundedRectangle (area, 4.0f);
-        g.setColour (juce::Colour (0xff3a3a44));
+        g.setColour (juce::Colour (wb::look().canvasBorder));
         g.drawRoundedRectangle (area, 4.0f, 1.0f);
 
         double minT = knots->front().time, maxT = knots->front().time;
@@ -2844,7 +2848,7 @@ namespace upic
         for (size_t i = 1; i < knots->size(); ++i)
             path.lineTo (toPoint ((*knots)[i]));
 
-        g.setColour (juce::Colour (0xff8fd0a0));
+        g.setColour (juce::Colour (wb::series().colours[0]));
         g.strokePath (path, juce::PathStrokeType (1.8f));
     }
 
@@ -2895,9 +2899,9 @@ namespace upic
             return;
 
         auto area = rhythmCanvas.toFloat().reduced (6.0f);
-        g.setColour (juce::Colour (0xff121218));
+        g.setColour (juce::Colour (wb::look().canvasFill));
         g.fillRoundedRectangle (area, 4.0f);
-        g.setColour (juce::Colour (0xff3a3a44));
+        g.setColour (juce::Colour (wb::look().canvasBorder));
         g.drawRoundedRectangle (area, 4.0f, 1.0f);
 
         double maxEnd = 0.0;
@@ -2909,10 +2913,8 @@ namespace upic
             return;
 
         const float laneHeight = area.getHeight() / (float) rhythmLanes.size();
-        static const juce::Colour colours[3] =
-        {
-            juce::Colour (0xff7fb0d0), juce::Colour (0xff8fd0a0), juce::Colour (0xffd0b080)
-        };
+        static const int seriesIndex[3] = { 1, 0, 2 };
+        const auto& series = wb::series();
 
         for (size_t i = 0; i < rhythmLanes.size(); ++i)
         {
@@ -2920,10 +2922,10 @@ namespace upic
             const float top = area.getY() + laneHeight * (float) i;
             const float bar = juce::jmax (2.0f, laneHeight * 0.55f);
 
-            g.setColour (juce::Colour (0xff50505a));
+            g.setColour (juce::Colour (wb::look().gridLine));
             g.drawLine (area.getX(), top + laneHeight, area.getRight(), top + laneHeight, 0.6f);
 
-            g.setColour (colours[i % 3]);
+            g.setColour (juce::Colour (series.colours[seriesIndex[i % 3]]));
             for (const auto& e : lane.events)
             {
                 const float x0 = area.getX()
@@ -2943,9 +2945,9 @@ namespace upic
             return;
 
         auto area = massCanvas.toFloat().reduced (6.0f);
-        g.setColour (juce::Colour (0xff121218));
+        g.setColour (juce::Colour (wb::look().canvasFill));
         g.fillRoundedRectangle (area, 4.0f);
-        g.setColour (juce::Colour (0xff3a3a44));
+        g.setColour (juce::Colour (wb::look().canvasBorder));
         g.drawRoundedRectangle (area, 4.0f, 1.0f);
 
         // Placement as a whole: every instance shares the bounds, so the
@@ -2965,11 +2967,8 @@ namespace upic
         if (! (last > first) || ! (high > low))
             return;
 
-        static const juce::Colour colours[4] =
-        {
-            juce::Colour (0xff8fd0a0), juce::Colour (0xff7fb0d0),
-            juce::Colour (0xffd0b080), juce::Colour (0xffd080b0)
-        };
+        static const int seriesIndex[4] = { 0, 1, 2, 3 };
+        const auto& series = wb::series();
 
         for (size_t i = 0; i < massLines.size(); ++i)
         {
@@ -2991,7 +2990,7 @@ namespace upic
             for (size_t k = 1; k < line.size(); ++k)
                 path.lineTo (point (line[k]));
 
-            g.setColour (colours[i % 4]);
+            g.setColour (juce::Colour (series.colours[seriesIndex[i % 4]]));
             g.strokePath (path, juce::PathStrokeType (1.6f));
         }
     }
@@ -3004,9 +3003,9 @@ namespace upic
         const auto& events = document->composition().events;
         auto area = eventsCanvas.toFloat().reduced (6.0f);
 
-        g.setColour (juce::Colour (0xff121218));
+        g.setColour (juce::Colour (wb::look().canvasFill));
         g.fillRoundedRectangle (area, 4.0f);
-        g.setColour (juce::Colour (0xff3a3a44));
+        g.setColour (juce::Colour (wb::look().canvasBorder));
         g.drawRoundedRectangle (area, 4.0f, 1.0f);
 
         if (events.empty())
@@ -3036,7 +3035,7 @@ namespace upic
         const float topY = area.getY() + 3.0f;
         const float barHeight = juce::jmax (2.0f, (floorY - topY) / 8.0f);
 
-        g.setColour (juce::Colour (0xff50505a));
+        g.setColour (juce::Colour (wb::look().gridLine));
         g.drawLine (area.getX(), floorY, area.getRight(), floorY, 0.6f);
 
         for (const auto& e : events)
@@ -3049,7 +3048,7 @@ namespace upic
 
             if (! e.pitch.has_value())
             {
-                g.setColour (juce::Colour (0xff808088));
+                g.setColour (juce::Colour (wb::look().rest));
                 g.fillRect (juce::Rectangle<float> (x0, floorY - 2.0f,
                                                     juce::jmax (1.5f, x1 - x0), 2.0f));
                 continue;
@@ -3061,12 +3060,12 @@ namespace upic
 
             // Dynamics shade the bar; articulation marks it.
             const float shade = (float) juce::jlimit (0.35, 1.0, e.dynamics);
-            g.setColour (juce::Colour (0xff8fd0a0).withMultipliedBrightness (shade));
+            g.setColour (juce::Colour (wb::series().colours[0]).withMultipliedBrightness (shade));
             g.fillRect (juce::Rectangle<float> (x0, y, juce::jmax (1.5f, x1 - x0), barHeight));
 
             if (e.articulation != 0 || e.flags != 0)
             {
-                g.setColour (juce::Colour (0xffd0b080));
+                g.setColour (juce::Colour (wb::series().colours[2]));
                 g.fillRect (juce::Rectangle<float> (x0, y, 2.0f, barHeight));
             }
         }
@@ -3074,12 +3073,12 @@ namespace upic
 
     void GuerreroWorkbench::paint (juce::Graphics& g)
     {
-        g.fillAll (juce::Colour (0xdd0e0e12));
+        g.fillAll (juce::Colour (wb::look().backdrop));
 
         const auto panel = getLocalBounds().reduced (srf::workbenchPanelMargin);
-        g.setColour (juce::Colour (0xff1c1c22));
+        g.setColour (juce::Colour (wb::look().panelFill));
         g.fillRoundedRectangle (panel.toFloat(), 8.0f);
-        g.setColour (juce::Colour (0xff44444e));
+        g.setColour (juce::Colour (wb::look().panelBorder));
         g.drawRoundedRectangle (panel.toFloat().reduced (0.5f), 8.0f, 1.0f);
 
         if (currentTab == 0)
