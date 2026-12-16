@@ -2074,14 +2074,38 @@ void MainComponent::resized()
     auto applyEditorLayout = [&] (const upic::layout::EditorColumnLayout& ed,
                                   juce::Component& editor, LibraryManager& manager,
                                   juce::Component* const* btns,
-                                  juce::Component* focusBtn)
+                                  juce::Component* focusBtn,
+                                  juce::TextButton& overflowBtn,
+                                  std::vector<juce::Component*>& hiddenOut)
     {
         manager.setBounds (toJuceRect (ed.manager));
         if (focusBtn != nullptr)
             focusBtn->setBounds (toJuceRect (ed.focusButton));
+
+        hiddenOut.clear();
         for (size_t i = 0; i < ed.buttons.size(); ++i)
-            if (btns[i] != nullptr)
+        {
+            if (btns[i] == nullptr) continue;
+            if (ed.buttons[i].w <= 0)
+            {
+                btns[i]->setVisible (false);
+                hiddenOut.push_back (btns[i]);
+            }
+            else
+            {
+                btns[i]->setVisible (true);
                 btns[i]->setBounds (toJuceRect (ed.buttons[i]));
+            }
+        }
+
+        // The row's own 3-dot: the presets that do not fit move there.
+        overflowBtn.setVisible (ed.hasOverflow);
+        if (ed.hasOverflow)
+        {
+            overflowBtn.setBounds (toJuceRect (ed.overflow));
+            overflowBtn.toFront (false);
+        }
+
         editor.setBounds (toJuceRect (ed.editor));
     };
 
@@ -2149,6 +2173,8 @@ void MainComponent::resized()
         // the panels that are not focused go; the focus buttons of the
         // hidden panels go with them (the focused one says Exit).
         waveEd.setVisible (false); envEd.setVisible (false);
+        wavePresetOverflowBtn.setVisible (false);
+        envPresetOverflowBtn.setVisible (false);
         waveLib.setVisible (false); envLib.setVisible (false);
         for (auto* w : wbtns) w->setVisible (false);
         for (auto* eb : ebtns) eb->setVisible (false);
@@ -2217,16 +2243,18 @@ void MainComponent::resized()
                 waveEd.setVisible (true); waveLib.setVisible (true);
                 for (auto* w : wbtns) w->setVisible (true);
                 applyEditorLayout (upic::layout::layoutEditorColumn (
-                                       toEngineRect (b), s, widealDp),
-                                   waveEd, waveLib, wbtns, &waveFocusBtn);
+                                       toEngineRect (b), s, widealDp, true, snapUi, 34),
+                                   waveEd, waveLib, wbtns, &waveFocusBtn,
+                                   wavePresetOverflowBtn, waveHiddenPresets);
             }
             else
             {
                 envEd.setVisible (true); envLib.setVisible (true);
                 for (auto* eb : ebtns) eb->setVisible (true);
                 applyEditorLayout (upic::layout::layoutEditorColumn (
-                                       toEngineRect (b), s, eidealDp),
-                                   envEd, envLib, ebtns, &envFocusBtn);
+                                       toEngineRect (b), s, eidealDp, true, snapUi, 34),
+                                   envEd, envLib, ebtns, &envFocusBtn,
+                                   envPresetOverflowBtn, envHiddenPresets);
             }
         }
 
@@ -2258,6 +2286,8 @@ void MainComponent::resized()
     bottomSpec.workspaceSplit = workspace.getSplit();
     bottomSpec.waveIdealsDp = widealDp;
     bottomSpec.envelopeIdealsDp = eidealDp;
+    bottomSpec.snap = snapUi;
+    bottomSpec.presetOverflowWidthDp = 34;
     bottomSpec.tabWidths = tabWidths;
     const auto bottom = upic::layout::layoutBottom (bottomSpec);
 
@@ -2270,15 +2300,21 @@ void MainComponent::resized()
     viewBar.setSnapMode (snapUi);
     viewBar.setBounds (toJuceRect (bottom.viewBar));
 
+    wavePresetOverflowBtn.setVisible (false);
+    envPresetOverflowBtn.setVisible (false);
     waveEd.setVisible(waveEditorShown());
     waveLib.setVisible(waveEditorShown());
     for (auto* w : wbtns) w->setVisible(waveEditorShown());
-    if (waveEditorShown()) applyEditorLayout (bottom.waveEditor, waveEd, waveLib, wbtns, &waveFocusBtn);
+    if (waveEditorShown()) applyEditorLayout (bottom.waveEditor, waveEd, waveLib, wbtns,
+                                                  &waveFocusBtn, wavePresetOverflowBtn,
+                                                  waveHiddenPresets);
 
     envEd.setVisible(envelopeEditorShown());
     envLib.setVisible(envelopeEditorShown());
     for (auto* eb : ebtns) eb->setVisible(envelopeEditorShown());
-    if (envelopeEditorShown()) applyEditorLayout (bottom.envelopeEditor, envEd, envLib, ebtns, &envFocusBtn);
+    if (envelopeEditorShown()) applyEditorLayout (bottom.envelopeEditor, envEd, envLib, ebtns,
+                                                  &envFocusBtn, envPresetOverflowBtn,
+                                                  envHiddenPresets);
 
     // F4: leaving a focus view restores everything the focus hid.
     score.setVisible (true);

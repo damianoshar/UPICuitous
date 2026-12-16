@@ -426,6 +426,32 @@ void MainComponent::buildViewToggles()
         resized();
     };
 
+    // The waveform and envelope preset rows keep their own 3-dot when a
+    // preset does not fit: the buttons themselves are never squeezed.
+    struct PresetOverflow
+    {
+        juce::TextButton* button;
+        const char* name;
+        const char* title;
+        const std::vector<juce::Component*>* hidden;
+    };
+    for (const auto& po : { PresetOverflow { &wavePresetOverflowBtn, "waveOverflowBtn",
+                                             "Waveform presets options", &waveHiddenPresets },
+                            PresetOverflow { &envPresetOverflowBtn, "envOverflowBtn",
+                                             "Envelope presets options", &envHiddenPresets } })
+    {
+        auto& b = *po.button;
+        b.setName (po.name);
+        b.setTitle (po.title);
+        b.setTooltip ("Show the presets that do not fit this window");
+        b.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff3a4a6a));
+        upic::buttonIcons::declareRole (b, upic::ui_metrics::control_roles::tab);
+        auto* hidden = po.hidden;
+        b.onClick = [this, &b, hidden]{ showEditorOverflowMenu (b, *hidden); };
+        addChildComponent (b);
+        b.setVisible (false);
+    }
+
     // WP9: the workspace toggle. It opens the multi-page workspace: two to
     // four pages side by side, each on its own canvas, all of them on the
     // app's one transport.

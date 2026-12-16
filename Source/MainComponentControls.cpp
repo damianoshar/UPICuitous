@@ -3292,6 +3292,30 @@ juce::TextButton& MainComponent::ensureGroupOverflowBtn (const juce::String& gro
     return *raw;
 }
 
+void MainComponent::showEditorOverflowMenu (juce::TextButton& owner,
+                                            const std::vector<juce::Component*>& hidden)
+{
+    if (hidden.empty())
+        return;
+
+    juce::PopupMenu m;
+    for (size_t i = 0; i < hidden.size(); ++i)
+    {
+        auto* b = dynamic_cast<juce::TextButton*> (hidden[i]);
+        m.addItem ((int) i + 1, b != nullptr ? b->getButtonText() : juce::String ("Preset"));
+    }
+
+    juce::Component::SafePointer<MainComponent> sp (this);
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&owner),
+        [sp, hidden] (int r)
+        {
+            if (sp == nullptr || r == 0) return;
+            if (r >= 1 && r <= (int) hidden.size())
+                if (auto* b = dynamic_cast<juce::Button*> (hidden[(size_t) (r - 1)]))
+                    b->triggerClick();
+        });
+}
+
 void MainComponent::openGroupOverflow (const juce::String& group)
 {
     overflowGroup = group;

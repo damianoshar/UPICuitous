@@ -35,7 +35,8 @@ namespace upic::layout
 
         EditorColumnLayout layoutEditor (const Rect& column, float scale,
                                          const std::vector<int>& ideals,
-                                         bool hasFocusButton)
+                                         bool hasFocusButton,
+                                         bool snap = false, int overflowWidthDp = 34)
         {
             EditorColumnLayout out;
             Rect col = column;
@@ -58,11 +59,49 @@ namespace upic::layout
                 out.focusButtonIconOnly = focusW < wide;
             }
 
+            const int avail = t.w;
+
+            if (snap)
+            {
+                // Every preset keeps its default width; the row's own 3-dot
+                // takes the buttons that do not fit. Nothing is squeezed.
+                int total = 0;
+                for (int ideal : ideals)
+                    total += scaled (ideal, scale);
+
+                const bool fits = total <= avail;
+                const int overflowW = scaled (overflowWidthDp, scale);
+                const int limit = fits ? avail : maxOf (0, avail - overflowW);
+
+                int used = 0;
+                for (size_t i = 0; i < ideals.size(); ++i)
+                {
+                    const int w = scaled (ideals[i], scale);
+                    if (! fits && used + w > limit)
+                    {
+                        out.buttons.push_back ({});
+                        out.hiddenButtons.push_back ((int) i);
+                        continue;
+                    }
+                    out.buttons.push_back (reduced (removeFromLeft (t, w), 1, 1));
+                    used += w;
+                }
+
+                if (! fits)
+                {
+                    out.hasOverflow = true;
+                    out.overflow = reduced ({ t.x, t.y,
+                                              maxOf (1, minOf (overflowW, t.w)),
+                                              t.h }, 1, 1);
+                }
+                out.editor = reduced (col, 2, 2);
+                return out;
+            }
+
             int idealSum = 0;
             for (int ideal : ideals)
                 idealSum += ideal;
 
-            const int avail = t.w;
             for (size_t i = 0; i < ideals.size(); ++i)
             {
                 const int rem = t.w;
@@ -81,9 +120,11 @@ namespace upic::layout
 
     EditorColumnLayout layoutEditorColumn (const Rect& column, float scale,
                                            const std::vector<int>& idealWidthsDp,
-                                           bool hasFocusButton)
+                                           bool hasFocusButton,
+                                           bool snap, int overflowWidthDp)
     {
-        return layoutEditor (column, scale, idealWidthsDp, hasFocusButton);
+        return layoutEditor (column, scale, idealWidthsDp, hasFocusButton,
+                             snap, overflowWidthDp);
     }
 
     VoiceArrangement voiceArrangementFor (int areaWidth, float scale,
@@ -337,10 +378,14 @@ namespace upic::layout
 
         if (constraints.waveEditor)
             out.waveEditor = layoutEditor (waveCol, s,
-                                           constraints.waveIdealsDp, true);
+                                           constraints.waveIdealsDp, true,
+                                           constraints.snap,
+                                           constraints.presetOverflowWidthDp);
         if (constraints.envelopeEditor)
             out.envelopeEditor = layoutEditor (envCol, s,
-                                               constraints.envelopeIdealsDp, true);
+                                               constraints.envelopeIdealsDp, true,
+                                               constraints.snap,
+                                               constraints.presetOverflowWidthDp);
 
         if (stripMode)
         {

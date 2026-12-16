@@ -709,6 +709,9 @@ public:
     juce::TextButton& ensureGroupOverflowBtn (const juce::String& group);
     void openGroupOverflow (const juce::String& group);
     void closeGroupOverflow();
+    // The waveform and envelope preset rows' own 3-dots.
+    void showEditorOverflowMenu (juce::TextButton& owner,
+                                 const std::vector<juce::Component*>& hidden);
     // The four collapse controls stay above every full-window tool surface:
     // an open panel must never cover the button that closes it. The modal
     // questions (the clear-page confirmation and the Guerrero dialog) stay
@@ -1452,6 +1455,8 @@ private:
     juce::Component* overflowOwner = nullptr;
     GroupOverflowCard overflowCard;
     juce::TextButton overflowCloseBtn{ "Close" };
+    juce::TextButton wavePresetOverflowBtn{ "More" }, envPresetOverflowBtn{ "More" };
+    std::vector<juce::Component*> waveHiddenPresets, envHiddenPresets;
 
     // F5: the fold state per group (session state) and the strip that keeps
     // the essential controls reachable at every level.

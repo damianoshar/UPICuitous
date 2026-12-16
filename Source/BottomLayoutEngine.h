@@ -32,6 +32,12 @@ namespace upic::layout
         Rect focusButton;
         bool focusButtonIconOnly = false;
         std::vector<Rect> buttons;
+        // Snap mode: the preset row's own 3-dot and the buttons that are not
+        // shown (indices into the ideals). In the ordinary layout these stay
+        // empty and every button has a rect.
+        Rect overflow;
+        bool hasOverflow = false;
+        std::vector<int> hiddenButtons;
         Rect editor;
     };
 
@@ -122,6 +128,11 @@ namespace upic::layout
         std::vector<int> waveIdealsDp;
         std::vector<int> envelopeIdealsDp;
 
+        // Snap mode: the preset rows keep their default widths and overflow
+        // into their own 3-dots.
+        bool snap = false;
+        int presetOverflowWidthDp = 34;
+
         // The tab strip's measured cell widths (dp) - P3.
         TabStripWidths tabWidths;
     };
@@ -155,7 +166,9 @@ namespace upic::layout
     /** The library rows and the preset row of one editor column. */
     EditorColumnLayout layoutEditorColumn (const Rect& column, float scale,
                                            const std::vector<int>& idealWidthsDp,
-                                           bool hasFocusButton = true);
+                                           bool hasFocusButton = true,
+                                           bool snap = false,
+                                           int overflowWidthDp = 34);
 
     /** The view toggles of the tab strip, left to right. The widths are the
         measured ones (P3): a cell that does not fit is hidden, not
