@@ -1733,12 +1733,13 @@ void MainComponent::resized()
             }
         }
 
-        // A card pinned from its band's 3-dot moves to the front of that
-        // band; the band then fills with the cards that fit, and the ones
-        // that no longer fit become hidden again.
+        // A card pinned from its band's 3-dot moves to the front of the
+        // toolbar, so the choice is always visible even when the band it
+        // came from had no row left; the other cards fill what fits, and the
+        // ones that no longer fit become hidden again.
         if (snapUi)
         {
-            for (int b = 0; b < 4; ++b)
+            for (int b = 3; b >= 0; --b)
             {
                 const auto& pin = bandPins[(size_t) b];
                 if (pin.isEmpty()) continue;
@@ -1747,9 +1748,7 @@ void MainComponent::resized()
                 if (it == out.end()) continue;
                 FlowGroup moved = std::move (*it);
                 out.erase (it);
-                auto first = std::find_if (out.begin(), out.end(),
-                    [&] (const FlowGroup& g) { return cardBand (g.name) == b; });
-                out.insert (first, std::move (moved));
+                out.insert (out.begin(), std::move (moved));
             }
         }
         return out;
@@ -1858,11 +1857,12 @@ void MainComponent::resized()
         int topBudget = b.getHeight();
         if (snapUi)
         {
-            // Keep the canvas and the editors' minimum in view; the toolbar
-            // rows past this budget move to the 3-dot as well.
-            const int keep = (int) std::lround (minScoreH * s)
-                           + (int) std::lround ((float) upic::ui_metrics::tabRow * s)
-                           + (anyEditors ? (int) std::lround (minEdH * s) : 0);
+            // The bands come first in snap mode: keep a compact canvas strip
+            // and the tab row, and let the toolbar take the height it needs
+            // for its band rows and their 3-dots. The editors take what is
+            // left; the fixed sizes are worth more than a squeezed toolbar.
+            const int keep = (int) std::lround (100 * s)
+                           + (int) std::lround ((float) upic::ui_metrics::tabRow * s);
             topBudget = juce::jmax (0, b.getHeight() - keep);
         }
         auto top = b.removeFromTop (juce::jmin (topBudget,

@@ -563,13 +563,12 @@ namespace upic::layout
 
         const int bottom = constraints.area.h > 0
                                ? constraints.area.getBottom() : 0;
-        int hiddenOnlyBands = 0;
 
         for (auto& band : bands)
         {
             const int firstY = y;
 
-            auto fitBand = [&] (int usableW,
+            auto fitBand = [&] (int usableW, int bottomLimit,
                                 std::vector<std::vector<size_t>>& bandRows,
                                 std::vector<int>& hidden)
             {
@@ -582,7 +581,7 @@ namespace upic::layout
                 auto flush = [&]
                 {
                     if (line.empty()) return;
-                    if (bottom > 0 && cy + lineH > bottom)
+                    if (bottomLimit > 0 && cy + lineH > bottomLimit)
                     {
                         for (auto k : line)
                             hidden.push_back (cards[k].index);
@@ -616,30 +615,40 @@ namespace upic::layout
             std::vector<std::vector<size_t>> bandRows;
             std::vector<int> hidden;
 
+            // Fit at the default widths first. If a card is hidden, refit
+            // with the band's own 3-dot reserved on the row, so the 3-dot
+            // sits at the end of the group's last row and is never clipped.
+            fitBand (areaW, bottom, bandRows, hidden);
             int usableW = areaW;
-            fitBand (usableW, bandRows, hidden);
             if (! hidden.empty())
             {
                 usableW = maxOf (1, areaW - ownW - gap);
-                fitBand (usableW, bandRows, hidden);
+                fitBand (usableW, bottom, bandRows, hidden);
             }
 
             bool bandHasRows = false;
+            int lastRowY = firstY;
+            int lastRowEnd = constraints.area.x;
+            int lastRowH = chipH;
             for (auto& line : bandRows)
             {
                 int x = constraints.area.x;
                 int lineH = 0;
+                const int rowY = y;
                 for (auto k : line)
                 {
                     CardPlacement placed;
                     placed.card = cards[k].index;
-                    placed.bounds = { x, y, cards[k].w, cards[k].h };
+                    placed.bounds = { x, rowY, cards[k].w, cards[k].h };
                     placeCardCells (list[(size_t) placed.card], placed.bounds,
                                     constraints.scale, m, placed);
                     out.cards.push_back (std::move (placed));
                     x += cards[k].w + gap;
+                    lastRowEnd = x - gap;
                     lineH = maxOf (lineH, cards[k].h);
                 }
+                lastRowY = rowY;
+                lastRowH = lineH;
                 y += lineH + gap;
                 ++rows;
                 bandHasRows = true;
@@ -650,19 +659,23 @@ namespace upic::layout
 
             if (! hidden.empty())
             {
-                int oy = firstY;
-                if (bottom > 0 && oy + chipH > bottom)
-                    oy = maxOf (constraints.area.y, bottom - chipH);
-                if (! bandHasRows && bottom > 0)
+                // The band's own 3-dot sits at the end of its last visible
+                // row, never at the far edge of the window: it belongs to the
+                // group it lists.
+                int ox = lastRowEnd + gap;
+                int oy = lastRowY;
+                if (! bandHasRows || ox + ownW > constraints.area.getRight())
                 {
-                    oy = maxOf (constraints.area.y,
-                                bottom - chipH - hiddenOnlyBands * (chipH + gap));
-                    ++hiddenOnlyBands;
+                    ox = constraints.area.x;
+                    oy = bandHasRows ? y : firstY;
+                    y = oy + chipH + gap;
+                    ++rows;
+                }
+                else
+                {
+                    oy = lastRowY + maxOf (0, (lastRowH - chipH) / 2);
                 }
 
-                int ox = constraints.area.x + usableW + gap;
-                ox = minOf (ox, constraints.area.getRight() - ownW);
-                ox = maxOf (constraints.area.x, ox);
                 out.bandOverflows.push_back ({ band.first,
                                                { ox, oy, ownW, chipH } });
             }
