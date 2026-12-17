@@ -3171,6 +3171,128 @@ void upic::runUiSnapChecks (upic::SelfTest& t)
         }
     }
 
+    // --- one row per band, no 3-dot over a control, uniform widths --------
+    {
+        SelfTestAccess::setSnapUi (mc, true);
+        mc.setSize (1200, 600);
+
+        const std::vector<std::vector<juce::String>> bands = {
+            { "file", "transport", "seq", "pages", "voice" },
+            { "amp", "mod", "ch", "sieve", "tools" },
+            { "tempo", "accel", "levels", "material", "magnets",
+              "scrub", "drag", "pitch" },
+            { "page", "clock", "status" } };
+
+        bool oneRow = true;
+        for (const auto& band : bands)
+        {
+            int rowY = -1;
+            for (const auto& name : band)
+            {
+                auto* h = find (name + "FoldBtn");
+                if (h == nullptr || ! h->isVisible()) continue;
+                if (rowY < 0) rowY = h->getY();
+                else if (h->getY() != rowY) oneRow = false;
+            }
+        }
+        check (oneRow, "snap: every band keeps one row");
+
+        auto findText = [&] (const juce::String& text) -> juce::Component*
+        {
+            juce::Component* found = nullptr;
+            std::function<void (juce::Component&)> w = [&] (juce::Component& c)
+            {
+                if (found != nullptr) return;
+                for (int i = 0; i < c.getNumChildComponents(); ++i)
+                {
+                    auto* child = c.getChildComponent (i);
+                    if (child == nullptr) continue;
+                    if (auto* tb = dynamic_cast<juce::TextButton*> (child))
+                        if (tb->getButtonText() == text) { found = child; return; }
+                    w (*child);
+                }
+            };
+            w (mc);
+            return found;
+        };
+
+        std::vector<juce::Component*> overflowBtns;
+        for (int b = 0; b < 4; ++b)
+            if (auto* btn = find ("bandOverflowBtn_" + juce::String (b)))
+                if (btn->isVisible()) overflowBtns.push_back (btn);
+
+        std::vector<juce::Component*> controls;
+        std::function<void (juce::Component&)> walk = [&] (juce::Component& c)
+        {
+            for (int i = 0; i < c.getNumChildComponents(); ++i)
+            {
+                auto* child = c.getChildComponent (i);
+                if (child == nullptr) continue;
+                const bool interactive = dynamic_cast<juce::Button*> (child) != nullptr
+                    || dynamic_cast<juce::ComboBox*> (child) != nullptr
+                    || dynamic_cast<juce::Slider*> (child) != nullptr
+                    || dynamic_cast<juce::TextEditor*> (child) != nullptr;
+                if (interactive && child->isVisible())
+                    controls.push_back (child);
+                walk (*child);
+            }
+        };
+        walk (mc);
+
+        bool overlapped = false;
+        for (auto* ob : overflowBtns)
+            for (auto* c : controls)
+                if (c != ob && ob->getBounds().intersects (c->getBounds()))
+                    overlapped = true;
+        check (! overlapped, "snap: no band 3-dot overlaps another control");
+
+        mc.setSize (1920, 1080);
+        auto uniformRow = [&] (const std::vector<juce::Component*>& row) -> bool
+        {
+            int w = 0;
+            for (auto* c : row)
+            {
+                if (c == nullptr || ! c->isVisible()) continue;
+                if (w == 0) w = c->getWidth();
+                else if (c->getWidth() != w) return false;
+            }
+            return w > 0;
+        };
+
+        const std::vector<juce::Component*> waveRow {
+            find ("wSine"), findText ("Saw"), findText ("Sqr"), findText ("Tri"),
+            findText ("Noise"), findText ("Smooth"), findText ("Norm"),
+            find ("waveAsEnvBtn"), find ("waveFocusBtn") };
+        check (uniformRow (waveRow), "snap: the waveform presets share one width");
+
+        const std::vector<juce::Component*> envRow {
+            find ("envFlatBtn"), findText ("Perc"), findText ("Swell"),
+            findText ("Gate"), findText ("Strings"),
+            find ("envAsWaveBtn"), find ("envFocusBtn") };
+        check (uniformRow (envRow), "snap: the envelope presets share one width");
+
+        const std::vector<juce::Component*> waveBank {
+            find ("waveNewBtn"), find ("waveDupBtn"), find ("waveRenameBtn"),
+            find ("waveDelBtn"), find ("waveUniqueBtn"), find ("wavePublishBtn") };
+        check (uniformRow (waveBank), "snap: the waveform bank commands share one width");
+
+        const std::vector<juce::Component*> envBank {
+            find ("envNewBtn"), find ("envDupBtn"), find ("envRenameBtn"),
+            find ("envDelBtn"), find ("envUniqueBtn"), find ("envPublishBtn") };
+        check (uniformRow (envBank), "snap: the envelope bank commands share one width");
+
+        // The shortest window has no card height left after the score and
+        // editors' minimums; that is a physical limit, not a lost access
+        // point the layout can avoid.
+        mc.setSize (460, 600);
+        int visibleDots = 0;
+        visibleDots = 0;
+        for (int b = 0; b < 4; ++b)
+            if (auto* btn = find ("bandOverflowBtn_" + juce::String (b)))
+                if (btn->isVisible()) ++visibleDots;
+        check (visibleDots == 4, "snap: every band keeps its 3-dot at a narrow width");
+    }
+
     // --- the score row and the off path -----------------------------------
     {
         mc.setSize (500, 800);

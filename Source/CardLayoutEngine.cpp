@@ -617,6 +617,8 @@ namespace upic::layout
                 firstRows += bandRows[bi][0].h + gap;
             }
 
+        bool chipsOneRow = false;
+
         if (firstRows <= budget)
         {
             // One row per band, in band order. A band never wraps onto a
@@ -631,7 +633,6 @@ namespace upic::layout
             for (size_t bi = 0; bi < bandCount; ++bi)
                 if (hasCards[bi]) chips += chipH + gap;
 
-            int placedChipH = 0;
             if (chips <= budget)
             {
                 for (size_t bi = 0; bi < bandCount; ++bi)
@@ -657,21 +658,19 @@ namespace upic::layout
             }
             else
             {
+                // Even the 3-dot rows do not fit one per band: every band
+                // still keeps its own 3-dot, laid out together in one row at
+                // the top of the card area (band order, left to right).
+                chipsOneRow = true;
                 for (size_t bi = 0; bi < bandCount; ++bi)
                     if (hasCards[bi])
-                    {
-                        if (placedChipH + chipH + gap <= budget)
-                        {
-                            allowed[bi] = -1;
-                            placedChipH += chipH + gap;
-                        }
-                        else
-                        {
-                            allowed[bi] = -2;
-                        }
-                    }
+                        allowed[bi] = -1;
             }
         }
+
+        int chipRowX = constraints.area.x;
+        int chipRowY = y;
+        bool chipRowUsed = false;
 
         for (size_t bi = 0; bi < bandCount; ++bi)
         {
@@ -681,21 +680,27 @@ namespace upic::layout
 
             if (placedRows <= 0)
             {
-                if (placedRows == -2)
+                if (chipsOneRow)
                 {
-                    for (auto k : bands[bi].second)
-                        out.hiddenCards.push_back (cards[k].index);
-                    continue;
+                    if (! chipRowUsed)
+                    {
+                        chipRowY = y;
+                        chipRowUsed = true;
+                    }
+                    out.bandOverflows.push_back ({ bandId,
+                                                   { chipRowX, chipRowY, ownW, chipH } });
+                    chipRowX += ownW + gap;
+                }
+                else
+                {
+                    out.bandOverflows.push_back ({ bandId,
+                                                   { constraints.area.x, y, ownW, chipH } });
+                    y += chipH + gap;
+                    ++rows;
                 }
 
-                const int oy = y;
-                out.bandOverflows.push_back ({ bandId,
-                                               { constraints.area.x, oy,
-                                                 ownW, chipH } });
                 for (auto k : bands[bi].second)
                     out.hiddenCards.push_back (cards[k].index);
-                y += chipH + gap;
-                ++rows;
                 continue;
             }
 
@@ -742,6 +747,12 @@ namespace upic::layout
                 }
                 out.bandOverflows.push_back ({ bandId, { ox, oy, ownW, chipH } });
             }
+        }
+
+        if (chipsOneRow && chipRowUsed)
+        {
+            y = chipRowY + chipH + gap;
+            ++rows;
         }
 
         out.rows = rows;
