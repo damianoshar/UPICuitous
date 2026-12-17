@@ -4,8 +4,8 @@
     The card engine (R1.1) took the toolbar. This one takes the panels below
     it: the height budget that the editors and the canvas share, the view bar
     row, the editor columns and their library/preset rows, the voice controls
-    (a strip, a wrapped strip or a column - the measured budget decides, not
-    the window's shape), the tab strip, the arc list and the workspace's
+    (a strip or a wrapped strip - the measured budget decides, not the
+    window's shape), the tab strip, the arc list and the workspace's
     canvas area.
 
     It is deliberately free of JUCE, like CardLayoutEngine: the input is a
@@ -88,28 +88,26 @@ namespace upic::layout
 
     /** The voice controls' arrangement (P5).
 
-        The strip is one row under the editors; the column is a narrow
-        column beside them; the wrapped strip is the strip on two rows,
-        for the window that is too narrow for one row of buttons at their
-        minimum width.
+        The strip is one row under the editors; the wrapped strip is the
+        strip on two rows, for the window that is too narrow for one row of
+        buttons at their minimum width. The voice controls always stay a
+        bottom strip, never a column beside the editors.
     */
     enum class VoiceArrangement
     {
         strip,
-        wrappedStrip,
-        column
+        wrappedStrip
     };
 
     /** The arrangement the measured budget asks for (P5).
 
         The strip needs the label and the five buttons at their minimum
-        width; the column needs its own width and two rows. The decision is
-        a budget, not a comparison of the window's width and its height, so
-        a square window does not flip between the two. With no editors the
-        canvas has the room, so the strip is used even when it has to wrap.
+        width. The decision is a budget, not a comparison of the window's
+        width and its height, so a square window does not flip between the
+        two. A row that has not got the room for one strip row wraps onto
+        two rather than turning the voice controls into a column.
     */
-    VoiceArrangement voiceArrangementFor (int areaWidth, float scale,
-                                          bool anyEditors);
+    VoiceArrangement voiceArrangementFor (int areaWidth, float scale);
 
     /** Everything the bottom layout needs besides the area and the scale. */
     struct BottomLayoutConstraints
@@ -143,7 +141,7 @@ namespace upic::layout
     struct BottomLayoutResult
     {
         Rect viewBar;
-        Rect voiceStrip, voiceColumn;
+        Rect voiceStrip;
 
         EditorColumnLayout waveEditor, envelopeEditor;
         VoiceLayout voice;

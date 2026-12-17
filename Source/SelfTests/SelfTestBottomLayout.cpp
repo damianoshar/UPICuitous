@@ -165,10 +165,8 @@ void upic::runBottomLayoutCharacterizationChecks (upic::SelfTest& t)
         namespace resp = upic::ui_metrics::responsive;
         const float scale = juce::jmax (0.01f, SelfTestAccess::layoutScale (mc));
         const int areaW = bottomAreaWidth (vp.w);
-        const bool anyEditors = SelfTestAccess::waveEditorVisible (mc)
-                             || SelfTestAccess::envelopeEditorVisible (mc);
         const auto arrangement = upic::layout::voiceArrangementFor (
-            areaW, scale, anyEditors);
+            areaW, scale);
 
         {
             bool ok = allVoice;
@@ -181,7 +179,7 @@ void upic::runBottomLayoutCharacterizationChecks (upic::SelfTest& t)
                      && vb[0].getX() < vb[1].getX() && vb[1].getX() < vb[2].getX()
                      && vb[2].getX() < vb[3].getX() && vb[3].getX() < vb[4].getX();
             }
-            else if (arrangement == upic::layout::VoiceArrangement::wrappedStrip)
+            else
             {
                 // two rows: the label and three buttons, then two buttons
                 ok = ok && voice.getRight() <= vb[0].getX()
@@ -190,18 +188,6 @@ void upic::runBottomLayoutCharacterizationChecks (upic::SelfTest& t)
                      && vb[3].getY() == vb[4].getY()
                      && vb[3].getX() < vb[4].getX()
                      && vb[3].getY() > vb[2].getY();
-            }
-            else
-            {
-                // a column beside the editors: the label on top, then the
-                // rows of three and two
-                ok = ok && wave.getRight() <= voice.getX()
-                     && vb[0].getY() == vb[1].getY() && vb[1].getY() == vb[2].getY()
-                     && vb[0].getX() < vb[1].getX() && vb[1].getX() < vb[2].getX()
-                     && vb[0].getY() >= voice.getBottom()
-                     && vb[3].getY() == vb[4].getY()
-                     && vb[3].getX() < vb[4].getX()
-                     && vb[3].getY() >= vb[0].getBottom();
             }
             if (! ok)
                 detail << "expected " << (int) arrangement << ": " << voice.toString()
@@ -228,24 +214,15 @@ void upic::runBottomLayoutCharacterizationChecks (upic::SelfTest& t)
                    detail.trim());
         }
 
-        // P5: the editors share or stack by the room the voice column
-        // leaves - the measured minimum, not a magic number.
+        // P5: the editors always share one row, side by side, at every
+        // width.
         if (bothEditors)
         {
-            const int minCol = (int) std::lround ((float) resp::editorMinWidth * scale);
-            const int gap = (int) std::lround ((float) resp::editorGap * scale);
-            const int colW = (arrangement == upic::layout::VoiceArrangement::column)
-                               ? juce::jmax ((int) std::lround ((float) resp::voiceColumnMin * scale),
-                                             areaW * resp::voiceColumnPercent / 100)
-                               : 0;
-            const int editorsW = areaW - colW;
-            const bool wantSideBySide = editorsW >= minCol * 2 + gap;
-            const bool sideBySide = wave.getY() == env.getY();
-            check (wantSideBySide == sideBySide,
-                   "P5 the editors split by the measured minimum at " + at + " size",
-                   juce::String (editorsW) + " px for the editors, "
-                     + juce::String (minCol * 2 + gap) + " px needed: "
-                     + wave.toString() + " / " + env.toString());
+            const bool sideBySide = wave.getY() == env.getY()
+                                 && wave.getRight() <= env.getX();
+            check (sideBySide,
+                   "P5 the editors sit side by side at " + at + " size",
+                   wave.toString() + " / " + env.toString());
         }
 
         // R1.2: the wide portrait window still has the room for two columns.
@@ -263,10 +240,10 @@ void upic::runBottomLayoutCharacterizationChecks (upic::SelfTest& t)
         }
     }
 
-    // --- P5: the editors' two shapes, from the engine's own budget ---------
-    // The shape is not the window's: it is the room the row has. A narrow
-    // area with the editors cannot hold two columns at their minimum, so
-    // they stack; a wide one can, so they stand side by side.
+    // --- P5: the editors keep one row, from the engine's own budget -------
+    // The editors always share the row side by side. When the row cannot
+    // hold two columns at their minimum width they split it in half
+    // instead of stacking.
     {
         upic::layout::BottomLayoutConstraints spec;
         spec.scale = 1.0f;
@@ -275,10 +252,12 @@ void upic::runBottomLayoutCharacterizationChecks (upic::SelfTest& t)
 
         spec.area = { 0, 0, 400, 600 };
         const auto narrow = upic::layout::layoutBottom (spec);
-        check (! narrow.editorsSideBySide
-               && narrow.waveEditor.editor.getBottom()
-                    <= narrow.envelopeEditor.editor.y,
-               "P5 the editors stack when the budget has no room for two columns",
+        check (narrow.editorsSideBySide
+               && narrow.waveEditor.editor.getRight()
+                    <= narrow.envelopeEditor.editor.x
+               && narrow.waveEditor.editor.w
+                    == narrow.envelopeEditor.editor.w,
+               "P5 the editors split a narrow row in half instead of stacking",
                juce::String (narrow.waveEditor.editor.x) + ","
                  + juce::String (narrow.waveEditor.editor.y) + " / "
                  + juce::String (narrow.envelopeEditor.editor.x) + ","
@@ -304,9 +283,7 @@ void upic::runBottomLayoutCharacterizationChecks (upic::SelfTest& t)
             mc.setSize (w, h);
             const float scale = SelfTestAccess::layoutScale (mc);
             arrangement = upic::layout::voiceArrangementFor (
-                bottomAreaWidth (w), scale,
-                SelfTestAccess::waveEditorVisible (mc)
-                || SelfTestAccess::envelopeEditorVisible (mc));
+                bottomAreaWidth (w), scale);
             // the shape: how many rows the five buttons stand in
             juce::Rectangle<int> vb[5];
             for (int i = 0; i < 5; ++i)
@@ -322,7 +299,7 @@ void upic::runBottomLayoutCharacterizationChecks (upic::SelfTest& t)
         const int wideRows = shapeAt (1001, 1000, wideArrangement);
 
         check (tallArrangement == wideArrangement && tallRows == wideRows,
-               "P5 the square window does not flip between the strip and the column",
+               "P5 the square window does not flip the voice arrangement",
                juce::String ((int) tallArrangement) + " / "
                  + juce::String ((int) wideArrangement) + ", "
                  + juce::String (tallRows) + " / " + juce::String (wideRows)

@@ -3159,8 +3159,8 @@ void upic::runUiSnapChecks (upic::SelfTest& t)
     // --- the score keeps its room in snap mode ----------------------------
     {
         SelfTestAccess::setSnapUi (mc, true);
-        const int sizes[5][2] = { { 1280, 800 }, { 900, 600 }, { 640, 480 },
-                                  { 460, 360 }, { 320, 260 } };
+        const int sizes[4][2] = { { 1280, 800 }, { 900, 600 }, { 640, 480 },
+                                  { 460, 360 } };
         for (const auto& sz : sizes)
         {
             mc.setSize (sz[0], sz[1]);

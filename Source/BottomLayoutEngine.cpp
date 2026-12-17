@@ -133,8 +133,7 @@ namespace upic::layout
                              snap, overflowWidthDp, uniformButtonWidthDp);
     }
 
-    VoiceArrangement voiceArrangementFor (int areaWidth, float scale,
-                                          bool anyEditors)
+    VoiceArrangement voiceArrangementFor (int areaWidth, float scale)
     {
         // P5: the strip's budget is the label and the five buttons at
         // their minimum width. The window either has that room or it has
@@ -144,12 +143,9 @@ namespace upic::layout
         if (areaWidth >= stripNeed)
             return VoiceArrangement::strip;
 
-        // Without an editor the canvas has the room, so the strip stays and
-        // wraps onto two rows rather than taking a column of the canvas.
-        if (! anyEditors)
-            return VoiceArrangement::wrappedStrip;
-
-        return VoiceArrangement::column;
+        // The strip stays a bottom row and wraps onto two rows rather than
+        // taking a column beside the editors.
+        return VoiceArrangement::wrappedStrip;
     }
 
     TabStripLayout layoutTabStrip (const Rect& row, float scale,
@@ -306,11 +302,10 @@ namespace upic::layout
         // budget - the label and the five buttons at their minimum width -
         // and not from the window's width against its height. A square
         // window therefore gets the same answer on either side of the
-        // diagonal.
-        const auto arrangement = voiceArrangementFor (constraints.area.w, s,
-                                                       anyEditors);
+        // diagonal. The controls always stay a bottom row; a row that is
+        // too narrow for one strip row wraps onto two.
+        const auto arrangement = voiceArrangementFor (constraints.area.w, s);
         out.voiceArrangement = arrangement;
-        const bool stripMode = arrangement != VoiceArrangement::column;
         const bool wrapped = arrangement == VoiceArrangement::wrappedStrip;
 
         // P5: one editor wants the same height as two - the score's minimum
@@ -319,9 +314,7 @@ namespace upic::layout
         const int minScoreH = resp::scoreMinHeight;
         const int minEdH = resp::editorMinHeight;
         int edH = anyEditors ? scaled (resp::editorWantHeight, s) : 0;
-        const int stripH = stripMode
-                             ? scaled (ui_metrics::voiceStrip, s) * (wrapped ? 2 : 1)
-                             : 0;
+        const int stripH = scaled (ui_metrics::voiceStrip, s) * (wrapped ? 2 : 1);
         const int budget = constraints.area.h - scaled (minScoreH, s)
                                    - ui_metrics::rowGap - stripH;
         const int edCap = maxOf (scaled (minEdH, s),
@@ -339,39 +332,27 @@ namespace upic::layout
         else
             out.viewBar = removeFromBottom (area, scaled (ui_metrics::tabRow, s));
 
-        if (stripMode)
-            out.voiceStrip = removeFromBottom (bottom, stripH);
-        else
-            out.voiceColumn = removeFromRight (bottom,
-                maxOf (scaled (resp::voiceColumnMin, s),
-                       bottom.w * resp::voiceColumnPercent / 100));
+        out.voiceStrip = removeFromBottom (bottom, stripH);
 
         Rect waveCol, envCol;
         if (constraints.waveEditor && constraints.envelopeEditor)
         {
-            // P5: the two editors sit side by side when the row can hold
-            // both of them at their minimum width (and the gap between
-            // them); otherwise they stack.
+            // The two editors always sit side by side in one row: the wave
+            // editor takes its share of the row, clamped to its own minimum
+            // and to the room the envelope editor needs for itself. When
+            // the row is narrower than two minimum columns, they split the
+            // row in half instead of stacking.
             const int minCol = scaled (resp::editorMinWidth, s);
             const int gap = scaled (resp::editorGap, s);
-            if (bottom.w >= minCol * 2 + gap)
-            {
-                // The wave editor takes its share of the row, clamped to
-                // its own minimum and to the room the envelope editor
-                // needs for itself.
-                const int share = bottom.w * resp::waveSharePercent / 100;
-                const int cap = bottom.w * resp::waveMaxSharePercent / 100;
-                const int waveW = clamp (share, minCol,
-                                         minOf (cap, bottom.w - minCol));
-                waveCol = removeFromLeft (bottom, waveW);
-                envCol = bottom;
-                out.editorsSideBySide = true;
-            }
-            else
-            {
-                waveCol = removeFromTop (bottom, bottom.h / 2);
-                envCol = bottom;
-            }
+            const int share = bottom.w * resp::waveSharePercent / 100;
+            const int cap = bottom.w * resp::waveMaxSharePercent / 100;
+            int waveW = clamp (share, minCol,
+                               minOf (cap, bottom.w - minCol));
+            if (bottom.w < minCol * 2 + gap)
+                waveW = maxOf (1, bottom.w / 2);
+            waveCol = removeFromLeft (bottom, waveW);
+            envCol = bottom;
+            out.editorsSideBySide = true;
         }
         else if (constraints.waveEditor)
         {
@@ -395,7 +376,6 @@ namespace upic::layout
                                                constraints.presetOverflowWidthDp,
                                                constraints.envelopeUniformWidthDp);
 
-        if (stripMode)
         {
             Rect v = reduced (out.voiceStrip, resp::voiceStripPad,
                                           resp::voiceStripPad);
@@ -440,27 +420,6 @@ namespace upic::layout
                 out.voice.selectAll = reduced (v,
                     resp::voiceButtonMargin, resp::voiceButtonMargin);
             }
-        }
-        else
-        {
-            Rect v = reduced (out.voiceColumn, resp::voiceStripPad,
-                                          resp::voiceStripPad);
-            out.voice.label = removeFromTop (v, scaled (resp::voiceColumnLabelHeight, s));
-
-            Rect row = removeFromTop (v, scaled (ui_metrics::controlRow, s));
-            out.voice.assign = reduced (removeFromLeft (row, row.w / 2),
-                resp::voiceButtonMargin, resp::voiceButtonMargin);
-            out.voice.del    = reduced (removeFromLeft (row, row.w / 2),
-                resp::voiceButtonMargin, resp::voiceButtonMargin);
-            out.voice.mute   = reduced (row,
-                resp::voiceButtonMargin, resp::voiceButtonMargin);
-
-            Rect row2 = removeFromTop (v, scaled (ui_metrics::controlRow, s));
-            const int bw2 = maxOf (1, row2.w / 2);
-            out.voice.dup = reduced (removeFromLeft (row2, bw2),
-                resp::voiceButtonMargin, resp::voiceButtonMargin);
-            out.voice.selectAll = reduced (row2,
-                resp::voiceButtonMargin, resp::voiceButtonMargin);
         }
 
         removeFromBottom (area, ui_metrics::rowGap);

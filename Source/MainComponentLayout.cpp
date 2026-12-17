@@ -1786,42 +1786,30 @@ void MainComponent::resized()
     for (int iter = 0; ; ++iter)
     {
         topH = toolbarHeightAt (s);
-        // The editors stack in a narrow window and each gets half of the
-        // shared height budget, so the fit check has to leave room for two
-        // minimum editor heights, not one (v1.35: the four bands made the
-        // toolbar taller, and the old one-height check stopped shrinking
-        // while the stacked editors had no height left).
+        // The voice controls always stay a bottom row (one strip row, or
+        // two when it wraps) and the two editors always share one row, side
+        // by side, so the fit check leaves room for one editor height and
+        // the strip's rows.
         //
-        // P5: the voice controls' arrangement and the editors' split come
-        // from the measured budget (the engine's rule), not from the
-        // window's width against its height.
+        // P5: the voice controls' arrangement comes from the measured
+        // budget (the engine's rule), not from the window's width against
+        // its height.
         const auto arrangement = upic::layout::voiceArrangementFor (
-            b.getWidth(), s, anyEditors);
-        const bool stripMode = arrangement != upic::layout::VoiceArrangement::column;
+            b.getWidth(), s);
         const bool wrappedStrip = arrangement == upic::layout::VoiceArrangement::wrappedStrip;
-        const int voiceColW = juce::jmax ((int) std::lround (
-                                           (float) resp::voiceColumnMin * s),
-                                          b.getWidth() * resp::voiceColumnPercent / 100);
-        // the editors' split budget: two columns at their minimum width and
-        // the gap between them - the same sum the engine measures
-        const int editorSplit = (int) std::lround ((float) resp::editorMinWidth * s) * 2
-                               + (int) std::lround ((float) resp::editorGap * s);
-        const bool editorsStack = anyEditors && ! stripMode
-            && b.getWidth() - voiceColW < editorSplit;
         const int minH = topH + upic::ui_metrics::rowGap
                        + (int) std::lround (minScoreH * s)
                        // Osc|Sample|Live tab strip
                        + (int) std::lround ((float) upic::ui_metrics::tabRow * s)
                        // F6: the view bar's row comes out of the editors'
                        // height, so the canvas keeps its space
-                       + (anyEditors ? (int) std::lround ((editorsStack ? 2 : 1)
-                                                          * minEdH * s)
+                       + (anyEditors ? (int) std::lround (minEdH * s)
                                         + upic::ui_metrics::rowGap
                                         + (int) std::lround (
                                               (float) upic::ui_metrics::tabRow * s) : 0)
-                       + (stripMode ? (int) std::lround (
-                                          (float) upic::ui_metrics::voiceStrip
-                                              * s) * (wrappedStrip ? 2 : 1) : 0);
+                       + (int) std::lround (
+                             (float) upic::ui_metrics::voiceStrip
+                                 * s) * (wrappedStrip ? 2 : 1);
         if (minH <= b.getHeight() || iter >= resp::fitIterations) break;
         if (s > resp::minScale + 0.0001f)
         {
@@ -1870,27 +1858,18 @@ void MainComponent::resized()
             // their 3-dots. This is the same budget the ordinary layout's
             // fit check uses, read with the snap scale (1.0).
             const auto arrangement = upic::layout::voiceArrangementFor (
-                b.getWidth(), s, anyEditors);
-            const bool stripMode = arrangement != upic::layout::VoiceArrangement::column;
+                b.getWidth(), s);
             const bool wrappedStrip = arrangement == upic::layout::VoiceArrangement::wrappedStrip;
-            const int voiceColW = juce::jmax (
-                (int) std::lround ((float) resp::voiceColumnMin * s),
-                b.getWidth() * resp::voiceColumnPercent / 100);
-            const int editorSplit = (int) std::lround ((float) resp::editorMinWidth * s) * 2
-                                  + (int) std::lround ((float) resp::editorGap * s);
-            const bool editorsStack = anyEditors && ! stripMode
-                && b.getWidth() - voiceColW < editorSplit;
 
             const int keep = upic::ui_metrics::rowGap
                 + (int) std::lround (minScoreH * s)
                 + (int) std::lround ((float) upic::ui_metrics::tabRow * s)
-                + (anyEditors ? (int) std::lround ((editorsStack ? 2 : 1) * minEdH * s)
+                + (anyEditors ? (int) std::lround (minEdH * s)
                                 + upic::ui_metrics::rowGap
                                 + (int) std::lround ((float) upic::ui_metrics::tabRow * s)
                               : 0)
-                + (stripMode ? (int) std::lround ((float) upic::ui_metrics::voiceStrip * s)
-                                 * (wrappedStrip ? 2 : 1)
-                             : 0);
+                + (int) std::lround ((float) upic::ui_metrics::voiceStrip * s)
+                    * (wrappedStrip ? 2 : 1);
             topBudget = juce::jmax (0, b.getHeight() - keep);
         }
         auto top = b.removeFromTop (juce::jmin (topBudget,
