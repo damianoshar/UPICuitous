@@ -36,7 +36,8 @@ namespace upic::layout
         EditorColumnLayout layoutEditor (const Rect& column, float scale,
                                          const std::vector<int>& ideals,
                                          bool hasFocusButton,
-                                         bool snap = false, int overflowWidthDp = 34)
+                                         bool snap = false, int overflowWidthDp = 34,
+                                         int uniformButtonWidthDp = 0)
         {
             EditorColumnLayout out;
             Rect col = column;
@@ -52,8 +53,12 @@ namespace upic::layout
             // cell when the row has room, otherwise the compact fallback.
             if (hasFocusButton)
             {
-                const int wide = scaled (ui_metrics::closeButton, scale);
-                const int narrow = scaled (ui_metrics::compactCloseButton, scale);
+                const int wide = uniformButtonWidthDp > 0
+                                     ? scaled (uniformButtonWidthDp, scale)
+                                     : scaled (ui_metrics::closeButton, scale);
+                const int narrow = uniformButtonWidthDp > 0
+                                       ? wide
+                                       : scaled (ui_metrics::compactCloseButton, scale);
                 const int focusW = t.w >= wide ? wide : narrow;
                 out.focusButton = reduced (removeFromRight (t, focusW), 1, 1);
                 out.focusButtonIconOnly = focusW < wide;
@@ -121,10 +126,11 @@ namespace upic::layout
     EditorColumnLayout layoutEditorColumn (const Rect& column, float scale,
                                            const std::vector<int>& idealWidthsDp,
                                            bool hasFocusButton,
-                                           bool snap, int overflowWidthDp)
+                                           bool snap, int overflowWidthDp,
+                                           int uniformButtonWidthDp)
     {
         return layoutEditor (column, scale, idealWidthsDp, hasFocusButton,
-                             snap, overflowWidthDp);
+                             snap, overflowWidthDp, uniformButtonWidthDp);
     }
 
     VoiceArrangement voiceArrangementFor (int areaWidth, float scale,
@@ -380,12 +386,14 @@ namespace upic::layout
             out.waveEditor = layoutEditor (waveCol, s,
                                            constraints.waveIdealsDp, true,
                                            constraints.snap,
-                                           constraints.presetOverflowWidthDp);
+                                           constraints.presetOverflowWidthDp,
+                                           constraints.waveUniformWidthDp);
         if (constraints.envelopeEditor)
             out.envelopeEditor = layoutEditor (envCol, s,
                                                constraints.envelopeIdealsDp, true,
                                                constraints.snap,
-                                               constraints.presetOverflowWidthDp);
+                                               constraints.presetOverflowWidthDp,
+                                               constraints.envelopeUniformWidthDp);
 
         if (stripMode)
         {

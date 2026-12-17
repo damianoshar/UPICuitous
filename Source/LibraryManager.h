@@ -5,6 +5,8 @@
 #include "UpicTheme.h"
 #include "ArcListTheme.h"
 #include "UiMetrics.h"        // P3: the width roles the layout and the paint share
+#include "CardLayoutEngine.h" // the snap-UI row overflow solver
+#include "ControlTheme.h"     // the button's face token (B9)
 #include "UpicButtonIcons.h"  // P3: the named control roles
 #include "UpicLookAndFeel.h"  // P3: the measurement the row's widths come from
 
@@ -104,6 +106,18 @@ public:
                          &renameOk, &renameCancel, &deleteOk, &deleteCancel,
                          &publishBtn, &importBtn, &revealBtn })
             addAndMakeVisible (b);
+
+        // The bank commands' own 3-dot (snap mode): the commands that do not
+        // fit the row move here instead of being squeezed.
+        moreBtn.setName (kind + "LibOverflowBtn");
+        moreBtn.setTooltip ("Show the bank commands that do not fit this window");
+        moreBtn.setColour (juce::TextButton::buttonOnColourId,
+                           juce::Colour (upic::control_theme::look().buttonFace));
+        upic::buttonIcons::declareRole (moreBtn,
+            upic::ui_metrics::control_roles::tab);
+        moreBtn.onClick = [this]{ showMoreMenu(); };
+        addChildComponent (moreBtn);
+        moreBtn.setVisible (false);
         addAndMakeVisible (nameEditor);
         addAndMakeVisible (replaceBox);
 
@@ -142,6 +156,34 @@ public:
     {
         if (selector != nullptr)
             selector->removeListener (this);
+    }
+
+    // Snap mode: every bank command shares one width - the widest caption's
+    // design width - so the row reads evenly and no caption is clipped.
+    int commandUniformWidthDp() const
+    {
+        int m = 0;
+        if (auto* laf = dynamic_cast<upic::UpicLookAndFeel*> (&getLookAndFeel()))
+            for (auto* b : { &newBtn, &dupBtn, &renameBtn, &delBtn, &uniqueBtn, &publishBtn })
+                m = juce::jmax (m, laf->designWidthFor (b, b->getButtonText()));
+        return m;
+    }
+
+    void setUniformCommandWidth (int dp)
+    {
+        if (uniformCommandWidthDp == dp) return;
+        uniformCommandWidthDp = dp;
+        resized();
+    }
+
+    // Snap mode: the command row keeps the commands at their uniform width
+    // and moves the ones that do not fit behind the row's own 3-dot.
+    void setSnapMode (bool on)
+    {
+        if (snapMode == on) return;
+        snapMode = on;
+        moreBtn.setVisible (false);
+        resized();
     }
 
     // The editor's asset selector (the old waveEditBox/envEditBox). The
@@ -359,9 +401,14 @@ public:
             row = { &importBtn, &revealBtn };
         }
 
+        const int commandFloor0 = (int) std::lround ((double) cr::denseButtonMin * (double) k);
+
         std::vector<int> widths;
         for (auto* b : row)
-            widths.push_back (natural (*b, b->getButtonText(), cr::denseButtonMin));
+            widths.push_back (uniformCommandWidthDp > 0
+                ? juce::jmax (commandFloor0,
+                              (int) std::lround ((double) uniformCommandWidthDp * (double) k))
+                : natural (*b, b->getButtonText(), cr::denseButtonMin));
 
         const int sw = juce::jmax (8, (int) std::lround (14.0f * k));
 
@@ -393,13 +440,54 @@ public:
         if (commandRoom (srcW) < wanted)
             srcW = juce::jmax (sourceFloor, srcW - (wanted - commandRoom (srcW)));
 
-        fitToRoom (widths, commandRoom (srcW), commandFloor);
+        int totalRow = 0;
+        for (size_t i = 0; i < row.size(); ++i)
+            totalRow += widths[i] + (i > 0 ? gap : 0);
+
+        const int moreW = (int) std::lround (34.0f * k);
+        const bool overflows = snapMode && totalRow > commandRoom (srcW);
+
+        hiddenCommands.clear();
+        for (auto* b : row) b->setVisible (true);
+
+        if (overflows)
+        {
+            moreBtn.setVisible (true);
+        }
+        else
+        {
+            moreBtn.setVisible (false);
+            fitToRoom (widths, commandRoom (srcW), commandFloor);
+        }
 
         sourceBox.setBounds (r.removeFromLeft (srcW).reduced (1));
         r.removeFromLeft (gap);
 
+        std::vector<char> commandVisible ((size_t) row.size(), 1);
+        if (overflows)
+        {
+            // The commands keep their order and priority (New first); the
+            // ones that do not fit move to the row's own 3-dot, which sits at
+            // the far end.
+            const auto sol = upic::layout::solveRowOverflow (
+                commandRoom (srcW), widths, gap, moreW);
+            commandVisible.assign ((size_t) row.size(), 0);
+            for (int idx : sol.visible)
+                if (idx >= 0 && idx < (int) row.size())
+                    commandVisible[(size_t) idx] = 1;
+
+            moreBtn.setBounds (r.removeFromRight (moreW).reduced (1));
+            r.removeFromRight (gap);
+        }
+
         for (int i = (int) row.size() - 1; i >= 0; --i)
         {
+            if (overflows && commandVisible[(size_t) i] == 0)
+            {
+                row[(size_t) i]->setVisible (false);
+                hiddenCommands.push_back (row[(size_t) i]);
+                continue;
+            }
             row[(size_t) i]->setBounds (r.removeFromRight (widths[(size_t) i]).reduced (1));
             if (i > 0) r.removeFromRight (gap);
         }
@@ -412,6 +500,8 @@ public:
     }
 
 private:
+    int uniformCommandWidthDp = 0;
+
     enum class Mode { none, rename, remove };
 
     // P3: give every control its share of the room, never less than its
@@ -469,6 +559,31 @@ private:
     // WP7: the source switch and the library commands.
     juce::ComboBox sourceBox;
     juce::TextButton publishBtn, importBtn, revealBtn;
+    juce::TextButton moreBtn{ "More" };
+    bool snapMode = false;
+    std::vector<juce::Component*> hiddenCommands;
+
+    void showMoreMenu()
+    {
+        if (hiddenCommands.empty())
+            return;
+
+        juce::PopupMenu m;
+        for (size_t i = 0; i < hiddenCommands.size(); ++i)
+            if (auto* b = dynamic_cast<juce::TextButton*> (hiddenCommands[i]))
+                m.addItem ((int) i + 1, b->getButtonText());
+
+        juce::Component::SafePointer<LibraryManager> sp (this);
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&moreBtn),
+            [sp] (int r)
+            {
+                if (sp == nullptr || r == 0) return;
+                if (r >= 1 && r <= (int) sp->hiddenCommands.size())
+                    if (auto* b = dynamic_cast<juce::Button*> (
+                            sp->hiddenCommands[(size_t) (r - 1)]))
+                        b->triggerClick();
+            });
+    }
 
     const std::vector<Item>& activeItems() const
     {

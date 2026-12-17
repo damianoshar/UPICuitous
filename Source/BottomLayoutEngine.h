@@ -129,9 +129,12 @@ namespace upic::layout
         std::vector<int> envelopeIdealsDp;
 
         // Snap mode: the preset rows keep their default widths and overflow
-        // into their own 3-dots.
+        // into their own 3-dots. `*UniformWidthDp` gives every button of a
+        // row, the Focus button included, one common width.
         bool snap = false;
         int presetOverflowWidthDp = 34;
+        int waveUniformWidthDp = 0;
+        int envelopeUniformWidthDp = 0;
 
         // The tab strip's measured cell widths (dp) - P3.
         TabStripWidths tabWidths;
@@ -168,7 +171,8 @@ namespace upic::layout
                                            const std::vector<int>& idealWidthsDp,
                                            bool hasFocusButton = true,
                                            bool snap = false,
-                                           int overflowWidthDp = 34);
+                                           int overflowWidthDp = 34,
+                                           int uniformButtonWidthDp = 0);
 
     /** The view toggles of the tab strip, left to right. The widths are the
         measured ones (P3): a cell that does not fit is hidden, not

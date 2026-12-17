@@ -1928,8 +1928,9 @@ void MainComponent::resized()
         std::vector<int> hiddenCards;
         std::vector<upic::layout::BandOverflowPlacement> bandOverflows;
         const auto cardGroups = buildEffective (true);
-        layoutCards (cardGroups, area, s, true, &toolbarGroups, colour,
-                     &cardRows, &bandOverflows, &hiddenCards);
+        const int cardsHeight = layoutCards (cardGroups, area, s, true, &toolbarGroups,
+                                             colour, &cardRows, &bandOverflows,
+                                             &hiddenCards);
 
         auto hideCard = [this] (const FlowGroup& grp)
         {
@@ -1963,6 +1964,19 @@ void MainComponent::resized()
                             + juce::String (count) + ")");
             btn.setVisible (true);
             btn.toFront (false);
+        }
+        // Snap mode: give back whatever height the toolbar did not use, so
+        // no empty band sits between the cards and the canvas/editors.
+        if (snapUi)
+        {
+            const int usedTop = stripH
+                + (stripH > 0 ? upic::ui_metrics::inlineGap : 0)
+                + juce::jmax (0, cardsHeight);
+            if (usedTop < top.getHeight())
+            {
+                b = b.withTop (b.getY() - (top.getHeight() - usedTop));
+                toolbarBounds = top.withHeight (usedTop);
+            }
         }
         toolbarRows = stripRows + cardRows;
 
@@ -2121,8 +2135,35 @@ void MainComponent::resized()
         }
         return ideals;
     };
-    const std::vector<int> widealDp = presetIdeals (wbtns, 8);
-    const std::vector<int> eidealDp = presetIdeals (ebtns, 6);
+    std::vector<int> widealDp = presetIdeals (wbtns, 8);
+    std::vector<int> eidealDp = presetIdeals (ebtns, 6);
+
+    // Snap mode: every button of an editor's rows shares one width - the
+    // widest caption's design width - so Sine/Saw/.../As env, Focus and the
+    // bank commands (New, Dup, Rename, Delete, Unique, Publish) read evenly.
+    int waveUniformDp = 0, envUniformDp = 0;
+    waveLib.setSnapMode (snapUi);
+    envLib.setSnapMode (snapUi);
+    if (snapUi)
+    {
+        auto uniformise = [&] (std::vector<int>& ideals, juce::TextButton& focus,
+                               LibraryManager& lib) -> int
+        {
+            int m = 0;
+            for (int v : ideals) m = juce::jmax (m, v);
+            m = juce::jmax (m, appLaf.designWidthFor (&focus, focus.getButtonText()));
+            m = juce::jmax (m, appLaf.designWidthFor (&focus, "Exit"));
+            m = juce::jmax (m, lib.commandUniformWidthDp());
+            if (m > 0)
+            {
+                for (auto& v : ideals) v = m;
+                lib.setUniformCommandWidth (m);
+            }
+            return m;
+        };
+        waveUniformDp = uniformise (widealDp, waveFocusBtn, waveLib);
+        envUniformDp  = uniformise (eidealDp, envFocusBtn, envLib);
+    }
 
     // --- F4: the focus view ---------------------------------------------
     if (focusedPanel != FocusPanel::none)
@@ -2204,7 +2245,8 @@ void MainComponent::resized()
                 waveEd.setVisible (true); waveLib.setVisible (true);
                 for (auto* w : wbtns) w->setVisible (true);
                 applyEditorLayout (upic::layout::layoutEditorColumn (
-                                       toEngineRect (b), s, widealDp, true, snapUi, 34),
+                                       toEngineRect (b), s, widealDp, true, snapUi, 34,
+                                       waveUniformDp),
                                    waveEd, waveLib, wbtns, &waveFocusBtn,
                                    wavePresetOverflowBtn, waveHiddenPresets);
             }
@@ -2213,7 +2255,8 @@ void MainComponent::resized()
                 envEd.setVisible (true); envLib.setVisible (true);
                 for (auto* eb : ebtns) eb->setVisible (true);
                 applyEditorLayout (upic::layout::layoutEditorColumn (
-                                       toEngineRect (b), s, eidealDp, true, snapUi, 34),
+                                       toEngineRect (b), s, eidealDp, true, snapUi, 34,
+                                       envUniformDp),
                                    envEd, envLib, ebtns, &envFocusBtn,
                                    envPresetOverflowBtn, envHiddenPresets);
             }
@@ -2249,6 +2292,8 @@ void MainComponent::resized()
     bottomSpec.envelopeIdealsDp = eidealDp;
     bottomSpec.snap = snapUi;
     bottomSpec.presetOverflowWidthDp = 34;
+    bottomSpec.waveUniformWidthDp = waveUniformDp;
+    bottomSpec.envelopeUniformWidthDp = envUniformDp;
     bottomSpec.tabWidths = tabWidths;
     const auto bottom = upic::layout::layoutBottom (bottomSpec);
 
