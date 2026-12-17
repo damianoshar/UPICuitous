@@ -10,6 +10,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <utility>
 #include "UpicModel.h"
 #include "UpicEngine.h"
@@ -712,6 +713,10 @@ public:
     void showBandOverflowMenu (int band);
     void showEditorOverflowMenu (juce::TextButton& owner,
                                  const std::vector<juce::Component*>& hidden);
+    // The tab strip's own 3-dot (snap mode): the view toggles (Arcs,
+    // Workspace, Wave, Env, Hints) and any material tab that do not fit are
+    // listed there; choosing one invokes it (view state only).
+    void showTabOverflowMenu();
     // The four collapse controls stay above every full-window tool surface:
     // an open panel must never cover the button that closes it. The modal
     // questions (the clear-page confirmation and the Guerrero dialog) stay
@@ -1454,10 +1459,17 @@ private:
     std::array<std::unique_ptr<juce::TextButton>, 4> bandOverflowBtns;
     juce::TextButton wavePresetOverflowBtn{ "More" }, envPresetOverflowBtn{ "More" };
     std::vector<juce::Component*> waveHiddenPresets, envHiddenPresets;
+    // The tab strip's own 3-dot (snap mode) and the cells it lists.
+    juce::TextButton tabOverflowBtn{ "More" };
+    std::vector<juce::Component*> tabHiddenButtons;
 
     // F5: the fold state per group (session state) and the strip that keeps
     // the essential controls reachable at every level.
     std::map<juce::String, GroupLevel> groupLevels;
+    // While toolsCollapsed is on, the cards the user opened one by one from
+    // their headers. It leaves the user's own fold levels alone and is
+    // cleared when Collapse is switched off or a session is loaded.
+    std::set<juce::String> collapsedExpandedGroups;
     std::map<juce::String, std::unique_ptr<juce::ToggleButton>> groupToggles;
     // The controls a fold level hid, so the next layout pass can restore
     // them before the tab visibility rules run again.

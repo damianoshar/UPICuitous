@@ -63,6 +63,9 @@ namespace upic::layout
         bool workspaceVisible = false;
         Rect arcList;
         bool arcListVisible = false;
+        // Snap mode: the strip's own 3-dot, shown when a cell does not fit.
+        Rect overflow;
+        bool overflowVisible = false;
     };
 
     /** The measured widths (dp) of the tab strip's controls.
@@ -84,6 +87,7 @@ namespace upic::layout
         int arcList = 52;
         int close = 64;        // the focus button's own caption
         int closeIcon = 32;    // its icon-only fallback
+        int overflow = 34;     // the strip's 3-dot (snap mode)
     };
 
     /** The voice controls' arrangement (P5).
@@ -177,9 +181,16 @@ namespace upic::layout
         clipped, and the order of the hiding is the priority order (the
         focus button is never hidden, then the material tabs, then the view
         toggles, then the workspace and the arc list).
+
+        Snap mode: every cell keeps its measured width. When any cell does
+        not fit, the strip reserves its own 3-dot cell and hides the low
+        priority cells behind it (the same order). The 3-dot is listed in
+        `overflow` / `overflowVisible`; the focus button is still never
+        hidden.
     */
     TabStripLayout layoutTabStrip (const Rect& row, float scale,
-                                   const TabStripWidths& widths);
+                                   const TabStripWidths& widths,
+                                   bool snap = false);
 
     /** The whole bottom half: editors, voice, tab strip, arc list, canvas. */
     BottomLayoutResult layoutBottom (const BottomLayoutConstraints& constraints);

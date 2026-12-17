@@ -452,6 +452,18 @@ void MainComponent::buildViewToggles()
         b.setVisible (false);
     }
 
+    // The tab strip's own 3-dot (snap mode): Arcs, Workspace, Wave, Env,
+    // Hints (and any material tab) that do not fit move there instead of
+    // disappearing.
+    tabOverflowBtn.setName ("tabOverflowBtn");
+    tabOverflowBtn.setTitle ("Tab strip options");
+    tabOverflowBtn.setTooltip ("Show the tabs and view toggles that do not fit this window");
+    tabOverflowBtn.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff3a4a6a));
+    upic::buttonIcons::declareRole (tabOverflowBtn, upic::ui_metrics::control_roles::tab);
+    tabOverflowBtn.onClick = [this]{ showTabOverflowMenu(); };
+    addChildComponent (tabOverflowBtn);
+    tabOverflowBtn.setVisible (false);
+
     // WP9: the workspace toggle. It opens the multi-page workspace: two to
     // four pages side by side, each on its own canvas, all of them on the
     // app's one transport.

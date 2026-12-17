@@ -184,6 +184,7 @@ void MainComponent::sessionSettingsFromVar (const juce::var& v)
     showEnvEd  = (bool) v.getProperty ("showEnvEd", true);
     showHints  = (bool) v.getProperty ("showHints", true);
     toolsCollapsed = (bool) v.getProperty ("toolsCollapsed", false);
+    collapsedExpandedGroups.clear();
     canvasLayersHidden = (bool) v.getProperty ("canvasLayersHidden", false);
     snapUi = (bool) v.getProperty ("snapUi", false);
     waveTog.setToggleState (showWaveEd, juce::dontSendNotification);
@@ -338,6 +339,7 @@ void MainComponent::restoreAllGroups()
     // levels.
     if (toolsCollapsed)
         setToolsCollapsed (false);
+    collapsedExpandedGroups.clear();
     if (canvasLayersHidden)
         setCanvasLayersHidden (false);
     groupLevels.clear();
@@ -371,11 +373,12 @@ juce::ToggleButton* MainComponent::ensureGroupToggle (const juce::String& group)
     {
         if (toolsCollapsed)
         {
-            // A click on a folded card's header while Collapse is on is the
-            // user asking for that card: give the tool area back first,
-            // then expand the group.
-            setToolsCollapsed (false);
-            setGroupLevel (group, GroupLevel::expanded);
+            // A click on a folded card's header while Collapse is on opens
+            // only that card: the other cards stay folded and the user's
+            // own fold levels are untouched. A second click folds it back.
+            if (collapsedExpandedGroups.erase (group) == 0)
+                collapsedExpandedGroups.insert (group);
+            resized();
             return;
         }
         const auto cur = groupLevelFor (group);
@@ -1438,8 +1441,10 @@ void MainComponent::resized()
         // Collapse folds every toolbar card to its header (File, Transport,
         // Sequences, ...) without touching the user's own fold levels; a
         // second press brings the cards back exactly as they were.
-        const auto level = toolsCollapsed ? GroupLevel::collapsed
-                                          : groupLevelFor (grp.name);
+        const auto level = toolsCollapsed
+            ? (collapsedExpandedGroups.count (grp.name) > 0 ? GroupLevel::expanded
+                                                            : GroupLevel::collapsed)
+            : groupLevelFor (grp.name);
 
         auto* fold = ensureGroupToggle (grp.name);
         fold->setVisible (true);
@@ -2093,6 +2098,31 @@ void MainComponent::resized()
         put (workspaceBtn, tabs.workspace, tabs.workspaceVisible);
         // v1.21: the arc list toggle sits with the other view toggles
         put (arcListBtn, tabs.arcList, tabs.arcListVisible);
+
+        // Snap mode: the strip's own 3-dot lists the cells that did not
+        // fit - the view toggles (Arcs, Workspace, Wave, Env, Hints) and
+        // any material tab - so none of them disappears without a way back.
+        tabHiddenButtons.clear();
+        tabOverflowBtn.setVisible (false);
+        if (snapUi && tabs.overflowVisible)
+        {
+            tabOverflowBtn.setBounds (toJuceRect (tabs.overflow));
+            tabOverflowBtn.setVisible (true);
+            tabOverflowBtn.toFront (false);
+            auto addHidden = [&] (juce::Component& c, bool visible)
+            {
+                if (! visible) tabHiddenButtons.push_back (&c);
+            };
+            addHidden (matOscTog,    tabs.oscVisible);
+            addHidden (matSampleTog, tabs.sampleVisible);
+            addHidden (matLiveTog,   tabs.liveVisible);
+            addHidden (matPmTog,     tabs.pmVisible);
+            addHidden (arcListBtn,   tabs.arcListVisible);
+            addHidden (workspaceBtn, tabs.workspaceVisible);
+            addHidden (waveTog,      tabs.waveVisible);
+            addHidden (envTog,       tabs.envVisible);
+            addHidden (hintsTog,     tabs.hintsVisible);
+        }
     };
 
     juce::Component* wbtns[8] = { &wSine, &wSaw, &wSqr, &wTri, &wNoise, &wSmooth, &wNorm, &waveAsEnvBtn };
@@ -2156,6 +2186,8 @@ void MainComponent::resized()
         waveEd.setVisible (false); envEd.setVisible (false);
         wavePresetOverflowBtn.setVisible (false);
         envPresetOverflowBtn.setVisible (false);
+        tabOverflowBtn.setVisible (false);
+        tabHiddenButtons.clear();
         waveLib.setVisible (false); envLib.setVisible (false);
         for (auto* w : wbtns) w->setVisible (false);
         for (auto* eb : ebtns) eb->setVisible (false);

@@ -149,7 +149,7 @@ namespace upic::layout
     }
 
     TabStripLayout layoutTabStrip (const Rect& row, float scale,
-                                   const TabStripWidths& widths)
+                                   const TabStripWidths& widths, bool snap)
     {
         TabStripLayout out;
         Rect tabs = row;
@@ -165,6 +165,7 @@ namespace upic::layout
         const int arcW  = scaled (widths.arcList, scale);
         const int exitWide  = scaled (widths.close, scale);
         const int exitNarrow = scaled (widths.closeIcon, scale);
+        const int overflowW = scaled (widths.overflow, scale);
 
         // --- the priority (P5's order) --------------------------------------
         // The focus button is never hidden. Then the material tabs, then the
@@ -197,6 +198,42 @@ namespace upic::layout
             { &showHints }, { &showPm }
         };
 
+        if (snap)
+        {
+            // Snap mode: every cell keeps its measured width. When the row
+            // cannot hold them all, the strip's own 3-dot takes its cell and
+            // the low priority cells go behind it instead of being hidden
+            // without a way back.
+            if (total() > tabs.w)
+            {
+                auto totalWithDot = [&] () -> int { return total() + overflowW; };
+                for (const auto& d : drops)
+                {
+                    if (totalWithDot() <= tabs.w) break;
+                    *d.flag = false;
+                }
+                if (totalWithDot() > tabs.w && exitW > exitNarrow)
+                {
+                    exitW = exitNarrow;
+                    for (const auto& d : drops)
+                    {
+                        if (totalWithDot() <= tabs.w) break;
+                        *d.flag = false;
+                    }
+                }
+                while (totalWithDot() > tabs.w)
+                {
+                    if (showLive)        showLive = false;
+                    else if (showSample) showSample = false;
+                    else if (showOsc)    showOsc = false;
+                    else break;
+                }
+                // The 3-dot is shown when it has room beside the focus cell.
+                out.overflowVisible = tabs.w >= exitW + overflowW;
+            }
+        }
+        else
+        {
         for (const auto& d : drops)
         {
             if (total() <= tabs.w) break;
@@ -224,6 +261,7 @@ namespace upic::layout
             else if (showSample) showSample = false;
             else if (showOsc)    showOsc = false;
             else break;
+        }
         }
 
         if (showOsc)
@@ -285,6 +323,17 @@ namespace upic::layout
             out.arcListVisible = true;
         }
         else out.arcListVisible = false;
+
+        // Snap mode: the 3-dot sits to the left of the view toggles it
+        // stands in for. When it has no room beside the focus cell it is
+        // not shown.
+        if (snap && out.overflowVisible)
+        {
+            if (tabs.w >= overflowW)
+                out.overflow = reduced (removeFromRight (tabs, overflowW), 1, 1);
+            else
+                out.overflowVisible = false;
+        }
 
         return out;
     }
@@ -425,7 +474,7 @@ namespace upic::layout
         removeFromBottom (area, ui_metrics::rowGap);
         out.tabStrip = layoutTabStrip (
             removeFromTop (area, scaled (ui_metrics::tabRow, s)), s,
-            constraints.tabWidths);
+            constraints.tabWidths, constraints.snap);
 
         // P5: the panel takes its own width, and the canvas keeps its
         // minimum beside it. Below the panel's minimum the panel is not

@@ -2793,22 +2793,59 @@ void upic::runCollapseChecks (upic::SelfTest& t)
                && SelfTestAccess::channelPanelOpen (mc),
                "collapse: the open tool panels stay open across Collapse");
 
-        // A click on a folded card's header gives the toolbar cards back
-        // first, then expands that group.
+        // A click on a folded card's header while Collapse is on opens only
+        // that card: the other cards stay folded, the collapse toggle stays
+        // on and the user's own fold levels are untouched.
         collapseBtn->setToggleState (true, juce::dontSendNotification);
         collapseBtn->onClick();
         check (SelfTestAccess::toolsCollapsed (mc)
                && ! settingsC->isVisible() && fileFold->isVisible(),
                "collapse: the cards are folded before the header click");
         fileFold->onClick();
+        check (SelfTestAccess::toolsCollapsed (mc)
+               && collapseBtn->getToggleState()
+               && fileFold->getToggleState()
+               && settingsC->isVisible()
+               && ! transportFold->getToggleState()
+               && ! seqFold->getToggleState()
+               && ! seqBtnC->isVisible() && ! seqRecC->isVisible()
+               && mc.groupLevelFor ("file") == MainComponent::GroupLevel::expanded
+               && mc.groupLevelFor ("levels") == MainComponent::GroupLevel::collapsed
+               && SelfTestAccess::waveEditorVisible (mc)
+               && SelfTestAccess::envelopeEditorVisible (mc),
+               "collapse: a folded card's header opens only that card");
+
+        // A second click folds that card back; another card then opens on
+        // its own without opening the rest.
+        fileFold->onClick();
+        check (SelfTestAccess::toolsCollapsed (mc)
+               && ! fileFold->getToggleState()
+               && ! settingsC->isVisible(),
+               "collapse: a second header click folds the card back");
+        transportFold->onClick();
+        check (SelfTestAccess::toolsCollapsed (mc)
+               && transportFold->getToggleState()
+               && ! fileFold->getToggleState()
+               && ! seqFold->getToggleState()
+               && ! settingsC->isVisible() && ! intenC->isVisible(),
+               "collapse: another card's header opens only that card");
+
+        // Switching Collapse off brings the user's own levels back: the
+        // individually opened card is folded again and every card returns
+        // to its own fold level.
+        collapseBtn->setToggleState (false, juce::dontSendNotification);
+        collapseBtn->onClick();
         check (! SelfTestAccess::toolsCollapsed (mc)
                && ! collapseBtn->getToggleState()
                && fileFold->getToggleState()
+               && transportFold->getToggleState()
+               && seqFold->getToggleState()
+               && ! levelsFold->getToggleState()
                && settingsC->isVisible() && seqBtnC->isVisible()
-               && seqRecC->isVisible()
+               && seqRecC->isVisible() && ! intenC->isVisible()
                && SelfTestAccess::waveEditorVisible (mc)
                && SelfTestAccess::envelopeEditorVisible (mc),
-               "collapse: a folded card's header expands the toolbar cards first");
+               "collapse: switching Collapse off restores the user's own card levels");
 
         // Restore is the way back from Collapse as well.
         collapseBtn->setToggleState (true, juce::dontSendNotification);
@@ -2873,6 +2910,20 @@ void upic::runCollapseChecks (upic::SelfTest& t)
                && SelfTestAccess::channelPanelOpen (mc)
                && score->getShowGrid(),
                "collapse: the surfaces are open for Close all");
+
+        // Collapse, then open one card from its header before Close all:
+        // Close all must leave no card open behind the collapsed state.
+        if (auto* fileFoldAll = dynamic_cast<juce::Button*> (find ("fileFoldBtn")))
+        {
+            collapseBtn->setToggleState (true, juce::dontSendNotification);
+            collapseBtn->onClick();
+            fileFoldAll->onClick();
+            check (SelfTestAccess::toolsCollapsed (mc)
+                   && fileFoldAll->getToggleState()
+                   && find ("settingsBtn") != nullptr
+                   && find ("settingsBtn")->isVisible(),
+                   "collapse: one card is open from its header before Close all");
+        }
 
         const juce::String pieceBefore = juce::JSON::toString (mc.pieceToVar());
         const int undoBefore = mc.undoDepth();
@@ -3293,6 +3344,105 @@ void upic::runUiSnapChecks (upic::SelfTest& t)
         check (visibleDots == 4, "snap: every band keeps its 3-dot at a narrow width");
     }
 
+    // --- the tab strip's own 3-dot for the view toggles --------------------
+    {
+        SelfTestAccess::setSnapUi (mc, true);
+        mc.setSize (1280, 800);
+        auto* tabOverflowWide = find ("tabOverflowBtn");
+        check (tabOverflowWide != nullptr && ! tabOverflowWide->isVisible()
+               && SelfTestAccess::tabHidden (mc).empty(),
+               "snap: the tab strip has no 3-dot when every view toggle fits");
+
+        auto findText = [&] (const juce::String& text) -> juce::Component*
+        {
+            juce::Component* found = nullptr;
+            std::function<void (juce::Component&)> w = [&] (juce::Component& c)
+            {
+                if (found != nullptr) return;
+                for (int i = 0; i < c.getNumChildComponents(); ++i)
+                {
+                    auto* child = c.getChildComponent (i);
+                    if (child == nullptr) continue;
+                    if (auto* tb = dynamic_cast<juce::TextButton*> (child))
+                        if (tb->getButtonText() == text) { found = child; return; }
+                    w (*child);
+                }
+            };
+            w (mc);
+            return found;
+        };
+        const std::vector<juce::String> toggleNames { "Arcs", "Workspace",
+                                                      "Wave", "Env", "Hints" };
+        std::vector<juce::Component*> toggles;
+        for (const auto& n : toggleNames)
+        {
+            juce::Component* c = n == "Arcs" ? find ("arcListBtn")
+                                : n == "Workspace" ? find ("workspaceBtn")
+                                : findText (n);
+            toggles.push_back (c);
+        }
+        std::vector<int> wideWidths;
+        for (auto* c : toggles) wideWidths.push_back (c != nullptr ? c->getWidth() : 0);
+
+        mc.setSize (460, 600);
+        auto* tabOverflow = find ("tabOverflowBtn");
+        const auto hiddenTabs = SelfTestAccess::tabHidden (mc);
+        check (tabOverflow != nullptr && tabOverflow->isVisible()
+               && ! hiddenTabs.empty(),
+               "snap: the tab strip has its own 3-dot when a view toggle does not fit");
+
+        // At 460 dp the material tabs fit; the hidden cells are the view
+        // toggles, and the strip's list is exactly the hidden ones.
+        bool listMatches = std::find (hiddenTabs.begin(), hiddenTabs.end(),
+                                      juce::String ("Arcs")) != hiddenTabs.end()
+                        && std::find (hiddenTabs.begin(), hiddenTabs.end(),
+                                      juce::String ("Workspace")) != hiddenTabs.end();
+        for (size_t i = 0; i < toggles.size(); ++i)
+        {
+            const bool listed = std::find (hiddenTabs.begin(), hiddenTabs.end(),
+                                           toggleNames[i]) != hiddenTabs.end();
+            if (toggles[i] == nullptr || toggles[i]->isVisible() == listed)
+                listMatches = false;
+        }
+        check (listMatches,
+               "snap: the tab strip's 3-dot lists the view toggles that are hidden");
+
+        bool widthsKept = wideWidths[4] > 0;
+        for (size_t i = 0; i < toggles.size(); ++i)
+            if (toggles[i] != nullptr && toggles[i]->isVisible()
+                && (wideWidths[i] <= 0 || toggles[i]->getWidth() != wideWidths[i]))
+                widthsKept = false;
+        check (widthsKept,
+               "snap: a visible view toggle keeps its default width in the tab strip");
+
+        // Invoking a hidden toggle from the 3-dot is view state only.
+        auto waveIdx = [&] () -> int
+        {
+            const auto h = SelfTestAccess::tabHidden (mc);
+            for (size_t i = 0; i < h.size(); ++i)
+                if (h[i] == "Wave") return (int) i;
+            return -1;
+        };
+        const int waveIndex = waveIdx();
+        bool invokedOk = false;
+        if (waveIndex >= 0)
+        {
+            const auto piece = juce::JSON::toString (mc.pieceToVar());
+            const int undo = mc.undoDepth();
+            const bool wasShown = SelfTestAccess::waveEditorShown (mc);
+            SelfTestAccess::invokeTabHidden (mc, waveIndex);
+            const bool flipped = SelfTestAccess::waveEditorShown (mc) != wasShown;
+            const bool clean = juce::JSON::toString (mc.pieceToVar()) == piece
+                               && mc.undoDepth() == undo;
+            const int restoreIndex = waveIdx();
+            if (restoreIndex >= 0) SelfTestAccess::invokeTabHidden (mc, restoreIndex);
+            invokedOk = flipped && clean
+                        && SelfTestAccess::waveEditorShown (mc) == wasShown;
+        }
+        check (invokedOk,
+               "snap: choosing a hidden view toggle from the tab strip's 3-dot is view state only");
+    }
+
     // --- the score row and the off path -----------------------------------
     {
         mc.setSize (500, 800);
@@ -3308,5 +3458,8 @@ void upic::runUiSnapChecks (upic::SelfTest& t)
             if (auto* btn = find ("bandOverflowBtn_" + juce::String (b)))
                 if (btn->isVisible()) anyBand = true;
         check (! anyBand, "snap: the off path hides every band 3-dot");
+        auto* tabOverflowOff = find ("tabOverflowBtn");
+        check (tabOverflowOff == nullptr || ! tabOverflowOff->isVisible(),
+               "snap: the off path hides the tab strip's 3-dot");
     }
 }

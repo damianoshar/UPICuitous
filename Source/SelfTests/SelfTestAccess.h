@@ -1742,6 +1742,24 @@ struct SelfTestAccess
         return band >= 0 && band < 4 ? mc.bandHiddenCards[(size_t) band]
                                      : std::vector<juce::String>();
     }
+    static std::vector<juce::String> tabHidden (const MainComponent& mc)
+    {
+        std::vector<juce::String> out;
+        for (auto* c : mc.tabHiddenButtons)
+            if (auto* b = dynamic_cast<juce::TextButton*> (c))
+                out.push_back (b->getButtonText());
+        return out;
+    }
+    static void invokeTabHidden (MainComponent& mc, int index)
+    {
+        if (index < 0 || index >= (int) mc.tabHiddenButtons.size()) return;
+        if (auto* b = dynamic_cast<juce::Button*> (mc.tabHiddenButtons[(size_t) index]))
+        {
+            if (b->getClickingTogglesState())
+                b->setToggleState (! b->getToggleState(), juce::dontSendNotification);
+            b->onClick();
+        }
+    }
     static bool waveEditorShown (const MainComponent& mc)           { return mc.waveEditorShown(); }
     static bool envelopeEditorShown (const MainComponent& mc)       { return mc.envelopeEditorShown(); }
     static bool arcListToggleOn (const MainComponent& mc)            { return mc.arcListBtn.getToggleState(); }

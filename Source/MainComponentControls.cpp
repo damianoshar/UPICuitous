@@ -3209,13 +3209,24 @@ void MainComponent::setToolsCollapsed (bool on)
 {
     collapseToolsBtn.setToggleState (on, juce::dontSendNotification);
     if (toolsCollapsed == on)
+    {
+        // A card opened from its header while Collapse is on is folded
+        // again even when Collapse itself does not change state (Close all).
+        if (on && ! collapsedExpandedGroups.empty())
+        {
+            collapsedExpandedGroups.clear();
+            resized();
+        }
         return;
+    }
 
     // Collapse is the toolbar cards' view toggle only: the layout folds
     // every card (File, Transport, Sequences, ...) to its header while
     // toolsCollapsed is on, without touching the user's own fold levels,
-    // the bottom editors, the open tool panels or the canvas layers.
+    // the bottom editors, the open tool panels or the canvas layers. Any
+    // card the user opened individually while collapsed is folded again.
     toolsCollapsed = on;
+    collapsedExpandedGroups.clear();
     resized();
     flash (on ? "The toolbar cards are collapsed" : "The toolbar cards are back");
 }
@@ -3298,6 +3309,29 @@ void MainComponent::showBandOverflowMenu (int band)
             else if (r >= 1 && r <= (int) sp->bandHiddenCards[(size_t) band].size())
                 sp->bandPins[(size_t) band] = sp->bandHiddenCards[(size_t) band][(size_t) (r - 1)];
             sp->resized();
+        });
+}
+
+void MainComponent::showTabOverflowMenu()
+{
+    if (tabHiddenButtons.empty())
+        return;
+
+    juce::PopupMenu m;
+    for (size_t i = 0; i < tabHiddenButtons.size(); ++i)
+        if (auto* b = dynamic_cast<juce::TextButton*> (tabHiddenButtons[i]))
+            m.addItem ((int) i + 1, b->getButtonText(), true,
+                       b->getClickingTogglesState() && b->getToggleState());
+
+    juce::Component::SafePointer<MainComponent> sp (this);
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&tabOverflowBtn),
+        [sp] (int r)
+        {
+            if (sp == nullptr || r == 0) return;
+            if (r >= 1 && r <= (int) sp->tabHiddenButtons.size())
+                if (auto* b = dynamic_cast<juce::Button*> (
+                        sp->tabHiddenButtons[(size_t) (r - 1)]))
+                    b->triggerClick();
         });
 }
 

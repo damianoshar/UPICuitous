@@ -535,6 +535,49 @@ void upic::runBottomLayoutCharacterizationChecks (upic::SelfTest& t)
                  + juce::String (narrowEd.focusButton.w) + " dp");
     }
 
+    // --- the tab strip's own 3-dot (snap mode) ------------------------------
+    {
+        upic::layout::TabStripWidths widths;
+        widths.osc = 64; widths.sample = 76; widths.live = 56; widths.pm = 64;
+        widths.hints = 64; widths.env = 56; widths.wave = 64;
+        widths.workspace = 88; widths.arcList = 64;
+        widths.close = 64; widths.closeIcon = 32;
+
+        const auto allFit = upic::layout::layoutTabStrip ({ 0, 0, 800, 26 }, 1.0f,
+                                                            widths, true);
+        check (allFit.oscVisible && allFit.sampleVisible && allFit.liveVisible
+               && allFit.pmVisible && allFit.arcListVisible
+               && allFit.workspaceVisible && allFit.waveVisible
+               && allFit.envVisible && allFit.hintsVisible
+               && ! allFit.overflowVisible,
+               "snap: the tab strip has no 3-dot when every cell fits");
+
+        // 500 dp: the material tabs and the focus button stay, the two
+        // high-priority view toggles stay at their measured widths, the
+        // other three move behind the 3-dot, which reserves its own cell.
+        const auto narrow = upic::layout::layoutTabStrip ({ 0, 0, 500, 26 }, 1.0f,
+                                                          widths, true);
+        check (narrow.overflowVisible && ! narrow.arcListVisible
+               && ! narrow.workspaceVisible && ! narrow.waveVisible
+               && narrow.envVisible && narrow.hintsVisible && narrow.pmVisible
+               && narrow.oscVisible && narrow.sampleVisible && narrow.liveVisible
+               && narrow.hints.w == 62 && narrow.env.w == 54
+               && narrow.overflow.w == 32,
+               "snap: the tab strip's 3-dot hides the low priority toggles, never shrinks them");
+
+        const auto& ov = narrow.overflow;
+        const auto rightOf = [] (const upic::layout::Rect& r) { return r.x + r.w; };
+        check (ov.x >= rightOf (narrow.pm) && rightOf (ov) <= narrow.env.x
+               && narrow.scoreFocusVisible && ! narrow.scoreFocusIconOnly,
+               "snap: the tab strip's 3-dot sits between the tabs and the visible toggles");
+
+        const auto tiny = upic::layout::layoutTabStrip ({ 0, 0, 60, 26 }, 1.0f,
+                                                        widths, true);
+        check (tiny.scoreFocusVisible && tiny.scoreFocusIconOnly
+               && ! tiny.overflowVisible && ! tiny.oscVisible,
+               "snap: a tab strip too narrow for the 3-dot keeps the icon-only focus");
+    }
+
     // --- the arc list --------------------------------------------------------
     {
         mc.setSize (1280, 800);

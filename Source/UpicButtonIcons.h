@@ -44,6 +44,7 @@ inline const ButtonMapping buttonMappings[] = {
     {"overflowBtn", "more-horizontal"}, {"viewOverflowBtn", "more-horizontal"},
     {"waveOverflowBtn", "more-horizontal"}, {"envOverflowBtn", "more-horizontal"},
     {"waveLibOverflowBtn", "more-horizontal"}, {"envLibOverflowBtn", "more-horizontal"},
+    {"tabOverflowBtn", "more-horizontal"},
     // Wavetable shape controls (pictograms plus original captions)
     {"wSine", "wave-sine"}, {"Sine", "wave-sine"},
     {"Saw", "wave-saw"}, {"Sqr", "wave-square"},
