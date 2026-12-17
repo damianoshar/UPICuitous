@@ -23,10 +23,19 @@
 #include "CardTheme.h"
 #include "TypeTheme.h"
 #include "UiMetrics.h"
+#include "SurfaceTheme.h"     // P10: the surface roles' whole styles
+#include "UpicButtonIcons.h"  // P10: the named surface roles
 
 struct HintsDrawer : juce::Component
 {
     static constexpr int titleH = 28;
+
+    HintsDrawer()
+    {
+        // P10: this shell is a card.
+        upic::buttonIcons::declareSurfaceRole (*this,
+            upic::ui_metrics::surface_roles::card);
+    }
 
     /** The two texts the drawer shows. */
     void setTexts (const juce::String& material, const juce::String& keyboard)
@@ -39,10 +48,13 @@ struct HintsDrawer : juce::Component
     /** The fonts the two texts are drawn with. The shell owns them: they
         follow the layout's scale, like the sidebar's labels do.
     */
-    void setFonts (const juce::Font& material, const juce::Font& keyboard)
+    void setFonts (const juce::Font& material, const juce::Font& keyboard,
+                   float materialLeading = 1.0f, float keyboardLeading = 1.0f)
     {
         materialFont = material;
         keyboardFont = keyboard;
+        materialLineHeight = materialLeading;
+        keyboardLineHeight = keyboardLeading;
         repaint();
     }
 
@@ -77,25 +89,28 @@ struct HintsDrawer : juce::Component
     void paint (juce::Graphics& g) override
     {
         // R5.12: the card's frame is the theme's frame.
+        // P10: the card's surface and title step are its role's style.
+        const auto& cardStyle = upic::surface_theme::styleFor (
+            upic::ui_metrics::surface_roles::card);
         g.fillAll (juce::Colour (upic::card_theme::look().backdrop));
 
         const auto card = cardRect();
-        g.setColour (juce::Colour (upic::card_theme::look().fill));
+        g.setColour (juce::Colour (cardStyle.colour));
         g.fillRoundedRectangle (card.toFloat(), upic::card_theme::look().radius);
         g.setColour (juce::Colour (upic::card_theme::look().border));
         g.drawRoundedRectangle (card.toFloat().reduced (upic::card_theme::look().borderInset),
                                 upic::card_theme::look().radius,
                                 upic::card_theme::look().borderWidth);
 
-        g.setFont (upic::type_theme::font (upic::type_theme::look().title));
+        g.setFont (upic::type_theme::font (cardStyle.type));
         g.setColour (juce::Colour (upic::card_theme::look().title));
         g.drawText ("Hints", card.reduced (12, 0).removeFromTop (titleH),
                     juce::Justification::centredLeft);
 
         juce::Rectangle<int> material, keyboard;
         contentRects (material, keyboard);
-        drawLines (g, materialText, materialFont, material);
-        drawLines (g, keyboardText, keyboardFont, keyboard);
+        drawLines (g, materialText, materialFont, material, materialLineHeight);
+        drawLines (g, keyboardText, keyboardFont, keyboard, keyboardLineHeight);
     }
 
     void mouseDown (const juce::MouseEvent& e) override
@@ -128,11 +143,12 @@ struct HintsDrawer : juce::Component
 
 private:
     static void drawLines (juce::Graphics& g, const juce::String& text,
-                           const juce::Font& font, juce::Rectangle<int> area)
+                           const juce::Font& font, juce::Rectangle<int> area,
+                           float lineHeight = 1.0f)
     {
         if (text.isEmpty()) return;
         g.setFont (font);
-        const int lh = juce::roundToInt (font.getHeight());
+        const int lh = juce::jmax (1, juce::roundToInt (font.getHeight() * lineHeight));
         int y = area.getY();
         juce::String line;
         for (int i = 0; i <= text.length(); ++i)
@@ -156,6 +172,8 @@ private:
     }
 
     juce::String materialText, keyboardText;
-    juce::Font materialFont { juce::FontOptions (12.0f) };
-    juce::Font keyboardFont { juce::FontOptions (12.0f) };
+    juce::Font materialFont { upic::type_theme::font (upic::type_theme::look().body) };
+    juce::Font keyboardFont { upic::type_theme::font (upic::type_theme::look().body) };
+    float materialLineHeight = 1.0f;
+    float keyboardLineHeight = 1.0f;
 };

@@ -4,6 +4,8 @@
 #include "ArcListTheme.h"   // R5.25: the arc list's palette, at an edge of its own
 #include "TypeTheme.h"      // R5.26: the app's typography, at an edge of its own
 #include "UpicTheme.h"      // the window's background
+#include "UiMetrics.h"
+#include "UpicButtonIcons.h"  // P10: the named surface roles
 
 //==============================================================================
 // The arc list: the score's inventory, on the right of the display.
@@ -44,7 +46,12 @@ public:
         juce::Colour colour { 0xffc9c9d4 };
     };
 
-    ArcListPanel() = default;
+    ArcListPanel()
+    {
+        // P10: this panel is a table (its column header and rows).
+        upic::buttonIcons::declareSurfaceRole (*this,
+            upic::ui_metrics::surface_roles::table);
+    }
 
     void setRows (std::vector<Row> newRows)
     {

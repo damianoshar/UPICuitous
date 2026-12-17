@@ -42,6 +42,7 @@
 //==============================================================================
 
 #include <cstdint>
+#include <cstring>
 
 namespace upic
 {
@@ -338,21 +339,35 @@ namespace upic
         ModeLook mode;
     };
 
-    /** One type step: a size and a weight. */
+    /** One type step: a size, a weight, a family, a line height and a letter
+        spacing.
+
+        P9: a step used to be a size and a weight over the platform's default
+        family. It now names its family as well (an empty family means the
+        platform's own, so the modern theme's pixels do not move), its line
+        height as a multiple of the size and its letter spacing as the extra
+        tracking factor (a multiple of the size, like JUCE's kerning factor). */
     struct TypeStep
     {
         float size = 0.0f;
         bool bold = false;
+        const char* family = "";     // empty means the platform's default
+        float lineHeight = 1.0f;     // leading as a multiple of the size
+        float letterSpacing = 0.0f;  // extra tracking as a multiple of the size
     };
 
-    /** The app's type: the sixteen steps it paints in, by role - the panels'
+    /** The app's type: the eighteen steps it paints in, by role - the panels'
         titles, the sections' labels, the rows' text, the hints, the plots'
-        captions, the score canvas' labels and tags, the arc list's column
-        header, the knob's caption and the controls' two interactive steps.
+        captions, the two editors' heading and caption, the score canvas'
+        labels and tags, the arc list's column header, the knob's caption and
+        the controls' two interactive steps.
 
         P6: the two control steps are the INTERACTIVE step - the one every
         control in an ordinary row wears - and the PRIMARY step, which the
         row that holds a primary action wears. A row never mixes the two.
+
+        P9: the two editors' heading and caption are steps of their own, the
+        way their colours got their own plot roles in P8.
     */
     struct TypeLook
     {
@@ -366,12 +381,37 @@ namespace upic
         TypeStep small;            // the small text
         TypeStep smallBold;        // the small labels
         TypeStep caption;          // the plots' captions
+        TypeStep editorHeading;    // the wave and envelope editors' heading
+        TypeStep editorCaption;    // the wave and envelope editors' caption
         TypeStep scoreLabel;       // the score canvas' labels
         TypeStep knobCaption;      // the knob's caption
         TypeStep columnHeader;     // the arc list's column header
         TypeStep arcTag;           // the score canvas' arc tags
         TypeStep interactive;      // the controls' step: one per row
         TypeStep primary;          // the primary action's row's step
+    };
+
+    /** One surface role's whole style (P10): its colour, its type step and
+        its spacing (a gap in the shared design-unit table).
+
+        The style is read from one place, so a role named on a surface and the
+        look that role paints with cannot drift apart. */
+    struct SurfaceRoleStyle
+    {
+        std::uint32_t colour = 0;
+        TypeStep type;
+        int spacing = 0;
+    };
+
+    /** The app's surfaces, by role (P10): the card, the section, the plot,
+        the table and the header, each carrying a whole style. */
+    struct SurfaceLook
+    {
+        SurfaceRoleStyle card;
+        SurfaceRoleStyle section;
+        SurfaceRoleStyle plot;
+        SurfaceRoleStyle table;
+        SurfaceRoleStyle header;
     };
 
     /** One theme's whole look: every named role, in one value set. */
@@ -393,15 +433,17 @@ namespace upic
         WindowLook window;
         SampleLook sample;
         WorkbenchLook workbench;
+        SurfaceLook surfaces;
     };
 
     namespace theme_registry
     {
-        /** The themes the app knows. The historical theme (the review's R056)
-            is not built yet: there is one theme today. */
+        /** The themes the app knows: the modern one it paints by default and
+            the illustrative historical one (P11, the review's R056). */
         enum class ThemeId
         {
-            modern = 0
+            modern = 0,
+            historical = 1
         };
 
         /** The modern theme: the look the app has always painted.
@@ -462,6 +504,8 @@ namespace upic
                 TypeStep { 11.0f, false },   // the small text
                 TypeStep { 11.0f, true  },   // the small labels
                 TypeStep { 10.0f, false },   // the plots' captions
+                TypeStep { 11.0f, false, "", 1.25f, 0.0f }, // the editors' heading
+                TypeStep { 10.0f, false, "", 1.15f, 0.0f }, // the editors' caption
                 TypeStep { 10.0f, true  },   // the score canvas' labels
                 TypeStep { 10.5f, true  },   // the knob's caption
                 TypeStep {  9.5f, true  },   // the arc list's column header
@@ -493,14 +537,151 @@ namespace upic
                     { 0xff8fd0a0, 0xff7fb0d0, 0xffd0b080,
                       0xffd080b0, 0xffb0d080, 0xffc090d0 }
                 }
+            },
+            SurfaceLook
+            {
+                // card: the card's surface, its title step and the room
+                // between groups (groupGap)
+                SurfaceRoleStyle { 0xff1e1e26, TypeStep { 14.0f, true  }, 12 },
+                // section: the section's frame, its label step and the gap
+                // between sections (sectionGap)
+                SurfaceRoleStyle { 0xff34343f, TypeStep { 12.0f, true  },  8 },
+                // plot: the plot's grid line, its caption step and the gap
+                // between rows (rowGap)
+                SurfaceRoleStyle { 0xff2a2a36, TypeStep { 10.0f, false },  6 },
+                // table: the list's surface, its row step and the gap
+                // between controls in a row (inlineGap)
+                SurfaceRoleStyle { 0xff14141a, TypeStep { 12.0f, false },  4 },
+                // header: the column header's ink, its step and the hairline
+                // gap (hairlineGap)
+                SurfaceRoleStyle { 0xff6a6a76, TypeStep {  9.5f, true  },  2 }
             }
         };
 
-        /** The theme with that id. There is one theme today, so every id
-            gives the modern one; the historical theme adds its own case. */
-        inline const Theme& forId (ThemeId)
+        /** The historical theme (P11, the review's R056): a second value set,
+            illustrative rather than a verified reproduction. It covers every
+            role the modern theme names - the warm archive palette, a serif
+            family with its own leading and tracking, and the five surface
+            roles with their own colours, type steps and gaps.
+
+            The values are illustrative: they show that the token set is
+            complete (every role has two values), not a researched 1980s
+            interface. */
+        inline constexpr Theme kHistorical
         {
-            return kModern;
+            CardLook         { 0xcc100c08, 0xff261e14, 0xff6b5230, 1.5f, 4.0f, 0.75f, 0xfff0dcae },
+            CanvasLooks      { CanvasLook { 0xff1a140c, 0xff80663a },
+                               CanvasLook { 0xff261e14, 0xff6b5230 },
+                               1.5f },
+            ListLook         { 0xff1a140c, 0xff6b5230, 0xff5c4524, 2,
+                               0xff1a140c, 0xffa07a42, 0xff2c2216 },
+            ScoreGridLook    { 0xff3a2e1c, 0xff30261a, 0xff5a4628, 0xffffb03a, 0xffc0a06a },
+            ScoreZoneLook    { 0x2ae0a040, 0x80e0a040, 0xffffcf70, 0xffffe2a8 },
+            ScoreChromeLook  { 0xffff7a3a, 0xffb8c04a, 0x506a5030, 0xcc140e08, 0xffc0a878, 0xff907a54 },
+            ScoreGuideLook   { 0x24e0a040, 0x30c0b050, 0x28d0a838 },
+            ScoreGestureLook { 0xfffff4d8, 0x30ffd890, 0xffffc060 },
+            ControlLook
+            {
+                SliderLook { 0xff5a4a32, 0xffe0a848, 0xffffe8c0, 0xfffff2d6, 0xff5a4a32 },
+                0xff4a3a24,
+                KnobLook   { 0xff4a3a24, 0xff2a1e10, 0xff7a5e34, 0xff594428, 0xff22180c, 0xff6a5230 },
+                EditorLook { 0xff33261a, 0xfffff2d6, 0xffe0a848, 0x33e0a848 }
+            },
+            TextLook
+            {
+                0xfffff2d2, 0xffe0c896, 0xffe8d4a8, 0xffbca272, 0xff9a8254,
+                0xff9a8258, 0xff8a7248, 0xff1a1208,
+                0xfff0a840, 0xffe08070, 0xffe8b450, 0xffbca278,
+                0xffd8c090, 0x00000000
+            },
+            ArcListLook
+            {
+                0xff3a2c1a, 0xffc0a470, 0x30ffd890, 0xffeee0bc, 0xfffffbe8, 0xffc0a878, 0xfffff0cc,
+                0xff1a1208,
+                RevLook  { 0xffe0a848, 0xff4a3a24, 0xffa08a5c, 0xff1a1208 },
+                ModeLook { 0xff33261a, 0xff6a5532, 0xffe0c898 }
+            },
+            TypeLook
+            {
+                TypeStep { 14.0f, true,  "Georgia", 1.25f, 0.02f }, // the panels' titles
+                TypeStep { 15.0f, true,  "Georgia", 1.30f, 0.02f }, // the clear page's warning title
+                TypeStep { 13.0f, false, "Georgia", 1.30f, 0.01f }, // the clear page's warning caption
+                TypeStep { 13.0f, true,  "Georgia", 1.25f, 0.03f }, // the MIDI and OSC headings
+                TypeStep { 12.0f, true,  "Georgia", 1.25f, 0.02f }, // the sections' labels
+                TypeStep { 12.0f, false, "Georgia", 1.30f, 0.01f }, // the rows' text
+                TypeStep { 12.5f, true,  "Georgia", 1.25f, 0.01f }, // the hints and the status line
+                TypeStep { 11.0f, false, "Georgia", 1.25f, 0.01f }, // the small text
+                TypeStep { 11.0f, true,  "Georgia", 1.25f, 0.02f }, // the small labels
+                TypeStep { 10.0f, false, "Georgia", 1.20f, 0.01f }, // the plots' captions
+                TypeStep { 11.0f, false, "Georgia", 1.35f, 0.02f }, // the editors' heading
+                TypeStep { 10.0f, false, "Georgia", 1.30f, 0.01f }, // the editors' caption
+                TypeStep { 10.0f, true,  "Georgia", 1.20f, 0.02f }, // the score canvas' labels
+                TypeStep { 10.5f, true,  "Georgia", 1.20f, 0.02f }, // the knob's caption
+                TypeStep {  9.5f, true,  "Georgia", 1.20f, 0.04f }, // the arc list's column header
+                TypeStep {  9.0f, true,  "Georgia", 1.20f, 0.02f }, // the score canvas' arc tags
+                TypeStep { 15.0f, false, "Georgia", 1.25f, 0.01f }, // the interactive step: one per row
+                TypeStep { 16.0f, false, "Georgia", 1.25f, 0.02f }  // the primary action's row's step
+            },
+            PlotLook
+            {
+                0xff3a2e1c, 0xffe0a848, 0x80e0a848, 0x60e0a848, 0x50a08a5c,
+                0xffc0a470, 0xffe8d4a8, 0xffb89a60, 0xffd88038,
+                0xffffcf6a, 0xffffc050, 0xffe8b450, 0xff5a4520, 0xff40321e,
+                0xffa89068
+            },
+            WindowLook
+            {
+                0xff120e09, 0xffb8c04a,
+                { 0xff1c140c, 0xff1e140e, 0xff1a160c, 0xff22160e },
+                { 0xff5a4526, 0xff5a4530, 0xff54481f, 0xff664428 }
+            },
+            SampleLook { 0xff2a2014, 0xff34281a, 0xffe0a848, 0xffc0a878 },
+            WorkbenchLook
+            {
+                0xdd120e0a, 0xff241c12, 0xff6a5230, 0xff18120c, 0xff5a4526,
+                0xff6a5a3a, 0xffa08a5c, 0xfff2e4c0, 0xffe2d0a8, 0xffc0aa80,
+                0xffe08070,
+                SeriesLook
+                {
+                    { 0xffe0b060, 0xffd89058, 0xffc8b070,
+                      0xffd87868, 0xffb0c078, 0xffb88ad0 }
+                }
+            },
+            SurfaceLook
+            {
+                SurfaceRoleStyle { 0xff261e14,
+                                   TypeStep { 14.0f, true,  "Georgia", 1.25f, 0.02f }, 14 },
+                SurfaceRoleStyle { 0xff6b5230,
+                                   TypeStep { 12.0f, true,  "Georgia", 1.25f, 0.02f }, 10 },
+                SurfaceRoleStyle { 0xff3a2e1c,
+                                   TypeStep { 10.0f, false, "Georgia", 1.20f, 0.01f },  7 },
+                SurfaceRoleStyle { 0xff1a140c,
+                                   TypeStep { 12.0f, false, "Georgia", 1.30f, 0.01f },  5 },
+                SurfaceRoleStyle { 0xffc0a470,
+                                   TypeStep {  9.5f, true,  "Georgia", 1.20f, 0.04f },  3 }
+            }
+        };
+
+        /** The theme with that id: the modern one, or the illustrative
+            historical one. */
+        inline const Theme& forId (ThemeId id)
+        {
+            return id == ThemeId::historical ? kHistorical : kModern;
+        }
+
+        /** The preference name of a theme id: "modern" or "historical". */
+        inline const char* themeIdName (ThemeId id)
+        {
+            return id == ThemeId::historical ? "historical" : "modern";
+        }
+
+        /** The theme id a preference name stands for. An unknown or empty
+            name is the modern theme - the app's default. */
+        inline ThemeId themeIdFromName (const char* name)
+        {
+            return (name != nullptr && std::strcmp (name, "historical") == 0)
+                       ? ThemeId::historical
+                       : ThemeId::modern;
         }
 
         /** The theme the app is painting. */

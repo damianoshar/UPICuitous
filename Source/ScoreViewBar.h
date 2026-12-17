@@ -107,11 +107,13 @@ public:
         const auto& bold = upic::type_theme::look().smallBold;
         const auto& plain = upic::type_theme::look().small;
         const float f = juce::jmax (9.0f, bold.size * layoutScale);
-        readoutLab.setFont (juce::Font (upic::type_theme::options ({ f, bold.bold })));
+        const auto boldStep = upic::type_theme::scaled (bold, f);
+        const auto plainStep = upic::type_theme::scaled (plain, f);
+        readoutLab.setFont (upic::type_theme::font (boldStep));
         for (auto* l : { &timeLab, &freqLab })
-            l->setFont (juce::Font (upic::type_theme::options ({ f, bold.bold })));
+            l->setFont (upic::type_theme::font (boldStep));
         for (auto* e : { &timeEdit, &freqEdit })
-            e->setFont (juce::Font (upic::type_theme::options ({ f, plain.bold })));
+            e->setFont (upic::type_theme::font (plainStep));
         resized();
     }
 

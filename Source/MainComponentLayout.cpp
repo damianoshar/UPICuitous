@@ -156,6 +156,62 @@ void MainComponent::saveDeviceChoice() const
     }
 }
 
+//==============================================================================
+// P11: the theme preference.
+//
+// The theme lives in the same store as the session and the device choices,
+// under its own key: "theme". The value is the theme's preference name
+// ("modern" or "historical"). The store is only read and written when the
+// persistence is on, exactly like the device choices.
+
+upic::theme_registry::ThemeId MainComponent::currentThemeChoice() const
+{
+    return upic::theme_registry::activeId();
+}
+
+void MainComponent::loadThemeChoice()
+{
+    if (! sessionSettingsPersistent) return;
+
+    if (auto* s = sessionProperties().getUserSettings())
+    {
+        const auto name = s->getValue ("theme");
+        if (name.isNotEmpty())
+            upic::theme_registry::setTheme (
+                upic::theme_registry::themeIdFromName (name.toRawUTF8()));
+    }
+}
+
+void MainComponent::saveThemeChoice() const
+{
+    if (! sessionSettingsPersistent) return;
+
+    if (auto* s = sessionProperties().getUserSettings())
+    {
+        s->setValue ("theme", upic::theme_registry::themeIdName (
+                                  upic::theme_registry::activeId()));
+        sessionProperties().saveIfNeeded();
+    }
+}
+
+void MainComponent::selectTheme (upic::theme_registry::ThemeId id)
+{
+    upic::theme_registry::setTheme (id);
+    saveThemeChoice();
+
+    // The theme is view state: the paint-time readers and the controls'
+    // fonts follow the active theme, and the layout re-measures the captions
+    // in the new type. Nothing here touches the piece, the model, the undo
+    // history or the audio.
+    sendLookAndFeelChange();
+    resized();
+    repaint();
+
+    flash (id == upic::theme_registry::ThemeId::historical
+               ? "Theme: Historical (illustrative)"
+               : "Theme: Modern");
+}
+
 juce::var MainComponent::sessionSettingsToVar() const
 {
     auto* o = new juce::DynamicObject();
@@ -369,6 +425,9 @@ juce::ToggleButton* MainComponent::ensureGroupToggle (const juce::String& group)
     upic::buttonIcons::declareToggleRole (*b,
         upic::ui_metrics::control_roles::disclosure,
         "the group's controls are shown", "the group's controls are hidden");
+    // P10: a group's header toggle is its section's surface role.
+    upic::buttonIcons::declareSurfaceRole (*b,
+        upic::ui_metrics::surface_roles::section);
     b->onClick = [this, group]
     {
         if (toolsCollapsed)
@@ -1844,11 +1903,11 @@ void MainComponent::resized()
     {
         const float safeS = juce::jmax (0.2f, s);
         const auto& hint = upic::type_theme::look().hint;
-        return juce::Font (upic::type_theme::options ({
+        return juce::Font (upic::type_theme::options (upic::type_theme::scaled (
+            hint,
             juce::jlimit (8.0f, hint.size,
                           (float) room.getHeight() / (float) juce::jmax (1, lines)
-                              / safeS),
-            hint.bold }));
+                              / safeS))));
     };
 
     // top toolbar block: the permanent strip and the cards; the hints get
@@ -2018,8 +2077,10 @@ void MainComponent::resized()
         hintsDrawer.setTexts (matHintLab.getText(), kbdHintLab.getText());
         juce::Rectangle<int> matRoom, kbdRoom;
         hintsDrawer.contentRects (matRoom, kbdRoom);
+        const float leading = upic::type_theme::look().hint.lineHeight;
         hintsDrawer.setFonts (hintFontFor (matRoom, lineCount (matHintLab.getText())),
-                              hintFontFor (kbdRoom, lineCount (kbdHintLab.getText())));
+                              hintFontFor (kbdRoom, lineCount (kbdHintLab.getText())),
+                              leading, leading);
     };
 
     // bottom: waveform editor | envelope editor | voice buttons

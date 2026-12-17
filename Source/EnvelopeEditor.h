@@ -28,6 +28,9 @@ class EnvelopeEditor : public juce::Component
 public:
     EnvelopeEditor()
     {
+        // P10: this editor is a plot.
+        upic::buttonIcons::declareSurfaceRole (*this,
+            upic::ui_metrics::surface_roles::plot);
         addBtn.setName("envPointAddBtn");
         delBtn.setName("envPointDelBtn");
         addBtn.setButtonText("+");
@@ -217,7 +220,7 @@ public:
         g.fillAll (upic::uiBackground());
         auto r = getLocalBounds().toFloat();
         g.setColour(juce::Colour(upic::plot_theme::look().heading));
-        g.setFont (upic::type_theme::font (upic::type_theme::look().small));
+        g.setFont (upic::type_theme::font (upic::type_theme::look().editorHeading));
         const upic::Envelope* e = current();
         g.drawSingleLineText("ENVELOPE"
                              + (e != nullptr ? "   " + juce::String((int) e->points.size()) + " pts"
@@ -280,7 +283,7 @@ public:
             g.drawLine(q.x, q.y - 9, q.x, q.y + 9, 1.0f);
         }
 
-        g.setColour(juce::Colour(upic::plot_theme::look().caption)); g.setFont (upic::type_theme::font (upic::type_theme::look().caption));
+        g.setColour(juce::Colour(upic::plot_theme::look().caption)); g.setFont (upic::type_theme::font (upic::type_theme::look().editorCaption));
         g.drawSingleLineText(e->name + "  [" + juce::String(e->id) + "]", (int)plot.getX() + 6, (int)plot.getBottom() - 6);
     }
 

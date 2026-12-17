@@ -91,6 +91,11 @@ MainComponent::MainComponent(bool pluginMode)
     // the saved one afterwards.
     loadDeviceChoice();
 
+    // P11: the saved theme is restored before the controls are built, so
+    // every control is constructed with the active theme's values; the
+    // modern theme is the default when nothing is saved.
+    loadThemeChoice();
+
     if (! pluginMode_)
         openStandaloneAudio (0, 2); // the VST3 wrapper gets its audio from the host
     startTimerHz(30);
@@ -584,9 +589,14 @@ void MainComponent::buildSettingsOverlay()
     upic::buttonIcons::declareActionRow ({ &settingsOkBtn, &oscApplyBtn });
 
     midiSectionLab.setName("midiSectionLab");
+    // P10: the MIDI and OSC setting headings are header surfaces.
+    upic::buttonIcons::declareSurfaceRole (midiSectionLab,
+        upic::ui_metrics::surface_roles::header);
     midiSectionLab.setFont (upic::type_theme::font (upic::type_theme::look().heading));
     midiSectionLab.setColour(juce::Label::textColourId, juce::Colour(upic::text_theme::look().warning));
     oscSectionLab.setName("oscSectionLab");
+    upic::buttonIcons::declareSurfaceRole (oscSectionLab,
+        upic::ui_metrics::surface_roles::header);
     oscSectionLab.setFont (upic::type_theme::font (upic::type_theme::look().heading));
     oscSectionLab.setColour(juce::Label::textColourId, juce::Colour(upic::text_theme::look().accent));
     settingsOverlay.addAndMakeVisible(midiSectionLab);
@@ -813,6 +823,18 @@ void MainComponent::buildLiveControls()
         // groups that do not fit move to the 3-dot overflow.
         m.addItem (15, snapUi ? "Snap the UI elements: on"
                               : "Snap the UI elements: off");
+        // P11: the theme. The modern theme is the default; the historical
+        // one is illustrative, not a verified reproduction. The choice is
+        // remembered in the app's settings store ("theme").
+        {
+            juce::PopupMenu themeMenu;
+            const auto activeTheme = upic::theme_registry::activeId();
+            themeMenu.addItem (17, "Modern", true,
+                               activeTheme == upic::theme_registry::ThemeId::modern);
+            themeMenu.addItem (18, "Historical (illustrative)", true,
+                               activeTheme == upic::theme_registry::ThemeId::historical);
+            m.addSubMenu ("Theme", themeMenu);
+        }
         // M4: the tuning - the scale the drawing snaps to. The arcs hold
         // frequencies, so a tuning does not retune what is already drawn.
         m.addSeparator();
@@ -906,6 +928,12 @@ void MainComponent::buildLiveControls()
                         sp->flash (sp->snapUi
                                        ? "The UI snaps to its default sizes"
                                        : "The UI follows the window again");
+                        break;
+                    case 17:
+                        sp->selectTheme (upic::theme_registry::ThemeId::modern);
+                        break;
+                    case 18:
+                        sp->selectTheme (upic::theme_registry::ThemeId::historical);
                         break;
                     default:
                         // WP8: the transform menu's items are 200 and up.

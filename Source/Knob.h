@@ -268,7 +268,8 @@ public:
             return {};
 
         const float base = juce::jlimit (7.0f, 13.0f, (float) height * 0.42f);
-        return shortenValue (juce::Font (juce::FontOptions (base, juce::Font::bold)), width);
+        const auto step = upic::type_theme::scaled (upic::type_theme::look().knobCaption, base);
+        return shortenValue (upic::type_theme::font (step), width);
     }
 
     // The ladder itself: the full text first, then without the suffix, then
@@ -385,7 +386,8 @@ private:
         // around it is the knob's own.
         const auto& step = upic::type_theme::look().knobCaption;
         const float base = juce::jlimit (7.0f, 13.0f, step.size * sc);
-        juce::Font font (upic::type_theme::options ({ base, step.bold }));
+        juce::Font font (upic::type_theme::options (
+            upic::type_theme::scaled (step, base)));
         g.setColour (findColour (juce::Slider::textBoxTextColourId)
                           .withMultipliedAlpha (opacity * 0.86f));
         g.setFont (font);
@@ -510,7 +512,8 @@ private:
         g.drawRoundedRectangle (rf.reduced (0.5f), radius, 1.0f);
 
         const float base = juce::jlimit (7.0f, 13.0f, (float) area.getHeight() * 0.46f);
-        juce::Font font (juce::FontOptions (base, juce::Font::bold));
+        const auto step = upic::type_theme::scaled (upic::type_theme::look().knobCaption, base);
+        juce::Font font (upic::type_theme::options (step));
         const int inset = juce::jmax (2, (int) std::lround (3.0f * sc));
         const juce::String text = shortenValue (font, area.getWidth() - inset * 2);
         if (text.isEmpty())

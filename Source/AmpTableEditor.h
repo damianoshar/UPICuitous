@@ -12,6 +12,8 @@
 #include "TextTheme.h"
 #include "TypeTheme.h"   // R5.26: the app's typography, at an edge of its own
 #include "UiMetrics.h"
+#include "SurfaceTheme.h"     // P10: the surface roles' whole styles
+#include "UpicButtonIcons.h"  // P10: the named surface roles
 
 //==============================================================================
 // WP2: the amplitude conversion-table bank editor.
@@ -48,6 +50,9 @@ public:
     AmpTableEditor()
     {
         setName ("ampTableEd");
+        // P10: this shell is a card.
+        upic::buttonIcons::declareSurfaceRole (*this,
+            upic::ui_metrics::surface_roles::card);
         setWantsKeyboardFocus (true);
 
         for (auto* b : { &newBtn, &dupBtn, &delBtn, &renameBtn, &assignBtn, &closeBtn })
@@ -211,15 +216,18 @@ public:
     void paint (juce::Graphics& g) override
     {
         // R5.12: the card's frame is the theme's frame.
+        // P10: the card's surface and title step are its role's style.
+        const auto& cardStyle = upic::surface_theme::styleFor (
+            upic::ui_metrics::surface_roles::card);
         g.fillAll (juce::Colour (upic::card_theme::look().backdrop));
         auto card = cardRect();
-        g.setColour (juce::Colour (upic::card_theme::look().fill));
+        g.setColour (juce::Colour (cardStyle.colour));
         g.fillRoundedRectangle (card.toFloat(), upic::card_theme::look().radius);
         g.setColour (juce::Colour (upic::card_theme::look().border));
         g.drawRoundedRectangle (card.toFloat().reduced (upic::card_theme::look().borderInset),
                                 upic::card_theme::look().radius, upic::card_theme::look().borderWidth);
 
-        g.setFont (upic::type_theme::font (upic::type_theme::look().title));
+        g.setFont (upic::type_theme::font (cardStyle.type));
         g.setColour (juce::Colour (upic::card_theme::look().title));
         g.drawText ("Amplitude tables", card.reduced (18, 0).removeFromTop (titleH),
                     juce::Justification::centredLeft);

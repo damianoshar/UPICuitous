@@ -410,7 +410,7 @@ namespace upic
         layersText.setMultiLine (true, true);
         layersText.setReadOnly (true);
         layersText.setScrollbarsShown (true);
-        layersText.setFont (juce::Font (juce::FontOptions (12.0f)));
+        layersText.setFont (upic::type_theme::font (upic::type_theme::look().body));
         layersText.setText ("No document.", juce::dontSendNotification);
         addAndMakeVisible (layersText);
         layersRefreshButton.onClick = [this] { refreshFromDocument(); };
@@ -419,14 +419,14 @@ namespace upic
         auto makeLayerLabel = [this] (juce::Label& label, const char* text)
         {
             label.setText (text, juce::dontSendNotification);
-            label.setFont (juce::Font (juce::FontOptions (11.5f)));
+            label.setFont (upic::type_theme::font (upic::type_theme::scaled (upic::type_theme::look().small, 11.5f)));
             label.setColour (juce::Label::textColourId, juce::Colour (wb::look().body));
             addAndMakeVisible (label);
         };
         auto makeLayerEditor = [this] (juce::TextEditor& editor)
         {
             editor.setMultiLine (true, true);
-            editor.setFont (juce::Font (juce::FontOptions (11.5f)));
+            editor.setFont (upic::type_theme::font (upic::type_theme::scaled (upic::type_theme::look().small, 11.5f)));
             addAndMakeVisible (editor);
         };
         makeLayerLabel (metersLabel,
@@ -506,7 +506,7 @@ namespace upic
         addAndMakeVisible (clearSecondLayerButton);
         addAndMakeVisible (clearReductionsButton);
 
-        layersResult.setFont (juce::Font (juce::FontOptions (11.5f)));
+        layersResult.setFont (upic::type_theme::font (upic::type_theme::scaled (upic::type_theme::look().small, 11.5f)));
         layersResult.setColour (juce::Label::textColourId,
                                 juce::Colour (wb::look().body));
         addAndMakeVisible (layersResult);

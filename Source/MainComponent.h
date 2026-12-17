@@ -24,6 +24,7 @@
 #include "ArcListPanel.h"
 #include "MidiHub.h"
 #include "DeviceSettings.h"   // UPIC-278: the app's device choices
+#include "ThemeRegistry.h"    // P11: the app's theme choice
 #include "WaveformEditor.h"
 #include "EnvelopeEditor.h"
 #include "LibraryManager.h"
@@ -653,6 +654,21 @@ public:
     void loadDeviceChoice();
     void saveDeviceChoice() const;
     static bool sessionSettingsArePersistent() { return sessionSettingsPersistent; }
+    // --- P11: the theme preference ----------------------------------------
+    // The theme is remembered by its preference name ("modern" or
+    // "historical") in the same store as the session and device settings,
+    // under the key "theme". The selftest never enables the persistence, so
+    // it always starts in the modern theme; the app loads its saved theme
+    // before the controls are built.
+    //
+    // Switching the theme is view state only: the piece, the model, the undo
+    // history and the audio never change. The widgets that read the active
+    // theme repaint, and the layout re-measures its captions in the new
+    // type.
+    upic::theme_registry::ThemeId currentThemeChoice() const;
+    void selectTheme (upic::theme_registry::ThemeId id);
+    void loadThemeChoice();
+    void saveThemeChoice() const;
     // --- F1: the transport state machine (2026-11-17) ---
     // Stopped -> Starting (Play) -> Playing; Playing -> Stopping (Stop) ->
     // Stopped. Play while Starting/Playing is a no-op; Stop while Stopped/

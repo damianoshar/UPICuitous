@@ -52,7 +52,8 @@ namespace upic
         {
             const auto& step = upic::type_theme::look().interactive;
             return withDefaultMetrics (upic::type_theme::options (
-                { juce::jlimit (8.0f, step.size, step.size * uiScale), step.bold }));
+                upic::type_theme::scaled (
+                    step, juce::jlimit (8.0f, step.size, step.size * uiScale))));
         }
 
         /** The font of the primary step: the row that holds a primary
@@ -62,7 +63,8 @@ namespace upic
         {
             const auto& step = upic::type_theme::look().primary;
             return withDefaultMetrics (upic::type_theme::options (
-                { juce::jlimit (8.0f, step.size, step.size * uiScale), step.bold }));
+                upic::type_theme::scaled (
+                    step, juce::jlimit (8.0f, step.size, step.size * uiScale))));
         }
 
         /** True when the control's row wears the primary type step. */
@@ -97,8 +99,7 @@ namespace upic
         {
             const auto& step = usesPrimaryStep (c) ? upic::type_theme::look().primary
                                                    : upic::type_theme::look().interactive;
-            return withDefaultMetrics (upic::type_theme::options (
-                { step.size, step.bold }));
+            return withDefaultMetrics (upic::type_theme::options (step));
         }
 
         juce::Font designToggleFont (const juce::Component* c = nullptr) const
@@ -680,7 +681,16 @@ namespace upic
             // measurement uses the button font.
             if (dynamic_cast<juce::ComboBox*> (l.getParentComponent()) != nullptr)
                 return l.getFont();
-            return withDefaultMetrics (juce::FontOptions (l.getFont().getHeight() * uiScale));
+            const auto& f = l.getFont();
+            // P9: the label's family and spacing travel with its scaled
+            // size. The weight stays plain, as this look and feel has always
+            // drawn labels, so the modern rendering does not move.
+            juce::FontOptions opt (f.getHeight() * uiScale);
+            if (f.getTypefaceName() != juce::Font::getDefaultSansSerifFontName())
+                opt = opt.withName (f.getTypefaceName());
+            if (f.getExtraKerningFactor() != 0.0f)
+                opt = opt.withKerningFactor (f.getExtraKerningFactor());
+            return withDefaultMetrics (opt);
         }
 
         // v1.34.5: the status line stays on one line. Label's default draw

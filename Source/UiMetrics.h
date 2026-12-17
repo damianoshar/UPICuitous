@@ -327,6 +327,24 @@ namespace upic::ui_metrics
         constexpr int compactShapeMin = 16;
     }
 
+    // --- the named surface roles (P10) --------------------------------------
+    // A surface names what it IS the way a control names its role: a card, a
+    // section, a plot, a table, a header. The name travels in the component's
+    // own property set, and the role's whole style (colour, type step and
+    // spacing) lives in the theme registry's SurfaceLook.
+    namespace surface_roles
+    {
+        // the component property that carries the role's name
+        constexpr const char* property = "upic.surfaceRole";
+
+        // the five surface roles
+        constexpr const char* card = "card";
+        constexpr const char* section = "section";
+        constexpr const char* plot = "plot";
+        constexpr const char* table = "table";
+        constexpr const char* header = "header";
+    }
+
     // --- the type steps (P6) -----------------------------------------------
     // A row's interactive controls wear ONE type step. The step is the
     // interactive one - the theme's 15 - unless the row holds a primary

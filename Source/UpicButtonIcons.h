@@ -170,6 +170,30 @@ inline bool hasRole (const juce::Component& c, const char* role)
     return declaredRole (c) == role;
 }
 
+// --- the named surface roles (P10) ------------------------------------------
+// A surface names what it IS the way a control names its role: a card, a
+// section, a plot, a table, a header. The name travels in the component's
+// own property set, and the role's whole style lives in the theme registry
+// (Source/SurfaceTheme.h).
+inline void declareSurfaceRole (juce::Component& c, const char* role)
+{
+    c.getProperties().set (
+        juce::Identifier (upic::ui_metrics::surface_roles::property),
+        juce::var (role));
+}
+
+inline juce::String declaredSurfaceRole (const juce::Component& c)
+{
+    return c.getProperties()[
+        juce::Identifier (upic::ui_metrics::surface_roles::property)].toString();
+}
+
+/** True when the surface plays this role. */
+inline bool hasSurfaceRole (const juce::Component& c, const char* role)
+{
+    return declaredSurfaceRole (c) == role;
+}
+
 // --- the on/off grammar (P6) -----------------------------------------------
 // The indicator a toggle draws is the ROLE's, never the caption's. The File
 // and the Sieve group headers are disclosures whatever their titles say, and

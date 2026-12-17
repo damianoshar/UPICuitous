@@ -4,6 +4,8 @@
 #include "CanvasTheme.h"
 #include "PlotTheme.h"
 #include "TypeTheme.h"   // R5.26: the app's typography, at an edge of its own
+#include "UiMetrics.h"
+#include "UpicButtonIcons.h"  // P10: the named surface roles
 
 // Drawable single-cycle wavetable editor (1024 samples).
 //
@@ -18,7 +20,13 @@ class WaveformEditor : public juce::Component
     friend struct SelfTestAccess;
 
 public:
-    WaveformEditor() { setWantsKeyboardFocus(true); }
+    WaveformEditor()
+    {
+        // P10: this editor is a plot.
+        upic::buttonIcons::declareSurfaceRole (*this,
+            upic::ui_metrics::surface_roles::plot);
+        setWantsKeyboardFocus(true);
+    }
 
     void bind(std::vector<upic::Waveform>* w, int* sel, std::function<void()> changed = nullptr)
     { waves = w; selected = sel; onChange = changed; repaint(); }
@@ -50,7 +58,7 @@ public:
         g.fillAll (upic::uiBackground());
         auto r = getLocalBounds().toFloat();
         g.setColour(juce::Colour(upic::plot_theme::look().heading));
-        g.setFont (upic::type_theme::font (upic::type_theme::look().small));
+        g.setFont (upic::type_theme::font (upic::type_theme::look().editorHeading));
         g.drawSingleLineText(sampleSlots != nullptr ? "MATERIAL (sample - drag the edges to trim)"
                                                     : "WAVETABLE (draw / drag)",
                              (int)r.getX() + 6, (int)r.getY() + 14);
@@ -109,7 +117,7 @@ public:
             }
 
             g.setColour(juce::Colour(upic::plot_theme::look().caption));
-            g.setFont (upic::type_theme::font (upic::type_theme::look().caption));
+            g.setFont (upic::type_theme::font (upic::type_theme::look().editorCaption));
             juce::String info = s->name + "  " + juce::String(s->durationSec(), 1) + "s @ "
                               + juce::String((int) s->sampleRate) + "Hz  [slot " + juce::String(s->id) + "]";
             // M5: the region's own numbers, so a trim is visible.
@@ -171,7 +179,7 @@ public:
         g.setColour(w->colour); g.strokePath(p, juce::PathStrokeType(1.6f));
 
         g.setColour(juce::Colour(upic::plot_theme::look().caption));
-        g.setFont (upic::type_theme::font (upic::type_theme::look().caption));
+        g.setFont (upic::type_theme::font (upic::type_theme::look().editorCaption));
         g.drawSingleLineText(w->name + "  [" + juce::String(w->id) + "]", (int)plot.getX() + 6, (int)plot.getBottom() - 6);
     }
 

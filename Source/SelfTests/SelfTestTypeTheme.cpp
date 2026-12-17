@@ -49,15 +49,48 @@
 
 namespace
 {
-    /** One type: a size and a weight. */
+    /** One type as a font carries it: a size, a weight, a family and a
+        letter spacing. P9: the family and the spacing are part of the type
+        and are read from the font, not assumed. */
     struct Type
     {
         float height = 0.0f;
         bool bold = false;
+        juce::String family = juce::Font::getDefaultSansSerifFontName();
+        float spacing = 0.0f;
 
         bool operator== (const Type& other) const
-        { return height == other.height && bold == other.bold; }
+        { return height == other.height && bold == other.bold
+              && family == other.family && spacing == other.spacing; }
     };
+
+    /** The type a font actually carries. */
+    Type typeOfFont (const juce::Font& f)
+    {
+        return { f.getHeight(), f.isBold(), f.getTypefaceName(),
+                 f.getExtraKerningFactor() };
+    }
+
+    /** The type a registry step asks for: an empty family is the platform's
+        default sans, as JUCE resolves an unnamed font. */
+    Type typeOfStep (const upic::TypeStep& s)
+    {
+        return { s.size, s.bold,
+                 (s.family != nullptr && s.family[0] != '\0')
+                     ? juce::String::fromUTF8 (s.family)
+                     : juce::Font::getDefaultSansSerifFontName(),
+                 s.letterSpacing };
+    }
+
+    /** True when two steps are the same step: every property P9 added is
+        part of the identity. */
+    bool sameStep (const upic::TypeStep& a, const upic::TypeStep& b)
+    {
+        const juce::String af = a.family != nullptr ? juce::String::fromUTF8 (a.family) : juce::String();
+        const juce::String bf = b.family != nullptr ? juce::String::fromUTF8 (b.family) : juce::String();
+        return a.size == b.size && a.bold == b.bold && af == bf
+            && a.lineHeight == b.lineHeight && a.letterSpacing == b.letterSpacing;
+    }
 
     /** The recorder: a graphics context that draws nothing and remembers the
         type it is given.
@@ -73,7 +106,7 @@ namespace
 
         void setFont (const juce::Font& f) override
         {
-            const Type t { f.getHeight(), f.isBold() };
+            const Type t = typeOfFont (f);
             if (types.empty() || ! (types.back() == t))
                 types.push_back (t);
             current = f;
@@ -124,10 +157,16 @@ namespace
         return rec.types;
     }
 
-    /** A type, written down: "14b". */
+    /** A type, written down: "14b", with the family and spacing when they
+        are not the platform's default. */
     juce::String describe (const Type& t)
     {
-        return juce::String (t.height, 1) + (t.bold ? "b" : "p");
+        juce::String out = juce::String (t.height, 1) + (t.bold ? "b" : "p");
+        if (t.family != juce::Font::getDefaultSansSerifFontName())
+            out << "[" << t.family << "]";
+        if (t.spacing != 0.0f)
+            out << "{" << juce::String (t.spacing, 3) << "}";
+        return out;
     }
 
     /** A run of type, written down: "14b 12p 10p". */
@@ -191,6 +230,8 @@ void upic::runTypeThemeChecks (upic::SelfTest& t)
     const Type arcTag       {  9.0f, true  };   // the score canvas' arc tags
     const Type columnHeader  {  9.5f, true  };   // the arc list's column header
     const Type caption       { 10.0f, false };   // the plots' captions
+    const Type editorHeading { 11.0f, false };   // the editors' heading
+    const Type editorCaption { 10.0f, false };   // the editors' caption
     const Type scoreLabel    { 10.0f, true  };   // the score canvas' labels
     const Type knobCaption   { 10.5f, true  };   // the knob's caption
     const Type small         { 11.0f, false };   // the small text
@@ -206,7 +247,7 @@ void upic::runTypeThemeChecks (upic::SelfTest& t)
     const Type primary       { 16.0f, false };   // the primary action's row's step
 
     // The type a panel inherits when it sets none of its own: JUCE's default.
-    const Type inherited { juce::Font().getHeight(), juce::Font().isBold() };
+    const Type inherited = typeOfFont (juce::Font());
 
     // --- the panels' type -----------------------------------------------------
     // One check per panel: the type it paints with, in order.
@@ -335,7 +376,7 @@ void upic::runTypeThemeChecks (upic::SelfTest& t)
         int selected = 0;
         we.bind (&waves, &selected);
         we.setBounds (0, 0, 1280, 800);
-        checkType (we, { small, caption }, "the wave editor");
+        checkType (we, { editorHeading, editorCaption }, "the wave editor");
 
         // The same editor, showing a material rather than a wave.
         WaveformEditor material;
@@ -347,7 +388,7 @@ void upic::runTypeThemeChecks (upic::SelfTest& t)
         slots[0].data = buffer;
         material.setSampleView (&slots, 0);
         material.setBounds (0, 0, 1280, 800);
-        checkType (material, { small, caption }, "the material editor");
+        checkType (material, { editorHeading, editorCaption }, "the material editor");
 
         EnvelopeEditor ee;
         std::vector<upic::Envelope> envs (1);
@@ -356,7 +397,7 @@ void upic::runTypeThemeChecks (upic::SelfTest& t)
         int envSelected = 0;
         ee.bind (&envs, &envSelected);
         ee.setBounds (0, 0, 1280, 800);
-        checkType (ee, { small, caption }, "the envelope editor");
+        checkType (ee, { editorHeading, editorCaption }, "the envelope editor");
     }
 
     // --- the labels' type -----------------------------------------------------
@@ -374,10 +415,10 @@ void upic::runTypeThemeChecks (upic::SelfTest& t)
                 off << " missing";
                 continue;
             }
-            const auto f = l->getFont();
-            if (f.getHeight() != expected.height || f.isBold() != expected.bold)
+            const auto t = typeOfFont (l->getFont());
+            if (! (t == expected))
                 off << " " << (l->getName().isNotEmpty() ? l->getName() : l->getText())
-                    << ":" << describe ({ f.getHeight(), f.isBold() });
+                    << ":" << describe (t);
         }
         check (off.isEmpty(),
                "R5.26 " + who + " wear the app's type",
@@ -575,21 +616,28 @@ void upic::runTypeThemeChecks (upic::SelfTest& t)
 
     // --- one type scale -------------------------------------------------------
     // The steps are apart: two steps that could not be told apart are not two
-    // steps of a scale.
+    // steps of a scale. P9: a step's family, line height and spacing are part
+    // of what tells it apart.
     {
-        const std::vector<Type> scale = { arcTag, columnHeader, caption, scoreLabel, knobCaption,
-                                          small, smallBold, body, section, hint,
-                                          warningCaption, heading, title, interactive,
-                                          warningTitle, primary };
+        auto sameStepApart = [] (const std::vector<upic::TypeStep>& steps)
+        {
+            for (size_t i = 0; i < steps.size(); ++i)
+                for (size_t j = i + 1; j < steps.size(); ++j)
+                    if (sameStep (steps[i], steps[j]))
+                        return false;
+            return true;
+        };
 
-        bool apart = true;
-        for (size_t i = 0; i < scale.size(); ++i)
-            for (size_t j = i + 1; j < scale.size(); ++j)
-                if (scale[i] == scale[j])
-                    apart = false;
+        const auto& tl = upic::type_theme::look();
+        const std::vector<upic::TypeStep> scale = {
+            tl.title, tl.warningTitle, tl.warningCaption, tl.heading, tl.section,
+            tl.body, tl.hint, tl.small, tl.smallBold, tl.caption,
+            tl.editorHeading, tl.editorCaption, tl.scoreLabel, tl.knobCaption,
+            tl.columnHeader, tl.arcTag, tl.interactive, tl.primary };
 
-        check (apart, "R5.26 the app's type scale has no two steps alike",
-               juce::String (scale.size()) + " steps");
+        check (sameStepApart (scale),
+               "R5.26 the app's type scale has no two steps alike",
+               juce::String ((int) scale.size()) + " steps");
     }
 
     // ... and the two weights are told apart: the same size, in bold and in
@@ -615,7 +663,7 @@ void upic::runTypeThemeChecks (upic::SelfTest& t)
     // read the app's type and the theme's steps and say that they are one.
     {
         const auto& look = upic::type_theme::look();
-        auto stepOf = [] (const upic::TypeStep& s) { return Type { s.size, s.bold }; };
+        auto stepOf = [] (const upic::TypeStep& s) { return typeOfStep (s); };
 
         // A panel's type is the theme's, step for step.
         auto checkThemeType = [&] (juce::Component& c, const std::vector<Type>& expected,
@@ -655,6 +703,29 @@ void upic::runTypeThemeChecks (upic::SelfTest& t)
         }
 
         {
+            WaveformEditor we;
+            std::vector<upic::Waveform> waves (1);
+            waves[0].id = 1;
+            waves[0].name = "R5.26";
+            waves[0].makeSine();
+            int selected = 0;
+            we.bind (&waves, &selected);
+            we.setBounds (0, 0, 1280, 800);
+            checkThemeType (we, { stepOf (look.editorHeading), stepOf (look.editorCaption) },
+                            "the wave editor");
+
+            EnvelopeEditor ee;
+            std::vector<upic::Envelope> envs (1);
+            envs[0].id = 1;
+            envs[0].name = "R5.26";
+            int envSelected = 0;
+            ee.bind (&envs, &envSelected);
+            ee.setBounds (0, 0, 1280, 800);
+            checkThemeType (ee, { stepOf (look.editorHeading), stepOf (look.editorCaption) },
+                            "the envelope editor");
+        }
+
+        {
             ScoreEditor ed;
             upic::Page page;
             page.durationSec = 8.0;
@@ -685,8 +756,7 @@ void upic::runTypeThemeChecks (upic::SelfTest& t)
 
             auto wears = [&] (juce::Label* l, const upic::TypeStep& s)
             {
-                return l != nullptr && l->getFont().getHeight() == s.size
-                                    && l->getFont().isBold() == s.bold;
+                return l != nullptr && typeOfFont (l->getFont()) == typeOfStep (s);
             };
 
             check (wears (dynamic_cast<juce::Label*> (findByName (root, "ampTableLab")), look.section)
@@ -721,22 +791,112 @@ void upic::runTypeThemeChecks (upic::SelfTest& t)
 
         // The theme's steps are apart, and they are the app's steps.
         {
-            const std::vector<Type> steps = {
-                stepOf (look.title), stepOf (look.warningTitle), stepOf (look.warningCaption),
-                stepOf (look.heading), stepOf (look.section), stepOf (look.body),
-                stepOf (look.hint), stepOf (look.small), stepOf (look.smallBold),
-                stepOf (look.caption), stepOf (look.scoreLabel), stepOf (look.knobCaption),
-                stepOf (look.columnHeader), stepOf (look.arcTag), stepOf (look.interactive),
-                stepOf (look.primary) };
+            const std::vector<upic::TypeStep> steps = {
+                look.title, look.warningTitle, look.warningCaption,
+                look.heading, look.section, look.body,
+                look.hint, look.small, look.smallBold,
+                look.caption, look.editorHeading, look.editorCaption,
+                look.scoreLabel, look.knobCaption,
+                look.columnHeader, look.arcTag, look.interactive,
+                look.primary };
 
             bool apart = true;
             for (size_t i = 0; i < steps.size(); ++i)
                 for (size_t j = i + 1; j < steps.size(); ++j)
-                    if (steps[i] == steps[j])
+                    if (sameStep (steps[i], steps[j]))
                         apart = false;
 
             check (apart, "R5.26 the theme's type steps are all apart",
-                   juce::String (steps.size()) + " steps");
+                   juce::String ((int) steps.size()) + " steps");
         }
+
+        // P9: every step's font is built from the registry's values - the
+        // height, the weight, the family and the spacing - and not from a
+        // literal in the door.
+        {
+            const std::vector<upic::TypeStep> steps = {
+                look.title, look.warningTitle, look.warningCaption,
+                look.heading, look.section, look.body,
+                look.hint, look.small, look.smallBold,
+                look.caption, look.editorHeading, look.editorCaption,
+                look.scoreLabel, look.knobCaption,
+                look.columnHeader, look.arcTag, look.interactive,
+                look.primary };
+
+            bool built = true;
+            juce::String off;
+            for (const auto& s : steps)
+            {
+                const Type actual = typeOfFont (upic::type_theme::font (s));
+                const Type expected = typeOfStep (s);
+                if (! (actual == expected))
+                {
+                    built = false;
+                    off << " " << describe (actual) << " != " << describe (expected);
+                }
+            }
+            check (built, "P9 every type step's font is built from the registry",
+                   built ? juce::String ((int) steps.size()) + " steps" : off.trim());
+        }
+    }
+
+    // --- P9: the type step carries a family, a line height and a spacing ------
+    {
+        const upic::TypeStep probe { 17.0f, true, "<Serif>", 1.4f, 0.075f };
+
+        const auto opt = upic::type_theme::options (probe);
+        check (opt.getHeight() == 17.0f
+               && opt.getName() == juce::String ("<Serif>")
+               && std::fabs (opt.getKerningFactor() - 0.075f) < 1e-6f,
+               "P9 the options carry the step's size, family and spacing",
+               opt.getName() + " " + juce::String (opt.getHeight(), 1) + " px "
+                 + juce::String (opt.getKerningFactor(), 3));
+
+        const juce::Font f = upic::type_theme::font (probe);
+        check (f.getHeight() == 17.0f && f.isBold()
+               && f.getTypefaceName() == juce::String ("<Serif>")
+               && std::fabs (f.getExtraKerningFactor() - 0.075f) < 1e-6f,
+               "P9 the font carries the step's weight, family and spacing",
+               describe (typeOfFont (f)));
+
+        check (upic::type_theme::options (probe, 2.0f).getHeight() == 34.0f,
+               "P9 a scaled step scales the size",
+               juce::String (upic::type_theme::options (probe, 2.0f).getHeight(), 1) + " px");
+
+        const auto smaller = upic::type_theme::scaled (probe, 9.0f);
+        check (smaller.size == 9.0f && smaller.bold && smaller.lineHeight == 1.4f
+               && smaller.letterSpacing == 0.075f
+               && juce::String (smaller.family) == juce::String ("<Serif>"),
+               "P9 scaling a step keeps its weight, family, line height and spacing");
+
+        check (upic::type_theme::lineHeight (probe) == 17.0f * 1.4f
+               && upic::type_theme::lineHeight (probe, 2.0f) == 17.0f * 1.4f * 2.0f
+               && upic::type_theme::lineHeightForFont (probe, f) == f.getHeight() * 1.4f,
+               "P9 a step's line height is its leading multiple",
+               juce::String (upic::type_theme::lineHeight (probe), 2) + " px");
+
+        // The family and the spacing are read from the step, not written as
+        // literals: two steps that differ only there give two fonts that
+        // differ only there.
+        upic::TypeStep other = probe;
+        other.family = "<Monospaced>";
+        other.letterSpacing = 0.0f;
+        const juce::Font of = upic::type_theme::font (other);
+        check (of.getTypefaceName() == juce::String ("<Monospaced>")
+               && of.getTypefaceName() != f.getTypefaceName()
+               && of.getExtraKerningFactor() == 0.0f
+               && f.getExtraKerningFactor() != of.getExtraKerningFactor(),
+               "P9 a step's font follows the step's family and spacing, not a literal",
+               typeOfFont (of).family + " / " + juce::String (of.getExtraKerningFactor(), 3));
+
+        // An empty family and a zero spacing are the platform's defaults: the
+        // modern theme's steps keep the fonts the app has always painted.
+        const upic::TypeStep bare { 12.0f, false };
+        const juce::Font bf = upic::type_theme::font (bare);
+        check (bf.getHeight() == 12.0f && ! bf.isBold()
+               && bf.getTypefaceName() == juce::Font::getDefaultSansSerifFontName()
+               && bf.getExtraKerningFactor() == 0.0f,
+               "P9 an empty family and a zero spacing are the platform's default",
+               describe (typeOfFont (bf)));
     }
 }

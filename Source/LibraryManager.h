@@ -50,6 +50,9 @@ public:
     explicit LibraryManager (const juce::String& prefix) : kind (prefix)
     {
         setName (kind + "Lib");
+        // P10: this manager is a table (the asset list).
+        upic::buttonIcons::declareSurfaceRole (*this,
+            upic::ui_metrics::surface_roles::table);
         newBtn.setName (kind + "NewBtn");
         dupBtn.setName (kind + "DupBtn");
         renameBtn.setName (kind + "RenameBtn");

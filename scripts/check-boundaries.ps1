@@ -278,7 +278,7 @@ $colourValueRule = @{
         "Source/ScoreGestureTheme.h", "Source/ControlTheme.h",
         "Source/TextTheme.h", "Source/ArcListTheme.h", "Source/TypeTheme.h",
         "Source/PlotTheme.h", "Source/WindowTheme.h", "Source/SampleTheme.h",
-        "Source/WorkbenchTheme.h"
+        "Source/WorkbenchTheme.h", "Source/SurfaceTheme.h"
     )
 
     # the values that may stay at the call site, per file

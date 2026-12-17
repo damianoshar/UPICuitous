@@ -12,6 +12,8 @@
 #include "TextTheme.h"
 #include "TypeTheme.h"   // R5.26: the app's typography, at an edge of its own
 #include "UiMetrics.h"
+#include "SurfaceTheme.h"     // P10: the surface roles' whole styles
+#include "UpicButtonIcons.h"  // P10: the named surface roles
 
 //==============================================================================
 // WP4: the performance-sequence panel.
@@ -44,6 +46,9 @@ public:
     SequencePanel()
     {
         setName ("sequencePanel");
+        // P10: this shell is a card.
+        upic::buttonIcons::declareSurfaceRole (*this,
+            upic::ui_metrics::surface_roles::card);
         setWantsKeyboardFocus (true);
 
         for (auto* b : { &recBtn, &playBtn, &clearBtn, &loopBtn,
@@ -149,16 +154,19 @@ public:
     void paint (juce::Graphics& g) override
     {
         // R5.12: the card's frame is the theme's frame.
+        // P10: the card's surface and title step are its role's style.
+        const auto& cardStyle = upic::surface_theme::styleFor (
+            upic::ui_metrics::surface_roles::card);
         g.fillAll (juce::Colour (upic::card_theme::look().backdrop));
         auto card = cardRect();
-        g.setColour (juce::Colour (upic::card_theme::look().fill));
+        g.setColour (juce::Colour (cardStyle.colour));
         g.fillRoundedRectangle (card.toFloat(), upic::card_theme::look().radius);
         g.setColour (juce::Colour (upic::card_theme::look().border));
         g.drawRoundedRectangle (card.toFloat().reduced (upic::card_theme::look().borderInset),
                                 upic::card_theme::look().radius, upic::card_theme::look().borderWidth);
 
         const auto* s = (sel >= 0 && sel < (int) seqs.size()) ? &seqs[(size_t) sel] : nullptr;
-        g.setFont (upic::type_theme::font (upic::type_theme::look().title));
+        g.setFont (upic::type_theme::font (cardStyle.type));
         g.setColour (juce::Colour (upic::card_theme::look().title));
         g.drawText (s != nullptr ? "Performance sequence - " + s->name
                                  : juce::String ("Performance sequence"),
