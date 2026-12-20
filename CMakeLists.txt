@@ -265,16 +265,108 @@ endif()
 # DESTINATION for MACOSX_BUNDLE executable").
 install(TARGETS UPICuitous RUNTIME DESTINATION bin BUNDLE DESTINATION .)
 
-# --- CompositionLab: the composition laboratory (Phase 0) -------------------
-# A separate JUCE front-end that links the same JUCE-free engine and the
-# canonical composition document. Phase 0 ships the shell (load a document,
-# show its counts, run the scaffold generator); the score, generator lab, 3D
-# station and reductions arrive in later phases. The boundary gate scans
-# Source/, so this separate directory does not disturb the host manifests.
+# --- CompositionLab: the composition laboratory -----------------------------
+# The lab UI is its own module: a desktop-only static library holding the
+# component tree and its panels (everything except the standalone entry point
+# Main.cpp). The single-app workspace links it into UPICuitous in a later
+# phase; CompositionLab.exe stays as a thin shim over the same module so the
+# phase 9 CLI acceptance switches keep their evidence.
 option(UPIC_BUILD_COMPOSITION_LAB
     "Build the CompositionLab composition laboratory" ON)
 
 if (UPIC_BUILD_COMPOSITION_LAB AND GUERRERO_AVAILABLE)
+    set(UPIC_LAB_UI_SOURCES
+        "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/CompositionLabComponent.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/CompositionLabComponent.h"
+        "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/CompositionLabDocument.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/CompositionLabDocument.h"
+        "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/DocumentHistory.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/DocumentHistory.h"
+        "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/ExportPanel.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/ExportPanel.h"
+        "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/GeneratorLabPanel.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/GeneratorLabPanel.h"
+        "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/ImageDecode.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/ImageDecode.h"
+        "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/LabJuce.h"
+        "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/ModulationPanel.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/ModulationPanel.h"
+        "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/PlaybackEngine.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/PlaybackEngine.h"
+        "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/RecentDocuments.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/RecentDocuments.h"
+        "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/ReductionPanel.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/ReductionPanel.h"
+        "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/ScoreColours.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/ScoreColours.h"
+        "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/ScoreView.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/ScoreView.h"
+        "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/StarterComposition.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/StarterComposition.h"
+        "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/StartScreen.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/StartScreen.h"
+        "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/Station3DPanel.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/Station3DPanel.h"
+        "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/Station3DView.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/Station3DView.h"
+        "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/VoiceDashboardPanel.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/VoiceDashboardPanel.h"
+        "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/VoiceStats.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/VoiceStats.h"
+    )
+
+    add_library(upic_lab_ui STATIC ${UPIC_LAB_UI_SOURCES})
+
+    # The host's shared presentation headers include <JuceHeader.h>. The lab
+    # UI is a plain static library rather than a juce_add_* target, so it has
+    # no generated JuceHeader.h; give it one built from LabJuce.h (the same
+    # JUCE module set the laboratory links). The directory comes first on the
+    # include path so the shared headers find this header, not the host's.
+    set(UPIC_LAB_JUCE_INCLUDE_DIR "${CMAKE_CURRENT_BINARY_DIR}/upic_lab_ui_juce")
+    file(MAKE_DIRECTORY "${UPIC_LAB_JUCE_INCLUDE_DIR}")
+    configure_file(
+        "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/LabJuce.h"
+        "${UPIC_LAB_JUCE_INCLUDE_DIR}/JuceHeader.h"
+        COPYONLY)
+
+    target_include_directories(upic_lab_ui PRIVATE
+        "${UPIC_LAB_JUCE_INCLUDE_DIR}")
+
+    target_include_directories(upic_lab_ui PUBLIC
+        "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab"
+        # P7: the laboratory is part of the UPICuitous application now, so it
+        # reads the application's token table (Source/UiMetrics.h) and wears
+        # the application's look and feel (Source/UpicLookAndFeel.h). Both
+        # are header-only, so the include path is all it takes.
+        "${CMAKE_CURRENT_SOURCE_DIR}/Source"
+        "${GUERRERO_SOURCE_DIR}"
+        "${GUERRERO_SOURCE_DIR}/guerrero/third_party")
+
+    target_compile_definitions(upic_lab_ui PUBLIC
+        GUERRERO_INTEGRATION=1
+        JUCE_WEB_BROWSER=0
+        JUCE_USE_CURL=0
+        JUCE_DISPLAY_SPLASH_SCREEN=0
+        JUCE_REPORT_APP_USAGE=0
+        JUCE_STRICT_REFCOUNTEDPOINTER=1)
+
+    target_link_libraries(upic_lab_ui PUBLIC
+        juce::juce_audio_utils
+        juce::juce_audio_devices
+        juce::juce_audio_basics
+        juce::juce_gui_extra
+        juce::juce_gui_basics
+        juce::juce_graphics
+        juce::juce_events
+        juce::juce_core
+        juce::juce_data_structures)
+
+    target_link_libraries(upic_lab_ui PRIVATE
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_warning_flags)
+
+    # The standalone shim: the application shell and the CLI acceptance
+    # switches in Main.cpp, linked against the lab UI module and the engine.
     juce_add_gui_app(CompositionLab
         VERSION ${PROJECT_VERSION}
         COMPANY_NAME "UPICuitous"
@@ -285,32 +377,12 @@ if (UPIC_BUILD_COMPOSITION_LAB AND GUERRERO_AVAILABLE)
     )
     juce_generate_juce_header(CompositionLab)
 
-    file(GLOB_RECURSE COMPOSITION_LAB_SOURCES CONFIGURE_DEPENDS
-        "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/*.cpp"
-        "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/*.h")
-
     target_sources(CompositionLab PRIVATE
-        ${COMPOSITION_LAB_SOURCES}
+        "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/Main.cpp"
         ${GUERRERO_ENGINE_SOURCES})
 
-    target_include_directories(CompositionLab PRIVATE
-        # P7: the laboratory is part of the UPICuitous application now, so it
-        # reads the application's token table (Source/UiMetrics.h) and wears
-        # the application's look and feel (Source/UpicLookAndFeel.h). Both
-        # are header-only, so the include path is all it takes.
-        "${CMAKE_CURRENT_SOURCE_DIR}/Source"
-        "${GUERRERO_SOURCE_DIR}"
-        "${GUERRERO_SOURCE_DIR}/guerrero/third_party")
-
-    target_compile_definitions(CompositionLab PRIVATE
-        GUERRERO_INTEGRATION=1
-        JUCE_WEB_BROWSER=0
-        JUCE_USE_CURL=0
-        JUCE_DISPLAY_SPLASH_SCREEN=0
-        JUCE_REPORT_APP_USAGE=0
-        JUCE_STRICT_REFCOUNTEDPOINTER=1)
-
     target_link_libraries(CompositionLab PRIVATE
+        upic_lab_ui
         juce::juce_audio_utils
         juce::juce_audio_devices
         juce::juce_audio_basics
@@ -320,9 +392,8 @@ if (UPIC_BUILD_COMPOSITION_LAB AND GUERRERO_AVAILABLE)
         juce::juce_events
         juce::juce_core
         juce::juce_data_structures
-        PUBLIC
-            juce::juce_recommended_config_flags
-            juce::juce_recommended_warning_flags)
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_warning_flags)
 
     install(TARGETS CompositionLab RUNTIME DESTINATION bin BUNDLE DESTINATION .)
 endif()

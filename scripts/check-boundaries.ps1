@@ -18,6 +18,9 @@
       B7  no production translation unit calls a *ForTest accessor
       B8  the two surfaces read the shared token set (P7)
       B9  no production file writes a colour value (P8)
+      B10 the composition lab UI module lists all its files in upic_lab_ui
+      B11 the lab UI module includes only its own headers, the shared
+          presentation headers, the engine and JUCE
 
     B3 and B5 catch the silent omission: a new .cpp that the Projucer does
     not know about is not compiled by the app project, so the gate would pass
@@ -327,6 +330,29 @@ $colourValueRule = @{
         # --- the tree's other hex values ---
         "Source/GuerreroWorkbench.cpp" = @("0x6775a1")  # the tabs' radio group id
     }
+}
+
+# B10/B11: the composition laboratory's UI module.
+#
+# The lab UI lives in CompositionLab/ as a desktop-only static library
+# (upic_lab_ui) so the host workspace can link it without compiling the
+# engine twice. Main.cpp is the standalone shim's entry point and stays out
+# of the module. The module may include its own headers, the shared
+# presentation headers in Source/ (and the canonical GuerreroDocument.h), the
+# JUCE-free engine under guerrero/ and JUCE; it may not reach into private host
+# headers such as MainComponent.h.
+$labUiRule = @{
+    Name = "the lab UI module"
+    Directory = "CompositionLab"
+    EntryPoint = "CompositionLab/Main.cpp"
+    SharedHeaders = @(
+        "ControlTheme.h",
+        "GuerreroDocument.h",
+        "UiMetrics.h",
+        "UpicButtonIcons.h",
+        "UpicCaptionTooltips.h",
+        "UpicLookAndFeel.h"
+    )
 }
 
 function Remove-CodeComments([string] $text) {
@@ -663,6 +689,86 @@ function Find-SurfaceRoleViolations([hashtable] $contents) {
         }
         if ($text -notmatch "UpicCaptionTooltips\.h") {
             $violations += "B8 the shared token set: $($surface.File) does not run the shared caption-tooltip rule"
+        }
+    }
+    return $violations
+}
+
+function Get-LabUiDiskFiles([string] $repoRoot) {
+    # Every header and source in CompositionLab/ except the standalone shim's
+    # entry point Main.cpp.
+    $out = @()
+    $dir = Join-Path $repoRoot $labUiRule.Directory
+    if (-not (Test-Path $dir)) { return $out }
+    foreach ($f in (Get-ChildItem $dir -File | Where-Object { $_.Extension -in @(".h", ".cpp") } | Sort-Object Name)) {
+        $rel = "$($labUiRule.Directory)/$($f.Name)"
+        if ($rel -eq $labUiRule.EntryPoint) { continue }
+        $out += $rel
+    }
+    return $out
+}
+
+function Get-CMakeLabUiSourcesFromText([string] $text) {
+    # The lab UI module's explicit list in the root CMakeLists.txt.
+    $out = @()
+    $rx = [regex] "(?s)set\(\s*UPIC_LAB_UI_SOURCES\s+(.*?)\)"
+    $m = $rx.Match($text)
+    if (-not $m.Success) { return @() }
+    foreach ($mm in [regex]::Matches($m.Groups[1].Value, 'CompositionLab/([A-Za-z0-9_]+\.(?:cpp|h))')) {
+        $out += "CompositionLab/" + $mm.Groups[1].Value
+    }
+    return @($out | Sort-Object -Unique)
+}
+
+function Find-LabUiManifestViolations([string[]] $diskFiles, [string] $cmakeText) {
+    # B10: the lab UI module lists every CompositionLab file (except Main.cpp)
+    # and nothing that is not on disk; the library target is upic_lab_ui.
+    $violations = @()
+    if ($cmakeText -notmatch '(?m)^\s*add_library\(\s*upic_lab_ui\s+STATIC') {
+        $violations += "B10 $($labUiRule.Name): CMakeLists.txt has no add_library(upic_lab_ui STATIC) target"
+    }
+    $listed = @(Get-CMakeLabUiSourcesFromText $cmakeText)
+    foreach ($f in $diskFiles) {
+        if ($listed -notcontains $f) {
+            $violations += "B10 $($labUiRule.Name): $f is not listed in the upic_lab_ui target"
+        }
+    }
+    foreach ($f in $listed) {
+        if ($diskFiles -notcontains $f) {
+            $violations += "B10 $($labUiRule.Name): the upic_lab_ui target lists $f, which is not on disk"
+        }
+    }
+    return $violations
+}
+
+function Find-LabIncludeViolations([string[]] $files, [hashtable] $contents, $rule) {
+    # B11: the lab UI module may include its own headers, the shared
+    # presentation headers, the engine under guerrero/ and JUCE. Any other
+    # quoted project header (MainComponent.h, a private host header) is a
+    # violation.
+    $violations = @()
+    $labHeaders = @()
+    foreach ($rel in $files) {
+        if ($rel -like "$($rule.Directory)/*.h") {
+            $labHeaders += [IO.Path]::GetFileName($rel)
+        }
+    }
+
+    foreach ($rel in ($files | Sort-Object -Unique)) {
+        if (-not $contents.ContainsKey($rel)) {
+            $violations += "B11 $($rule.Name): $rel is in the rule's file list but is not in the tree"
+            continue
+        }
+        foreach ($inc in @(Get-Includes $contents[$rel])) {
+            if ($inc.Quote -ne '"') { continue }
+            $path = $inc.Path -replace '\\', '/'
+            if ($path -like "guerrero/*") { continue }
+            $leaf = if ($path -like "$($rule.Directory)/*") { [IO.Path]::GetFileName($path) } else { $path }
+            if ($leaf -notmatch '/') {
+                if ($labHeaders -contains $leaf) { continue }
+                if ($rule.SharedHeaders -contains $leaf) { continue }
+            }
+            $violations += "B11 $($rule.Name): $rel($($inc.Line)) includes '$($inc.Path)', which is outside the lab UI module's boundary"
         }
     }
     return $violations
@@ -1082,6 +1188,63 @@ target_sources(UPICuitousPluginSmokeTest PRIVATE
     $results += @{ Name = "a role only its own door names is an orphan"
                    Ok = ($v.Count -eq 1) -and ($v[0] -match "'curve'") }
 
+    # B10: the lab UI module lists its files in upic_lab_ui
+    $labDisk = @("CompositionLab/CompositionLabComponent.cpp",
+                 "CompositionLab/CompositionLabComponent.h",
+                 "CompositionLab/LabJuce.h")
+    $labCmake = @'
+set(UPIC_LAB_UI_SOURCES
+    "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/CompositionLabComponent.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/CompositionLabComponent.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/LabJuce.h"
+)
+add_library(upic_lab_ui STATIC ${UPIC_LAB_UI_SOURCES})
+'@
+    $v = @(Find-LabUiManifestViolations $labDisk $labCmake)
+    $results += @{ Name = "a complete lab UI module list has no violation"
+                   Ok = ($v.Count -eq 0) }
+
+    $brokenLab = $labDisk + @("CompositionLab/Extra.h")
+    $v = @(Find-LabUiManifestViolations $brokenLab $labCmake)
+    $results += @{ Name = "a lab file missing from upic_lab_ui is a violation"
+                   Ok = (($v -join " | ") -match "not listed in the upic_lab_ui target") }
+
+    $brokenLab = @("CompositionLab/CompositionLabComponent.cpp", "CompositionLab/LabJuce.h")
+    $v = @(Find-LabUiManifestViolations $brokenLab $labCmake)
+    $results += @{ Name = "a lab file in upic_lab_ui that is not on disk is a violation"
+                   Ok = (($v -join " | ") -match "which is not on disk") }
+
+    $v = @(Find-LabUiManifestViolations $labDisk "add_library(Other STATIC x.cpp)")
+    $results += @{ Name = "a tree without the upic_lab_ui target is a violation"
+                   Ok = (($v -join " | ") -match "no add_library\(upic_lab_ui STATIC\)") }
+
+    # B11: the lab UI module's include boundary
+    $testLabRule = @{ Name = "the test lab module"; Directory = "CompositionLab"
+                      SharedHeaders = @("UiMetrics.h", "GuerreroDocument.h") }
+    $labFiles = @("CompositionLab/LabJuce.h", "CompositionLab/Panel.h")
+    $okLab = @{
+        "CompositionLab/LabJuce.h" = "#include <JuceHeader.h>`n"
+        "CompositionLab/Panel.h" = "#include `"LabJuce.h`"`n#include `"UiMetrics.h`"`n#include `"GuerreroDocument.h`"`n#include `"guerrero/core/Types.h`"`n#include `"guerrero/core/CompositionIO.h`"`n"
+    }
+    $v = @(Find-LabIncludeViolations $labFiles $okLab $testLabRule)
+    $results += @{ Name = "a lab file that stays inside the module boundary has no violation"
+                   Ok = ($v.Count -eq 0) }
+
+    $badLab = @{ "CompositionLab/Panel.h" = "#include `"MainComponent.h`"`n" }
+    $v = @(Find-LabIncludeViolations @("CompositionLab/Panel.h") $badLab $testLabRule)
+    $results += @{ Name = "a lab file that includes MainComponent.h is a violation"
+                   Ok = (($v -join " | ") -match "outside the lab UI module's boundary") }
+
+    $badLab = @{ "CompositionLab/Panel.h" = "#include `"ScoreRenderer.h`"`n" }
+    $v = @(Find-LabIncludeViolations @("CompositionLab/Panel.h") $badLab $testLabRule)
+    $results += @{ Name = "a lab file that includes another private host header is a violation"
+                   Ok = (($v -join " | ") -match "outside the lab UI module's boundary") }
+
+    $badLab = @{ "CompositionLab/Panel.h" = "#include `"../Source/MainComponent.h`"`n" }
+    $v = @(Find-LabIncludeViolations @("CompositionLab/Panel.h") $badLab $testLabRule)
+    $results += @{ Name = "a relative include from the lab into Source/ is a violation"
+                   Ok = (($v -join " | ") -match "outside the lab UI module's boundary") }
+
     $failed = 0
     foreach ($r in $results) {
         if ($r.Ok) { if (-not $Quiet) { Write-Host "PASS  $($r.Name)" } }
@@ -1169,6 +1332,23 @@ foreach ($rel in $colourFiles) {
 $violations += Find-ColourValueViolations $colourContents $colourValueRule
 $violations += Find-OrphanRoleViolations $colourContents "Source/ThemeRegistry.h" $colourValueRule
 
+# B10/B11: the composition laboratory's UI module. Its files are listed in
+# the upic_lab_ui library target and its includes stay inside the module,
+# the shared presentation headers, the engine and JUCE.
+$labFiles = @(Get-LabUiDiskFiles $root)
+$labContents = @{}
+foreach ($rel in $labFiles) {
+    $p = Join-Path $root ($rel -replace '/', '\')
+    if (Test-Path $p) {
+        $labContents[$rel] = [IO.File]::ReadAllText($p, [Text.Encoding]::UTF8)
+    }
+}
+$labModuleFiles = @($labFiles | Where-Object { $_ -ne $labUiRule.EntryPoint })
+$rootCmakePath = Join-Path $root "CMakeLists.txt"
+$rootCmakeText = if (Test-Path $rootCmakePath) { [IO.File]::ReadAllText($rootCmakePath, [Text.Encoding]::UTF8) } else { "" }
+$violations += Find-LabUiManifestViolations $labModuleFiles $rootCmakeText
+$violations += Find-LabIncludeViolations $labFiles $labContents $labUiRule
+
 if ($violations.Count -gt 0) {
     Write-Host "dependency-boundary violations:" -ForegroundColor Red
     foreach ($v in $violations) { Write-Host "  $v" -ForegroundColor Red }
@@ -1211,6 +1391,10 @@ $ruleLines += , @{ Ids = @("B8")
                    Text = "B8 the two surfaces read the shared token set (the workbench and the composition laboratory name the shared roles)" }
 $ruleLines += , @{ Ids = @("B9")
                    Text = "B9 no production file writes a colour value ($($colourFiles.Count) files; the theme registry holds the values)" }
+$ruleLines += , @{ Ids = @("B10")
+                   Text = "B10 the lab UI module lists all $($labModuleFiles.Count) composition laboratory files in upic_lab_ui" }
+$ruleLines += , @{ Ids = @("B11")
+                   Text = "B11 the lab UI module includes only its own headers, the shared presentation headers, the engine and JUCE" }
 
 foreach ($r in $ruleLines) { Write-Host "    $($r.Text)" }
 
