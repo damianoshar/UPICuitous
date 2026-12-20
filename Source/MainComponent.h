@@ -12,6 +12,7 @@
 #include <mutex>
 #include <set>
 #include <utility>
+#include <vector>
 #include "UpicModel.h"
 #include "UpicEngine.h"
 #include "DocumentSession.h"
@@ -81,6 +82,19 @@
 #endif
 
 class LabWorkspace;
+
+#if GUERRERO_INTEGRATION && UPIC_LAB_WORKSPACE
+// Phase 4: one lab audition buffer handed from the message thread to the
+// host audio callback through the same lock-free handover the model and the
+// Guerrero schedule use. An empty buffer is the stop publication.
+struct LabPlaybackSnapshot : SnapshotBase
+{
+    std::shared_ptr<const std::vector<float>> samples; // interleaved
+    int channels = 2;
+    double sampleRate = 44100.0;
+    std::uint64_t generation = 0;
+};
+#endif
 
 //==============================================================================
 // WP7: the audio preview routes moved to their own owner in R6.3
@@ -1528,6 +1542,35 @@ private:
     int labWorkspaceCreatedCount = 0;
     void refreshWorkspaceButtons();
     void closeHostOverlaysForLab();
+
+    // Phase 4: the host audio adapter for the lab's audition. The host owns
+    // the only audio device; the lab's Play/Stop calls toggleLabPlayback(),
+    // which renders the shared composition offline and streams the buffer
+    // through the host's audio callback.
+    void startLabPlayback();
+    void stopLabPlayback();
+    void toggleLabPlayback();
+    void seekLabPlayback (double fraction);
+    bool labPlaybackIsPlaying() const
+    {
+        return labPlaybackRequestedGeneration.load (std::memory_order_acquire) != 0
+            && ! labPlaybackFinished.load (std::memory_order_acquire);
+    }
+    void mixLabPlayback (float* left, float* right, int numSamples, double sampleRate);
+    SnapshotHandover<LabPlaybackSnapshot> labPlaybackPublisher;
+    LabPlaybackSnapshot* labPlaybackLive = nullptr;       // audio-thread live
+    std::uint64_t labPlaybackGeneration = 0;              // message thread
+    std::uint64_t labPlaybackSeenGeneration = 0;          // audio thread
+    double labPlaybackCursorFrames = 0.0;                 // audio thread
+    bool labPlaybackPublished = false;                    // message thread
+    // -1 means no seek request; the audio thread adopts a requested fraction
+    // at the start of its next block and resets it.
+    std::atomic<double> labPlaybackSeekFraction { -1.0 };
+    std::atomic<std::uint64_t> labPlaybackRequestedGeneration { 0 };
+    std::atomic<bool> labPlaybackFinished { false };
+    std::atomic<double> labPlaybackPositionSeconds { 0.0 };
+    std::atomic<double> labPlaybackLengthSeconds { 0.0 };
+    juce::String labPlaybackError;                        // message thread
 #endif
     static bool sessionSettingsPersistent;
     juce::ToggleButton* ensureGroupToggle (const juce::String& group);
@@ -2172,6 +2215,17 @@ public:
     LabWorkspace* labWorkspaceForTest() { return labWorkspace.get(); }
     bool isLabWorkspaceActiveForTest() const { return isLabWorkspaceActive(); }
     int  labWorkspaceCreatedCountForTest() const { return labWorkspaceCreatedCount; }
+    bool labPlaybackActiveForTest() const { return labPlaybackIsPlaying(); }
+    double labPlaybackPositionForTest() const
+    {
+        return labPlaybackPositionSeconds.load (std::memory_order_relaxed);
+    }
+    double labPlaybackLengthForTest() const
+    {
+        return labPlaybackLengthSeconds.load (std::memory_order_relaxed);
+    }
+    juce::String labPlaybackErrorForTest() const { return labPlaybackError; }
+    void labSeekForTest (double fraction) { seekLabPlayback (fraction); }
 #endif
 #endif
 

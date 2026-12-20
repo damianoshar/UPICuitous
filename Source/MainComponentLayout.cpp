@@ -968,6 +968,12 @@ MainComponent::~MainComponent()
 #if GUERRERO_INTEGRATION
     guerreroSchedulePublisher.retireReader (guerreroScheduleLive);
     guerreroSchedulePublisher.clear();
+#if UPIC_LAB_WORKSPACE
+    labPlaybackRequestedGeneration.store (0, std::memory_order_release);
+    labPlaybackPublisher.retireReader (labPlaybackLive);
+    labPlaybackPublisher.clear();
+    labPlaybackPublished = false;
+#endif
 #endif
     previewRouter.retireReader();
     previewRouter.clear();

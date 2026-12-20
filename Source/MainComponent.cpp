@@ -1311,6 +1311,10 @@ void MainComponent::timerCallback()
     // the preallocated mailbox (no allocation on the audio thread) and are
     // taken out here, on the message thread.
     drainAudioMessages();
+#if GUERRERO_INTEGRATION && UPIC_LAB_WORKSPACE
+    // Phase 4: free any lab audition snapshot the audio thread has retired.
+    labPlaybackPublisher.drain();
+#endif
     if (seqRecording) sequenceRecordTick();   // WP4
     // Refresh the cached input count (device/add-remove happens here on the
     // message thread; the audio tap only reads the atomic). In plugin mode the

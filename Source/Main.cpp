@@ -181,7 +181,8 @@ static int checkHandoffDocument (const juce::String&)
 // Headless workspace check: the unified application's laboratory workspace
 // shares one Guerrero document, one history and one audio owner with the
 // Performance workspace and the workbench. It creates the lab once, switches
-// between the workspaces and moves the shared history from both surfaces.
+// between the workspaces, moves the shared history from both surfaces and
+// plays the composition through the host's single audio callback.
 //
 // The check needs both the Guerrero engine and the lab workspace: the lab is
 // a desktop CMake Guerrero build feature (UPIC_LAB_WORKSPACE).
@@ -215,7 +216,19 @@ static int checkLabWorkspace (const juce::String&)
                      { 2.0, std::log2 (440.0), 1.0, 0 } };
     c.threads = { thread };
 
-    MainComponent component;
+    // One pitched event so the shared offline renderer has material for the
+    // lab's host-audio audition below.
+    guerrero::MusicalEvent note;
+    note.id = 20;
+    note.voiceId = 1;
+    note.startTime = guerrero::RationalBeatTime (0, 1);
+    note.duration = guerrero::RationalBeatTime (1, 2);
+    note.pitch = guerrero::QuarterTonePitch::fromHz (440.0);
+    c.events = { note };
+
+    // Plugin-mode host component: no device is opened; this check drives the
+    // host audio callback itself, so it is deterministic and silent.
+    MainComponent component (true);
     component.setSize (1280, 800);
     component.setGuerreroCompositionForTest (c);
     const int projected = component.projectGuerreroCompositionForTest();
@@ -299,6 +312,35 @@ static int checkLabWorkspace (const juce::String&)
                   << " created=" << component.labWorkspaceCreatedCountForTest()
                   << '\n';
         ok = ok && reused;
+
+        // Phase 4: the lab's audition is streamed by the host's single audio
+        // callback; the lab only uses that adapter (no private PlaybackEngine).
+        component.prepareToPlay (256, 44100.0);
+        auto& labAudio = labWs->labComponent();
+        labAudio.togglePlayback();
+        const bool labStarted = component.labPlaybackActiveForTest()
+                                && component.labPlaybackLengthForTest() > 0.0
+                                && component.labPlaybackErrorForTest().isEmpty();
+        juce::AudioBuffer<float> audio (2, 256);
+        juce::AudioSourceChannelInfo info (&audio, 0, 256);
+        float magnitude = 0.0f;
+        for (int block = 0; block < 8; ++block)
+        {
+            audio.clear();
+            component.getNextAudioBlock (info);
+            magnitude = juce::jmax (magnitude, audio.getMagnitude (0, 0, 256));
+        }
+        const bool labAudible = magnitude > 0.0f
+                                && component.labPlaybackPositionForTest() > 0.0;
+        labAudio.togglePlayback();
+        const bool labStopped = ! component.labPlaybackActiveForTest();
+        const bool noPrivateEngine = ! labAudio.isStandalonePlayback();
+        std::cout << "audio: lab-playback=" << (labStarted ? "host" : "FAIL")
+                  << " audible=" << (labAudible ? "yes" : "FAIL")
+                  << " stopped=" << (labStopped ? "yes" : "FAIL")
+                  << " private-engine=" << (noPrivateEngine ? "no" : "FAIL")
+                  << '\n';
+        ok = ok && labStarted && labAudible && labStopped && noPrivateEngine;
     }
 
     std::cout << (ok ? "OK the unified lab workspace shares one document, history and audio owner\n"

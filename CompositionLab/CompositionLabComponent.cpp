@@ -295,7 +295,24 @@ CompositionLabComponent::CompositionLabComponent()
     playheadSlider.setTooltip ("Drag to scrub the audition");
     playheadSlider.onValueChange = [this]
     {
-        if (playback == nullptr || ! hasComposition())
+        if (! hasComposition())
+            return;
+        if (! standalonePlayback)
+        {
+            const PlaybackStatus state = onPlaybackState != nullptr
+                                             ? onPlaybackState()
+                                             : PlaybackStatus {};
+            const double fraction = playheadSlider.getValue();
+            if (onSeekRequested != nullptr)
+                onSeekRequested (fraction);
+            playheadLabel.setText (
+                timeText (fraction * state.lengthSeconds) + " / "
+                    + timeText (state.lengthSeconds),
+                juce::dontSendNotification);
+            scoreView.setPlayhead (fraction);
+            return;
+        }
+        if (playback == nullptr)
             return;
         const double length = playback->lengthSeconds();
         playback->seekSeconds (playheadSlider.getValue() * length);
@@ -464,7 +481,7 @@ void CompositionLabComponent::refreshFromDocument()
     if (! hasComposition())
         return;
 
-    if (playback != nullptr && playback->isPlaying())
+    if (isPlaybackActive())
         stopPlayback();
     hasSample = false;
     pouredBatches.clear();
@@ -946,7 +963,7 @@ bool CompositionLabComponent::recordDocumentChange (const juce::String& label)
 {
     if (! hasComposition())
         return false;
-    if (playback != nullptr && playback->isPlaying())
+    if (isPlaybackActive())
         stopPlayback();
     std::string error;
     if (! document->commitEdited (label.toStdString(), error))
@@ -1071,16 +1088,38 @@ void CompositionLabComponent::togglePlayback()
 
     // The unified app's host owns the audio device. This component never
     // constructs its own PlaybackEngine there (no second AudioDeviceManager);
-    // the host adapter is asked through onPlayRequested.
+    // the host adapter is asked through onPlayRequested and polled for state.
     if (! standalonePlayback)
     {
-        if (onPlayRequested != nullptr)
+        if (onPlayRequested == nullptr)
         {
-            onPlayRequested();
+            status.setText ("Playback needs the shared host audio.",
+                            juce::dontSendNotification);
             return;
         }
-        status.setText ("Playback needs the shared host audio.",
-                        juce::dontSendNotification);
+        onPlayRequested();
+        const PlaybackStatus state = onPlaybackState != nullptr
+                                         ? onPlaybackState()
+                                         : PlaybackStatus {};
+        if (state.playing)
+        {
+            playButton.setButtonText ("Stop");
+            playheadSlider.setEnabled (true);
+            startTimer (100);
+            status.setText ("Playing " + juce::String (document->composition().name) + ".",
+                            juce::dontSendNotification);
+            return;
+        }
+        if (state.error.isNotEmpty())
+        {
+            const auto error = state.error;
+            stopPlayback();
+            status.setText ("Playback failed: " + error,
+                            juce::dontSendNotification);
+            return;
+        }
+        stopPlayback();
+        status.setText ("Playback stopped.", juce::dontSendNotification);
         return;
     }
 
@@ -1117,10 +1156,24 @@ void CompositionLabComponent::togglePlayback()
                     juce::dontSendNotification);
 }
 
+bool CompositionLabComponent::isPlaybackActive() const
+{
+    if (! standalonePlayback)
+        return onPlaybackState != nullptr && onPlaybackState().playing;
+    return playback != nullptr && playback->isPlaying();
+}
+
 void CompositionLabComponent::stopPlayback()
 {
-    if (playback != nullptr)
+    if (! standalonePlayback)
+    {
+        if (onStopRequested != nullptr)
+            onStopRequested();
+    }
+    else if (playback != nullptr)
+    {
         playback->stop();
+    }
     playButton.setButtonText ("Play");
     playheadSlider.setValue (0.0, juce::dontSendNotification);
     playheadSlider.setEnabled (false);
@@ -1131,6 +1184,25 @@ void CompositionLabComponent::stopPlayback()
 
 void CompositionLabComponent::updatePlayheadUi()
 {
+    if (! standalonePlayback)
+    {
+        const PlaybackStatus state = onPlaybackState != nullptr
+                                         ? onPlaybackState()
+                                         : PlaybackStatus {};
+        const double length = state.lengthSeconds;
+        const double position = juce::jlimit (0.0, length, state.positionSeconds);
+        if (length > 0.0)
+        {
+            playheadSlider.setValue (
+                juce::jlimit (0.0, 1.0, position / length),
+                juce::dontSendNotification);
+            playheadLabel.setText (
+                timeText (position) + " / " + timeText (length),
+                juce::dontSendNotification);
+            scoreView.setPlayhead (position / length);
+        }
+        return;
+    }
     if (playback == nullptr)
         return;
     const double length = playback->lengthSeconds();
@@ -1148,6 +1220,28 @@ void CompositionLabComponent::updatePlayheadUi()
 
 void CompositionLabComponent::timerCallback()
 {
+    if (! standalonePlayback)
+    {
+        const PlaybackStatus state = onPlaybackState != nullptr
+                                         ? onPlaybackState()
+                                         : PlaybackStatus {};
+        updatePlayheadUi();
+        if (! state.playing && playButton.getButtonText() == "Stop")
+        {
+            playButton.setButtonText ("Play");
+            playheadSlider.setEnabled (false);
+            stopTimer();
+            const bool reachedEnd = state.lengthSeconds > 0.0
+                                    && state.positionSeconds
+                                           >= state.lengthSeconds - 1.0e-3;
+            status.setText (state.error.isNotEmpty()
+                                ? "Playback failed: " + state.error
+                                : (reachedEnd ? "Playback finished."
+                                              : "Playback stopped."),
+                            juce::dontSendNotification);
+        }
+        return;
+    }
     updatePlayheadUi();
     if (playback != nullptr && ! playback->isPlaying()
         && playButton.getButtonText() == "Stop")

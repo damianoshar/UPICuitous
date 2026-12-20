@@ -2,6 +2,9 @@
 #include <atomic>
 #include <cmath>
 #include <memory>
+#if GUERRERO_INTEGRATION && UPIC_LAB_WORKSPACE
+#include "guerrero/core/OfflineRender.h"
+#endif
 
 //==============================================================================
 // R6.3: the preview routes.
@@ -260,6 +263,11 @@ double MainComponent::displayPlayhead() const
 
 void MainComponent::startPlayback()
 {
+#if GUERRERO_INTEGRATION && UPIC_LAB_WORKSPACE
+    // One playing surface: starting the host transport ends lab audition.
+    if (labPlaybackIsPlaying())
+        stopLabPlayback();
+#endif
     // R6.1: the machine owns the table. It says what a Play does from here,
     // and it changes the state after the shell's side effects are in place.
     bool hasLive = false;
@@ -922,6 +930,11 @@ void MainComponent::getNextAudioBlock(const juce::AudioSourceChannelInfo& info)
 
     // add the score to the output (the monitor mix is already in there)
     mixMasterGain (L, R, SL, SR, n);
+
+#if GUERRERO_INTEGRATION && UPIC_LAB_WORKSPACE
+    // Phase 4: the lab's audition buffer shares this one audio callback.
+    mixLabPlayback (L, R, n, sr);
+#endif
 
     // a model edit was audible this block: drop the old voices now, on the
     // audio thread (the message thread never touches the engine any more)
@@ -1652,6 +1665,15 @@ void MainComponent::releaseResources()
     // so the audio callback stays silent until a newer prepare is applied.
     invalidateAudioPreparation();
     cancelPreviewRoutesForHostLifecycle();
+#if GUERRERO_INTEGRATION && UPIC_LAB_WORKSPACE
+    // The device stopped, so the lab's audition cannot continue. This may run
+    // on the audio thread: only the lock-free generation is cleared here; the
+    // buffer snapshot is retired by the next start/stop on the message thread
+    // and freed by the destructor after the audio thread has stopped.
+    labPlaybackRequestedGeneration.store (0, std::memory_order_release);
+    labPlaybackFinished.store (false, std::memory_order_release);
+    labPlaybackSeekFraction.store (-1.0, std::memory_order_relaxed);
+#endif
 
     // v1.18: keep the live snapshot across a device/host restart - it is
     // immutable and valid; only the destructor hands it back (after the audio
@@ -1717,3 +1739,183 @@ void MainComponent::closeAudioSettings()
     if (audioSelector != nullptr && audioSelector->getParentComponent() == &audioOverlay)
         audioOverlay.removeChildComponent(audioSelector.get());
 }
+
+//==============================================================================
+// Phase 4: the host audio adapter for the composition laboratory's audition.
+//
+// The host owns the only AudioDeviceManager. Lab Play renders the shared
+// Guerrero composition through the same offline renderer the standalone shim
+// uses, publishes the interleaved buffer as an immutable snapshot, and the
+// host's audio callback mixes it into the output. No second device is opened
+// and no PlaybackEngine is constructed in the unified application.
+//==============================================================================
+#if GUERRERO_INTEGRATION && UPIC_LAB_WORKSPACE
+
+void MainComponent::startLabPlayback()
+{
+    labPlaybackError.clear();
+
+    auto fail = [this] (const juce::String& message)
+    {
+        labPlaybackRequestedGeneration.store (0, std::memory_order_release);
+        labPlaybackFinished.store (false, std::memory_order_release);
+        labPlaybackPositionSeconds.store (0.0, std::memory_order_relaxed);
+        labPlaybackLengthSeconds.store (0.0, std::memory_order_relaxed);
+        labPlaybackError = message;
+    };
+
+    if (! audioRuntime.audioIsPrepared())
+    {
+        fail ("No audio device is open.");
+        return;
+    }
+    if (! guerreroDocument.hasDocument())
+    {
+        fail ("Load a composition first.");
+        return;
+    }
+
+    // One playing surface: the host transport stops before lab playback starts.
+    if (transportActive() || transportStopping())
+        stopPlayback();
+
+    const double rate = audioSampleRate() > 0.0 ? audioSampleRate() : 44100.0;
+    guerrero::OfflineRenderOptions options;
+    options.sampleRate = rate;
+    options.channels = 2;
+    const auto rendered = guerrero::renderComposition (guerreroDocument.composition(), options);
+    if (! rendered.success || rendered.samples.empty())
+    {
+        fail (rendered.success ? juce::String ("Nothing to play.")
+                               : juce::String (rendered.error));
+        return;
+    }
+
+    auto* snap = new LabPlaybackSnapshot();
+    snap->samples = std::make_shared<const std::vector<float>> (rendered.samples);
+    snap->channels = options.channels;
+    snap->sampleRate = options.sampleRate;
+    const auto generation = ++labPlaybackGeneration;
+    snap->generation = generation;
+    const auto frames = (std::int64_t) (rendered.samples.size() / (size_t) options.channels);
+
+    labPlaybackFinished.store (false, std::memory_order_release);
+    labPlaybackSeekFraction.store (-1.0, std::memory_order_relaxed);
+    labPlaybackPositionSeconds.store (0.0, std::memory_order_relaxed);
+    labPlaybackLengthSeconds.store ((double) frames / options.sampleRate,
+                                    std::memory_order_relaxed);
+    labPlaybackPublisher.publish (snap);
+    labPlaybackPublished = true;
+    labPlaybackRequestedGeneration.store (generation, std::memory_order_release);
+}
+
+void MainComponent::stopLabPlayback()
+{
+    const bool wasPublished = labPlaybackPublished;
+    labPlaybackPublished = false;
+    labPlaybackRequestedGeneration.store (0, std::memory_order_release);
+    labPlaybackFinished.store (false, std::memory_order_release);
+    labPlaybackSeekFraction.store (-1.0, std::memory_order_relaxed);
+    labPlaybackPositionSeconds.store (0.0, std::memory_order_relaxed);
+    labPlaybackLengthSeconds.store (0.0, std::memory_order_relaxed);
+
+    if (! wasPublished)
+        return;
+
+    // The empty snapshot retires the buffer on the audio thread and resets
+    // its cursor; a stale block cannot play the old buffer because its
+    // generation no longer matches the requested one.
+    auto* snap = new LabPlaybackSnapshot();
+    snap->generation = ++labPlaybackGeneration;
+    labPlaybackPublisher.publish (snap);
+}
+
+void MainComponent::toggleLabPlayback()
+{
+    if (labPlaybackIsPlaying())
+        stopLabPlayback();
+    else
+        startLabPlayback();
+}
+
+void MainComponent::seekLabPlayback (double fraction)
+{
+    if (! std::isfinite (fraction))
+        return;
+    if (! labPlaybackIsPlaying())
+        return;
+    labPlaybackSeekFraction.store (juce::jlimit (0.0, 1.0, fraction),
+                                   std::memory_order_release);
+}
+
+void MainComponent::mixLabPlayback (float* left, float* right, int numSamples, double sampleRate)
+{
+    auto* snap = labPlaybackPublisher.take (labPlaybackLive);
+    const auto requested = labPlaybackRequestedGeneration.load (std::memory_order_acquire);
+    if (snap == nullptr || snap->samples == nullptr || snap->samples->empty()
+        || requested == 0 || snap->generation != requested)
+        return;
+
+    if (snap->generation != labPlaybackSeenGeneration)
+    {
+        labPlaybackSeenGeneration = snap->generation;
+        labPlaybackCursorFrames = 0.0;
+    }
+    if (labPlaybackFinished.load (std::memory_order_acquire))
+        return;
+
+    const auto& samples = *snap->samples;
+    const int channels = juce::jmax (1, snap->channels);
+    const auto frameCount = (std::int64_t) (samples.size() / (size_t) channels);
+    if (frameCount <= 0)
+        return;
+
+    const double sourceRate = snap->sampleRate > 0.0 ? snap->sampleRate : sampleRate;
+    const double step = sampleRate > 0.0 ? sourceRate / sampleRate : 1.0;
+    const int chL = 0;
+    const int chR = channels > 1 ? 1 : 0;
+    const float gain = masterSmoothed;
+    double pos = labPlaybackCursorFrames;
+
+    const double requestedSeek = labPlaybackSeekFraction.exchange (-1.0,
+                                                                std::memory_order_acq_rel);
+    if (requestedSeek >= 0.0)
+        pos = juce::jlimit (0.0, 1.0, requestedSeek) * (double) frameCount;
+
+    for (int i = 0; i < numSamples; ++i)
+    {
+        if (pos >= (double) frameCount)
+        {
+            labPlaybackFinished.store (true, std::memory_order_release);
+            labPlaybackPositionSeconds.store (
+                (double) frameCount / sourceRate, std::memory_order_relaxed);
+            pos = (double) frameCount;
+            break;
+        }
+        const auto i0 = (std::int64_t) pos;
+        const double frac = pos - (double) i0;
+        const auto i1 = juce::jmin (i0 + 1, frameCount - 1);
+        const float aL = samples[(size_t) (i0 * channels + chL)];
+        const float bL = samples[(size_t) (i1 * channels + chL)];
+        const float aR = samples[(size_t) (i0 * channels + chR)];
+        const float bR = samples[(size_t) (i1 * channels + chR)];
+        left[i] += (aL + (bL - aL) * (float) frac) * gain;
+        if (right != nullptr)
+            right[i] += (aR + (bR - aR) * (float) frac) * gain;
+        pos += step;
+    }
+
+    labPlaybackCursorFrames = pos;
+    if (pos >= (double) frameCount)
+    {
+        labPlaybackFinished.store (true, std::memory_order_release);
+        labPlaybackPositionSeconds.store (
+            (double) frameCount / sourceRate, std::memory_order_relaxed);
+    }
+    else
+    {
+        labPlaybackPositionSeconds.store (pos / sourceRate, std::memory_order_relaxed);
+    }
+}
+
+#endif // GUERRERO_INTEGRATION && UPIC_LAB_WORKSPACE

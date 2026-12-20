@@ -59,7 +59,22 @@ public:
     // routed to the host adapter through onPlayRequested instead.
     void setStandalonePlayback (bool on) noexcept { standalonePlayback = on; }
     bool isStandalonePlayback() const noexcept { return standalonePlayback; }
+
+    // The host adapter's playback state, polled by the laboratory while the
+    // host owns the device (non-standalone). `onPlayRequested` toggles the
+    // host playback, `onStopRequested` stops it, and `onPlaybackState`
+    // reports the host's position/length and any render error.
+    struct PlaybackStatus
+    {
+        bool playing = false;
+        double positionSeconds = 0.0;
+        double lengthSeconds = 0.0;
+        juce::String error;
+    };
     std::function<void()> onPlayRequested;
+    std::function<void()> onStopRequested;
+    std::function<void (double)> onSeekRequested;   // 0..1 position in the host buffer
+    std::function<PlaybackStatus()> onPlaybackState;
 
     // Re-read the shared document after a change made outside the laboratory
     // (the workbench, the host's document commands, a test hook). Unlike
@@ -111,6 +126,7 @@ private:
     void syncDocumentViews (bool clearPreview);
     void refreshAfterHistory (const juce::String& message);
     void syncHistoryButtons();
+    bool isPlaybackActive() const;
 
     juce::Label title;
     juce::TextButton newButton {"New composition"};

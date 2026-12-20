@@ -730,6 +730,12 @@ void MainComponent::saveGuerreroDocumentWithDialog()
 
 void MainComponent::showGuerreroWorkbench()
 {
+#if UPIC_LAB_WORKSPACE
+    // The workbench covers the laboratory: stop any lab audition before its
+    // editors open over it.
+    if (activeWorkspace == Workspace::lab && labWorkspace != nullptr)
+        labWorkspace->stopLabPlayback();
+#endif
     guerreroWorkbench.setDocument (&guerreroDocument);
 
     std::function<void()> refresh = [this] { refreshGuerreroWorkbench(); };
@@ -815,7 +821,11 @@ void MainComponent::refreshLabWorkspaceFromDocument()
 {
 #if UPIC_LAB_WORKSPACE
     if (labWorkspace != nullptr)
+    {
+        // A host-side edit, undo/redo or load ends any lab audition.
+        labWorkspace->stopLabPlayback();
         labWorkspace->labComponent().refreshFromDocument();
+    }
 #endif
 }
 
@@ -885,6 +895,23 @@ void MainComponent::showLabWorkspace()
         };
         labWorkspace->onShowPerformance = [this] { showPerformanceWorkspace(); };
         labWorkspace->onShowWorkbench = [this] { showGuerreroWorkbench(); };
+        // Phase 4: lab Play/Stop is served by the host's own audio callback;
+        // the lab never constructs a second audio device here.
+        auto& labUi = labWorkspace->labComponent();
+        labUi.onPlayRequested = [this] { toggleLabPlayback(); };
+        labUi.onStopRequested = [this] { stopLabPlayback(); };
+        labUi.onSeekRequested = [this] (double fraction) { seekLabPlayback (fraction); };
+        labUi.onPlaybackState = [this]
+        {
+            CompositionLabComponent::PlaybackStatus state;
+            state.playing = labPlaybackIsPlaying();
+            state.positionSeconds =
+                labPlaybackPositionSeconds.load (std::memory_order_relaxed);
+            state.lengthSeconds =
+                labPlaybackLengthSeconds.load (std::memory_order_relaxed);
+            state.error = labPlaybackError;
+            return state;
+        };
         labWorkspace->onDocumentEdited = [this]
         {
             // The lab already updated its own views; the host republishes

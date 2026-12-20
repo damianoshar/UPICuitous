@@ -4289,7 +4289,9 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
     // --- Phase 3: the unified workspace shell -------------------------------
 #if UPIC_LAB_WORKSPACE
     {
-        auto wsOwner = std::make_unique<MainComponent>();
+        // Plugin-mode host component: no audio device is opened, so the
+        // checks drive the audio callback and the workspace deterministically.
+        auto wsOwner = std::make_unique<MainComponent> (true);
         auto& ws = *wsOwner;
         ws.setSize (1280, 800);
         ws.setGuerreroCompositionForTest (c);
@@ -4329,16 +4331,19 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
                      && (SelfTestAccess::stopPending (ws) || ! SelfTestAccess::isPlaying (ws)),
                  "Lab workspace: Space does not start the Performance transport behind the lab");
 
-        // Without the host audio adapter the lab's Play must not construct its
-        // own audio device.
+        // Without a host audio adapter the lab's Play must never construct its
+        // own audio device; with the Phase 4 adapter it uses the host's audio.
         lab.togglePlayback();
-        t.check (! lab.isStandalonePlayback(),
-                 "Lab workspace: lab Play does not open a second audio device");
+        t.check (! lab.isStandalonePlayback() && ws.labPlaybackActiveForTest(),
+                 "Lab workspace: lab Play uses the shared host audio adapter, not a second device",
+                 ws.labPlaybackErrorForTest());
 
         // Leaving and re-entering reuses the same instance.
         ws.showPerformanceWorkspace();
         t.check (! ws.isLabWorkspaceActiveForTest() && ! labWs->isVisible(),
                  "Lab workspace: Performance hides the lab");
+        t.check (! ws.labPlaybackActiveForTest(),
+                 "Lab workspace: leaving the lab releases the lab audition");
         ws.showLabWorkspace();
         t.check (ws.isLabWorkspaceActiveForTest() && ws.labWorkspaceForTest() == labWs
                      && ws.labWorkspaceCreatedCountForTest() == 1,
@@ -4429,6 +4434,127 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
         t.check (! ws.isLabWorkspaceActiveForTest() && ! labWs->isVisible()
                      && ws.labWorkspaceCreatedCountForTest() == 1,
                  "Lab workspace: returning to Performance hides the lab without rebuilding it");
+    }
+
+    // --- Phase 4: one audio owner for the lab's audition --------------------
+    {
+        auto wsOwner = std::make_unique<MainComponent> (true);
+        auto& ws = *wsOwner;
+        ws.setSize (1280, 800);
+        ws.setGuerreroCompositionForTest (c);
+        ws.prepareToPlay (256, 44100.0);
+        ws.showLabWorkspace();
+        LabWorkspace* labWs = ws.labWorkspaceForTest();
+        t.check (labWs != nullptr, "Lab audio: the host workspace owns the lab");
+        if (labWs != nullptr)
+        {
+            auto& lab = labWs->labComponent();
+            juce::AudioBuffer<float> audio (2, 256);
+            juce::AudioSourceChannelInfo info (&audio, 0, 256);
+
+            // The lab's Play renders the shared composition and the host's
+            // audio callback streams it; no second audio device exists.
+            lab.togglePlayback();
+            t.check (ws.labPlaybackActiveForTest()
+                         && ws.labPlaybackLengthForTest() > 0.0
+                         && ws.labPlaybackErrorForTest().isEmpty(),
+                     "Lab audio: Play starts the host audio adapter",
+                     ws.labPlaybackErrorForTest());
+
+            float magnitude = 0.0f;
+            for (int block = 0; block < 8; ++block)
+            {
+                audio.clear();
+                ws.getNextAudioBlock (info);
+                magnitude = juce::jmax (magnitude,
+                                        audio.getMagnitude (0, 0, 256));
+            }
+            t.check (magnitude > 0.0f,
+                     "Lab audio: the host callback plays the rendered lab buffer",
+                     juce::String (magnitude));
+            t.check (ws.labPlaybackPositionForTest() > 0.0,
+                     "Lab audio: the host playhead advances",
+                     juce::String (ws.labPlaybackPositionForTest()));
+
+            // Play/Stop toggles the host buffer off and the callback goes back
+            // to silence.
+            lab.togglePlayback();
+            t.check (! ws.labPlaybackActiveForTest()
+                         && ws.labPlaybackPositionForTest() == 0.0,
+                     "Lab audio: Stop releases the lab buffer");
+            audio.clear();
+            ws.getNextAudioBlock (info);
+            t.check (audio.getMagnitude (0, 0, 256) == 0.0f,
+                     "Lab audio: a stopped lab is silent in the host callback",
+                     juce::String (audio.getMagnitude (0, 0, 256)));
+
+            // Starting the host transport ends lab playback (one playing
+            // surface), and stopping it lets the lab start again.
+            lab.togglePlayback();
+            t.check (ws.labPlaybackActiveForTest(),
+                     "Lab audio: the lab starts again after a stop");
+            SelfTestAccess::clickPlay (ws);
+            t.check (! ws.labPlaybackActiveForTest()
+                         && SelfTestAccess::isPlaying (ws),
+                     "Lab audio: starting the host transport ends lab playback");
+            SelfTestAccess::clickStop (ws);
+            for (int block = 0; block < 16; ++block)
+            {
+                audio.clear();
+                ws.getNextAudioBlock (info);
+            }
+            t.check (! SelfTestAccess::isPlaying (ws)
+                         && ! SelfTestAccess::stopPending (ws),
+                     "Lab audio: the host transport stops cleanly after lab playback",
+                     juce::String ((int) SelfTestAccess::transportState (ws)));
+
+            // Entering Performance stops the lab audition.
+            lab.togglePlayback();
+            t.check (ws.labPlaybackActiveForTest(),
+                     "Lab audio: the lab plays before leaving");
+            ws.showPerformanceWorkspace();
+            t.check (! ws.labPlaybackActiveForTest(),
+                     "Lab audio: leaving the lab stops lab playback");
+            ws.showLabWorkspace();
+
+            // Seeking moves the host playback cursor.
+            lab.togglePlayback();
+            t.check (ws.labPlaybackActiveForTest(),
+                     "Lab audio: the lab plays before seeking");
+            ws.labSeekForTest (0.5);
+            audio.clear();
+            ws.getNextAudioBlock (info);
+            const double length = ws.labPlaybackLengthForTest();
+            const double position = ws.labPlaybackPositionForTest();
+            t.check (length > 0.0 && position > 0.4 * length,
+                     "Lab audio: seeking moves the host playback cursor",
+                     juce::String (position) + " / " + juce::String (length));
+
+            // A document edit stops the lab audition.
+            compositionlab::StarterOptions starter;
+            starter.name = "Lab audio edit";
+            lab.createStarter (starter);
+            t.check (! ws.labPlaybackActiveForTest(),
+                     "Lab audio: a document edit stops the lab audition");
+        }
+
+        // Without prepared audio the adapter reports the device error and
+        // never starts a private device.
+        auto idleOwner = std::make_unique<MainComponent> (true);
+        auto& idle = *idleOwner;
+        idle.setSize (1280, 800);
+        idle.setGuerreroCompositionForTest (c);
+        idle.showLabWorkspace();
+        LabWorkspace* idleLabWs = idle.labWorkspaceForTest();
+        if (idleLabWs != nullptr)
+        {
+            idleLabWs->labComponent().togglePlayback();
+            t.check (! idle.labPlaybackActiveForTest()
+                         && idle.labPlaybackErrorForTest().contains ("audio")
+                         && ! idleLabWs->labComponent().isStandalonePlayback(),
+                     "Lab audio: Play without prepared audio reports the host device error",
+                     idle.labPlaybackErrorForTest());
+        }
     }
 #else
     juce::ignoreUnused (t);
