@@ -3,7 +3,6 @@
 #include <JuceHeader.h>
 
 #include "CompositionLabDocument.h"
-#include "DocumentHistory.h"
 #include "ExportPanel.h"
 #include "GeneratorLabPanel.h"
 #include "ModulationPanel.h"
@@ -14,6 +13,11 @@
 #include "VoiceDashboardPanel.h"
 #include "Station3DPanel.h"
 
+// The canonical Guerrero document is shared with the host shell and the
+// workbench: the laboratory holds a non-owning pointer set by the shell (or
+// by the standalone shim's window).
+#include "GuerreroDocument.h"
+
 // P7: the laboratory is part of the UPICuitous application now, so it wears
 // the application's look and feel and reads the application's token table.
 // The rules live in Source/; the include path is set by the root CMake file.
@@ -23,6 +27,7 @@
 #include "UpicCaptionTooltips.h"
 #include "UpicLookAndFeel.h"
 
+#include <functional>
 #include <utility>
 #include <vector>
 
@@ -33,6 +38,20 @@ class CompositionLabComponent : public juce::Component,
 {
 public:
     CompositionLabComponent();
+
+    // The shared canonical document (non-owning). The shell sets it when the
+    // lab workspace is created; the standalone shim's window owns a document
+    // and points the component at it.
+    void setDocument (upic::GuerreroDocument* newDocument);
+    bool hasComposition() const noexcept
+    {
+        return document != nullptr && document->hasDocument();
+    }
+
+    // Called after every committed change of the shared document (including
+    // load/new/import and undo/redo) so the host can republish the schedule
+    // and refresh its projection state.
+    std::function<void()> onDocumentEdited;
 
     void loadDocument (const juce::File& file);
     void showStartScreen();
@@ -56,7 +75,6 @@ public:
     void importStationPassage();
     void undoDocument();
     void redoDocument();
-    void clearHistory();
 
     bool keyPressed (const juce::KeyPress& key) override;
 
@@ -75,7 +93,8 @@ private:
     void previewSample();
     void removeSelectedSegment();
     bool makeSample (guerrero::Segmentation& sample);
-    void recordDocumentChange (const juce::String& label);
+    bool recordDocumentChange (const juce::String& label);
+    void syncDocumentViews (bool clearPreview);
     void refreshAfterHistory (const juce::String& message);
     void syncHistoryButtons();
 
@@ -128,12 +147,7 @@ private:
     StartScreen startScreen;
     juce::TabbedComponent tabs { juce::TabbedButtonBar::TabsAtTop };
 
-    guerrero::Composition composition;
-    // The state as of the last recorded change, so a panel can mutate the
-    // document first and the shell still knows what to snapshot.
-    guerrero::Composition lastCommitted;
-    compositionlab::DocumentHistory history;
-    bool hasComposition = false;
+    upic::GuerreroDocument* document = nullptr;
     std::vector<int> filterVoices;
     std::vector<guerrero::RationalBeatTime> measureBeatStarts;
     juce::StringArray recentFiles;

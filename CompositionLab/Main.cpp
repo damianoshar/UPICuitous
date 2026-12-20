@@ -3,6 +3,7 @@
 #include "CompositionLabComponent.h"
 #include "CompositionLabDocument.h"
 #include "DocumentHistory.h"
+#include "GuerreroDocument.h"
 #include "ImageDecode.h"
 
 #if JUCE_WINDOWS
@@ -1685,7 +1686,11 @@ public:
             : DocumentWindow (name, juce::Colours::black, DocumentWindow::allButtons)
         {
             setUsingNativeTitleBar (true);
-            setContentOwned (new CompositionLabComponent(), true);
+            auto* lab = new CompositionLabComponent();
+            // The standalone shim owns the canonical document; the in-app
+            // workspace points the lab at the host's shared document instead.
+            lab->setDocument (&document);
+            setContentOwned (lab, true);
             centreWithSize (1440, 860);
             setVisible (true);
         }
@@ -1701,6 +1706,9 @@ public:
         }
 
     private:
+        // Declared before use in the constructor body; the lab component holds
+        // a non-owning pointer to it and is destroyed with the window.
+        upic::GuerreroDocument document;
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainWindow)
     };
 

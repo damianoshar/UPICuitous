@@ -379,6 +379,9 @@ if (UPIC_BUILD_COMPOSITION_LAB AND GUERRERO_AVAILABLE)
 
     target_sources(CompositionLab PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/Main.cpp"
+        # Phase 2: the lab shell edits the shared canonical document; the
+        # standalone shim owns one document for its window.
+        "${CMAKE_CURRENT_SOURCE_DIR}/Source/GuerreroDocument.cpp"
         ${GUERRERO_ENGINE_SOURCES})
 
     target_link_libraries(CompositionLab PRIVATE

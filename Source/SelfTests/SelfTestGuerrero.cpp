@@ -2372,6 +2372,104 @@ void upic::runGuerreroDocumentChecks (SelfTest& t)
     t.check (historyDoc.redo() && historyDoc.composition().name == "second",
              "Guerrero document: redo restores the later composition");
 
+    // P2: labels and the validated in-place commit path. The composition
+    // laboratory's panels mutate the shared document and then commit it.
+    {
+        upic::GuerreroDocument labDoc;
+        guerrero::Composition base;
+        base.name = "lab base";
+        base.tempoMap.push_back ({ guerrero::RationalBeatTime (0, 1), 120.0 });
+
+        labDoc.setComposition (base, "New composition");
+        t.check (labDoc.hasDocument()
+                     && ! labDoc.canUndo() && ! labDoc.canRedo()
+                     && labDoc.undoCount() == 0
+                     && labDoc.nextUndoLabel().empty(),
+                 "Guerrero document: creating a document is not an undo step");
+
+        const auto baseIdentity = labDoc.identity();
+        const auto baseRevision = labDoc.revision();
+
+        // A panel mutates composition() in place and commits it with a label.
+        labDoc.composition().name = "lab edited";
+        std::string editError;
+        t.check (labDoc.commitEdited ("Generate X", editError)
+                     && labDoc.composition().name == "lab edited"
+                     && labDoc.revision() == baseRevision + 1
+                     && labDoc.identity() != baseIdentity
+                     && labDoc.undoCount() == 1
+                     && labDoc.nextUndoLabel() == "Generate X",
+                 "Guerrero document: a labelled in-place edit is one revision",
+                 juce::String (editError));
+
+        // An invalid in-place edit is refused and the committed state returns.
+        guerrero::MusicalEvent duplicate;
+        duplicate.id = 1;
+        duplicate.voiceId = 1;
+        duplicate.startTime = guerrero::RationalBeatTime (0, 1);
+        duplicate.duration = guerrero::RationalBeatTime (1, 4);
+        duplicate.pitch = guerrero::QuarterTonePitch { 0 };
+        labDoc.composition().events.push_back (duplicate);
+        labDoc.composition().events.push_back (duplicate);
+        const auto editedRevision = labDoc.revision();
+        const auto editedIdentity = labDoc.identity();
+        editError.clear();
+        t.check (! labDoc.commitEdited ("Broken edit", editError)
+                     && ! editError.empty()
+                     && labDoc.composition().name == "lab edited"
+                     && labDoc.composition().events.empty()
+                     && labDoc.revision() == editedRevision
+                     && labDoc.identity() == editedIdentity
+                     && labDoc.undoCount() == 1
+                     && labDoc.nextUndoLabel() == "Generate X",
+                 "Guerrero document: an invalid in-place edit rolls back",
+                 juce::String (editError));
+
+        std::string undoneLabel;
+        t.check (labDoc.undo (undoneLabel)
+                     && undoneLabel == "Generate X"
+                     && labDoc.composition().name == "lab base"
+                     && labDoc.identity() == baseIdentity
+                     && labDoc.revision() == baseRevision
+                     && labDoc.canRedo()
+                     && labDoc.nextRedoLabel() == "Generate X",
+                 "Guerrero document: undo reports the label and restores identity");
+
+        std::string redoneLabel;
+        t.check (labDoc.redo (redoneLabel)
+                     && redoneLabel == "Generate X"
+                     && labDoc.identity() != baseIdentity
+                     && labDoc.composition().name == "lab edited",
+                 "Guerrero document: redo reports the label");
+    }
+
+    // P2: the shared history is bounded at 40 undo steps.
+    {
+        upic::GuerreroDocument capped;
+        guerrero::Composition state;
+        state.name = "cap";
+        capped.setComposition (state, "New composition");
+
+        for (int i = 0; i < 45; ++i)
+        {
+            state.name = "cap " + juce::String (i).toStdString();
+            capped.setComposition (state, "Step " + juce::String (i).toStdString());
+        }
+
+        t.check (capped.undoCount() == 40 && capped.composition().name == "cap 44",
+                 "Guerrero document: the history is bounded at 40 undo steps",
+                 juce::String ((int) capped.undoCount()));
+
+        int undos = 0;
+        std::string lastUndone;
+        while (capped.undo (lastUndone))
+            ++undos;
+        t.check (undos == 40 && lastUndone == "Step 5"
+                     && capped.composition().name == "cap 4",
+                 "Guerrero document: the oldest retained state is the bottom",
+                 juce::String (undos) + " " + juce::String (lastUndone));
+    }
+
     const auto before = loaded.composition().events.size();
     t.check (! loaded.loadFromText ("{ not a composition", error),
              "Guerrero document: malformed text is refused");
@@ -3529,6 +3627,50 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
         t.check (staleMc.staleGuerreroArcCount() == 1,
                  "Guerrero stale: one undo brings the stale arc back",
                  juce::String (staleMc.staleGuerreroArcCount()));
+    }
+
+    // --- P2: shared document identity and staleness across lab edits -------
+    {
+        auto labMcOwner = std::make_unique<MainComponent>();
+        auto& labMc = *labMcOwner;
+        labMc.setSize (1280, 800);
+        labMc.setGuerreroCompositionForTest (c);
+        t.check (labMc.projectGuerreroCompositionForTest() == 1,
+                 "Guerrero shared document: the projection is inserted");
+        t.check (labMc.staleGuerreroArcCount() == 0,
+                 "Guerrero shared document: a fresh projection is not stale",
+                 juce::String (labMc.staleGuerreroArcCount()));
+
+        // A composition laboratory panel edits the shared document in place
+        // and commits it with a label: one revision, a new identity, and the
+        // host projection goes stale. The host's onDocumentEdited callback
+        // republishes the schedule, as it does in the unified workspace.
+        auto& shared = labMc.guerreroDocumentForTest();
+        const auto revisionBeforeLabEdit = shared.revision();
+        const auto identityBeforeLabEdit = shared.identity();
+        shared.composition().name = "lab edited";
+        std::string labError;
+        const bool labCommitted = shared.commitEdited ("Generate lab", labError);
+        SelfTestAccess::publishGuerreroSchedule (labMc);
+        t.check (labCommitted
+                     && shared.revision() == revisionBeforeLabEdit + 1
+                     && shared.identity() != identityBeforeLabEdit
+                     && shared.nextUndoLabel() == "Generate lab"
+                     && labMc.staleGuerreroArcCount() == 1,
+                 "Guerrero shared document: a lab edit marks the projection stale",
+                 juce::String (labError));
+
+        // Undoing that edit in the shared history restores the identity, so
+        // the projection is fresh again without a rebake.
+        const bool labUndone = shared.undo();
+        SelfTestAccess::publishGuerreroSchedule (labMc);
+        t.check (labUndone
+                     && shared.revision() == revisionBeforeLabEdit
+                     && shared.identity() == identityBeforeLabEdit
+                     && shared.nextRedoLabel() == "Generate lab"
+                     && labMc.staleGuerreroArcCount() == 0,
+                 "Guerrero shared document: undoing the lab edit refreshes the projection",
+                 juce::String (labMc.staleGuerreroArcCount()));
     }
 
     // --- P0.1g+: freeze, rebind and the unbound-arc migration --------------

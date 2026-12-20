@@ -352,14 +352,16 @@ namespace upic
         }
     }
 
-    void GuerreroDocument::setComposition (guerrero::Composition value)
+    void GuerreroDocument::setComposition (guerrero::Composition value,
+                                           const std::string& label)
     {
-        commit (std::move (value));
+        commit (std::move (value), label);
     }
 
     bool GuerreroDocument::editComposition (
         const std::function<bool (guerrero::Composition&, std::string&)>& edit,
-        std::string& error)
+        std::string& error,
+        const std::string& label)
     {
         if (! loaded)
         {
@@ -380,7 +382,34 @@ namespace upic
             return false;
         }
 
-        commit (std::move (candidate));
+        commit (std::move (candidate), label);
+        error.clear();
+        return true;
+    }
+
+    bool GuerreroDocument::commitEdited (const std::string& label,
+                                         std::string& error)
+    {
+        if (! loaded)
+        {
+            error = "no document";
+            return false;
+        }
+
+        if (! document.validate())
+        {
+            const auto errors = document.getValidationErrors();
+            error = errors.empty() ? "the edited composition is not valid"
+                                   : errors.front();
+            // A panel changed the document in place before asking to commit:
+            // put the last committed state back so a refused edit changes
+            // nothing.
+            if (! history.empty() && historyIndex < history.size())
+                document = history[historyIndex].composition;
+            return false;
+        }
+
+        commit (std::move (document), label);
         error.clear();
         return true;
     }
@@ -395,14 +424,9 @@ namespace upic
         currentIdentity = 0;
     }
 
-    void GuerreroDocument::commit (guerrero::Composition value)
+    void GuerreroDocument::commit (guerrero::Composition value,
+                                   const std::string& label)
     {
-        if (history.empty())
-        {
-            history.push_back ({ document, currentRevision, currentIdentity, loaded });
-            historyIndex = 0;
-        }
-
         // A new commit after an undo discards the redo branch.
         if (historyIndex + 1 < history.size())
             history.resize (historyIndex + 1);
@@ -414,7 +438,9 @@ namespace upic
         // projection from a stale one.
         currentIdentity = identityOf (document);
 
-        history.push_back ({ document, currentRevision, currentIdentity, loaded });
+        // The first commit starts the history with itself: creating or loading
+        // a document is not an undo step back to an empty, unloaded document.
+        history.push_back ({ document, currentRevision, currentIdentity, loaded, label });
         historyIndex = history.size() - 1;
 
         if (history.size() > kMaxHistory)
@@ -427,9 +453,16 @@ namespace upic
 
     bool GuerreroDocument::undo()
     {
+        std::string label;
+        return undo (label);
+    }
+
+    bool GuerreroDocument::undo (std::string& label)
+    {
         if (historyIndex == 0)
             return false;
 
+        label = history[historyIndex].label;
         --historyIndex;
         const auto& entry = history[historyIndex];
         document = entry.composition;
@@ -441,6 +474,12 @@ namespace upic
 
     bool GuerreroDocument::redo()
     {
+        std::string label;
+        return redo (label);
+    }
+
+    bool GuerreroDocument::redo (std::string& label)
+    {
         if (history.empty() || historyIndex + 1 >= history.size())
             return false;
 
@@ -450,10 +489,23 @@ namespace upic
         loaded = entry.loaded;
         currentRevision = entry.revision;
         currentIdentity = entry.identity;
+        label = entry.label;
         return true;
     }
 
-    bool GuerreroDocument::loadFromText (const juce::String& text, juce::String& error)
+    std::string GuerreroDocument::nextUndoLabel() const
+    {
+        return canUndo() ? history[historyIndex].label : std::string();
+    }
+
+    std::string GuerreroDocument::nextRedoLabel() const
+    {
+        return canRedo() ? history[historyIndex + 1].label : std::string();
+    }
+
+    bool GuerreroDocument::loadFromText (const juce::String& text,
+                                         juce::String& error,
+                                         const std::string& label)
     {
         const auto result = guerrero::loadComposition (text.toStdString());
         if (! result.success)
@@ -462,7 +514,7 @@ namespace upic
             return false;
         }
 
-        commit (result.composition);
+        commit (result.composition, label);
         error.clear();
         return true;
     }
@@ -489,7 +541,8 @@ namespace upic
         return true;
     }
 
-    bool GuerreroDocument::loadFromURL (const juce::URL& url, juce::String& error)
+    bool GuerreroDocument::loadFromURL (const juce::URL& url, juce::String& error,
+                                        const std::string& label)
     {
         PickedFile picked;
         if (! readPickedFile (url, picked,
@@ -499,7 +552,7 @@ namespace upic
 
         const auto text = picked.file.loadFileAsString();
         picked.release();
-        return loadFromText (text, error);
+        return loadFromText (text, error, label);
     }
 
     bool GuerreroDocument::saveToURL (const juce::URL& url, juce::String& error) const

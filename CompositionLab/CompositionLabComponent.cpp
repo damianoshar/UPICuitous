@@ -30,6 +30,13 @@ juce::String timeText (double seconds)
            + juce::String (total % 60).paddedLeft ('0', 2);
 }
 
+// The label shown for a history step: a step that carries no label (a host
+// command that does not name itself) still reads as a change in the tooltip.
+juce::String changeLabel (const std::string& label)
+{
+    return label.empty() ? juce::String ("change") : juce::String (label);
+}
+
 } // anonymous namespace
 
 CompositionLabComponent::CompositionLabComponent()
@@ -243,7 +250,9 @@ CompositionLabComponent::CompositionLabComponent()
     };
     auto refreshDocument = [this] (const juce::String& label)
     {
-        recordDocumentChange (label);
+        if (! recordDocumentChange (label))
+            return;
+        auto& composition = document->composition();
         voicePanel.setComposition (&composition);
         scoreView.setComposition (&composition);
         scoreView.setPreviewEvents (generatorPanel.previewEvents());
@@ -286,7 +295,7 @@ CompositionLabComponent::CompositionLabComponent()
     playheadSlider.setTooltip ("Drag to scrub the audition");
     playheadSlider.onValueChange = [this]
     {
-        if (playback == nullptr || ! hasComposition)
+        if (playback == nullptr || ! hasComposition())
             return;
         const double length = playback->lengthSeconds();
         playback->seekSeconds (playheadSlider.getValue() * length);
@@ -313,7 +322,7 @@ CompositionLabComponent::CompositionLabComponent()
 
     exportButton.onClick = [this]
     {
-        if (! hasComposition)
+        if (! hasComposition())
         {
             status.setText ("Load a composition first.", juce::dontSendNotification);
             return;
@@ -327,9 +336,10 @@ CompositionLabComponent::CompositionLabComponent()
             [this] (const juce::FileChooser& chooser)
             {
                 const auto file = chooser.getResult();
-                if (file == juce::File())
+                if (file == juce::File() || ! hasComposition())
                     return;
-                const auto exported = guerrero::exportCompositionMusicXml (composition);
+                const auto exported =
+                    guerrero::exportCompositionMusicXml (document->composition());
                 if (! exported.success)
                 {
                     status.setText ("Export failed: " + juce::String (exported.error),
@@ -352,7 +362,7 @@ CompositionLabComponent::CompositionLabComponent()
 
     saveButton.onClick = [this]
     {
-        if (! hasComposition)
+        if (! hasComposition())
         {
             status.setText ("Load a composition first.", juce::dontSendNotification);
             return;
@@ -366,20 +376,12 @@ CompositionLabComponent::CompositionLabComponent()
             [this] (const juce::FileChooser& chooser)
             {
                 const auto file = chooser.getResult();
-                if (file == juce::File())
+                if (file == juce::File() || ! hasComposition())
                     return;
-                const auto saved = guerrero::saveComposition (composition);
-                if (! saved.success)
+                juce::String error;
+                if (! document->saveToURL (juce::URL (file), error))
                 {
-                    status.setText ("Save failed: " + juce::String (saved.error),
-                                    juce::dontSendNotification);
-                    return;
-                }
-                const auto text = juce::String::fromUTF8 (
-                    saved.text.data(), (int) saved.text.size());
-                if (! file.replaceWithText (text))
-                {
-                    status.setText ("Could not write " + file.getFullPathName(),
+                    status.setText ("Save failed: " + error,
                                     juce::dontSendNotification);
                     return;
                 }
@@ -412,6 +414,68 @@ CompositionLabComponent::CompositionLabComponent()
     removeSegmentButton.onClick = [this] { removeSelectedSegment(); };
 }
 
+void CompositionLabComponent::setDocument (upic::GuerreroDocument* newDocument)
+{
+    stopPlayback();
+    document = newDocument;
+    hasSample = false;
+    pouredBatches.clear();
+
+    if (! hasComposition())
+    {
+        // The panels and views must not keep a pointer into a previous
+        // document's composition.
+        generatorPanel.setComposition (nullptr);
+        modulationPanel.setComposition (nullptr);
+        reductionPanel.setComposition (nullptr);
+        stationPanel.setComposition (nullptr);
+        exportPanel.setComposition (nullptr);
+        voicePanel.setComposition (nullptr);
+        scoreView.setComposition (nullptr);
+        refreshVoiceFilter();
+        refreshMeasureBoxes();
+        refreshSegments();
+        syncHistoryButtons();
+        playButton.setEnabled (false);
+        exportButton.setEnabled (false);
+        saveButton.setEnabled (false);
+        return;
+    }
+
+    syncDocumentViews (true);
+    playButton.setEnabled (true);
+    exportButton.setEnabled (true);
+    saveButton.setEnabled (true);
+    hideStartScreen();
+    status.setText ("Document: "
+                        + juce::String ((int) document->composition().events.size())
+                        + " events, revision "
+                        + juce::String ((juce::int64) document->revision()),
+                    juce::dontSendNotification);
+}
+
+void CompositionLabComponent::syncDocumentViews (bool clearPreview)
+{
+    if (! hasComposition())
+        return;
+
+    // Every panel and view reads the shared document's composition in place.
+    auto& composition = document->composition();
+    generatorPanel.setComposition (&composition);
+    modulationPanel.setComposition (&composition);
+    reductionPanel.setComposition (&composition);
+    stationPanel.setComposition (&composition);
+    exportPanel.setComposition (&composition);
+    voicePanel.setComposition (&composition);
+    scoreView.setComposition (&composition);
+    if (clearPreview)
+        scoreView.setPreviewEvents (nullptr);
+    refreshVoiceFilter();
+    refreshMeasureBoxes();
+    refreshSegments();
+    syncHistoryButtons();
+}
+
 void CompositionLabComponent::importStationPassage()
 {
     stationPanel.importCurrentSelection();
@@ -421,7 +485,7 @@ void CompositionLabComponent::showStartScreen()
 {
     loadRecentList();
     startScreen.setRecentFiles (recentFiles);
-    startScreen.setCanCancel (hasComposition);
+    startScreen.setCanCancel (hasComposition());
     startScreen.setVisible (true);
     resized();
     startScreen.toFront (false);
@@ -447,31 +511,25 @@ void CompositionLabComponent::createStarter (
         return;
     }
 
-    composition = std::move (fresh);
-    hasComposition = true;
+    if (document == nullptr)
+    {
+        status.setText ("No document owner.", juce::dontSendNotification);
+        return;
+    }
+
+    document->setComposition (std::move (fresh), "New composition");
     hasSample = false;
     pouredBatches.clear();
-    history.clear();
-    lastCommitted = composition;
-    syncHistoryButtons();
-
-    generatorPanel.setComposition (&composition);
-    modulationPanel.setComposition (&composition);
-    reductionPanel.setComposition (&composition);
-    stationPanel.setComposition (&composition);
-    exportPanel.setComposition (&composition);
-    voicePanel.setComposition (&composition);
-    scoreView.setComposition (&composition);
-    scoreView.setPreviewEvents (nullptr);
-    refreshVoiceFilter();
-    refreshMeasureBoxes();
-    refreshSegments();
     stopPlayback();
+    syncDocumentViews (true);
     playButton.setEnabled (true);
     exportButton.setEnabled (true);
     saveButton.setEnabled (true);
     hideStartScreen();
-    status.setText ("New composition: " + juce::String (composition.name)
+    if (onDocumentEdited != nullptr)
+        onDocumentEdited();
+    status.setText ("New composition: "
+                        + juce::String (document->composition().name)
                         + " (" + juce::String (options.numerator) + "/"
                         + juce::String (options.denominator) + ", "
                         + juce::String (options.bpm, 1) + " bpm)",
@@ -523,28 +581,22 @@ void CompositionLabComponent::importMidi()
                                 juce::dontSendNotification);
                 return;
             }
+            if (document == nullptr)
+            {
+                status.setText ("No document owner.", juce::dontSendNotification);
+                return;
+            }
 
-            composition = imported.composition;
-            hasComposition = true;
+            document->setComposition (std::move (imported.composition),
+                                      "Import MIDI");
             hasSample = false;
             pouredBatches.clear();
-            history.clear();
-            lastCommitted = composition;
-            syncHistoryButtons();
-            generatorPanel.setComposition (&composition);
-            modulationPanel.setComposition (&composition);
-            reductionPanel.setComposition (&composition);
-            stationPanel.setComposition (&composition);
-            exportPanel.setComposition (&composition);
-            voicePanel.setComposition (&composition);
-            scoreView.setComposition (&composition);
-            scoreView.setPreviewEvents (nullptr);
-            refreshVoiceFilter();
-            refreshMeasureBoxes();
-            refreshSegments();
+            syncDocumentViews (true);
             exportButton.setEnabled (true);
             saveButton.setEnabled (true);
             hideStartScreen();
+            if (onDocumentEdited != nullptr)
+                onDocumentEdited();
             status.setText ("Imported " + file.getFileName() + ": "
                                 + juce::String ((int) imported.notes)
                                 + " notes"
@@ -645,38 +697,32 @@ void CompositionLabComponent::selectTab (int index)
 
 void CompositionLabComponent::loadDocument (const juce::File& file)
 {
-    guerrero::Composition loaded;
+    if (document == nullptr)
+    {
+        status.setText ("No document owner.", juce::dontSendNotification);
+        return;
+    }
+
     juce::String error;
-    if (! loadDocumentFile (file, loaded, error))
+    if (! document->loadFromURL (juce::URL (file), error, "Load document"))
     {
         status.setText ("Could not load " + file.getFileName() + ": " + error,
                         juce::dontSendNotification);
         return;
     }
 
-    composition = std::move (loaded);
-    hasComposition = true;
+    const auto& composition = document->composition();
     hasSample = false;
     pouredBatches.clear();
-    history.clear();
-    lastCommitted = composition;
-    syncHistoryButtons();
-    generatorPanel.setComposition (&composition);
-    modulationPanel.setComposition (&composition);
-    reductionPanel.setComposition (&composition);
-    stationPanel.setComposition (&composition);
-    exportPanel.setComposition (&composition);
-    voicePanel.setComposition (&composition);
-    scoreView.setComposition (&composition);
-    refreshVoiceFilter();
-    refreshMeasureBoxes();
-    refreshSegments();
+    syncDocumentViews (true);
     rememberRecent (file);
     stopPlayback();
     playButton.setEnabled (true);
     exportButton.setEnabled (true);
     saveButton.setEnabled (true);
     hideStartScreen();
+    if (onDocumentEdited != nullptr)
+        onDocumentEdited();
     status.setText ("Loaded " + file.getFileName() + ": "
                         + juce::String ((int) composition.events.size()) + " events, "
                         + juce::String ((int) composition.masses.size()) + " masses, "
@@ -694,6 +740,13 @@ void CompositionLabComponent::refreshVoiceFilter()
     voiceFilterBox.clear (juce::dontSendNotification);
     voiceFilterBox.addItem ("All voices", 1);
 
+    if (! hasComposition())
+    {
+        voiceFilterBox.setSelectedId (1, juce::dontSendNotification);
+        return;
+    }
+
+    const auto& composition = document->composition();
     std::set<int> voices;
     for (const auto& event : composition.events)
         voices.insert ((int) event.voiceId);
@@ -715,6 +768,16 @@ void CompositionLabComponent::refreshMeasureBoxes()
     startMeasureBox.clear (juce::dontSendNotification);
     endMeasureBox.clear (juce::dontSendNotification);
 
+    if (! hasComposition())
+    {
+        startMeasureBox.addItem ("m1", 1);
+        endMeasureBox.addItem ("m1", 1);
+        startMeasureBox.setSelectedId (1, juce::dontSendNotification);
+        endMeasureBox.setSelectedId (1, juce::dontSendNotification);
+        return;
+    }
+
+    const auto& composition = document->composition();
     double end = 0.0;
     for (const auto& event : composition.events)
         end = std::max (end, event.startTime.toDouble() + event.duration.toDouble());
@@ -749,6 +812,13 @@ void CompositionLabComponent::refreshMeasureBoxes()
 void CompositionLabComponent::refreshSegments()
 {
     segmentsBox.clear (juce::dontSendNotification);
+    if (! hasComposition())
+    {
+        scoreView.repaint();
+        return;
+    }
+
+    const auto& composition = document->composition();
     for (size_t i = 0; i < composition.segmentations.size(); ++i)
     {
         const auto& segment = composition.segmentations[i];
@@ -769,6 +839,9 @@ void CompositionLabComponent::refreshSegments()
 
 int CompositionLabComponent::selectedSegmentIndex() const
 {
+    if (! hasComposition())
+        return -1;
+    const auto& composition = document->composition();
     const int id = segmentsBox.getSelectedId();
     if (id < 1 || id - 1 >= (int) composition.segmentations.size())
         return -1;
@@ -777,11 +850,13 @@ int CompositionLabComponent::selectedSegmentIndex() const
 
 bool CompositionLabComponent::makeSample (guerrero::Segmentation& sample)
 {
-    if (! hasComposition || measureBeatStarts.size() < 2)
+    if (! hasComposition() || measureBeatStarts.size() < 2)
     {
         status.setText ("Load a composition first.", juce::dontSendNotification);
         return false;
     }
+
+    const auto& composition = document->composition();
 
     const int count = (int) measureBeatStarts.size() - 1;
     const int startId = startMeasureBox.getSelectedId();
@@ -836,88 +911,88 @@ bool CompositionLabComponent::makeSample (guerrero::Segmentation& sample)
     return true;
 }
 
-void CompositionLabComponent::recordDocumentChange (const juce::String& label)
+bool CompositionLabComponent::recordDocumentChange (const juce::String& label)
 {
-    if (! hasComposition)
-        return;
+    if (! hasComposition())
+        return false;
     if (playback != nullptr && playback->isPlaying())
         stopPlayback();
-    history.record (lastCommitted, label);
-    lastCommitted = composition;
+    std::string error;
+    if (! document->commitEdited (label.toStdString(), error))
+    {
+        status.setText ("Not changed: " + juce::String (error),
+                        juce::dontSendNotification);
+        syncHistoryButtons();
+        scoreView.repaint();
+        return false;
+    }
     syncHistoryButtons();
+    scoreView.repaint();
+    if (onDocumentEdited != nullptr)
+        onDocumentEdited();
+    return true;
 }
 
 void CompositionLabComponent::refreshAfterHistory (const juce::String& message)
 {
     stopPlayback();
-    lastCommitted = composition;
     pouredBatches.clear();
     hasSample = false;
 
-    generatorPanel.setComposition (&composition);
-    modulationPanel.setComposition (&composition);
-    reductionPanel.setComposition (&composition);
-    stationPanel.setComposition (&composition);
-    exportPanel.setComposition (&composition);
-    voicePanel.setComposition (&composition);
-    scoreView.setComposition (&composition);
-    scoreView.setPreviewEvents (nullptr);
-    refreshVoiceFilter();
-    refreshMeasureBoxes();
-    refreshSegments();
-    syncHistoryButtons();
+    syncDocumentViews (true);
     scoreView.repaint();
-    status.setText (message + ": " + juce::String ((int) composition.events.size())
+    if (onDocumentEdited != nullptr)
+        onDocumentEdited();
+    status.setText (message + ": "
+                        + juce::String ((int) document->composition().events.size())
                         + " events, "
-                        + juce::String (history.undoCount()) + " undo / "
-                        + juce::String (history.redoCount()) + " redo",
+                        + juce::String ((int) document->undoCount()) + " undo / "
+                        + juce::String ((int) document->redoCount()) + " redo",
                     juce::dontSendNotification);
 }
 
 void CompositionLabComponent::syncHistoryButtons()
 {
-    undoButton.setEnabled (history.canUndo());
-    redoButton.setEnabled (history.canRedo());
-    undoButton.setTooltip (history.canUndo()
-                               ? "Undo " + history.nextUndoLabel() + " (Ctrl+Z)"
+    const bool canUndo = hasComposition() && document->canUndo();
+    const bool canRedo = hasComposition() && document->canRedo();
+    undoButton.setEnabled (canUndo);
+    redoButton.setEnabled (canRedo);
+    undoButton.setTooltip (canUndo
+                               ? "Undo "
+                                     + changeLabel (document->nextUndoLabel())
+                                     + " (Ctrl+Z)"
                                : juce::String ("Nothing to undo"));
-    redoButton.setTooltip (history.canRedo()
-                               ? "Redo " + history.nextRedoLabel()
+    redoButton.setTooltip (canRedo
+                               ? "Redo "
+                                     + changeLabel (document->nextRedoLabel())
                                      + " (Ctrl+Shift+Z)"
                                : juce::String ("Nothing to redo"));
 }
 
 void CompositionLabComponent::undoDocument()
 {
-    if (! hasComposition)
+    if (! hasComposition())
         return;
-    juce::String label;
-    if (! history.undo (composition, label))
+    std::string label;
+    if (! document->undo (label))
     {
         status.setText ("There is nothing to undo.", juce::dontSendNotification);
         return;
     }
-    refreshAfterHistory ("Undid " + label);
+    refreshAfterHistory ("Undid " + changeLabel (label));
 }
 
 void CompositionLabComponent::redoDocument()
 {
-    if (! hasComposition)
+    if (! hasComposition())
         return;
-    juce::String label;
-    if (! history.redo (composition, label))
+    std::string label;
+    if (! document->redo (label))
     {
         status.setText ("There is nothing to redo.", juce::dontSendNotification);
         return;
     }
-    refreshAfterHistory ("Redid " + label);
-}
-
-void CompositionLabComponent::clearHistory()
-{
-    history.clear();
-    lastCommitted = composition;
-    syncHistoryButtons();
+    refreshAfterHistory ("Redid " + changeLabel (label));
 }
 
 bool CompositionLabComponent::keyPressed (const juce::KeyPress& key)
@@ -945,7 +1020,7 @@ bool CompositionLabComponent::keyPressed (const juce::KeyPress& key)
 
 void CompositionLabComponent::togglePlayback()
 {
-    if (! hasComposition)
+    if (! hasComposition())
     {
         status.setText ("Load a composition first.", juce::dontSendNotification);
         return;
@@ -970,6 +1045,7 @@ void CompositionLabComponent::togglePlayback()
         }
     }
 
+    auto& composition = document->composition();
     if (! playback->play (composition))
     {
         status.setText ("Playback failed: " + playback->lastError(),
@@ -1030,7 +1106,8 @@ void CompositionLabComponent::takeSample()
     if (! makeSample (pendingSample))
         return;
 
-    const auto embedded = guerrero::embedSegmentation (composition, pendingSample);
+    const auto embedded =
+        guerrero::embedSegmentation (document->composition(), pendingSample);
     if (! embedded.success)
     {
         hasSample = false;
@@ -1053,12 +1130,13 @@ void CompositionLabComponent::takeSample()
 
 void CompositionLabComponent::dumpSample()
 {
-    if (! hasSample)
+    if (! hasSample || ! hasComposition())
     {
         status.setText ("Take a sample first.", juce::dontSendNotification);
         return;
     }
 
+    auto& composition = document->composition();
     const auto embedded = guerrero::embedSegmentation (composition, pendingSample);
     if (! embedded.success)
     {
@@ -1082,19 +1160,24 @@ void CompositionLabComponent::dumpSample()
         ids.push_back (mapped.id);
     }
 
+    const auto pouredCount = ids.size();
     composition.segmentations.push_back (pendingSample);
     pouredBatches.emplace_back (pendingSample.id, std::move (ids));
+    if (! recordDocumentChange ("Dump to second layer"))
+    {
+        pouredBatches.pop_back();
+        return;
+    }
     hasSample = false;
-    recordDocumentChange ("Dump to second layer");
     refreshSegments();
-    status.setText ("Poured " + juce::String ((int) ids.size())
+    status.setText ("Poured " + juce::String ((int) pouredCount)
                         + " events into the second layer.",
                     juce::dontSendNotification);
 }
 
 void CompositionLabComponent::undoPoured()
 {
-    if (pouredBatches.empty())
+    if (! hasComposition() || pouredBatches.empty())
     {
         status.setText ("There is no pour to undo.", juce::dontSendNotification);
         return;
@@ -1103,6 +1186,7 @@ void CompositionLabComponent::undoPoured()
     auto batch = std::move (pouredBatches.back());
     pouredBatches.pop_back();
 
+    auto& composition = document->composition();
     composition.secondLayer.erase (
         std::remove_if (composition.secondLayer.begin(),
                         composition.secondLayer.end(),
@@ -1120,13 +1204,21 @@ void CompositionLabComponent::undoPoured()
                         { return segment.id == batch.first; }),
         composition.segmentations.end());
 
-    recordDocumentChange ("Undo poured");
+    if (! recordDocumentChange ("Undo poured"))
+    {
+        pouredBatches.push_back (std::move (batch));
+        return;
+    }
     refreshSegments();
     status.setText ("Undid the last pour.", juce::dontSendNotification);
 }
 
 void CompositionLabComponent::previewSample()
 {
+    if (! hasComposition())
+        return;
+
+    const auto& composition = document->composition();
     guerrero::Segmentation sample;
     if (hasSample)
         sample = pendingSample;
@@ -1189,7 +1281,9 @@ void CompositionLabComponent::removeSelectedSegment()
         return;
     }
 
+    auto& composition = document->composition();
     const auto id = composition.segmentations[(size_t) index].id;
+    const auto savedBatches = pouredBatches;
     for (auto it = pouredBatches.begin(); it != pouredBatches.end(); ++it)
     {
         if (it->first != id)
@@ -1207,7 +1301,11 @@ void CompositionLabComponent::removeSelectedSegment()
     }
 
     composition.segmentations.erase (composition.segmentations.begin() + index);
-    recordDocumentChange ("Remove segment");
+    if (! recordDocumentChange ("Remove segment"))
+    {
+        pouredBatches = savedBatches;
+        return;
+    }
     refreshSegments();
     status.setText ("Removed segment " + juce::String (index + 1),
                     juce::dontSendNotification);
@@ -1325,7 +1423,6 @@ void CompositionLabComponent::resized()
     body.removeFromRight (met::sectionGap);
     tabs.setBounds (rightPanel);
     scoreView.setBounds (body);
-    juce::ignoreUnused (hasComposition);
 
     // P7: the caption-tooltip rule, the same one the shell runs. A caption
     // that does not fit its control is ellipsized, and the tooltip carries

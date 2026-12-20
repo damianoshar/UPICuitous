@@ -40,6 +40,14 @@ struct SelfTestAccess
     static bool scoreVisible (const MainComponent& mc)             { return mc.score.isVisible(); }
     static bool viewBarVisible (const MainComponent& mc)           { return mc.viewBar.isVisible(); }
     static bool waveEditorVisible (const MainComponent& mc)        { return mc.waveEd.isVisible(); }
+    static void publishGuerreroSchedule (MainComponent& mc)
+    {
+#if GUERRERO_INTEGRATION
+        mc.publishGuerreroSchedule();
+#else
+        juce::ignoreUnused (mc);
+#endif
+    }
     static bool envelopeEditorVisible (const MainComponent& mc)    { return mc.envEd.isVisible(); }
     static bool arcListPanelVisible (const MainComponent& mc)      { return mc.arcListPanel.isVisible(); }
     static bool workspaceSplitterVisible (const MainComponent& mc) { return mc.workspaceSplitter.isVisible(); }
