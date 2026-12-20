@@ -111,6 +111,7 @@ MainComponent::MainComponent(bool pluginMode)
     buildAudioOverlay();
     buildSettingsOverlay();
     buildClearOverlay();
+    buildToolOptionsPopup();
     // P2/H9: the Guerrero workbench is an in-app overlay like the others, so
     // it must be a child before setVisible can show it.
 #if GUERRERO_INTEGRATION
@@ -158,7 +159,9 @@ MainComponent::MainComponent(bool pluginMode)
         &scrubTailSlider, &scrubGrainSlider, &grainSlider,
         &dragSmoothSlider, &liveGrainSlider, &oscPortSlider,
         &oscMcPortSlider, &modRateSlider, &modDepthSlider,
-        &stepDivSlider, &warpSlider, &levelSlider, &arcModSlider };
+        &stepDivSlider, &warpSlider, &levelSlider, &arcModSlider,
+        &toolOptionsPopup.cyclesSlider, &toolOptionsPopup.phaseSlider,
+        &toolOptionsPopup.seedSlider, &toolOptionsPopup.walkStepSlider };
     for (auto* slider : themedSliders)
         applyMasterVolumeSliderTheme (*slider);
     groupPanel.themeSliders();   // WP3
@@ -687,6 +690,24 @@ void MainComponent::buildClearOverlay()
     clearOverlay.addAndMakeVisible(clearCancelBtn);
 }
 
+void MainComponent::buildToolOptionsPopup()
+{
+    // D2: the Shape tool's selector and parameters. The card is an overlay
+    // like the other in-app panels (Android has no closable dialog windows),
+    // so a tap on the backdrop or Escape dismisses it. The opener is in the
+    // Tools flow group, never in the permanent strip.
+    toolOptionsPopup.setName ("toolOptionsPopup");
+    toolOptionsPopup.setWantsKeyboardFocus (true);
+    toolOptionsPopup.setVisible (false);
+    toolOptionsPopup.onDismiss = [this]{ closeToolOptions(); };
+    toolOptionsPopup.onSettingsChanged = [this]
+    {
+        score.setShapeSettings (toolOptionsPopup.getSettings());
+    };
+    addChildComponent (toolOptionsPopup);
+    toolOptionsPopup.setSettings (score.getShapeSettings());
+}
+
 void MainComponent::buildLiveControls()
 {
     // v1.9: the live pitch algorithm is selectable - the v1.5 granular
@@ -965,6 +986,7 @@ void MainComponent::buildCombos()
     toolBox.addItem("Select/Move", 4); toolBox.addItem("Erase", 5);
     toolBox.addItem("Sieve zone", 6);
     toolBox.addItem("Polyline", 7);
+    toolBox.addItem("Shape", 8);
     toolBox.setSelectedId(1, juce::dontSendNotification);
     toolBox.onChange = [this]{
         score.setTool((ScoreEditor::Tool)(toolBox.getSelectedId() - 1));

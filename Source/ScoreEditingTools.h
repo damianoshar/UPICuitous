@@ -282,6 +282,131 @@ namespace upic
             }
         };
 
+        //================ the shape and the curve ===========================
+        // D2. The three-point shapes (the circular arc and the parabola) are
+        // placed click by click and commit on the third click. The drag
+        // shapes (the ellipse, the exponential glissando and the generators)
+        // take the press as one corner and the release as the other. Both
+        // forms open one transaction and commit through the canvas's shared
+        // curve path. Right-click cancels a shape in progress first; with
+        // none in progress it opens the arc menu like the other tools.
+        class ShapeTool : public EditingTool
+        {
+        public:
+            explicit ShapeTool (ScoreEditor& ed) : editor (ed) {}
+
+            void begin (const PointerInput& in) override
+            {
+                if (in.mods.isRightButtonDown())
+                {
+                    if (editor.shapeInProgress()) editor.cancelShape();
+                    else editor.beginArcMenu (in.position);
+                    return;
+                }
+
+                const auto p = editor.clampToPlot (in.position);
+
+                if (editor.shapeIsThreePoint())
+                {
+                    if (! editor.shapeInProgress())
+                    {
+                        editor.shapePts.clear();
+                        editor.shapeAnchor.reset();
+                        editor.shapePts.push_back (p);
+                        editor.shapeHover = p;
+                        editor.lastMouse = p;
+                        editor.updateShapePreview();
+                        editor.beginGesture (editor.shapeGestureLabel());
+                        if (editor.onArcEditingChanged != nullptr)
+                            editor.onArcEditingChanged (true);
+                        editor.repaint();
+                        return;
+                    }
+
+                    if (p.getDistanceFrom (editor.shapePts.back()) > 0.5f)
+                        editor.shapePts.push_back (p);
+                    editor.shapeHover = p;
+                    editor.lastMouse = p;
+                    editor.updateShapePreview();
+
+                    if ((int) editor.shapePts.size() >= 3)
+                    {
+                        editor.shapeHover.reset();
+                        editor.finishShape();
+                    }
+                    else
+                    {
+                        editor.repaint();
+                    }
+                    return;
+                }
+
+                editor.shapePts.clear();
+                editor.shapeAnchor = p;
+                editor.shapeHover = p;
+                editor.lastMouse = p;
+                editor.updateShapePreview();
+                editor.beginGesture (editor.shapeGestureLabel());
+                if (editor.onArcEditingChanged != nullptr)
+                    editor.onArcEditingChanged (true);
+                editor.repaint();
+            }
+
+            void update (const PointerInput& in) override
+            {
+                if (in.mods.isRightButtonDown()) return;
+
+                const auto p = editor.clampToPlot (in.position);
+
+                if (editor.shapeAnchor.has_value())
+                {
+                    editor.shapeHover = p;
+                    editor.lastMouse = p;
+                    editor.updateShapePreview();
+                    editor.repaint();
+                    return;
+                }
+
+                if (editor.shapeIsThreePoint() && editor.shapeInProgress())
+                {
+                    editor.shapeHover = p;
+                    editor.lastMouse = p;
+                    editor.updateShapePreview();
+                    editor.repaint();
+                }
+            }
+
+            void end (const PointerInput& in) override
+            {
+                if (! editor.shapeAnchor.has_value()) return;
+
+                const auto a = *editor.shapeAnchor;
+                const auto b = editor.clampToPlot (in.position);
+                editor.lastMouse = b;
+                editor.shapeHover = b;
+
+                if (editor.onArcEditingChanged != nullptr)
+                    editor.onArcEditingChanged (false);
+
+                const bool added = editor.commitShapeDrag (a, b);
+
+                editor.shapeAnchor.reset();
+                editor.shapeHover.reset();
+                editor.shapePreviewPts.clear();
+
+                if (added) editor.commitGesture(); else editor.cancelGesture();
+                editor.repaint();
+            }
+
+            void cancel() override
+            {
+                editor.cancelShape();
+            }
+
+        private:
+            ScoreEditor& editor;
+        };
+
         //================ the selection and the move =========================
         // A click takes the arc under the cursor (a ctrl-click toggles it, a
         // shift-click adds it), a click on empty space starts the marquee,

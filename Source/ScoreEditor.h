@@ -6,6 +6,7 @@
 #include "ScoreGestureTransaction.h"
 #include "ScoreHitTester.h"
 #include "ScoreRenderer.h"
+#include "DrawShapes.h"
 #include <optional>
 #include <algorithm>
 #include <cmath>
@@ -23,6 +24,7 @@ namespace upic
         class FreehandTool;
         class LineTool;
         class PolylineTool;
+        class ShapeTool;
         class SelectTool;
         class EraseTool;
         class ZoneTool;
@@ -52,7 +54,7 @@ namespace upic
 class ScoreEditor : public juce::Component, public juce::Timer
 {
 public:
-    enum Tool { Draw = 0, Line, SineStroke, Select, Erase, Zone, Polyline };
+    enum Tool { Draw = 0, Line, SineStroke, Select, Erase, Zone, Polyline, Shape };
 
     ScoreEditor();
 
@@ -106,6 +108,11 @@ public:
     void setTool(Tool t);
 
     Tool getTool() const;
+
+    // D2: the Shape tool's options. They are session state: the popup edits
+    // them, the tool reads them, and the piece never carries them.
+    void setShapeSettings (const upic::draw_shapes::ShapeSettings& s);
+    const upic::draw_shapes::ShapeSettings& getShapeSettings() const { return shapeSettings; }
 
     void setCurrentVoice(int wid, int eid, float inten,
                          int matMode = 0, int sampleId = 1, double refFreq = upic::kDefaultRefFreq);
@@ -404,6 +411,7 @@ private:
     friend class upic::score_tools::FreehandTool;
     friend class upic::score_tools::LineTool;
     friend class upic::score_tools::PolylineTool;
+    friend class upic::score_tools::ShapeTool;
     friend class upic::score_tools::SelectTool;
     friend class upic::score_tools::EraseTool;
     friend class upic::score_tools::ZoneTool;
@@ -460,6 +468,7 @@ private:
     std::unique_ptr<upic::score_tools::EditingTool> freehandTool;   // Draw and SineStroke
     std::unique_ptr<upic::score_tools::EditingTool> lineTool;
     std::unique_ptr<upic::score_tools::EditingTool> polylineTool;
+    std::unique_ptr<upic::score_tools::EditingTool> shapeTool;
     std::unique_ptr<upic::score_tools::EditingTool> selectTool;
     std::unique_ptr<upic::score_tools::EditingTool> eraseTool;
     std::unique_ptr<upic::score_tools::EditingTool> zoneTool;
@@ -485,6 +494,17 @@ private:
     // pointer's rubber-band position. Non-empty vertices = a gesture is open.
     std::vector<juce::Point<float>> polylinePts;
     std::optional<juce::Point<float>> polylineHover;
+
+    // D2: the Shape tool's gesture. `shapePts` are the placed points of a
+    // three-point shape; `shapeAnchor` is the press of a drag shape; and
+    // `shapePreviewPts` is the sampled curve in screen coordinates, which
+    // the renderer draws while the gesture is still open.
+    std::vector<juce::Point<float>> shapePts;
+    std::optional<juce::Point<float>> shapeAnchor;
+    std::optional<juce::Point<float>> shapeHover;
+    std::vector<juce::Point<float>> shapePreviewPts;
+    upic::draw_shapes::ShapeSettings shapeSettings;
+
     juce::Point<float> lastMouse, moveStartPos, zoneStart, zoneCur;
     std::map<int, std::vector<upic::ArcPoint>> moveStartMap;
 
@@ -529,6 +549,25 @@ private:
     bool finishPolyline();
     void cancelPolyline();
     bool removeLastPolylineVertex();
+
+    // D2: the Shape tool's state and exits. The geometry lives in screen
+    // coordinates; the samplers turn it into the page's time and pitch.
+    bool shapeInProgress() const;
+    bool shapeIsThreePoint() const;
+    bool shapeIsGenerator() const;
+    juce::String shapeGestureLabel() const;
+    juce::String shapeShortNotice() const;
+    upic::draw_shapes::SampleOptions shapeSampleOptions() const;
+    upic::draw_shapes::Point shapeNorm (juce::Point<float> p) const;
+    juce::Point<float> shapeScreen (upic::draw_shapes::Point p) const;
+    std::vector<upic::ArcPoint> sampleShapeGesture (juce::Point<float> a,
+                                                    std::optional<juce::Point<float>> b,
+                                                    std::optional<juce::Point<float>> c) const;
+    void updateShapePreview();
+    bool finishShape();
+    bool commitShapeDrag (juce::Point<float> a, juce::Point<float> b);
+    void cancelShape();
+    bool removeLastShapePoint();
 
     // The mapper the renderer draws with: the plot's rectangle and the
     // mapping between the page's time/pitch and the screen. The editor and

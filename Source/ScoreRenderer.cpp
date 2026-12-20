@@ -333,6 +333,21 @@ namespace upic
                     g.drawLine (last.x, last.y, s.polylineHover.x, s.polylineHover.y, 1.5f);
                 }
             }
+            // D2: the shape in progress - the analytic curve, sampled back
+            // into the screen's own coordinates.
+            if (s.shapePreviewPts != nullptr && s.shapePreviewPts->size() >= 2)
+            {
+                juce::Path p;
+                bool first = true;
+                for (const auto& q : *s.shapePreviewPts)
+                {
+                    if (first) { p.startNewSubPath (q); first = false; }
+                    else p.lineTo (q);
+                }
+                g.setColour (juce::Colour (upic::score_gesture_theme::look().ink).withAlpha (0.7f));
+                g.strokePath (p, juce::PathStrokeType (1.5f, juce::PathStrokeType::beveled,
+                                                       juce::PathStrokeType::rounded));
+            }
             if (s.drawingZone) // zone rubber rectangle
             {
                 g.setColour(juce::Colour(upic::score_gesture_theme::look().ink).withAlpha(0.5f));
@@ -446,6 +461,8 @@ namespace upic
                     : juce::String("Draw: drag  |  R-click: menu  |  Shift-click: cycle  |  Ctrl+A: all  |  Ctrl+D: dup  |  Del: delete  |  Tool=") + s.toolName;
             if (s.zoneTool) hint = "Zone: drag a magnetic region (inherits sieve + grid + stick)  |  drag inside to move, an edge to resize  |  R-click: sieve / grid / stick  |  Del: remove  |  Tool=Zone";
             if (s.polylineTool) hint = "Polyline: click to add a point  |  double-click or Enter: finish  |  Backspace: remove last point  |  Esc / R-click: cancel  |  Shift: 0/45/90  |  Tool=Polyline";
+            if (s.shapeTool) hint = "Shape: " + s.shapeKind
+                + "  |  three points or a drag  |  Esc / R-click: cancel  |  Tool=Shape";
             if (s.sieveOn && s.sieveR != nullptr)
             {
                 hint += "  |  SIEVE (global) m" + juce::String(s.sieveM) + "{";

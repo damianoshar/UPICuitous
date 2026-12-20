@@ -458,6 +458,7 @@ void upic::runThemeRegistryChecks (upic::SelfTest& t)
         HintsDrawer hints;
         AudioOverlay audio;
         ClearOverlay clear;
+        ToolOptionsPopup toolOptions;
         WaveformEditor wave;
         EnvelopeEditor env;
         LibraryManager table ("amp");
@@ -465,7 +466,8 @@ void upic::runThemeRegistryChecks (upic::SelfTest& t)
 
         check (upic::buttonIcons::hasSurfaceRole (hints, sr::card)
                && upic::buttonIcons::hasSurfaceRole (audio, sr::card)
-               && upic::buttonIcons::hasSurfaceRole (clear, sr::card),
+               && upic::buttonIcons::hasSurfaceRole (clear, sr::card)
+               && upic::buttonIcons::hasSurfaceRole (toolOptions, sr::card),
                "P10 the card shells claim the card role");
         check (upic::buttonIcons::hasSurfaceRole (wave, sr::plot)
                && upic::buttonIcons::hasSurfaceRole (env, sr::plot),

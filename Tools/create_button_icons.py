@@ -76,6 +76,7 @@ custom = {
  'fade':'<polyline points="2,5 8,5 12,9 16,16 22,20"/>',
  'sieve':'<path d="M3 7h18M3 12h18M3 17h18" opacity="0.65"/><path d="M7 3v18M13 3v18M19 3v18" opacity="0.65"/><circle cx="13" cy="12" r="2.5" fill="#e9edf7" stroke="none"/>',
  'arc':'<path d="M2 19 C4 5 12 20 22 5"/><circle cx="2" cy="19" r="1"/><circle cx="22" cy="5" r="1"/>',
+ 'shape':'<path d="M3 19 C7 4 17 4 21 19"/><circle cx="3" cy="19" r="1.4" fill="#e9edf7" stroke="none"/><circle cx="21" cy="19" r="1.4" fill="#e9edf7" stroke="none"/>',
 }
 
 # Icons whose SVG is not the shared stroke wrapper (e.g. filled dots).

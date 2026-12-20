@@ -42,6 +42,7 @@ namespace
         if (auto* p = dynamic_cast<FreqTableEditor*> (c)) return p->cardRect();
         if (auto* p = dynamic_cast<AudioOverlay*> (c))    return p->cardRect();
         if (auto* p = dynamic_cast<ClearOverlay*> (c))    return p->cardRect();
+        if (auto* p = dynamic_cast<ToolOptionsPopup*> (c)) return p->cardRect();
         return {};
     }
 
@@ -122,7 +123,9 @@ void upic::runOverlayCardChecks (upic::SelfTest& t)
         { "the audio settings",   "audioOverlay",  upic::overlay_card::Shell::AudioSettings,
           { 360, 100, 560, 600 }, { 232,  50, 560, 600 } },
         { "the clear warning",    "clearOverlay",  upic::overlay_card::Shell::ClearPage,
-          { 400, 295, 480, 210 }, { 272, 245, 480, 210 } }
+          { 400, 295, 480, 210 }, { 272, 245, 480, 210 } },
+        { "the tool options",     "toolOptionsPopup", upic::overlay_card::Shell::ToolOptions,
+          { 450, 240, 380, 320 }, { 322, 190, 380, 320 } }
     };
 
     auto mcHolder = std::make_unique<MainComponent>();
@@ -241,6 +244,10 @@ void upic::runOverlayCardChecks (upic::SelfTest& t)
     {
         FreqTableEditor shell;
         checkDismissal (t, "the frequency table", shell, shell.onClose, oc::Shell::FreqTable);
+    }
+    {
+        ToolOptionsPopup shell;
+        checkDismissal (t, "the tool options", shell, shell.onDismiss, oc::Shell::ToolOptions);
     }
 
     // the performance view is the one shell with no backdrop dismissal: it

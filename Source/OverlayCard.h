@@ -42,6 +42,7 @@ namespace upic::overlay_card
         AmpTables,           // the amplitude-table bank
         FreqTable,           // the frequency-table editor
         Performance,         // the performance view
+        ToolOptions,         // the drawing tools' options (D2)
         count
     };
 
@@ -66,6 +67,7 @@ namespace upic::overlay_card
             case Shell::AmpTables:     return { 780, 570 };
             case Shell::FreqTable:     return { 760, 560 };
             case Shell::Performance:   return { 980, 620 };
+            case Shell::ToolOptions:   return { 380, 320 };
             default:                   return {};
         }
     }

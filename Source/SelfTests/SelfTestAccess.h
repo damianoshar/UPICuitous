@@ -1703,6 +1703,9 @@ struct SelfTestAccess
     // The hints panel's two places (the sidebar and the drawer), the arc
     // list's panel and the two toggles that say whether they are on.
     static bool hintsDrawerVisible (const MainComponent& mc)        { return mc.hintsDrawer.isVisible(); }
+    static void openToolOptions (MainComponent& mc)                 { mc.showToolOptions(); }
+    static void closeToolOptions (MainComponent& mc)                { mc.closeToolOptions(); }
+    static bool toolOptionsVisible (const MainComponent& mc)        { return mc.toolOptionsPopup.isVisible(); }
     static bool hintsSidebarVisible (const MainComponent& mc)
     {
         return mc.kbdHintLab.isVisible() && mc.matHintLab.isVisible();

@@ -18,6 +18,7 @@ ScoreEditor::ScoreEditor()
         freehandTool = std::make_unique<upic::score_tools::FreehandTool> (*this);
         lineTool     = std::make_unique<upic::score_tools::LineTool> (*this);
         polylineTool = std::make_unique<upic::score_tools::PolylineTool> (*this);
+        shapeTool    = std::make_unique<upic::score_tools::ShapeTool> (*this);
         selectTool   = std::make_unique<upic::score_tools::SelectTool> (*this);
         eraseTool    = std::make_unique<upic::score_tools::EraseTool> (*this);
         zoneTool     = std::make_unique<upic::score_tools::ZoneTool> (*this);
@@ -55,6 +56,7 @@ upic::score_tools::EditingTool* ScoreEditor::activeTool() const
             case Draw: case SineStroke: return freehandTool.get();
             case Line:                   return lineTool.get();
             case Polyline:               return polylineTool.get();
+            case Shape:                  return shapeTool.get();
             case Select:                 return selectTool.get();
             case Erase:                  return eraseTool.get();
             case Zone:                   return zoneTool.get();
@@ -83,6 +85,7 @@ void ScoreEditor::bind(upic::Page* p, std::vector<upic::Waveform>* w, double* pl
         selectedZone = -1;
         selArcs.clear();
         if (polylineInProgress()) cancelPolyline();
+        if (shapeInProgress()) cancelShape();
         drawingZone = false; movingArc = false; scrubbing = false;
         draggingZone = false; zoneHandle = 0; zoneDragId = -1;
         repaint();
@@ -120,11 +123,26 @@ juce::Rectangle<float> ScoreEditor::playheadHandleRect() const
 void ScoreEditor::setTool(Tool t)
 {
         if (t != tool && polylineInProgress()) cancelPolyline();
+        if (t != tool && shapeInProgress()) cancelShape();
         tool = t; if (t != Zone) selectedZone = -1; repaint();
 }
 
 ScoreEditor::Tool ScoreEditor::getTool() const
 { return tool; }
+
+void ScoreEditor::setShapeSettings (const upic::draw_shapes::ShapeSettings& s)
+{
+        using Kind = upic::draw_shapes::Kind;
+        shapeSettings = s;
+        shapeSettings.kind = (Kind) juce::jlimit (0, (int) Kind::count - 1, (int) s.kind);
+        shapeSettings.cycles = juce::jlimit (1.0, 32.0, s.cycles);
+        shapeSettings.phase = juce::jlimit (0.0, 1.0, s.phase);
+        shapeSettings.seed = juce::jlimit (1, 1000000000, s.seed);
+        shapeSettings.walkStep = juce::jlimit (0.01, 1.0, s.walkStep);
+        shapeSettings.direction = juce::jlimit (-1, 1, s.direction);
+        if (shapeInProgress()) updateShapePreview();
+        repaint();
+    }
 
 void ScoreEditor::setCurrentVoice(int wid, int eid, float inten, int matMode, int sampleId, double refFreq)
 { curWave = wid; curEnv = eid; curInten = inten;
@@ -193,6 +211,7 @@ void ScoreEditor::setLayer(int m)
         if (gestureTool != nullptr) gestureTool->cancel();
         gestureTool = nullptr;
         if (polylineInProgress()) cancelPolyline();
+        if (shapeInProgress()) cancelShape();
         scrubbing = false;
         if (onSelect) onSelect(-1);
         repaint();
@@ -480,6 +499,16 @@ void ScoreEditor::mouseMove (const juce::MouseEvent& e)
         lastMouse = p;
         repaint();
     }
+
+    // D2: the three-point shape's preview follows the pointer between clicks.
+    if (tool == Shape && shapeInProgress() && shapeIsThreePoint())
+    {
+        const auto p = clampToPlot (e.position);
+        shapeHover = p;
+        lastMouse = p;
+        updateShapePreview();
+        repaint();
+    }
 }
 
 void ScoreEditor::quantizeXY(double& t, double& f) const
@@ -748,6 +777,8 @@ void ScoreEditor::paint(juce::Graphics& g)
     s.toolName = toolName();
     s.zoneTool = (tool == Zone);
     s.polylineTool = (tool == Polyline);
+    s.shapeTool = (tool == Shape);
+    s.shapeKind = upic::draw_shapes::kindName (shapeSettings.kind);
     s.curRef = curRef;
     s.selectedZone = selectedZone;
     s.eventMarkers = &guerreroEventMarkers;
@@ -759,6 +790,7 @@ void ScoreEditor::paint(juce::Graphics& g)
     s.polylinePts = &polylinePts;
     s.hasPolylineHover = polylineHover.has_value();
     if (polylineHover) s.polylineHover = *polylineHover;
+    s.shapePreviewPts = &shapePreviewPts;
     s.lastMouse = lastMouse;
     s.drawingZone = drawingZone;
     s.zoneRubberRect = zoneScreenRect();
@@ -935,6 +967,18 @@ bool ScoreEditor::keyPressed(const juce::KeyPress& k)
             if (code == juce::KeyPress::escapeKey) { cancelPolyline(); return true; }
             if (code == juce::KeyPress::returnKey) { finishPolyline(); return true; }
             if (code == juce::KeyPress::backspaceKey) { removeLastPolylineVertex(); return true; }
+        }
+
+        // D2: while a shape is being placed, its keys own the gesture.
+        if (shapeInProgress())
+        {
+            if (code == juce::KeyPress::escapeKey) { cancelShape(); return true; }
+            if (code == juce::KeyPress::returnKey)
+            {
+                if ((int) shapePts.size() >= 3) finishShape();
+                return true;
+            }
+            if (code == juce::KeyPress::backspaceKey) { removeLastShapePoint(); return true; }
         }
 
         if (code == juce::KeyPress::deleteKey || code == juce::KeyPress::backspaceKey)
@@ -1117,6 +1161,7 @@ void ScoreEditor::cancelInteraction()
         if (gestureTool != nullptr) gestureTool->cancel();
         gestureTool = nullptr;
         if (polylineInProgress()) cancelPolyline();
+        if (shapeInProgress()) cancelShape();
         scrubbing = false;
     }
 
@@ -1213,7 +1258,7 @@ juce::String ScoreEditor::toolName() const
 {
         switch (tool) { case Draw: return "Draw"; case Line: return "Line"; case SineStroke: return "Sine";
                         case Select: return "Select"; case Erase: return "Erase"; case Zone: return "Zone";
-                        case Polyline: return "Polyline"; }
+                        case Polyline: return "Polyline"; case Shape: return "Shape"; }
         return "?";
     }
 
@@ -1915,6 +1960,183 @@ bool ScoreEditor::removeLastPolylineVertex()
             cancelPolyline();
             return true;
         }
+        repaint();
+        return true;
+}
+
+//==============================================================================
+// D2: the Shape tool's geometry.
+//
+// The tool places screen points; the samplers in Source/DrawShapes.h turn the
+// drag geometry into the page's time and pitch. The preview is the sampled
+// curve drawn back in screen coordinates, so the user sees exactly the curve
+// that the commit will produce (before the magnets).
+
+bool ScoreEditor::shapeInProgress() const
+{
+        return shapeAnchor.has_value() || ! shapePts.empty();
+}
+
+bool ScoreEditor::shapeIsThreePoint() const
+{
+        return upic::draw_shapes::isThreePoint (shapeSettings.kind);
+}
+
+bool ScoreEditor::shapeIsGenerator() const
+{
+        return upic::draw_shapes::isGenerator (shapeSettings.kind);
+}
+
+juce::String ScoreEditor::shapeGestureLabel() const
+{
+        return shapeIsGenerator() ? "Draw a curve" : "Draw a shape";
+}
+
+juce::String ScoreEditor::shapeShortNotice() const
+{
+        return shapeIsGenerator()
+                 ? "The curve is too small to draw - drag a little farther"
+                 : "The shape is too small to draw - drag a little farther";
+}
+
+upic::draw_shapes::SampleOptions ScoreEditor::shapeSampleOptions() const
+{
+        upic::draw_shapes::SampleOptions o;
+        if (page != nullptr)
+        {
+            o.durationSec = page->durationSec;
+            o.pitchLo = page->pitchLo;
+            o.pitchHi = page->pitchHi;
+        }
+        o.timeZoom = timeZoom;
+        o.timeOffset = timeOffset;
+        o.freqZoom = freqZoom;
+        o.freqOffset = freqOffset;
+        o.minSpacingSec = minPointSpacingSec();
+        o.maxPoints = upic::limits::kMaxPointsPerArc;
+
+        const auto r = plotArea();
+        o.plotWidthPx = juce::jmax (1.0f, r.getWidth());
+        o.plotHeightPx = juce::jmax (1.0f, r.getHeight());
+        return o;
+}
+
+upic::draw_shapes::Point ScoreEditor::shapeNorm (juce::Point<float> p) const
+{
+        const auto r = plotArea();
+        return { upic::draw_shapes::clamp01 ((p.x - r.getX()) / juce::jmax (1.0f, r.getWidth())),
+                 upic::draw_shapes::clamp01 ((p.y - r.getY()) / juce::jmax (1.0f, r.getHeight())) };
+}
+
+juce::Point<float> ScoreEditor::shapeScreen (upic::draw_shapes::Point p) const
+{
+        const auto r = plotArea();
+        return { r.getX() + (float) p.x * r.getWidth(),
+                 r.getY() + (float) p.y * r.getHeight() };
+}
+
+std::vector<upic::ArcPoint> ScoreEditor::sampleShapeGesture (
+        juce::Point<float> a, std::optional<juce::Point<float>> b,
+        std::optional<juce::Point<float>> c) const
+{
+        upic::draw_shapes::Geometry g;
+        g.a = shapeNorm (a);
+        if (b) g.b = shapeNorm (*b);
+        if (c) { g.c = shapeNorm (*c); g.hasC = true; }
+        return upic::draw_shapes::sampleArcs (shapeSettings.kind, g, shapeSettings,
+                                              shapeSampleOptions());
+}
+
+void ScoreEditor::updateShapePreview()
+{
+        shapePreviewPts.clear();
+        if (page == nullptr) return;
+
+        auto appendScreen = [this] (const std::vector<upic::ArcPoint>& points)
+        {
+            if (points.size() < 2) return false;
+            shapePreviewPts.reserve (points.size());
+            for (const auto& p : points)
+                shapePreviewPts.push_back ({ timeToX (p.t), freqToY (p.freq) });
+            return true;
+        };
+
+        if (shapeAnchor.has_value())
+        {
+            if (shapeHover.has_value())
+                appendScreen (sampleShapeGesture (*shapeAnchor, *shapeHover, std::nullopt));
+            return;
+        }
+
+        if (! shapeIsThreePoint()) return;
+
+        // With two points placed, the hover point is the third: show the
+        // analytic curve. With one point, show the rubber segment.
+        if (shapePts.size() >= 2 && shapeHover.has_value())
+            if (appendScreen (sampleShapeGesture (shapePts[0], shapePts[1], *shapeHover)))
+                return;
+
+        shapePreviewPts = shapePts;
+        if (shapeHover.has_value() && ! shapePts.empty())
+            shapePreviewPts.push_back (*shapeHover);
+}
+
+bool ScoreEditor::finishShape()
+{
+        if (! page) return false;
+        if (shapePts.size() < 3)
+        {
+            notice ("The shape needs three points");
+            return false;
+        }
+
+        const auto pts = shapePts;
+        const bool added = commitCurve (sampleShapeGesture (pts[0], pts[1], pts[2]),
+                                        shapeIsGenerator() ? "curve" : "shape",
+                                        shapeShortNotice(), false);
+
+        shapePts.clear();
+        shapeAnchor.reset();
+        shapeHover.reset();
+        shapePreviewPts.clear();
+        if (onArcEditingChanged != nullptr) onArcEditingChanged (false);
+
+        if (added) commitGesture(); else cancelGesture();
+        repaint();
+        return added;
+}
+
+bool ScoreEditor::commitShapeDrag (juce::Point<float> a, juce::Point<float> b)
+{
+        if (! page) return false;
+        return commitCurve (sampleShapeGesture (a, b, std::nullopt),
+                            shapeIsGenerator() ? "curve" : "shape",
+                            shapeShortNotice(), false);
+}
+
+void ScoreEditor::cancelShape()
+{
+        if (! shapeInProgress()) return;
+        shapePts.clear();
+        shapeAnchor.reset();
+        shapeHover.reset();
+        shapePreviewPts.clear();
+        if (onArcEditingChanged != nullptr) onArcEditingChanged (false);
+        cancelGesture();
+        repaint();
+}
+
+bool ScoreEditor::removeLastShapePoint()
+{
+        if (! shapeInProgress() || ! shapeIsThreePoint()) return false;
+        shapePts.pop_back();
+        if (shapePts.empty())
+        {
+            cancelShape();
+            return true;
+        }
+        shapeHover.reset();
+        updateShapePreview();
         repaint();
         return true;
 }

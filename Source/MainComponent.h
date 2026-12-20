@@ -30,6 +30,7 @@
 #include "LibraryManager.h"
 #include "OverlayPanels.h"
 #include "HintsDrawer.h"     // P5: the hints panel's second place (the drawer)
+#include "ToolOptionsPopup.h" // D2: the drawing tools' compact options card
 #include "FreqTableEditor.h"
 #include "AmpTableEditor.h"
 #include "GroupPanel.h"
@@ -718,6 +719,9 @@ public:
     bool toolPanelsClosed() const;
     void syncPanelsToggle();
     void toggleToolPanels();
+    // D2: the drawing tools' options card.
+    void showToolOptions();
+    void closeToolOptions();
     void setToolsCollapsed (bool on);
     void setCanvasLayersHidden (bool on);
     void closeAllTools();
@@ -772,6 +776,7 @@ private:
     void buildAudioOverlay();
     void buildSettingsOverlay();
     void buildClearOverlay();
+    void buildToolOptionsPopup();
     void buildLiveControls();
     void buildCombos();
     void buildToolbarControls();
@@ -1644,6 +1649,11 @@ private:
     // v1.30 (5.3 refactor): the overlay type lives in OverlayPanels.h.
     ClearOverlay clearOverlay;
     juce::TextButton clearConfirmBtn{ "Clear page" }, clearCancelBtn{ "Cancel" };
+
+    // D2: the drawing tools' options card. The opener lives in the Tools
+    // flow group, so the permanent strip keeps its shape.
+    ToolOptionsPopup toolOptionsPopup;
+    juce::TextButton toolOptionsBtn{ "Options" };
     // v1.9: live pitch algorithm for LIVE-tab arcs (session-only setting)
     juce::ComboBox livePitchBox;
     juce::Label livePitchLab{ {}, "Live pitch" };

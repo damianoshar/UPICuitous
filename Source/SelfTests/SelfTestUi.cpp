@@ -812,13 +812,15 @@ void upic::runWidgetChecks (upic::SelfTest& t)
                && upic::buttonIcons::compactShapeButton (*sine),
                "a narrow preset keeps its caption and gains its shape");
 
-        // D1: the tool selector lists Polyline as item 7 and maps its id to
-        // the Polyline tool; the selector draws the new icon.
+        // D1/D2: the tool selector appends Polyline (7) and Shape (8); each
+        // id maps to its tool and the selector draws the new icon.
         auto* toolBox = dynamic_cast<juce::ComboBox*> (findByName (mc, "toolBox"));
-        check (toolBox != nullptr && toolBox->getNumItems() == 7
+        check (toolBox != nullptr && toolBox->getNumItems() == 8
                && toolBox->getItemId (6) == 7
-               && toolBox->getItemText (6) == "Polyline",
-               "D1 the tool selector lists Polyline as item 7",
+               && toolBox->getItemText (6) == "Polyline"
+               && toolBox->getItemId (7) == 8
+               && toolBox->getItemText (7) == "Shape",
+               "D1 the tool selector lists Polyline and Shape",
                toolBox != nullptr ? juce::String (toolBox->getNumItems()) + " items"
                                   : juce::String ("no toolBox"));
         if (toolBox != nullptr)
@@ -828,6 +830,79 @@ void upic::runWidgetChecks (upic::SelfTest& t)
                    && upic::buttonIcons::toolDrawable (*toolBox) != nullptr,
                    "D1 tool id 7 maps to the Polyline tool and draws its icon",
                    juce::String ((int) SelfTestAccess::scoreEditor (mc).getTool()));
+
+            toolBox->setSelectedId (8, juce::sendNotificationSync);
+            check (SelfTestAccess::scoreEditor (mc).getTool() == ScoreEditor::Shape
+                   && upic::buttonIcons::toolDrawable (*toolBox) != nullptr,
+                   "D2 tool id 8 maps to the Shape tool and draws its icon",
+                   juce::String ((int) SelfTestAccess::scoreEditor (mc).getTool()));
+        }
+
+        // D2: the options opener is on the Tools card and opens the compact
+        // card; the shape selector edits the editor's settings and the
+        // session carries them.
+        auto* optionsBtn = dynamic_cast<juce::TextButton*> (findByName (mc, "toolOptionsBtn"));
+        check (optionsBtn != nullptr,
+               "D2 the Tools card carries the options opener");
+        if (optionsBtn != nullptr)
+        {
+            optionsBtn->onClick();
+            auto* popup = findByName (mc, "toolOptionsPopup");
+            check (popup != nullptr && popup->isVisible()
+                   && SelfTestAccess::toolOptionsVisible (mc),
+                   "D2 the options opener shows the tool options card");
+
+            auto* shapeBox = dynamic_cast<juce::ComboBox*> (findByName (mc, "toolShapeBox"));
+            check (shapeBox != nullptr && shapeBox->getNumItems()
+                       == (int) upic::draw_shapes::Kind::count,
+                   "D2 the options card lists every shape and generator",
+                   shapeBox != nullptr ? juce::String (shapeBox->getNumItems()) + " items"
+                                       : juce::String ("no toolShapeBox"));
+            if (shapeBox != nullptr)
+            {
+                shapeBox->setSelectedId (9, juce::sendNotificationSync);
+                check (SelfTestAccess::scoreEditor (mc).getShapeSettings().kind
+                           == upic::draw_shapes::Kind::RandomWalk,
+                       "D2 the shape selector edits the Shape tool's kind",
+                       juce::String ((int) SelfTestAccess::scoreEditor (mc)
+                                         .getShapeSettings().kind));
+            }
+
+            const auto saved = mc.sessionSettingsToVar();
+            check (saved.hasProperty ("shapeKind")
+                   && (int) saved.getProperty ("shapeKind", -1)
+                          == (int) upic::draw_shapes::Kind::RandomWalk,
+                   "D2 the session carries the Shape tool's kind",
+                   juce::String ((int) saved.getProperty ("shapeKind", -1)));
+
+            mc.sessionSettingsFromVar (juce::JSON::parse (
+                "{\"shapeKind\":3,\"shapeCycles\":7,\"shapePhase\":0.25,"
+                "\"shapeSeed\":42,\"shapeWalkStep\":0.3,\"shapeDirection\":-1}"));
+            const auto& restored = SelfTestAccess::scoreEditor (mc).getShapeSettings();
+            check (restored.kind == upic::draw_shapes::Kind::Exponential
+                   && std::abs (restored.cycles - 7.0) < 1e-9
+                   && std::abs (restored.phase - 0.25) < 1e-9
+                   && restored.seed == 42
+                   && std::abs (restored.walkStep - 0.3) < 1e-9
+                   && restored.direction == -1,
+                   "D2 the Shape tool's options survive a session round trip",
+                   juce::String ((int) restored.kind) + ", "
+                       + juce::String (restored.cycles, 2) + ", "
+                       + juce::String (restored.seed));
+
+            optionsBtn->onClick();
+            check (! SelfTestAccess::toolOptionsVisible (mc),
+                   "D2 the options opener closes the card again");
+
+            // the round trip replaced the whole session; put it back so the
+            // checks that follow see the folds and toggles they expect
+            mc.sessionSettingsFromVar (saved);
+
+            // leave the default tool and settings for the checks that follow
+            SelfTestAccess::scoreEditor (mc).setShapeSettings (
+                upic::draw_shapes::ShapeSettings{});
+            if (toolBox != nullptr)
+                toolBox->setSelectedId (1, juce::sendNotificationSync);
         }
     }
 

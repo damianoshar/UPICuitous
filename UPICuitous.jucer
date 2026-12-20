@@ -63,6 +63,7 @@
         <FILE id="sCm50" name="SelfTestCoordinateMapper.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestCoordinateMapper.cpp"/>
         <FILE id="sSh53" name="SelfTestScoreHitTest.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestScoreHitTest.cpp"/>
         <FILE id="sEt55" name="SelfTestEditingTools.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestEditingTools.cpp"/>
+        <FILE id="sDw78" name="SelfTestDrawingTools.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestDrawingTools.cpp"/>
         <FILE id="sGt56" name="SelfTestGestureTransactions.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestGestureTransactions.cpp"/>
         <FILE id="sMi57" name="SelfTestMaterialInspector.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestMaterialInspector.cpp"/>
         <FILE id="sSp60" name="SelfTestSievePanel.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestSievePanel.cpp"/>
@@ -191,6 +192,7 @@
       <FILE id="mdSht54" name="ScoreHitTester.h" compile="0" resource="0" file="Source/ScoreHitTester.h"/>
       <FILE id="mdEdt56" name="ScoreEditingTool.h" compile="0" resource="0" file="Source/ScoreEditingTool.h"/>
       <FILE id="mdEdt57" name="ScoreEditingTools.h" compile="0" resource="0" file="Source/ScoreEditingTools.h"/>
+      <FILE id="drSh32" name="DrawShapes.h" compile="0" resource="0" file="Source/DrawShapes.h"/>
       <FILE id="mdGt58" name="ScoreGestureTransaction.h" compile="0" resource="0" file="Source/ScoreGestureTransaction.h"/>
       <FILE id="mdMi59" name="MaterialInspector.h" compile="0" resource="0" file="Source/MaterialInspector.h"/>
       <FILE id="icCl62" name="InspectorCell.h" compile="0" resource="0" file="Source/InspectorCell.h"/>
@@ -293,6 +295,8 @@
     <FILE id="oVly25" name="OverlayPanels.h" compile="0" resource="0" file="Source/OverlayPanels.h"/>
     <!-- P5: the hints panel's second place (the drawer). -->
     <FILE id="hDrw31" name="HintsDrawer.h" compile="0" resource="0" file="Source/HintsDrawer.h"/>
+    <!-- D2: the drawing tools' compact options card. -->
+    <FILE id="tOpt33" name="ToolOptionsPopup.h" compile="0" resource="0" file="Source/ToolOptionsPopup.h"/>
     <FILE id="oScr26" name="OscScrubReceiver.cpp" compile="1" resource="0" file="Source/OscScrubReceiver.cpp"/>
     <FILE id="oScH27" name="OscScrubReceiver.h" compile="0" resource="0" file="Source/OscScrubReceiver.h"/>
     <FILE id="jRu28" name="JobRunner.cpp" compile="1" resource="0" file="Source/JobRunner.cpp"/>

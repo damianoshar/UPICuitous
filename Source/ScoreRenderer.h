@@ -86,6 +86,8 @@ namespace upic
             juce::String toolName;
             bool zoneTool = false;    // the Zone tool has its own hint
             bool polylineTool = false; // the Polyline tool has its own hint
+            bool shapeTool = false;    // the Shape tool has its own hint
+            juce::String shapeKind;    // the Shape tool's current kind (the hint)
             double curRef = kDefaultRefFreq;
             int selectedZone = -1;
 
@@ -97,6 +99,8 @@ namespace upic
             const std::vector<juce::Point<float>>* polylinePts = nullptr;
             bool hasPolylineHover = false;
             juce::Point<float> polylineHover;
+            // D2: the sampled shape in progress, in screen coordinates.
+            const std::vector<juce::Point<float>>* shapePreviewPts = nullptr;
             juce::Point<float> lastMouse;
             bool drawingZone = false;
             juce::Rectangle<float> zoneRubberRect;
