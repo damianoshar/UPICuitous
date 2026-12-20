@@ -1,10 +1,10 @@
 # UPICuitous button and drawing-tool SVGs
 
-This folder contains 55 editable, 24×24 vector SVG images. The general UI
+This folder contains 56 editable, 24×24 vector SVG images. The general UI
 symbols are selected from the open-source [Lucide](https://lucide.dev/) icon
 library (ISC license; some symbols originated in Feather and additionally
 carry MIT conditions). The mini-diagram icons prefixed `wave-` and `env-`,
-and `arc.svg`, `fade.svg`, `line-tool.svg`, `more-horizontal.svg`,
+and `arc.svg`, `cut.svg`, `fade.svg`, `line-tool.svg`, `more-horizontal.svg`,
 `polyline.svg`, `shape.svg`, `sieve.svg`, `zone.svg` were created for this project. See
 `LICENSE-LUCIDE.txt` for full upstream terms.
 

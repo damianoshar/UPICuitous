@@ -812,15 +812,18 @@ void upic::runWidgetChecks (upic::SelfTest& t)
                && upic::buttonIcons::compactShapeButton (*sine),
                "a narrow preset keeps its caption and gains its shape");
 
-        // D1/D2: the tool selector appends Polyline (7) and Shape (8); each
-        // id maps to its tool and the selector draws the new icon.
+        // D1/D2/D3: the tool selector appends Polyline (7), Shape (8) and
+        // Cut/Join (9); each id maps to its tool and the selector draws the
+        // new icon.
         auto* toolBox = dynamic_cast<juce::ComboBox*> (findByName (mc, "toolBox"));
-        check (toolBox != nullptr && toolBox->getNumItems() == 8
+        check (toolBox != nullptr && toolBox->getNumItems() == 9
                && toolBox->getItemId (6) == 7
                && toolBox->getItemText (6) == "Polyline"
                && toolBox->getItemId (7) == 8
-               && toolBox->getItemText (7) == "Shape",
-               "D1 the tool selector lists Polyline and Shape",
+               && toolBox->getItemText (7) == "Shape"
+               && toolBox->getItemId (8) == 9
+               && toolBox->getItemText (8) == "Cut/Join",
+               "D1 the tool selector lists Polyline, Shape and Cut/Join",
                toolBox != nullptr ? juce::String (toolBox->getNumItems()) + " items"
                                   : juce::String ("no toolBox"));
         if (toolBox != nullptr)
@@ -835,6 +838,12 @@ void upic::runWidgetChecks (upic::SelfTest& t)
             check (SelfTestAccess::scoreEditor (mc).getTool() == ScoreEditor::Shape
                    && upic::buttonIcons::toolDrawable (*toolBox) != nullptr,
                    "D2 tool id 8 maps to the Shape tool and draws its icon",
+                   juce::String ((int) SelfTestAccess::scoreEditor (mc).getTool()));
+
+            toolBox->setSelectedId (9, juce::sendNotificationSync);
+            check (SelfTestAccess::scoreEditor (mc).getTool() == ScoreEditor::Cut
+                   && upic::buttonIcons::toolDrawable (*toolBox) != nullptr,
+                   "D3 tool id 9 maps to the Cut tool and draws its icon",
                    juce::String ((int) SelfTestAccess::scoreEditor (mc).getTool()));
         }
 

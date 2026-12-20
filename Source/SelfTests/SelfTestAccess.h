@@ -891,6 +891,28 @@ struct SelfTestAccess
         return ed.commitLine (p0, p1);
     }
 
+    // D3: the Cut tool's model commands, driven directly for the refusal and
+    // invariant checks; the suite also drives the tool with pointer events.
+    static bool splitArcAt (ScoreEditor& ed, int id, double t)
+    {
+        return ed.splitArcAt (id, t);
+    }
+
+    static bool trimArc (ScoreEditor& ed, int id, double t0, double t1)
+    {
+        return ed.trimArc (id, t0, t1);
+    }
+
+    static bool joinArcs (ScoreEditor& ed, int idA, int idB)
+    {
+        return ed.joinArcs (idA, idB);
+    }
+
+    static int cutPreviewArc (const ScoreEditor& ed)       { return ed.cutArcId; }
+    static bool cutPreviewDragging (const ScoreEditor& ed) { return ed.cutDragging; }
+    static bool cutPreviewJoinFrom (const ScoreEditor& ed) { return ed.cutHasJoinFrom; }
+    static bool cutPreviewJoinTo (const ScoreEditor& ed)   { return ed.cutHasJoinTo; }
+
     static bool commitStroke (ScoreEditor& ed, const std::vector<juce::Point<float>>& points)
     {
         ed.strokePts.clear();

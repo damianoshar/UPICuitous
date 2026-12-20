@@ -22,6 +22,7 @@ ScoreEditor::ScoreEditor()
         selectTool   = std::make_unique<upic::score_tools::SelectTool> (*this);
         eraseTool    = std::make_unique<upic::score_tools::EraseTool> (*this);
         zoneTool     = std::make_unique<upic::score_tools::ZoneTool> (*this);
+        cutTool      = std::make_unique<upic::score_tools::CutTool> (*this);
 
         // R5.5: the gesture's transaction. The doors reach the app's hooks
         // when the gesture needs them (the app fills them in after the
@@ -60,6 +61,7 @@ upic::score_tools::EditingTool* ScoreEditor::activeTool() const
             case Select:                 return selectTool.get();
             case Erase:                  return eraseTool.get();
             case Zone:                   return zoneTool.get();
+            case Cut:                    return cutTool.get();
         }
         return nullptr;
 }
@@ -86,6 +88,7 @@ void ScoreEditor::bind(upic::Page* p, std::vector<upic::Waveform>* w, double* pl
         selArcs.clear();
         if (polylineInProgress()) cancelPolyline();
         if (shapeInProgress()) cancelShape();
+        if (cutTool) cutTool->cancel();
         drawingZone = false; movingArc = false; scrubbing = false;
         draggingZone = false; zoneHandle = 0; zoneDragId = -1;
         repaint();
@@ -124,6 +127,7 @@ void ScoreEditor::setTool(Tool t)
 {
         if (t != tool && polylineInProgress()) cancelPolyline();
         if (t != tool && shapeInProgress()) cancelShape();
+        if (t != tool && cutTool) cutTool->cancel();
         tool = t; if (t != Zone) selectedZone = -1; repaint();
 }
 
@@ -212,6 +216,7 @@ void ScoreEditor::setLayer(int m)
         gestureTool = nullptr;
         if (polylineInProgress()) cancelPolyline();
         if (shapeInProgress()) cancelShape();
+        if (cutTool) cutTool->cancel();
         scrubbing = false;
         if (onSelect) onSelect(-1);
         repaint();
@@ -584,6 +589,330 @@ void ScoreEditor::duplicateSelected()
         commitGesture();
     }
 
+// D3: split an arc at time t. The left side keeps the original arc's id and
+// fields; the right side is a full copy with a new id. Both sides get the
+// log-interpolated point at the cut, so the union reproduces the original
+// curve. Refused (with a notice) when the arc is not on the layer, has fewer
+// than two points, the cut is too close to an end, or the page is at the arc
+// limit.
+bool ScoreEditor::splitArcAt (int id, double t)
+{
+        if (! page) return false;
+        upic::Arc* src = findArc (id);
+        if (src == nullptr || ! arcInLayer (*src))
+        {
+            notice ("Only an arc on the current layer can be cut");
+            return false;
+        }
+        if (src->points.size() < 2)
+        {
+            notice ("A one-point arc has no span to cut");
+            return false;
+        }
+        const double minSpacing = minPointSpacingSec();
+        if (t <= src->startTime() + minSpacing || t >= src->endTime() - minSpacing)
+        {
+            notice ("The cut is too close to an arc end - cut inside the arc");
+            return false;
+        }
+        if (atArcLimit())
+        {
+            notice ("This page already holds " + juce::String (upic::limits::kMaxArcsPerPage)
+                    + " arcs (the limit) - delete one before cutting");
+            return false;
+        }
+
+        const upic::ArcPoint boundary { t, src->freqAt (t), src->intensityAt (t) };
+        std::vector<upic::ArcPoint> leftPts, rightPts;
+        leftPts.reserve (src->points.size() + 1);
+        rightPts.reserve (src->points.size() + 1);
+        for (const auto& p : src->points)
+        {
+            if (p.t < t) leftPts.push_back (p);
+            else if (p.t > t) rightPts.push_back (p);
+        }
+        leftPts.push_back (boundary);
+        rightPts.insert (rightPts.begin(), boundary);
+        if ((int) leftPts.size() < 2 || (int) rightPts.size() < 2)
+        {
+            notice ("Each side of the cut needs at least two points");
+            return false;
+        }
+
+        upic::Arc right = *src;   // every other field travels to the right side
+        right.points = std::move (rightPts);
+
+        beginGesture ("Cut the arc");
+        int newId = -1;
+        {
+            const juce::ScopedLock modelSl (modelLock != nullptr ? *modelLock : dummyLock);
+            if (auto* a = findArc (id))
+            {
+                a->points = std::move (leftPts);
+                right.id = page->nextArcId++;
+                newId = right.id;
+                page->arcs.push_back (std::move (right));
+            }
+        }
+        if (newId < 0)
+        {
+            cancelGesture();
+            return false;
+        }
+        selArcs = { id, newId };
+        notify();
+        commitGesture();
+        return true;
+}
+
+// D3: remove the time span [t0, t1] from one arc, inserting the interpolated
+// boundary points where the span cuts a segment. One remaining span shortens
+// the arc (same id, "Trim the arc"); two spans split it into two arcs (the
+// second with a new id); fewer than two points deletes the arc ("Erase
+// points").
+bool ScoreEditor::trimArc (int id, double t0, double t1)
+{
+        if (! page) return false;
+        if (t1 < t0) std::swap (t0, t1);
+        upic::Arc* src = findArc (id);
+        if (src == nullptr || ! arcInLayer (*src))
+        {
+            notice ("Only an arc on the current layer can be trimmed");
+            return false;
+        }
+        if (src->points.size() < 2)
+        {
+            notice ("The arc has too few points to trim");
+            return false;
+        }
+        const double start = src->startTime(), end = src->endTime();
+        if (t1 <= t0)
+        {
+            notice ("Drag across an arc to trim or erase it");
+            return false;
+        }
+        t0 = juce::jlimit (start, end, t0);
+        t1 = juce::jlimit (start, end, t1);
+        if (t1 <= t0)
+        {
+            notice ("Drag across an arc to trim or erase it");
+            return false;
+        }
+
+        std::vector<upic::ArcPoint> left, right;
+        if (t0 > start)
+        {
+            for (const auto& p : src->points)
+                if (p.t < t0) left.push_back (p);
+            if (t0 < end) left.push_back ({ t0, src->freqAt (t0), src->intensityAt (t0) });
+        }
+        if (t1 < end)
+        {
+            if (t1 > start) right.push_back ({ t1, src->freqAt (t1), src->intensityAt (t1) });
+            for (const auto& p : src->points)
+                if (p.t > t1) right.push_back (p);
+        }
+        const bool hasLeft = left.size() >= 2;
+        const bool hasRight = right.size() >= 2;
+
+        if (hasLeft && hasRight && atArcLimit())
+        {
+            notice ("This page already holds " + juce::String (upic::limits::kMaxArcsPerPage)
+                    + " arcs (the limit) - delete one before splitting another");
+            return false;
+        }
+
+        const juce::String label = (! hasLeft && ! hasRight) || (hasLeft && hasRight)
+                                       ? "Erase points" : "Trim the arc";
+        upic::Arc rightArc;
+        if (hasLeft && hasRight)
+        {
+            rightArc = *src;   // every other field travels to the right side
+            rightArc.points = std::move (right);
+        }
+
+        beginGesture (label);
+        int newId = -1;
+        bool mutated = false;
+        {
+            const juce::ScopedLock modelSl (modelLock != nullptr ? *modelLock : dummyLock);
+            if (hasLeft && hasRight)
+            {
+                if (auto* a = findArc (id))
+                {
+                    a->points = std::move (left);
+                    rightArc.id = page->nextArcId++;
+                    newId = rightArc.id;
+                    page->arcs.push_back (std::move (rightArc));
+                    mutated = true;
+                }
+            }
+            else if (hasLeft || hasRight)
+            {
+                if (auto* a = findArc (id))
+                {
+                    a->points = hasLeft ? std::move (left) : std::move (right);
+                    mutated = true;
+                }
+            }
+            else
+            {
+                auto& v = page->arcs;
+                const auto before = v.size();
+                v.erase (std::remove_if (v.begin(), v.end(),
+                                         [id] (const upic::Arc& x) { return x.id == id; }), v.end());
+                mutated = v.size() != before;
+            }
+        }
+        if (! mutated)
+        {
+            cancelGesture();
+            return false;
+        }
+
+        if (newId >= 0)
+        {
+            selArcs = { id, newId };
+        }
+        else if (hasLeft || hasRight)
+        {
+            selArcs = { id };
+        }
+        else
+        {
+            selArcs.erase (std::remove (selArcs.begin(), selArcs.end(), id), selArcs.end());
+        }
+        notify();
+        commitGesture();
+        return true;
+}
+
+// D3: join two arcs into one, in time order. The earlier arc keeps its id and
+// fields; the later arc is removed and its id does not come back. A gap of at
+// most the minimum point spacing keeps both endpoints; a wider gap gets one
+// log-interpolated bridge point. Over the point cap the merged points are
+// thinned evenly, with a notice.
+bool ScoreEditor::joinArcs (int idA, int idB)
+{
+        if (! page || idA == idB)
+        {
+            notice ("Select two different arcs to join");
+            return false;
+        }
+        upic::Arc* a = findArc (idA);
+        upic::Arc* b = findArc (idB);
+        if (a == nullptr || b == nullptr)
+        {
+            notice ("Select two arcs to join");
+            return false;
+        }
+        if (a->mode != b->mode)
+        {
+            notice ("Only arcs on the same layer can be joined");
+            return false;
+        }
+        if (a->points.empty() || b->points.empty())
+        {
+            notice ("An empty arc cannot be joined");
+            return false;
+        }
+
+        upic::Arc* first = a;
+        upic::Arc* second = b;
+        const auto earlier = [] (const upic::Arc& x, const upic::Arc& y)
+        {
+            if (x.startTime() != y.startTime()) return x.startTime() < y.startTime();
+            if (x.endTime() != y.endTime()) return x.endTime() < y.endTime();
+            return x.id < y.id;
+        };
+        if (! earlier (*first, *second)) std::swap (first, second);
+
+        const double gap = second->startTime() - first->endTime();
+        const double minSpacing = minPointSpacingSec();
+        std::vector<upic::ArcPoint> merged = first->points;
+        if (gap <= minSpacing)
+        {
+            merged.insert (merged.end(), second->points.begin(), second->points.end());
+            if (gap <= 0.0)
+                std::stable_sort (merged.begin(), merged.end(),
+                                  [] (const upic::ArcPoint& x, const upic::ArcPoint& y) { return x.t < y.t; });
+        }
+        else
+        {
+            const auto& p = first->points.back();
+            const auto& q = second->points.front();
+            upic::ArcPoint bridge;
+            bridge.t = 0.5 * (p.t + q.t);
+            bridge.freq = std::pow (2.0, 0.5 * (std::log2 (std::max (1.0, p.freq))
+                                                + std::log2 (std::max (1.0, q.freq))));
+            bridge.i = 0.5f * (p.i + q.i);
+            merged.push_back (bridge);
+            merged.insert (merged.end(), second->points.begin(), second->points.end());
+        }
+
+        bool thinned = false;
+        if ((int) merged.size() > upic::limits::kMaxPointsPerArc)
+        {
+            std::vector<upic::ArcPoint> thin;
+            thin.reserve ((size_t) upic::limits::kMaxPointsPerArc);
+            const int n = (int) merged.size();
+            for (int i = 0; i < upic::limits::kMaxPointsPerArc; ++i)
+                thin.push_back (merged[(size_t) ((int) ((double) i * (n - 1)
+                                                         / (upic::limits::kMaxPointsPerArc - 1)) + 0.5)]);
+            merged = std::move (thin);
+            thinned = true;
+        }
+        if ((int) merged.size() < 2)
+        {
+            notice ("The arcs have too few points to join");
+            return false;
+        }
+
+        const int keepId = first->id;
+        const int dropId = second->id;
+        beginGesture ("Join the arcs");
+        bool mutated = false;
+        {
+            const juce::ScopedLock modelSl (modelLock != nullptr ? *modelLock : dummyLock);
+            for (auto& x : page->arcs)
+                if (x.id == keepId)
+                {
+                    x.points = std::move (merged);
+                    mutated = true;
+                    break;
+                }
+            if (mutated)
+            {
+                auto& v = page->arcs;
+                v.erase (std::remove_if (v.begin(), v.end(),
+                                         [dropId] (const upic::Arc& x) { return x.id == dropId; }), v.end());
+            }
+        }
+        if (! mutated)
+        {
+            cancelGesture();
+            return false;
+        }
+        selArcs = { keepId };
+        notify();
+        commitGesture();
+        if (thinned)
+            notice ("The joined arc had more than " + juce::String (upic::limits::kMaxPointsPerArc)
+                    + " points (the limit) - it was thinned out");
+        return true;
+}
+
+void ScoreEditor::joinSelectedArcs()
+{
+        if (! page) return;
+        if (selArcs.size() != 2)
+        {
+            notice ("Select exactly two arcs to join");
+            return;
+        }
+        joinArcs (selArcs[0], selArcs[1]);
+}
+
 void ScoreEditor::toggleMuteSelected()
 {
         if (! page || selArcs.empty()) return;
@@ -791,6 +1120,15 @@ void ScoreEditor::paint(juce::Graphics& g)
     s.hasPolylineHover = polylineHover.has_value();
     if (polylineHover) s.polylineHover = *polylineHover;
     s.shapePreviewPts = &shapePreviewPts;
+    s.cutTool = (tool == Cut);
+    s.cutArcId = cutArcId;
+    s.cutDragging = cutDragging;
+    s.cutTime0 = cutTime0;
+    s.cutTime1 = cutTime1;
+    s.cutHasJoinFrom = cutHasJoinFrom;
+    s.cutJoinFrom = cutJoinFrom;
+    s.cutHasJoinTo = cutHasJoinTo;
+    s.cutJoinTo = cutJoinTo;
     s.lastMouse = lastMouse;
     s.drawingZone = drawingZone;
     s.zoneRubberRect = zoneScreenRect();
@@ -815,7 +1153,10 @@ void ScoreEditor::beginArcMenu (juce::Point<float> pos)
         const int id = hitTester().pickArc (pos);
         if (id >= 0)
         {
-                setSelectedArc (id);
+                // D3: a right-click on one of several selected arcs keeps the
+                // selection, so commands over a pair (Join selected arcs) can
+                // be reached from the menu.
+                if (! isSel (id)) setSelectedArc (id);
                 if (onSelect) onSelect (id);
                 repaint();
                 showArcMenu (id);
@@ -1162,6 +1503,7 @@ void ScoreEditor::cancelInteraction()
         gestureTool = nullptr;
         if (polylineInProgress()) cancelPolyline();
         if (shapeInProgress()) cancelShape();
+        if (cutTool) cutTool->cancel();
         scrubbing = false;
     }
 
@@ -1258,7 +1600,8 @@ juce::String ScoreEditor::toolName() const
 {
         switch (tool) { case Draw: return "Draw"; case Line: return "Line"; case SineStroke: return "Sine";
                         case Select: return "Select"; case Erase: return "Erase"; case Zone: return "Zone";
-                        case Polyline: return "Polyline"; case Shape: return "Shape"; }
+                        case Polyline: return "Polyline"; case Shape: return "Shape";
+                        case Cut: return "Cut"; }
         return "?";
     }
 
@@ -1402,6 +1745,8 @@ void ScoreEditor::showArcMenu(int id)
         m.addSeparator();
         m.addItem(4, "Delete");
         m.addItem(5, "Select all");
+        // D3: join the two selected arcs into one.
+        m.addItem(8, "Join selected arcs", selArcs.size() == 2);
         // WP8: the geometric transforms of the drawn curve. The app fills
         // the sub-menu, so the canvas and the File menu show the same items.
         if (fillTransformMenu && onTransformCommand)
@@ -1424,6 +1769,7 @@ void ScoreEditor::showArcMenu(int id)
                 case 7: if (sp->onEditGuerreroRecipe) sp->onEditGuerreroRecipe (id); break;
                 case 4: sp->setSelectedArc(id); sp->deleteSelected(); break;
                 case 5: sp->selectAll(); if (sp->onSelect) sp->onSelect(sp->getSelectedArc()); break;
+                case 8: sp->joinSelectedArcs(); break;
                 case transformMenuItem:
                 {
                     if (! sp->fillTransformMenu || ! sp->onTransformCommand) break;

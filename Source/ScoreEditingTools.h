@@ -781,5 +781,190 @@ namespace upic
                 }
             }
         };
+
+        //================ the cut, trim and join ============================
+        // D3. A click on an arc splits it at the pointer's time; a drag across
+        // the arc trims or erases the covered span; a drag from one arc's
+        // endpoint to another arc's endpoint joins them. The gesture is
+        // previewed in the editor's state and becomes one labelled command on
+        // release; a refused gesture leaves the page (and the transaction)
+        // alone. Right-click opens the arc menu like the other tools.
+        class CutTool : public EditingTool
+        {
+        public:
+            explicit CutTool (ScoreEditor& ed) : editor (ed) {}
+
+            void begin (const PointerInput& in) override
+            {
+                if (in.mods.isRightButtonDown()) { editor.beginArcMenu (in.position); return; }
+
+                editor.cutArcId = -1;
+                editor.cutDragging = false;
+                editor.cutHasJoinFrom = false;
+                editor.cutHasJoinTo = false;
+                joining = false;
+                hitArcId = -1;
+                dragging = false;
+
+                const auto ep = editor.hitTester().pickArcEndpoint (in.position);
+                if (ep.arcId >= 0 && editor.arcInLayer (ep.arcId))
+                {
+                    // An endpoint press may become a join (drop on another
+                    // arc's endpoint), a trim (drag along the arc) or a split
+                    // (a click - in practice refused as too close to the end).
+                    joining = true;
+                    joinArcId = ep.arcId;
+                    pressTime = editor.xToTime (in.position.x);
+                    pressPos = in.position;
+                    editor.cutArcId = ep.arcId;
+                    editor.cutTime0 = pressTime;
+                    editor.cutTime1 = pressTime;
+                    editor.cutHasJoinFrom = true;
+                    editor.cutJoinFrom = endpointScreen (ep.arcId, ep.endpoint);
+                    editor.repaint();
+                    return;
+                }
+
+                const auto hit = editor.hitTester().pickArcTime (in.position);
+                if (hit.arcId >= 0)
+                {
+                    hitArcId = hit.arcId;
+                    pressTime = hit.time;
+                    pressPos = in.position;
+                    editor.cutArcId = hit.arcId;
+                    editor.cutTime0 = hit.time;
+                    editor.cutTime1 = hit.time;
+                }
+                editor.repaint();
+            }
+
+            void update (const PointerInput& in) override
+            {
+                if (joining)
+                {
+                    const auto ep = editor.hitTester().pickArcEndpoint (in.position);
+                    if (ep.arcId >= 0 && ep.arcId != joinArcId)
+                    {
+                        editor.cutHasJoinTo = true;
+                        editor.cutJoinTo = endpointScreen (ep.arcId, ep.endpoint);
+                        editor.cutDragging = false;
+                    }
+                    else
+                    {
+                        editor.cutHasJoinTo = false;
+                        if ((in.position - pressPos).getDistanceFromOrigin() > 3.0f)
+                        {
+                            editor.cutArcId = joinArcId;
+                            editor.cutDragging = true;
+                            editor.cutTime0 = pressTime;
+                            editor.cutTime1 = editor.xToTime (in.position.x);
+                        }
+                    }
+                    editor.repaint();
+                    return;
+                }
+
+                if (hitArcId >= 0 && editor.cutArcId == hitArcId)
+                {
+                    if ((in.position - pressPos).getDistanceFromOrigin() > 3.0f)
+                        dragging = true;
+                    if (dragging)
+                    {
+                        editor.cutDragging = true;
+                        editor.cutTime1 = editor.xToTime (in.position.x);
+                    }
+                    editor.repaint();
+                }
+            }
+
+            void end (const PointerInput& in) override
+            {
+                if (joining)
+                {
+                    const int from = joinArcId;
+                    const bool moved = dragging
+                        || (in.position - pressPos).getDistanceFromOrigin() > 3.0f;
+                    joining = false;
+                    editor.cutHasJoinFrom = false;
+                    editor.cutHasJoinTo = false;
+                    editor.cutArcId = -1;
+                    editor.cutDragging = false;
+                    const auto ep = editor.hitTester().pickArcEndpoint (in.position);
+                    if (ep.arcId >= 0 && ep.arcId != from)
+                    {
+                        editor.joinArcs (from, ep.arcId);
+                    }
+                    else if (moved)
+                    {
+                        const double t0 = pressTime;
+                        const double t1 = editor.xToTime (in.position.x);
+                        editor.trimArc (from, juce::jmin (t0, t1), juce::jmax (t0, t1));
+                    }
+                    else
+                    {
+                        editor.splitArcAt (from, pressTime);
+                    }
+                    editor.repaint();
+                    return;
+                }
+
+                if (hitArcId >= 0 && editor.cutArcId == hitArcId)
+                {
+                    const int id = hitArcId;
+                    const bool wasDrag = dragging
+                        || (in.position - pressPos).getDistanceFromOrigin() > 3.0f;
+                    hitArcId = -1;
+                    dragging = false;
+                    editor.cutArcId = -1;
+                    editor.cutDragging = false;
+                    editor.cutHasJoinFrom = false;
+                    editor.cutHasJoinTo = false;
+                    if (! wasDrag)
+                    {
+                        editor.splitArcAt (id, pressTime);
+                    }
+                    else
+                    {
+                        const double t0 = pressTime;
+                        const double t1 = editor.xToTime (in.position.x);
+                        editor.trimArc (id, juce::jmin (t0, t1), juce::jmax (t0, t1));
+                    }
+                    editor.repaint();
+                }
+            }
+
+            void cancel() override
+            {
+                joining = false;
+                hitArcId = -1;
+                dragging = false;
+                editor.cutArcId = -1;
+                editor.cutDragging = false;
+                editor.cutHasJoinFrom = false;
+                editor.cutHasJoinTo = false;
+                editor.repaint();
+            }
+
+        private:
+            ScoreEditor& editor;
+            bool joining = false;
+            int joinArcId = -1;
+            int hitArcId = -1;
+            double pressTime = 0.0;
+            juce::Point<float> pressPos;
+            bool dragging = false;
+
+            juce::Point<float> endpointScreen (int id, int endpoint) const
+            {
+                if (editor.page != nullptr)
+                    for (const auto& a : editor.page->arcs)
+                        if (a.id == id && ! a.points.empty())
+                        {
+                            const auto& pt = endpoint == 0 ? a.points.front() : a.points.back();
+                            return { editor.timeToX (pt.t), editor.freqToY (pt.freq) };
+                        }
+                return {};
+            }
+        };
     }
 }

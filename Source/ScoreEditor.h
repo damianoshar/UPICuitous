@@ -28,6 +28,7 @@ namespace upic
         class SelectTool;
         class EraseTool;
         class ZoneTool;
+        class CutTool;
     }
 }
 
@@ -54,7 +55,7 @@ namespace upic
 class ScoreEditor : public juce::Component, public juce::Timer
 {
 public:
-    enum Tool { Draw = 0, Line, SineStroke, Select, Erase, Zone, Polyline, Shape };
+    enum Tool { Draw = 0, Line, SineStroke, Select, Erase, Zone, Polyline, Shape, Cut };
 
     ScoreEditor();
 
@@ -307,6 +308,11 @@ public:
 
     void duplicateSelected();
 
+    // D3: join the two selected arcs into one, in time order. The later arc
+    // is removed and its id does not come back; an odd gap gets one
+    // log-interpolated bridge point.
+    void joinSelectedArcs();
+
     void toggleMuteSelected();
 
     // "Remagnetize" (UPISketch): re-apply the current sieve/zone/grid to all
@@ -415,6 +421,7 @@ private:
     friend class upic::score_tools::SelectTool;
     friend class upic::score_tools::EraseTool;
     friend class upic::score_tools::ZoneTool;
+    friend class upic::score_tools::CutTool;
 
     // The suites drive the canvas through this friend; its definition lives
     // with the tests (Source/SelfTests/SelfTestAccess.h).
@@ -472,7 +479,17 @@ private:
     std::unique_ptr<upic::score_tools::EditingTool> selectTool;
     std::unique_ptr<upic::score_tools::EditingTool> eraseTool;
     std::unique_ptr<upic::score_tools::EditingTool> zoneTool;
+    std::unique_ptr<upic::score_tools::EditingTool> cutTool;
     upic::score_tools::EditingTool* gestureTool = nullptr;
+
+    // D3: the Cut tool's preview state, read by the renderer.
+    int cutArcId = -1;
+    bool cutDragging = false;
+    double cutTime0 = 0.0, cutTime1 = 0.0;
+    bool cutHasJoinFrom = false;
+    juce::Point<float> cutJoinFrom;
+    bool cutHasJoinTo = false;
+    juce::Point<float> cutJoinTo;
 
     // R5.5: the gesture's transaction. The canvas opens it when a gesture
     // begins and closes it when the gesture ends - by committing it (the
@@ -568,6 +585,12 @@ private:
     bool commitShapeDrag (juce::Point<float> a, juce::Point<float> b);
     void cancelShape();
     bool removeLastShapePoint();
+
+    // D3: the Cut tool's model commands. Each validates first, refuses with
+    // a notice (and changes nothing) or mutates in one labelled undo step.
+    bool splitArcAt (int id, double t);
+    bool trimArc (int id, double t0, double t1);
+    bool joinArcs (int idA, int idB);
 
     // The mapper the renderer draws with: the plot's rectangle and the
     // mapping between the page's time/pitch and the screen. The editor and

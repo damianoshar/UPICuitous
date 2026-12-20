@@ -87,6 +87,7 @@ namespace upic
             bool zoneTool = false;    // the Zone tool has its own hint
             bool polylineTool = false; // the Polyline tool has its own hint
             bool shapeTool = false;    // the Shape tool has its own hint
+            bool cutTool = false;      // D3: the Cut tool has its own hint
             juce::String shapeKind;    // the Shape tool's current kind (the hint)
             double curRef = kDefaultRefFreq;
             int selectedZone = -1;
@@ -101,6 +102,16 @@ namespace upic
             juce::Point<float> polylineHover;
             // D2: the sampled shape in progress, in screen coordinates.
             const std::vector<juce::Point<float>>* shapePreviewPts = nullptr;
+            // D3: the Cut tool's preview - the hit arc, the split time or the
+            // trim range, and the endpoints of a join drag.
+            int cutArcId = -1;
+            bool cutDragging = false;
+            double cutTime0 = 0.0;
+            double cutTime1 = 0.0;
+            bool cutHasJoinFrom = false;
+            juce::Point<float> cutJoinFrom;
+            bool cutHasJoinTo = false;
+            juce::Point<float> cutJoinTo;
             juce::Point<float> lastMouse;
             bool drawingZone = false;
             juce::Rectangle<float> zoneRubberRect;
