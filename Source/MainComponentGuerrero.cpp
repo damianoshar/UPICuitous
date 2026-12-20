@@ -8,6 +8,7 @@
 #include "GuerreroProjection.h"
 #if UPIC_LAB_WORKSPACE
 #include "LabWorkspace.h"
+#include "RecentDocuments.h"
 #endif
 
 #include <algorithm>
@@ -665,9 +666,17 @@ void MainComponent::loadGuerreroDocumentWithDialog()
                                  "*.json",
         [sp] (const juce::URL& url)
         {
-            if (sp == nullptr)
+            if (sp == nullptr || ! url.isWellFormed())
                 return;
 
+#if UPIC_LAB_WORKSPACE
+            // A plain local file has a path worth remembering; a provider
+            // URL (Android) stays on the URL path and is not in the list.
+            if (upic::isPlainFileURL (url))
+                sp->loadGuerreroDocumentFromFile (url.getLocalFile());
+            else
+                sp->flash ("Guerrero composition not loaded: the file is not a local document");
+#else
             juce::String error;
             if (! sp->guerreroDocument.loadFromURL (url, error))
             {
@@ -690,6 +699,7 @@ void MainComponent::loadGuerreroDocumentWithDialog()
                        + juce::String ((int) c.events.size()) + " events, "
                        + juce::String ((int) c.masses.size()) + " masses, "
                        + juce::String ((int) c.sections.size()) + " sections");
+#endif
         });
 }
 
@@ -702,7 +712,7 @@ void MainComponent::saveGuerreroDocumentWithDialog()
                                  "*.json",
         [sp] (const juce::URL& url)
         {
-            if (sp == nullptr)
+            if (sp == nullptr || ! url.isWellFormed())
                 return;
 
             juce::String error;
@@ -712,10 +722,71 @@ void MainComponent::saveGuerreroDocumentWithDialog()
                 return;
             }
 
+#if UPIC_LAB_WORKSPACE
+            if (upic::isPlainFileURL (url))
+                sp->rememberRecentGuerreroDocument (url.getLocalFile());
+#endif
             sp->flash ("Saved the Guerrero composition as "
                        + upic::pickedFileName (url));
         });
 }
+
+#if UPIC_LAB_WORKSPACE
+void MainComponent::loadGuerreroDocumentFromFile (const juce::File& file)
+{
+    juce::String error;
+    if (! guerreroDocument.loadFromURL (juce::URL (file), error))
+    {
+        flash ("Guerrero composition not loaded: " + error);
+        return;
+    }
+
+    const auto& c = guerreroDocument.composition();
+    publishGuerreroSchedule();
+    // The workbench (when it is the one that asked) reloads its lists
+    // and its status from the document that just arrived; the lab
+    // workspace, when it exists, resyncs to the same document.
+    guerreroWorkbench.setDocument (&guerreroDocument);
+    refreshGuerreroWorkbench();
+    refreshLabWorkspaceFromDocument();
+    updateStatus();
+    rememberRecentGuerreroDocument (file);
+    flash ("Loaded the Guerrero composition: "
+           + juce::String ((int) c.envelopes.size()) + " envelopes, "
+           + juce::String ((int) c.threads.size()) + " threads, "
+           + juce::String ((int) c.events.size()) + " events, "
+           + juce::String ((int) c.masses.size()) + " masses, "
+           + juce::String ((int) c.sections.size()) + " sections");
+}
+
+void MainComponent::rememberRecentGuerreroDocument (const juce::File& file)
+{
+    if (file == juce::File() || ! file.existsAsFile())
+        return;
+
+    // The one shared list: the laboratory's Recent documents box and start
+    // screen read the same file; refresh them so both surfaces agree.
+    auto list = compositionlab::loadRecentDocuments (
+        compositionlab::recentDocumentsFile());
+    list = compositionlab::rememberRecentDocument (list, file);
+    compositionlab::saveRecentDocuments (compositionlab::recentDocumentsFile(),
+                                         list);
+    refreshRecentGuerreroDocuments();
+}
+
+void MainComponent::refreshRecentGuerreroDocuments()
+{
+    if (labWorkspace != nullptr)
+        labWorkspace->labComponent().refreshRecentDocuments();
+}
+
+void MainComponent::clearRecentGuerreroDocuments()
+{
+    compositionlab::saveRecentDocuments (compositionlab::recentDocumentsFile(),
+                                         juce::StringArray{});
+    refreshRecentGuerreroDocuments();
+}
+#endif // UPIC_LAB_WORKSPACE
 
 #endif // GUERRERO_INTEGRATION
 

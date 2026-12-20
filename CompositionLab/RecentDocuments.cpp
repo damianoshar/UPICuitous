@@ -1,5 +1,7 @@
 #include "RecentDocuments.h"
 
+#include "ApplicationPaths.h"
+
 namespace compositionlab {
 namespace {
 
@@ -9,10 +11,10 @@ constexpr int kMaxRecent = 8;
 
 juce::File recentDocumentsFile()
 {
-    return juce::File::getSpecialLocation (
-               juce::File::userApplicationDataDirectory)
-        .getChildFile ("CompositionLab")
-        .getChildFile ("recent.txt");
+    // Phase 5: one list for the shell and the laboratory, under the app's own
+    // data folder (the same root the recovery snapshots and the library use).
+    return upic::paths::applicationDataDirectory()
+        .getChildFile ("recent-documents.txt");
 }
 
 juce::StringArray loadRecentDocuments (const juce::File& file)

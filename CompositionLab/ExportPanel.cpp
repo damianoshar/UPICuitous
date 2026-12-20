@@ -1,5 +1,6 @@
 #include "ExportPanel.h"
 
+#include "ApplicationPaths.h"
 #include "guerrero/core/CompositionIO.h"
 #include "guerrero/core/OfflineRender.h"
 #include "guerrero/upic/CompositionMusicXml.h"
@@ -21,6 +22,9 @@ ExportPanel::ExportPanel()
     addAndMakeVisible (quarterToneToggle);
     xmlButton.onClick = [this] { exportMusicXml(); };
     handoffButton.onClick = [this] { saveHandoff(); };
+    handoffButton.setTooltip (
+        "Write an explicit copy of the V8 document for another app or machine; "
+        "the workspace already shares the open document with the host");
     revealButton.onClick = [this] { revealHandoff(); };
     copyButton.onClick = [this] { copyHandoffPath(); };
     for (auto* button : { &renderButton, &midiButton, &xmlButton,
@@ -38,7 +42,7 @@ ExportPanel::ExportPanel()
     status.setFont (juce::Font (juce::FontOptions (11.5f)));
     status.setColour (juce::Label::textColourId, juce::Colour (0xffc8ccd6));
     status.setJustificationType (juce::Justification::topLeft);
-    status.setText ("Play auditions live; the host plays the document.",
+    status.setText ("The document is shared with the host; handoff is an explicit export.",
                     juce::dontSendNotification);
     status.setMinimumHorizontalScale (0.7f);
     addAndMakeVisible (status);
@@ -51,9 +55,11 @@ void ExportPanel::setComposition (guerrero::Composition* newComposition)
                     juce::dontSendNotification);
 }
 
-juce::File ExportPanel::handoffFile() const
+juce::File ExportPanel::defaultHandoffFile() const
 {
-    return juce::File::getSpecialLocation (juce::File::tempDirectory)
+    // Phase 5: no implicit temp-folder handoff. An explicit export starts in
+    // the documents folder (or beside the last export) and asks for a path.
+    return upic::paths::documentsDirectory()
         .getChildFile ("guerrero-handoff.json");
 }
 
@@ -246,45 +252,62 @@ void ExportPanel::saveHandoff()
         return;
     }
 
-    const auto saved = guerrero::saveComposition (*composition);
-    if (! saved.success)
-    {
-        status.setText ("Handoff failed: " + juce::String (saved.error),
-                        juce::dontSendNotification);
-        return;
-    }
-    const auto file = handoffFile();
-    const auto text = juce::String::fromUTF8 (saved.text.data(),
-                                              (int) saved.text.size());
-    if (! file.replaceWithText (text))
-    {
-        status.setText ("Could not write " + file.getFullPathName(),
-                        juce::dontSendNotification);
-        return;
-    }
+    const auto initial = lastHandoff.existsAsFile() ? lastHandoff : defaultHandoffFile();
+    chooser = std::make_unique<juce::FileChooser> (
+        "Export the document handoff", initial, "*.json");
+    chooser->launchAsync (
+        juce::FileBrowserComponent::saveMode
+            | juce::FileBrowserComponent::canSelectFiles
+            | juce::FileBrowserComponent::warnAboutOverwriting,
+        [this] (const juce::FileChooser& fileChooser)
+        {
+            const auto file = fileChooser.getResult();
+            if (file == juce::File() || composition == nullptr)
+                return;
 
-    lastHandoff = file;
-    status.setText ("Handoff written: " + file.getFullPathName(),
-                    juce::dontSendNotification);
-    setReport ("Document handoff\n"
-               "  file: " + file.getFullPathName() + "\n"
-               "  open it in the host's workbench.\n"
-               "  bytes: " + juce::String ((juce::int64) saved.text.size()));
+            const auto saved = guerrero::saveComposition (*composition);
+            if (! saved.success)
+            {
+                status.setText ("Handoff failed: " + juce::String (saved.error),
+                                juce::dontSendNotification);
+                return;
+            }
+            const auto text = juce::String::fromUTF8 (saved.text.data(),
+                                                      (int) saved.text.size());
+            if (! file.replaceWithText (text))
+            {
+                status.setText ("Could not write " + file.getFullPathName(),
+                                juce::dontSendNotification);
+                return;
+            }
+
+            lastHandoff = file;
+            status.setText ("Handoff exported: " + file.getFullPathName(),
+                            juce::dontSendNotification);
+            setReport ("Document handoff (explicit export)\n"
+                       "  file: " + file.getFullPathName() + "\n"
+                       "  the unified workspace already shares the open document\n"
+                       "  with the host; this file is for another app or machine.\n"
+                       "  bytes: " + juce::String ((juce::int64) saved.text.size()));
+        });
 }
 
 void ExportPanel::revealHandoff()
 {
-    const auto file = lastHandoff.existsAsFile() ? lastHandoff : handoffFile();
-    if (file.existsAsFile())
-        file.revealToUser();
+    if (lastHandoff.existsAsFile())
+        lastHandoff.revealToUser();
     else
-        status.setText ("Save a handoff first.", juce::dontSendNotification);
+        status.setText ("Export a handoff first.", juce::dontSendNotification);
 }
 
 void ExportPanel::copyHandoffPath()
 {
-    const auto file = lastHandoff.existsAsFile() ? lastHandoff : handoffFile();
-    juce::SystemClipboard::copyTextToClipboard (file.getFullPathName());
+    if (! lastHandoff.existsAsFile())
+    {
+        status.setText ("Export a handoff first.", juce::dontSendNotification);
+        return;
+    }
+    juce::SystemClipboard::copyTextToClipboard (lastHandoff.getFullPathName());
     status.setText ("Copied the handoff path.", juce::dontSendNotification);
 }
 
@@ -302,9 +325,9 @@ void ExportPanel::resized()
     xmlButton.setBounds (row.removeFromLeft (130).reduced (0, 1));
     area.removeFromTop (6);
     row = area.removeFromTop (28);
-    handoffButton.setBounds (row.removeFromLeft (110).reduced (0, 1));
+    handoffButton.setBounds (row.removeFromLeft (120).reduced (0, 1));
     row.removeFromLeft (6);
-    revealButton.setBounds (row.removeFromLeft (110).reduced (0, 1));
+    revealButton.setBounds (row.removeFromLeft (90).reduced (0, 1));
     row.removeFromLeft (6);
     copyButton.setBounds (row.removeFromLeft (90).reduced (0, 1));
     area.removeFromTop (6);

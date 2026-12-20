@@ -346,6 +346,7 @@ $labUiRule = @{
     Directory = "CompositionLab"
     EntryPoint = "CompositionLab/Main.cpp"
     SharedHeaders = @(
+        "ApplicationPaths.h",
         "ControlTheme.h",
         "GuerreroDocument.h",
         "UiMetrics.h",

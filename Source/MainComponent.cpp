@@ -5,6 +5,7 @@
 #include "TypeTheme.h"      // R5.26: the app's typography, at an edge of its own
 #if GUERRERO_INTEGRATION && UPIC_LAB_WORKSPACE
 #include "LabWorkspace.h"
+#include "RecentDocuments.h"
 #endif
 #include <algorithm>
 #include <cmath>
@@ -850,6 +851,29 @@ void MainComponent::showFileMenu (juce::Component* target)
         // The workbench edits the canonical Guerrero document, so the menu
         // entry exists only when the engine is compiled in.
         m.addItem (16, "Guerrero workbench...");
+#if UPIC_LAB_WORKSPACE
+        // Phase 5: the shell and the laboratory share one recent-document
+        // list, so the common File menu offers it in either workspace.
+        {
+            const auto recents = compositionlab::loadRecentDocuments (
+                compositionlab::recentDocumentsFile());
+            juce::PopupMenu recentDocs;
+            for (int i = 0; i < recents.size() && i < 30; ++i)
+            {
+                const juce::File recentFile (recents[i]);
+                recentDocs.addItem (400 + i,
+                                    recentFile.getFileName() + "  ("
+                                        + recentFile.getParentDirectory().getFileName()
+                                        + ")");
+            }
+            if (recents.isEmpty())
+                recentDocs.addItem (432, "No recent documents", false, false);
+            recentDocs.addSeparator();
+            recentDocs.addItem (430, "Load Guerrero composition...");
+            recentDocs.addItem (431, "Clear recent documents", ! recents.isEmpty());
+            m.addSubMenu ("Guerrero document", recentDocs);
+        }
+#endif
 #endif
         m.addSeparator();
         m.addItem (5, "Audio settings...");
@@ -956,6 +980,17 @@ void MainComponent::showFileMenu (juce::Component* target)
         m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (target),
             [sp] (int r) {
                 if (sp == nullptr || r == 0) return;
+#if GUERRERO_INTEGRATION && UPIC_LAB_WORKSPACE
+                if (r >= 400 && r < 430)
+                {
+                    const auto recents = compositionlab::loadRecentDocuments (
+                        compositionlab::recentDocumentsFile());
+                    const int index = r - 400;
+                    if (index >= 0 && index < recents.size())
+                        sp->loadGuerreroDocumentFromFile (juce::File (recents[index]));
+                    return;
+                }
+#endif
                 switch (r)
                 {
                     case 1: sp->saveFile(); break;
@@ -965,6 +1000,10 @@ void MainComponent::showFileMenu (juce::Component* target)
                     case 14: sp->showExportInspector(); break;
 #if GUERRERO_INTEGRATION
                     case 16: sp->showGuerreroWorkbench(); break;
+#if UPIC_LAB_WORKSPACE
+                    case 430: sp->loadGuerreroDocumentWithDialog(); break;
+                    case 431: sp->clearRecentGuerreroDocuments(); break;
+#endif
 #endif
                     case 5: sp->showAudioSettings(); break;
                     case 6: sp->showSettings(); break;

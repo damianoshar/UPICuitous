@@ -94,6 +94,7 @@ public:
     void rememberRecent (const juce::File& file);
     void loadRecentList();
     void saveRecentList();
+    void refreshRecentDocuments();
     void clearRecent();
     void removeMissingRecent();
     void refreshRecentCombo();

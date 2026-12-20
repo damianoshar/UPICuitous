@@ -1,7 +1,8 @@
 #pragma once
 
 // Export and interop: the offline audition WAV, MIDI and MusicXML with their
-// loss reports, and the document handoff file that the host can open.
+// loss reports, and the explicit document handoff export for another app or
+// machine (the unified workspace shares the open document directly).
 
 #include <JuceHeader.h>
 
@@ -27,14 +28,14 @@ private:
     void revealHandoff();
     void copyHandoffPath();
     void setReport (const juce::String& text);
-    juce::File handoffFile() const;
+    juce::File defaultHandoffFile() const;
 
     juce::Label title;
     juce::TextButton renderButton {"Render WAV..."};
     juce::TextButton midiButton {"Export MIDI..."};
     juce::TextButton xmlButton {"Export MusicXML..."};
-    juce::TextButton handoffButton {"Save handoff"};
-    juce::TextButton revealButton {"Reveal handoff"};
+    juce::TextButton handoffButton {"Export handoff..."};
+    juce::TextButton revealButton {"Reveal"};
     juce::TextButton copyButton {"Copy path"};
     juce::ToggleButton quarterToneToggle {"MIDI quarter tones"};
     juce::TextEditor report;

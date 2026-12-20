@@ -2135,6 +2135,15 @@ public:
     // untouched. Projection into the piece is a later P0 step.
     void loadGuerreroDocumentWithDialog();
     void saveGuerreroDocumentWithDialog();
+#if UPIC_LAB_WORKSPACE
+    // Phase 5: the shared recent-document list. The shell loads from a known
+    // file (the File menu's recent entries and the Open dialog) and records
+    // every load and save in the one list the laboratory reads and writes.
+    void loadGuerreroDocumentFromFile (const juce::File& file);
+    void rememberRecentGuerreroDocument (const juce::File& file);
+    void refreshRecentGuerreroDocuments();
+    void clearRecentGuerreroDocuments();
+#endif
 
     // P0.2b: build and publish the audio schedule from the current canonical
     // composition. Called after a load and when Play starts. The audio thread

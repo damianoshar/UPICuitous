@@ -668,6 +668,15 @@ void CompositionLabComponent::saveRecentList()
                                          recentFiles);
 }
 
+void CompositionLabComponent::refreshRecentDocuments()
+{
+    // Phase 5: the shell writes the same shared list (a document loaded or
+    // saved through the workbench), so reload it before showing it again.
+    loadRecentList();
+    startScreen.setRecentFiles (recentFiles);
+    refreshRecentCombo();
+}
+
 void CompositionLabComponent::refreshRecentCombo()
 {
     recentBox.clear (juce::dontSendNotification);

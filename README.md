@@ -55,6 +55,7 @@ is not captured.
 | Build | Where | State |
 |---|---|---|
 | JUCE C++ (desktop + Android + VST3) | `Source/`, `Plugin/`, `Builds/Android/` | The main build. v0.38.0 |
+| Unified lab workspace (desktop CMake Guerrero build) | `CompositionLab/`, `Source/`, CMake `build-guerrero` | One app: Performance, the Guerrero workbench and the composition laboratory over one open document, one history and one audio device. `CompositionLab.exe` remains as the headless shim over the same `upic_lab_ui` module. The Projucer app, plugin and Android targets stay non-Guerrero and do not compile the lab UI. |
 
 The Python (tkinter + numpy) and the WebAudio prototypes are not part of
 this repository any more: they were untracked in `24a6830` and are kept
@@ -571,7 +572,10 @@ The checks live in `Source/SelfTests/` - the runner (`SelfTest.cpp`) and
 the checks by area. `--selftest` is still a mode of the app, so the
 standalone build links them; the VST3 target does not.
 
-<`UPICuitous.exe --selftest` runs 4,820 headless checks (DSP, pitch math,
+<`UPICuitous.exe --selftest` runs 4,820 headless checks in the standard build
+(5,272 in the desktop CMake Guerrero build with the unified lab workspace,
+which adds the shared lab document and history, the workspace shell and the
+host-owned lab audition) (DSP, pitch math,
 all seven pitch modes, click guard, JSON round-trip, UI layout sweep,
 tab wiring, latency rules, the lock-free model snapshot, the sample
 reverse read, the live reverse, the live grain size, the forced live
@@ -627,6 +631,18 @@ the log to `%TEMP%\upic_selftest.txt` (with `UPIC_SELFTEST_ECHO=1` every
 line is mirrored to stderr, so a run that dies shows the check it reached).
 The build script also runs the plugin smoke test and pluginval at
 strictness 5.
+
+The desktop CMake Guerrero build (`build-guerrero`) additionally runs
+`UPICuitous.exe --lab-workspace-check`, and the lab shim keeps its headless
+acceptance checks (`CompositionLab.exe --generator-check`, `--export-check`,
+`--recent-check`, `--handoff <out.json> --document <doc>`, and the other
+`--...-check` switches). The shell and the laboratory share one recent-document
+list at `%APPDATA%/UPICuitous/recent-documents.txt`, offered in the File menu's
+**Guerrero document** submenu and in the laboratory's **Recent documents**
+controls. A document is shared through the open workspace; a handoff file is
+an explicit export only (**Export handoff...**, default
+`Documents/guerrero-handoff.json`); no temp handoff file is written
+implicitly.
 
 ## Xenakis notes
 

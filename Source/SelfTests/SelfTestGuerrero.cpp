@@ -19,6 +19,8 @@
 #include "guerrero/upic/GuerreroUpicPlan.h"
 #if UPIC_LAB_WORKSPACE
 #include "LabWorkspace.h"
+#include "RecentDocuments.h"
+#include "../ApplicationPaths.h"
 #endif
 #endif
 
@@ -4555,6 +4557,41 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
                      "Lab audio: Play without prepared audio reports the host device error",
                      idle.labPlaybackErrorForTest());
         }
+    }
+
+    // --- Phase 5: shared recents and explicit handoff ----------------------
+    {
+        // One recent-document list for the shell and the laboratory, under the
+        // application's own data folder (the same root as recovery/library).
+        const auto sharedRecent = compositionlab::recentDocumentsFile();
+        const auto appData = upic::paths::applicationDataDirectory();
+        t.check (sharedRecent
+                     == appData.getChildFile ("recent-documents.txt")
+                     && ! sharedRecent.getFullPathName().contains ("CompositionLab"),
+                 "Lab persistence: the shell and the lab share one recent list",
+                 sharedRecent.getFullPathName());
+
+        // The shared list helper keeps its contract on an explicit file.
+        const auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                             .getChildFile ("opencode-p5-recent");
+        dir.createDirectory();
+        const auto a = dir.getChildFile ("a.json");
+        const auto b = dir.getChildFile ("b.json");
+        const auto listFile = dir.getChildFile ("recent.txt");
+        a.replaceWithText ("{}");
+        b.replaceWithText ("{}");
+        listFile.deleteFile();
+        auto list = compositionlab::rememberRecentDocument ({}, a);
+        list = compositionlab::rememberRecentDocument (list, b);
+        compositionlab::saveRecentDocuments (listFile, list);
+        const auto loaded = compositionlab::loadRecentDocuments (listFile);
+        t.check (loaded.size() == 2
+                     && loaded[0] == b.getFullPathName()
+                     && loaded[1] == a.getFullPathName(),
+                 "Lab persistence: the shared recent list round-trips");
+        a.deleteFile();
+        b.deleteFile();
+        listFile.deleteFile();
     }
 #else
     juce::ignoreUnused (t);
