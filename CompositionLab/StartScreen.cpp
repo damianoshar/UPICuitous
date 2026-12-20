@@ -129,6 +129,19 @@ void StartScreen::setRecentFiles (const juce::StringArray& files)
     resized();
 }
 
+bool StartScreen::keyPressed (const juce::KeyPress& key)
+{
+    // Escape closes the start screen only when there is a document behind it
+    // (canCancel); with no document it is the only surface in the workspace.
+    if (key.getKeyCode() == juce::KeyPress::escapeKey && canCancel)
+    {
+        if (onCancel != nullptr)
+            onCancel();
+        return true;
+    }
+    return false;
+}
+
 void StartScreen::setCanCancel (bool can)
 {
     canCancel = can;

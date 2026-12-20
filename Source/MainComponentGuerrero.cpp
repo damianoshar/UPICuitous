@@ -6,6 +6,9 @@
 #include "FilePickerService.h"
 #include "PickedFile.h"
 #include "GuerreroProjection.h"
+#if UPIC_LAB_WORKSPACE
+#include "LabWorkspace.h"
+#endif
 
 #include <algorithm>
 
@@ -168,6 +171,8 @@ void MainComponent::setGuerreroCompositionForTest (guerrero::Composition value)
 {
     guerreroDocument.setComposition (std::move (value));
     publishGuerreroSchedule();
+    refreshGuerreroWorkbench();
+    refreshLabWorkspaceFromDocument();
 }
 #endif
 
@@ -617,6 +622,11 @@ void MainComponent::undoGuerreroDocument()
     }
 
     publishGuerreroSchedule();
+    // Both editor surfaces read the same document: the workbench status and
+    // (when it exists) the laboratory views follow the history step.
+    refreshGuerreroWorkbench();
+    refreshLabWorkspaceFromDocument();
+    updateStatus();
     flash ("Guerrero document revision "
            + juce::String ((int) guerreroDocument.revision()));
 }
@@ -630,6 +640,9 @@ void MainComponent::redoGuerreroDocument()
     }
 
     publishGuerreroSchedule();
+    refreshGuerreroWorkbench();
+    refreshLabWorkspaceFromDocument();
+    updateStatus();
     flash ("Guerrero document revision "
            + juce::String ((int) guerreroDocument.revision()));
 }
@@ -665,9 +678,12 @@ void MainComponent::loadGuerreroDocumentWithDialog()
             const auto& c = sp->guerreroDocument.composition();
             sp->publishGuerreroSchedule();
             // The workbench (when it is the one that asked) reloads its lists
-            // and its status from the document that just arrived.
+            // and its status from the document that just arrived; the lab
+            // workspace, when it exists, resyncs to the same document.
             sp->guerreroWorkbench.setDocument (&sp->guerreroDocument);
             sp->refreshGuerreroWorkbench();
+            sp->refreshLabWorkspaceFromDocument();
+            sp->updateStatus();
             sp->flash ("Loaded the Guerrero composition: "
                        + juce::String ((int) c.envelopes.size()) + " envelopes, "
                        + juce::String ((int) c.threads.size()) + " threads, "
@@ -722,8 +738,11 @@ void MainComponent::showGuerreroWorkbench()
     {
         // A committed edit changes the canonical document: republish the
         // schedule and refresh the shell's status (the stale count is ours).
+        // The laboratory, when it exists, reads the same document and resyncs.
         publishGuerreroSchedule();
         refresh();
+        refreshLabWorkspaceFromDocument();
+        updateStatus();
     };
 
     // M5: the action bar uses the host's existing commands, never a copy.
@@ -781,6 +800,139 @@ void MainComponent::refreshGuerreroWorkbench()
 void MainComponent::closeGuerreroWorkbench()
 {
     guerreroWorkbench.setVisible (false);
+#if UPIC_LAB_WORKSPACE
+    // The workbench is opened above the lab workspace; closing it reveals
+    // the lab again and gives it the keyboard focus back.
+    if (activeWorkspace == Workspace::lab && labWorkspace != nullptr)
+    {
+        labWorkspace->toFront (false);
+        labWorkspace->labComponent().grabKeyboardFocus();
+    }
+#endif
 }
+
+void MainComponent::refreshLabWorkspaceFromDocument()
+{
+#if UPIC_LAB_WORKSPACE
+    if (labWorkspace != nullptr)
+        labWorkspace->labComponent().refreshFromDocument();
+#endif
+}
+
+#if UPIC_LAB_WORKSPACE
+bool MainComponent::isLabWorkspaceActive() const
+{
+    return activeWorkspace == Workspace::lab;
+}
+
+void MainComponent::refreshWorkspaceButtons()
+{
+    workspacePerfBtn.setToggleState (activeWorkspace == Workspace::performance,
+                                     juce::dontSendNotification);
+    workspaceLabBtn.setToggleState (activeWorkspace == Workspace::lab,
+                                    juce::dontSendNotification);
+    if (labWorkspace != nullptr)
+        labWorkspace->setActiveWorkspace (activeWorkspace == Workspace::lab);
+}
+
+void MainComponent::closeHostOverlaysForLab()
+{
+    // The lab is an opaque full-window workspace, so the host's floating
+    // tool surfaces and modal overlays must not be left half-open above or
+    // below it. Close each the way its own close button does. The workbench
+    // is not closed here: it opens above the lab from the common File menu
+    // and closes by its own button.
+    closeAudioSettings();
+    closeSettings();
+    closeClearWarning();
+    closeFreqTableEditor();
+    closeAmpTableEditor();
+    closeGroupPanel();
+    closeSequencePanel();
+    closePerformanceView();
+    closeChannelPanel();
+    if (sampleExtractPanel != nullptr)
+        closeSampleExtractPanel();
+    if (hintsDrawer.isVisible())
+        hintsDrawer.onDismiss();
+}
+
+void MainComponent::showLabWorkspace()
+{
+    if (activeWorkspace == Workspace::lab)
+    {
+        refreshWorkspaceButtons();
+        return;
+    }
+
+    // One audio owner and one playing surface: entering the lab stops the
+    // host transport. The host audio host stays alive underneath.
+    if (transportActive() || transportStopping())
+        stopPlayback();
+
+    closeHostOverlaysForLab();
+
+    if (labWorkspace == nullptr)
+    {
+        // Lazily created on first entry and reused afterwards. It reads the
+        // host's shared canonical document and history, never a copy.
+        labWorkspace = std::make_unique<LabWorkspace>();
+        ++labWorkspaceCreatedCount;
+        labWorkspace->setDocument (&guerreroDocument);
+        labWorkspace->onShowFileMenu = [this] (juce::Component* target)
+        {
+            showFileMenu (target);
+        };
+        labWorkspace->onShowPerformance = [this] { showPerformanceWorkspace(); };
+        labWorkspace->onShowWorkbench = [this] { showGuerreroWorkbench(); };
+        labWorkspace->onDocumentEdited = [this]
+        {
+            // The lab already updated its own views; the host republishes
+            // the schedule and refreshes the workbench and status.
+            publishGuerreroSchedule();
+            refreshGuerreroWorkbench();
+            updateStatus();
+        };
+        addChildComponent (*labWorkspace);
+    }
+
+    activeWorkspace = Workspace::lab;
+    refreshWorkspaceButtons();
+    labWorkspace->setBounds (getLocalBounds());
+    labWorkspace->setVisible (true);
+    labWorkspace->setActiveWorkspace (true);
+    // Above every host surface, including the hints drawer; the workbench
+    // opens above the lab when asked from the File menu.
+    labWorkspace->toFront (true);
+    labWorkspace->labComponent().refreshFromDocument();
+    labWorkspace->labComponent().grabKeyboardFocus();
+    repaint();
+}
+
+void MainComponent::showPerformanceWorkspace()
+{
+    if (activeWorkspace != Workspace::lab)
+    {
+        refreshWorkspaceButtons();
+        return;
+    }
+
+    if (labWorkspace != nullptr)
+    {
+        labWorkspace->stopLabPlayback();
+        labWorkspace->setVisible (false);
+    }
+
+    activeWorkspace = Workspace::performance;
+    refreshWorkspaceButtons();
+    // Leaving the lab refreshes the host status and the workbench from the
+    // shared document (every lab edit already republished the schedule).
+    refreshGuerreroWorkbench();
+    updateStatus();
+    resized();
+    repaint();
+    grabKeyboardFocus();
+}
+#endif // UPIC_LAB_WORKSPACE
 
 #endif // GUERRERO_INTEGRATION

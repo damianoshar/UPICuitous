@@ -6,6 +6,9 @@
 #include "BottomLayoutEngine.h"
 #include "OverlayLayoutEngine.h"
 #include "UiMetrics.h"
+#if GUERRERO_INTEGRATION && UPIC_LAB_WORKSPACE
+#include "LabWorkspace.h"
+#endif
 #include <algorithm>
 #include <cmath>
 #include <fstream>
@@ -305,6 +308,13 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
     if (key.getKeyCode() == juce::KeyPress::spaceKey
         && ! key.getModifiers().isAnyModifierKeyDown())
     {
+#if GUERRERO_INTEGRATION && UPIC_LAB_WORKSPACE
+        // Phase 3: the laboratory workspace owns the transport while it is
+        // the active workspace. Space must not start the Performance
+        // transport behind it (Phase 4 routes it to the lab's host adapter).
+        if (activeWorkspace == Workspace::lab)
+            return false;
+#endif
         if (transportActive() && ! transportMachine.stopping())
             stopPlayback();
         else
@@ -314,6 +324,13 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
 
     if (key.getKeyCode() != juce::KeyPress::escapeKey)
         return false;
+
+#if GUERRERO_INTEGRATION && UPIC_LAB_WORKSPACE
+    // The lab workspace (and the workbench opened above it) handles Escape
+    // inside itself; the Performance focus view is not on screen.
+    if (activeWorkspace == Workspace::lab)
+        return false;
+#endif
 
     // A modal overlay or a value editor owns Escape; its own cancel path
     // must run before the focus view sees the key.
@@ -1447,7 +1464,12 @@ void MainComponent::resized()
     // P1: a focus view hides Restore with the groups; it has no visible
     // effect there and its 84 dp cell is better spent on the focused panel.
     const bool anyFocus = focusedPanel != FocusPanel::none;
-    std::vector<FlowItem> stripItems { F(&menuBtn, 74), F(&playBtn, 90),
+    std::vector<FlowItem> stripItems { F(&menuBtn, 74),
+#if GUERRERO_INTEGRATION && UPIC_LAB_WORKSPACE
+                                       F(&workspacePerfBtn, 108),
+                                       F(&workspaceLabBtn, 72),
+#endif
+                                       F(&playBtn, 90),
                                        F(&stopBtn, 70),
                                        FL(&toolLab, 36, &toolBox, 120) };
     if (! anyFocus)
@@ -2069,8 +2091,13 @@ void MainComponent::resized()
         hintsDrawer.setVisible (drawerMode && ! drawerArea.isEmpty());
         if (! hintsDrawer.isVisible()) return;
         // the drawer is drawn over the canvas (the workspace's canvases are
-        // added later, so they have to be put under it)
-        if (! modalCardOpen())
+        // added later, so they have to be put under it). The lab workspace
+        // is a full-window surface above the Performance drawer.
+        if (! modalCardOpen()
+#if GUERRERO_INTEGRATION && UPIC_LAB_WORKSPACE
+            && activeWorkspace != Workspace::lab
+#endif
+           )
             hintsDrawer.toFront (false);
         hintsDrawer.setBounds (drawerArea);
         // the texts first: the card's rooms follow their line counts
@@ -2840,6 +2867,11 @@ void MainComponent::layoutOverlays (float s)
     // P2/H9 M1: the Guerrero workbench overlay (a full-window shell).
 #if GUERRERO_INTEGRATION
     guerreroWorkbench.setBounds (getLocalBounds());
+#if UPIC_LAB_WORKSPACE
+    // Phase 3: the lab workspace is a full-window child of the shell.
+    if (labWorkspace != nullptr)
+        labWorkspace->setBounds (getLocalBounds());
+#endif
 #endif
 
     if (settingsOverlay.isVisible())

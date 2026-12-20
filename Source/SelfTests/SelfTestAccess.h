@@ -19,6 +19,9 @@
 #include "../LibraryRepository.h"
 #include "../FilePickerService.h"
 #include "../../Plugin/PluginSession.h"
+#if GUERRERO_INTEGRATION && UPIC_LAB_WORKSPACE
+#include "LabWorkspace.h"
+#endif
 
 struct SelfTestAccess
 {
@@ -1227,6 +1230,19 @@ struct SelfTestAccess
     static void closeSeqPanel (MainComponent& mc)                 { mc.closeSequencePanel(); }
     static void openPerfView (MainComponent& mc)                  { mc.showPerformanceView(); }
     static void closePerfView (MainComponent& mc)                 { mc.closePerformanceView(); }
+
+#if GUERRERO_INTEGRATION && UPIC_LAB_WORKSPACE
+    // --- the unified lab workspace (Phase 3) ------------------------------
+    static LabWorkspace* labWorkspace (MainComponent& mc) { return mc.labWorkspaceForTest(); }
+    static bool labWorkspaceActive (const MainComponent& mc) { return mc.isLabWorkspaceActiveForTest(); }
+    static int labWorkspaceCreatedCount (const MainComponent& mc) { return mc.labWorkspaceCreatedCountForTest(); }
+    static void showLabWorkspace (MainComponent& mc) { mc.showLabWorkspace(); }
+    static void showPerformanceWorkspace (MainComponent& mc) { mc.showPerformanceWorkspace(); }
+    static void showGuerreroWorkbench (MainComponent& mc) { mc.showGuerreroWorkbench(); }
+    static void closeGuerreroWorkbench (MainComponent& mc) { mc.closeGuerreroWorkbench(); }
+    static void undoGuerreroDocument (MainComponent& mc) { mc.undoGuerreroDocument(); }
+    static void redoGuerreroDocument (MainComponent& mc) { mc.redoGuerreroDocument(); }
+#endif
     static void openSampleExtract (MainComponent& mc)             { mc.openSampleExtractPanel(); }
     static void closeSampleExtract (MainComponent& mc)            { mc.closeSampleExtractPanel(); }
     static void modApply (MainComponent& mc, int modId, int target, double depth)

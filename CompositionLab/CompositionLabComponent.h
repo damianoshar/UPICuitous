@@ -53,6 +53,20 @@ public:
     // and refresh its projection state.
     std::function<void()> onDocumentEdited;
 
+    // The standalone shim lets the laboratory own its PlaybackEngine (and so
+    // its AudioDeviceManager). In the unified application the host owns the
+    // audio device; the lab does not construct a second manager and Play is
+    // routed to the host adapter through onPlayRequested instead.
+    void setStandalonePlayback (bool on) noexcept { standalonePlayback = on; }
+    bool isStandalonePlayback() const noexcept { return standalonePlayback; }
+    std::function<void()> onPlayRequested;
+
+    // Re-read the shared document after a change made outside the laboratory
+    // (the workbench, the host's document commands, a test hook). Unlike
+    // setDocument it keeps the same document pointer; an empty document
+    // leaves the start screen in place.
+    void refreshFromDocument();
+
     void loadDocument (const juce::File& file);
     void showStartScreen();
     void hideStartScreen();
@@ -160,6 +174,7 @@ private:
     std::unique_ptr<juce::FileChooser> exportChooser;
     std::unique_ptr<juce::FileChooser> saveChooser;
     std::unique_ptr<PlaybackEngine> playback;
+    bool standalonePlayback = true;
 
     // P7: the application's look and feel, so a caption is one line in the
     // laboratory too, and the caption-tooltip rule, so a caption that does

@@ -3,6 +3,9 @@
 #include "ControlTheme.h"   // R5.23: the controls' look, at an edge of its own
 #include "TextTheme.h"      // R5.24: the app's text, at an edge of its own
 #include "TypeTheme.h"      // R5.26: the app's typography, at an edge of its own
+#if GUERRERO_INTEGRATION && UPIC_LAB_WORKSPACE
+#include "LabWorkspace.h"
+#endif
 #include <algorithm>
 #include <cmath>
 #include <fstream>
@@ -203,6 +206,27 @@ void MainComponent::buildTransportControls()
     addAndMakeVisible(audioBtn); addAndMakeVisible(clearBtn);
     addAndMakeVisible(settingsBtn);
     settingsBtn.setName("settingsBtn");
+
+#if GUERRERO_INTEGRATION && UPIC_LAB_WORKSPACE
+    // Phase 3: the Performance | Lab workspace switch. The lab workspace is
+    // created on first entry and reused; Performance is the host shell.
+    for (auto* b : { &workspacePerfBtn, &workspaceLabBtn })
+    {
+        b->setClickingTogglesState (false);
+        b->setColour (juce::TextButton::buttonColourId,
+                      juce::Colour (upic::control_theme::look().buttonFace));
+        b->setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff3a4a6a));
+        upic::buttonIcons::declareRole (*b, upic::ui_metrics::control_roles::tab);
+        addAndMakeVisible (*b);
+    }
+    workspacePerfBtn.setName ("workspacePerfBtn");
+    workspaceLabBtn.setName ("workspaceLabBtn");
+    workspacePerfBtn.setTooltip ("Show the Performance workspace (the score, editors and panels)");
+    workspaceLabBtn.setTooltip ("Show the composition laboratory over the shared Guerrero document");
+    workspacePerfBtn.onClick = [this]{ showPerformanceWorkspace(); };
+    workspaceLabBtn.onClick = [this]{ showLabWorkspace(); };
+    workspacePerfBtn.setToggleState (true, juce::dontSendNotification);
+#endif
 
     // F5 (2026-11-17): the permanent strip's Restore button. The strip keeps
     // Menu, Play/Stop, the tool selector and this button reachable at every
@@ -802,9 +826,21 @@ void MainComponent::buildLiveControls()
     exportBtn.onClick = [this]{ renderWav(); };
     audioBtn.onClick = [this]{ showAudioSettings(); };
     settingsBtn.onClick = [this]{ showSettings(); };
-    menuBtn.onClick = [this]{
-        juce::PopupMenu m;
-        m.addItem (1, "Save...");
+    menuBtn.onClick = [this]{ showFileMenu (&menuBtn); };
+    clearBtn.setTooltip("Clear every arc on the current page (asks first)");
+    clearBtn.setColour(juce::TextButton::buttonColourId,   juce::Colour(0xff7a2a2a));
+    clearBtn.setColour(juce::TextButton::buttonOnColourId, juce::Colour(0xff9a3a3a));
+    clearBtn.onClick = [this]{ showClearWarning(); };
+}
+
+void MainComponent::showFileMenu (juce::Component* target)
+{
+    bool labActive = false;
+#if GUERRERO_INTEGRATION && UPIC_LAB_WORKSPACE
+    labActive = isLabWorkspaceActive();
+#endif
+    juce::PopupMenu m;
+    m.addItem (1, "Save...");
         m.addItem (2, "Open...");
         m.addSeparator();
         m.addItem (3, "Render WAV...");
@@ -852,7 +888,26 @@ void MainComponent::buildLiveControls()
             m.addItem (13, "Use 12-tone equal temperament");
         // v1.33.4 (L15, part 2): the undo. The menu is built when it opens,
         // so the steps are the ones that are really there.
-        if (canUndo())
+        //
+        // Phase 3: in the Lab workspace the open document is the thing being
+        // edited, so the common menu's Undo/Redo move the shared Guerrero
+        // document history (the same one the workbench and the lab use).
+        if (labActive)
+        {
+#if GUERRERO_INTEGRATION && UPIC_LAB_WORKSPACE
+            if (guerreroDocument.canUndo())
+            {
+                const std::string ul = guerreroDocument.nextUndoLabel();
+                m.addItem (9, "Undo " + juce::String (ul.empty() ? "change" : ul));
+            }
+            if (guerreroDocument.canRedo())
+            {
+                const std::string rl = guerreroDocument.nextRedoLabel();
+                m.addItem (10, "Redo " + juce::String (rl.empty() ? "change" : rl));
+            }
+#endif
+        }
+        else if (canUndo())
         {
             m.addItem (9, "Undo " + undoLabel());
             if (canRedo()) m.addItem (10, "Redo " + redoLabel());
@@ -898,7 +953,7 @@ void MainComponent::buildLiveControls()
         fillConvertMenu (convert, 300);
         m.addSubMenu ("Convert as...", convert);
         juce::Component::SafePointer<MainComponent> sp (this);
-        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&menuBtn),
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (target),
             [sp] (int r) {
                 if (sp == nullptr || r == 0) return;
                 switch (r)
@@ -915,8 +970,24 @@ void MainComponent::buildLiveControls()
                     case 6: sp->showSettings(); break;
                     case 7: sp->showClearWarning(); break;
                     case 8: sp->cancelJob(); break;   // v1.33.4 (M28)
-                    case 9: sp->undo(); break;        // v1.33.4 (L15)
-                    case 10: sp->redo(); break;       // v1.33.4 (L15)
+                    case 9:
+                        // Phase 3: in the Lab workspace the menu's Undo moves
+                        // the shared Guerrero document history.
+#if GUERRERO_INTEGRATION && UPIC_LAB_WORKSPACE
+                        if (sp->isLabWorkspaceActive())
+                            sp->undoGuerreroDocument();
+                        else
+#endif
+                            sp->undo();
+                        break;                        // v1.33.4 (L15)
+                    case 10:
+#if GUERRERO_INTEGRATION && UPIC_LAB_WORKSPACE
+                        if (sp->isLabWorkspaceActive())
+                            sp->redoGuerreroDocument();
+                        else
+#endif
+                            sp->redo();
+                        break;                        // v1.33.4 (L15)
                     case 11: sp->setFollowHostTransport (! sp->isFollowingHostTransport());
                              break;                    // v1.33.4 (H3)
                     case 12: sp->importScalaTuning(); break;  // M4
@@ -944,11 +1015,6 @@ void MainComponent::buildLiveControls()
                         break;
                 }
             });
-    };
-    clearBtn.setTooltip("Clear every arc on the current page (asks first)");
-    clearBtn.setColour(juce::TextButton::buttonColourId,   juce::Colour(0xff7a2a2a));
-    clearBtn.setColour(juce::TextButton::buttonOnColourId, juce::Colour(0xff9a3a3a));
-    clearBtn.onClick = [this]{ showClearWarning(); };
 }
 
 void MainComponent::buildCombos()

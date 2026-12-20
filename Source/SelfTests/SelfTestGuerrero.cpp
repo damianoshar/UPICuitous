@@ -17,6 +17,9 @@
 #include "guerrero/core/Curves.h"
 #include "guerrero/core/GenerationProvenance.h"
 #include "guerrero/upic/GuerreroUpicPlan.h"
+#if UPIC_LAB_WORKSPACE
+#include "LabWorkspace.h"
+#endif
 #endif
 
 //==============================================================================
@@ -4282,6 +4285,154 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
         wb.closeGuerreroWorkbench();
         t.check (! workbench.isVisible(), "Guerrero workbench: it closes");
     }
+
+    // --- Phase 3: the unified workspace shell -------------------------------
+#if UPIC_LAB_WORKSPACE
+    {
+        auto wsOwner = std::make_unique<MainComponent>();
+        auto& ws = *wsOwner;
+        ws.setSize (1280, 800);
+        ws.setGuerreroCompositionForTest (c);
+        t.check (ws.projectGuerreroCompositionForTest() == 1
+                     && ws.staleGuerreroArcCount() == 0,
+                 "Lab workspace: the shared document projects fresh",
+                 juce::String (ws.staleGuerreroArcCount()));
+
+        t.check (! ws.isLabWorkspaceActiveForTest()
+                     && ws.labWorkspaceForTest() == nullptr
+                     && ws.labWorkspaceCreatedCountForTest() == 0,
+                 "Lab workspace: Performance starts active and the lab is not built yet");
+
+        // The host transport is playing when the workspace switch is pressed.
+        ws.prepareToPlay (256, 1000.0);
+        SelfTestAccess::clickPlay (ws);
+        t.check (SelfTestAccess::isPlaying (ws),
+                 "Lab workspace: the host transport plays before the switch");
+
+        ws.showLabWorkspace();
+        LabWorkspace* labWs = ws.labWorkspaceForTest();
+        t.check (ws.isLabWorkspaceActiveForTest() && labWs != nullptr
+                     && ws.labWorkspaceCreatedCountForTest() == 1
+                     && labWs->isVisible() && labWs->getParentComponent() == &ws,
+                 "Lab workspace: first entry creates the lab once and shows it");
+        auto& lab = labWs->labComponent();
+        t.check (! lab.isStandalonePlayback(),
+                 "Lab workspace: the host owns the audio device (the lab has no PlaybackEngine)");
+        t.check (SelfTestAccess::stopPending (ws) || ! SelfTestAccess::isPlaying (ws),
+                 "Lab workspace: entering the lab stops the host transport",
+                 juce::String ((int) SelfTestAccess::transportState (ws)));
+
+        // Space must not start the hidden Performance transport while the lab
+        // is the active workspace.
+        const bool spaceHandled = ws.keyPressed (juce::KeyPress (juce::KeyPress::spaceKey));
+        t.check (! spaceHandled
+                     && (SelfTestAccess::stopPending (ws) || ! SelfTestAccess::isPlaying (ws)),
+                 "Lab workspace: Space does not start the Performance transport behind the lab");
+
+        // Without the host audio adapter the lab's Play must not construct its
+        // own audio device.
+        lab.togglePlayback();
+        t.check (! lab.isStandalonePlayback(),
+                 "Lab workspace: lab Play does not open a second audio device");
+
+        // Leaving and re-entering reuses the same instance.
+        ws.showPerformanceWorkspace();
+        t.check (! ws.isLabWorkspaceActiveForTest() && ! labWs->isVisible(),
+                 "Lab workspace: Performance hides the lab");
+        ws.showLabWorkspace();
+        t.check (ws.isLabWorkspaceActiveForTest() && ws.labWorkspaceForTest() == labWs
+                     && ws.labWorkspaceCreatedCountForTest() == 1,
+                 "Lab workspace: re-entry reuses the same instance");
+
+        // The workbench and the lab read the same document and revision; the
+        // workbench opens above the lab.
+        auto& sharedDoc = ws.guerreroDocumentForTest();
+        auto& workbench = ws.guerreroWorkbenchForTest();
+        const auto revision0 = sharedDoc.revision();
+        const auto identity0 = sharedDoc.identity();
+        ws.showGuerreroWorkbench();
+        t.check (workbench.isVisible()
+                     && ws.getIndexOfChildComponent (&workbench)
+                            > ws.getIndexOfChildComponent (labWs),
+                 "Lab workspace: the workbench opens above the lab");
+        t.check (workbench.statusText().contains ("revision "
+                     + juce::String ((juce::int64) revision0)),
+                 "Lab workspace: the workbench reports the shared document and revision",
+                 workbench.statusText());
+        ws.closeGuerreroWorkbench();
+        t.check (! workbench.isVisible(),
+                 "Lab workspace: the workbench closes back to the lab");
+
+        // A workbench edit through the shared document marks the host
+        // projection stale; undoing it from the lab clears the staleness.
+        juce::String wsError;
+        const auto envelopesBefore = (int) sharedDoc.composition().envelopes.size();
+        const bool addedCurve = workbench.addCurve (0, wsError);
+        t.check (addedCurve
+                     && sharedDoc.revision() == revision0 + 1
+                     && (int) sharedDoc.composition().envelopes.size() == envelopesBefore + 1
+                     && ws.staleGuerreroArcCount() == 1,
+                 "Lab workspace: a workbench edit marks the host projection stale",
+                 wsError);
+
+        lab.undoDocument();
+        t.check (sharedDoc.revision() == revision0
+                     && sharedDoc.identity() == identity0
+                     && ws.staleGuerreroArcCount() == 0,
+                 "Lab workspace: undo from the lab reverses the workbench edit and refreshes the projection",
+                 juce::String (ws.staleGuerreroArcCount()));
+
+        lab.redoDocument();
+        t.check (sharedDoc.revision() == revision0 + 1
+                     && ws.staleGuerreroArcCount() == 1,
+                 "Lab workspace: redo from the lab moves the same history",
+                 juce::String (ws.staleGuerreroArcCount()));
+
+        ws.undoGuerreroDocument();
+        t.check (sharedDoc.revision() == revision0
+                     && sharedDoc.identity() == identity0
+                     && ws.staleGuerreroArcCount() == 0
+                     && workbench.statusText().contains ("no stale arcs"),
+                 "Lab workspace: the host's undo moves the same history and clears staleness",
+                 workbench.statusText());
+
+        // A lab New composition is a labelled commit on the shared document;
+        // the workbench status follows the same revision.
+        compositionlab::StarterOptions options;
+        options.name = "Workspace starter";
+        lab.createStarter (options);
+        t.check (sharedDoc.revision() == revision0 + 1
+                     && sharedDoc.composition().name == "Workspace starter"
+                     && sharedDoc.nextUndoLabel() == "New composition"
+                     && ws.staleGuerreroArcCount() == 1,
+                 "Lab workspace: a lab edit commits the shared history and marks the projection stale",
+                 juce::String ((juce::int64) sharedDoc.revision()));
+        t.check (workbench.statusText().contains ("revision "
+                     + juce::String ((juce::int64) sharedDoc.revision())),
+                 "Lab workspace: the workbench follows a lab edit's revision",
+                 workbench.statusText());
+
+        lab.undoDocument();
+        t.check (sharedDoc.revision() == revision0
+                     && sharedDoc.identity() == identity0
+                     && sharedDoc.nextRedoLabel() == "New composition"
+                     && ws.staleGuerreroArcCount() == 0,
+                 "Lab workspace: undoing the lab edit restores the projected identity",
+                 juce::String (ws.staleGuerreroArcCount()));
+
+        lab.redoDocument();
+        t.check (sharedDoc.revision() == revision0 + 1
+                     && ws.staleGuerreroArcCount() == 1,
+                 "Lab workspace: redoing the lab edit marks the projection stale again");
+
+        ws.showPerformanceWorkspace();
+        t.check (! ws.isLabWorkspaceActiveForTest() && ! labWs->isVisible()
+                     && ws.labWorkspaceCreatedCountForTest() == 1,
+                 "Lab workspace: returning to Performance hides the lab without rebuilding it");
+    }
+#else
+    juce::ignoreUnused (t);
+#endif
 #else
     juce::ignoreUnused (t);
 #endif

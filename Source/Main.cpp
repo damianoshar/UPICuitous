@@ -4,12 +4,17 @@
 #include "RecoveryRepository.h"
 #include "SelfTests/SelfTest.h"
 
+#if GUERRERO_INTEGRATION && UPIC_LAB_WORKSPACE
+#include "LabWorkspace.h"
+#endif
+
 #if GUERRERO_INTEGRATION
 #include "guerrero/core/CompositionIO.h"
 #endif
 
 #include <iostream>
 #include <atomic>
+#include <cmath>
 
 #ifndef UPIC_ALLOW_TEST_HOOKS
  #define UPIC_ALLOW_TEST_HOOKS 1
@@ -173,6 +178,141 @@ static int checkHandoffDocument (const juce::String&)
 }
 #endif // GUERRERO_INTEGRATION
 
+// Headless workspace check: the unified application's laboratory workspace
+// shares one Guerrero document, one history and one audio owner with the
+// Performance workspace and the workbench. It creates the lab once, switches
+// between the workspaces and moves the shared history from both surfaces.
+//
+// The check needs both the Guerrero engine and the lab workspace: the lab is
+// a desktop CMake Guerrero build feature (UPIC_LAB_WORKSPACE).
+#if GUERRERO_INTEGRATION && UPIC_LAB_WORKSPACE
+static int checkLabWorkspace (const juce::String&)
+{
+    guerrero::Composition c;
+    c.name = "workspace-check";
+    c.tempoMap.push_back ({ guerrero::RationalBeatTime (0, 1), 120.0 });
+
+    guerrero::EnvelopeCurve env;
+    env.id = 1;
+    env.name = "env";
+    env.knots = { { 0.0, std::log2 (100.0), 1.0, 0 },
+                  { 4.0, std::log2 (100.0), 1.0, 0 } };
+    c.envelopes = { env };
+
+    guerrero::SeedCurve seed;
+    seed.id = 2;
+    seed.name = "seed";
+    seed.lowerEnvelopeId = 1;
+    seed.knots = { { 0.0, std::log2 (200.0), 1.0, 0 },
+                   { 4.0, std::log2 (200.0), 1.0, 0 } };
+    c.seeds = { seed };
+
+    guerrero::Thread thread;
+    thread.id = 3;
+    thread.name = "thread";
+    thread.sourceSeedId = 2;
+    thread.knots = { { 0.0, std::log2 (220.0), 1.0, 0 },
+                     { 2.0, std::log2 (440.0), 1.0, 0 } };
+    c.threads = { thread };
+
+    MainComponent component;
+    component.setSize (1280, 800);
+    component.setGuerreroCompositionForTest (c);
+    const int projected = component.projectGuerreroCompositionForTest();
+    const int stale0 = component.staleGuerreroArcCount();
+    std::cout << "workspace: project " << projected << " arc(s), "
+              << stale0 << " stale\n";
+
+    bool ok = projected > 0 && stale0 == 0;
+
+    component.showLabWorkspace();
+    LabWorkspace* labWs = component.labWorkspaceForTest();
+    const bool labOk = labWs != nullptr
+                       && component.isLabWorkspaceActiveForTest()
+                       && component.labWorkspaceCreatedCountForTest() == 1
+                       && labWs->labComponent().hasComposition()
+                       && ! labWs->labComponent().isStandalonePlayback();
+    std::cout << "workspace: lab active="
+              << (component.isLabWorkspaceActiveForTest() ? "yes" : "no")
+              << " created=" << component.labWorkspaceCreatedCountForTest()
+              << " shared-document="
+              << ((labWs != nullptr && labWs->labComponent().hasComposition())
+                      ? "yes" : "no")
+              << " own-audio-engine="
+              << ((labWs != nullptr && labWs->labComponent().isStandalonePlayback())
+                      ? "yes" : "no")
+              << '\n';
+    ok = ok && labOk;
+
+    if (labWs != nullptr)
+    {
+        auto& doc = component.guerreroDocumentForTest();
+        auto& lab = labWs->labComponent();
+        const auto revision0 = doc.revision();
+        const auto identity0 = doc.identity();
+
+        compositionlab::StarterOptions options;
+        options.name = "Workspace check";
+        lab.createStarter (options);
+        const bool edited = doc.revision() == revision0 + 1
+                            && doc.composition().name == "Workspace check"
+                            && doc.nextUndoLabel() == "New composition"
+                            && component.staleGuerreroArcCount() == 1;
+
+        lab.undoDocument();
+        const bool undone = doc.revision() == revision0
+                            && doc.identity() == identity0
+                            && component.staleGuerreroArcCount() == 0;
+
+        lab.redoDocument();
+        const bool redone = doc.revision() == revision0 + 1
+                            && component.staleGuerreroArcCount() == 1;
+
+        component.undoGuerreroDocument();
+        const bool hostUndo = doc.revision() == revision0
+                              && doc.identity() == identity0
+                              && component.staleGuerreroArcCount() == 0;
+
+        std::cout << "history: lab-edit=" << (edited ? "stale" : "FAIL")
+                  << " lab-undo=" << (undone ? "fresh" : "FAIL")
+                  << " lab-redo=" << (redone ? "stale" : "FAIL")
+                  << " host-undo=" << (hostUndo ? "fresh" : "FAIL")
+                  << " revision=" << (juce::int64) doc.revision() << '\n';
+        ok = ok && edited && undone && redone && hostUndo;
+
+        component.showGuerreroWorkbench();
+        const bool wbOpen = component.guerreroWorkbenchForTest().isVisible()
+                            && component.getIndexOfChildComponent (
+                                   &component.guerreroWorkbenchForTest())
+                                   > component.getIndexOfChildComponent (labWs);
+        component.closeGuerreroWorkbench();
+        std::cout << "workbench: above-lab=" << (wbOpen ? "yes" : "no") << '\n';
+        ok = ok && wbOpen;
+
+        component.showPerformanceWorkspace();
+        const bool hidden = ! component.isLabWorkspaceActiveForTest();
+        component.showLabWorkspace();
+        const bool reused = hidden
+                            && component.labWorkspaceForTest() == labWs
+                            && component.labWorkspaceCreatedCountForTest() == 1;
+        std::cout << "workspace: re-entry reused=" << (reused ? "yes" : "no")
+                  << " created=" << component.labWorkspaceCreatedCountForTest()
+                  << '\n';
+        ok = ok && reused;
+    }
+
+    std::cout << (ok ? "OK the unified lab workspace shares one document, history and audio owner\n"
+                     : "FAIL the unified lab workspace checks failed\n");
+    return ok ? 0 : 1;
+}
+#else
+static int checkLabWorkspace (const juce::String&)
+{
+    std::cout << "FAIL the unified lab workspace is not compiled into this build\n";
+    return 1;
+}
+#endif // GUERRERO_INTEGRATION && UPIC_LAB_WORKSPACE
+
 class UpicApplication : public juce::JUCEApplication
 {
 public:
@@ -195,6 +335,13 @@ public:
         if (commandLine.contains("--document-check"))
         {
             if (checkHandoffDocument (commandLine) != 0)
+                std::exit (1);
+            quit();
+            return;
+        }
+        if (commandLine.contains("--lab-workspace-check"))
+        {
+            if (checkLabWorkspace (commandLine) != 0)
                 std::exit (1);
             quit();
             return;

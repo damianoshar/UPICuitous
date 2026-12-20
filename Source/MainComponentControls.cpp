@@ -3075,6 +3075,12 @@ void MainComponent::raiseCollapseControls()
     // Opening a surface changes what Panels has to close, so the Panels face
     // is refreshed here too - every tool-show path already calls this.
     syncPanelsToggle();
+#if GUERRERO_INTEGRATION && UPIC_LAB_WORKSPACE
+    // Phase 3: the lab workspace is a full-window surface above the shell's
+    // strip. Lifting the collapse controls here would put them over the lab.
+    if (activeWorkspace == Workspace::lab)
+        return;
+#endif
     if (clearOverlay.isVisible())
         return;
 #if GUERRERO_INTEGRATION

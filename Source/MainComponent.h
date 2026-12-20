@@ -73,6 +73,15 @@
  #define GUERRERO_INTEGRATION 0
 #endif
 
+// Phase 3: the composition laboratory workspace inside the host shell. Defined
+// to 1 by the root CMakeLists.txt for the desktop Guerrero build only; the
+// Projucer app, the plugin and Android keep the shell without the lab files.
+#ifndef UPIC_LAB_WORKSPACE
+ #define UPIC_LAB_WORKSPACE 0
+#endif
+
+class LabWorkspace;
+
 //==============================================================================
 // WP7: the audio preview routes moved to their own owner in R6.3
 // (`Source/PreviewRouter.h`): the token, the ordinary record and the table.
@@ -1413,6 +1422,11 @@ private:
     juce::TextButton stemsBtn{ "Stems" };
     juce::TextButton clearBtn{ "Clear" };
     juce::TextButton menuBtn{ "File" };
+#if GUERRERO_INTEGRATION && UPIC_LAB_WORKSPACE
+    // Phase 3: the Performance | Lab workspace switch in the permanent strip.
+    juce::TextButton workspacePerfBtn{ "Performance" };
+    juce::TextButton workspaceLabBtn{ "Lab" };
+#endif
     juce::TextButton audioBtn{ "Audio" };
     juce::TextButton settingsBtn{ "Settings" };
     juce::ToggleButton loopBtn{ "Loop" }, seqBtn{ "Seq" }, revPlayBtn{ "Rev" }, pressBtn{ "Pressure" }, scrubBtn{ "Scrub" };
@@ -1502,6 +1516,19 @@ private:
     void updateFocusButtons();
     juce::Rectangle<int> permanentStripBounds;
     int toolbarRows = 0;
+
+#if GUERRERO_INTEGRATION && UPIC_LAB_WORKSPACE
+    // Phase 3: the unified workspace. Performance is the host shell; Lab is
+    // the composition laboratory over the same shared GuerreroDocument. The
+    // lab workspace is built on first entry and reused; the host components
+    // and the audio host stay alive underneath.
+    enum class Workspace { performance, lab };
+    Workspace activeWorkspace = Workspace::performance;
+    std::unique_ptr<LabWorkspace> labWorkspace;
+    int labWorkspaceCreatedCount = 0;
+    void refreshWorkspaceButtons();
+    void closeHostOverlaysForLab();
+#endif
     static bool sessionSettingsPersistent;
     juce::ToggleButton* ensureGroupToggle (const juce::String& group);
     void saveSessionSettings() const;
@@ -1991,6 +2018,10 @@ private:
     // Guerrero import is declared in the public section below.
     void exportStems();               // one WAV per voice into a folder
     void flash(const juce::String& m); // transient status message (4s)
+    // Phase 3: the one File menu. The strip's File button and the lab
+    // workspace header's File button open the same menu under their own
+    // target component.
+    void showFileMenu (juce::Component* target);
     void startPlayback(), stopPlayback(bool fromAudio = false);
     void renderWav();
     // v1.33.4 (L15): the save with a file chooser. `onDone` is called with
@@ -2123,6 +2154,26 @@ public:
     // document and page. Called when it opens, after its edits, and when a
     // file command it started finishes.
     void refreshGuerreroWorkbench();
+
+    // Phase 3: resync the lab workspace (when it exists) after a change made
+    // outside the laboratory. A no-op when the lab workspace is not built.
+    void refreshLabWorkspaceFromDocument();
+
+#if UPIC_LAB_WORKSPACE
+    // Phase 3: the unified workspace. Performance is the host shell; Lab is
+    // the composition laboratory over the same shared document, one history
+    // and one audio owner.
+    void showLabWorkspace();
+    void showPerformanceWorkspace();
+    bool isLabWorkspaceActive() const;
+    int  labWorkspaceCreationCount() const { return labWorkspaceCreatedCount; }
+#if UPIC_ALLOW_TEST_HOOKS
+    // Test hooks for the workspace self-test and --lab-workspace-check.
+    LabWorkspace* labWorkspaceForTest() { return labWorkspace.get(); }
+    bool isLabWorkspaceActiveForTest() const { return isLabWorkspaceActive(); }
+    int  labWorkspaceCreatedCountForTest() const { return labWorkspaceCreatedCount; }
+#endif
+#endif
 
     // Remove and destroy the parameter dialog if one is open. Safe to call
     // when nothing is open.

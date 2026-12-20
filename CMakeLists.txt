@@ -289,6 +289,8 @@ if (UPIC_BUILD_COMPOSITION_LAB AND GUERRERO_AVAILABLE)
         "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/ImageDecode.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/ImageDecode.h"
         "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/LabJuce.h"
+        "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/LabWorkspace.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/LabWorkspace.h"
         "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/ModulationPanel.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/ModulationPanel.h"
         "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/PlaybackEngine.cpp"
@@ -397,6 +399,12 @@ if (UPIC_BUILD_COMPOSITION_LAB AND GUERRERO_AVAILABLE)
         juce::juce_data_structures
         juce::juce_recommended_config_flags
         juce::juce_recommended_warning_flags)
+
+    # Phase 3: the unified application's host target links the lab UI module
+    # and compiles the workspace shell (desktop CMake Guerrero build only;
+    # the Projucer app, plugin and Android lists do not see it).
+    target_link_libraries(UPICuitous PRIVATE upic_lab_ui)
+    target_compile_definitions(UPICuitous PRIVATE UPIC_LAB_WORKSPACE=1)
 
     install(TARGETS CompositionLab RUNTIME DESTINATION bin BUNDLE DESTINATION .)
 endif()

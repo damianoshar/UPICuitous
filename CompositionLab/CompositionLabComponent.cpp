@@ -439,6 +439,11 @@ void CompositionLabComponent::setDocument (upic::GuerreroDocument* newDocument)
         playButton.setEnabled (false);
         exportButton.setEnabled (false);
         saveButton.setEnabled (false);
+        status.setText ("Create or load a composition to begin.",
+                        juce::dontSendNotification);
+        // Entering the lab with no document offers the starter / open flow.
+        // The start screen cannot be cancelled: there is nothing behind it.
+        showStartScreen();
         return;
     }
 
@@ -447,6 +452,32 @@ void CompositionLabComponent::setDocument (upic::GuerreroDocument* newDocument)
     exportButton.setEnabled (true);
     saveButton.setEnabled (true);
     hideStartScreen();
+    status.setText ("Document: "
+                        + juce::String ((int) document->composition().events.size())
+                        + " events, revision "
+                        + juce::String ((juce::int64) document->revision()),
+                    juce::dontSendNotification);
+}
+
+void CompositionLabComponent::refreshFromDocument()
+{
+    if (! hasComposition())
+        return;
+
+    if (playback != nullptr && playback->isPlaying())
+        stopPlayback();
+    hasSample = false;
+    pouredBatches.clear();
+
+    syncDocumentViews (true);
+    playButton.setEnabled (true);
+    exportButton.setEnabled (true);
+    saveButton.setEnabled (true);
+    if (startScreen.isVisible())
+        hideStartScreen();
+    else
+        resized();
+    scoreView.repaint();
     status.setText ("Document: "
                         + juce::String ((int) document->composition().events.size())
                         + " events, revision "
@@ -999,6 +1030,18 @@ bool CompositionLabComponent::keyPressed (const juce::KeyPress& key)
 {
     const auto mods = key.getModifiers();
     const auto code = key.getKeyCode();
+    // Escape closes the start screen when there is a document behind it
+    // (the same rule as its Cancel button); with no document it is the only
+    // surface in the workspace.
+    if (code == juce::KeyPress::escapeKey)
+    {
+        if (startScreen.isVisible() && hasComposition())
+        {
+            hideStartScreen();
+            return true;
+        }
+        return false;
+    }
     const auto lower = code >= 'A' && code <= 'Z' ? code + ('a' - 'A') : code;
     if (mods.isCommandDown() && ! mods.isShiftDown() && lower == 'z')
     {
@@ -1023,6 +1066,21 @@ void CompositionLabComponent::togglePlayback()
     if (! hasComposition())
     {
         status.setText ("Load a composition first.", juce::dontSendNotification);
+        return;
+    }
+
+    // The unified app's host owns the audio device. This component never
+    // constructs its own PlaybackEngine there (no second AudioDeviceManager);
+    // the host adapter is asked through onPlayRequested.
+    if (! standalonePlayback)
+    {
+        if (onPlayRequested != nullptr)
+        {
+            onPlayRequested();
+            return;
+        }
+        status.setText ("Playback needs the shared host audio.",
+                        juce::dontSendNotification);
         return;
     }
 
