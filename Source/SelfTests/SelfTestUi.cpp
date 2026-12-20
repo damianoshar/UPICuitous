@@ -811,6 +811,24 @@ void upic::runWidgetChecks (upic::SelfTest& t)
                && upic::buttonIcons::drawableFor (*sine) != nullptr
                && upic::buttonIcons::compactShapeButton (*sine),
                "a narrow preset keeps its caption and gains its shape");
+
+        // D1: the tool selector lists Polyline as item 7 and maps its id to
+        // the Polyline tool; the selector draws the new icon.
+        auto* toolBox = dynamic_cast<juce::ComboBox*> (findByName (mc, "toolBox"));
+        check (toolBox != nullptr && toolBox->getNumItems() == 7
+               && toolBox->getItemId (6) == 7
+               && toolBox->getItemText (6) == "Polyline",
+               "D1 the tool selector lists Polyline as item 7",
+               toolBox != nullptr ? juce::String (toolBox->getNumItems()) + " items"
+                                  : juce::String ("no toolBox"));
+        if (toolBox != nullptr)
+        {
+            toolBox->setSelectedId (7, juce::sendNotificationSync);
+            check (SelfTestAccess::scoreEditor (mc).getTool() == ScoreEditor::Polyline
+                   && upic::buttonIcons::toolDrawable (*toolBox) != nullptr,
+                   "D1 tool id 7 maps to the Polyline tool and draws its icon",
+                   juce::String ((int) SelfTestAccess::scoreEditor (mc).getTool()));
+        }
     }
 
 }

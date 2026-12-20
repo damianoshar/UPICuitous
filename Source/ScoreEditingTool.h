@@ -55,6 +55,10 @@ namespace upic
             // a touch.
             int pointerId = 0;
             bool isTouch = false;
+
+            // How many clicks this press is (2 = the second press of a
+            // double-click). Multi-click tools use it to finish a gesture.
+            int clickCount = 1;
         };
 
         //================ the tool ==========================================

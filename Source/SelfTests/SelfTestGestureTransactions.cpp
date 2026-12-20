@@ -481,6 +481,104 @@ void upic::runGestureTransactionChecks (SelfTest& t)
                juce::String (rig.revisionMoves));
     }
 
+    // --- D1: the polyline's transaction ---------------------------------------------
+    {
+        Rig rig;
+        rig.ed.setSnap (false);
+        rig.ed.setTool (ScoreEditor::Polyline);
+        const juce::Point<float> p0 (100.0f, 100.0f);
+        const juce::Point<float> p1 (200.0f, 150.0f);
+
+        down (rig, p0); up (rig, p0, p0);
+        down (rig, p1); up (rig, p1, p1);
+
+        check (rig.dispatcher.isCommandOpen()
+               && rig.dispatcher.commandLabel() == "Draw a polyline",
+               "D1 the polyline opens one labelled transaction",
+               rig.dispatcher.commandLabel());
+        check (rig.epochMoves == 0 && rig.revisionMoves == 0,
+               "D1 the polyline's vertices stay temporary",
+               juce::String (rig.epochMoves) + " / " + juce::String (rig.revisionMoves));
+
+        rig.ed.keyPressed (juce::KeyPress (juce::KeyPress::escapeKey));
+
+        check (rig.page.arcs.empty() && rig.steps == 0,
+               "D1 Esc cancels the polyline with no arc and no undo step",
+               juce::String (rig.page.arcs.size()) + " arcs, " + juce::String (rig.steps) + " steps");
+        check (rig.epochMoves == 0 && rig.revisionMoves == 0
+               && ! rig.dispatcher.isCommandOpen(),
+               "D1 Esc closes the polyline transaction without touching the model",
+               juce::String (rig.epochMoves) + " / " + juce::String (rig.revisionMoves));
+    }
+
+    {
+        Rig rig;
+        rig.ed.setSnap (false);
+        rig.ed.setTool (ScoreEditor::Polyline);
+        const juce::Point<float> p0 (100.0f, 100.0f);
+        const juce::Point<float> p1 (200.0f, 150.0f);
+        const juce::Point<float> p2 (300.0f, 120.0f);
+        const juce::ModifierKeys right (juce::ModifierKeys::rightButtonModifier);
+
+        down (rig, p0); up (rig, p0, p0);
+        down (rig, p1); up (rig, p1, p1);
+        down (rig, p2, right); up (rig, p2, p2, right);
+
+        check (rig.page.arcs.empty() && rig.steps == 0,
+               "D1 right-click cancels the polyline with no arc and no undo step",
+               juce::String (rig.page.arcs.size()) + " arcs, " + juce::String (rig.steps) + " steps");
+        check (rig.epochMoves == 0 && rig.revisionMoves == 0
+               && ! rig.dispatcher.isCommandOpen(),
+               "D1 right-click closes the polyline transaction without touching the model",
+               juce::String (rig.epochMoves) + " / " + juce::String (rig.revisionMoves));
+    }
+
+    {
+        Rig rig;
+        rig.ed.setSnap (false);
+        rig.ed.setTool (ScoreEditor::Polyline);
+        const juce::Point<float> p0 (100.0f, 100.0f);
+        const juce::Point<float> p1 (200.0f, 150.0f);
+        const juce::Point<float> p2 (300.0f, 120.0f);
+
+        down (rig, p0); up (rig, p0, p0);
+        down (rig, p1); up (rig, p1, p1);
+        down (rig, p2); up (rig, p2, p2);
+        rig.ed.keyPressed (juce::KeyPress (juce::KeyPress::returnKey));
+
+        check (rig.steps == 1 && rig.lastStepLabel == "Draw a polyline"
+               && ! rig.dispatcher.isCommandOpen(),
+               "D1 the finished polyline is one undo step, labelled",
+               rig.lastStepLabel + " (" + juce::String (rig.steps) + ")");
+        check (rig.revisionMoves == 1 && rig.epochMoves == 1 && rig.page.arcs.size() == 1,
+               "D1 the finished polyline changes the document once",
+               juce::String (rig.revisionMoves) + " / " + juce::String (rig.epochMoves));
+    }
+
+    {
+        // at the arc limit the polyline is refused before mutating anything
+        Rig rig;
+        for (int i = 1; i <= upic::limits::kMaxArcsPerPage; ++i)
+            rig.addPointArc (i, 1.0, 440.0);
+        const int nextBefore = rig.page.nextArcId;
+        rig.ed.setSnap (false);
+        rig.ed.setTool (ScoreEditor::Polyline);
+        const juce::Point<float> p0 (100.0f, 100.0f);
+        const juce::Point<float> p1 (200.0f, 150.0f);
+
+        down (rig, p0); up (rig, p0, p0);
+        down (rig, p1); up (rig, p1, p1);
+        rig.ed.keyPressed (juce::KeyPress (juce::KeyPress::returnKey));
+
+        check ((int) rig.page.arcs.size() == upic::limits::kMaxArcsPerPage
+               && rig.page.nextArcId == nextBefore && rig.steps == 0
+               && rig.revisionMoves == 0 && ! rig.dispatcher.isCommandOpen(),
+               "D1 a refused polyline leaves the page, the document and the undo history alone",
+               juce::String ((int) rig.page.arcs.size()) + " arcs, "
+                   + juce::String (rig.steps) + " steps, "
+                   + juce::String (rig.revisionMoves) + " revisions");
+    }
+
     // --- the release path's cost ---------------------------------------------------
     //
     // Section 25 asks for the mouse-release behaviour to be profiled: "large

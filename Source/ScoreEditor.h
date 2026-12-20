@@ -22,6 +22,7 @@ namespace upic
     {
         class FreehandTool;
         class LineTool;
+        class PolylineTool;
         class SelectTool;
         class EraseTool;
         class ZoneTool;
@@ -51,7 +52,7 @@ namespace upic
 class ScoreEditor : public juce::Component, public juce::Timer
 {
 public:
-    enum Tool { Draw = 0, Line, SineStroke, Select, Erase, Zone };
+    enum Tool { Draw = 0, Line, SineStroke, Select, Erase, Zone, Polyline };
 
     ScoreEditor();
 
@@ -402,6 +403,7 @@ private:
     // friends.
     friend class upic::score_tools::FreehandTool;
     friend class upic::score_tools::LineTool;
+    friend class upic::score_tools::PolylineTool;
     friend class upic::score_tools::SelectTool;
     friend class upic::score_tools::EraseTool;
     friend class upic::score_tools::ZoneTool;
@@ -457,6 +459,7 @@ private:
     // that began the gesture owns it until the pointer is released.
     std::unique_ptr<upic::score_tools::EditingTool> freehandTool;   // Draw and SineStroke
     std::unique_ptr<upic::score_tools::EditingTool> lineTool;
+    std::unique_ptr<upic::score_tools::EditingTool> polylineTool;
     std::unique_ptr<upic::score_tools::EditingTool> selectTool;
     std::unique_ptr<upic::score_tools::EditingTool> eraseTool;
     std::unique_ptr<upic::score_tools::EditingTool> zoneTool;
@@ -478,6 +481,10 @@ private:
     using StrokePt = upic::score_render::StrokePoint;
     std::vector<StrokePt> strokePts;
     std::optional<juce::Point<float>> lineAnchor;
+    // D1: the polyline in progress - the vertices placed so far and the
+    // pointer's rubber-band position. Non-empty vertices = a gesture is open.
+    std::vector<juce::Point<float>> polylinePts;
+    std::optional<juce::Point<float>> polylineHover;
     juce::Point<float> lastMouse, moveStartPos, zoneStart, zoneCur;
     std::map<int, std::vector<upic::ArcPoint>> moveStartMap;
 
@@ -511,6 +518,17 @@ private:
     float curPress(const juce::MouseEvent& e) const;
 
     juce::Rectangle<float> plotArea() const;
+
+    // D1: clamp a screen position to the plot (polyline vertices and hover).
+    juce::Point<float> clampToPlot (juce::Point<float> p) const;
+
+    // D1: the multi-click polyline's state and exits. The tool places the
+    // vertices; the canvas owns the gesture transaction and the commit.
+    bool polylineInProgress() const;
+    bool commitPolyline (const std::vector<juce::Point<float>>& pts);
+    bool finishPolyline();
+    void cancelPolyline();
+    bool removeLastPolylineVertex();
 
     // The mapper the renderer draws with: the plot's rectangle and the
     // mapping between the page's time/pitch and the screen. The editor and
@@ -647,6 +665,20 @@ private:
     // sieve, or the chromatic snap.) Asked BEFORE the quantisation, at the
     // drawn position.
     bool pitchMagnetAt (double t, double f) const;
+
+    // D1: the one commit path for sampled curves. `points` are in page
+    // coordinates; the helper checks the arc cap, applies the current
+    // material defaults, sorts/clamps/spaces the points, simplifies only
+    // when asked (freehand), thins to kMaxPointsPerArc, applies the sine
+    // overlay when asked, runs the magnets/quantisation and pushes the arc.
+    // `noun` names the curve in the thinning notice ("stroke", "polyline").
+    upic::Arc makeDefaultArc() const;
+    void quantiseArcWithMagnets (upic::Arc& a);
+    bool commitCurve (std::vector<upic::ArcPoint> points,
+                      const juce::String& noun,
+                      const juce::String& shortNotice,
+                      bool simplify,
+                      bool sineOverlay = false);
 
     bool commitStroke();
 

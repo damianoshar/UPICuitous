@@ -313,6 +313,26 @@ namespace upic
                 g.setColour(juce::Colour(upic::score_gesture_theme::look().ink).withAlpha(0.7f));
                 g.drawLine(s.lineAnchor.x, s.lineAnchor.y, s.lastMouse.x, s.lastMouse.y, 1.5f);
             }
+            // D1: the polyline in progress - the segments placed so far and the
+            // rubber band from the last vertex to the pointer.
+            if (s.polylinePts != nullptr && ! s.polylinePts->empty())
+            {
+                juce::Path p; bool first = true;
+                for (const auto& q : *s.polylinePts)
+                {
+                    if (first) { p.startNewSubPath (q); first = false; }
+                    else p.lineTo (q);
+                }
+                g.setColour (juce::Colour (upic::score_gesture_theme::look().ink).withAlpha (0.9f));
+                g.strokePath (p, juce::PathStrokeType (1.5f, juce::PathStrokeType::beveled,
+                                                       juce::PathStrokeType::rounded));
+                if (s.hasPolylineHover)
+                {
+                    const auto last = s.polylinePts->back();
+                    g.setColour (juce::Colour (upic::score_gesture_theme::look().ink).withAlpha (0.7f));
+                    g.drawLine (last.x, last.y, s.polylineHover.x, s.polylineHover.y, 1.5f);
+                }
+            }
             if (s.drawingZone) // zone rubber rectangle
             {
                 g.setColour(juce::Colour(upic::score_gesture_theme::look().ink).withAlpha(0.5f));
@@ -425,6 +445,7 @@ namespace upic
                     ? juce::String("SAMPLE tab: drawn arcs play the slot; Pitch sets how they transpose it  |  Del: delete  |  Tool=") + s.toolName
                     : juce::String("Draw: drag  |  R-click: menu  |  Shift-click: cycle  |  Ctrl+A: all  |  Ctrl+D: dup  |  Del: delete  |  Tool=") + s.toolName;
             if (s.zoneTool) hint = "Zone: drag a magnetic region (inherits sieve + grid + stick)  |  drag inside to move, an edge to resize  |  R-click: sieve / grid / stick  |  Del: remove  |  Tool=Zone";
+            if (s.polylineTool) hint = "Polyline: click to add a point  |  double-click or Enter: finish  |  Backspace: remove last point  |  Esc / R-click: cancel  |  Shift: 0/45/90  |  Tool=Polyline";
             if (s.sieveOn && s.sieveR != nullptr)
             {
                 hint += "  |  SIEVE (global) m" + juce::String(s.sieveM) + "{";

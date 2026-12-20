@@ -85,6 +85,7 @@ namespace upic
             juce::String workspaceCaption;
             juce::String toolName;
             bool zoneTool = false;    // the Zone tool has its own hint
+            bool polylineTool = false; // the Polyline tool has its own hint
             double curRef = kDefaultRefFreq;
             int selectedZone = -1;
 
@@ -93,6 +94,9 @@ namespace upic
             const std::vector<StrokePoint>* strokePts = nullptr;
             bool hasLineAnchor = false;
             juce::Point<float> lineAnchor;
+            const std::vector<juce::Point<float>>* polylinePts = nullptr;
+            bool hasPolylineHover = false;
+            juce::Point<float> polylineHover;
             juce::Point<float> lastMouse;
             bool drawingZone = false;
             juce::Rectangle<float> zoneRubberRect;

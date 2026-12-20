@@ -628,6 +628,72 @@ void upic::runScoreRenderChecks (SelfTest& t)
                    + themed.toDisplayString (true));
     }
 
+    // --- D1: the polyline in progress -------------------------------------------
+    {
+        Rig rig;
+        rig.ed.setShowGrid (false);
+        rig.ed.setSnap (false);
+        rig.ed.setTool (ScoreEditor::Polyline);
+
+        const juce::Point<float> p0 (100.0f, 100.5f);
+        const juce::Point<float> p1 (300.5f, 100.5f);
+        const juce::Point<float> p2 (300.5f, 250.5f);
+
+        // first click: the vertex is placed; the pointer at p1 draws the rubber band
+        rig.ed.mouseDown (event (rig.ed, p0, juce::ModifierKeys(), false, p0));
+        rig.ed.mouseUp (event (rig.ed, p0, juce::ModifierKeys(), false, p0));
+        rig.ed.mouseMove (event (rig.ed, p1, juce::ModifierKeys(), false, p1));
+
+        auto img = render (rig.ed);
+        const auto band = juce::Colour (0xff1e1e26)
+                              .overlaidWith (juce::Colour (upic::score_gesture_theme::look().ink).withAlpha (0.7f));
+        check (near (at (img, 200, 100), band),
+               "D1 the polyline's rubber band is drawn in the gesture ink",
+               at (img, 200, 100).toDisplayString (true) + " vs " + band.toDisplayString (true));
+
+        // second click at p1: the first segment is placed; the rubber band moves on
+        rig.ed.mouseDown (event (rig.ed, p1, juce::ModifierKeys(), false, p1));
+        rig.ed.mouseUp (event (rig.ed, p1, juce::ModifierKeys(), false, p1));
+        rig.ed.mouseMove (event (rig.ed, p2, juce::ModifierKeys(), false, p2));
+
+        img = render (rig.ed);
+        const auto placed = juce::Colour (0xff1e1e26)
+                                .overlaidWith (juce::Colour (upic::score_gesture_theme::look().ink).withAlpha (0.9f));
+        check (near (at (img, 200, 100), placed),
+               "D1 the polyline's placed segment is drawn in the gesture ink",
+               at (img, 200, 100).toDisplayString (true) + " vs " + placed.toDisplayString (true));
+        check (near (at (img, 300, 180), band),
+               "D1 the polyline's rubber band follows the pointer",
+               at (img, 300, 180).toDisplayString (true) + " vs " + band.toDisplayString (true));
+    }
+
+    {
+        // Shift constrains the rubber band to 90 degrees: a near-vertical
+        // pointer snaps to the last vertex's x.
+        Rig rig;
+        rig.ed.setShowGrid (false);
+        rig.ed.setSnap (false);
+        rig.ed.setTool (ScoreEditor::Polyline);
+        const juce::Point<float> p0 (100.5f, 100.5f);
+        const juce::Point<float> pNearVertical (95.0f, 250.0f);
+
+        rig.ed.mouseDown (event (rig.ed, p0, juce::ModifierKeys(), false, p0));
+        rig.ed.mouseUp (event (rig.ed, p0, juce::ModifierKeys(), false, p0));
+        rig.ed.mouseMove (event (rig.ed, pNearVertical,
+                                 juce::ModifierKeys (juce::ModifierKeys::shiftModifier),
+                                 false, p0));
+
+        const auto img = render (rig.ed);
+        const auto band = juce::Colour (0xff1e1e26)
+                              .overlaidWith (juce::Colour (upic::score_gesture_theme::look().ink).withAlpha (0.7f));
+        check (near (at (img, 100, 230), band),
+               "D1 Shift snaps the polyline's rubber band to 90 degrees",
+               at (img, 100, 230).toDisplayString (true) + " vs " + band.toDisplayString (true));
+        check (at (img, 97, 230) == juce::Colour (0xff1e1e26),
+               "D1 the unconstrained diagonal is not drawn",
+               at (img, 97, 230).toDisplayString (true));
+    }
+
     {
         Rig rig;
         rig.ed.setShowGrid (false);

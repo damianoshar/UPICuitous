@@ -964,6 +964,7 @@ void MainComponent::buildCombos()
     toolBox.addItem("Draw", 1); toolBox.addItem("Line", 2); toolBox.addItem("Sine", 3);
     toolBox.addItem("Select/Move", 4); toolBox.addItem("Erase", 5);
     toolBox.addItem("Sieve zone", 6);
+    toolBox.addItem("Polyline", 7);
     toolBox.setSelectedId(1, juce::dontSendNotification);
     toolBox.onChange = [this]{
         score.setTool((ScoreEditor::Tool)(toolBox.getSelectedId() - 1));

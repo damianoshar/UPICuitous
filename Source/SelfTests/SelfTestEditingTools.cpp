@@ -2,6 +2,7 @@
 #include "SelfTest.h"
 #include "SelfTestAccess.h"
 #include "../ScoreEditor.h"
+#include "../ScoreEditingTools.h"
 
 #include <cmath>
 
@@ -86,12 +87,12 @@ namespace
     // The pointer's events, the way the app's own UI tests do it.
     juce::MouseEvent event (ScoreEditor& ed, juce::Point<float> pos,
                              juce::ModifierKeys mods, bool dragged,
-                             juce::Point<float> downPos)
+                             juce::Point<float> downPos, int clickCount = 1)
     {
         const auto now = juce::Time::getCurrentTime();
         const auto src = juce::Desktop::getInstance().getMainMouseSource();
         return juce::MouseEvent (src, pos, mods, 1.0f,
-                                 0.0f, 0.0f, 0.0f, 0.0f, &ed, &ed, now, downPos, now, 1, dragged);
+                                 0.0f, 0.0f, 0.0f, 0.0f, &ed, &ed, now, downPos, now, clickCount, dragged);
     }
 
     void down (Rig& rig, juce::Point<float> pos,
@@ -110,6 +111,21 @@ namespace
              juce::ModifierKeys mods = juce::ModifierKeys())
     {
         rig.ed.mouseUp (event (rig.ed, pos, mods, false, downPos));
+    }
+
+    // D1: a complete click (press and release at the same spot), optionally
+    // with modifiers and a multi-click count (2 = the second click of a
+    // double-click).
+    void click (Rig& rig, juce::Point<float> pos,
+                juce::ModifierKeys mods = juce::ModifierKeys(), int clickCount = 1)
+    {
+        rig.ed.mouseDown (event (rig.ed, pos, mods, false, pos, clickCount));
+        rig.ed.mouseUp (event (rig.ed, pos, mods, false, pos, clickCount));
+    }
+
+    bool key (Rig& rig, int keyCode)
+    {
+        return rig.ed.keyPressed (juce::KeyPress (keyCode, juce::ModifierKeys(), 0));
     }
 }
 
@@ -417,6 +433,296 @@ void upic::runEditingToolChecks (SelfTest& t)
         check (rig.lastNotice == "The line is too short to draw - drag a little farther",
                "R5.4 the short line says so",
                rig.lastNotice);
+    }
+
+    // --- D1: the polyline and the Shift angle constraint -----------------------
+    {
+        // the constraint itself: nearest 45-degree step, same distance
+        const juce::Point<float> a (100.0f, 100.0f);
+        const auto h = upic::score_tools::constrainAngle45 (a, { 200.0f, 130.0f });
+        check (std::abs (h.y - a.y) < 1.0e-3f && std::abs (h.x - (a.x + std::sqrt (100.0f * 100.0f + 30.0f * 30.0f))) < 1.0e-2f,
+               "D1 Shift snaps a near-horizontal segment to 0 degrees",
+               juce::String (h.x, 2) + ", " + juce::String (h.y, 2));
+        const auto d = upic::score_tools::constrainAngle45 (a, { 200.0f, 190.0f });
+        check (std::abs ((d.x - a.x) - (d.y - a.y)) < 1.0e-2f && d.x > a.x,
+               "D1 Shift snaps a near-diagonal segment to 45 degrees",
+               juce::String (d.x, 2) + ", " + juce::String (d.y, 2));
+        const auto v = upic::score_tools::constrainAngle45 (a, { 95.0f, 250.0f });
+        check (std::abs (v.x - a.x) < 1.0e-3f && v.y > a.y + 100.0f,
+               "D1 Shift snaps a near-vertical segment to 90 degrees",
+               juce::String (v.x, 2) + ", " + juce::String (v.y, 2));
+    }
+
+    {
+        // three clicks (placed out of time order), finished with Enter
+        Rig rig;
+        rig.ed.setSnap (false);
+        rig.ed.setTool (ScoreEditor::Polyline);
+
+        const juce::Point<float> p0 (100.0f, 100.0f);
+        const juce::Point<float> p1 (200.0f, 150.0f);
+        const juce::Point<float> p2 (300.0f, 120.0f);
+
+        click (rig, p2);
+        check (rig.page.arcs.empty() && rig.editsStarted == 1
+               && rig.editsEnded == 0 && rig.lastLabel == "Draw a polyline",
+               "D1 the polyline opens one transaction on its first vertex",
+               rig.lastLabel + " (" + juce::String (rig.editsStarted) + "/"
+                   + juce::String (rig.editsEnded) + ")");
+        click (rig, p0);
+        click (rig, p1);
+        check (rig.page.arcs.empty() && rig.editsEnded == 0,
+               "D1 the polyline stays temporary until it is finished",
+               juce::String (rig.page.arcs.size()));
+
+        check (key (rig, juce::KeyPress::returnKey),
+               "D1 Enter is consumed by the polyline in progress");
+        check (rig.page.arcs.size() == 1,
+               "D1 Enter finishes the polyline",
+               juce::String (rig.page.arcs.size()));
+        if (rig.page.arcs.size() == 1)
+        {
+            const auto& pts = rig.page.arcs.front().points;
+            check (pts.size() == 3,
+                   "D1 the polyline keeps its three vertices",
+                   juce::String (pts.size()));
+            check (pts.size() == 3
+                   && pts[0].t < pts[1].t && pts[1].t < pts[2].t
+                   && std::abs (pts[0].t - rig.ed.xToTime (p0.x)) < 0.02
+                   && std::abs (pts[1].t - rig.ed.xToTime (p1.x)) < 0.02
+                   && std::abs (pts[2].t - rig.ed.xToTime (p2.x)) < 0.02,
+                   "D1 the polyline commits its points in time order",
+                   pts.size() == 3 ? juce::String (pts[0].t, 3) + " .. " + juce::String (pts[2].t, 3)
+                                   : juce::String ("wrong point count"));
+        }
+        check (rig.editsStarted == 1 && rig.editsEnded == 1
+               && rig.lastLabel == "Draw a polyline",
+               "D1 the polyline is one undo transaction, with its own label",
+               rig.lastLabel + " (" + juce::String (rig.editsStarted) + "/"
+                   + juce::String (rig.editsEnded) + ")");
+    }
+
+    {
+        // Backspace removes the last vertex
+        Rig rig;
+        rig.ed.setSnap (false);
+        rig.ed.setTool (ScoreEditor::Polyline);
+        const juce::Point<float> p0 (100.0f, 100.0f);
+        const juce::Point<float> p1 (200.0f, 150.0f);
+        const juce::Point<float> p2 (300.0f, 120.0f);
+
+        click (rig, p0);
+        click (rig, p1);
+        click (rig, p2);
+        check (key (rig, juce::KeyPress::backspaceKey),
+               "D1 Backspace is consumed by the polyline in progress");
+        key (rig, juce::KeyPress::returnKey);
+        check (rig.page.arcs.size() == 1 && rig.page.arcs.front().points.size() == 2,
+               "D1 Backspace removes the last vertex",
+               juce::String (rig.page.arcs.size()) + " arcs, "
+                   + (rig.page.arcs.empty() ? juce::String ("-")
+                                            : juce::String ((int) rig.page.arcs.front().points.size()) + " points"));
+        if (rig.page.arcs.size() == 1)
+        {
+            const auto& pts = rig.page.arcs.front().points;
+            check (pts.size() == 2
+                   && std::abs (pts.back().t - rig.ed.xToTime (p1.x)) < 0.02,
+                   "D1 the removed vertex is not committed",
+                   pts.empty() ? juce::String ("no points") : juce::String (pts.back().t, 3));
+        }
+    }
+
+    {
+        // Backspace on the only vertex cancels the gesture
+        Rig rig;
+        rig.ed.setSnap (false);
+        rig.ed.setTool (ScoreEditor::Polyline);
+        const juce::Point<float> p0 (100.0f, 100.0f);
+        click (rig, p0);
+        key (rig, juce::KeyPress::backspaceKey);
+        check (rig.page.arcs.empty() && rig.editsEnded == 0
+               && ! key (rig, juce::KeyPress::escapeKey),
+               "D1 Backspace on the only vertex cancels the polyline",
+               juce::String (rig.page.arcs.size()));
+        click (rig, p0);
+        check (rig.editsStarted == 2,
+               "D1 a polyline after a cancelled one opens a new transaction",
+               juce::String (rig.editsStarted));
+    }
+
+    {
+        // a single vertex cannot be finished
+        Rig rig;
+        rig.ed.setTool (ScoreEditor::Polyline);
+        click (rig, { 100.0f, 100.0f });
+        key (rig, juce::KeyPress::returnKey);
+        check (rig.page.arcs.empty() && rig.editsEnded == 0
+               && rig.lastNotice == "The polyline needs at least two points",
+               "D1 a one-vertex polyline does not commit",
+               rig.lastNotice);
+    }
+
+    {
+        // a double-click finishes without duplicating the last vertex
+        Rig rig;
+        rig.ed.setSnap (false);
+        rig.ed.setTool (ScoreEditor::Polyline);
+        const juce::Point<float> p0 (100.0f, 100.0f);
+        const juce::Point<float> p1 (200.0f, 150.0f);
+        const juce::Point<float> p2 (300.0f, 120.0f);
+
+        click (rig, p0);
+        click (rig, p1);
+        click (rig, p2);
+        click (rig, p2, juce::ModifierKeys(), 2);
+        check (rig.page.arcs.size() == 1
+               && rig.page.arcs.front().points.size() == 3
+               && rig.editsEnded == 1,
+               "D1 a double-click finishes the polyline without duplicating its last vertex",
+               juce::String (rig.page.arcs.size()) + " arcs, "
+                   + (rig.page.arcs.empty() ? juce::String ("-")
+                                            : juce::String ((int) rig.page.arcs.front().points.size()) + " points"));
+    }
+
+    {
+        // Esc cancels the polyline
+        Rig rig;
+        rig.ed.setTool (ScoreEditor::Polyline);
+        click (rig, { 100.0f, 100.0f });
+        click (rig, { 200.0f, 150.0f });
+        check (key (rig, juce::KeyPress::escapeKey),
+               "D1 Esc is consumed by the polyline in progress");
+        check (rig.page.arcs.empty() && rig.editsEnded == 0
+               && ! key (rig, juce::KeyPress::returnKey),
+               "D1 Esc cancels the polyline and leaves no arc",
+               juce::String (rig.page.arcs.size()));
+    }
+
+    {
+        // Shift snaps a line drag to 0 degrees
+        const juce::ModifierKeys shift (juce::ModifierKeys::shiftModifier);
+        Rig rig;
+        rig.ed.setSnap (false);
+        rig.ed.setTool (ScoreEditor::Line);
+        const juce::Point<float> p0 (100.0f, 100.0f);
+        const juce::Point<float> p1 (300.0f, 130.0f);
+        down (rig, p0);
+        drag (rig, p1, p0, shift);
+        up (rig, p1, p0, shift);
+        const auto end = upic::score_tools::constrainAngle45 (p0, p1);
+        check (rig.page.arcs.size() == 1,
+               "D1 a Shift line drag makes one arc",
+               juce::String (rig.page.arcs.size()));
+        if (rig.page.arcs.size() == 1)
+        {
+            const auto& pts = rig.page.arcs.front().points;
+            check (pts.size() >= 2
+                   && std::abs (pts.back().t - rig.ed.xToTime (end.x)) < 0.02
+                   && std::abs (pts.back().freq - rig.ed.yToFreq (end.y)) < 1.0e-6
+                   && std::abs (pts.back().freq - pts.front().freq) < 1.0e-6,
+                   "D1 Shift snaps a line drag to 0 degrees (horizontal)",
+                   pts.empty() ? juce::String ("no points") : juce::String (pts.back().t, 3));
+        }
+    }
+
+    {
+        // Shift snaps a line drag to 45 degrees
+        const juce::ModifierKeys shift (juce::ModifierKeys::shiftModifier);
+        Rig rig;
+        rig.ed.setSnap (false);
+        rig.ed.setTool (ScoreEditor::Line);
+        const juce::Point<float> p0 (100.0f, 100.0f);
+        const juce::Point<float> p1 (200.0f, 190.0f);
+        down (rig, p0);
+        drag (rig, p1, p0, shift);
+        up (rig, p1, p0, shift);
+        const auto end = upic::score_tools::constrainAngle45 (p0, p1);
+        check (rig.page.arcs.size() == 1,
+               "D1 a Shift line drag to 45 degrees makes one arc",
+               juce::String (rig.page.arcs.size()));
+        if (rig.page.arcs.size() == 1)
+        {
+            const auto& pts = rig.page.arcs.front().points;
+            check (pts.size() >= 2
+                   && std::abs ((end.x - p0.x) - (end.y - p0.y)) < 1.0e-2f
+                   && std::abs (pts.back().t - rig.ed.xToTime (end.x)) < 0.02
+                   && std::abs (pts.back().freq - rig.ed.yToFreq (end.y)) < 1.0e-3,
+                   "D1 Shift snaps a line drag to 45 degrees",
+                   pts.empty() ? juce::String ("no points") : juce::String (pts.back().t, 3));
+        }
+    }
+
+    {
+        // a near-vertical drag snaps to 90 degrees - a vertical line has no
+        // duration, so the line tool refuses it
+        const juce::ModifierKeys shift (juce::ModifierKeys::shiftModifier);
+        Rig rig;
+        rig.ed.setSnap (false);
+        rig.ed.setTool (ScoreEditor::Line);
+        const juce::Point<float> p0 (100.0f, 100.0f);
+        down (rig, p0);
+        drag (rig, { 90.0f, 300.0f }, p0, shift);
+        up (rig, { 90.0f, 300.0f }, p0, shift);
+        check (rig.page.arcs.empty()
+               && rig.lastNotice == "The line is too short to draw - drag a little farther",
+               "D1 Shift snaps a near-vertical line to 90 degrees (a vertical line has no duration)",
+               rig.lastNotice);
+    }
+
+    {
+        // Shift snaps each polyline segment from the previous vertex
+        const juce::ModifierKeys shift (juce::ModifierKeys::shiftModifier);
+        Rig rig;
+        rig.ed.setSnap (false);
+        rig.ed.setTool (ScoreEditor::Polyline);
+        const juce::Point<float> p0 (100.0f, 100.0f);
+        const juce::Point<float> p1 (200.0f, 130.0f);
+        const juce::Point<float> p2 (300.0f, 250.0f);
+
+        const auto v1 = upic::score_tools::constrainAngle45 (p0, p1);
+        const auto v2 = upic::score_tools::constrainAngle45 (v1, p2);
+
+        click (rig, p0);
+        click (rig, p1, shift);
+        click (rig, p2, shift);
+        key (rig, juce::KeyPress::returnKey);
+
+        check (rig.page.arcs.size() == 1,
+               "D1 a Shift polyline makes one arc",
+               juce::String (rig.page.arcs.size()));
+        if (rig.page.arcs.size() == 1)
+        {
+            const auto& pts = rig.page.arcs.front().points;
+            check (pts.size() == 3
+                   && std::abs (pts[1].t - rig.ed.xToTime (v1.x)) < 0.02
+                   && std::abs (pts[1].freq - rig.ed.yToFreq (v1.y)) < 1.0e-3
+                   && std::abs (pts[2].t - rig.ed.xToTime (v2.x)) < 0.02
+                   && std::abs (pts[2].freq - rig.ed.yToFreq (v2.y)) < 1.0e-3,
+                   "D1 Shift snaps each polyline segment to 0/45/90 degrees",
+                   pts.size() == 3 ? juce::String (pts[1].t, 3) + ", " + juce::String (pts[2].t, 3)
+                                   : juce::String ("wrong point count"));
+        }
+    }
+
+    {
+        // the arc limit refuses a polyline before mutating the page
+        Rig rig;
+        for (int i = 1; i <= upic::limits::kMaxArcsPerPage; ++i)
+            rig.addPointArc (i, 1.0, 440.0);
+        const int nextBefore = rig.page.nextArcId;
+        rig.ed.setSnap (false);
+        rig.ed.setTool (ScoreEditor::Polyline);
+        click (rig, { 100.0f, 100.0f });
+        click (rig, { 200.0f, 150.0f });
+        key (rig, juce::KeyPress::returnKey);
+        check ((int) rig.page.arcs.size() == upic::limits::kMaxArcsPerPage
+               && rig.page.nextArcId == nextBefore,
+               "D1 a polyline at the arc limit is refused before mutating the page",
+               juce::String ((int) rig.page.arcs.size()) + " arcs");
+        check (rig.lastNotice == "This page already holds "
+                   + juce::String (upic::limits::kMaxArcsPerPage)
+                   + " arcs (the limit) - delete one before drawing another",
+               "D1 the refused polyline says why", rig.lastNotice);
     }
 
     // --- the erase ---------------------------------------------------------------

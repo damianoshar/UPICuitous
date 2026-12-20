@@ -17,6 +17,7 @@ ScoreEditor::ScoreEditor()
         // R5.4: the canvas's tools - one per drawing mode.
         freehandTool = std::make_unique<upic::score_tools::FreehandTool> (*this);
         lineTool     = std::make_unique<upic::score_tools::LineTool> (*this);
+        polylineTool = std::make_unique<upic::score_tools::PolylineTool> (*this);
         selectTool   = std::make_unique<upic::score_tools::SelectTool> (*this);
         eraseTool    = std::make_unique<upic::score_tools::EraseTool> (*this);
         zoneTool     = std::make_unique<upic::score_tools::ZoneTool> (*this);
@@ -53,6 +54,7 @@ upic::score_tools::EditingTool* ScoreEditor::activeTool() const
         {
             case Draw: case SineStroke: return freehandTool.get();
             case Line:                   return lineTool.get();
+            case Polyline:               return polylineTool.get();
             case Select:                 return selectTool.get();
             case Erase:                  return eraseTool.get();
             case Zone:                   return zoneTool.get();
@@ -69,6 +71,7 @@ upic::score_tools::PointerInput ScoreEditor::pointerInput (const juce::MouseEven
         in.mods         = e.mods;
         in.pointerId    = e.source.getIndex();
         in.isTouch      = e.source.isTouch();
+        in.clickCount   = e.getNumberOfClicks();
         return in;
 }
 
@@ -79,6 +82,7 @@ void ScoreEditor::bind(upic::Page* p, std::vector<upic::Waveform>* w, double* pl
         // page-local; arc ids repeat between pages)
         selectedZone = -1;
         selArcs.clear();
+        if (polylineInProgress()) cancelPolyline();
         drawingZone = false; movingArc = false; scrubbing = false;
         draggingZone = false; zoneHandle = 0; zoneDragId = -1;
         repaint();
@@ -114,7 +118,10 @@ juce::Rectangle<float> ScoreEditor::playheadHandleRect() const
     }
 
 void ScoreEditor::setTool(Tool t)
-{ tool = t; if (t != Zone) selectedZone = -1; repaint(); }
+{
+        if (t != tool && polylineInProgress()) cancelPolyline();
+        tool = t; if (t != Zone) selectedZone = -1; repaint();
+}
 
 ScoreEditor::Tool ScoreEditor::getTool() const
 { return tool; }
@@ -185,6 +192,7 @@ void ScoreEditor::setLayer(int m)
         // it gives it up.
         if (gestureTool != nullptr) gestureTool->cancel();
         gestureTool = nullptr;
+        if (polylineInProgress()) cancelPolyline();
         scrubbing = false;
         if (onSelect) onSelect(-1);
         repaint();
@@ -461,6 +469,17 @@ void ScoreEditor::mouseMove (const juce::MouseEvent& e)
         if (r.contains (e.position))
             onCursorMove (xToTime (e.position.x), yToFreq (e.position.y));
     }
+
+    // D1: the polyline's rubber band follows the pointer between clicks.
+    if (tool == Polyline && polylineInProgress())
+    {
+        auto p = clampToPlot (e.position);
+        if (e.mods.isShiftDown())
+            p = clampToPlot (upic::score_tools::constrainAngle45 (polylinePts.back(), p));
+        polylineHover = p;
+        lastMouse = p;
+        repaint();
+    }
 }
 
 void ScoreEditor::quantizeXY(double& t, double& f) const
@@ -728,6 +747,7 @@ void ScoreEditor::paint(juce::Graphics& g)
     s.workspaceCaption = workspaceCaption;
     s.toolName = toolName();
     s.zoneTool = (tool == Zone);
+    s.polylineTool = (tool == Polyline);
     s.curRef = curRef;
     s.selectedZone = selectedZone;
     s.eventMarkers = &guerreroEventMarkers;
@@ -736,6 +756,9 @@ void ScoreEditor::paint(juce::Graphics& g)
     s.strokePts = &strokePts;
     s.hasLineAnchor = lineAnchor.has_value();
     if (lineAnchor) s.lineAnchor = *lineAnchor;
+    s.polylinePts = &polylinePts;
+    s.hasPolylineHover = polylineHover.has_value();
+    if (polylineHover) s.polylineHover = *polylineHover;
     s.lastMouse = lastMouse;
     s.drawingZone = drawingZone;
     s.zoneRubberRect = zoneScreenRect();
@@ -906,6 +929,14 @@ bool ScoreEditor::keyPressed(const juce::KeyPress& k)
         const bool shift = k.getModifiers().isShiftDown();
         const int code = k.getKeyCode();
 
+        // D1: while a polyline is being placed, its keys own the gesture.
+        if (polylineInProgress())
+        {
+            if (code == juce::KeyPress::escapeKey) { cancelPolyline(); return true; }
+            if (code == juce::KeyPress::returnKey) { finishPolyline(); return true; }
+            if (code == juce::KeyPress::backspaceKey) { removeLastPolylineVertex(); return true; }
+        }
+
         if (code == juce::KeyPress::deleteKey || code == juce::KeyPress::backspaceKey)
         {
             if (tool == Zone && selectedZone >= 0) { deleteZone(selectedZone); return true; }
@@ -1017,6 +1048,18 @@ juce::Rectangle<float> ScoreEditor::plotArea() const
         return b;
     }
 
+juce::Point<float> ScoreEditor::clampToPlot (juce::Point<float> p) const
+{
+        const auto r = plotArea();
+        return { juce::jlimit (r.getX(), r.getRight(), p.x),
+                 juce::jlimit (r.getY(), r.getBottom(), p.y) };
+}
+
+bool ScoreEditor::polylineInProgress() const
+{
+        return ! polylinePts.empty();
+}
+
 juce::Rectangle<float> ScoreEditor::timeStripRect() const
 {
         auto r = plotArea();
@@ -1073,6 +1116,7 @@ void ScoreEditor::cancelInteraction()
         // started.
         if (gestureTool != nullptr) gestureTool->cancel();
         gestureTool = nullptr;
+        if (polylineInProgress()) cancelPolyline();
         scrubbing = false;
     }
 
@@ -1168,7 +1212,8 @@ juce::Rectangle<float> ScoreEditor::zoneRect(const upic::SieveZone& z) const
 juce::String ScoreEditor::toolName() const
 {
         switch (tool) { case Draw: return "Draw"; case Line: return "Line"; case SineStroke: return "Sine";
-                        case Select: return "Select"; case Erase: return "Erase"; case Zone: return "Zone"; }
+                        case Select: return "Select"; case Erase: return "Erase"; case Zone: return "Zone";
+                        case Polyline: return "Polyline"; }
         return "?";
     }
 
@@ -1642,12 +1687,44 @@ bool ScoreEditor::pitchMagnetAt(double t, double f) const
         return pitchMagnet (m, R, t, f);
     }
 
-bool ScoreEditor::commitStroke()
+upic::Arc ScoreEditor::makeDefaultArc() const
 {
-        if (!page) return false;
-        if (strokePts.size() < 2)
+        upic::Arc a;
+        a.id = page != nullptr ? page->nextArcId : 0;
+        a.waveformId = curWave; a.envelopeId = curEnv; a.intensity = curInten;
+        a.mode = curMode(); a.sampleId = curSampleId; a.refFreq = curRef;
+        a.stepDivisions = curStep;   // v1.32: the discrete frequency space
+        a.space = curSpace;           // v1.33: the frequency space
+        if (a.mode == 3)
         {
-            notice ("The stroke is too short to draw");
+            a.pmRatio = curPmRatio; a.pmIndex = curPmIndex;
+            a.pmIndexEnv = curPmIndexEnv; a.pmFeedback = curPmFeedback;
+            a.pmOps = curPmOps;
+        }
+        return a;
+}
+
+void ScoreEditor::quantiseArcWithMagnets (upic::Arc& a)
+{
+        // magnets: zone > sieve > chromatic snap, softened by stickiness;
+        // the time grid (global or zone) snaps t in the same call. The
+        // pitch is stepped into a staircase where a magnet was active.
+        std::vector<bool> magnetised;
+        magnetised.reserve (a.points.size());
+        for (auto& p : a.points) magnetised.push_back (pitchMagnetAt (p.t, p.freq));
+        quantiseArcPoints (a, magnetised);
+}
+
+bool ScoreEditor::commitCurve (std::vector<upic::ArcPoint> points,
+                               const juce::String& noun,
+                               const juce::String& shortNotice,
+                               bool simplify,
+                               bool sineOverlay)
+{
+        if (! page) return false;
+        if (points.size() < 2)
+        {
+            notice (shortNotice);
             return false;
         }
         // v1.33.4 (H13): the page's arc count is capped by the piece format.
@@ -1660,33 +1737,22 @@ bool ScoreEditor::commitStroke()
         bool added = false;
         {
         const juce::ScopedLock modelSl (modelLock != nullptr ? *modelLock : dummyLock);
-        // sort by x, convert to (t,f), drop duplicates in time
-        std::sort(strokePts.begin(), strokePts.end(), [](auto& a, auto& b){ return a.pos.x < b.pos.x; });
-        upic::Arc a;
-        a.id = page->nextArcId;
-        a.waveformId = curWave; a.envelopeId = curEnv; a.intensity = curInten;
-        a.mode = curMode(); a.sampleId = curSampleId; a.refFreq = curRef;
-        a.stepDivisions = curStep;   // v1.32: the discrete frequency space
-        a.space = curSpace;           // v1.33: the frequency space
-        if (a.mode == 3)
-        {
-            a.pmRatio = curPmRatio; a.pmIndex = curPmIndex;
-            a.pmIndexEnv = curPmIndexEnv; a.pmFeedback = curPmFeedback;
-            a.pmOps = curPmOps;
-        }
+        // sort by time, clamp to the page, drop duplicates in time
+        std::stable_sort (points.begin(), points.end(),
+                          [] (const upic::ArcPoint& a, const upic::ArcPoint& b) { return a.t < b.t; });
+        upic::Arc a = makeDefaultArc();
         double lastT = -1;
         const double minSpacing = minPointSpacingSec();
-        for (auto& q : strokePts)
+        for (auto& q : points)
         {
-            double t = juce::jlimit(0.0, page->durationSec, xToTime(q.pos.x));
+            double t = juce::jlimit (0.0, page->durationSec, q.t);
             if (t <= lastT + minSpacing) continue;   // the min spacing scales with the page
-            double f = yToFreq(q.pos.y);
-            a.points.push_back({ t, f, q.press });
+            a.points.push_back ({ t, q.freq, q.i });
             lastT = t;
         }
         if (a.points.size() < 2)
         {
-            notice ("The stroke is too short to draw");
+            notice (shortNotice);
             return false;
         }
         // simplify the raw freehand curve to a manageable control-point count
@@ -1696,7 +1762,7 @@ bool ScoreEditor::commitStroke()
         // to keep more of its points (the stroke is what gets saved, so this
         // is not only a drawing detail). Fine mode skips the simplification
         // altogether - every sampled point is kept.
-        if (! fineDrawing)
+        if (simplify && ! fineDrawing)
         {
             const double zoom = juce::jmax (1.0, juce::jmax (timeZoom, freqZoom));
             upic::simplifyArcPoints (a.points,
@@ -1713,10 +1779,10 @@ bool ScoreEditor::commitStroke()
             for (int i = 0; i < upic::limits::kMaxPointsPerArc; ++i)
                 thinned.push_back (a.points[(size_t) ((int) ((double) i * (n - 1) / (upic::limits::kMaxPointsPerArc - 1)) + 0.5)]);
             a.points = std::move (thinned);
-            notice ("The stroke had more than " + juce::String (upic::limits::kMaxPointsPerArc)
+            notice ("The " + noun + " had more than " + juce::String (upic::limits::kMaxPointsPerArc)
                     + " points (the limit) - it was thinned out");
         }
-        if (tool == SineStroke && a.points.size() > 3)
+        if (sineOverlay && a.points.size() > 3)
         {
             // fit a sine overlay: replace freq with sine between first/last freq
             double f0 = a.points.front().freq, f1 = a.points.back().freq;
@@ -1730,15 +1796,7 @@ bool ScoreEditor::commitStroke()
                 p.freq = std::pow(2.0, l);
             }
         }
-        // magnets: zone > sieve > chromatic snap, softened by stickiness;
-        // the time grid (global or zone) snaps t in the same call. The
-        // pitch is stepped into a staircase where a magnet was active.
-        {
-            std::vector<bool> magnetised;
-            magnetised.reserve (a.points.size());
-            for (auto& p : a.points) magnetised.push_back (pitchMagnetAt (p.t, p.freq));
-            quantiseArcPoints (a, magnetised);
-        }
+        quantiseArcWithMagnets (a);
         if (a.points.size() >= 2)
         {
             ++page->nextArcId;
@@ -1751,6 +1809,22 @@ bool ScoreEditor::commitStroke()
         return added;
     }
 
+bool ScoreEditor::commitStroke()
+{
+        if (!page) return false;
+        if (strokePts.size() < 2)
+        {
+            notice ("The stroke is too short to draw");
+            return false;
+        }
+        std::vector<upic::ArcPoint> pts;
+        pts.reserve (strokePts.size());
+        for (auto& q : strokePts)
+            pts.push_back ({ xToTime (q.pos.x), yToFreq (q.pos.y), q.press });
+        return commitCurve (std::move (pts), "stroke", "The stroke is too short to draw",
+                            true, tool == SineStroke);
+    }
+
 bool ScoreEditor::commitLine(juce::Point<float> p0, juce::Point<float> p1, float press)
 {
         if (!page) return false;
@@ -1761,9 +1835,6 @@ bool ScoreEditor::commitLine(juce::Point<float> p0, juce::Point<float> p1, float
                     + " arcs (the limit) - delete one before drawing another");
             return false;
         }
-        bool added = false;
-        {
-        const juce::ScopedLock modelSl (modelLock != nullptr ? *modelLock : dummyLock);
         double t0 = juce::jlimit(0.0, page->durationSec, xToTime(p0.x));
         double t1 = juce::jlimit(0.0, page->durationSec, xToTime(p1.x));
         if (std::abs(t1 - t0) < minLineLengthSec())
@@ -1772,46 +1843,81 @@ bool ScoreEditor::commitLine(juce::Point<float> p0, juce::Point<float> p1, float
             return false;
         }
         if (t1 < t0) { std::swap(t0, t1); std::swap(p0, p1); }
-        upic::Arc a; a.id = page->nextArcId;
-        a.waveformId = curWave; a.envelopeId = curEnv; a.intensity = curInten;
-        a.mode = curMode(); a.sampleId = curSampleId; a.refFreq = curRef;
-        a.stepDivisions = curStep;   // v1.32: the discrete frequency space
-        a.space = curSpace;           // v1.33: the frequency space
-        if (a.mode == 3)
-        {
-            a.pmRatio = curPmRatio; a.pmIndex = curPmIndex;
-            a.pmIndexEnv = curPmIndexEnv; a.pmFeedback = curPmFeedback;
-            a.pmOps = curPmOps;
-        }
         // subdivide line into ~ every 0.25s for later editing
         int n = juce::jlimit(2, 64, (int)std::ceil((t1 - t0) / 0.25));
+        std::vector<upic::ArcPoint> pts;
+        pts.reserve ((size_t) n + 1);
         for (int i = 0; i <= n; ++i)
         {
             double u = (double)i / n;
             float y = p0.y + (p1.y - p0.y) * (float)u;
             double t = t0 + (t1 - t0) * u;
             double f = yToFreq(y);
-            a.points.push_back({ t, f, press });
+            pts.push_back ({ t, f, press });
         }
-        // v1.33: the quantisers, and the staircase they make of the curve
-        // (see quantiseArcPoints).
-        {
-            std::vector<bool> magnetised;
-            magnetised.reserve (a.points.size());
-            for (auto& p : a.points) magnetised.push_back (pitchMagnetAt (p.t, p.freq));
-            quantiseArcPoints (a, magnetised);
-        }
-        if (a.points.size() >= 2)
-        {
-            ++page->nextArcId;
-            page->arcs.push_back(a);
-            selArcs = { a.id };
-            added = true;
-        }
-        }
-        if (added) notify();
-        return added;
+        return commitCurve (std::move (pts), "line",
+                            "The line is too short to draw - drag a little farther", false);
     }
+
+bool ScoreEditor::commitPolyline (const std::vector<juce::Point<float>>& pts)
+{
+        if (!page) return false;
+        if (pts.size() < 2)
+        {
+            notice ("The polyline needs at least two points");
+            return false;
+        }
+        std::vector<upic::ArcPoint> points;
+        points.reserve (pts.size());
+        for (const auto& p : pts)
+        {
+            const auto c = clampToPlot (p);
+            points.push_back ({ xToTime (c.x), yToFreq (c.y), 1.0f });
+        }
+        return commitCurve (std::move (points), "polyline",
+                            "The polyline needs at least two points", false);
+}
+
+bool ScoreEditor::finishPolyline()
+{
+        if (! polylineInProgress()) return false;
+        if (polylinePts.size() < 2)
+        {
+            notice ("The polyline needs at least two points");
+            return false;
+        }
+        const auto pts = polylinePts;
+        const bool added = commitPolyline (pts);
+        polylinePts.clear();
+        polylineHover.reset();
+        if (onArcEditingChanged != nullptr) onArcEditingChanged (false);
+        if (added) commitGesture(); else cancelGesture();
+        repaint();
+        return added;
+}
+
+void ScoreEditor::cancelPolyline()
+{
+        if (! polylineInProgress()) return;
+        polylinePts.clear();
+        polylineHover.reset();
+        if (onArcEditingChanged != nullptr) onArcEditingChanged (false);
+        cancelGesture();
+        repaint();
+}
+
+bool ScoreEditor::removeLastPolylineVertex()
+{
+        if (! polylineInProgress()) return false;
+        polylinePts.pop_back();
+        if (polylinePts.empty())
+        {
+            cancelPolyline();
+            return true;
+        }
+        repaint();
+        return true;
+}
 
 void ScoreEditor::notify()
 { repaint(); if (onChange) onChange(); }

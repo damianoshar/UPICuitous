@@ -24,6 +24,7 @@
 #include <JuceHeader.h>
 
 #include <algorithm>
+#include <cmath>
 #include <vector>
 
 #include "ScoreEditingTool.h"
@@ -33,6 +34,22 @@ namespace upic
 {
     namespace score_tools
     {
+        //================ the 0/45/90 degree angle constraint ================
+        // Shift snaps a segment from the anchor to the nearest 45-degree step
+        // in screen space, keeping the pointer's distance from the anchor.
+        inline juce::Point<float> constrainAngle45 (juce::Point<float> anchor, juce::Point<float> p)
+        {
+            const float dx = p.x - anchor.x;
+            const float dy = p.y - anchor.y;
+            const float len = std::sqrt (dx * dx + dy * dy);
+            if (len < 1.0e-4f) return p;
+
+            const float step = juce::MathConstants<float>::pi * 0.25f;
+            const float angle = std::round (std::atan2 (dy, dx) / step) * step;
+            return { anchor.x + std::cos (angle) * len,
+                     anchor.y + std::sin (angle) * len };
+        }
+
         //================ the freehand stroke (Draw and SineStroke) ==========
         // The stroke in progress: the pointer's path, sampled. The Draw and
         // the Sine tools share the gesture; they differ in the commit (the
@@ -121,10 +138,15 @@ namespace upic
                 editor.repaint();
             }
 
-            void update (const PointerInput&) override
+            void update (const PointerInput& in) override
             {
+                if (! editor.lineAnchor) return;
                 // the rubber band: the anchor to the pointer (the canvas
-                // keeps the pointer's position; the band is drawn from it)
+                // keeps the pointer's position; the band is drawn from it).
+                // Shift constrains the segment to 0/45/90 degrees.
+                editor.lastMouse = in.mods.isShiftDown()
+                    ? constrainAngle45 (*editor.lineAnchor, in.position)
+                    : in.position;
                 editor.repaint();
             }
 
@@ -132,13 +154,19 @@ namespace upic
             {
                 if (! editor.lineAnchor) return;
 
+                const auto endpoint = in.mods.isShiftDown()
+                    ? constrainAngle45 (*editor.lineAnchor, in.position)
+                    : in.position;
+                editor.lastMouse = endpoint;
                 if (editor.onArcEditingChanged != nullptr) editor.onArcEditingChanged (false);
-                editor.commitLine (*editor.lineAnchor, in.position, in.pressure);
+                const bool added = editor.commitLine (*editor.lineAnchor, endpoint, in.pressure);
                 editor.lineAnchor.reset();
                 // v1.33.4 (L15, part 2): the transaction ends after the line is
                 // committed, so the app can see that something really changed.
-                // R5.5: the gesture ends in a command - one undo step.
-                editor.commitGesture();
+                // R5.5: the gesture ends in a command - one undo step; a refused
+                // line closes without one.
+                if (added) editor.commitGesture(); else editor.cancelGesture();
+                editor.repaint();
             }
 
             void cancel() override
@@ -147,10 +175,111 @@ namespace upic
                 // R5.5: the gesture produced nothing - the transaction is
                 // closed and dropped.
                 editor.cancelGesture();
+                editor.repaint();
             }
 
         private:
             ScoreEditor& editor;
+        };
+
+        //================ the polyline ======================================
+        // A click places a vertex, the pointer between clicks is the rubber
+        // band from the last vertex, and a double-click (or Enter) finishes.
+        // The whole multi-click gesture is one transaction and one arc.
+        // Right-click cancels a polyline in progress first; with none in
+        // progress it opens the arc menu like the other drawing tools.
+        class PolylineTool : public EditingTool
+        {
+        public:
+            explicit PolylineTool (ScoreEditor& ed) : editor (ed) {}
+
+            void begin (const PointerInput& in) override
+            {
+                pressActive = false;
+
+                if (in.mods.isRightButtonDown())
+                {
+                    if (editor.polylineInProgress()) editor.cancelPolyline();
+                    else editor.beginArcMenu (in.position);
+                    return;
+                }
+
+                auto p = editor.clampToPlot (in.position);
+
+                if (! editor.polylineInProgress())
+                {
+                    editor.polylinePts.clear();
+                    editor.polylinePts.push_back (p);
+                    editor.polylineHover = p;
+                    editor.lastMouse = p;
+                    editor.beginGesture ("Draw a polyline");
+                    if (editor.onArcEditingChanged != nullptr) editor.onArcEditingChanged (true);
+                    pressActive = true;
+                    editor.repaint();
+                    return;
+                }
+
+                if (in.clickCount >= 2)
+                {
+                    // The first press of a double-click already placed the
+                    // final vertex; a double-click at a new spot adds it.
+                    if (in.mods.isShiftDown())
+                        p = editor.clampToPlot (constrainAngle45 (editor.polylinePts.back(), p));
+                    if (p.getDistanceFrom (editor.polylinePts.back()) > 0.5f)
+                        editor.polylinePts.push_back (p);
+                    editor.polylineHover = p;
+                    editor.lastMouse = p;
+                    editor.finishPolyline();
+                    return;
+                }
+
+                if (in.mods.isShiftDown())
+                    p = editor.clampToPlot (constrainAngle45 (editor.polylinePts.back(), p));
+                editor.polylinePts.push_back (p);
+                editor.polylineHover = p;
+                editor.lastMouse = p;
+                pressActive = true;
+                editor.repaint();
+            }
+
+            void update (const PointerInput& in) override
+            {
+                if (! editor.polylineInProgress() || in.mods.isRightButtonDown()) return;
+                const auto p = constrainedHover (in);
+                editor.polylineHover = p;
+                editor.lastMouse = p;
+                editor.repaint();
+            }
+
+            void end (const PointerInput& in) override
+            {
+                if (pressActive && editor.polylineInProgress())
+                {
+                    const auto p = constrainedHover (in);
+                    editor.polylineHover = p;
+                    editor.lastMouse = p;
+                    editor.repaint();
+                }
+                pressActive = false;
+            }
+
+            void cancel() override
+            {
+                pressActive = false;
+                editor.cancelPolyline();
+            }
+
+        private:
+            ScoreEditor& editor;
+            bool pressActive = false;
+
+            juce::Point<float> constrainedHover (const PointerInput& in) const
+            {
+                auto p = editor.clampToPlot (in.position);
+                if (in.mods.isShiftDown() && ! editor.polylinePts.empty())
+                    p = editor.clampToPlot (constrainAngle45 (editor.polylinePts.back(), p));
+                return p;
+            }
         };
 
         //================ the selection and the move =========================
