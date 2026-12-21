@@ -913,6 +913,33 @@ struct SelfTestAccess
     static bool cutPreviewJoinFrom (const ScoreEditor& ed) { return ed.cutHasJoinFrom; }
     static bool cutPreviewJoinTo (const ScoreEditor& ed)   { return ed.cutHasJoinTo; }
 
+    // D4: the symmetry and harmonic brush preview and labels, driven the way
+    // the renderer drives them (no model change).
+    static int symmetryGhostCount (ScoreEditor& ed)
+    {
+        ed.buildSymmetryPreview();
+        return (int) ed.symmetryGhostPts.size();
+    }
+
+    static std::vector<std::vector<juce::Point<float>>> symmetryGhosts (ScoreEditor& ed)
+    {
+        ed.buildSymmetryPreview();
+        return ed.symmetryGhostPts;
+    }
+
+    static bool symmetryAxesShown (ScoreEditor& ed, bool& timeAxis, bool& pitchAxis)
+    {
+        ed.buildSymmetryPreview();
+        timeAxis = ed.symmetryShowTimeAxis;
+        pitchAxis = ed.symmetryShowPitchAxis;
+        return timeAxis || pitchAxis;
+    }
+
+    static juce::String gestureLabel (const ScoreEditor& ed, const juce::String& base)
+    {
+        return ed.gestureLabel (base);
+    }
+
     static bool commitStroke (ScoreEditor& ed, const std::vector<juce::Point<float>>& points)
     {
         ed.strokePts.clear();

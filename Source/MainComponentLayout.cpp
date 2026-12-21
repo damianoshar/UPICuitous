@@ -233,6 +233,13 @@ juce::var MainComponent::sessionSettingsToVar() const
     o->setProperty ("shapeSeed", score.getShapeSettings().seed);
     o->setProperty ("shapeWalkStep", score.getShapeSettings().walkStep);
     o->setProperty ("shapeDirection", score.getShapeSettings().direction);
+    // D4: the symmetry and harmonic brush options are view preferences too.
+    o->setProperty ("symmetryMode", (int) score.getSymmetrySettings().mode);
+    o->setProperty ("symmetryCustomAxis", score.getSymmetrySettings().customAxis);
+    o->setProperty ("symmetryAxisTime", score.getSymmetrySettings().axisTime);
+    o->setProperty ("symmetryAxisPitch", score.getSymmetrySettings().axisPitch);
+    o->setProperty ("symmetryIntervals", juce::String (upic::symmetry::intervalText (
+        score.getSymmetrySettings().intervals)));
     auto* g = new juce::DynamicObject();
     for (const auto& kv : groupLevels)
         g->setProperty (kv.first, (int) kv.second);
@@ -272,6 +279,31 @@ void MainComponent::sessionSettingsFromVar (const juce::var& v)
     shape.direction = (int) v.getProperty ("shapeDirection", shape.direction);
     score.setShapeSettings (shape);
     toolOptionsPopup.setSettings (score.getShapeSettings());
+
+    // D4: the symmetry and harmonic brush options (the defaults keep an old
+    // session).
+    upic::symmetry::SymmetrySettings sym;
+    sym.mode = (upic::symmetry::Mode) juce::jlimit (
+        0, (int) upic::symmetry::Mode::count - 1,
+        (int) v.getProperty ("symmetryMode", (int) sym.mode));
+    sym.customAxis = (bool) v.getProperty ("symmetryCustomAxis", sym.customAxis);
+    sym.axisTime = (double) v.getProperty ("symmetryAxisTime", sym.axisTime);
+    sym.axisPitch = (double) v.getProperty ("symmetryAxisPitch", sym.axisPitch);
+    {
+        const auto iv = v.getProperty ("symmetryIntervals", juce::var());
+        if (auto* arr = iv.getArray())
+        {
+            std::vector<int> list;
+            for (const auto& e : *arr) list.push_back ((int) e);
+            sym.intervals = upic::symmetry::normaliseIntervals (list);
+        }
+        else
+        {
+            sym.intervals = upic::symmetry::parseIntervals (iv.toString().toStdString());
+        }
+    }
+    score.setSymmetrySettings (sym);
+    toolOptionsPopup.setSymmetrySettings (score.getSymmetrySettings());
     groupLevels.clear();
     if (auto* g = v.getProperty ("groups", juce::var()).getDynamicObject())
         for (const auto& p : g->getProperties())

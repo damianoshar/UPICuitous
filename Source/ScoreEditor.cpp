@@ -148,6 +148,37 @@ void ScoreEditor::setShapeSettings (const upic::draw_shapes::ShapeSettings& s)
         repaint();
     }
 
+void ScoreEditor::setSymmetrySettings (const upic::symmetry::SymmetrySettings& s)
+{
+        symmetrySettings = s;
+        symmetrySettings.mode = (upic::symmetry::Mode) juce::jlimit (
+            0, (int) upic::symmetry::Mode::count - 1, (int) s.mode);
+        symmetrySettings.axisTime = juce::jlimit (0.0, 1.0, s.axisTime);
+        symmetrySettings.axisPitch = juce::jlimit (0.0, 1.0, s.axisPitch);
+        symmetrySettings.intervals = upic::symmetry::normaliseIntervals (s.intervals);
+        repaint();
+    }
+
+bool ScoreEditor::symmetryActive() const
+{
+        return upic::symmetry::isActive (symmetrySettings);
+    }
+
+juce::String ScoreEditor::gestureLabel (const juce::String& base) const
+{
+        if (! symmetryActive()) return base;
+        if (symmetrySettings.mode != upic::symmetry::Mode::Off)
+            return "Draw with symmetry";
+        return "Draw with harmonics";
+    }
+
+upic::symmetry::Axis ScoreEditor::resolveSymmetryAxis() const
+{
+        if (page == nullptr) return {};
+        return upic::symmetry::resolveAxis (symmetrySettings, page->durationSec,
+                                            page->pitchLo, page->pitchHi);
+    }
+
 void ScoreEditor::setCurrentVoice(int wid, int eid, float inten, int matMode, int sampleId, double refFreq)
 { curWave = wid; curEnv = eid; curInten = inten;
       const bool refChanged = (curRef != refFreq);
@@ -1135,6 +1166,15 @@ void ScoreEditor::paint(juce::Graphics& g)
     s.selectingMarquee = selectingMarquee;
     s.marqueeRect = marqueeRect();
     s.scrubGrip = timeStripHitRect();
+
+    // D4: the symmetry copies the open gesture would add, and the mirror
+    // axes. This only builds the preview; the model is never touched.
+    buildSymmetryPreview();
+    s.symmetryGhostPts = &symmetryGhostPts;
+    s.symmetryShowTimeAxis = symmetryShowTimeAxis;
+    s.symmetryTimeAxisX = symmetryTimeAxisX;
+    s.symmetryShowPitchAxis = symmetryShowPitchAxis;
+    s.symmetryPitchAxisY = symmetryPitchAxisY;
 
     // the transport
     s.hasPlayhead = (playheadSec != nullptr && page != nullptr);
@@ -2190,10 +2230,49 @@ bool ScoreEditor::commitCurve (std::vector<upic::ArcPoint> points,
         quantiseArcWithMagnets (a);
         if (a.points.size() >= 2)
         {
-            ++page->nextArcId;
-            page->arcs.push_back(a);
-            selArcs = { a.id };
-            added = true;
+            if (! upic::symmetry::isActive (symmetrySettings))
+            {
+                ++page->nextArcId;
+                page->arcs.push_back(a);
+                selArcs = { a.id };
+                added = true;
+            }
+            else
+            {
+                // D4: derive every symmetry/harmonic copy from the quantised
+                // curve before the page is touched. Each copy is sorted and
+                // de-duplicated like the original; a copy that collapses to
+                // fewer than two points is dropped. The whole set must fit
+                // the page's arc cap or the gesture is refused with a notice.
+                const auto axis = resolveSymmetryAxis();
+                const double spacing = minPointSpacingSec();
+                std::vector<std::vector<upic::ArcPoint>> copies;
+                for (const auto& spec : upic::symmetry::copySpecs (symmetrySettings))
+                {
+                    auto pts = upic::symmetry::transformPoints (a.points, spec, axis,
+                                                                page->durationSec, spacing);
+                    if (pts.size() >= 2) copies.push_back (std::move (pts));
+                }
+                if ((int) page->arcs.size() + 1 + (int) copies.size()
+                    > upic::limits::kMaxArcsPerPage)
+                {
+                    notice ("This page has no room for the symmetry copies (the limit is "
+                            + juce::String (upic::limits::kMaxArcsPerPage)
+                            + " arcs) - nothing was drawn");
+                    return false;
+                }
+                ++page->nextArcId;
+                page->arcs.push_back(a);
+                for (auto& pts : copies)
+                {
+                    upic::Arc c = a;
+                    c.id = page->nextArcId++;
+                    c.points = std::move (pts);
+                    page->arcs.push_back (std::move (c));
+                }
+                selArcs = { a.id };
+                added = true;
+            }
         }
         }
         if (added) notify();
@@ -2392,6 +2471,77 @@ std::vector<upic::ArcPoint> ScoreEditor::sampleShapeGesture (
         return upic::draw_shapes::sampleArcs (shapeSettings.kind, g, shapeSettings,
                                               shapeSampleOptions());
 }
+
+bool ScoreEditor::symmetryGesturePoints (std::vector<upic::ArcPoint>& out) const
+{
+        out.clear();
+        if (! strokePts.empty())
+        {
+            out.reserve (strokePts.size());
+            for (const auto& q : strokePts)
+                out.push_back ({ xToTime (q.pos.x), yToFreq (q.pos.y), q.press });
+            return true;
+        }
+        if (lineAnchor.has_value())
+        {
+            out.push_back ({ xToTime (lineAnchor->x), yToFreq (lineAnchor->y), 1.0f });
+            out.push_back ({ xToTime (lastMouse.x), yToFreq (lastMouse.y), 1.0f });
+            return true;
+        }
+        if (! polylinePts.empty())
+        {
+            out.reserve (polylinePts.size() + 1);
+            for (const auto& p : polylinePts)
+                out.push_back ({ xToTime (p.x), yToFreq (p.y), 1.0f });
+            if (polylineHover.has_value())
+                out.push_back ({ xToTime (polylineHover->x), yToFreq (polylineHover->y), 1.0f });
+            return true;
+        }
+        if (shapePreviewPts.size() >= 2)
+        {
+            out.reserve (shapePreviewPts.size());
+            for (const auto& p : shapePreviewPts)
+                out.push_back ({ xToTime (p.x), yToFreq (p.y), 1.0f });
+            return true;
+        }
+        return false;
+    }
+
+void ScoreEditor::buildSymmetryPreview()
+{
+        symmetryGhostPts.clear();
+        symmetryShowTimeAxis = false;
+        symmetryShowPitchAxis = false;
+        if (page == nullptr || ! upic::symmetry::isActive (symmetrySettings)) return;
+
+        const auto axis = resolveSymmetryAxis();
+        if (upic::symmetry::hasTimeMirror (symmetrySettings.mode))
+        {
+            symmetryShowTimeAxis = true;
+            symmetryTimeAxisX = timeToX (axis.timeSec);
+        }
+        if (upic::symmetry::hasPitchMirror (symmetrySettings.mode))
+        {
+            symmetryShowPitchAxis = true;
+            symmetryPitchAxisY = freqToY (std::pow (2.0, axis.log2Freq));
+        }
+
+        std::vector<upic::ArcPoint> base;
+        if (! symmetryGesturePoints (base) || base.size() < 2) return;
+
+        const double spacing = minPointSpacingSec();
+        for (const auto& spec : upic::symmetry::copySpecs (symmetrySettings))
+        {
+            const auto pts = upic::symmetry::transformPoints (base, spec, axis,
+                                                              page->durationSec, spacing);
+            if (pts.size() < 2) continue;
+            std::vector<juce::Point<float>> screen;
+            screen.reserve (pts.size());
+            for (const auto& p : pts)
+                screen.push_back ({ timeToX (p.t), freqToY (p.freq) });
+            symmetryGhostPts.push_back (std::move (screen));
+        }
+    }
 
 void ScoreEditor::updateShapePreview()
 {

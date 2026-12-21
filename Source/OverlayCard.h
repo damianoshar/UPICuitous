@@ -67,7 +67,7 @@ namespace upic::overlay_card
             case Shell::AmpTables:     return { 780, 570 };
             case Shell::FreqTable:     return { 760, 560 };
             case Shell::Performance:   return { 980, 620 };
-            case Shell::ToolOptions:   return { 380, 320 };
+            case Shell::ToolOptions:   return { 380, 460 };
             default:                   return {};
         }
     }

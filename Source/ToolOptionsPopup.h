@@ -1,30 +1,34 @@
 #pragma once
 
 //==============================================================================
-// D2: the tool options popup.
+// D2/D4: the tool options popup.
 //
 // The toolbar keeps its three frequent view toggles (they join the Tools flow
 // group, which wraps inside itself). The rest of the drawing tools' options -
-// today the shape and generator selector and its parameters - live here, in a
-// compact card over the canvas. The card is the same overlay-card shell the
-// other in-app panels use: a backdrop, a centred card, a tap on the backdrop
-// (or Escape) dismisses it, and the controls wear the P2/P5/P6/P9/P10 tokens.
+// the shape and generator selector and its parameters, and the symmetry and
+// harmonic brush - live here, in a compact card over the canvas. The card is
+// the same overlay-card shell the other in-app panels use: a backdrop, a
+// centred card, a tap on the backdrop (or Escape) dismisses it, and the
+// controls wear the P2/P5/P6/P9/P10 tokens.
 //
-// The popup owns no document state. It edits the ShapeSettings value it is
-// given and tells the app when they change; the app hands them to the score
-// editor and saves them through the session-settings pattern.
+// The popup owns no document state. It edits the ShapeSettings and
+// SymmetrySettings values it is given and tells the app when they change; the
+// app hands them to the score editor and saves them through the
+// session-settings pattern.
 //==============================================================================
 
 #include <JuceHeader.h>
 
 #include "OverlayCard.h"
 #include "CardTheme.h"
+#include "ControlTheme.h"
 #include "TextTheme.h"
 #include "TypeTheme.h"
 #include "UiMetrics.h"
 #include "SurfaceTheme.h"
 #include "UpicButtonIcons.h"
 #include "DrawShapes.h"
+#include "SymmetryBrush.h"
 
 struct ToolOptionsPopup : juce::Component
 {
@@ -75,6 +79,57 @@ struct ToolOptionsPopup : juce::Component
         walkStepSlider.setRange (0.01, 1.0, 0.01);
         walkStepSlider.setTooltip ("The random walk's step, as a share of half the box.");
 
+        // D4: the symmetry and harmonic brush.
+        symmetryBox.setName ("toolSymmetryBox");
+        symmetryBox.setTooltip ("Mirror the stroke in time, in pitch, or both.");
+        for (int i = 0; i < (int) upic::symmetry::Mode::count; ++i)
+            symmetryBox.addItem (upic::symmetry::modeName ((upic::symmetry::Mode) i), i + 1);
+
+        axisToggle.setName ("toolSymmetryAxisToggle");
+        axisToggle.setButtonText ("Custom");
+        axisToggle.setTooltip ("Put the mirror axes at the sliders' positions instead of the page's centre.");
+        upic::buttonIcons::declareToggleRole (axisToggle,
+            upic::ui_metrics::control_roles::parameterSwitch,
+            "the mirror axes sit where the sliders put them",
+            "the mirror axes sit at the page's centre");
+        axisToggle.setColour (juce::ToggleButton::textColourId,
+                              juce::Colour (upic::text_theme::look().strong));
+        axisToggle.setColour (juce::ToggleButton::tickColourId,
+                              juce::Colour (upic::text_theme::look().accent));
+
+        axisTimeSlider.setName ("toolAxisTimeSlider");
+        axisTimeSlider.setSliderStyle (juce::Slider::LinearHorizontal);
+        axisTimeSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 52, 20);
+        axisTimeSlider.setNumDecimalPlacesToDisplay (2);
+        axisTimeSlider.setRange (0.0, 1.0, 0.01);
+        axisTimeSlider.setTooltip ("The time mirror's axis, from the page's start to its end.");
+
+        axisPitchSlider.setName ("toolAxisPitchSlider");
+        axisPitchSlider.setSliderStyle (juce::Slider::LinearHorizontal);
+        axisPitchSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 52, 20);
+        axisPitchSlider.setNumDecimalPlacesToDisplay (2);
+        axisPitchSlider.setRange (0.0, 1.0, 0.01);
+        axisPitchSlider.setTooltip ("The pitch mirror's axis, from the lowest pitch to the highest.");
+
+        harmonicsEdit.setName ("toolHarmonicsEdit");
+        harmonicsEdit.setTooltip ("Semitone offsets for harmonic copies: 12 octave, 7 fifth, -5 fourth below. Comma-separated.");
+        harmonicsEdit.setMultiLine (false);
+        harmonicsEdit.setReturnKeyStartsNewLine (false);
+        harmonicsEdit.setTextToShowWhenEmpty ("12, 7",
+            juce::Colour (upic::text_theme::look().placeholder));
+        harmonicsEdit.setFont (upic::type_theme::font (upic::type_theme::look().body));
+        {
+            const auto& ed = upic::control_theme::look().editor;
+            harmonicsEdit.setColour (juce::TextEditor::backgroundColourId,
+                                     juce::Colour (ed.background));
+            harmonicsEdit.setColour (juce::TextEditor::textColourId,
+                                     juce::Colour (ed.text));
+            harmonicsEdit.setColour (juce::TextEditor::outlineColourId,
+                                     juce::Colour (ed.outline));
+            harmonicsEdit.setColour (juce::TextEditor::highlightColourId,
+                                     juce::Colour (ed.highlight));
+        }
+
         doneBtn.setName ("toolOptionsDoneBtn");
         doneBtn.setButtonText ("Done");
         upic::buttonIcons::declareRole (doneBtn,
@@ -103,6 +158,11 @@ struct ToolOptionsPopup : juce::Component
         addRow (seedLab, seedSlider, "Seed");
         addRow (walkStepLab, walkStepSlider, "Walk step");
         addRow (directionLab, directionBox, "Direction");
+        addRow (symmetryLab, symmetryBox, "Symmetry");
+        addRow (axisToggleLab, axisToggle, "Axis");
+        addRow (axisTimeLab, axisTimeSlider, "Axis time");
+        addRow (axisPitchLab, axisPitchSlider, "Axis pitch");
+        addRow (harmonicsLab, harmonicsEdit, "Harmonics");
         addAndMakeVisible (doneBtn);
 
         auto changed = [this]
@@ -116,8 +176,18 @@ struct ToolOptionsPopup : juce::Component
         phaseSlider.onValueChange = changed;
         seedSlider.onValueChange = changed;
         walkStepSlider.onValueChange = changed;
+        symmetryBox.onChange = changed;
+        axisToggle.onClick = [this, changed]
+        {
+            updateEnabled();
+            changed();
+        };
+        axisTimeSlider.onValueChange = changed;
+        axisPitchSlider.onValueChange = changed;
+        harmonicsEdit.onTextChange = changed;
 
         setSettings (upic::draw_shapes::ShapeSettings{});
+        setSymmetrySettings (upic::symmetry::SymmetrySettings{});
     }
 
     /** The card's rectangle inside the window. */
@@ -164,6 +234,44 @@ struct ToolOptionsPopup : juce::Component
         s.walkStep = walkStepSlider.getValue();
         const int dir = directionBox.getSelectedId();
         s.direction = dir == 2 ? 1 : dir == 3 ? -1 : 0;
+        return s;
+    }
+
+    static int itemIdForMode (upic::symmetry::Mode m) noexcept
+    {
+        return juce::jlimit (1, (int) upic::symmetry::Mode::count, (int) m + 1);
+    }
+
+    static upic::symmetry::Mode modeForItemId (int id) noexcept
+    {
+        return (upic::symmetry::Mode) juce::jlimit (
+            0, (int) upic::symmetry::Mode::count - 1, id - 1);
+    }
+
+    void setSymmetrySettings (const upic::symmetry::SymmetrySettings& s)
+    {
+        updating = true;
+        symmetryBox.setSelectedId (itemIdForMode (s.mode), juce::dontSendNotification);
+        axisToggle.setToggleState (s.customAxis, juce::dontSendNotification);
+        axisTimeSlider.setValue (juce::jlimit (0.0, 1.0, s.axisTime), juce::dontSendNotification);
+        axisPitchSlider.setValue (juce::jlimit (0.0, 1.0, s.axisPitch), juce::dontSendNotification);
+        harmonicsEdit.setText (
+            juce::String (upic::symmetry::intervalText (
+                upic::symmetry::normaliseIntervals (s.intervals))),
+            false);
+        updating = false;
+        updateEnabled();
+        repaint();
+    }
+
+    upic::symmetry::SymmetrySettings getSymmetrySettings() const
+    {
+        upic::symmetry::SymmetrySettings s;
+        s.mode = modeForItemId (symmetryBox.getSelectedId());
+        s.customAxis = axisToggle.getToggleState();
+        s.axisTime = axisTimeSlider.getValue();
+        s.axisPitch = axisPitchSlider.getValue();
+        s.intervals = upic::symmetry::parseIntervals (harmonicsEdit.getText().toStdString());
         return s;
     }
 
@@ -214,6 +322,11 @@ struct ToolOptionsPopup : juce::Component
         placeRow (seedLab, seedSlider);
         placeRow (walkStepLab, walkStepSlider);
         placeRow (directionLab, directionBox);
+        placeRow (symmetryLab, symmetryBox);
+        placeRow (axisToggleLab, axisToggle);
+        placeRow (axisTimeLab, axisTimeSlider);
+        placeRow (axisPitchLab, axisPitchSlider);
+        placeRow (harmonicsLab, harmonicsEdit);
 
         auto buttonRow = inner.removeFromBottom (upic::ui_metrics::overlayButtonRow);
         doneBtn.setBounds (buttonRow.removeFromRight (upic::ui_metrics::overlayOkButtonWidth));
@@ -241,6 +354,10 @@ struct ToolOptionsPopup : juce::Component
 
     juce::ComboBox kindBox, directionBox;
     juce::Slider cyclesSlider, phaseSlider, seedSlider, walkStepSlider;
+    juce::ComboBox symmetryBox;
+    juce::ToggleButton axisToggle;
+    juce::Slider axisTimeSlider, axisPitchSlider;
+    juce::TextEditor harmonicsEdit;
     juce::TextButton doneBtn;
 
 private:
@@ -255,8 +372,13 @@ private:
         seedSlider.setEnabled (walk);
         walkStepSlider.setEnabled (walk);
         directionBox.setEnabled (oscillator || walk);
+
+        const bool customAxis = axisToggle.getToggleState();
+        axisTimeSlider.setEnabled (customAxis);
+        axisPitchSlider.setEnabled (customAxis);
     }
 
     juce::Label kindLab, cyclesLab, phaseLab, seedLab, walkStepLab, directionLab;
+    juce::Label symmetryLab, axisToggleLab, axisTimeLab, axisPitchLab, harmonicsLab;
     bool updating = false;
 };

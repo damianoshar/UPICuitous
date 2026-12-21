@@ -899,6 +899,97 @@ void upic::runWidgetChecks (upic::SelfTest& t)
                        + juce::String (restored.cycles, 2) + ", "
                        + juce::String (restored.seed));
 
+            // D4: the symmetry and harmonic brush share the card and the
+            // session-settings round trip.
+            auto* symBox = dynamic_cast<juce::ComboBox*> (findByName (mc, "toolSymmetryBox"));
+            check (symBox != nullptr && symBox->getNumItems() == 4
+                   && symBox->getItemText (0) == "Off"
+                   && symBox->getItemText (1) == "Mirror in time"
+                   && symBox->getItemText (2) == "Mirror in pitch"
+                   && symBox->getItemText (3) == "Both",
+                   "D4 the options card lists the four symmetry modes",
+                   symBox != nullptr ? juce::String (symBox->getNumItems()) + " items"
+                                     : juce::String ("no toolSymmetryBox"));
+            if (symBox != nullptr)
+            {
+                symBox->setSelectedId (2, juce::sendNotificationSync);
+                auto* axisToggle = dynamic_cast<juce::ToggleButton*> (
+                    findByName (mc, "toolSymmetryAxisToggle"));
+                auto* axisTime = dynamic_cast<juce::Slider*> (
+                    findByName (mc, "toolAxisTimeSlider"));
+                auto* axisPitch = dynamic_cast<juce::Slider*> (
+                    findByName (mc, "toolAxisPitchSlider"));
+                auto* harmonics = dynamic_cast<juce::TextEditor*> (
+                    findByName (mc, "toolHarmonicsEdit"));
+                check (axisToggle != nullptr && axisTime != nullptr
+                       && axisPitch != nullptr && harmonics != nullptr,
+                       "D4 the options card carries the symmetry axis and harmonic controls");
+                if (axisToggle != nullptr)
+                    axisToggle->setToggleState (true, juce::sendNotificationSync);
+                if (axisTime != nullptr)
+                    axisTime->setValue (0.25, juce::sendNotificationSync);
+                if (axisPitch != nullptr)
+                    axisPitch->setValue (0.75, juce::sendNotificationSync);
+                if (harmonics != nullptr)
+                {
+                    harmonics->setText ("12, 7, -5", true);
+                    // JUCE posts the text change to the message queue; the
+                    // callback is the card's handler, so invoke it directly.
+                    if (harmonics->onTextChange != nullptr) harmonics->onTextChange();
+                }
+
+                const auto& symNow = SelfTestAccess::scoreEditor (mc).getSymmetrySettings();
+                check (symNow.mode == upic::symmetry::Mode::TimeMirror
+                       && symNow.customAxis
+                       && std::abs (symNow.axisTime - 0.25) < 1e-9
+                       && std::abs (symNow.axisPitch - 0.75) < 1e-9
+                       && symNow.intervals == std::vector<int> ({ 12, 7, -5 }),
+                       "D4 the symmetry controls edit the editor's brush settings",
+                       juce::String ((int) symNow.mode) + ", "
+                           + juce::String ((int) symNow.intervals.size()) + " intervals");
+
+                const auto symSaved = mc.sessionSettingsToVar();
+                check (symSaved.hasProperty ("symmetryMode")
+                       && (int) symSaved.getProperty ("symmetryMode", -1) == 1
+                       && (bool) symSaved.getProperty ("symmetryCustomAxis", false)
+                       && std::abs ((double) symSaved.getProperty ("symmetryAxisTime", 0.0) - 0.25) < 1e-9
+                       && std::abs ((double) symSaved.getProperty ("symmetryAxisPitch", 0.0) - 0.75) < 1e-9
+                       && symSaved.getProperty ("symmetryIntervals", juce::String()).toString()
+                              == "12, 7, -5",
+                       "D4 the session carries the symmetry and harmonic brush options",
+                       symSaved.getProperty ("symmetryIntervals", juce::String()).toString());
+
+                mc.sessionSettingsFromVar (juce::JSON::parse (
+                    "{\"symmetryMode\":3,\"symmetryCustomAxis\":true,"
+                    "\"symmetryAxisTime\":0.2,\"symmetryAxisPitch\":0.8,"
+                    "\"symmetryIntervals\":\"12, -5, 0, 12\"}"));
+                const auto& symRestored = SelfTestAccess::scoreEditor (mc).getSymmetrySettings();
+                auto* tips = dynamic_cast<ToolOptionsPopup*> (popup);
+                check (symRestored.mode == upic::symmetry::Mode::Both
+                       && symRestored.customAxis
+                       && std::abs (symRestored.axisTime - 0.2) < 1e-9
+                       && std::abs (symRestored.axisPitch - 0.8) < 1e-9
+                       && symRestored.intervals == std::vector<int> ({ 12, -5 })
+                       && tips != nullptr
+                       && tips->symmetryBox.getSelectedId() == 4
+                       && tips->axisToggle.getToggleState()
+                       && std::abs (tips->axisTimeSlider.getValue() - 0.2) < 1e-6
+                       && std::abs (tips->axisPitchSlider.getValue() - 0.8) < 1e-6
+                       && tips->harmonicsEdit.getText() == "12, -5"
+                       && tips->axisTimeSlider.isEnabled(),
+                       "D4 the symmetry settings survive a session round trip into the card",
+                       juce::String ((int) symRestored.mode) + ", "
+                           + juce::String ((int) symRestored.intervals.size()));
+
+                mc.sessionSettingsFromVar (juce::JSON::parse ("{\"shapeKind\":0}"));
+                const auto& symDefault = SelfTestAccess::scoreEditor (mc).getSymmetrySettings();
+                check (symDefault.mode == upic::symmetry::Mode::Off
+                       && ! symDefault.customAxis && symDefault.intervals.empty(),
+                       "D4 a session without the symmetry keys restores the brush off");
+
+                mc.sessionSettingsFromVar (saved);
+            }
+
             optionsBtn->onClick();
             check (! SelfTestAccess::toolOptionsVisible (mc),
                    "D2 the options opener closes the card again");
@@ -910,6 +1001,8 @@ void upic::runWidgetChecks (upic::SelfTest& t)
             // leave the default tool and settings for the checks that follow
             SelfTestAccess::scoreEditor (mc).setShapeSettings (
                 upic::draw_shapes::ShapeSettings{});
+            SelfTestAccess::scoreEditor (mc).setSymmetrySettings (
+                upic::symmetry::SymmetrySettings{});
             if (toolBox != nullptr)
                 toolBox->setSelectedId (1, juce::sendNotificationSync);
         }

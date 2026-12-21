@@ -355,6 +355,41 @@ namespace upic
                 }
             }
 
+            // D4: the mirror axes and the ghost copies of the gesture in
+            // progress. The ghosts wear the gesture ink at a lower alpha; the
+            // axes wear the marquee border role.
+            if (s.symmetryShowTimeAxis)
+            {
+                g.setColour (juce::Colour (upic::score_gesture_theme::look().marqueeBorder)
+                                 .withAlpha (0.8f));
+                g.drawVerticalLine ((int) s.symmetryTimeAxisX, r.getY(), r.getBottom());
+            }
+            if (s.symmetryShowPitchAxis)
+            {
+                g.setColour (juce::Colour (upic::score_gesture_theme::look().marqueeBorder)
+                                 .withAlpha (0.8f));
+                g.drawHorizontalLine ((int) s.symmetryPitchAxisY, r.getX(), r.getRight());
+            }
+            if (s.symmetryGhostPts != nullptr)
+            {
+                const auto ghost = juce::Colour (upic::score_gesture_theme::look().ink)
+                                       .withAlpha (0.35f);
+                for (const auto& poly : *s.symmetryGhostPts)
+                {
+                    if (poly.size() < 2) continue;
+                    juce::Path p;
+                    bool first = true;
+                    for (const auto& q : poly)
+                    {
+                        if (first) { p.startNewSubPath (q); first = false; }
+                        else p.lineTo (q);
+                    }
+                    g.setColour (ghost);
+                    g.strokePath (p, juce::PathStrokeType (1.5f, juce::PathStrokeType::beveled,
+                                                           juce::PathStrokeType::rounded));
+                }
+            }
+
             // in-progress stroke
             if (s.strokePts != nullptr && !s.strokePts->empty())
             {

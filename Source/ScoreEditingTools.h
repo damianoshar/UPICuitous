@@ -68,7 +68,8 @@ namespace upic
                 editor.strokePts.push_back ({ in.position, in.pressure });
                 // v1.33.4 (L15, part 2): the undo transaction
                 // R5.5: the gesture's transaction - the canvas's own door.
-                editor.beginGesture ("Draw");
+                // D4: a mirror or harmonic brush names the step.
+                editor.beginGesture (editor.gestureLabel ("Draw"));
                 if (editor.onArcEditingChanged != nullptr) editor.onArcEditingChanged (true);
             }
 
@@ -132,7 +133,7 @@ namespace upic
                 editor.lineAnchor = in.position;
                 // v1.33.4 (L15, part 2): the undo transaction
                 // R5.5: the gesture's transaction - the canvas's own door.
-                editor.beginGesture ("Draw a line");
+                editor.beginGesture (editor.gestureLabel ("Draw a line"));
                 if (editor.onArcEditingChanged != nullptr) editor.onArcEditingChanged (true);
                 editor.lastMouse = in.position;
                 editor.repaint();
@@ -212,7 +213,7 @@ namespace upic
                     editor.polylinePts.push_back (p);
                     editor.polylineHover = p;
                     editor.lastMouse = p;
-                    editor.beginGesture ("Draw a polyline");
+                    editor.beginGesture (editor.gestureLabel ("Draw a polyline"));
                     if (editor.onArcEditingChanged != nullptr) editor.onArcEditingChanged (true);
                     pressActive = true;
                     editor.repaint();
@@ -316,7 +317,7 @@ namespace upic
                         editor.shapeHover = p;
                         editor.lastMouse = p;
                         editor.updateShapePreview();
-                        editor.beginGesture (editor.shapeGestureLabel());
+                        editor.beginGesture (editor.gestureLabel (editor.shapeGestureLabel()));
                         if (editor.onArcEditingChanged != nullptr)
                             editor.onArcEditingChanged (true);
                         editor.repaint();
@@ -346,7 +347,7 @@ namespace upic
                 editor.shapeHover = p;
                 editor.lastMouse = p;
                 editor.updateShapePreview();
-                editor.beginGesture (editor.shapeGestureLabel());
+                editor.beginGesture (editor.gestureLabel (editor.shapeGestureLabel()));
                 if (editor.onArcEditingChanged != nullptr)
                     editor.onArcEditingChanged (true);
                 editor.repaint();

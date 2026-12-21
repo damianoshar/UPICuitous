@@ -3178,6 +3178,7 @@ void MainComponent::applyCanvasLayers()
 void MainComponent::showToolOptions()
 {
     toolOptionsPopup.setSettings (score.getShapeSettings());
+    toolOptionsPopup.setSymmetrySettings (score.getSymmetrySettings());
     toolOptionsPopup.setBounds (getLocalBounds());
     toolOptionsPopup.setVisible (true);
     resized();

@@ -102,6 +102,13 @@ namespace upic
             juce::Point<float> polylineHover;
             // D2: the sampled shape in progress, in screen coordinates.
             const std::vector<juce::Point<float>>* shapePreviewPts = nullptr;
+            // D4: the symmetry/harmonic ghost copies of the gesture in
+            // progress (screen coordinates) and the mirror axis lines.
+            const std::vector<std::vector<juce::Point<float>>>* symmetryGhostPts = nullptr;
+            bool symmetryShowTimeAxis = false;
+            float symmetryTimeAxisX = 0.0f;
+            bool symmetryShowPitchAxis = false;
+            float symmetryPitchAxisY = 0.0f;
             // D3: the Cut tool's preview - the hit arc, the split time or the
             // trim range, and the endpoints of a join drag.
             int cutArcId = -1;

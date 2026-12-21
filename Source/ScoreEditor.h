@@ -7,6 +7,7 @@
 #include "ScoreHitTester.h"
 #include "ScoreRenderer.h"
 #include "DrawShapes.h"
+#include "SymmetryBrush.h"
 #include <optional>
 #include <algorithm>
 #include <cmath>
@@ -114,6 +115,12 @@ public:
     // them, the tool reads them, and the piece never carries them.
     void setShapeSettings (const upic::draw_shapes::ShapeSettings& s);
     const upic::draw_shapes::ShapeSettings& getShapeSettings() const { return shapeSettings; }
+
+    // D4: the symmetry and harmonic brush options. They are session state
+    // too: the drawing tools read them at commit time, the popup edits them,
+    // and the piece never carries them.
+    void setSymmetrySettings (const upic::symmetry::SymmetrySettings& s);
+    const upic::symmetry::SymmetrySettings& getSymmetrySettings() const { return symmetrySettings; }
 
     void setCurrentVoice(int wid, int eid, float inten,
                          int matMode = 0, int sampleId = 1, double refFreq = upic::kDefaultRefFreq);
@@ -522,6 +529,15 @@ private:
     std::vector<juce::Point<float>> shapePreviewPts;
     upic::draw_shapes::ShapeSettings shapeSettings;
 
+    // D4: the symmetry and harmonic brush. `symmetryGhostPts` is the picture
+    // of the copies the open gesture would add, in screen coordinates (the
+    // renderer draws it; the model is not touched). The axis flags say
+    // whether the renderer draws the mirror lines and where.
+    upic::symmetry::SymmetrySettings symmetrySettings;
+    std::vector<std::vector<juce::Point<float>>> symmetryGhostPts;
+    bool symmetryShowTimeAxis = false, symmetryShowPitchAxis = false;
+    float symmetryTimeAxisX = 0.0f, symmetryPitchAxisY = 0.0f;
+
     juce::Point<float> lastMouse, moveStartPos, zoneStart, zoneCur;
     std::map<int, std::vector<upic::ArcPoint>> moveStartMap;
 
@@ -585,6 +601,16 @@ private:
     bool commitShapeDrag (juce::Point<float> a, juce::Point<float> b);
     void cancelShape();
     bool removeLastShapePoint();
+
+    // D4: the symmetry and harmonic brush helpers. `gestureLabel` names the
+    // gesture's undo step: the base when the brush is off, "Draw with
+    // symmetry" when a mirror is on, "Draw with harmonics" when only the
+    // interval copies are on.
+    bool symmetryActive() const;
+    juce::String gestureLabel (const juce::String& base) const;
+    upic::symmetry::Axis resolveSymmetryAxis() const;
+    bool symmetryGesturePoints (std::vector<upic::ArcPoint>& out) const;
+    void buildSymmetryPreview();
 
     // D3: the Cut tool's model commands. Each validates first, refuses with
     // a notice (and changes nothing) or mutates in one labelled undo step.

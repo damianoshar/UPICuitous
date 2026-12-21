@@ -161,7 +161,8 @@ MainComponent::MainComponent(bool pluginMode)
         &oscMcPortSlider, &modRateSlider, &modDepthSlider,
         &stepDivSlider, &warpSlider, &levelSlider, &arcModSlider,
         &toolOptionsPopup.cyclesSlider, &toolOptionsPopup.phaseSlider,
-        &toolOptionsPopup.seedSlider, &toolOptionsPopup.walkStepSlider };
+        &toolOptionsPopup.seedSlider, &toolOptionsPopup.walkStepSlider,
+        &toolOptionsPopup.axisTimeSlider, &toolOptionsPopup.axisPitchSlider };
     for (auto* slider : themedSliders)
         applyMasterVolumeSliderTheme (*slider);
     groupPanel.themeSliders();   // WP3
@@ -703,9 +704,11 @@ void MainComponent::buildToolOptionsPopup()
     toolOptionsPopup.onSettingsChanged = [this]
     {
         score.setShapeSettings (toolOptionsPopup.getSettings());
+        score.setSymmetrySettings (toolOptionsPopup.getSymmetrySettings());
     };
     addChildComponent (toolOptionsPopup);
     toolOptionsPopup.setSettings (score.getShapeSettings());
+    toolOptionsPopup.setSymmetrySettings (score.getSymmetrySettings());
 }
 
 void MainComponent::buildLiveControls()

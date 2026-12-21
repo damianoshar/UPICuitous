@@ -219,6 +219,8 @@ int upic::runSelfTest()
     upic::runDrawingToolChecks (t);
     // D3: the Cut tool - split, trim/erase and join.
     upic::runCutJoinChecks (t);
+    // D4: the symmetry and harmonic brush.
+    upic::runSymmetryChecks (t);
     // R5.5: the gesture transactions - one command per gesture, one change per command.
     upic::runGestureTransactionChecks (t);
     // R5.6: the material inspector - the tabs, the hint and the material card.
