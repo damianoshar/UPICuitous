@@ -100,6 +100,59 @@ namespace upic
                 return v.empty() ? -1 : v.front();
             }
 
+            // D3: the nearest arc under pos and the time at the pointer. The
+            // time is the mapper's time axis, the same mapping the arcs were
+            // hit tested in, so the cut lands where the pointer points.
+            struct ArcTimeHit
+            {
+                int arcId = -1;
+                double time = 0.0;
+            };
+
+            ArcTimeHit pickArcTime (juce::Point<float> pos) const
+            {
+                ArcTimeHit h;
+                h.arcId = pickArc (pos);
+                h.time = mapper.xToTime (pos.x);
+                return h;
+            }
+
+            // D3: the nearest arc endpoint under pos. 0 = the arc's start,
+            // 1 = its end. Touch pointers get the wider grab band.
+            struct ArcEndpointHit
+            {
+                int arcId = -1;
+                int endpoint = -1;
+                float distance = 0.0f;
+            };
+
+            ArcEndpointHit pickArcEndpoint (juce::Point<float> pos, float maxD = -1.0f) const
+            {
+                if (maxD <= 0.0f) maxD = touchSeen ? 20.0f : 12.0f;
+                ArcEndpointHit best;
+                if (! page) return best;
+                float bestD = maxD;
+                for (const auto& a : page->arcs)
+                {
+                    if (a.mode != layer || a.points.empty()) continue;
+                    for (int e = 0; e < 2; ++e)
+                    {
+                        if (e == 1 && a.points.size() == 1) continue;
+                        const auto& pt = e == 0 ? a.points.front() : a.points.back();
+                        const juce::Point<float> p { mapper.timeToX (pt.t), mapper.freqToY (pt.freq) };
+                        const float d = p.getDistanceFrom (pos);
+                        if (d < bestD)
+                        {
+                            bestD = d;
+                            best.arcId = a.id;
+                            best.endpoint = e;
+                            best.distance = d;
+                        }
+                    }
+                }
+                return best;
+            }
+
             // -- the zones -----------------------------------------------------
             // The zone under pos (-1 if none). The topmost (last drawn) first.
             // A few pixels of slack let the border itself be grabbed for a

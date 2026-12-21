@@ -229,6 +229,26 @@ juce::var MainComponent::sessionSettingsToVar() const
     o->setProperty ("snapUi", snapUi);
     // F4: the focus view is session state too (never piece state).
     o->setProperty ("focus", (int) focusedPanel);
+    // D2: the Shape tool's options are view preferences, not piece state.
+    o->setProperty ("shapeKind", (int) score.getShapeSettings().kind);
+    o->setProperty ("shapeCycles", score.getShapeSettings().cycles);
+    o->setProperty ("shapePhase", score.getShapeSettings().phase);
+    o->setProperty ("shapeSeed", score.getShapeSettings().seed);
+    o->setProperty ("shapeWalkStep", score.getShapeSettings().walkStep);
+    o->setProperty ("shapeDirection", score.getShapeSettings().direction);
+    // D4: the symmetry and harmonic brush options are view preferences too.
+    o->setProperty ("symmetryMode", (int) score.getSymmetrySettings().mode);
+    o->setProperty ("symmetryCustomAxis", score.getSymmetrySettings().customAxis);
+    o->setProperty ("symmetryAxisTime", score.getSymmetrySettings().axisTime);
+    o->setProperty ("symmetryAxisPitch", score.getSymmetrySettings().axisPitch);
+    o->setProperty ("symmetryIntervals", juce::String (upic::symmetry::intervalText (
+        score.getSymmetrySettings().intervals)));
+    // D5: the stamp and repeat brush options are view preferences too.
+    o->setProperty ("stampSpacingMode", (int) score.getStampSettings().spacingMode);
+    o->setProperty ("stampSpacingSeconds", score.getStampSettings().spacingSeconds);
+    o->setProperty ("stampSpacingSteps", score.getStampSettings().spacingSteps);
+    o->setProperty ("stampFollowPitch", score.getStampSettings().followPitch);
+    o->setProperty ("stampMaxCopies", score.getStampSettings().maxCopies);
     auto* g = new juce::DynamicObject();
     for (const auto& kv : groupLevels)
         g->setProperty (kv.first, (int) kv.second);
@@ -255,6 +275,57 @@ void MainComponent::sessionSettingsFromVar (const juce::var& v)
     focusedPanel = (FocusPanel) juce::jlimit (0, 3,
                                 (int) v.getProperty ("focus", 0));
     updateFocusButtons();
+
+    // D2: the Shape tool's options (the defaults keep an old session).
+    upic::draw_shapes::ShapeSettings shape;
+    shape.kind = (upic::draw_shapes::Kind) juce::jlimit (
+        0, (int) upic::draw_shapes::Kind::count - 1,
+        (int) v.getProperty ("shapeKind", (int) shape.kind));
+    shape.cycles = (double) v.getProperty ("shapeCycles", shape.cycles);
+    shape.phase = (double) v.getProperty ("shapePhase", shape.phase);
+    shape.seed = (int) v.getProperty ("shapeSeed", shape.seed);
+    shape.walkStep = (double) v.getProperty ("shapeWalkStep", shape.walkStep);
+    shape.direction = (int) v.getProperty ("shapeDirection", shape.direction);
+    score.setShapeSettings (shape);
+    toolOptionsPopup.setSettings (score.getShapeSettings());
+
+    // D4: the symmetry and harmonic brush options (the defaults keep an old
+    // session).
+    upic::symmetry::SymmetrySettings sym;
+    sym.mode = (upic::symmetry::Mode) juce::jlimit (
+        0, (int) upic::symmetry::Mode::count - 1,
+        (int) v.getProperty ("symmetryMode", (int) sym.mode));
+    sym.customAxis = (bool) v.getProperty ("symmetryCustomAxis", sym.customAxis);
+    sym.axisTime = (double) v.getProperty ("symmetryAxisTime", sym.axisTime);
+    sym.axisPitch = (double) v.getProperty ("symmetryAxisPitch", sym.axisPitch);
+    {
+        const auto iv = v.getProperty ("symmetryIntervals", juce::var());
+        if (auto* arr = iv.getArray())
+        {
+            std::vector<int> list;
+            for (const auto& e : *arr) list.push_back ((int) e);
+            sym.intervals = upic::symmetry::normaliseIntervals (list);
+        }
+        else
+        {
+            sym.intervals = upic::symmetry::parseIntervals (iv.toString().toStdString());
+        }
+    }
+    score.setSymmetrySettings (sym);
+    toolOptionsPopup.setSymmetrySettings (score.getSymmetrySettings());
+
+    // D5: the stamp and repeat brush options (the defaults keep an old
+    // session).
+    upic::stamp::StampSettings stamp;
+    stamp.spacingMode = (upic::stamp::SpacingMode) juce::jlimit (
+        0, (int) upic::stamp::SpacingMode::count - 1,
+        (int) v.getProperty ("stampSpacingMode", (int) stamp.spacingMode));
+    stamp.spacingSeconds = (double) v.getProperty ("stampSpacingSeconds", stamp.spacingSeconds);
+    stamp.spacingSteps = (int) v.getProperty ("stampSpacingSteps", stamp.spacingSteps);
+    stamp.followPitch = (bool) v.getProperty ("stampFollowPitch", stamp.followPitch);
+    stamp.maxCopies = (int) v.getProperty ("stampMaxCopies", stamp.maxCopies);
+    score.setStampSettings (stamp);
+    toolOptionsPopup.setStampSettings (score.getStampSettings());
     groupLevels.clear();
     if (auto* g = v.getProperty ("groups", juce::var()).getDynamicObject())
         for (const auto& p : g->getProperties())
@@ -337,6 +408,13 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
     if (audioOverlay.isVisible() || settingsOverlay.isVisible()
         || clearOverlay.isVisible())
         return false;
+
+    // D2: the tool options card is an overlay too.
+    if (toolOptionsPopup.isVisible())
+    {
+        closeToolOptions();
+        return true;
+    }
 
     // P5: the hints drawer is an overlay too - Escape closes it.
     if (hintsDrawer.isVisible())
@@ -1386,7 +1464,9 @@ void MainComponent::resized()
 
     // v1.34.3: the tools card is the Generator; its caption is the title,
     // so the "Gen" label above the dropdown is gone.
-    groups.push_back ({ "tools", { F(&genBox, 220) } });
+    // D2: the Shape tool's options opener joins the same card. The card
+    // wraps inside itself, so the permanent strip does not grow.
+    groups.push_back ({ "tools", { F(&genBox, 220), F(&toolOptionsBtn, 96) } });
 
     // the scrub's parameters and the arc dragging
     groups.push_back ({ "scrub", { FK(&scrubLenLab, 60, &scrubLenSlider),
@@ -2086,7 +2166,8 @@ void MainComponent::resized()
     auto modalCardOpen = [this] ()
     {
         return audioOverlay.isVisible() || settingsOverlay.isVisible()
-            || clearOverlay.isVisible() || groupPanel.isVisible()
+            || clearOverlay.isVisible() || toolOptionsPopup.isVisible()
+            || groupPanel.isVisible()
             || seqPanel.isVisible() || ampTableEd.isVisible()
             || freqTableEd.isVisible() || perfView.isVisible()
             || (channelPanel != nullptr && channelPanel->isVisible())
@@ -2854,6 +2935,9 @@ void MainComponent::layoutOverlays (float s)
     // WP7: the sample extraction panel is lazy, so it has no bounds until
     // it has been built once.
     if (sampleExtractPanel) sampleExtractPanel->setBounds (getLocalBounds());
+
+    // D2: the drawing tools' options card (full-window backdrop + card).
+    toolOptionsPopup.setBounds (getLocalBounds());
 
     // v1.7 audio settings overlay: full-window backdrop + centred card
     audioOverlay.setBounds(getLocalBounds());

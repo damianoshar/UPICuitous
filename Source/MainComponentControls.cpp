@@ -407,6 +407,17 @@ void MainComponent::buildToolsControls()
         genBox.setSelectedId(0);
     };
 
+    // D2: the Shape tool's options live in a compact card (the Tool options
+    // popup), not in the strip. The button opens or closes it.
+    addAndMakeVisible (toolOptionsBtn);
+    toolOptionsBtn.setName ("toolOptionsBtn");
+    toolOptionsBtn.setTooltip ("Drawing tool options: shape, symmetry and stamp settings");
+    toolOptionsBtn.onClick = [this]
+    {
+        if (toolOptionsPopup.isVisible()) closeToolOptions();
+        else showToolOptions();
+    };
+
     // NOTE: keep UI string literals ASCII-only: juce::String(const char*) is an
     // ASCII conversion, and non-ASCII bytes trip a Debug-build assertion
     // (juce_String.cpp) and render as mojibake in Release.
@@ -3105,6 +3116,7 @@ bool MainComponent::anyToolSurfaceOpen() const
         || (sampleExtractPanel != nullptr && sampleExtractPanel->isVisible())
         || audioOverlay.isVisible()
         || settingsOverlay.isVisible()
+        || toolOptionsPopup.isVisible()
 #if GUERRERO_INTEGRATION
         || guerreroWorkbench.isVisible()
 #endif
@@ -3169,11 +3181,33 @@ void MainComponent::applyCanvasLayers()
         if (c != nullptr) apply (*c);
 }
 
+void MainComponent::showToolOptions()
+{
+    toolOptionsPopup.setSettings (score.getShapeSettings());
+    toolOptionsPopup.setSymmetrySettings (score.getSymmetrySettings());
+    toolOptionsPopup.setStampSettings (score.getStampSettings());
+    toolOptionsPopup.setBounds (getLocalBounds());
+    toolOptionsPopup.setVisible (true);
+    resized();
+    toolOptionsPopup.toFront (false);
+    toolOptionsPopup.grabKeyboardFocus();
+    raiseCollapseControls();
+}
+
+void MainComponent::closeToolOptions()
+{
+    if (! toolOptionsPopup.isVisible()) return;
+    toolOptionsPopup.setVisible (false);
+    resized();
+    syncPanelsToggle();
+}
+
 void MainComponent::closeToolPanels()
 {
     // Each surface closes the way its own close button closes it.
     closeAudioSettings();
     closeSettings();
+    closeToolOptions();
     closeFreqTableEditor();
     closeAmpTableEditor();
     closeGroupPanel();

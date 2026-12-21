@@ -24,6 +24,7 @@
 #include <JuceHeader.h>
 
 #include <algorithm>
+#include <cmath>
 #include <vector>
 
 #include "ScoreEditingTool.h"
@@ -33,6 +34,22 @@ namespace upic
 {
     namespace score_tools
     {
+        //================ the 0/45/90 degree angle constraint ================
+        // Shift snaps a segment from the anchor to the nearest 45-degree step
+        // in screen space, keeping the pointer's distance from the anchor.
+        inline juce::Point<float> constrainAngle45 (juce::Point<float> anchor, juce::Point<float> p)
+        {
+            const float dx = p.x - anchor.x;
+            const float dy = p.y - anchor.y;
+            const float len = std::sqrt (dx * dx + dy * dy);
+            if (len < 1.0e-4f) return p;
+
+            const float step = juce::MathConstants<float>::pi * 0.25f;
+            const float angle = std::round (std::atan2 (dy, dx) / step) * step;
+            return { anchor.x + std::cos (angle) * len,
+                     anchor.y + std::sin (angle) * len };
+        }
+
         //================ the freehand stroke (Draw and SineStroke) ==========
         // The stroke in progress: the pointer's path, sampled. The Draw and
         // the Sine tools share the gesture; they differ in the commit (the
@@ -51,7 +68,8 @@ namespace upic
                 editor.strokePts.push_back ({ in.position, in.pressure });
                 // v1.33.4 (L15, part 2): the undo transaction
                 // R5.5: the gesture's transaction - the canvas's own door.
-                editor.beginGesture ("Draw");
+                // D4: a mirror or harmonic brush names the step.
+                editor.beginGesture (editor.gestureLabel ("Draw"));
                 if (editor.onArcEditingChanged != nullptr) editor.onArcEditingChanged (true);
             }
 
@@ -115,16 +133,21 @@ namespace upic
                 editor.lineAnchor = in.position;
                 // v1.33.4 (L15, part 2): the undo transaction
                 // R5.5: the gesture's transaction - the canvas's own door.
-                editor.beginGesture ("Draw a line");
+                editor.beginGesture (editor.gestureLabel ("Draw a line"));
                 if (editor.onArcEditingChanged != nullptr) editor.onArcEditingChanged (true);
                 editor.lastMouse = in.position;
                 editor.repaint();
             }
 
-            void update (const PointerInput&) override
+            void update (const PointerInput& in) override
             {
+                if (! editor.lineAnchor) return;
                 // the rubber band: the anchor to the pointer (the canvas
-                // keeps the pointer's position; the band is drawn from it)
+                // keeps the pointer's position; the band is drawn from it).
+                // Shift constrains the segment to 0/45/90 degrees.
+                editor.lastMouse = in.mods.isShiftDown()
+                    ? constrainAngle45 (*editor.lineAnchor, in.position)
+                    : in.position;
                 editor.repaint();
             }
 
@@ -132,13 +155,19 @@ namespace upic
             {
                 if (! editor.lineAnchor) return;
 
+                const auto endpoint = in.mods.isShiftDown()
+                    ? constrainAngle45 (*editor.lineAnchor, in.position)
+                    : in.position;
+                editor.lastMouse = endpoint;
                 if (editor.onArcEditingChanged != nullptr) editor.onArcEditingChanged (false);
-                editor.commitLine (*editor.lineAnchor, in.position, in.pressure);
+                const bool added = editor.commitLine (*editor.lineAnchor, endpoint, in.pressure);
                 editor.lineAnchor.reset();
                 // v1.33.4 (L15, part 2): the transaction ends after the line is
                 // committed, so the app can see that something really changed.
-                // R5.5: the gesture ends in a command - one undo step.
-                editor.commitGesture();
+                // R5.5: the gesture ends in a command - one undo step; a refused
+                // line closes without one.
+                if (added) editor.commitGesture(); else editor.cancelGesture();
+                editor.repaint();
             }
 
             void cancel() override
@@ -147,6 +176,232 @@ namespace upic
                 // R5.5: the gesture produced nothing - the transaction is
                 // closed and dropped.
                 editor.cancelGesture();
+                editor.repaint();
+            }
+
+        private:
+            ScoreEditor& editor;
+        };
+
+        //================ the polyline ======================================
+        // A click places a vertex, the pointer between clicks is the rubber
+        // band from the last vertex, and a double-click (or Enter) finishes.
+        // The whole multi-click gesture is one transaction and one arc.
+        // Right-click cancels a polyline in progress first; with none in
+        // progress it opens the arc menu like the other drawing tools.
+        class PolylineTool : public EditingTool
+        {
+        public:
+            explicit PolylineTool (ScoreEditor& ed) : editor (ed) {}
+
+            void begin (const PointerInput& in) override
+            {
+                pressActive = false;
+
+                if (in.mods.isRightButtonDown())
+                {
+                    if (editor.polylineInProgress()) editor.cancelPolyline();
+                    else editor.beginArcMenu (in.position);
+                    return;
+                }
+
+                auto p = editor.clampToPlot (in.position);
+
+                if (! editor.polylineInProgress())
+                {
+                    editor.polylinePts.clear();
+                    editor.polylinePts.push_back (p);
+                    editor.polylineHover = p;
+                    editor.lastMouse = p;
+                    editor.beginGesture (editor.gestureLabel ("Draw a polyline"));
+                    if (editor.onArcEditingChanged != nullptr) editor.onArcEditingChanged (true);
+                    pressActive = true;
+                    editor.repaint();
+                    return;
+                }
+
+                if (in.clickCount >= 2)
+                {
+                    // The first press of a double-click already placed the
+                    // final vertex; a double-click at a new spot adds it.
+                    if (in.mods.isShiftDown())
+                        p = editor.clampToPlot (constrainAngle45 (editor.polylinePts.back(), p));
+                    if (p.getDistanceFrom (editor.polylinePts.back()) > 0.5f)
+                        editor.polylinePts.push_back (p);
+                    editor.polylineHover = p;
+                    editor.lastMouse = p;
+                    editor.finishPolyline();
+                    return;
+                }
+
+                if (in.mods.isShiftDown())
+                    p = editor.clampToPlot (constrainAngle45 (editor.polylinePts.back(), p));
+                editor.polylinePts.push_back (p);
+                editor.polylineHover = p;
+                editor.lastMouse = p;
+                pressActive = true;
+                editor.repaint();
+            }
+
+            void update (const PointerInput& in) override
+            {
+                if (! editor.polylineInProgress() || in.mods.isRightButtonDown()) return;
+                const auto p = constrainedHover (in);
+                editor.polylineHover = p;
+                editor.lastMouse = p;
+                editor.repaint();
+            }
+
+            void end (const PointerInput& in) override
+            {
+                if (pressActive && editor.polylineInProgress())
+                {
+                    const auto p = constrainedHover (in);
+                    editor.polylineHover = p;
+                    editor.lastMouse = p;
+                    editor.repaint();
+                }
+                pressActive = false;
+            }
+
+            void cancel() override
+            {
+                pressActive = false;
+                editor.cancelPolyline();
+            }
+
+        private:
+            ScoreEditor& editor;
+            bool pressActive = false;
+
+            juce::Point<float> constrainedHover (const PointerInput& in) const
+            {
+                auto p = editor.clampToPlot (in.position);
+                if (in.mods.isShiftDown() && ! editor.polylinePts.empty())
+                    p = editor.clampToPlot (constrainAngle45 (editor.polylinePts.back(), p));
+                return p;
+            }
+        };
+
+        //================ the shape and the curve ===========================
+        // D2. The three-point shapes (the circular arc and the parabola) are
+        // placed click by click and commit on the third click. The drag
+        // shapes (the ellipse, the exponential glissando and the generators)
+        // take the press as one corner and the release as the other. Both
+        // forms open one transaction and commit through the canvas's shared
+        // curve path. Right-click cancels a shape in progress first; with
+        // none in progress it opens the arc menu like the other tools.
+        class ShapeTool : public EditingTool
+        {
+        public:
+            explicit ShapeTool (ScoreEditor& ed) : editor (ed) {}
+
+            void begin (const PointerInput& in) override
+            {
+                if (in.mods.isRightButtonDown())
+                {
+                    if (editor.shapeInProgress()) editor.cancelShape();
+                    else editor.beginArcMenu (in.position);
+                    return;
+                }
+
+                const auto p = editor.clampToPlot (in.position);
+
+                if (editor.shapeIsThreePoint())
+                {
+                    if (! editor.shapeInProgress())
+                    {
+                        editor.shapePts.clear();
+                        editor.shapeAnchor.reset();
+                        editor.shapePts.push_back (p);
+                        editor.shapeHover = p;
+                        editor.lastMouse = p;
+                        editor.updateShapePreview();
+                        editor.beginGesture (editor.gestureLabel (editor.shapeGestureLabel()));
+                        if (editor.onArcEditingChanged != nullptr)
+                            editor.onArcEditingChanged (true);
+                        editor.repaint();
+                        return;
+                    }
+
+                    if (p.getDistanceFrom (editor.shapePts.back()) > 0.5f)
+                        editor.shapePts.push_back (p);
+                    editor.shapeHover = p;
+                    editor.lastMouse = p;
+                    editor.updateShapePreview();
+
+                    if ((int) editor.shapePts.size() >= 3)
+                    {
+                        editor.shapeHover.reset();
+                        editor.finishShape();
+                    }
+                    else
+                    {
+                        editor.repaint();
+                    }
+                    return;
+                }
+
+                editor.shapePts.clear();
+                editor.shapeAnchor = p;
+                editor.shapeHover = p;
+                editor.lastMouse = p;
+                editor.updateShapePreview();
+                editor.beginGesture (editor.gestureLabel (editor.shapeGestureLabel()));
+                if (editor.onArcEditingChanged != nullptr)
+                    editor.onArcEditingChanged (true);
+                editor.repaint();
+            }
+
+            void update (const PointerInput& in) override
+            {
+                if (in.mods.isRightButtonDown()) return;
+
+                const auto p = editor.clampToPlot (in.position);
+
+                if (editor.shapeAnchor.has_value())
+                {
+                    editor.shapeHover = p;
+                    editor.lastMouse = p;
+                    editor.updateShapePreview();
+                    editor.repaint();
+                    return;
+                }
+
+                if (editor.shapeIsThreePoint() && editor.shapeInProgress())
+                {
+                    editor.shapeHover = p;
+                    editor.lastMouse = p;
+                    editor.updateShapePreview();
+                    editor.repaint();
+                }
+            }
+
+            void end (const PointerInput& in) override
+            {
+                if (! editor.shapeAnchor.has_value()) return;
+
+                const auto a = *editor.shapeAnchor;
+                const auto b = editor.clampToPlot (in.position);
+                editor.lastMouse = b;
+                editor.shapeHover = b;
+
+                if (editor.onArcEditingChanged != nullptr)
+                    editor.onArcEditingChanged (false);
+
+                const bool added = editor.commitShapeDrag (a, b);
+
+                editor.shapeAnchor.reset();
+                editor.shapeHover.reset();
+                editor.shapePreviewPts.clear();
+
+                if (added) editor.commitGesture(); else editor.cancelGesture();
+                editor.repaint();
+            }
+
+            void cancel() override
+            {
+                editor.cancelShape();
             }
 
         private:
@@ -172,6 +427,7 @@ namespace upic
 
                 if (hit >= 0)
                 {
+                    editor.touchArc (hit);
                     if (ctrl)
                     {
                         if (editor.isSel (hit))
@@ -240,6 +496,7 @@ namespace upic
                     {
                         editor.selArcs = hits;
                     }
+                    if (! hits.empty()) editor.touchArc (hits.back());
                     if (editor.onSelect) editor.onSelect (editor.selArcs.empty() ? -1 : editor.selArcs.front());
                     editor.repaint();
                     return;
@@ -525,6 +782,478 @@ namespace upic
                     z->t0 = editor.zoneDragT0; z->t1 = editor.zoneDragT1;
                     z->f0 = editor.zoneDragF0; z->f1 = editor.zoneDragF1;
                 }
+            }
+        };
+
+        //================ the cut, trim and join ============================
+        // D3. A click on an arc splits it at the pointer's time; a drag across
+        // the arc trims or erases the covered span; a drag from one arc's
+        // endpoint to another arc's endpoint joins them. The gesture is
+        // previewed in the editor's state and becomes one labelled command on
+        // release; a refused gesture leaves the page (and the transaction)
+        // alone. Right-click opens the arc menu like the other tools.
+        class CutTool : public EditingTool
+        {
+        public:
+            explicit CutTool (ScoreEditor& ed) : editor (ed) {}
+
+            void begin (const PointerInput& in) override
+            {
+                if (in.mods.isRightButtonDown()) { editor.beginArcMenu (in.position); return; }
+
+                editor.cutArcId = -1;
+                editor.cutDragging = false;
+                editor.cutHasJoinFrom = false;
+                editor.cutHasJoinTo = false;
+                joining = false;
+                hitArcId = -1;
+                dragging = false;
+
+                const auto ep = editor.hitTester().pickArcEndpoint (in.position);
+                if (ep.arcId >= 0 && editor.arcInLayer (ep.arcId))
+                {
+                    // An endpoint press may become a join (drop on another
+                    // arc's endpoint), a trim (drag along the arc) or a split
+                    // (a click - in practice refused as too close to the end).
+                    joining = true;
+                    joinArcId = ep.arcId;
+                    pressTime = editor.xToTime (in.position.x);
+                    pressPos = in.position;
+                    editor.cutArcId = ep.arcId;
+                    editor.cutTime0 = pressTime;
+                    editor.cutTime1 = pressTime;
+                    editor.cutHasJoinFrom = true;
+                    editor.cutJoinFrom = endpointScreen (ep.arcId, ep.endpoint);
+                    editor.repaint();
+                    return;
+                }
+
+                const auto hit = editor.hitTester().pickArcTime (in.position);
+                if (hit.arcId >= 0)
+                {
+                    hitArcId = hit.arcId;
+                    pressTime = hit.time;
+                    pressPos = in.position;
+                    editor.cutArcId = hit.arcId;
+                    editor.cutTime0 = hit.time;
+                    editor.cutTime1 = hit.time;
+                }
+                editor.repaint();
+            }
+
+            void update (const PointerInput& in) override
+            {
+                if (joining)
+                {
+                    const auto ep = editor.hitTester().pickArcEndpoint (in.position);
+                    if (ep.arcId >= 0 && ep.arcId != joinArcId)
+                    {
+                        editor.cutHasJoinTo = true;
+                        editor.cutJoinTo = endpointScreen (ep.arcId, ep.endpoint);
+                        editor.cutDragging = false;
+                    }
+                    else
+                    {
+                        editor.cutHasJoinTo = false;
+                        if ((in.position - pressPos).getDistanceFromOrigin() > 3.0f)
+                        {
+                            editor.cutArcId = joinArcId;
+                            editor.cutDragging = true;
+                            editor.cutTime0 = pressTime;
+                            editor.cutTime1 = editor.xToTime (in.position.x);
+                        }
+                    }
+                    editor.repaint();
+                    return;
+                }
+
+                if (hitArcId >= 0 && editor.cutArcId == hitArcId)
+                {
+                    if ((in.position - pressPos).getDistanceFromOrigin() > 3.0f)
+                        dragging = true;
+                    if (dragging)
+                    {
+                        editor.cutDragging = true;
+                        editor.cutTime1 = editor.xToTime (in.position.x);
+                    }
+                    editor.repaint();
+                }
+            }
+
+            void end (const PointerInput& in) override
+            {
+                if (joining)
+                {
+                    const int from = joinArcId;
+                    const bool moved = dragging
+                        || (in.position - pressPos).getDistanceFromOrigin() > 3.0f;
+                    joining = false;
+                    editor.cutHasJoinFrom = false;
+                    editor.cutHasJoinTo = false;
+                    editor.cutArcId = -1;
+                    editor.cutDragging = false;
+                    const auto ep = editor.hitTester().pickArcEndpoint (in.position);
+                    if (ep.arcId >= 0 && ep.arcId != from)
+                    {
+                        editor.joinArcs (from, ep.arcId);
+                    }
+                    else if (moved)
+                    {
+                        const double t0 = pressTime;
+                        const double t1 = editor.xToTime (in.position.x);
+                        editor.trimArc (from, juce::jmin (t0, t1), juce::jmax (t0, t1));
+                    }
+                    else
+                    {
+                        editor.splitArcAt (from, pressTime);
+                    }
+                    editor.repaint();
+                    return;
+                }
+
+                if (hitArcId >= 0 && editor.cutArcId == hitArcId)
+                {
+                    const int id = hitArcId;
+                    const bool wasDrag = dragging
+                        || (in.position - pressPos).getDistanceFromOrigin() > 3.0f;
+                    hitArcId = -1;
+                    dragging = false;
+                    editor.cutArcId = -1;
+                    editor.cutDragging = false;
+                    editor.cutHasJoinFrom = false;
+                    editor.cutHasJoinTo = false;
+                    if (! wasDrag)
+                    {
+                        editor.splitArcAt (id, pressTime);
+                    }
+                    else
+                    {
+                        const double t0 = pressTime;
+                        const double t1 = editor.xToTime (in.position.x);
+                        editor.trimArc (id, juce::jmin (t0, t1), juce::jmax (t0, t1));
+                    }
+                    editor.repaint();
+                }
+            }
+
+            void cancel() override
+            {
+                joining = false;
+                hitArcId = -1;
+                dragging = false;
+                editor.cutArcId = -1;
+                editor.cutDragging = false;
+                editor.cutHasJoinFrom = false;
+                editor.cutHasJoinTo = false;
+                editor.repaint();
+            }
+
+        private:
+            ScoreEditor& editor;
+            bool joining = false;
+            int joinArcId = -1;
+            int hitArcId = -1;
+            double pressTime = 0.0;
+            juce::Point<float> pressPos;
+            bool dragging = false;
+
+            juce::Point<float> endpointScreen (int id, int endpoint) const
+            {
+                if (editor.page != nullptr)
+                    for (const auto& a : editor.page->arcs)
+                        if (a.id == id && ! a.points.empty())
+                        {
+                            const auto& pt = endpoint == 0 ? a.points.front() : a.points.back();
+                            return { editor.timeToX (pt.t), editor.freqToY (pt.freq) };
+                        }
+                return {};
+            }
+        };
+
+        //================ the stamp and repeat brush =========================
+        // D5. A press stamps one transposed copy at the pointer from the
+        // source arc (the first selected arc, else the last arc touched).
+        // Dragging resamples the pointer path with the freehand's 3 px rule and
+        // adds a copy each time the spacing is reached; "follow pitch" makes
+        // each copy track the pointer's pitch, otherwise every copy keeps the
+        // press's transposition. The whole gesture is one "Stamp the arc"
+        // transaction. An overflow stops at the limit with a notice and never
+        // adds a partial copy.
+        class StampTool : public EditingTool
+        {
+        public:
+            explicit StampTool (ScoreEditor& ed) : editor (ed) {}
+
+            void begin (const PointerInput& in) override
+            {
+                active = false;
+                overflowed = false;
+                limitNotified = false;
+                stampId = -1;
+                copiesAdded = 0;
+                addedIds.clear();
+                editor.stampPreviewShown = false;
+                editor.stampPreviewPos.reset();
+                editor.stampPreviewPts.clear();
+
+                if (in.mods.isRightButtonDown()) { editor.beginArcMenu (in.position); return; }
+                if (editor.page == nullptr) return;
+
+                const auto p = editor.clampToPlot (in.position);
+                stampId = editor.pickStampArcId();
+                if (stampId < 0)
+                {
+                    editor.notice ("No stamp arc: select an arc or draw one first");
+                    return;
+                }
+
+                const upic::Arc* found = editor.findArc (stampId);
+                if (found == nullptr || ! editor.arcInLayer (*found))
+                {
+                    stampId = -1;
+                    editor.notice ("No stamp arc: select an arc or draw one first");
+                    return;
+                }
+                if (found->points.empty())
+                {
+                    stampId = -1;
+                    editor.notice ("The stamp arc has no points");
+                    return;
+                }
+                source = *found;
+
+                settings = upic::stamp::normalise (editor.stampSettings);
+                const int pageArcCount = (int) editor.page->arcs.size();
+                if (! upic::stamp::hasRoomForCopy (settings, 0, pageArcCount))
+                {
+                    stampId = -1;
+                    if (pageArcCount >= upic::limits::kMaxArcsPerPage)
+                        editor.notice ("This page already holds " + juce::String (upic::limits::kMaxArcsPerPage)
+                                       + " arcs (the limit) - delete one before stamping");
+                    else
+                        editor.notice ("The stamp's maximum copy count is reached - nothing was stamped");
+                    return;
+                }
+
+                nextArcIdBefore = editor.page->nextArcId;
+                lastSample = p;
+                basePointerPitch = editor.yToFreq (p.y);
+                lastPlacedTime = editor.xToTime (p.x);
+
+                editor.beginGesture ("Stamp the arc");
+                active = true;
+                if (editor.onArcEditingChanged != nullptr) editor.onArcEditingChanged (true);
+                editor.stampPreviewShown = true;
+                editor.stampPreviewPos = p;
+                editor.stampPreviewBasePitch = basePointerPitch;
+
+                if (! placeCopyAt (lastPlacedTime, basePointerPitch))
+                {
+                    // The preflight passed, so this is only reachable if the
+                    // model vanished under the gesture: leave no open step.
+                    rollback();
+                    active = false;
+                    editor.stampPreviewShown = false;
+                    editor.stampPreviewPos.reset();
+                    if (editor.onArcEditingChanged != nullptr) editor.onArcEditingChanged (false);
+                    editor.cancelGesture();
+                    return;
+                }
+                editor.repaint();
+            }
+
+            void update (const PointerInput& in) override
+            {
+                if (! active) return;
+                const auto p = editor.clampToPlot (in.position);
+                editor.stampPreviewPos = p;
+                samplePath (p);
+                editor.repaint();
+            }
+
+            void end (const PointerInput& in) override
+            {
+                if (! active) return;
+                const auto p = editor.clampToPlot (in.position);
+                samplePath (p);
+
+                editor.stampPreviewShown = false;
+                editor.stampPreviewPos.reset();
+                editor.stampPreviewPts.clear();
+                active = false;
+                if (editor.onArcEditingChanged != nullptr) editor.onArcEditingChanged (false);
+
+                if (copiesAdded > 0)
+                {
+                    editor.notify();
+                    editor.commitGesture();
+                }
+                else
+                {
+                    rollback();
+                    editor.cancelGesture();
+                }
+                editor.repaint();
+            }
+
+            void cancel() override
+            {
+                editor.stampPreviewShown = false;
+                editor.stampPreviewPos.reset();
+                editor.stampPreviewPts.clear();
+                if (! active) return;
+                rollback();
+                active = false;
+                if (editor.onArcEditingChanged != nullptr) editor.onArcEditingChanged (false);
+                editor.cancelGesture();
+                editor.repaint();
+            }
+
+        private:
+            ScoreEditor& editor;
+            upic::Arc source;
+            upic::stamp::StampSettings settings;
+            int stampId = -1;
+            int copiesAdded = 0;
+            int nextArcIdBefore = 0;
+            bool active = false;
+            bool overflowed = false;
+            bool limitNotified = false;
+            std::vector<int> addedIds;
+            juce::Point<float> lastSample;
+            double basePointerPitch = 0.0;
+            double lastPlacedTime = 0.0;
+
+            void samplePath (juce::Point<float> p)
+            {
+                // Same 3 px rule as the freehand stroke.
+                if (std::abs (p.x - lastSample.x) <= 3.0f
+                    && std::abs (p.y - lastSample.y) <= 3.0f)
+                    return;
+                lastSample = p;
+
+                const double t = editor.xToTime (p.x);
+                const double f = editor.yToFreq (p.y);
+                const double spacing = upic::stamp::resolveSpacingSeconds (settings, editor.timeGrid);
+                if (! overflowed && upic::stamp::spacingReached (lastPlacedTime, t, spacing))
+                {
+                    if (placeCopyAt (t, f))
+                        lastPlacedTime = t;
+                }
+            }
+
+            bool placeCopyAt (double pointerTime, double pointerPitch)
+            {
+                if (overflowed || editor.page == nullptr) return false;
+                const int pageArcCount = (int) editor.page->arcs.size();
+                if (! upic::stamp::hasRoomForCopy (settings, copiesAdded, pageArcCount))
+                {
+                    overflowed = true;
+                    editor.stampPreviewShown = false;
+                    if (! limitNotified)
+                    {
+                        limitNotified = true;
+                        if (pageArcCount >= upic::limits::kMaxArcsPerPage)
+                            editor.notice ("This page already holds " + juce::String (upic::limits::kMaxArcsPerPage)
+                                           + " arcs (the limit) - stop stamping");
+                        else
+                            editor.notice ("The stamp reached its limit of " + juce::String (settings.maxCopies)
+                                           + " copies");
+                    }
+                    return false;
+                }
+
+                const double pitch = settings.followPitch ? pointerPitch : basePointerPitch;
+                auto pts = editor.stampCopyPointsFor (source, pointerTime, pitch);
+                if (pts.empty()) return false;
+
+                int newId = -1;
+                if (! editor.appendStampCopy (source, std::move (pts), newId))
+                    return false;
+                ++copiesAdded;
+                addedIds.push_back (newId);
+                editor.notify();
+                return true;
+            }
+
+            void rollback()
+            {
+                if (editor.page == nullptr) return;
+                {
+                    const juce::ScopedLock modelSl (editor.modelLock != nullptr ? *editor.modelLock : editor.dummyLock);
+                    auto& v = editor.page->arcs;
+                    v.erase (std::remove_if (v.begin(), v.end(), [this] (const upic::Arc& a)
+                    {
+                        return std::find (addedIds.begin(), addedIds.end(), a.id) != addedIds.end();
+                    }), v.end());
+                    editor.page->nextArcId = nextArcIdBefore;
+                }
+                addedIds.clear();
+                copiesAdded = 0;
+            }
+        };
+
+        //================ the measure tool ===================================
+        // D6. A view-only measuring tape: press and drag between two points
+        // and the renderer shows the line and its readout (time, frequency,
+        // ratio, semitones and cents). It never opens a transaction, selects
+        // nothing and adds no arc. Shift locks the drag to the nearer screen
+        // axis (horizontal or vertical). Right-click or Esc clears the overlay.
+        class MeasureTool : public EditingTool
+        {
+        public:
+            explicit MeasureTool (ScoreEditor& ed) : editor (ed) {}
+
+            void begin (const PointerInput& in) override
+            {
+                if (in.mods.isRightButtonDown())
+                {
+                    editor.clearMeasure();
+                    return;
+                }
+                const auto p = editor.clampToPlot (in.position);
+                editor.measureA = p;
+                editor.measureB = p;
+                editor.measureShown = true;
+                editor.measureDragging = true;
+                editor.repaint();
+            }
+
+            void update (const PointerInput& in) override
+            {
+                if (! editor.measureDragging) return;
+                editor.measureB = pointFor (in);
+                editor.repaint();
+            }
+
+            void end (const PointerInput& in) override
+            {
+                if (! editor.measureDragging) return;
+                editor.measureB = pointFor (in);
+                editor.measureDragging = false;
+                editor.measureShown = true;
+                editor.repaint();
+            }
+
+            void cancel() override
+            {
+                editor.clearMeasure();
+            }
+
+        private:
+            ScoreEditor& editor;
+
+            juce::Point<float> pointFor (const PointerInput& in) const
+            {
+                auto p = editor.clampToPlot (in.position);
+                if (! in.mods.isShiftDown()) return p;
+                const float dx = p.x - editor.measureA.x;
+                const float dy = p.y - editor.measureA.y;
+                if (std::abs (dx) >= std::abs (dy))
+                    p.y = editor.measureA.y;       // horizontal
+                else
+                    p.x = editor.measureA.x;       // vertical
+                return p;
             }
         };
     }

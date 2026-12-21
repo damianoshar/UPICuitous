@@ -85,6 +85,11 @@ namespace upic
             juce::String workspaceCaption;
             juce::String toolName;
             bool zoneTool = false;    // the Zone tool has its own hint
+            bool polylineTool = false; // the Polyline tool has its own hint
+            bool shapeTool = false;    // the Shape tool has its own hint
+            bool cutTool = false;      // D3: the Cut tool has its own hint
+            bool stampTool = false;    // D5: the Stamp tool has its own hint
+            juce::String shapeKind;    // the Shape tool's current kind (the hint)
             double curRef = kDefaultRefFreq;
             int selectedZone = -1;
 
@@ -93,6 +98,37 @@ namespace upic
             const std::vector<StrokePoint>* strokePts = nullptr;
             bool hasLineAnchor = false;
             juce::Point<float> lineAnchor;
+            const std::vector<juce::Point<float>>* polylinePts = nullptr;
+            bool hasPolylineHover = false;
+            juce::Point<float> polylineHover;
+            // D2: the sampled shape in progress, in screen coordinates.
+            const std::vector<juce::Point<float>>* shapePreviewPts = nullptr;
+            // D5: the next stamp copy's outline at the pointer (screen coordinates).
+            const std::vector<juce::Point<float>>* stampPreviewPts = nullptr;
+            // D6: the Measure tool's overlay - two screen points and the
+            // readout label drawn near the second point.
+            bool measureTool = false;
+            bool measureShown = false;
+            bool measureDragging = false;
+            juce::Point<float> measureA, measureB;
+            juce::String measureLabel;
+            // D4: the symmetry/harmonic ghost copies of the gesture in
+            // progress (screen coordinates) and the mirror axis lines.
+            const std::vector<std::vector<juce::Point<float>>>* symmetryGhostPts = nullptr;
+            bool symmetryShowTimeAxis = false;
+            float symmetryTimeAxisX = 0.0f;
+            bool symmetryShowPitchAxis = false;
+            float symmetryPitchAxisY = 0.0f;
+            // D3: the Cut tool's preview - the hit arc, the split time or the
+            // trim range, and the endpoints of a join drag.
+            int cutArcId = -1;
+            bool cutDragging = false;
+            double cutTime0 = 0.0;
+            double cutTime1 = 0.0;
+            bool cutHasJoinFrom = false;
+            juce::Point<float> cutJoinFrom;
+            bool cutHasJoinTo = false;
+            juce::Point<float> cutJoinTo;
             juce::Point<float> lastMouse;
             bool drawingZone = false;
             juce::Rectangle<float> zoneRubberRect;

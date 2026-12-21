@@ -215,6 +215,16 @@ int upic::runSelfTest()
     upic::runScoreHitTestChecks (t);
     // R5.4: the editing tools - the stroke, the line, the sine, the erase, the selection, the marquee, the move and the zone.
     upic::runEditingToolChecks (t);
+    // D2: the shape and curve generators.
+    upic::runDrawingToolChecks (t);
+    // D3: the Cut tool - split, trim/erase and join.
+    upic::runCutJoinChecks (t);
+    // D4: the symmetry and harmonic brush.
+    upic::runSymmetryChecks (t);
+    // D5: the stamp and repeat brush.
+    upic::runStampChecks (t);
+    // D6: the Measure tool.
+    upic::runMeasureChecks (t);
     // R5.5: the gesture transactions - one command per gesture, one change per command.
     upic::runGestureTransactionChecks (t);
     // R5.6: the material inspector - the tabs, the hint and the material card.

@@ -811,6 +811,350 @@ void upic::runWidgetChecks (upic::SelfTest& t)
                && upic::buttonIcons::drawableFor (*sine) != nullptr
                && upic::buttonIcons::compactShapeButton (*sine),
                "a narrow preset keeps its caption and gains its shape");
+
+        // D1/D2/D3/D5/D6: the tool selector appends Polyline (7), Shape (8),
+        // Cut/Join (9), Stamp (10) and Measure (11); each id maps to its tool
+        // and the selector draws the new icon.
+        auto* toolBox = dynamic_cast<juce::ComboBox*> (findByName (mc, "toolBox"));
+        check (toolBox != nullptr && toolBox->getNumItems() == 11
+               && toolBox->getItemId (6) == 7
+               && toolBox->getItemText (6) == "Polyline"
+               && toolBox->getItemId (7) == 8
+               && toolBox->getItemText (7) == "Shape"
+               && toolBox->getItemId (8) == 9
+               && toolBox->getItemText (8) == "Cut/Join"
+               && toolBox->getItemId (9) == 10
+               && toolBox->getItemText (9) == "Stamp"
+               && toolBox->getItemId (10) == 11
+               && toolBox->getItemText (10) == "Measure",
+               "D1 the tool selector lists Polyline, Shape, Cut/Join, Stamp and Measure",
+               toolBox != nullptr ? juce::String (toolBox->getNumItems()) + " items"
+                                  : juce::String ("no toolBox"));
+        if (toolBox != nullptr)
+        {
+            toolBox->setSelectedId (7, juce::sendNotificationSync);
+            check (SelfTestAccess::scoreEditor (mc).getTool() == ScoreEditor::Polyline
+                   && upic::buttonIcons::toolDrawable (*toolBox) != nullptr,
+                   "D1 tool id 7 maps to the Polyline tool and draws its icon",
+                   juce::String ((int) SelfTestAccess::scoreEditor (mc).getTool()));
+
+            toolBox->setSelectedId (8, juce::sendNotificationSync);
+            check (SelfTestAccess::scoreEditor (mc).getTool() == ScoreEditor::Shape
+                   && upic::buttonIcons::toolDrawable (*toolBox) != nullptr,
+                   "D2 tool id 8 maps to the Shape tool and draws its icon",
+                   juce::String ((int) SelfTestAccess::scoreEditor (mc).getTool()));
+
+            toolBox->setSelectedId (9, juce::sendNotificationSync);
+            check (SelfTestAccess::scoreEditor (mc).getTool() == ScoreEditor::Cut
+                   && upic::buttonIcons::toolDrawable (*toolBox) != nullptr,
+                   "D3 tool id 9 maps to the Cut tool and draws its icon",
+                   juce::String ((int) SelfTestAccess::scoreEditor (mc).getTool()));
+
+            toolBox->setSelectedId (10, juce::sendNotificationSync);
+            check (SelfTestAccess::scoreEditor (mc).getTool() == ScoreEditor::Stamp
+                   && upic::buttonIcons::toolDrawable (*toolBox) != nullptr,
+                   "D5 tool id 10 maps to the Stamp tool and draws its icon",
+                   juce::String ((int) SelfTestAccess::scoreEditor (mc).getTool()));
+
+            toolBox->setSelectedId (11, juce::sendNotificationSync);
+            check (SelfTestAccess::scoreEditor (mc).getTool() == ScoreEditor::Measure
+                   && upic::buttonIcons::toolDrawable (*toolBox) != nullptr,
+                   "D6 tool id 11 maps to the Measure tool and draws its icon",
+                   juce::String ((int) SelfTestAccess::scoreEditor (mc).getTool()));
+
+            // D6: the view-only overlay inside the whole shell leaves the page,
+            // document revision, undo depth and publish counts untouched.
+            auto& med = SelfTestAccess::scoreEditor (mc);
+            if (med.getWidth() < 100 || med.getHeight() < 100)
+                med.setSize (800, 400);
+            const upic::Page& pg = mc.pageForTest();
+            const size_t arcsBefore = pg.arcs.size();
+            const int nextIdBefore = pg.nextArcId;
+            const int revBefore = SelfTestAccess::document (mc).revision();
+            const int undoBefore = mc.undoDepth();
+            const auto pubBefore = SelfTestAccess::snapshotPublisher (mc).publishCount();
+            const auto modelPubBefore = (uint64_t) mc.modelSnapshotPublishCount();
+
+            const auto pA = juce::Point<float> (med.timeToX (0.5), med.freqToY (220.0));
+            const auto pB = juce::Point<float> (med.timeToX (1.0), med.freqToY (440.0));
+            const auto now = juce::Time::getCurrentTime();
+            const auto src = juce::Desktop::getInstance().getMainMouseSource();
+            med.mouseDown (juce::MouseEvent (src, pA, juce::ModifierKeys(), 1.0f,
+                                             0.0f, 0.0f, 0.0f, 0.0f, &med, &med,
+                                             now, pA, now, 1, false));
+            med.mouseDrag (juce::MouseEvent (src, pB, juce::ModifierKeys(), 1.0f,
+                                             0.0f, 0.0f, 0.0f, 0.0f, &med, &med,
+                                             now, pA, now, 1, true));
+            med.mouseUp (juce::MouseEvent (src, pB, juce::ModifierKeys(), 1.0f,
+                                           0.0f, 0.0f, 0.0f, 0.0f, &med, &med,
+                                           now, pA, now, 1, false));
+
+            const auto mr = SelfTestAccess::measureReadout (med);
+            check (SelfTestAccess::measureShown (med) && mr.ratioNumerator == 2
+                   && mr.ratioDenominator == 1,
+                   "D6 the shell's Measure drag produces the octave readout",
+                   juce::String (mr.ratioNumerator) + "/" + juce::String (mr.ratioDenominator));
+
+            const upic::Page& after = mc.pageForTest();
+            check (after.arcs.size() == arcsBefore && after.nextArcId == nextIdBefore
+                   && SelfTestAccess::document (mc).revision() == revBefore
+                   && mc.undoDepth() == undoBefore
+                   && SelfTestAccess::snapshotPublisher (mc).publishCount() == pubBefore
+                   && (uint64_t) mc.modelSnapshotPublishCount() == modelPubBefore,
+                   "D6 the overlay leaves page, revision, undo depth and publish counts untouched",
+                   juce::String (revBefore) + " -> "
+                       + juce::String (SelfTestAccess::document (mc).revision()));
+
+            const bool esc = med.keyPressed (juce::KeyPress (juce::KeyPress::escapeKey));
+            check (esc && ! SelfTestAccess::measureShown (med)
+                   && SelfTestAccess::document (mc).revision() == revBefore
+                   && mc.undoDepth() == undoBefore
+                   && SelfTestAccess::snapshotPublisher (mc).publishCount() == pubBefore
+                   && (uint64_t) mc.modelSnapshotPublishCount() == modelPubBefore,
+                   "D6 Esc clears the shell's overlay without revising or publishing");
+
+            toolBox->setSelectedId (1, juce::sendNotificationSync);
+        }
+
+        // D2: the options opener is on the Tools card and opens the compact
+        // card; the shape selector edits the editor's settings and the
+        // session carries them.
+        auto* optionsBtn = dynamic_cast<juce::TextButton*> (findByName (mc, "toolOptionsBtn"));
+        check (optionsBtn != nullptr,
+               "D2 the Tools card carries the options opener");
+        if (optionsBtn != nullptr)
+        {
+            optionsBtn->onClick();
+            auto* popup = findByName (mc, "toolOptionsPopup");
+            check (popup != nullptr && popup->isVisible()
+                   && SelfTestAccess::toolOptionsVisible (mc),
+                   "D2 the options opener shows the tool options card");
+
+            auto* shapeBox = dynamic_cast<juce::ComboBox*> (findByName (mc, "toolShapeBox"));
+            check (shapeBox != nullptr && shapeBox->getNumItems()
+                       == (int) upic::draw_shapes::Kind::count,
+                   "D2 the options card lists every shape and generator",
+                   shapeBox != nullptr ? juce::String (shapeBox->getNumItems()) + " items"
+                                       : juce::String ("no toolShapeBox"));
+            if (shapeBox != nullptr)
+            {
+                shapeBox->setSelectedId (9, juce::sendNotificationSync);
+                check (SelfTestAccess::scoreEditor (mc).getShapeSettings().kind
+                           == upic::draw_shapes::Kind::RandomWalk,
+                       "D2 the shape selector edits the Shape tool's kind",
+                       juce::String ((int) SelfTestAccess::scoreEditor (mc)
+                                         .getShapeSettings().kind));
+            }
+
+            const auto saved = mc.sessionSettingsToVar();
+            check (saved.hasProperty ("shapeKind")
+                   && (int) saved.getProperty ("shapeKind", -1)
+                          == (int) upic::draw_shapes::Kind::RandomWalk,
+                   "D2 the session carries the Shape tool's kind",
+                   juce::String ((int) saved.getProperty ("shapeKind", -1)));
+
+            mc.sessionSettingsFromVar (juce::JSON::parse (
+                "{\"shapeKind\":3,\"shapeCycles\":7,\"shapePhase\":0.25,"
+                "\"shapeSeed\":42,\"shapeWalkStep\":0.3,\"shapeDirection\":-1}"));
+            const auto& restored = SelfTestAccess::scoreEditor (mc).getShapeSettings();
+            check (restored.kind == upic::draw_shapes::Kind::Exponential
+                   && std::abs (restored.cycles - 7.0) < 1e-9
+                   && std::abs (restored.phase - 0.25) < 1e-9
+                   && restored.seed == 42
+                   && std::abs (restored.walkStep - 0.3) < 1e-9
+                   && restored.direction == -1,
+                   "D2 the Shape tool's options survive a session round trip",
+                   juce::String ((int) restored.kind) + ", "
+                       + juce::String (restored.cycles, 2) + ", "
+                       + juce::String (restored.seed));
+
+            // D4: the symmetry and harmonic brush share the card and the
+            // session-settings round trip.
+            auto* symBox = dynamic_cast<juce::ComboBox*> (findByName (mc, "toolSymmetryBox"));
+            check (symBox != nullptr && symBox->getNumItems() == 4
+                   && symBox->getItemText (0) == "Off"
+                   && symBox->getItemText (1) == "Mirror in time"
+                   && symBox->getItemText (2) == "Mirror in pitch"
+                   && symBox->getItemText (3) == "Both",
+                   "D4 the options card lists the four symmetry modes",
+                   symBox != nullptr ? juce::String (symBox->getNumItems()) + " items"
+                                     : juce::String ("no toolSymmetryBox"));
+            if (symBox != nullptr)
+            {
+                symBox->setSelectedId (2, juce::sendNotificationSync);
+                auto* axisToggle = dynamic_cast<juce::ToggleButton*> (
+                    findByName (mc, "toolSymmetryAxisToggle"));
+                auto* axisTime = dynamic_cast<juce::Slider*> (
+                    findByName (mc, "toolAxisTimeSlider"));
+                auto* axisPitch = dynamic_cast<juce::Slider*> (
+                    findByName (mc, "toolAxisPitchSlider"));
+                auto* harmonics = dynamic_cast<juce::TextEditor*> (
+                    findByName (mc, "toolHarmonicsEdit"));
+                check (axisToggle != nullptr && axisTime != nullptr
+                       && axisPitch != nullptr && harmonics != nullptr,
+                       "D4 the options card carries the symmetry axis and harmonic controls");
+                if (axisToggle != nullptr)
+                    axisToggle->setToggleState (true, juce::sendNotificationSync);
+                if (axisTime != nullptr)
+                    axisTime->setValue (0.25, juce::sendNotificationSync);
+                if (axisPitch != nullptr)
+                    axisPitch->setValue (0.75, juce::sendNotificationSync);
+                if (harmonics != nullptr)
+                {
+                    harmonics->setText ("12, 7, -5", true);
+                    // JUCE posts the text change to the message queue; the
+                    // callback is the card's handler, so invoke it directly.
+                    if (harmonics->onTextChange != nullptr) harmonics->onTextChange();
+                }
+
+                const auto& symNow = SelfTestAccess::scoreEditor (mc).getSymmetrySettings();
+                check (symNow.mode == upic::symmetry::Mode::TimeMirror
+                       && symNow.customAxis
+                       && std::abs (symNow.axisTime - 0.25) < 1e-9
+                       && std::abs (symNow.axisPitch - 0.75) < 1e-9
+                       && symNow.intervals == std::vector<int> ({ 12, 7, -5 }),
+                       "D4 the symmetry controls edit the editor's brush settings",
+                       juce::String ((int) symNow.mode) + ", "
+                           + juce::String ((int) symNow.intervals.size()) + " intervals");
+
+                const auto symSaved = mc.sessionSettingsToVar();
+                check (symSaved.hasProperty ("symmetryMode")
+                       && (int) symSaved.getProperty ("symmetryMode", -1) == 1
+                       && (bool) symSaved.getProperty ("symmetryCustomAxis", false)
+                       && std::abs ((double) symSaved.getProperty ("symmetryAxisTime", 0.0) - 0.25) < 1e-9
+                       && std::abs ((double) symSaved.getProperty ("symmetryAxisPitch", 0.0) - 0.75) < 1e-9
+                       && symSaved.getProperty ("symmetryIntervals", juce::String()).toString()
+                              == "12, 7, -5",
+                       "D4 the session carries the symmetry and harmonic brush options",
+                       symSaved.getProperty ("symmetryIntervals", juce::String()).toString());
+
+                mc.sessionSettingsFromVar (juce::JSON::parse (
+                    "{\"symmetryMode\":3,\"symmetryCustomAxis\":true,"
+                    "\"symmetryAxisTime\":0.2,\"symmetryAxisPitch\":0.8,"
+                    "\"symmetryIntervals\":\"12, -5, 0, 12\"}"));
+                const auto& symRestored = SelfTestAccess::scoreEditor (mc).getSymmetrySettings();
+                auto* tips = dynamic_cast<ToolOptionsPopup*> (popup);
+                check (symRestored.mode == upic::symmetry::Mode::Both
+                       && symRestored.customAxis
+                       && std::abs (symRestored.axisTime - 0.2) < 1e-9
+                       && std::abs (symRestored.axisPitch - 0.8) < 1e-9
+                       && symRestored.intervals == std::vector<int> ({ 12, -5 })
+                       && tips != nullptr
+                       && tips->symmetryBox.getSelectedId() == 4
+                       && tips->axisToggle.getToggleState()
+                       && std::abs (tips->axisTimeSlider.getValue() - 0.2) < 1e-6
+                       && std::abs (tips->axisPitchSlider.getValue() - 0.8) < 1e-6
+                       && tips->harmonicsEdit.getText() == "12, -5"
+                       && tips->axisTimeSlider.isEnabled(),
+                       "D4 the symmetry settings survive a session round trip into the card",
+                       juce::String ((int) symRestored.mode) + ", "
+                           + juce::String ((int) symRestored.intervals.size()));
+
+                mc.sessionSettingsFromVar (juce::JSON::parse ("{\"shapeKind\":0}"));
+                const auto& symDefault = SelfTestAccess::scoreEditor (mc).getSymmetrySettings();
+                check (symDefault.mode == upic::symmetry::Mode::Off
+                       && ! symDefault.customAxis && symDefault.intervals.empty(),
+                       "D4 a session without the symmetry keys restores the brush off");
+
+                mc.sessionSettingsFromVar (saved);
+            }
+
+            // D5: the stamp and repeat brush shares the card and the
+            // session-settings round trip.
+            {
+                auto* stampModeBox = dynamic_cast<juce::ComboBox*> (
+                    findByName (mc, "toolStampSpacingModeBox"));
+                auto* stampSpacing = dynamic_cast<juce::Slider*> (
+                    findByName (mc, "toolStampSpacingSlider"));
+                auto* stampFollow = dynamic_cast<juce::ToggleButton*> (
+                    findByName (mc, "toolStampFollowPitchToggle"));
+                auto* stampMax = dynamic_cast<juce::Slider*> (
+                    findByName (mc, "toolStampMaxCopiesSlider"));
+                check (stampModeBox != nullptr && stampModeBox->getNumItems() == 2
+                       && stampModeBox->getItemText (0) == "Seconds"
+                       && stampModeBox->getItemText (1) == "Grid steps"
+                       && stampSpacing != nullptr && stampFollow != nullptr
+                       && stampMax != nullptr,
+                       "D5 the options card carries the stamp spacing, follow-pitch and max-copy controls");
+                if (stampModeBox != nullptr && stampSpacing != nullptr
+                    && stampFollow != nullptr && stampMax != nullptr)
+                {
+                    stampModeBox->setSelectedId (2, juce::sendNotificationSync);
+                    stampSpacing->setValue (4.0, juce::sendNotificationSync);
+                    stampFollow->setToggleState (true, juce::sendNotificationSync);
+                    stampMax->setValue (25.0, juce::sendNotificationSync);
+
+                    const auto& stampNow = SelfTestAccess::scoreEditor (mc).getStampSettings();
+                    check (stampNow.spacingMode == upic::stamp::SpacingMode::GridSteps
+                           && stampNow.spacingSteps == 4
+                           && stampNow.followPitch
+                           && stampNow.maxCopies == 25
+                           && std::abs (stampNow.spacingSeconds - 0.5) < 1e-9,
+                           "D5 the stamp controls edit the editor's stamp settings",
+                           juce::String ((int) stampNow.spacingMode) + ", "
+                               + juce::String (stampNow.spacingSteps) + " steps");
+
+                    const auto stampSaved = mc.sessionSettingsToVar();
+                    check (stampSaved.hasProperty ("stampSpacingMode")
+                           && (int) stampSaved.getProperty ("stampSpacingMode", -1) == 1
+                           && std::abs ((double) stampSaved.getProperty ("stampSpacingSeconds", 0.0) - 0.5) < 1e-9
+                           && (int) stampSaved.getProperty ("stampSpacingSteps", 0) == 4
+                           && (bool) stampSaved.getProperty ("stampFollowPitch", false)
+                           && (int) stampSaved.getProperty ("stampMaxCopies", 0) == 25,
+                           "D5 the session carries the stamp and repeat brush options",
+                           juce::String ((int) stampSaved.getProperty ("stampMaxCopies", -1)));
+
+                    mc.sessionSettingsFromVar (juce::JSON::parse (
+                        "{\"stampSpacingMode\":1,\"stampSpacingSeconds\":0.8,"
+                        "\"stampSpacingSteps\":3,\"stampFollowPitch\":false,"
+                        "\"stampMaxCopies\":12}"));
+                    const auto& stampRestored = SelfTestAccess::scoreEditor (mc).getStampSettings();
+                    auto* stampTips = dynamic_cast<ToolOptionsPopup*> (popup);
+                    check (stampRestored.spacingMode == upic::stamp::SpacingMode::GridSteps
+                           && std::abs (stampRestored.spacingSeconds - 0.8) < 1e-9
+                           && stampRestored.spacingSteps == 3
+                           && ! stampRestored.followPitch
+                           && stampRestored.maxCopies == 12
+                           && stampTips != nullptr
+                           && stampTips->stampSpacingModeBox.getSelectedId() == 2
+                           && std::abs (stampTips->stampSpacingSlider.getValue() - 3.0) < 1e-6
+                           && ! stampTips->stampFollowPitchToggle.getToggleState()
+                           && std::abs (stampTips->stampMaxCopiesSlider.getValue() - 12.0) < 1e-6,
+                           "D5 the stamp settings survive a session round trip into the card",
+                           juce::String (stampRestored.maxCopies));
+
+                    mc.sessionSettingsFromVar (juce::JSON::parse ("{\"shapeKind\":0}"));
+                    const auto& stampDefault = SelfTestAccess::scoreEditor (mc).getStampSettings();
+                    check (stampDefault.spacingMode == upic::stamp::SpacingMode::Seconds
+                           && std::abs (stampDefault.spacingSeconds - 0.5) < 1e-9
+                           && stampDefault.spacingSteps == 1
+                           && ! stampDefault.followPitch
+                           && stampDefault.maxCopies == 64,
+                           "D5 a session without the stamp keys restores the stamp defaults",
+                           juce::String (stampDefault.maxCopies));
+
+                    mc.sessionSettingsFromVar (saved);
+                }
+            }
+
+            optionsBtn->onClick();
+            check (! SelfTestAccess::toolOptionsVisible (mc),
+                   "D2 the options opener closes the card again");
+
+            // the round trip replaced the whole session; put it back so the
+            // checks that follow see the folds and toggles they expect
+            mc.sessionSettingsFromVar (saved);
+
+            // leave the default tool and settings for the checks that follow
+            SelfTestAccess::scoreEditor (mc).setShapeSettings (
+                upic::draw_shapes::ShapeSettings{});
+            SelfTestAccess::scoreEditor (mc).setSymmetrySettings (
+                upic::symmetry::SymmetrySettings{});
+            SelfTestAccess::scoreEditor (mc).setStampSettings (
+                upic::stamp::StampSettings{});
+            if (toolBox != nullptr)
+                toolBox->setSelectedId (1, juce::sendNotificationSync);
+        }
     }
 
 }

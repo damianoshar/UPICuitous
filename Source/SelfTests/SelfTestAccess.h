@@ -902,6 +902,79 @@ struct SelfTestAccess
         return ed.commitLine (p0, p1);
     }
 
+    // D3: the Cut tool's model commands, driven directly for the refusal and
+    // invariant checks; the suite also drives the tool with pointer events.
+    static bool splitArcAt (ScoreEditor& ed, int id, double t)
+    {
+        return ed.splitArcAt (id, t);
+    }
+
+    static bool trimArc (ScoreEditor& ed, int id, double t0, double t1)
+    {
+        return ed.trimArc (id, t0, t1);
+    }
+
+    static bool joinArcs (ScoreEditor& ed, int idA, int idB)
+    {
+        return ed.joinArcs (idA, idB);
+    }
+
+    static int cutPreviewArc (const ScoreEditor& ed)       { return ed.cutArcId; }
+    static bool cutPreviewDragging (const ScoreEditor& ed) { return ed.cutDragging; }
+    static bool cutPreviewJoinFrom (const ScoreEditor& ed) { return ed.cutHasJoinFrom; }
+    static bool cutPreviewJoinTo (const ScoreEditor& ed)   { return ed.cutHasJoinTo; }
+
+    // D4: the symmetry and harmonic brush preview and labels, driven the way
+    // the renderer drives them (no model change).
+    static int symmetryGhostCount (ScoreEditor& ed)
+    {
+        ed.buildSymmetryPreview();
+        return (int) ed.symmetryGhostPts.size();
+    }
+
+    static std::vector<std::vector<juce::Point<float>>> symmetryGhosts (ScoreEditor& ed)
+    {
+        ed.buildSymmetryPreview();
+        return ed.symmetryGhostPts;
+    }
+
+    static bool symmetryAxesShown (ScoreEditor& ed, bool& timeAxis, bool& pitchAxis)
+    {
+        ed.buildSymmetryPreview();
+        timeAxis = ed.symmetryShowTimeAxis;
+        pitchAxis = ed.symmetryShowPitchAxis;
+        return timeAxis || pitchAxis;
+    }
+
+    static juce::String gestureLabel (const ScoreEditor& ed, const juce::String& base)
+    {
+        return ed.gestureLabel (base);
+    }
+
+    // D5: the stamp and repeat brush - the picker, the last-touched arc and
+    // the preview outline (built the way the renderer builds it).
+    static int stampArcId (const ScoreEditor& ed) { return ed.pickStampArcId(); }
+    static int lastTouchedArcId (const ScoreEditor& ed) { return ed.lastTouchedArcId; }
+    static bool stampPreviewShown (const ScoreEditor& ed) { return ed.stampPreviewShown; }
+    static juce::String toolName (const ScoreEditor& ed) { return ed.toolName(); }
+
+    static std::vector<juce::Point<float>> stampPreviewPoints (ScoreEditor& ed)
+    {
+        ed.buildStampPreview();
+        return ed.stampPreviewPts;
+    }
+
+    // D6: the Measure tool's transient overlay and readout.
+    static bool measureShown (const ScoreEditor& ed)       { return ed.measureShown; }
+    static bool measureDragging (const ScoreEditor& ed)    { return ed.measureDragging; }
+    static juce::Point<float> measureA (const ScoreEditor& ed) { return ed.measureA; }
+    static juce::Point<float> measureB (const ScoreEditor& ed) { return ed.measureB; }
+    static upic::measure::Readout measureReadout (const ScoreEditor& ed)
+    {
+        return ed.measureReadout();
+    }
+    static juce::String measureText (const ScoreEditor& ed) { return ed.measureReadoutText(); }
+
     static bool commitStroke (ScoreEditor& ed, const std::vector<juce::Point<float>>& points)
     {
         ed.strokePts.clear();
@@ -1727,6 +1800,9 @@ struct SelfTestAccess
     // The hints panel's two places (the sidebar and the drawer), the arc
     // list's panel and the two toggles that say whether they are on.
     static bool hintsDrawerVisible (const MainComponent& mc)        { return mc.hintsDrawer.isVisible(); }
+    static void openToolOptions (MainComponent& mc)                 { mc.showToolOptions(); }
+    static void closeToolOptions (MainComponent& mc)                { mc.closeToolOptions(); }
+    static bool toolOptionsVisible (const MainComponent& mc)        { return mc.toolOptionsPopup.isVisible(); }
     static bool hintsSidebarVisible (const MainComponent& mc)
     {
         return mc.kbdHintLab.isVisible() && mc.matHintLab.isVisible();

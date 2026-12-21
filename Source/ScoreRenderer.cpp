@@ -300,6 +300,96 @@ namespace upic
                 }
             }
 
+            // D3: the Cut tool's preview - the hit arc, the split time or the
+            // trim range, and the endpoints of a join drag.
+            if (s.cutTool && s.page != nullptr)
+            {
+                const auto ink = juce::Colour (upic::score_gesture_theme::look().ink);
+                if (s.cutArcId >= 0)
+                {
+                    for (const auto& arc : s.page->arcs)
+                    {
+                        if (arc.id != s.cutArcId || arc.mode != s.layer) continue;
+                        juce::Path p;
+                        bool first = true;
+                        for (const auto& pt : arc.points)
+                        {
+                            const float x = s.mapper.timeToX (pt.t), y = s.mapper.freqToY (pt.freq);
+                            if (first) { p.startNewSubPath (x, y); first = false; }
+                            else p.lineTo (x, y);
+                        }
+                        g.setColour (ink.withAlpha (0.85f));
+                        g.strokePath (p, juce::PathStrokeType (3.0f));
+                        break;
+                    }
+                }
+                if (s.cutDragging && s.cutArcId >= 0)
+                {
+                    const float x0 = s.mapper.timeToX (s.cutTime0);
+                    const float x1 = s.mapper.timeToX (s.cutTime1);
+                    const auto range = juce::Rectangle<float> (juce::jmin (x0, x1), r.getY(),
+                                                               juce::jmax (1.0f, std::abs (x1 - x0)),
+                                                               r.getHeight());
+                    g.setColour (juce::Colour (upic::score_gesture_theme::look().marqueeFill));
+                    g.fillRect (range);
+                    g.setColour (juce::Colour (upic::score_gesture_theme::look().marqueeBorder));
+                    g.drawRect (range, 1.0f);
+                }
+                else if (s.cutArcId >= 0 && ! s.cutHasJoinFrom)
+                {
+                    const float x = s.mapper.timeToX (s.cutTime0);
+                    g.setColour (ink.withAlpha (0.9f));
+                    g.drawVerticalLine ((int) x, r.getY(), r.getBottom());
+                }
+                if (s.cutHasJoinFrom)
+                {
+                    g.setColour (ink);
+                    g.drawEllipse (juce::Rectangle<float> (s.cutJoinFrom.x - 6.0f, s.cutJoinFrom.y - 6.0f,
+                                                           12.0f, 12.0f), 2.0f);
+                }
+                if (s.cutHasJoinTo)
+                {
+                    g.setColour (ink);
+                    g.drawEllipse (juce::Rectangle<float> (s.cutJoinTo.x - 6.0f, s.cutJoinTo.y - 6.0f,
+                                                           12.0f, 12.0f), 2.0f);
+                }
+            }
+
+            // D4: the mirror axes and the ghost copies of the gesture in
+            // progress. The ghosts wear the gesture ink at a lower alpha; the
+            // axes wear the marquee border role.
+            if (s.symmetryShowTimeAxis)
+            {
+                g.setColour (juce::Colour (upic::score_gesture_theme::look().marqueeBorder)
+                                 .withAlpha (0.8f));
+                g.drawVerticalLine ((int) s.symmetryTimeAxisX, r.getY(), r.getBottom());
+            }
+            if (s.symmetryShowPitchAxis)
+            {
+                g.setColour (juce::Colour (upic::score_gesture_theme::look().marqueeBorder)
+                                 .withAlpha (0.8f));
+                g.drawHorizontalLine ((int) s.symmetryPitchAxisY, r.getX(), r.getRight());
+            }
+            if (s.symmetryGhostPts != nullptr)
+            {
+                const auto ghost = juce::Colour (upic::score_gesture_theme::look().ink)
+                                       .withAlpha (0.35f);
+                for (const auto& poly : *s.symmetryGhostPts)
+                {
+                    if (poly.size() < 2) continue;
+                    juce::Path p;
+                    bool first = true;
+                    for (const auto& q : poly)
+                    {
+                        if (first) { p.startNewSubPath (q); first = false; }
+                        else p.lineTo (q);
+                    }
+                    g.setColour (ghost);
+                    g.strokePath (p, juce::PathStrokeType (1.5f, juce::PathStrokeType::beveled,
+                                                           juce::PathStrokeType::rounded));
+                }
+            }
+
             // in-progress stroke
             if (s.strokePts != nullptr && !s.strokePts->empty())
             {
@@ -312,6 +402,84 @@ namespace upic
             {
                 g.setColour(juce::Colour(upic::score_gesture_theme::look().ink).withAlpha(0.7f));
                 g.drawLine(s.lineAnchor.x, s.lineAnchor.y, s.lastMouse.x, s.lastMouse.y, 1.5f);
+            }
+            // D1: the polyline in progress - the segments placed so far and the
+            // rubber band from the last vertex to the pointer.
+            if (s.polylinePts != nullptr && ! s.polylinePts->empty())
+            {
+                juce::Path p; bool first = true;
+                for (const auto& q : *s.polylinePts)
+                {
+                    if (first) { p.startNewSubPath (q); first = false; }
+                    else p.lineTo (q);
+                }
+                g.setColour (juce::Colour (upic::score_gesture_theme::look().ink).withAlpha (0.9f));
+                g.strokePath (p, juce::PathStrokeType (1.5f, juce::PathStrokeType::beveled,
+                                                       juce::PathStrokeType::rounded));
+                if (s.hasPolylineHover)
+                {
+                    const auto last = s.polylinePts->back();
+                    g.setColour (juce::Colour (upic::score_gesture_theme::look().ink).withAlpha (0.7f));
+                    g.drawLine (last.x, last.y, s.polylineHover.x, s.polylineHover.y, 1.5f);
+                }
+            }
+            // D5: the next stamp copy's outline at the pointer. It wears the
+            // gesture ink at a lower alpha and never touches the model.
+            if (s.stampPreviewPts != nullptr && s.stampPreviewPts->size() >= 2)
+            {
+                juce::Path p;
+                bool first = true;
+                for (const auto& q : *s.stampPreviewPts)
+                {
+                    if (first) { p.startNewSubPath (q); first = false; }
+                    else p.lineTo (q);
+                }
+                g.setColour (juce::Colour (upic::score_gesture_theme::look().ink).withAlpha (0.35f));
+                g.strokePath (p, juce::PathStrokeType (1.5f, juce::PathStrokeType::beveled,
+                                                       juce::PathStrokeType::rounded));
+            }
+            // D6: the Measure tool's overlay - the measured line, its two
+            // endpoints and the readout label near the pointer. It wears the
+            // gesture ink and the marquee border; the model is never touched.
+            if (s.measureShown || s.measureDragging)
+            {
+                const auto ink = juce::Colour (upic::score_gesture_theme::look().ink);
+                const auto edge = juce::Colour (upic::score_gesture_theme::look().marqueeBorder);
+                g.setColour (ink.withAlpha (0.9f));
+                g.drawLine (s.measureA.x, s.measureA.y, s.measureB.x, s.measureB.y, 1.5f);
+                g.setColour (edge);
+                for (const auto p : { s.measureA, s.measureB })
+                    g.drawEllipse (juce::Rectangle<float> (p.x - 4.0f, p.y - 4.0f,
+                                                           8.0f, 8.0f), 1.5f);
+                if (s.measureShown && s.measureLabel.isNotEmpty())
+                {
+                    g.setFont (juce::Font (upic::type_theme::options (upic::type_theme::look().smallBold)));
+                    const int tw = juce::GlyphArrangement::getStringWidthInt (g.getCurrentFont(), s.measureLabel);
+                    const int tx = juce::jlimit ((int) r.getX() + 6,
+                                                 juce::jmax ((int) r.getX() + 6, (int) r.getRight() - tw - 6),
+                                                 (int) s.measureB.x + 12);
+                    const int ty = juce::jlimit ((int) r.getY() + 44,
+                                                 juce::jmax ((int) r.getY() + 44, (int) r.getBottom() - 12),
+                                                 (int) s.measureB.y - 12);
+                    overlay.push_back ({ s.measureLabel, upic::type_theme::look().smallBold,
+                                         juce::Colour (upic::score_chrome_theme::look().hint), tx, ty });
+                }
+            }
+
+            // D2: the shape in progress - the analytic curve, sampled back
+            // into the screen's own coordinates.
+            if (s.shapePreviewPts != nullptr && s.shapePreviewPts->size() >= 2)
+            {
+                juce::Path p;
+                bool first = true;
+                for (const auto& q : *s.shapePreviewPts)
+                {
+                    if (first) { p.startNewSubPath (q); first = false; }
+                    else p.lineTo (q);
+                }
+                g.setColour (juce::Colour (upic::score_gesture_theme::look().ink).withAlpha (0.7f));
+                g.strokePath (p, juce::PathStrokeType (1.5f, juce::PathStrokeType::beveled,
+                                                       juce::PathStrokeType::rounded));
             }
             if (s.drawingZone) // zone rubber rectangle
             {
@@ -425,6 +593,12 @@ namespace upic
                     ? juce::String("SAMPLE tab: drawn arcs play the slot; Pitch sets how they transpose it  |  Del: delete  |  Tool=") + s.toolName
                     : juce::String("Draw: drag  |  R-click: menu  |  Shift-click: cycle  |  Ctrl+A: all  |  Ctrl+D: dup  |  Del: delete  |  Tool=") + s.toolName;
             if (s.zoneTool) hint = "Zone: drag a magnetic region (inherits sieve + grid + stick)  |  drag inside to move, an edge to resize  |  R-click: sieve / grid / stick  |  Del: remove  |  Tool=Zone";
+            if (s.polylineTool) hint = "Polyline: click to add a point  |  double-click or Enter: finish  |  Backspace: remove last point  |  Esc / R-click: cancel  |  Shift: 0/45/90  |  Tool=Polyline";
+            if (s.shapeTool) hint = "Shape: " + s.shapeKind
+                + "  |  three points or a drag  |  Esc / R-click: cancel  |  Tool=Shape";
+            if (s.cutTool) hint = "Cut: click an arc to split  |  drag across an arc to trim or erase  |  drag endpoint to endpoint to join  |  Tool=Cut";
+            if (s.stampTool) hint = "Stamp: click to place a copy  |  drag to repeat at the spacing  |  options: spacing, follow pitch, max copies  |  Tool=Stamp";
+            if (s.measureTool) hint = "Measure: drag between two points  |  Shift: lock horizontal/vertical  |  Esc / R-click: clear  |  Tool=Measure";
             if (s.sieveOn && s.sieveR != nullptr)
             {
                 hint += "  |  SIEVE (global) m" + juce::String(s.sieveM) + "{";

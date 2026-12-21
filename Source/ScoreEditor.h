@@ -6,6 +6,10 @@
 #include "ScoreGestureTransaction.h"
 #include "ScoreHitTester.h"
 #include "ScoreRenderer.h"
+#include "DrawShapes.h"
+#include "SymmetryBrush.h"
+#include "StampBrush.h"
+#include "MeasureReadout.h"
 #include <optional>
 #include <algorithm>
 #include <cmath>
@@ -22,9 +26,14 @@ namespace upic
     {
         class FreehandTool;
         class LineTool;
+        class PolylineTool;
+        class ShapeTool;
         class SelectTool;
         class EraseTool;
         class ZoneTool;
+        class CutTool;
+        class StampTool;
+        class MeasureTool;
     }
 }
 
@@ -51,7 +60,7 @@ namespace upic
 class ScoreEditor : public juce::Component, public juce::Timer
 {
 public:
-    enum Tool { Draw = 0, Line, SineStroke, Select, Erase, Zone };
+    enum Tool { Draw = 0, Line, SineStroke, Select, Erase, Zone, Polyline, Shape, Cut, Stamp, Measure };
 
     ScoreEditor();
 
@@ -105,6 +114,21 @@ public:
     void setTool(Tool t);
 
     Tool getTool() const;
+
+    // D2: the Shape tool's options. They are session state: the popup edits
+    // them, the tool reads them, and the piece never carries them.
+    void setShapeSettings (const upic::draw_shapes::ShapeSettings& s);
+    const upic::draw_shapes::ShapeSettings& getShapeSettings() const { return shapeSettings; }
+
+    // D4: the symmetry and harmonic brush options. They are session state
+    // too: the drawing tools read them at commit time, the popup edits them,
+    // and the piece never carries them.
+    void setSymmetrySettings (const upic::symmetry::SymmetrySettings& s);
+    const upic::symmetry::SymmetrySettings& getSymmetrySettings() const { return symmetrySettings; }
+
+    // D5: the stamp and repeat brush options. Session state, never the piece.
+    void setStampSettings (const upic::stamp::StampSettings& s);
+    const upic::stamp::StampSettings& getStampSettings() const { return stampSettings; }
 
     void setCurrentVoice(int wid, int eid, float inten,
                          int matMode = 0, int sampleId = 1, double refFreq = upic::kDefaultRefFreq);
@@ -299,6 +323,11 @@ public:
 
     void duplicateSelected();
 
+    // D3: join the two selected arcs into one, in time order. The later arc
+    // is removed and its id does not come back; an odd gap gets one
+    // log-interpolated bridge point.
+    void joinSelectedArcs();
+
     void toggleMuteSelected();
 
     // "Remagnetize" (UPISketch): re-apply the current sieve/zone/grid to all
@@ -402,9 +431,14 @@ private:
     // friends.
     friend class upic::score_tools::FreehandTool;
     friend class upic::score_tools::LineTool;
+    friend class upic::score_tools::PolylineTool;
+    friend class upic::score_tools::ShapeTool;
     friend class upic::score_tools::SelectTool;
     friend class upic::score_tools::EraseTool;
     friend class upic::score_tools::ZoneTool;
+    friend class upic::score_tools::CutTool;
+    friend class upic::score_tools::StampTool;
+    friend class upic::score_tools::MeasureTool;
 
     // The suites drive the canvas through this friend; its definition lives
     // with the tests (Source/SelfTests/SelfTestAccess.h).
@@ -434,6 +468,7 @@ private:
     int curStep = 0;             // v1.32: the discrete frequency space (0 = continuum)
     int curSpace = 0;            // v1.33: the frequency space (0..3)
     std::vector<int> selArcs;   // multi-selection (sorted by insertion)
+    int lastTouchedArcId = -1;  // D5: the stamp fallback when nothing is selected
     int selectedZone = -1;
     bool snap = true, showGrid = true, isPlaying = false;
     int layer = 0;               // v1.8: 0 osc / 1 sample / 2 live - the tab is the material
@@ -457,10 +492,24 @@ private:
     // that began the gesture owns it until the pointer is released.
     std::unique_ptr<upic::score_tools::EditingTool> freehandTool;   // Draw and SineStroke
     std::unique_ptr<upic::score_tools::EditingTool> lineTool;
+    std::unique_ptr<upic::score_tools::EditingTool> polylineTool;
+    std::unique_ptr<upic::score_tools::EditingTool> shapeTool;
     std::unique_ptr<upic::score_tools::EditingTool> selectTool;
     std::unique_ptr<upic::score_tools::EditingTool> eraseTool;
     std::unique_ptr<upic::score_tools::EditingTool> zoneTool;
+    std::unique_ptr<upic::score_tools::EditingTool> cutTool;
+    std::unique_ptr<upic::score_tools::EditingTool> stampTool;
+    std::unique_ptr<upic::score_tools::EditingTool> measureTool;
     upic::score_tools::EditingTool* gestureTool = nullptr;
+
+    // D3: the Cut tool's preview state, read by the renderer.
+    int cutArcId = -1;
+    bool cutDragging = false;
+    double cutTime0 = 0.0, cutTime1 = 0.0;
+    bool cutHasJoinFrom = false;
+    juce::Point<float> cutJoinFrom;
+    bool cutHasJoinTo = false;
+    juce::Point<float> cutJoinTo;
 
     // R5.5: the gesture's transaction. The canvas opens it when a gesture
     // begins and closes it when the gesture ends - by committing it (the
@@ -478,6 +527,46 @@ private:
     using StrokePt = upic::score_render::StrokePoint;
     std::vector<StrokePt> strokePts;
     std::optional<juce::Point<float>> lineAnchor;
+    // D1: the polyline in progress - the vertices placed so far and the
+    // pointer's rubber-band position. Non-empty vertices = a gesture is open.
+    std::vector<juce::Point<float>> polylinePts;
+    std::optional<juce::Point<float>> polylineHover;
+
+    // D2: the Shape tool's gesture. `shapePts` are the placed points of a
+    // three-point shape; `shapeAnchor` is the press of a drag shape; and
+    // `shapePreviewPts` is the sampled curve in screen coordinates, which
+    // the renderer draws while the gesture is still open.
+    std::vector<juce::Point<float>> shapePts;
+    std::optional<juce::Point<float>> shapeAnchor;
+    std::optional<juce::Point<float>> shapeHover;
+    std::vector<juce::Point<float>> shapePreviewPts;
+    upic::draw_shapes::ShapeSettings shapeSettings;
+
+    // D4: the symmetry and harmonic brush. `symmetryGhostPts` is the picture
+    // of the copies the open gesture would add, in screen coordinates (the
+    // renderer draws it; the model is not touched). The axis flags say
+    // whether the renderer draws the mirror lines and where.
+    upic::symmetry::SymmetrySettings symmetrySettings;
+    std::vector<std::vector<juce::Point<float>>> symmetryGhostPts;
+    bool symmetryShowTimeAxis = false, symmetryShowPitchAxis = false;
+    float symmetryTimeAxisX = 0.0f, symmetryPitchAxisY = 0.0f;
+
+    // D5: the stamp and repeat brush. `stampPreviewPts` is the outline of the
+    // next copy at the pointer, in screen coordinates; the preview never
+    // touches the model.
+    upic::stamp::StampSettings stampSettings;
+    bool stampPreviewShown = false;
+    std::optional<juce::Point<float>> stampPreviewPos;
+    double stampPreviewBasePitch = 0.0;
+    std::vector<juce::Point<float>> stampPreviewPts;
+
+    // D6: the Measure tool's overlay. Two screen points; the readout is
+    // computed from them with the canvas's coordinate mapper and drawn by
+    // the renderer. View-only: no arc, selection, undo step or revision.
+    bool measureShown = false;
+    bool measureDragging = false;
+    juce::Point<float> measureA, measureB;
+
     juce::Point<float> lastMouse, moveStartPos, zoneStart, zoneCur;
     std::map<int, std::vector<upic::ArcPoint>> moveStartMap;
 
@@ -511,6 +600,71 @@ private:
     float curPress(const juce::MouseEvent& e) const;
 
     juce::Rectangle<float> plotArea() const;
+
+    // D1: clamp a screen position to the plot (polyline vertices and hover).
+    juce::Point<float> clampToPlot (juce::Point<float> p) const;
+
+    // D1: the multi-click polyline's state and exits. The tool places the
+    // vertices; the canvas owns the gesture transaction and the commit.
+    bool polylineInProgress() const;
+    bool commitPolyline (const std::vector<juce::Point<float>>& pts);
+    bool finishPolyline();
+    void cancelPolyline();
+    bool removeLastPolylineVertex();
+
+    // D2: the Shape tool's state and exits. The geometry lives in screen
+    // coordinates; the samplers turn it into the page's time and pitch.
+    bool shapeInProgress() const;
+    bool shapeIsThreePoint() const;
+    bool shapeIsGenerator() const;
+    juce::String shapeGestureLabel() const;
+    juce::String shapeShortNotice() const;
+    upic::draw_shapes::SampleOptions shapeSampleOptions() const;
+    upic::draw_shapes::Point shapeNorm (juce::Point<float> p) const;
+    juce::Point<float> shapeScreen (upic::draw_shapes::Point p) const;
+    std::vector<upic::ArcPoint> sampleShapeGesture (juce::Point<float> a,
+                                                    std::optional<juce::Point<float>> b,
+                                                    std::optional<juce::Point<float>> c) const;
+    void updateShapePreview();
+    bool finishShape();
+    bool commitShapeDrag (juce::Point<float> a, juce::Point<float> b);
+    void cancelShape();
+    bool removeLastShapePoint();
+
+    // D4: the symmetry and harmonic brush helpers. `gestureLabel` names the
+    // gesture's undo step: the base when the brush is off, "Draw with
+    // symmetry" when a mirror is on, "Draw with harmonics" when only the
+    // interval copies are on.
+    bool symmetryActive() const;
+    juce::String gestureLabel (const juce::String& base) const;
+    upic::symmetry::Axis resolveSymmetryAxis() const;
+    bool symmetryGesturePoints (std::vector<upic::ArcPoint>& out) const;
+    void buildSymmetryPreview();
+
+    // D5: the stamp and repeat brush helpers. The source is the first selected
+    // arc, else `lastTouchedArcId`; copies clone the source and receive fresh
+    // ids from `page->nextArcId`.
+    int pickStampArcId() const;
+    void touchArc (int id);
+    std::vector<upic::ArcPoint> stampCopyPointsFor (const upic::Arc& source,
+                                                    double pointerTime,
+                                                    double pointerFreq) const;
+    bool appendStampCopy (const upic::Arc& source,
+                          std::vector<upic::ArcPoint> points,
+                          int& newId);
+    void buildStampPreview();
+
+    // D6: the Measure tool's readout and clear. The overlay is transient
+    // view state; clearing it touches neither the page nor the transaction.
+    upic::measure::Readout measureReadout() const;
+    juce::String measureReadoutText() const;
+    void clearMeasure();
+
+    // D3: the Cut tool's model commands. Each validates first, refuses with
+    // a notice (and changes nothing) or mutates in one labelled undo step.
+    bool splitArcAt (int id, double t);
+    bool trimArc (int id, double t0, double t1);
+    bool joinArcs (int idA, int idB);
 
     // The mapper the renderer draws with: the plot's rectangle and the
     // mapping between the page's time/pitch and the screen. The editor and
@@ -647,6 +801,20 @@ private:
     // sieve, or the chromatic snap.) Asked BEFORE the quantisation, at the
     // drawn position.
     bool pitchMagnetAt (double t, double f) const;
+
+    // D1: the one commit path for sampled curves. `points` are in page
+    // coordinates; the helper checks the arc cap, applies the current
+    // material defaults, sorts/clamps/spaces the points, simplifies only
+    // when asked (freehand), thins to kMaxPointsPerArc, applies the sine
+    // overlay when asked, runs the magnets/quantisation and pushes the arc.
+    // `noun` names the curve in the thinning notice ("stroke", "polyline").
+    upic::Arc makeDefaultArc() const;
+    void quantiseArcWithMagnets (upic::Arc& a);
+    bool commitCurve (std::vector<upic::ArcPoint> points,
+                      const juce::String& noun,
+                      const juce::String& shortNotice,
+                      bool simplify,
+                      bool sineOverlay = false);
 
     bool commitStroke();
 
