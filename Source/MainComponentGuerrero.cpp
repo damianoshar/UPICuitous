@@ -938,6 +938,19 @@ void MainComponent::closeHostOverlaysForLab()
         hintsDrawer.onDismiss();
 }
 
+// Lab layout fix: while the lab workspace covers the shell, the shell's 3-dot
+// overflow buttons must stay hidden - a resize re-runs the Performance layout
+// and would otherwise raise them above the lab.
+void MainComponent::hideHostOverflowForLab()
+{
+    for (auto& b : bandOverflowBtns)
+        if (b != nullptr)
+            b->setVisible (false);
+    tabOverflowBtn.setVisible (false);
+    wavePresetOverflowBtn.setVisible (false);
+    envPresetOverflowBtn.setVisible (false);
+}
+
 void MainComponent::showLabWorkspace()
 {
     if (activeWorkspace == Workspace::lab)
@@ -995,6 +1008,7 @@ void MainComponent::showLabWorkspace()
     }
 
     activeWorkspace = Workspace::lab;
+    hideHostOverflowForLab();
     refreshWorkspaceButtons();
     labWorkspace->setBounds (getLocalBounds());
     labWorkspace->setVisible (true);

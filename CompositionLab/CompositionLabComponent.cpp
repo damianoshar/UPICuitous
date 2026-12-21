@@ -37,6 +37,74 @@ juce::String changeLabel (const std::string& label)
     return label.empty() ? juce::String ("change") : juce::String (label);
 }
 
+// A row of controls that flows left to right and wraps onto another line
+// when the next control would not fit. A narrow window therefore wraps its
+// buttons onto more lines instead of squeezing them to zero width, and the
+// laboratory's outer viewport scrolls to the wrapped rows.
+struct FlowRow
+{
+    juce::Rectangle<int> bounds;   // x and width are used; y is the first line
+    int rowHeight = 0;
+    int gap = 0;
+    int lineGap = 0;
+    int lineTop = 0;
+    int cursorX = 0;
+    bool lineHasItems = false;
+
+    FlowRow (juce::Rectangle<int> area, int height, int itemGap, int wrappedGap)
+        : bounds (area), rowHeight (height), gap (itemGap), lineGap (wrappedGap),
+          lineTop (area.getY()), cursorX (area.getX())
+    {
+    }
+
+    juce::Rectangle<int> take (int width, bool trim = true)
+    {
+        const int w = juce::jlimit (0, bounds.getWidth(), width);
+        if (lineHasItems && cursorX + w > bounds.getRight())
+        {
+            lineTop += rowHeight + lineGap;
+            cursorX = bounds.getX();
+            lineHasItems = false;
+        }
+        auto result = juce::Rectangle<int> (cursorX, lineTop, w, rowHeight);
+        cursorX += w + gap;
+        lineHasItems = true;
+        return trim ? result.reduced (0, 1) : result;
+    }
+
+    // Adds an extra space after the last control, but only while a line is
+    // open: a wrapped line starts at the left edge again.
+    void gapBefore (int pixels)
+    {
+        if (lineHasItems)
+            cursorX += pixels;
+    }
+
+    // Takes the rest of the current line when at least `minimumWidth` remains,
+    // otherwise wraps and takes a whole line.
+    juce::Rectangle<int> takeRest (int minimumWidth, bool trim = false)
+    {
+        int available = bounds.getRight() - cursorX;
+        if (lineHasItems && available < minimumWidth)
+        {
+            lineTop += rowHeight + lineGap;
+            cursorX = bounds.getX();
+            lineHasItems = false;
+            available = bounds.getWidth();
+        }
+        auto result = juce::Rectangle<int> (cursorX, lineTop,
+                                            juce::jmax (0, available), rowHeight);
+        cursorX = bounds.getRight();
+        lineHasItems = true;
+        return trim ? result.reduced (0, 1) : result;
+    }
+
+    int finish() const
+    {
+        return lineTop + rowHeight - bounds.getY();
+    }
+};
+
 } // anonymous namespace
 
 CompositionLabComponent::CompositionLabComponent()
@@ -46,28 +114,36 @@ CompositionLabComponent::CompositionLabComponent()
     // carries the whole caption.
     setLookAndFeel (&labLaf);
 
+    // The whole laboratory scrolls vertically when the window is short, so a
+    // control is never lost below the edge; the body keeps its minimum height
+    // (labMinBodyHeight) and the content is taller than the window instead.
+    labViewport.setViewedComponent (&labContent, false);
+    labViewport.setScrollBarsShown (true, false);
+    addAndMakeVisible (labViewport);
+    auto addLab = [this] (juce::Component& component) { labContent.addAndMakeVisible (component); };
+
     title.setText ("CompositionLab - multi-layer score", juce::dontSendNotification);
     title.setFont (juce::Font (juce::FontOptions (20.0f)));
     title.setColour (juce::Label::textColourId, juce::Colours::white);
-    addAndMakeVisible (title);
+    addLab (title);
 
-    addAndMakeVisible (newButton);
-    addAndMakeVisible (loadButton);
+    addLab (newButton);
+    addLab (loadButton);
     exportButton.setEnabled (false);
     saveButton.setEnabled (false);
-    addAndMakeVisible (exportButton);
-    addAndMakeVisible (saveButton);
-    addAndMakeVisible (takeSampleButton);
-    addAndMakeVisible (dumpButton);
-    addAndMakeVisible (undoPouredButton);
-    addAndMakeVisible (previewButton);
-    addAndMakeVisible (removeSegmentButton);
-    addAndMakeVisible (startMeasureBox);
-    addAndMakeVisible (endMeasureBox);
-    addAndMakeVisible (slotBox);
-    addAndMakeVisible (relationshipBox);
-    addAndMakeVisible (sampleVoicesEditor);
-    addAndMakeVisible (segmentsBox);
+    addLab (exportButton);
+    addLab (saveButton);
+    addLab (takeSampleButton);
+    addLab (dumpButton);
+    addLab (undoPouredButton);
+    addLab (previewButton);
+    addLab (removeSegmentButton);
+    addLab (startMeasureBox);
+    addLab (endMeasureBox);
+    addLab (slotBox);
+    addLab (relationshipBox);
+    addLab (sampleVoicesEditor);
+    addLab (segmentsBox);
 
     for (auto* button : { &pitchBtn, &dynamicsBtn, &materialsBtn, &measuresBtn,
                           &massesBtn, &sectionsBtn, &densityBtn, &phrasesBtn,
@@ -75,7 +151,7 @@ CompositionLabComponent::CompositionLabComponent()
                           &secondLayerBtn })
     {
         button->setClickingTogglesState (true);
-        addAndMakeVisible (*button);
+        addLab (*button);
     }
     pitchBtn.setToggleState (true, juce::dontSendNotification);
     dynamicsBtn.setToggleState (true, juce::dontSendNotification);
@@ -135,7 +211,7 @@ CompositionLabComponent::CompositionLabComponent()
                            &exportButton, &saveButton, &playButton,
                            &undoButton, &redoButton, &takeSampleButton,
                            &dumpButton, &undoPouredButton, &previewButton,
-                           &removeSegmentButton })
+                           &removeSegmentButton, &tabsViewButton })
         button->setColour (juce::TextButton::buttonColourId,
                             juce::Colour (upic::control_theme::look().buttonFace));
 
@@ -167,7 +243,7 @@ CompositionLabComponent::CompositionLabComponent()
         scoreView.setVoiceFilter (voice);
         voicePanel.setSelectedVoice (voice);
     };
-    addAndMakeVisible (voiceFilterBox);
+    addLab (voiceFilterBox);
 
     for (int mode = 0; mode < compositionlab::kScoreColourModeCount; ++mode)
         colourBox.addItem (
@@ -183,7 +259,7 @@ CompositionLabComponent::CompositionLabComponent()
             colourBox.getSelectedId() - 1);
         scoreView.setColourMode ((compositionlab::ScoreColourMode) mode);
     };
-    addAndMakeVisible (colourBox);
+    addLab (colourBox);
 
     voicePanel.onVoiceSelected = [this] (int voice)
     {
@@ -213,23 +289,35 @@ CompositionLabComponent::CompositionLabComponent()
         recentBox.setSelectedId (0, juce::dontSendNotification);
         loadDocument (juce::File (path));
     };
-    addAndMakeVisible (recentBox);
+    addLab (recentBox);
 
     status.setFont (juce::Font (juce::FontOptions (13.0f)));
     status.setColour (juce::Label::textColourId, juce::Colour (0xffc8ccd6));
     status.setText ("Load a composition to see its score.", juce::dontSendNotification);
-    addAndMakeVisible (status);
+    addLab (status);
 
-    addAndMakeVisible (scoreView);
-    tabs.addTab ("Generate", juce::Colour (0xff23252e), &generatorPanel, false);
-    tabs.addTab ("Modulate", juce::Colour (0xff23252e), &modulationPanel, false);
-    tabs.addTab ("Reduce", juce::Colour (0xff23252e), &reductionPanel, false);
-    tabs.addTab ("3D station", juce::Colour (0xff23252e), &stationPanel, false);
-    tabs.addTab ("Export", juce::Colour (0xff23252e), &exportPanel, false);
-    tabs.addTab ("Voices", juce::Colour (0xff23252e), &voicePanel, false);
-    addAndMakeVisible (tabs);
+    addLab (scoreView);
+    // Every tab page sits in its own vertical viewport with a minimum content
+    // size, so a short window scrolls the panel instead of cutting its lower
+    // controls away. The tab bar itself stays fixed above the viewport.
+    auto addScrollableTab = [this] (const juce::String& name, juce::Component& panel)
+    {
+        auto viewport = std::make_unique<juce::Viewport>();
+        viewport->setViewedComponent (&panel, false);
+        viewport->setScrollBarsShown (true, true);
+        auto* page = viewport.get();
+        tabViewports.push_back (std::move (viewport));
+        tabs.addTab (name, juce::Colour (0xff23252e), page, false);
+    };
+    addScrollableTab ("Generate", generatorPanel);
+    addScrollableTab ("Modulate", modulationPanel);
+    addScrollableTab ("Reduce", reductionPanel);
+    addScrollableTab ("3D station", stationPanel);
+    addScrollableTab ("Export", exportPanel);
+    addScrollableTab ("Voices", voicePanel);
+    addLab (tabs);
 
-    addAndMakeVisible (startScreen);
+    addLab (startScreen);
     startScreen.onCreate = [this] (const compositionlab::StarterOptions& options)
     { createStarter (options); };
     startScreen.onOpen = [this] { chooseDocument(); };
@@ -282,11 +370,11 @@ CompositionLabComponent::CompositionLabComponent()
     redoButton.setTooltip ("Redo the last undone change (Ctrl+Shift+Z)");
     undoButton.onClick = [this] { undoDocument(); };
     redoButton.onClick = [this] { redoDocument(); };
-    addAndMakeVisible (undoButton);
-    addAndMakeVisible (redoButton);
+    addLab (undoButton);
+    addLab (redoButton);
     syncHistoryButtons();
 
-    addAndMakeVisible (playButton);
+    addLab (playButton);
     playButton.setEnabled (false);
     playheadSlider.setRange (0.0, 1.0, 0.0);
     playheadSlider.setSliderStyle (juce::Slider::LinearHorizontal);
@@ -322,20 +410,26 @@ CompositionLabComponent::CompositionLabComponent()
             juce::dontSendNotification);
         scoreView.setPlayhead (playheadSlider.getValue());
     };
-    addAndMakeVisible (playheadSlider);
+    addLab (playheadSlider);
     playheadLabel.setFont (juce::Font (juce::FontOptions (11.0f)));
     playheadLabel.setColour (juce::Label::textColourId,
                              juce::Colour (0xffb8bdc8));
     playheadLabel.setText ("0:00 / 0:00", juce::dontSendNotification);
-    addAndMakeVisible (playheadLabel);
+    addLab (playheadLabel);
     playButton.setTooltip ("Audition the composition through the audio device");
     playButton.onClick = [this] { togglePlayback(); };
+
+    // Lab layout: one button toggles the body between the tabs screen and the
+    // score grid; its caption says what pressing it shows next.
+    tabsViewButton.setTooltip ("Show the tabs panel instead of the score grid");
+    tabsViewButton.onClick = [this] { setTabsView (! tabsTakeOver); };
+    addLab (tabsViewButton);
 
     newButton.onClick = [this] { showStartScreen(); };
 
     loadButton.onClick = [this] { chooseDocument(); };
     importMidiButton.onClick = [this] { importMidi(); };
-    addAndMakeVisible (importMidiButton);
+    addLab (importMidiButton);
 
     exportButton.onClick = [this]
     {
@@ -748,8 +842,93 @@ void CompositionLabComponent::selectTab (int index)
 {
     tabs.setCurrentTabIndex (
         juce::jlimit (0, juce::jmax (0, tabs.getNumTabs() - 1), index));
+    layoutTabPages();
     tabs.repaint();
     scoreView.repaint();
+}
+
+void CompositionLabComponent::setTabsView (bool showTabsFullScreen)
+{
+    if (tabsTakeOver == showTabsFullScreen)
+        return;
+    tabsTakeOver = showTabsFullScreen;
+    resized();
+}
+
+bool CompositionLabComponent::isScoreGridVisible() const
+{
+    return ! startScreen.isVisible() && scoreView.isVisible()
+           && ! scoreView.getBounds().isEmpty();
+}
+
+bool CompositionLabComponent::isTabsPanelVisible() const
+{
+    return ! startScreen.isVisible() && tabs.isVisible()
+           && ! tabs.getBounds().isEmpty();
+}
+
+juce::Rectangle<int> CompositionLabComponent::scoreGridBounds() const
+{
+    return isScoreGridVisible() ? scoreView.getBounds()
+                                : juce::Rectangle<int>();
+}
+
+juce::Rectangle<int> CompositionLabComponent::tabsPanelBounds() const
+{
+    return isTabsPanelVisible() ? tabs.getBounds() : juce::Rectangle<int>();
+}
+
+juce::Viewport* CompositionLabComponent::currentTabViewport()
+{
+    const int index = tabs.getCurrentTabIndex();
+    if (index < 0 || index >= (int) tabViewports.size())
+        return nullptr;
+    return tabViewports[(size_t) index].get();
+}
+
+void CompositionLabComponent::layoutTabPages()
+{
+    // Each tab page is laid out at no less than its own minimum size and at
+    // least as large as the visible viewport; when the tab panel is smaller
+    // than that, the page's viewport scrolls (horizontally too) instead of
+    // hiding the lower controls below the edge. Generator and Voices keep
+    // their own inner viewports, so their page minimums only hold the header,
+    // the inner viewport and the button rows.
+    struct PageSize
+    {
+        juce::Component* panel;
+        int minWidth;
+        int minHeight;
+    };
+    const PageSize pages[] = {
+        { &generatorPanel,  srf::labTabMinContentWidth, 420 },
+        { &modulationPanel, srf::labTabMinContentWidth, 380 },
+        { &reductionPanel,  srf::labTabMinContentWidth, 560 },
+        { &stationPanel,    srf::labTabMinContentWidth, 660 },
+        { &exportPanel,     srf::labTabMinContentWidth, 420 },
+        { &voicePanel,      srf::labTabMinContentWidth, 340 },
+    };
+    const int count = juce::jmin ((int) tabViewports.size(),
+                                  (int) juce::numElementsInArray (pages));
+    for (int i = 0; i < count; ++i)
+    {
+        auto* viewport = tabViewports[(size_t) i].get();
+        auto* panel = pages[i].panel;
+        if (viewport == nullptr || panel == nullptr)
+            continue;
+        // A few passes: the first sizes the page against the viewport, the
+        // next ones account for the width and height the scrollbars take.
+        for (int pass = 0; pass < 3; ++pass)
+        {
+            const int w = juce::jmax (pages[i].minWidth,
+                                      viewport->getMaximumVisibleWidth());
+            const int h = juce::jmax (pages[i].minHeight,
+                                      viewport->getMaximumVisibleHeight());
+            if (panel->getWidth() == w && panel->getHeight() == h)
+                break;
+            panel->setSize (w, h);
+        }
+    }
 }
 
 void CompositionLabComponent::loadDocument (const juce::File& file)
@@ -1479,111 +1658,201 @@ void CompositionLabComponent::paint (juce::Graphics& g)
 
 void CompositionLabComponent::resized()
 {
-    auto area = getLocalBounds().reduced (srf::labShellMargin);
-    title.setBounds (area.removeFromTop (srf::labTitleRow));
-    area.removeFromTop (met::inlineGap);
+    labViewport.setBounds (getLocalBounds());
 
-    auto top = area.removeFromTop (srf::labCommandRow);
-    newButton.setBounds (top.removeFromLeft (130).reduced (0, 1));
-    top.removeFromLeft (met::rowGap);
-    loadButton.setBounds (top.removeFromLeft (130).reduced (0, 1));
-    top.removeFromLeft (met::rowGap);
-    importMidiButton.setBounds (top.removeFromLeft (120).reduced (0, 1));
-    top.removeFromLeft (met::rowGap);
-    exportButton.setBounds (top.removeFromLeft (130).reduced (0, 1));
-    top.removeFromLeft (met::rowGap);
-    saveButton.setBounds (top.removeFromLeft (120).reduced (0, 1));
-    top.removeFromLeft (met::rowGap);
-    playButton.setBounds (top.removeFromLeft (64).reduced (0, 1));
-    top.removeFromLeft (met::rowGap);
-    undoButton.setBounds (top.removeFromLeft (64).reduced (0, 1));
-    top.removeFromLeft (met::inlineGap);
-    redoButton.setBounds (top.removeFromLeft (64).reduced (0, 1));
-    top.removeFromLeft (met::rowGap);
-    recentBox.setBounds (top.removeFromLeft (170).reduced (0, 1));
-    top.removeFromLeft (met::rowGap);
-    voiceFilterBox.setBounds (top.removeFromLeft (110).reduced (0, 1));
-    top.removeFromLeft (met::sectionGap);
-    status.setBounds (top);
+    const int shellMargin = srf::labShellMargin;
+    const int viewportHeight = labViewport.getHeight();
 
-    if (startScreen.isVisible())
+    // Runs the top-down layout at `width` (the content width inside the outer
+    // viewport), sets every bound and returns the height the content needs.
+    auto layoutAt = [this, shellMargin, viewportHeight] (int width) -> int
     {
-        startScreen.setBounds (area);
-        return;
-    }
+        const int contentWidth = juce::jmax (1, width);
+        auto area = juce::Rectangle<int> (0, 0, contentWidth,
+                                          juce::jmax (1, viewportHeight))
+                        .reduced (shellMargin);
+        const int left = area.getX();
+        const int usableWidth = area.getWidth();
+        int y = area.getY();
 
-    area.removeFromTop (met::inlineGap);
-    auto playRow = area.removeFromTop (srf::labPlayheadRow);
-    playheadSlider.setBounds (playRow.removeFromLeft (360));
-    playRow.removeFromLeft (met::sectionGap);
-    playheadLabel.setBounds (playRow.removeFromLeft (130));
-    startScreen.setBounds ({});
+        title.setBounds (left, y, usableWidth, srf::labTitleRow);
+        y += srf::labTitleRow + met::inlineGap;
 
-    area.removeFromTop (met::rowGap);
-    auto layers = area.removeFromTop (srf::labLayerRow);
-    pitchBtn.setBounds (layers.removeFromLeft (60));
-    dynamicsBtn.setBounds (layers.removeFromLeft (82));
-    materialsBtn.setBounds (layers.removeFromLeft (82));
-    measuresBtn.setBounds (layers.removeFromLeft (82));
-    massesBtn.setBounds (layers.removeFromLeft (72));
-    sectionsBtn.setBounds (layers.removeFromLeft (76));
-    layers.removeFromLeft (met::wideGap);
-    colourBox.setBounds (layers.removeFromLeft (150).reduced (0, 1));
+        // The command row flows: on a narrow window its buttons wrap onto
+        // further lines instead of being squeezed to zero width.
+        {
+            FlowRow row (juce::Rectangle<int> (left, y, usableWidth, 0),
+                         srf::labCommandRow, met::rowGap, met::hairlineGap);
+            newButton.setBounds (row.take (130));
+            loadButton.setBounds (row.take (130));
+            importMidiButton.setBounds (row.take (120));
+            exportButton.setBounds (row.take (130));
+            saveButton.setBounds (row.take (120));
+            playButton.setBounds (row.take (64));
+            // The Tabs/Grid switch belongs to a loaded composition; the
+            // start screen owns the body while it is up.
+            tabsViewButton.setVisible (! startScreen.isVisible());
+            if (! startScreen.isVisible())
+                tabsViewButton.setBounds (row.take (64));
+            undoButton.setBounds (row.take (64));
+            redoButton.setBounds (row.take (64));
+            recentBox.setBounds (row.take (170));
+            voiceFilterBox.setBounds (row.take (110));
+            row.gapBefore (met::sectionGap - met::rowGap);
+            status.setBounds (row.takeRest (140));
+            y += row.finish();
+        }
 
-    area.removeFromTop (met::hairlineGap);
-    auto layers2 = area.removeFromTop (srf::labLayerRow);
-    densityBtn.setBounds (layers2.removeFromLeft (72));
-    phrasesBtn.setBounds (layers2.removeFromLeft (72));
-    noteNamesBtn.setBounds (layers2.removeFromLeft (90));
-    techniquesBtn.setBounds (layers2.removeFromLeft (90));
-    tupletsBtn.setBounds (layers2.removeFromLeft (72));
-    staffBtn.setBounds (layers2.removeFromLeft (60));
-    secondLayerBtn.setBounds (layers2.removeFromLeft (80));
+        if (startScreen.isVisible())
+        {
+            // The start screen keeps its minimum height; on a short window the
+            // outer viewport scrolls to it.
+            const int bodyHeight = juce::jmax (srf::labMinStartHeight,
+                                               viewportHeight - shellMargin - y);
+            startScreen.setBounds (left, y, usableWidth, bodyHeight);
+            scoreView.setBounds ({});
+            tabs.setBounds ({});
+            scoreView.setVisible (false);
+            tabs.setVisible (false);
+            return juce::jmax (viewportHeight, y + bodyHeight + shellMargin);
+        }
+        startScreen.setBounds ({});
 
-    area.removeFromTop (met::hairlineGap);
-    auto source = area.removeFromTop (srf::labSourceRow);
-    startMeasureBox.setBounds (source.removeFromLeft (64).reduced (0, 1));
-    source.removeFromLeft (met::inlineGap);
-    endMeasureBox.setBounds (source.removeFromLeft (64).reduced (0, 1));
-    source.removeFromLeft (met::rowGap);
-    slotBox.setBounds (source.removeFromLeft (130).reduced (0, 1));
-    source.removeFromLeft (met::inlineGap);
-    relationshipBox.setBounds (source.removeFromLeft (130).reduced (0, 1));
-    source.removeFromLeft (met::rowGap);
-    sampleVoicesEditor.setBounds (source.removeFromLeft (200).reduced (0, 1));
+        y += met::inlineGap;
+        {
+            FlowRow row (juce::Rectangle<int> (left, y, usableWidth, 0),
+                         srf::labPlayheadRow, met::rowGap, met::hairlineGap);
+            playheadSlider.setBounds (row.take (360, false));
+            playheadLabel.setBounds (row.take (130, false));
+            y += row.finish();
+        }
 
-    area.removeFromTop (met::hairlineGap);
-    auto actions = area.removeFromTop (srf::labActionRow);
-    // The action row's buttons live in the named band: never below its
-    // floor, never above its cap.
-    const auto actionWidth = [] (int wanted)
-    {
-        return juce::jlimit (srf::labActionWidthMin, srf::labActionWidthMax, wanted);
+        y += met::rowGap;
+        {
+            FlowRow row (juce::Rectangle<int> (left, y, usableWidth, 0),
+                         srf::labLayerRow, met::rowGap, met::hairlineGap);
+            pitchBtn.setBounds (row.take (60, false));
+            dynamicsBtn.setBounds (row.take (82, false));
+            materialsBtn.setBounds (row.take (82, false));
+            measuresBtn.setBounds (row.take (82, false));
+            massesBtn.setBounds (row.take (72, false));
+            sectionsBtn.setBounds (row.take (76, false));
+            row.gapBefore (met::wideGap - met::rowGap);
+            colourBox.setBounds (row.take (150));
+            y += row.finish();
+        }
+
+        y += met::hairlineGap;
+        {
+            FlowRow row (juce::Rectangle<int> (left, y, usableWidth, 0),
+                         srf::labLayerRow, met::rowGap, met::hairlineGap);
+            densityBtn.setBounds (row.take (72, false));
+            phrasesBtn.setBounds (row.take (72, false));
+            noteNamesBtn.setBounds (row.take (90, false));
+            techniquesBtn.setBounds (row.take (90, false));
+            tupletsBtn.setBounds (row.take (72, false));
+            staffBtn.setBounds (row.take (60, false));
+            secondLayerBtn.setBounds (row.take (80, false));
+            y += row.finish();
+        }
+
+        y += met::hairlineGap;
+        {
+            FlowRow row (juce::Rectangle<int> (left, y, usableWidth, 0),
+                         srf::labSourceRow, met::rowGap, met::hairlineGap);
+            startMeasureBox.setBounds (row.take (64));
+            endMeasureBox.setBounds (row.take (64));
+            slotBox.setBounds (row.take (130));
+            relationshipBox.setBounds (row.take (130));
+            sampleVoicesEditor.setBounds (row.take (200));
+            y += row.finish();
+        }
+
+        y += met::hairlineGap;
+        {
+            FlowRow row (juce::Rectangle<int> (left, y, usableWidth, 0),
+                         srf::labActionRow, met::rowGap, met::hairlineGap);
+            // The action row's buttons live in the named band: never below its
+            // floor, never above its cap.
+            const auto actionWidth = [] (int wanted)
+            {
+                return juce::jlimit (srf::labActionWidthMin,
+                                     srf::labActionWidthMax, wanted);
+            };
+            takeSampleButton.setBounds (row.take (
+                actionWidth (srf::labTakeSampleWidth)));
+            dumpButton.setBounds (row.take (
+                actionWidth (srf::labDumpWidth)));
+            undoPouredButton.setBounds (row.take (
+                actionWidth (srf::labUndoPouredWidth)));
+            previewButton.setBounds (row.take (
+                actionWidth (srf::labPreviewWidth)));
+            removeSegmentButton.setBounds (row.take (
+                actionWidth (srf::labRemoveSegmentWidth)));
+            segmentsBox.setBounds (row.take (200, false));
+            y += row.finish();
+        }
+
+        y += met::sectionGap;
+        const int bodyTop = y;
+        // The body never collapses below its minimum height: a short window
+        // scrolls the outer viewport instead of hiding the score grid or the
+        // tab panel.
+        const int bodyHeight = juce::jmax (srf::labMinBodyHeight,
+                                           viewportHeight - shellMargin - bodyTop);
+        auto body = juce::Rectangle<int> (left, bodyTop, usableWidth, bodyHeight);
+
+        // On a narrow window the grid takes the body on its own and the
+        // Tabs/Grid switch brings the tabs back full-body; on a wide window
+        // the grid shares the body with the tab panel unless the switch asks
+        // for the tabs screen.
+        const bool canSplit = usableWidth >= srf::labSidePanelWidth
+                                                + met::sectionGap
+                                                + srf::labMinSplitGridWidth;
+        const bool showTabs = tabsTakeOver || canSplit;
+        const bool showGrid = ! tabsTakeOver;
+        scoreView.setVisible (showGrid);
+        tabs.setVisible (showTabs);
+        if (showTabs && showGrid)
+        {
+            auto rightPanel = body.removeFromRight (srf::labSidePanelWidth);
+            body.removeFromRight (met::sectionGap);
+            tabs.setBounds (rightPanel);
+            scoreView.setBounds (body);
+        }
+        else if (showTabs)
+        {
+            tabs.setBounds (body);
+            scoreView.setBounds ({});
+        }
+        else
+        {
+            scoreView.setBounds (body);
+            tabs.setBounds ({});
+        }
+
+        // The Tabs/Grid switch's caption says what pressing it shows next.
+        tabsViewButton.setButtonText (tabsTakeOver ? "Grid" : "Tabs");
+        tabsViewButton.setTooltip (tabsTakeOver
+                                       ? "Show the score grid"
+                                       : "Show the tabs panel");
+
+        layoutTabPages();
+        return juce::jmax (viewportHeight, bodyTop + bodyHeight + shellMargin);
     };
-    takeSampleButton.setBounds (actions.removeFromLeft (
-                                    actionWidth (srf::labTakeSampleWidth)).reduced (0, 1));
-    actions.removeFromLeft (met::inlineGap);
-    dumpButton.setBounds (actions.removeFromLeft (
-                               actionWidth (srf::labDumpWidth)).reduced (0, 1));
-    actions.removeFromLeft (met::inlineGap);
-    undoPouredButton.setBounds (actions.removeFromLeft (
-                                    actionWidth (srf::labUndoPouredWidth)).reduced (0, 1));
-    actions.removeFromLeft (met::inlineGap);
-    previewButton.setBounds (actions.removeFromLeft (
-                                  actionWidth (srf::labPreviewWidth)).reduced (0, 1));
-    actions.removeFromLeft (met::inlineGap);
-    removeSegmentButton.setBounds (actions.removeFromLeft (
-                                       actionWidth (srf::labRemoveSegmentWidth)).reduced (0, 1));
-    actions.removeFromLeft (met::rowGap);
-    segmentsBox.setBounds (actions.removeFromLeft (200));
 
-    area.removeFromTop (met::sectionGap);
-    auto body = area;
-    startScreen.setBounds (body);
-    auto rightPanel = body.removeFromRight (srf::labSidePanelWidth);
-    body.removeFromRight (met::sectionGap);
-    tabs.setBounds (rightPanel);
-    scoreView.setBounds (body);
+    // The outer viewport shows its vertical scrollbar when the content is
+    // taller than the window, and the scrollbar narrows the content; lay out
+    // once more at the width that leaves.
+    int contentWidth = juce::jmax (1, labViewport.getWidth());
+    int contentHeight = layoutAt (contentWidth);
+    const int scrollbarWidth = labViewport.getScrollBarThickness();
+    if (contentHeight > labViewport.getHeight() && contentWidth > scrollbarWidth)
+    {
+        contentWidth -= scrollbarWidth;
+        contentHeight = layoutAt (contentWidth);
+    }
+    labContent.setSize (contentWidth, contentHeight);
 
     // P7: the caption-tooltip rule, the same one the shell runs. A caption
     // that does not fit its control is ellipsized, and the tooltip carries

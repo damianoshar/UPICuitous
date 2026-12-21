@@ -4436,6 +4436,112 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
         t.check (! ws.isLabWorkspaceActiveForTest() && ! labWs->isVisible()
                      && ws.labWorkspaceCreatedCountForTest() == 1,
                  "Lab workspace: returning to Performance hides the lab without rebuilding it");
+
+        // --- lab layout: the Tabs/Grid switch, wrapping and scrolling ------
+        // With the toolbar snapped, a narrow Performance window raises its
+        // 3-dot overflow controls. Entering the lab hides them, and a resize
+        // while the lab is up re-runs the Performance layout behind it without
+        // ever raising them above the lab.
+        SelfTestAccess::setSnapUi (ws, true);
+        ws.setSize (560, 420);
+        ws.resized();
+        t.check (ws.hostOverflowVisibleForTest(),
+                 "Lab layout: a narrow snapped Performance layout raises its 3-dot overflow");
+        ws.showLabWorkspace();
+        t.check (! ws.hostOverflowVisibleForTest(),
+                 "Lab layout: entering the lab hides the host's 3-dot overflow");
+        ws.setSize (540, 400);
+        ws.resized();
+        t.check (ws.isLabWorkspaceActiveForTest()
+                     && ! ws.hostOverflowVisibleForTest(),
+                 "Lab layout: resizing while the lab is active never raises the host's 3-dot overflow above it");
+        SelfTestAccess::setSnapUi (ws, false);
+
+        auto& labUi = labWs->labComponent();
+        labUi.setTabsView (false);
+        ws.setSize (560, 420);
+        const auto gridAtNarrow = labUi.scoreGridBounds();
+        t.check (labUi.isScoreGridVisible() && ! labUi.isTabsPanelVisible()
+                     && gridAtNarrow.getWidth() > 0
+                     && gridAtNarrow.getHeight()
+                            >= upic::ui_metrics::surfaces::labMinBodyHeight
+                     && labUi.tabsButtonBounds().getWidth() > 0
+                     && labUi.tabsButtonBounds().getHeight() > 0
+                     && labUi.labCanScrollVertically()
+                     && labUi.contentBounds().getHeight() > gridAtNarrow.getBottom(),
+                 "Lab layout: a narrow, short window keeps the grid and scrolls the lab",
+                 "grid " + gridAtNarrow.toString()
+                     + " content " + labUi.contentBounds().toString());
+
+        labUi.setTabsView (true);
+        t.check (labUi.isTabsView() && labUi.isTabsPanelVisible()
+                     && ! labUi.isScoreGridVisible()
+                     && labUi.tabsPanelBounds().getWidth() > 0,
+                 "Lab layout: the Tabs/Grid switch shows the tabs screen in place of the grid");
+
+        bool everyTabScrolls = true;
+        juce::String scrollDetail;
+        for (int tab = 0; tab < 6; ++tab)
+        {
+            labUi.selectTab (tab);
+            auto* viewport = labUi.currentTabViewport();
+            if (viewport == nullptr || viewport->getViewedComponent() == nullptr
+                || ! viewport->canScrollVertically()
+                || ! viewport->getVerticalScrollBar().isVisible())
+            {
+                everyTabScrolls = false;
+                scrollDetail << " tab " << tab << " no vertical scroll;";
+                continue;
+            }
+            viewport->setViewPosition (0, 0);
+            const int top = viewport->getViewPositionY();
+            viewport->setViewPosition (0, 1000000);
+            if (viewport->getViewPositionY() <= top)
+            {
+                everyTabScrolls = false;
+                scrollDetail << " tab " << tab << " did not move;";
+            }
+            viewport->setViewPosition (0, 0);
+            if (viewport->getViewedComponent()->getWidth()
+                    < upic::ui_metrics::surfaces::labTabMinContentWidth)
+            {
+                everyTabScrolls = false;
+                scrollDetail << " tab " << tab << " too narrow;";
+            }
+        }
+        t.check (everyTabScrolls,
+                 "Lab layout: every tab page scrolls vertically when the panel is short",
+                 scrollDetail);
+
+        // Wide again: the grid and the tab panel share the body, and the
+        // switch still swaps the tab screen in and back out.
+        ws.setSize (1280, 800);
+        labUi.setTabsView (false);
+        const auto gridAtWide = labUi.scoreGridBounds();
+        const auto tabsAtWide = labUi.tabsPanelBounds();
+        t.check (labUi.isScoreGridVisible() && labUi.isTabsPanelVisible()
+                     && gridAtWide.getWidth()
+                            >= upic::ui_metrics::surfaces::labMinSplitGridWidth
+                     && tabsAtWide.getWidth()
+                            == upic::ui_metrics::surfaces::labSidePanelWidth,
+                 "Lab layout: a wide window keeps the grid and the tab panel side by side",
+                 "grid " + gridAtWide.toString() + " tabs " + tabsAtWide.toString());
+        labUi.setTabsView (true);
+        t.check (labUi.isTabsView() && labUi.isTabsPanelVisible()
+                     && ! labUi.isScoreGridVisible()
+                     && labUi.tabsPanelBounds().getWidth() > tabsAtWide.getWidth(),
+                 "Lab layout: the Tabs/Grid switch widens the tabs screen over the body");
+        labUi.setTabsView (false);
+        t.check (labUi.isScoreGridVisible() && labUi.isTabsPanelVisible(),
+                 "Lab layout: the Tabs/Grid switch returns to the grid");
+
+        // Leaving the lab restores the shell's layout, overflow included.
+        SelfTestAccess::setSnapUi (ws, true);
+        ws.setSize (560, 420);
+        ws.showPerformanceWorkspace();
+        t.check (! ws.isLabWorkspaceActiveForTest()
+                     && ws.hostOverflowVisibleForTest(),
+                 "Lab layout: returning to Performance restores the host's 3-dot overflow");
     }
 
     // --- Phase 4: one audio owner for the lab's audition --------------------

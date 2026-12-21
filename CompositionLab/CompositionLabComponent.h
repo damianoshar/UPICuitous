@@ -101,6 +101,24 @@ public:
     void selectTab (int index);
     void selectGenerator (const juce::String& id);
     void setScoreColourMode (int mode);
+
+    // Lab layout: the body shows the score grid and, when there is room, the
+    // tab panel beside it. The Tabs/Grid button toggles between the tab panel
+    // across the whole body and the grid; on a narrow window the grid takes
+    // the body on its own and the button brings the tabs back.
+    void setTabsView (bool showTabsFullScreen);
+    bool isTabsView() const noexcept { return tabsTakeOver; }
+    bool isScoreGridVisible() const;
+    bool isTabsPanelVisible() const;
+    juce::Rectangle<int> scoreGridBounds() const;
+    juce::Rectangle<int> tabsPanelBounds() const;
+    juce::Viewport* currentTabViewport();
+    // Headless layout checks: the scrollable content, whether the outer
+    // viewport has off-screen content to scroll to, and the Tabs/Grid
+    // switch's bounds.
+    juce::Rectangle<int> contentBounds() const noexcept { return labContent.getLocalBounds(); }
+    juce::Rectangle<int> tabsButtonBounds() const noexcept { return tabsViewButton.getBounds(); }
+    bool labCanScrollVertically() const { return labViewport.canScrollVertically(); }
     void applyStationExtra (const juce::String& name);
     void importStationPassage();
     void undoDocument();
@@ -128,6 +146,13 @@ private:
     void refreshAfterHistory (const juce::String& message);
     void syncHistoryButtons();
     bool isPlaybackActive() const;
+    void layoutTabPages();
+
+    // The whole laboratory lives in a vertical viewport so a short window
+    // scrolls its content instead of hiding controls; the grid and the tab
+    // panel are children of labContent like the header rows.
+    juce::Component labContent;
+    juce::Viewport labViewport;
 
     juce::Label title;
     juce::TextButton newButton {"New composition"};
@@ -136,6 +161,7 @@ private:
     juce::TextButton exportButton {"Export MusicXML..."};
     juce::TextButton saveButton {"Save document..."};
     juce::TextButton playButton {"Play"};
+    juce::TextButton tabsViewButton {"Tabs"};
     juce::Slider playheadSlider;
     juce::Label playheadLabel;
     juce::TextButton undoButton {"Undo"};
@@ -176,7 +202,11 @@ private:
     VoiceDashboardPanel voicePanel;
     ExportPanel exportPanel;
     StartScreen startScreen;
+    // One scrollable page per tab (vertical always, sideways when narrow),
+    // declared before tabs so the tab component drops its pointers first.
+    std::vector<std::unique_ptr<juce::Viewport>> tabViewports;
     juce::TabbedComponent tabs { juce::TabbedButtonBar::TabsAtTop };
+    bool tabsTakeOver = false;
 
     upic::GuerreroDocument* document = nullptr;
     std::vector<int> filterVoices;

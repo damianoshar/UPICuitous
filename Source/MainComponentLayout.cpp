@@ -2934,4 +2934,13 @@ void MainComponent::layoutOverlays (float s)
     if (guerreroOverlay != nullptr)
         guerreroOverlay->setBounds (getLocalBounds());
 #endif
+
+#if GUERRERO_INTEGRATION && UPIC_LAB_WORKSPACE
+    // Lab layout fix: resizing while the lab workspace is active re-runs the
+    // Performance layout, which raises its 3-dot overflow buttons to the
+    // front. While the lab is showing they must not surface above it;
+    // returning to Performance runs the layout again and restores them.
+    if (activeWorkspace == Workspace::lab)
+        hideHostOverflowForLab();
+#endif
 }

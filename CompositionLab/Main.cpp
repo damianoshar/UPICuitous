@@ -1488,6 +1488,95 @@ public:
         return;
     }
 
+        // Lab layout: the Tabs/Grid switch, wrapped header rows, the score grid
+        // kept at a narrow width and the vertical scrolling of the short
+        // window and of every tab page.
+        const int layoutCheck = args.indexOf ("--layout-check");
+        if (layoutCheck >= 0)
+        {
+            upic::GuerreroDocument doc;
+            CompositionLabComponent lab;
+            lab.setStandalonePlayback (false);
+            lab.setDocument (&doc);
+            compositionlab::StarterOptions options;
+            options.name = "Layout check";
+            lab.createStarter (options);
+            lab.setSize (1280, 800);
+
+            bool ok = true;
+            auto check = [&ok] (bool condition, const char* what)
+            {
+                if (! condition)
+                {
+                    ok = false;
+                    std::cout << "FAIL " << what << '\n';
+                }
+            };
+
+            // Wide: the grid and the tab panel share the body.
+            check (lab.isScoreGridVisible() && lab.isTabsPanelVisible()
+                       && lab.scoreGridBounds().getWidth()
+                              >= upic::ui_metrics::surfaces::labMinSplitGridWidth
+                       && lab.tabsPanelBounds().getWidth()
+                              == upic::ui_metrics::surfaces::labSidePanelWidth,
+                   "a wide window does not keep the grid and the tabs side by side");
+
+            // The switch takes the tabs over the body and returns to the grid.
+            lab.setTabsView (true);
+            check (lab.isTabsView() && lab.isTabsPanelVisible()
+                       && ! lab.isScoreGridVisible()
+                       && lab.tabsPanelBounds().getWidth()
+                              > upic::ui_metrics::surfaces::labSidePanelWidth,
+                   "the Tabs/Grid switch does not widen the tabs screen");
+            lab.setTabsView (false);
+            check (lab.isScoreGridVisible() && lab.isTabsPanelVisible(),
+                   "the Tabs/Grid switch does not return to the grid");
+
+            // Narrow and short: the grid stays, the header wraps and the
+            // outer viewport scrolls to the wrapped rows.
+            lab.setSize (560, 420);
+            check (lab.isScoreGridVisible() && ! lab.isTabsPanelVisible()
+                       && lab.scoreGridBounds().getWidth() > 0
+                       && lab.scoreGridBounds().getHeight()
+                              >= upic::ui_metrics::surfaces::labMinBodyHeight
+                       && lab.labCanScrollVertically(),
+                   "a narrow window loses the grid or does not scroll");
+            check (lab.tabsButtonBounds().getWidth() > 0
+                       && lab.tabsButtonBounds().getHeight() > 0
+                       && lab.contentBounds().getHeight()
+                              >= lab.scoreGridBounds().getBottom(),
+                   "the wrapped header squeezes a control away or overlaps the grid");
+
+            // Every tab page scrolls vertically when the panel is short.
+            lab.setTabsView (true);
+            for (int tab = 0; tab < 6; ++tab)
+            {
+                lab.selectTab (tab);
+                auto* viewport = lab.currentTabViewport();
+                check (viewport != nullptr
+                           && viewport->getViewedComponent() != nullptr
+                           && viewport->canScrollVertically()
+                           && viewport->getVerticalScrollBar().isVisible(),
+                       "a tab page does not scroll vertically in a short panel");
+                if (viewport != nullptr)
+                {
+                    viewport->setViewPosition (0, 1000000);
+                    check (viewport->getViewPositionY() > 0,
+                           "a tab page's viewport does not move");
+                    viewport->setViewPosition (0, 0);
+                }
+            }
+
+            std::cout << (ok ? "layout: Tabs/Grid switch, wrapped rows, grid at 560x420, "
+                               "six vertically scrollable tab pages"
+                             : "FAIL the layout check")
+                      << std::endl;
+            if (! ok)
+                setApplicationReturnValue (1);
+            quit();
+            return;
+        }
+
         const int newDocument = args.indexOf ("--new-document");
         if (newDocument >= 0 && newDocument + 1 < args.size())
         {

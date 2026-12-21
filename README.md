@@ -573,7 +573,7 @@ the checks by area. `--selftest` is still a mode of the app, so the
 standalone build links them; the VST3 target does not.
 
 <`UPICuitous.exe --selftest` runs 4,820 headless checks in the standard build
-(5,272 in the desktop CMake Guerrero build with the unified lab workspace,
+(5,282 in the desktop CMake Guerrero build with the unified lab workspace,
 which adds the shared lab document and history, the workspace shell and the
 host-owned lab audition) (DSP, pitch math,
 all seven pitch modes, click guard, JSON round-trip, UI layout sweep,

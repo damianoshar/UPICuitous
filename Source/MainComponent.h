@@ -869,6 +869,11 @@ private:
     // column, the tab strip and the overlay cards have their own methods.
     void layoutSideColumn (const juce::Rectangle<int>& bounds);
     void layoutOverlays (float scale);
+#if GUERRERO_INTEGRATION && UPIC_LAB_WORKSPACE
+    // Lab layout fix: the Performance 3-dot overflow buttons belong to the
+    // shell's layout, not to the lab surface that covers it.
+    void hideHostOverflowForLab();
+#endif
 
     // P3: a caption that does not fit its control is ellipsized by the
     // look and feel, so the control's tooltip has to carry the whole
@@ -2225,6 +2230,16 @@ public:
     bool isLabWorkspaceActiveForTest() const { return isLabWorkspaceActive(); }
     int  labWorkspaceCreatedCountForTest() const { return labWorkspaceCreatedCount; }
     bool labPlaybackActiveForTest() const { return labPlaybackIsPlaying(); }
+    bool hostOverflowVisibleForTest() const
+    {
+        if (tabOverflowBtn.isVisible() || wavePresetOverflowBtn.isVisible()
+            || envPresetOverflowBtn.isVisible())
+            return true;
+        for (const auto& b : bandOverflowBtns)
+            if (b != nullptr && b->isVisible())
+                return true;
+        return false;
+    }
     double labPlaybackPositionForTest() const
     {
         return labPlaybackPositionSeconds.load (std::memory_order_relaxed);

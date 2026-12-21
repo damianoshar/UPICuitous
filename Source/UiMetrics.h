@@ -484,5 +484,18 @@ namespace upic::ui_metrics
         constexpr int labUndoPouredWidth = 110;
         constexpr int labPreviewWidth = 90;
         constexpr int labRemoveSegmentWidth = 80;
+
+        // --- its responsive layout ---
+        // The narrowest score grid that still shares the body with the tab
+        // panel. Below it the grid takes the body and the Tabs/Grid button
+        // switches to the tab panel instead of squeezing the grid away.
+        constexpr int labMinSplitGridWidth = 380;
+        // The narrowest content a tab page lays out at; below it the page
+        // scrolls sideways as well as up and down.
+        constexpr int labTabMinContentWidth = 420;
+        // The narrowest body (grid or tabs) kept when the window is short;
+        // the laboratory then scrolls vertically as a whole.
+        constexpr int labMinBodyHeight = 300;
+        constexpr int labMinStartHeight = 430;
     }
 }
