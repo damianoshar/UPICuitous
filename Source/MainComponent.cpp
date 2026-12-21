@@ -995,6 +995,7 @@ void MainComponent::buildCombos()
     toolBox.addItem("Shape", 8);
     toolBox.addItem("Cut/Join", 9);
     toolBox.addItem("Stamp", 10);
+    toolBox.addItem("Measure", 11);
     toolBox.setSelectedId(1, juce::dontSendNotification);
     toolBox.onChange = [this]{
         score.setTool((ScoreEditor::Tool)(toolBox.getSelectedId() - 1));

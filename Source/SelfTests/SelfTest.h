@@ -111,6 +111,7 @@ namespace upic
     void runCutJoinChecks (SelfTest& t);              // D3: the Cut tool - split, trim/erase and join
     void runSymmetryChecks (SelfTest& t);             // D4: symmetry and the harmonic brush
     void runStampChecks (SelfTest& t);                // D5: the stamp and repeat brush
+    void runMeasureChecks (SelfTest& t);              // D6: the Measure tool
     void runGestureTransactionChecks (SelfTest& t);  // R5.5: the gesture transactions - one command per gesture, one change per command
     void runMaterialInspectorChecks (SelfTest& t);    // R5.6: the material inspector - the tabs, the hint and the material card
     void runSievePanelChecks (SelfTest& t);           // R5.7: the sieve panel - the sieve card, the magnets and the sieve's rules

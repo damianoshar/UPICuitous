@@ -79,6 +79,7 @@ custom = {
  'shape':'<path d="M3 19 C7 4 17 4 21 19"/><circle cx="3" cy="19" r="1.4" fill="#e9edf7" stroke="none"/><circle cx="21" cy="19" r="1.4" fill="#e9edf7" stroke="none"/>',
  'cut':'<circle cx="6" cy="6" r="2.6"/><circle cx="6" cy="18" r="2.6"/><path d="M8.2 7.8 20 18"/><path d="M8.2 16.2 20 6"/><circle cx="6" cy="6" r="0.8" fill="#e9edf7" stroke="none"/><circle cx="6" cy="18" r="0.8" fill="#e9edf7" stroke="none"/>',
  'stamp':'<path d="M5 20h14"/><path d="M7 17h10v-2.2c0-1.2-1-2.2-2.2-2.2H9.2C8 12.6 7 13.6 7 14.8V17z"/><path d="M9.5 12.6V9a2.5 2.5 0 0 1 5 0v3.6"/>',
+ 'measure':'<path d="M3 17 17 3l4 4L7 21z"/><path d="m7.5 12.5 2 2"/><path d="m10.5 9.5 2 2"/><path d="m13.5 6.5 2 2"/>',
 }
 
 # Icons whose SVG is not the shared stroke wrapper (e.g. filled dots).

@@ -142,9 +142,9 @@ inline const juce::Drawable* toolDrawable (const juce::ComboBox& box)
 {
     if (box.getName() != "toolBox") return nullptr;
     const char* keys[] = { "pencil", "line-tool", "wave-sine", "move", "eraser",
-                           "zone", "polyline", "shape", "cut", "stamp" };
+                           "zone", "polyline", "shape", "cut", "stamp", "measure" };
     const int i = box.getSelectedId() - 1;
-    return juce::isPositiveAndBelow (i, 10) ? find (keys[i]) : nullptr;
+    return juce::isPositiveAndBelow (i, 11) ? find (keys[i]) : nullptr;
 }
 
 // --- the named control roles (P3) -------------------------------------------

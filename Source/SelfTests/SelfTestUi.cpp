@@ -812,11 +812,11 @@ void upic::runWidgetChecks (upic::SelfTest& t)
                && upic::buttonIcons::compactShapeButton (*sine),
                "a narrow preset keeps its caption and gains its shape");
 
-        // D1/D2/D3/D5: the tool selector appends Polyline (7), Shape (8),
-        // Cut/Join (9) and Stamp (10); each id maps to its tool and the
-        // selector draws the new icon.
+        // D1/D2/D3/D5/D6: the tool selector appends Polyline (7), Shape (8),
+        // Cut/Join (9), Stamp (10) and Measure (11); each id maps to its tool
+        // and the selector draws the new icon.
         auto* toolBox = dynamic_cast<juce::ComboBox*> (findByName (mc, "toolBox"));
-        check (toolBox != nullptr && toolBox->getNumItems() == 10
+        check (toolBox != nullptr && toolBox->getNumItems() == 11
                && toolBox->getItemId (6) == 7
                && toolBox->getItemText (6) == "Polyline"
                && toolBox->getItemId (7) == 8
@@ -824,8 +824,10 @@ void upic::runWidgetChecks (upic::SelfTest& t)
                && toolBox->getItemId (8) == 9
                && toolBox->getItemText (8) == "Cut/Join"
                && toolBox->getItemId (9) == 10
-               && toolBox->getItemText (9) == "Stamp",
-               "D1 the tool selector lists Polyline, Shape, Cut/Join and Stamp",
+               && toolBox->getItemText (9) == "Stamp"
+               && toolBox->getItemId (10) == 11
+               && toolBox->getItemText (10) == "Measure",
+               "D1 the tool selector lists Polyline, Shape, Cut/Join, Stamp and Measure",
                toolBox != nullptr ? juce::String (toolBox->getNumItems()) + " items"
                                   : juce::String ("no toolBox"));
         if (toolBox != nullptr)
@@ -853,6 +855,65 @@ void upic::runWidgetChecks (upic::SelfTest& t)
                    && upic::buttonIcons::toolDrawable (*toolBox) != nullptr,
                    "D5 tool id 10 maps to the Stamp tool and draws its icon",
                    juce::String ((int) SelfTestAccess::scoreEditor (mc).getTool()));
+
+            toolBox->setSelectedId (11, juce::sendNotificationSync);
+            check (SelfTestAccess::scoreEditor (mc).getTool() == ScoreEditor::Measure
+                   && upic::buttonIcons::toolDrawable (*toolBox) != nullptr,
+                   "D6 tool id 11 maps to the Measure tool and draws its icon",
+                   juce::String ((int) SelfTestAccess::scoreEditor (mc).getTool()));
+
+            // D6: the view-only overlay inside the whole shell leaves the page,
+            // document revision, undo depth and publish counts untouched.
+            auto& med = SelfTestAccess::scoreEditor (mc);
+            if (med.getWidth() < 100 || med.getHeight() < 100)
+                med.setSize (800, 400);
+            const upic::Page& pg = mc.pageForTest();
+            const size_t arcsBefore = pg.arcs.size();
+            const int nextIdBefore = pg.nextArcId;
+            const int revBefore = SelfTestAccess::document (mc).revision();
+            const int undoBefore = mc.undoDepth();
+            const auto pubBefore = SelfTestAccess::snapshotPublisher (mc).publishCount();
+            const auto modelPubBefore = (uint64_t) mc.modelSnapshotPublishCount();
+
+            const auto pA = juce::Point<float> (med.timeToX (0.5), med.freqToY (220.0));
+            const auto pB = juce::Point<float> (med.timeToX (1.0), med.freqToY (440.0));
+            const auto now = juce::Time::getCurrentTime();
+            const auto src = juce::Desktop::getInstance().getMainMouseSource();
+            med.mouseDown (juce::MouseEvent (src, pA, juce::ModifierKeys(), 1.0f,
+                                             0.0f, 0.0f, 0.0f, 0.0f, &med, &med,
+                                             now, pA, now, 1, false));
+            med.mouseDrag (juce::MouseEvent (src, pB, juce::ModifierKeys(), 1.0f,
+                                             0.0f, 0.0f, 0.0f, 0.0f, &med, &med,
+                                             now, pA, now, 1, true));
+            med.mouseUp (juce::MouseEvent (src, pB, juce::ModifierKeys(), 1.0f,
+                                           0.0f, 0.0f, 0.0f, 0.0f, &med, &med,
+                                           now, pA, now, 1, false));
+
+            const auto mr = SelfTestAccess::measureReadout (med);
+            check (SelfTestAccess::measureShown (med) && mr.ratioNumerator == 2
+                   && mr.ratioDenominator == 1,
+                   "D6 the shell's Measure drag produces the octave readout",
+                   juce::String (mr.ratioNumerator) + "/" + juce::String (mr.ratioDenominator));
+
+            const upic::Page& after = mc.pageForTest();
+            check (after.arcs.size() == arcsBefore && after.nextArcId == nextIdBefore
+                   && SelfTestAccess::document (mc).revision() == revBefore
+                   && mc.undoDepth() == undoBefore
+                   && SelfTestAccess::snapshotPublisher (mc).publishCount() == pubBefore
+                   && (uint64_t) mc.modelSnapshotPublishCount() == modelPubBefore,
+                   "D6 the overlay leaves page, revision, undo depth and publish counts untouched",
+                   juce::String (revBefore) + " -> "
+                       + juce::String (SelfTestAccess::document (mc).revision()));
+
+            const bool esc = med.keyPressed (juce::KeyPress (juce::KeyPress::escapeKey));
+            check (esc && ! SelfTestAccess::measureShown (med)
+                   && SelfTestAccess::document (mc).revision() == revBefore
+                   && mc.undoDepth() == undoBefore
+                   && SelfTestAccess::snapshotPublisher (mc).publishCount() == pubBefore
+                   && (uint64_t) mc.modelSnapshotPublishCount() == modelPubBefore,
+                   "D6 Esc clears the shell's overlay without revising or publishing");
+
+            toolBox->setSelectedId (1, juce::sendNotificationSync);
         }
 
         // D2: the options opener is on the Tools card and opens the compact

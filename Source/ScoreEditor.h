@@ -9,6 +9,7 @@
 #include "DrawShapes.h"
 #include "SymmetryBrush.h"
 #include "StampBrush.h"
+#include "MeasureReadout.h"
 #include <optional>
 #include <algorithm>
 #include <cmath>
@@ -32,6 +33,7 @@ namespace upic
         class ZoneTool;
         class CutTool;
         class StampTool;
+        class MeasureTool;
     }
 }
 
@@ -58,7 +60,7 @@ namespace upic
 class ScoreEditor : public juce::Component, public juce::Timer
 {
 public:
-    enum Tool { Draw = 0, Line, SineStroke, Select, Erase, Zone, Polyline, Shape, Cut, Stamp };
+    enum Tool { Draw = 0, Line, SineStroke, Select, Erase, Zone, Polyline, Shape, Cut, Stamp, Measure };
 
     ScoreEditor();
 
@@ -436,6 +438,7 @@ private:
     friend class upic::score_tools::ZoneTool;
     friend class upic::score_tools::CutTool;
     friend class upic::score_tools::StampTool;
+    friend class upic::score_tools::MeasureTool;
 
     // The suites drive the canvas through this friend; its definition lives
     // with the tests (Source/SelfTests/SelfTestAccess.h).
@@ -496,6 +499,7 @@ private:
     std::unique_ptr<upic::score_tools::EditingTool> zoneTool;
     std::unique_ptr<upic::score_tools::EditingTool> cutTool;
     std::unique_ptr<upic::score_tools::EditingTool> stampTool;
+    std::unique_ptr<upic::score_tools::EditingTool> measureTool;
     upic::score_tools::EditingTool* gestureTool = nullptr;
 
     // D3: the Cut tool's preview state, read by the renderer.
@@ -555,6 +559,13 @@ private:
     std::optional<juce::Point<float>> stampPreviewPos;
     double stampPreviewBasePitch = 0.0;
     std::vector<juce::Point<float>> stampPreviewPts;
+
+    // D6: the Measure tool's overlay. Two screen points; the readout is
+    // computed from them with the canvas's coordinate mapper and drawn by
+    // the renderer. View-only: no arc, selection, undo step or revision.
+    bool measureShown = false;
+    bool measureDragging = false;
+    juce::Point<float> measureA, measureB;
 
     juce::Point<float> lastMouse, moveStartPos, zoneStart, zoneCur;
     std::map<int, std::vector<upic::ArcPoint>> moveStartMap;
@@ -642,6 +653,12 @@ private:
                           std::vector<upic::ArcPoint> points,
                           int& newId);
     void buildStampPreview();
+
+    // D6: the Measure tool's readout and clear. The overlay is transient
+    // view state; clearing it touches neither the page nor the transaction.
+    upic::measure::Readout measureReadout() const;
+    juce::String measureReadoutText() const;
+    void clearMeasure();
 
     // D3: the Cut tool's model commands. Each validates first, refuses with
     // a notice (and changes nothing) or mutates in one labelled undo step.

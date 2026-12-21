@@ -24,6 +24,7 @@ ScoreEditor::ScoreEditor()
         zoneTool     = std::make_unique<upic::score_tools::ZoneTool> (*this);
         cutTool      = std::make_unique<upic::score_tools::CutTool> (*this);
         stampTool    = std::make_unique<upic::score_tools::StampTool> (*this);
+        measureTool  = std::make_unique<upic::score_tools::MeasureTool> (*this);
 
         // R5.5: the gesture's transaction. The doors reach the app's hooks
         // when the gesture needs them (the app fills them in after the
@@ -64,6 +65,7 @@ upic::score_tools::EditingTool* ScoreEditor::activeTool() const
             case Zone:                   return zoneTool.get();
             case Cut:                    return cutTool.get();
             case Stamp:                  return stampTool.get();
+            case Measure:                return measureTool.get();
         }
         return nullptr;
 }
@@ -93,6 +95,7 @@ void ScoreEditor::bind(upic::Page* p, std::vector<upic::Waveform>* w, double* pl
         if (shapeInProgress()) cancelShape();
         if (cutTool) cutTool->cancel();
         if (stampTool) stampTool->cancel();
+        if (measureTool) measureTool->cancel();
         drawingZone = false; movingArc = false; scrubbing = false;
         draggingZone = false; zoneHandle = 0; zoneDragId = -1;
         repaint();
@@ -133,6 +136,7 @@ void ScoreEditor::setTool(Tool t)
         if (t != tool && shapeInProgress()) cancelShape();
         if (t != tool && cutTool) cutTool->cancel();
         if (t != tool && stampTool) stampTool->cancel();
+        if (t != tool && measureTool) measureTool->cancel();
         tool = t; if (t != Zone) selectedZone = -1; repaint();
 }
 
@@ -277,6 +281,7 @@ void ScoreEditor::setLayer(int m)
         if (polylineInProgress()) cancelPolyline();
         if (shapeInProgress()) cancelShape();
         if (cutTool) cutTool->cancel();
+        if (measureTool) measureTool->cancel();
         scrubbing = false;
         if (onSelect) onSelect(-1);
         repaint();
@@ -1209,6 +1214,12 @@ void ScoreEditor::paint(juce::Graphics& g)
     buildStampPreview();
     s.stampTool = (tool == Stamp);
     s.stampPreviewPts = &stampPreviewPts;
+    s.measureTool = (tool == Measure);
+    s.measureShown = measureShown;
+    s.measureDragging = measureDragging;
+    s.measureA = measureA;
+    s.measureB = measureB;
+    s.measureLabel = measureShown ? measureReadoutText() : juce::String();
     s.symmetryShowTimeAxis = symmetryShowTimeAxis;
     s.symmetryTimeAxisX = symmetryTimeAxisX;
     s.symmetryShowPitchAxis = symmetryShowPitchAxis;
@@ -1401,6 +1412,13 @@ bool ScoreEditor::keyPressed(const juce::KeyPress& k)
             if (code == juce::KeyPress::backspaceKey) { removeLastShapePoint(); return true; }
         }
 
+        // D6: Esc clears the Measure tool's overlay.
+        if (code == juce::KeyPress::escapeKey && measureShown)
+        {
+            clearMeasure();
+            return true;
+        }
+
         if (code == juce::KeyPress::deleteKey || code == juce::KeyPress::backspaceKey)
         {
             if (tool == Zone && selectedZone >= 0) { deleteZone(selectedZone); return true; }
@@ -1584,6 +1602,7 @@ void ScoreEditor::cancelInteraction()
         if (shapeInProgress()) cancelShape();
         if (cutTool) cutTool->cancel();
         if (stampTool) stampTool->cancel();
+        if (measureTool) measureTool->cancel();
         scrubbing = false;
     }
 
@@ -1681,7 +1700,7 @@ juce::String ScoreEditor::toolName() const
         switch (tool) { case Draw: return "Draw"; case Line: return "Line"; case SineStroke: return "Sine";
                         case Select: return "Select"; case Erase: return "Erase"; case Zone: return "Zone";
                         case Polyline: return "Polyline"; case Shape: return "Shape";
-                        case Cut: return "Cut"; case Stamp: return "Stamp"; }
+                        case Cut: return "Cut"; case Stamp: return "Stamp"; case Measure: return "Measure"; }
         return "?";
     }
 
@@ -2593,6 +2612,28 @@ bool ScoreEditor::appendStampCopy (const upic::Arc& source,
         newId = c.id;
         page->arcs.push_back (std::move (c));
         return true;
+    }
+
+upic::measure::Readout ScoreEditor::measureReadout() const
+{
+        return upic::measure::compute (xToTime (measureA.x), yToFreq (measureA.y),
+                                       xToTime (measureB.x), yToFreq (measureB.y));
+    }
+
+juce::String ScoreEditor::measureReadoutText() const
+{
+        if (! measureShown) return {};
+        return juce::String (upic::measure::formatReadout (measureReadout()));
+    }
+
+void ScoreEditor::clearMeasure()
+{
+        if (! measureShown && ! measureDragging) return;
+        measureShown = false;
+        measureDragging = false;
+        measureA = {};
+        measureB = {};
+        repaint();
     }
 
 void ScoreEditor::buildStampPreview()

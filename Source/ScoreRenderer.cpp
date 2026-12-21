@@ -438,6 +438,34 @@ namespace upic
                 g.strokePath (p, juce::PathStrokeType (1.5f, juce::PathStrokeType::beveled,
                                                        juce::PathStrokeType::rounded));
             }
+            // D6: the Measure tool's overlay - the measured line, its two
+            // endpoints and the readout label near the pointer. It wears the
+            // gesture ink and the marquee border; the model is never touched.
+            if (s.measureShown || s.measureDragging)
+            {
+                const auto ink = juce::Colour (upic::score_gesture_theme::look().ink);
+                const auto edge = juce::Colour (upic::score_gesture_theme::look().marqueeBorder);
+                g.setColour (ink.withAlpha (0.9f));
+                g.drawLine (s.measureA.x, s.measureA.y, s.measureB.x, s.measureB.y, 1.5f);
+                g.setColour (edge);
+                for (const auto p : { s.measureA, s.measureB })
+                    g.drawEllipse (juce::Rectangle<float> (p.x - 4.0f, p.y - 4.0f,
+                                                           8.0f, 8.0f), 1.5f);
+                if (s.measureShown && s.measureLabel.isNotEmpty())
+                {
+                    g.setFont (juce::Font (upic::type_theme::options (upic::type_theme::look().smallBold)));
+                    const int tw = juce::GlyphArrangement::getStringWidthInt (g.getCurrentFont(), s.measureLabel);
+                    const int tx = juce::jlimit ((int) r.getX() + 6,
+                                                 juce::jmax ((int) r.getX() + 6, (int) r.getRight() - tw - 6),
+                                                 (int) s.measureB.x + 12);
+                    const int ty = juce::jlimit ((int) r.getY() + 44,
+                                                 juce::jmax ((int) r.getY() + 44, (int) r.getBottom() - 12),
+                                                 (int) s.measureB.y - 12);
+                    overlay.push_back ({ s.measureLabel, upic::type_theme::look().smallBold,
+                                         juce::Colour (upic::score_chrome_theme::look().hint), tx, ty });
+                }
+            }
+
             // D2: the shape in progress - the analytic curve, sampled back
             // into the screen's own coordinates.
             if (s.shapePreviewPts != nullptr && s.shapePreviewPts->size() >= 2)
@@ -570,6 +598,7 @@ namespace upic
                 + "  |  three points or a drag  |  Esc / R-click: cancel  |  Tool=Shape";
             if (s.cutTool) hint = "Cut: click an arc to split  |  drag across an arc to trim or erase  |  drag endpoint to endpoint to join  |  Tool=Cut";
             if (s.stampTool) hint = "Stamp: click to place a copy  |  drag to repeat at the spacing  |  options: spacing, follow pitch, max copies  |  Tool=Stamp";
+            if (s.measureTool) hint = "Measure: drag between two points  |  Shift: lock horizontal/vertical  |  Esc / R-click: clear  |  Tool=Measure";
             if (s.sieveOn && s.sieveR != nullptr)
             {
                 hint += "  |  SIEVE (global) m" + juce::String(s.sieveM) + "{";

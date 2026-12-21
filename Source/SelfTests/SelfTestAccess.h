@@ -953,6 +953,17 @@ struct SelfTestAccess
         return ed.stampPreviewPts;
     }
 
+    // D6: the Measure tool's transient overlay and readout.
+    static bool measureShown (const ScoreEditor& ed)       { return ed.measureShown; }
+    static bool measureDragging (const ScoreEditor& ed)    { return ed.measureDragging; }
+    static juce::Point<float> measureA (const ScoreEditor& ed) { return ed.measureA; }
+    static juce::Point<float> measureB (const ScoreEditor& ed) { return ed.measureB; }
+    static upic::measure::Readout measureReadout (const ScoreEditor& ed)
+    {
+        return ed.measureReadout();
+    }
+    static juce::String measureText (const ScoreEditor& ed) { return ed.measureReadoutText(); }
+
     static bool commitStroke (ScoreEditor& ed, const std::vector<juce::Point<float>>& points)
     {
         ed.strokePts.clear();

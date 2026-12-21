@@ -1192,5 +1192,69 @@ namespace upic
                 copiesAdded = 0;
             }
         };
+
+        //================ the measure tool ===================================
+        // D6. A view-only measuring tape: press and drag between two points
+        // and the renderer shows the line and its readout (time, frequency,
+        // ratio, semitones and cents). It never opens a transaction, selects
+        // nothing and adds no arc. Shift locks the drag to the nearer screen
+        // axis (horizontal or vertical). Right-click or Esc clears the overlay.
+        class MeasureTool : public EditingTool
+        {
+        public:
+            explicit MeasureTool (ScoreEditor& ed) : editor (ed) {}
+
+            void begin (const PointerInput& in) override
+            {
+                if (in.mods.isRightButtonDown())
+                {
+                    editor.clearMeasure();
+                    return;
+                }
+                const auto p = editor.clampToPlot (in.position);
+                editor.measureA = p;
+                editor.measureB = p;
+                editor.measureShown = true;
+                editor.measureDragging = true;
+                editor.repaint();
+            }
+
+            void update (const PointerInput& in) override
+            {
+                if (! editor.measureDragging) return;
+                editor.measureB = pointFor (in);
+                editor.repaint();
+            }
+
+            void end (const PointerInput& in) override
+            {
+                if (! editor.measureDragging) return;
+                editor.measureB = pointFor (in);
+                editor.measureDragging = false;
+                editor.measureShown = true;
+                editor.repaint();
+            }
+
+            void cancel() override
+            {
+                editor.clearMeasure();
+            }
+
+        private:
+            ScoreEditor& editor;
+
+            juce::Point<float> pointFor (const PointerInput& in) const
+            {
+                auto p = editor.clampToPlot (in.position);
+                if (! in.mods.isShiftDown()) return p;
+                const float dx = p.x - editor.measureA.x;
+                const float dy = p.y - editor.measureA.y;
+                if (std::abs (dx) >= std::abs (dy))
+                    p.y = editor.measureA.y;       // horizontal
+                else
+                    p.x = editor.measureA.x;       // vertical
+                return p;
+            }
+        };
     }
 }

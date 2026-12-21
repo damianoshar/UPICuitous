@@ -105,6 +105,13 @@ namespace upic
             const std::vector<juce::Point<float>>* shapePreviewPts = nullptr;
             // D5: the next stamp copy's outline at the pointer (screen coordinates).
             const std::vector<juce::Point<float>>* stampPreviewPts = nullptr;
+            // D6: the Measure tool's overlay - two screen points and the
+            // readout label drawn near the second point.
+            bool measureTool = false;
+            bool measureShown = false;
+            bool measureDragging = false;
+            juce::Point<float> measureA, measureB;
+            juce::String measureLabel;
             // D4: the symmetry/harmonic ghost copies of the gesture in
             // progress (screen coordinates) and the mirror axis lines.
             const std::vector<std::vector<juce::Point<float>>>* symmetryGhostPts = nullptr;
