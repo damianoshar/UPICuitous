@@ -427,6 +427,7 @@ namespace upic
 
                 if (hit >= 0)
                 {
+                    editor.touchArc (hit);
                     if (ctrl)
                     {
                         if (editor.isSel (hit))
@@ -495,6 +496,7 @@ namespace upic
                     {
                         editor.selArcs = hits;
                     }
+                    if (! hits.empty()) editor.touchArc (hits.back());
                     if (editor.onSelect) editor.onSelect (editor.selArcs.empty() ? -1 : editor.selArcs.front());
                     editor.repaint();
                     return;
@@ -965,6 +967,229 @@ namespace upic
                             return { editor.timeToX (pt.t), editor.freqToY (pt.freq) };
                         }
                 return {};
+            }
+        };
+
+        //================ the stamp and repeat brush =========================
+        // D5. A press stamps one transposed copy at the pointer from the
+        // source arc (the first selected arc, else the last arc touched).
+        // Dragging resamples the pointer path with the freehand's 3 px rule and
+        // adds a copy each time the spacing is reached; "follow pitch" makes
+        // each copy track the pointer's pitch, otherwise every copy keeps the
+        // press's transposition. The whole gesture is one "Stamp the arc"
+        // transaction. An overflow stops at the limit with a notice and never
+        // adds a partial copy.
+        class StampTool : public EditingTool
+        {
+        public:
+            explicit StampTool (ScoreEditor& ed) : editor (ed) {}
+
+            void begin (const PointerInput& in) override
+            {
+                active = false;
+                overflowed = false;
+                limitNotified = false;
+                stampId = -1;
+                copiesAdded = 0;
+                addedIds.clear();
+                editor.stampPreviewShown = false;
+                editor.stampPreviewPos.reset();
+                editor.stampPreviewPts.clear();
+
+                if (in.mods.isRightButtonDown()) { editor.beginArcMenu (in.position); return; }
+                if (editor.page == nullptr) return;
+
+                const auto p = editor.clampToPlot (in.position);
+                stampId = editor.pickStampArcId();
+                if (stampId < 0)
+                {
+                    editor.notice ("No stamp arc: select an arc or draw one first");
+                    return;
+                }
+
+                const upic::Arc* found = editor.findArc (stampId);
+                if (found == nullptr || ! editor.arcInLayer (*found))
+                {
+                    stampId = -1;
+                    editor.notice ("No stamp arc: select an arc or draw one first");
+                    return;
+                }
+                if (found->points.empty())
+                {
+                    stampId = -1;
+                    editor.notice ("The stamp arc has no points");
+                    return;
+                }
+                source = *found;
+
+                settings = upic::stamp::normalise (editor.stampSettings);
+                const int pageArcCount = (int) editor.page->arcs.size();
+                if (! upic::stamp::hasRoomForCopy (settings, 0, pageArcCount))
+                {
+                    stampId = -1;
+                    if (pageArcCount >= upic::limits::kMaxArcsPerPage)
+                        editor.notice ("This page already holds " + juce::String (upic::limits::kMaxArcsPerPage)
+                                       + " arcs (the limit) - delete one before stamping");
+                    else
+                        editor.notice ("The stamp's maximum copy count is reached - nothing was stamped");
+                    return;
+                }
+
+                nextArcIdBefore = editor.page->nextArcId;
+                lastSample = p;
+                basePointerPitch = editor.yToFreq (p.y);
+                lastPlacedTime = editor.xToTime (p.x);
+
+                editor.beginGesture ("Stamp the arc");
+                active = true;
+                if (editor.onArcEditingChanged != nullptr) editor.onArcEditingChanged (true);
+                editor.stampPreviewShown = true;
+                editor.stampPreviewPos = p;
+                editor.stampPreviewBasePitch = basePointerPitch;
+
+                if (! placeCopyAt (lastPlacedTime, basePointerPitch))
+                {
+                    // The preflight passed, so this is only reachable if the
+                    // model vanished under the gesture: leave no open step.
+                    rollback();
+                    active = false;
+                    editor.stampPreviewShown = false;
+                    editor.stampPreviewPos.reset();
+                    if (editor.onArcEditingChanged != nullptr) editor.onArcEditingChanged (false);
+                    editor.cancelGesture();
+                    return;
+                }
+                editor.repaint();
+            }
+
+            void update (const PointerInput& in) override
+            {
+                if (! active) return;
+                const auto p = editor.clampToPlot (in.position);
+                editor.stampPreviewPos = p;
+                samplePath (p);
+                editor.repaint();
+            }
+
+            void end (const PointerInput& in) override
+            {
+                if (! active) return;
+                const auto p = editor.clampToPlot (in.position);
+                samplePath (p);
+
+                editor.stampPreviewShown = false;
+                editor.stampPreviewPos.reset();
+                editor.stampPreviewPts.clear();
+                active = false;
+                if (editor.onArcEditingChanged != nullptr) editor.onArcEditingChanged (false);
+
+                if (copiesAdded > 0)
+                {
+                    editor.notify();
+                    editor.commitGesture();
+                }
+                else
+                {
+                    rollback();
+                    editor.cancelGesture();
+                }
+                editor.repaint();
+            }
+
+            void cancel() override
+            {
+                editor.stampPreviewShown = false;
+                editor.stampPreviewPos.reset();
+                editor.stampPreviewPts.clear();
+                if (! active) return;
+                rollback();
+                active = false;
+                if (editor.onArcEditingChanged != nullptr) editor.onArcEditingChanged (false);
+                editor.cancelGesture();
+                editor.repaint();
+            }
+
+        private:
+            ScoreEditor& editor;
+            upic::Arc source;
+            upic::stamp::StampSettings settings;
+            int stampId = -1;
+            int copiesAdded = 0;
+            int nextArcIdBefore = 0;
+            bool active = false;
+            bool overflowed = false;
+            bool limitNotified = false;
+            std::vector<int> addedIds;
+            juce::Point<float> lastSample;
+            double basePointerPitch = 0.0;
+            double lastPlacedTime = 0.0;
+
+            void samplePath (juce::Point<float> p)
+            {
+                // Same 3 px rule as the freehand stroke.
+                if (std::abs (p.x - lastSample.x) <= 3.0f
+                    && std::abs (p.y - lastSample.y) <= 3.0f)
+                    return;
+                lastSample = p;
+
+                const double t = editor.xToTime (p.x);
+                const double f = editor.yToFreq (p.y);
+                const double spacing = upic::stamp::resolveSpacingSeconds (settings, editor.timeGrid);
+                if (! overflowed && upic::stamp::spacingReached (lastPlacedTime, t, spacing))
+                {
+                    if (placeCopyAt (t, f))
+                        lastPlacedTime = t;
+                }
+            }
+
+            bool placeCopyAt (double pointerTime, double pointerPitch)
+            {
+                if (overflowed || editor.page == nullptr) return false;
+                const int pageArcCount = (int) editor.page->arcs.size();
+                if (! upic::stamp::hasRoomForCopy (settings, copiesAdded, pageArcCount))
+                {
+                    overflowed = true;
+                    editor.stampPreviewShown = false;
+                    if (! limitNotified)
+                    {
+                        limitNotified = true;
+                        if (pageArcCount >= upic::limits::kMaxArcsPerPage)
+                            editor.notice ("This page already holds " + juce::String (upic::limits::kMaxArcsPerPage)
+                                           + " arcs (the limit) - stop stamping");
+                        else
+                            editor.notice ("The stamp reached its limit of " + juce::String (settings.maxCopies)
+                                           + " copies");
+                    }
+                    return false;
+                }
+
+                const double pitch = settings.followPitch ? pointerPitch : basePointerPitch;
+                auto pts = editor.stampCopyPointsFor (source, pointerTime, pitch);
+                if (pts.empty()) return false;
+
+                int newId = -1;
+                if (! editor.appendStampCopy (source, std::move (pts), newId))
+                    return false;
+                ++copiesAdded;
+                addedIds.push_back (newId);
+                editor.notify();
+                return true;
+            }
+
+            void rollback()
+            {
+                if (editor.page == nullptr) return;
+                {
+                    const juce::ScopedLock modelSl (editor.modelLock != nullptr ? *editor.modelLock : editor.dummyLock);
+                    auto& v = editor.page->arcs;
+                    v.erase (std::remove_if (v.begin(), v.end(), [this] (const upic::Arc& a)
+                    {
+                        return std::find (addedIds.begin(), addedIds.end(), a.id) != addedIds.end();
+                    }), v.end());
+                    editor.page->nextArcId = nextArcIdBefore;
+                }
+                addedIds.clear();
+                copiesAdded = 0;
             }
         };
     }

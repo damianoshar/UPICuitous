@@ -29,6 +29,7 @@
 #include "UpicButtonIcons.h"
 #include "DrawShapes.h"
 #include "SymmetryBrush.h"
+#include "StampBrush.h"
 
 struct ToolOptionsPopup : juce::Component
 {
@@ -130,6 +131,37 @@ struct ToolOptionsPopup : juce::Component
                                      juce::Colour (ed.highlight));
         }
 
+        // D5: the stamp and repeat brush.
+        stampSpacingModeBox.setName ("toolStampSpacingModeBox");
+        stampSpacingModeBox.setTooltip ("Measure the stamp spacing in seconds or in time-grid steps.");
+        stampSpacingModeBox.addItem ("Seconds", 1);
+        stampSpacingModeBox.addItem ("Grid steps", 2);
+
+        stampSpacingSlider.setName ("toolStampSpacingSlider");
+        stampSpacingSlider.setSliderStyle (juce::Slider::LinearHorizontal);
+        stampSpacingSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 60, 20);
+        stampSpacingSlider.setTooltip ("The time spacing between repeated stamp copies.");
+
+        stampFollowPitchToggle.setName ("toolStampFollowPitchToggle");
+        stampFollowPitchToggle.setButtonText ("Follow");
+        stampFollowPitchToggle.setTooltip ("Each repeated copy follows the pointer's pitch instead of keeping the first copy's transposition.");
+        upic::buttonIcons::declareToggleRole (stampFollowPitchToggle,
+            upic::ui_metrics::control_roles::parameterSwitch,
+            "each repeated copy follows the pointer's pitch",
+            "every copy keeps the first copy's pitch");
+        stampFollowPitchToggle.setColour (juce::ToggleButton::textColourId,
+                                          juce::Colour (upic::text_theme::look().strong));
+        stampFollowPitchToggle.setColour (juce::ToggleButton::tickColourId,
+                                          juce::Colour (upic::text_theme::look().accent));
+
+        stampMaxCopiesSlider.setName ("toolStampMaxCopiesSlider");
+        stampMaxCopiesSlider.setSliderStyle (juce::Slider::LinearHorizontal);
+        stampMaxCopiesSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 52, 20);
+        stampMaxCopiesSlider.setNumDecimalPlacesToDisplay (0);
+        stampMaxCopiesSlider.setRange (upic::stamp::kMinMaxCopies,
+                                       upic::stamp::kMaxMaxCopies, 1.0);
+        stampMaxCopiesSlider.setTooltip ("The most copies one stamp gesture may place.");
+
         doneBtn.setName ("toolOptionsDoneBtn");
         doneBtn.setButtonText ("Done");
         upic::buttonIcons::declareRole (doneBtn,
@@ -163,6 +195,10 @@ struct ToolOptionsPopup : juce::Component
         addRow (axisTimeLab, axisTimeSlider, "Axis time");
         addRow (axisPitchLab, axisPitchSlider, "Axis pitch");
         addRow (harmonicsLab, harmonicsEdit, "Harmonics");
+        addRow (stampSpacingModeLab, stampSpacingModeBox, "Stamp spacing");
+        addRow (stampSpacingLab, stampSpacingSlider, "Spacing");
+        addRow (stampFollowPitchLab, stampFollowPitchToggle, "Follow pitch");
+        addRow (stampMaxCopiesLab, stampMaxCopiesSlider, "Max copies");
         addAndMakeVisible (doneBtn);
 
         auto changed = [this]
@@ -185,9 +221,28 @@ struct ToolOptionsPopup : juce::Component
         axisTimeSlider.onValueChange = changed;
         axisPitchSlider.onValueChange = changed;
         harmonicsEdit.onTextChange = changed;
+        stampSpacingModeBox.onChange = [this, changed]
+        {
+            applyStampSpacingRange();
+            changed();
+        };
+        stampSpacingSlider.onValueChange = [this, changed]
+        {
+            if (! updating)
+            {
+                if (stampSpacingModeBox.getSelectedId() == 2)
+                    stampStepsValue = (int) std::lround (stampSpacingSlider.getValue());
+                else
+                    stampSecondsValue = stampSpacingSlider.getValue();
+            }
+            changed();
+        };
+        stampFollowPitchToggle.onClick = changed;
+        stampMaxCopiesSlider.onValueChange = changed;
 
         setSettings (upic::draw_shapes::ShapeSettings{});
         setSymmetrySettings (upic::symmetry::SymmetrySettings{});
+        setStampSettings (upic::stamp::StampSettings{});
     }
 
     /** The card's rectangle inside the window. */
@@ -275,6 +330,51 @@ struct ToolOptionsPopup : juce::Component
         return s;
     }
 
+    static int itemIdForSpacingMode (upic::stamp::SpacingMode m) noexcept
+    {
+        return juce::jlimit (1, (int) upic::stamp::SpacingMode::count, (int) m + 1);
+    }
+
+    static upic::stamp::SpacingMode spacingModeForItemId (int id) noexcept
+    {
+        return (upic::stamp::SpacingMode) juce::jlimit (
+            0, (int) upic::stamp::SpacingMode::count - 1, id - 1);
+    }
+
+    void setStampSettings (const upic::stamp::StampSettings& s)
+    {
+        updating = true;
+        const auto n = upic::stamp::normalise (s);
+        stampSpacingModeBox.setSelectedId (itemIdForSpacingMode (n.spacingMode),
+                                           juce::dontSendNotification);
+        stampSecondsValue = n.spacingSeconds;
+        stampStepsValue = n.spacingSteps;
+        applyStampSpacingRange();
+        stampFollowPitchToggle.setToggleState (n.followPitch, juce::dontSendNotification);
+        stampMaxCopiesSlider.setValue (n.maxCopies, juce::dontSendNotification);
+        updating = false;
+        updateEnabled();
+        repaint();
+    }
+
+    upic::stamp::StampSettings getStampSettings() const
+    {
+        upic::stamp::StampSettings s;
+        s.spacingMode = spacingModeForItemId (stampSpacingModeBox.getSelectedId());
+        if (s.spacingMode == upic::stamp::SpacingMode::GridSteps)
+            s.spacingSteps = (int) std::lround (stampSpacingSlider.getValue());
+        else
+            s.spacingSeconds = stampSpacingSlider.getValue();
+        // keep the inactive unit's last value, so switching modes back is stable
+        s.spacingSeconds = stampSpacingModeBox.getSelectedId() == 2
+                               ? stampSecondsValue : stampSpacingSlider.getValue();
+        s.spacingSteps = stampSpacingModeBox.getSelectedId() == 2
+                             ? (int) std::lround (stampSpacingSlider.getValue()) : stampStepsValue;
+        s.followPitch = stampFollowPitchToggle.getToggleState();
+        s.maxCopies = (int) std::lround (stampMaxCopiesSlider.getValue());
+        return upic::stamp::normalise (s);
+    }
+
     void paint (juce::Graphics& g) override
     {
         // R5.12: the card's frame is the theme's frame.
@@ -327,6 +427,10 @@ struct ToolOptionsPopup : juce::Component
         placeRow (axisTimeLab, axisTimeSlider);
         placeRow (axisPitchLab, axisPitchSlider);
         placeRow (harmonicsLab, harmonicsEdit);
+        placeRow (stampSpacingModeLab, stampSpacingModeBox);
+        placeRow (stampSpacingLab, stampSpacingSlider);
+        placeRow (stampFollowPitchLab, stampFollowPitchToggle);
+        placeRow (stampMaxCopiesLab, stampMaxCopiesSlider);
 
         auto buttonRow = inner.removeFromBottom (upic::ui_metrics::overlayButtonRow);
         doneBtn.setBounds (buttonRow.removeFromRight (upic::ui_metrics::overlayOkButtonWidth));
@@ -358,6 +462,9 @@ struct ToolOptionsPopup : juce::Component
     juce::ToggleButton axisToggle;
     juce::Slider axisTimeSlider, axisPitchSlider;
     juce::TextEditor harmonicsEdit;
+    juce::ComboBox stampSpacingModeBox;
+    juce::Slider stampSpacingSlider, stampMaxCopiesSlider;
+    juce::ToggleButton stampFollowPitchToggle;
     juce::TextButton doneBtn;
 
 private:
@@ -380,5 +487,29 @@ private:
 
     juce::Label kindLab, cyclesLab, phaseLab, seedLab, walkStepLab, directionLab;
     juce::Label symmetryLab, axisToggleLab, axisTimeLab, axisPitchLab, harmonicsLab;
+    juce::Label stampSpacingModeLab, stampSpacingLab, stampFollowPitchLab, stampMaxCopiesLab;
+    double stampSecondsValue = 0.5;
+    int stampStepsValue = 1;
     bool updating = false;
+
+    void applyStampSpacingRange()
+    {
+        const bool steps = stampSpacingModeBox.getSelectedId() == 2;
+        if (steps)
+        {
+            stampSpacingSlider.setRange (upic::stamp::kMinSpacingSteps,
+                                         upic::stamp::kMaxSpacingSteps, 1.0);
+            stampSpacingSlider.setNumDecimalPlacesToDisplay (0);
+            stampSpacingSlider.setTextValueSuffix (" steps");
+            stampSpacingSlider.setValue ((double) stampStepsValue, juce::dontSendNotification);
+        }
+        else
+        {
+            stampSpacingSlider.setRange (upic::stamp::kMinSpacingSeconds,
+                                         upic::stamp::kMaxSpacingSeconds, 0.05);
+            stampSpacingSlider.setNumDecimalPlacesToDisplay (2);
+            stampSpacingSlider.setTextValueSuffix (" s");
+            stampSpacingSlider.setValue (stampSecondsValue, juce::dontSendNotification);
+        }
+    }
 };

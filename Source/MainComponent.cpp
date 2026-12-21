@@ -162,7 +162,8 @@ MainComponent::MainComponent(bool pluginMode)
         &stepDivSlider, &warpSlider, &levelSlider, &arcModSlider,
         &toolOptionsPopup.cyclesSlider, &toolOptionsPopup.phaseSlider,
         &toolOptionsPopup.seedSlider, &toolOptionsPopup.walkStepSlider,
-        &toolOptionsPopup.axisTimeSlider, &toolOptionsPopup.axisPitchSlider };
+        &toolOptionsPopup.axisTimeSlider, &toolOptionsPopup.axisPitchSlider,
+        &toolOptionsPopup.stampSpacingSlider, &toolOptionsPopup.stampMaxCopiesSlider };
     for (auto* slider : themedSliders)
         applyMasterVolumeSliderTheme (*slider);
     groupPanel.themeSliders();   // WP3
@@ -705,10 +706,12 @@ void MainComponent::buildToolOptionsPopup()
     {
         score.setShapeSettings (toolOptionsPopup.getSettings());
         score.setSymmetrySettings (toolOptionsPopup.getSymmetrySettings());
+        score.setStampSettings (toolOptionsPopup.getStampSettings());
     };
     addChildComponent (toolOptionsPopup);
     toolOptionsPopup.setSettings (score.getShapeSettings());
     toolOptionsPopup.setSymmetrySettings (score.getSymmetrySettings());
+    toolOptionsPopup.setStampSettings (score.getStampSettings());
 }
 
 void MainComponent::buildLiveControls()
@@ -991,6 +994,7 @@ void MainComponent::buildCombos()
     toolBox.addItem("Polyline", 7);
     toolBox.addItem("Shape", 8);
     toolBox.addItem("Cut/Join", 9);
+    toolBox.addItem("Stamp", 10);
     toolBox.setSelectedId(1, juce::dontSendNotification);
     toolBox.onChange = [this]{
         score.setTool((ScoreEditor::Tool)(toolBox.getSelectedId() - 1));

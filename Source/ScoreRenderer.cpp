@@ -423,6 +423,21 @@ namespace upic
                     g.drawLine (last.x, last.y, s.polylineHover.x, s.polylineHover.y, 1.5f);
                 }
             }
+            // D5: the next stamp copy's outline at the pointer. It wears the
+            // gesture ink at a lower alpha and never touches the model.
+            if (s.stampPreviewPts != nullptr && s.stampPreviewPts->size() >= 2)
+            {
+                juce::Path p;
+                bool first = true;
+                for (const auto& q : *s.stampPreviewPts)
+                {
+                    if (first) { p.startNewSubPath (q); first = false; }
+                    else p.lineTo (q);
+                }
+                g.setColour (juce::Colour (upic::score_gesture_theme::look().ink).withAlpha (0.35f));
+                g.strokePath (p, juce::PathStrokeType (1.5f, juce::PathStrokeType::beveled,
+                                                       juce::PathStrokeType::rounded));
+            }
             // D2: the shape in progress - the analytic curve, sampled back
             // into the screen's own coordinates.
             if (s.shapePreviewPts != nullptr && s.shapePreviewPts->size() >= 2)
@@ -554,6 +569,7 @@ namespace upic
             if (s.shapeTool) hint = "Shape: " + s.shapeKind
                 + "  |  three points or a drag  |  Esc / R-click: cancel  |  Tool=Shape";
             if (s.cutTool) hint = "Cut: click an arc to split  |  drag across an arc to trim or erase  |  drag endpoint to endpoint to join  |  Tool=Cut";
+            if (s.stampTool) hint = "Stamp: click to place a copy  |  drag to repeat at the spacing  |  options: spacing, follow pitch, max copies  |  Tool=Stamp";
             if (s.sieveOn && s.sieveR != nullptr)
             {
                 hint += "  |  SIEVE (global) m" + juce::String(s.sieveM) + "{";

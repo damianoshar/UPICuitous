@@ -411,7 +411,7 @@ void MainComponent::buildToolsControls()
     // popup), not in the strip. The button opens or closes it.
     addAndMakeVisible (toolOptionsBtn);
     toolOptionsBtn.setName ("toolOptionsBtn");
-    toolOptionsBtn.setTooltip ("Shape and generator options (the Shape tool's kind and parameters)");
+    toolOptionsBtn.setTooltip ("Drawing tool options: shape, symmetry and stamp settings");
     toolOptionsBtn.onClick = [this]
     {
         if (toolOptionsPopup.isVisible()) closeToolOptions();
@@ -3179,6 +3179,7 @@ void MainComponent::showToolOptions()
 {
     toolOptionsPopup.setSettings (score.getShapeSettings());
     toolOptionsPopup.setSymmetrySettings (score.getSymmetrySettings());
+    toolOptionsPopup.setStampSettings (score.getStampSettings());
     toolOptionsPopup.setBounds (getLocalBounds());
     toolOptionsPopup.setVisible (true);
     resized();

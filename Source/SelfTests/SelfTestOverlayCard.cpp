@@ -125,7 +125,7 @@ void upic::runOverlayCardChecks (upic::SelfTest& t)
         { "the clear warning",    "clearOverlay",  upic::overlay_card::Shell::ClearPage,
           { 400, 295, 480, 210 }, { 272, 245, 480, 210 } },
         { "the tool options",     "toolOptionsPopup", upic::overlay_card::Shell::ToolOptions,
-          { 450, 170, 380, 460 }, { 322, 120, 380, 460 } }
+          { 450, 105, 380, 590 }, { 322, 55, 380, 590 } }
     };
 
     auto mcHolder = std::make_unique<MainComponent>();

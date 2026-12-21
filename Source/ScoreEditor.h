@@ -8,6 +8,7 @@
 #include "ScoreRenderer.h"
 #include "DrawShapes.h"
 #include "SymmetryBrush.h"
+#include "StampBrush.h"
 #include <optional>
 #include <algorithm>
 #include <cmath>
@@ -30,6 +31,7 @@ namespace upic
         class EraseTool;
         class ZoneTool;
         class CutTool;
+        class StampTool;
     }
 }
 
@@ -56,7 +58,7 @@ namespace upic
 class ScoreEditor : public juce::Component, public juce::Timer
 {
 public:
-    enum Tool { Draw = 0, Line, SineStroke, Select, Erase, Zone, Polyline, Shape, Cut };
+    enum Tool { Draw = 0, Line, SineStroke, Select, Erase, Zone, Polyline, Shape, Cut, Stamp };
 
     ScoreEditor();
 
@@ -121,6 +123,10 @@ public:
     // and the piece never carries them.
     void setSymmetrySettings (const upic::symmetry::SymmetrySettings& s);
     const upic::symmetry::SymmetrySettings& getSymmetrySettings() const { return symmetrySettings; }
+
+    // D5: the stamp and repeat brush options. Session state, never the piece.
+    void setStampSettings (const upic::stamp::StampSettings& s);
+    const upic::stamp::StampSettings& getStampSettings() const { return stampSettings; }
 
     void setCurrentVoice(int wid, int eid, float inten,
                          int matMode = 0, int sampleId = 1, double refFreq = upic::kDefaultRefFreq);
@@ -429,6 +435,7 @@ private:
     friend class upic::score_tools::EraseTool;
     friend class upic::score_tools::ZoneTool;
     friend class upic::score_tools::CutTool;
+    friend class upic::score_tools::StampTool;
 
     // The suites drive the canvas through this friend; its definition lives
     // with the tests (Source/SelfTests/SelfTestAccess.h).
@@ -458,6 +465,7 @@ private:
     int curStep = 0;             // v1.32: the discrete frequency space (0 = continuum)
     int curSpace = 0;            // v1.33: the frequency space (0..3)
     std::vector<int> selArcs;   // multi-selection (sorted by insertion)
+    int lastTouchedArcId = -1;  // D5: the stamp fallback when nothing is selected
     int selectedZone = -1;
     bool snap = true, showGrid = true, isPlaying = false;
     int layer = 0;               // v1.8: 0 osc / 1 sample / 2 live - the tab is the material
@@ -487,6 +495,7 @@ private:
     std::unique_ptr<upic::score_tools::EditingTool> eraseTool;
     std::unique_ptr<upic::score_tools::EditingTool> zoneTool;
     std::unique_ptr<upic::score_tools::EditingTool> cutTool;
+    std::unique_ptr<upic::score_tools::EditingTool> stampTool;
     upic::score_tools::EditingTool* gestureTool = nullptr;
 
     // D3: the Cut tool's preview state, read by the renderer.
@@ -537,6 +546,15 @@ private:
     std::vector<std::vector<juce::Point<float>>> symmetryGhostPts;
     bool symmetryShowTimeAxis = false, symmetryShowPitchAxis = false;
     float symmetryTimeAxisX = 0.0f, symmetryPitchAxisY = 0.0f;
+
+    // D5: the stamp and repeat brush. `stampPreviewPts` is the outline of the
+    // next copy at the pointer, in screen coordinates; the preview never
+    // touches the model.
+    upic::stamp::StampSettings stampSettings;
+    bool stampPreviewShown = false;
+    std::optional<juce::Point<float>> stampPreviewPos;
+    double stampPreviewBasePitch = 0.0;
+    std::vector<juce::Point<float>> stampPreviewPts;
 
     juce::Point<float> lastMouse, moveStartPos, zoneStart, zoneCur;
     std::map<int, std::vector<upic::ArcPoint>> moveStartMap;
@@ -611,6 +629,19 @@ private:
     upic::symmetry::Axis resolveSymmetryAxis() const;
     bool symmetryGesturePoints (std::vector<upic::ArcPoint>& out) const;
     void buildSymmetryPreview();
+
+    // D5: the stamp and repeat brush helpers. The source is the first selected
+    // arc, else `lastTouchedArcId`; copies clone the source and receive fresh
+    // ids from `page->nextArcId`.
+    int pickStampArcId() const;
+    void touchArc (int id);
+    std::vector<upic::ArcPoint> stampCopyPointsFor (const upic::Arc& source,
+                                                    double pointerTime,
+                                                    double pointerFreq) const;
+    bool appendStampCopy (const upic::Arc& source,
+                          std::vector<upic::ArcPoint> points,
+                          int& newId);
+    void buildStampPreview();
 
     // D3: the Cut tool's model commands. Each validates first, refuses with
     // a notice (and changes nothing) or mutates in one labelled undo step.

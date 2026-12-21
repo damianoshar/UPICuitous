@@ -88,6 +88,7 @@ namespace upic
             bool polylineTool = false; // the Polyline tool has its own hint
             bool shapeTool = false;    // the Shape tool has its own hint
             bool cutTool = false;      // D3: the Cut tool has its own hint
+            bool stampTool = false;    // D5: the Stamp tool has its own hint
             juce::String shapeKind;    // the Shape tool's current kind (the hint)
             double curRef = kDefaultRefFreq;
             int selectedZone = -1;
@@ -102,6 +103,8 @@ namespace upic
             juce::Point<float> polylineHover;
             // D2: the sampled shape in progress, in screen coordinates.
             const std::vector<juce::Point<float>>* shapePreviewPts = nullptr;
+            // D5: the next stamp copy's outline at the pointer (screen coordinates).
+            const std::vector<juce::Point<float>>* stampPreviewPts = nullptr;
             // D4: the symmetry/harmonic ghost copies of the gesture in
             // progress (screen coordinates) and the mirror axis lines.
             const std::vector<std::vector<juce::Point<float>>>* symmetryGhostPts = nullptr;

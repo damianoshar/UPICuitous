@@ -940,6 +940,19 @@ struct SelfTestAccess
         return ed.gestureLabel (base);
     }
 
+    // D5: the stamp and repeat brush - the picker, the last-touched arc and
+    // the preview outline (built the way the renderer builds it).
+    static int stampArcId (const ScoreEditor& ed) { return ed.pickStampArcId(); }
+    static int lastTouchedArcId (const ScoreEditor& ed) { return ed.lastTouchedArcId; }
+    static bool stampPreviewShown (const ScoreEditor& ed) { return ed.stampPreviewShown; }
+    static juce::String toolName (const ScoreEditor& ed) { return ed.toolName(); }
+
+    static std::vector<juce::Point<float>> stampPreviewPoints (ScoreEditor& ed)
+    {
+        ed.buildStampPreview();
+        return ed.stampPreviewPts;
+    }
+
     static bool commitStroke (ScoreEditor& ed, const std::vector<juce::Point<float>>& points)
     {
         ed.strokePts.clear();

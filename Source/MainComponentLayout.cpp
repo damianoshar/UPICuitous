@@ -240,6 +240,12 @@ juce::var MainComponent::sessionSettingsToVar() const
     o->setProperty ("symmetryAxisPitch", score.getSymmetrySettings().axisPitch);
     o->setProperty ("symmetryIntervals", juce::String (upic::symmetry::intervalText (
         score.getSymmetrySettings().intervals)));
+    // D5: the stamp and repeat brush options are view preferences too.
+    o->setProperty ("stampSpacingMode", (int) score.getStampSettings().spacingMode);
+    o->setProperty ("stampSpacingSeconds", score.getStampSettings().spacingSeconds);
+    o->setProperty ("stampSpacingSteps", score.getStampSettings().spacingSteps);
+    o->setProperty ("stampFollowPitch", score.getStampSettings().followPitch);
+    o->setProperty ("stampMaxCopies", score.getStampSettings().maxCopies);
     auto* g = new juce::DynamicObject();
     for (const auto& kv : groupLevels)
         g->setProperty (kv.first, (int) kv.second);
@@ -304,6 +310,19 @@ void MainComponent::sessionSettingsFromVar (const juce::var& v)
     }
     score.setSymmetrySettings (sym);
     toolOptionsPopup.setSymmetrySettings (score.getSymmetrySettings());
+
+    // D5: the stamp and repeat brush options (the defaults keep an old
+    // session).
+    upic::stamp::StampSettings stamp;
+    stamp.spacingMode = (upic::stamp::SpacingMode) juce::jlimit (
+        0, (int) upic::stamp::SpacingMode::count - 1,
+        (int) v.getProperty ("stampSpacingMode", (int) stamp.spacingMode));
+    stamp.spacingSeconds = (double) v.getProperty ("stampSpacingSeconds", stamp.spacingSeconds);
+    stamp.spacingSteps = (int) v.getProperty ("stampSpacingSteps", stamp.spacingSteps);
+    stamp.followPitch = (bool) v.getProperty ("stampFollowPitch", stamp.followPitch);
+    stamp.maxCopies = (int) v.getProperty ("stampMaxCopies", stamp.maxCopies);
+    score.setStampSettings (stamp);
+    toolOptionsPopup.setStampSettings (score.getStampSettings());
     groupLevels.clear();
     if (auto* g = v.getProperty ("groups", juce::var()).getDynamicObject())
         for (const auto& p : g->getProperties())

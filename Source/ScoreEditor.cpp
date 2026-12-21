@@ -23,6 +23,7 @@ ScoreEditor::ScoreEditor()
         eraseTool    = std::make_unique<upic::score_tools::EraseTool> (*this);
         zoneTool     = std::make_unique<upic::score_tools::ZoneTool> (*this);
         cutTool      = std::make_unique<upic::score_tools::CutTool> (*this);
+        stampTool    = std::make_unique<upic::score_tools::StampTool> (*this);
 
         // R5.5: the gesture's transaction. The doors reach the app's hooks
         // when the gesture needs them (the app fills them in after the
@@ -62,6 +63,7 @@ upic::score_tools::EditingTool* ScoreEditor::activeTool() const
             case Erase:                  return eraseTool.get();
             case Zone:                   return zoneTool.get();
             case Cut:                    return cutTool.get();
+            case Stamp:                  return stampTool.get();
         }
         return nullptr;
 }
@@ -86,9 +88,11 @@ void ScoreEditor::bind(upic::Page* p, std::vector<upic::Waveform>* w, double* pl
         // page-local; arc ids repeat between pages)
         selectedZone = -1;
         selArcs.clear();
+        lastTouchedArcId = -1;
         if (polylineInProgress()) cancelPolyline();
         if (shapeInProgress()) cancelShape();
         if (cutTool) cutTool->cancel();
+        if (stampTool) stampTool->cancel();
         drawingZone = false; movingArc = false; scrubbing = false;
         draggingZone = false; zoneHandle = 0; zoneDragId = -1;
         repaint();
@@ -128,6 +132,7 @@ void ScoreEditor::setTool(Tool t)
         if (t != tool && polylineInProgress()) cancelPolyline();
         if (t != tool && shapeInProgress()) cancelShape();
         if (t != tool && cutTool) cutTool->cancel();
+        if (t != tool && stampTool) stampTool->cancel();
         tool = t; if (t != Zone) selectedZone = -1; repaint();
 }
 
@@ -156,6 +161,12 @@ void ScoreEditor::setSymmetrySettings (const upic::symmetry::SymmetrySettings& s
         symmetrySettings.axisTime = juce::jlimit (0.0, 1.0, s.axisTime);
         symmetrySettings.axisPitch = juce::jlimit (0.0, 1.0, s.axisPitch);
         symmetrySettings.intervals = upic::symmetry::normaliseIntervals (s.intervals);
+        repaint();
+    }
+
+void ScoreEditor::setStampSettings (const upic::stamp::StampSettings& s)
+{
+        stampSettings = upic::stamp::normalise (s);
         repaint();
     }
 
@@ -205,10 +216,27 @@ void ScoreEditor::setCurrentPmVoice(double ratio, double index, int indexEnv, do
     }
 
 void ScoreEditor::setSelectedArc(int id)
-{ selArcs.clear(); if (arcInLayer(id)) selArcs.push_back(id); repaint(); }
+{
+        selArcs.clear();
+        if (arcInLayer(id)) { selArcs.push_back(id); touchArc(id); }
+        repaint();
+    }
 
 void ScoreEditor::setSelectedArcs(const std::vector<int>& ids)
-{ selArcs.clear(); for (int id : ids) if (arcInLayer(id)) selArcs.push_back(id); repaint(); }
+{
+        selArcs.clear();
+        int last = -1;
+        for (int id : ids) if (arcInLayer(id)) { selArcs.push_back(id); last = id; }
+        if (last >= 0) touchArc(last);
+        repaint();
+    }
+
+void ScoreEditor::touchArc (int id)
+{
+        if (page != nullptr && id >= 0)
+            for (auto& a : page->arcs)
+                if (a.id == id) { lastTouchedArcId = id; return; }
+    }
 
 int ScoreEditor::getSelectedArc() const
 { return selArcs.empty() ? -1 : selArcs.front(); }
@@ -241,6 +269,7 @@ void ScoreEditor::setLayer(int m)
         if (layer == m) return;
         layer = m;
         selArcs.clear();
+        lastTouchedArcId = -1;
         // R5.4: the gesture in progress is abandoned - the tool that began
         // it gives it up.
         if (gestureTool != nullptr) gestureTool->cancel();
@@ -571,6 +600,8 @@ void ScoreEditor::deleteSelected()
                     [&](auto& a){ return std::find(selArcs.begin(), selArcs.end(), a.id) != selArcs.end(); }),
                     v.end());
         }
+        if (std::find (selArcs.begin(), selArcs.end(), lastTouchedArcId) != selArcs.end())
+            lastTouchedArcId = -1;
         selArcs.clear();
         if (selectedZone >= 0 && tool != Zone) selectedZone = -1;
         // The callback refreshes the controls and takes the model lock itself;
@@ -615,7 +646,7 @@ void ScoreEditor::duplicateSelected()
                     }
             for (auto& c : copies) page->arcs.push_back(std::move(c));
         }
-        if (! created.empty()) selArcs = created; // selection follows the copies
+        if (! created.empty()) { selArcs = created; touchArc (created.back()); } // selection follows the copies
         notify();
         commitGesture();
     }
@@ -691,6 +722,7 @@ bool ScoreEditor::splitArcAt (int id, double t)
             return false;
         }
         selArcs = { id, newId };
+        touchArc (newId);
         notify();
         commitGesture();
         return true;
@@ -812,7 +844,9 @@ bool ScoreEditor::trimArc (int id, double t0, double t1)
         else
         {
             selArcs.erase (std::remove (selArcs.begin(), selArcs.end(), id), selArcs.end());
+            if (lastTouchedArcId == id) lastTouchedArcId = -1;
         }
+        if (newId >= 0) touchArc (newId); else if (hasLeft || hasRight) touchArc (id);
         notify();
         commitGesture();
         return true;
@@ -925,6 +959,7 @@ bool ScoreEditor::joinArcs (int idA, int idB)
             return false;
         }
         selArcs = { keepId };
+        touchArc (keepId);
         notify();
         commitGesture();
         if (thinned)
@@ -1171,6 +1206,9 @@ void ScoreEditor::paint(juce::Graphics& g)
     // axes. This only builds the preview; the model is never touched.
     buildSymmetryPreview();
     s.symmetryGhostPts = &symmetryGhostPts;
+    buildStampPreview();
+    s.stampTool = (tool == Stamp);
+    s.stampPreviewPts = &stampPreviewPts;
     s.symmetryShowTimeAxis = symmetryShowTimeAxis;
     s.symmetryTimeAxisX = symmetryTimeAxisX;
     s.symmetryShowPitchAxis = symmetryShowPitchAxis;
@@ -1197,6 +1235,7 @@ void ScoreEditor::beginArcMenu (juce::Point<float> pos)
                 // selection, so commands over a pair (Join selected arcs) can
                 // be reached from the menu.
                 if (! isSel (id)) setSelectedArc (id);
+                touchArc (id);
                 if (onSelect) onSelect (id);
                 repaint();
                 showArcMenu (id);
@@ -1544,6 +1583,7 @@ void ScoreEditor::cancelInteraction()
         if (polylineInProgress()) cancelPolyline();
         if (shapeInProgress()) cancelShape();
         if (cutTool) cutTool->cancel();
+        if (stampTool) stampTool->cancel();
         scrubbing = false;
     }
 
@@ -1641,7 +1681,7 @@ juce::String ScoreEditor::toolName() const
         switch (tool) { case Draw: return "Draw"; case Line: return "Line"; case SineStroke: return "Sine";
                         case Select: return "Select"; case Erase: return "Erase"; case Zone: return "Zone";
                         case Polyline: return "Polyline"; case Shape: return "Shape";
-                        case Cut: return "Cut"; }
+                        case Cut: return "Cut"; case Stamp: return "Stamp"; }
         return "?";
     }
 
@@ -1763,6 +1803,7 @@ void ScoreEditor::dragZoneTo(juce::Point<float> pos)
 
 void ScoreEditor::showArcMenu(int id)
 {
+        touchArc (id);
         juce::PopupMenu m;
         m.addItem(1, "Duplicate");
         {
@@ -2235,6 +2276,7 @@ bool ScoreEditor::commitCurve (std::vector<upic::ArcPoint> points,
                 ++page->nextArcId;
                 page->arcs.push_back(a);
                 selArcs = { a.id };
+                touchArc (a.id);
                 added = true;
             }
             else
@@ -2271,6 +2313,7 @@ bool ScoreEditor::commitCurve (std::vector<upic::ArcPoint> points,
                     page->arcs.push_back (std::move (c));
                 }
                 selArcs = { a.id };
+                touchArc (a.id);
                 added = true;
             }
         }
@@ -2505,6 +2548,71 @@ bool ScoreEditor::symmetryGesturePoints (std::vector<upic::ArcPoint>& out) const
             return true;
         }
         return false;
+    }
+
+// D5: the stamp arc - the first selected arc, else the last arc touched. Both
+// have to still exist and be on the current layer.
+int ScoreEditor::pickStampArcId() const
+{
+        if (page == nullptr) return -1;
+        for (int id : selArcs)
+            for (const auto& a : page->arcs)
+                if (a.id == id && arcInLayer (a)) return id;
+        if (lastTouchedArcId >= 0)
+            for (const auto& a : page->arcs)
+                if (a.id == lastTouchedArcId && arcInLayer (a) && ! a.points.empty())
+                    return lastTouchedArcId;
+        return -1;
+    }
+
+std::vector<upic::ArcPoint> ScoreEditor::stampCopyPointsFor (const upic::Arc& source,
+                                                            double pointerTime,
+                                                            double pointerFreq) const
+{
+        if (page == nullptr) return {};
+        auto pts = upic::stamp::copyPoints (source.points, pointerTime, pointerFreq,
+                                            page->durationSec);
+        // The page's own ambitus is the pitch range the canvas draws in.
+        const double lo = std::max (upic::kMinFreq, std::min (page->pitchLo, page->pitchHi));
+        const double hi = std::min (upic::kMaxFreq, std::max (page->pitchLo, page->pitchHi));
+        for (auto& p : pts) p.freq = std::clamp (p.freq, lo, hi);
+        return pts;
+    }
+
+bool ScoreEditor::appendStampCopy (const upic::Arc& source,
+                                   std::vector<upic::ArcPoint> points,
+                                   int& newId)
+{
+        newId = -1;
+        if (page == nullptr || points.empty()) return false;
+        const juce::ScopedLock modelSl (modelLock != nullptr ? *modelLock : dummyLock);
+        if ((int) page->arcs.size() >= upic::limits::kMaxArcsPerPage) return false;
+        upic::Arc c = source;             // the stamp's material fields travel whole
+        c.id = page->nextArcId++;
+        c.points = std::move (points);
+        newId = c.id;
+        page->arcs.push_back (std::move (c));
+        return true;
+    }
+
+void ScoreEditor::buildStampPreview()
+{
+        stampPreviewPts.clear();
+        if (! stampPreviewShown || ! stampPreviewPos.has_value() || page == nullptr) return;
+        const int id = pickStampArcId();
+        if (id < 0) return;
+        const upic::Arc* src = nullptr;
+        for (const auto& a : page->arcs)
+            if (a.id == id) { src = &a; break; }
+        if (src == nullptr || src->points.empty()) return;
+        const auto pos = *stampPreviewPos;
+        const double pointerFreq = upic::stamp::normalise (stampSettings).followPitch
+                                      ? yToFreq (pos.y) : stampPreviewBasePitch;
+        const auto pts = stampCopyPointsFor (*src, xToTime (pos.x), pointerFreq);
+        if (pts.size() < 2) return;
+        stampPreviewPts.reserve (pts.size());
+        for (const auto& p : pts)
+            stampPreviewPts.push_back ({ timeToX (p.t), freqToY (p.freq) });
     }
 
 void ScoreEditor::buildSymmetryPreview()

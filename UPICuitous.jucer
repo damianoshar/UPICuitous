@@ -66,6 +66,7 @@
         <FILE id="sDw78" name="SelfTestDrawingTools.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestDrawingTools.cpp"/>
         <FILE id="sCj79" name="SelfTestCutJoin.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestCutJoin.cpp"/>
         <FILE id="sSy80" name="SelfTestSymmetry.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestSymmetry.cpp"/>
+        <FILE id="sSt81" name="SelfTestStamp.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestStamp.cpp"/>
         <FILE id="sGt56" name="SelfTestGestureTransactions.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestGestureTransactions.cpp"/>
         <FILE id="sMi57" name="SelfTestMaterialInspector.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestMaterialInspector.cpp"/>
         <FILE id="sSp60" name="SelfTestSievePanel.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestSievePanel.cpp"/>
@@ -196,6 +197,7 @@
       <FILE id="mdEdt57" name="ScoreEditingTools.h" compile="0" resource="0" file="Source/ScoreEditingTools.h"/>
       <FILE id="drSh32" name="DrawShapes.h" compile="0" resource="0" file="Source/DrawShapes.h"/>
       <FILE id="syBr34" name="SymmetryBrush.h" compile="0" resource="0" file="Source/SymmetryBrush.h"/>
+      <FILE id="stBr35" name="StampBrush.h" compile="0" resource="0" file="Source/StampBrush.h"/>
       <FILE id="mdGt58" name="ScoreGestureTransaction.h" compile="0" resource="0" file="Source/ScoreGestureTransaction.h"/>
       <FILE id="mdMi59" name="MaterialInspector.h" compile="0" resource="0" file="Source/MaterialInspector.h"/>
       <FILE id="icCl62" name="InspectorCell.h" compile="0" resource="0" file="Source/InspectorCell.h"/>
