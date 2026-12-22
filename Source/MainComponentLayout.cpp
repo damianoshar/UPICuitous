@@ -226,6 +226,8 @@ juce::var MainComponent::sessionSettingsToVar() const
     o->setProperty ("snapUi", snapUi);
     // D7: the geometry magnet quick toggle is a session view preference.
     o->setProperty ("snapToGeometry", score.getSnapToGeometry());
+    o->setProperty ("intensityDisplay", intensityDisplayBtn.getToggleState());
+    o->setProperty ("liveAudition", liveAuditionBtn.getToggleState());
     auto* reference = new juce::DynamicObject();
     reference->setProperty ("enabled", referenceLayer.onionEnabled);
     reference->setProperty ("source", (int) referenceLayer.source);
@@ -279,6 +281,9 @@ void MainComponent::sessionSettingsFromVar (const juce::var& v)
     applyCanvasLayers();
     // D7: snap to geometry (the default keeps an old session grid-only).
     setSnapToGeometryUi ((bool) v.getProperty ("snapToGeometry", false));
+    intensityDisplayBtn.setToggleState ((bool) v.getProperty ("intensityDisplay", false), juce::dontSendNotification);
+    liveAuditionBtn.setToggleState ((bool) v.getProperty ("liveAudition", false), juce::dontSendNotification);
+    applyDrawingFeedback();
     const auto reference = v.getProperty ("referenceLayer", {});
     referenceLayer.onionEnabled = (bool) reference.getProperty ("enabled", false);
     referenceLayer.source = (upic::score_render::ReferenceLayer::Source)
@@ -683,6 +688,7 @@ void MainComponent::buildScoreArea()
     // v1.33.4 (H13): the editor refuses an edit that the piece format
     // cannot hold and says why.
     score.onNotice = [this](const juce::String& m){ flash (m); };
+    wireDrawingFeedback (score);
     // v1.33.4 (M22): a drag edits the model in place. The light hook marks
     // the model as changed, so the status timer publishes it - the full
     // change callback (which refreshes every combo box) is too heavy to run
@@ -1464,7 +1470,8 @@ void MainComponent::resized()
     // D7: the Snap to geometry quick toggle joins the same card; its width
     // is its measured toggle role so the caption stays whole.
     groups.push_back ({ "tools", { F(&genBox, 220), F(&toolOptionsBtn, 96),
-                                   F(&snapToGeoBtn, 0) } });
+                                   F(&snapToGeoBtn, 0), F(&intensityDisplayBtn, 0),
+                                   F(&liveAuditionBtn, 0) } });
 
     // the scrub's parameters and the arc dragging
     groups.push_back ({ "scrub", { FK(&scrubLenLab, 60, &scrubLenSlider),
@@ -2757,6 +2764,7 @@ void MainComponent::buildWorkspaceCanvases()
     {
         auto& c = workspaceScores.back();
         removeChildComponent (c.get());
+        workspaceScores.back()->setLiveAudition (false);
         workspaceScores.pop_back();
     }
 
@@ -2825,6 +2833,7 @@ void MainComponent::bindWorkspacePages()
 
 void MainComponent::wireWorkspaceCanvas (ScoreEditor& ed)
 {
+    wireDrawingFeedback (ed);
     ed.setReferenceSource (&pages, &referenceLayer);
     // every editor mutates the same model the timer copies into the audio
     // snapshot, so they all share the message-thread model lock

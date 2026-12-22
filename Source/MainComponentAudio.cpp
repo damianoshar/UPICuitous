@@ -455,6 +455,7 @@ void MainComponent::applyAudioPreparation (std::uint64_t generation,
     audioSampleRateHz.store ((int) std::lround (sampleRate > 0.0 ? sampleRate : 44100.0),
                              std::memory_order_relaxed);
     engine.prepare(audioSampleRate(), samplesPerBlockExpected);
+    audioRuntime.resetDrawingTone();
 #if GUERRERO_INTEGRATION
     guerreroRenderer.prepare (audioSampleRate());
 #endif
@@ -922,6 +923,12 @@ void MainComponent::getNextAudioBlock(const juce::AudioSourceChannelInfo& info)
 
     // add the score to the output (the monitor mix is already in there)
     mixMasterGain (L, R, SL, SR, n);
+    if (! pluginMode_)
+    {
+        const auto route = audioPreviewRouteFromToken (previewRouter.routeToken());
+        audioRuntime.mixDrawingTone (L, R, n, sr, masterGain.load (std::memory_order_relaxed),
+                                     route == AudioPreviewRoute::none);
+    }
 
     // a model edit was audible this block: drop the old voices now, on the
     // audio thread (the message thread never touches the engine any more)

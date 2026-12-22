@@ -91,6 +91,7 @@ upic::score_tools::PointerInput ScoreEditor::pointerInput (const juce::MouseEven
 
 void ScoreEditor::bind(upic::Page* p, std::vector<upic::Waveform>* w, double* playhead, std::function<void()> changed)
 {
+        stopDrawingTone();
         cancelUnderlayBounds();
         ++layoutContext;
         if (selectTool->cancelBoxDrag() && gestureTool == selectTool.get()) gestureTool = nullptr;
@@ -148,6 +149,7 @@ void ScoreEditor::setTool(Tool t)
 {
         if (t != tool)
         {
+            stopDrawingTone();
             ++layoutContext;
             if (selectTool->cancelBoxDrag() && gestureTool == selectTool.get()) gestureTool = nullptr;
         }
@@ -310,6 +312,7 @@ void ScoreEditor::setLayer(int m)
 {
         m = juce::jlimit(0, 3, m);
         if (layer == m) return;
+        stopDrawingTone();
         layer = m;
         ++layoutContext;
         pointsTool->reset();
@@ -479,6 +482,77 @@ void ScoreEditor::finishUnderlayBounds (juce::Point<float> end)
 
 bool ScoreEditor::getShowGuides() const
 { return showGuides; }
+
+void ScoreEditor::setShowIntensity (bool on)
+{
+        showIntensity = on;
+        repaint();
+}
+
+void ScoreEditor::setLiveAudition (bool on)
+{
+        liveAudition = on;
+        if (! on) stopDrawingTone();
+}
+
+void ScoreEditor::stopDrawingTone()
+{
+        if (! drawingToneActive) return;
+        drawingToneActive = false;
+        if (onDrawingTone) onDrawingTone (0.0, 0.0f);
+}
+
+void ScoreEditor::updateDrawingTone (const juce::MouseEvent& e, bool dragging)
+{
+        if (! liveAudition || drawingToneCancelled || ! onDrawingTone || gestureTool == nullptr || gestureTool != activeTool()
+            || e.mods.isRightButtonDown() || ! plotArea().contains (e.position))
+        {
+            stopDrawingTone();
+            return;
+        }
+
+        float intensity = curInten * curPress (e);
+        auto position = e.position;
+        switch (tool)
+        {
+            case Draw: case SineStroke:
+                if (! drawing) return;
+                break;
+            case Line:
+                if (! lineAnchor) return;
+                position = lastMouse;
+                break;
+            case Polyline:
+                if (! polylineInProgress() || ! polylineHover) return;
+                position = *polylineHover;
+                break;
+            case Shape:
+                if (! shapeInProgress() || ! shapeHover) return;
+                position = *shapeHover;
+                break;
+            case Stamp:
+                if (! stampTool->gestureInProgress()) return;
+                break;
+            case Points:
+            {
+                const auto pressure = pointsTool->auditionIntensity();
+                if (! dragging || ! pressure) return;
+                intensity = *pressure;
+                break;
+            }
+            default: return;
+        }
+
+        const auto now = juce::Time::getMillisecondCounterHiRes();
+        if (drawingToneActive && now - drawingToneUpdateMs < 8.0) return;
+        drawingToneUpdateMs = now;
+        drawingToneActive = true;
+        onDrawingTone (yToFreq (position.y), intensity);
+}
+
+void ScoreEditor::mouseExit (const juce::MouseEvent&) { stopDrawingTone(); }
+void ScoreEditor::focusLost (FocusChangeType) { stopDrawingTone(); }
+void ScoreEditor::visibilityChanged() { if (! isShowing()) stopDrawingTone(); }
 
 void ScoreEditor::setRecordPressure(bool on)
 { recordPressure = on; }
@@ -1526,6 +1600,7 @@ void ScoreEditor::paint(juce::Graphics& g)
     s.timeGrid = timeGrid;
     s.stickiness = stickiness;
     s.recordPressure = recordPressure;
+    s.showIntensity = showIntensity;
     s.workspaceMarked = workspaceMarked;
     s.workspaceCaption = workspaceCaption;
     s.toolName = toolName();
@@ -1631,6 +1706,7 @@ void ScoreEditor::beginArcMenu (juce::Point<float> pos)
 void ScoreEditor::mouseDown(const juce::MouseEvent& e)
 {
         if (!page) return;
+        drawingToneCancelled = false;
         grabKeyboardFocus(); // so Del/Ctrl+A/arrows reach keyPressed()
         lastMouse = e.position;
 
@@ -1693,6 +1769,7 @@ void ScoreEditor::mouseDown(const juce::MouseEvent& e)
         if (gestureTool != nullptr)
         {
             gestureTool->begin (pointerInput (e));
+            updateDrawingTone (e, false);
             const bool geomTool = (tool == Draw || tool == SineStroke || tool == Line
                                    || tool == Polyline || tool == Shape);
             if (geomTool && ! e.mods.isRightButtonDown())
@@ -1739,6 +1816,7 @@ void ScoreEditor::mouseDrag(const juce::MouseEvent& e)
         if (gestureTool != nullptr)
         {
             gestureTool->update (pointerInput (e));
+            updateDrawingTone (e, true);
             if (tool != Measure && (tool == Draw || tool == SineStroke || tool == Line
                                     || tool == Polyline || tool == Shape))
             {
@@ -1754,6 +1832,7 @@ void ScoreEditor::mouseDrag(const juce::MouseEvent& e)
 
 void ScoreEditor::mouseUp(const juce::MouseEvent& e)
 {
+        stopDrawingTone();
         if (!page) { cancelInteraction(); touches.clear(); pinchMode = false; gestureTool = nullptr; return; }
 
         if (e.source.isTouch())
@@ -1808,6 +1887,11 @@ bool ScoreEditor::keyPressed(const juce::KeyPress& k)
         const bool cmd = k.getModifiers().isCommandDown();
         const bool shift = k.getModifiers().isShiftDown();
         const int code = k.getKeyCode();
+        if (code == juce::KeyPress::escapeKey)
+        {
+            drawingToneCancelled = true;
+            stopDrawingTone();
+        }
 
         if (underlayBoundsArmed && code == juce::KeyPress::escapeKey)
         {
@@ -2028,6 +2112,7 @@ float ScoreEditor::touchSpread() const
 
 void ScoreEditor::cancelInteraction()
 {
+        stopDrawingTone();
         cancelUnderlayBounds();
         // R5.4: the tool that began the gesture gives it up (it undoes what
         // it did and closes its transaction); the canvas keeps the model and

@@ -1205,6 +1205,10 @@ struct SelfTestAccess
     static int oscMulticastPort (const MainComponent& mc)           { return mc.osc.getMulticastPort(); }
     static juce::String oscMulticastGroup (const MainComponent& mc) { return mc.osc.getMulticastGroup(); }
     static bool oscEnabled (const MainComponent& mc)                { return mc.osc.isEnabled(); }
+    static void mixDrawingTone (MainComponent& mc, float* buffer, int samples)
+    {
+        mc.audioRuntime.mixDrawingTone (buffer, nullptr, samples, 48000.0, 1.0f, true);
+    }
     static bool audioPreparationIsCurrent (const MainComponent& mc) { return mc.audioRuntime.audioIsPrepared(); }
     static std::uint64_t audioPreparationGeneration (const MainComponent& mc)
     {

@@ -41,11 +41,12 @@
 // off-thread destructor close the door before any member is torn down. The
 // audio thread never touches the gate.
 //
-// This header is pure standard C++: no JUCE, no model, no DSP. It is a
-// lifecycle edge, not a renderer.
+// The drawing tone shares this lifecycle and has no JUCE or model dependency.
 //==============================================================================
 
+#include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstdint>
 #include <memory>
 #include <mutex>
@@ -125,6 +126,55 @@ namespace upic
         }
 
         //----------------------------------------------------------------------
+        // Pack pitch and pressure together so the audio thread never reads
+        // a mixture of two pointer updates. A device restart invalidates
+        // existing targets without needing a message-thread callback.
+        void setDrawingTone (double hz, float intensity) noexcept
+        {
+            const auto generation = requestedGeneration();
+            if (generation == 0 || generation != publishedGeneration()
+                || ! std::isfinite (hz) || ! std::isfinite (intensity) || hz <= 0.0)
+                return;
+            const auto pitch = (std::uint64_t) std::lround (std::clamp (hz, 1.0, 40000.0) * 100.0);
+            const auto amplitude = (std::uint64_t) std::lround (std::clamp (intensity, 0.0f, 1.0f) * 1023.0f);
+            drawingTarget_.store ((generation << 32) | (pitch << 10) | amplitude, std::memory_order_release);
+        }
+
+        void stopDrawingTone() noexcept { drawingTarget_.store (0, std::memory_order_release); }
+
+        // Called with the engine preparation gate held, like the other
+        // audio-owned state. Rendering uses only fixed-size scalar state.
+        void resetDrawingTone() noexcept { drawingPhase_ = drawingGain_ = 0.0; drawingHz_ = 440.0; }
+
+        void mixDrawingTone (float* left, float* right, int samples, double rate,
+                             float master, bool allowed) noexcept
+        {
+            const auto target = drawingTarget_.load (std::memory_order_acquire);
+            if (! allowed || ! audioIsPrepared() || rate <= 0.0)
+            {
+                resetDrawingTone();
+                return;
+            }
+            const auto generation = (std::uint32_t) publishedGeneration();
+            const auto current = generation == (std::uint32_t) (target >> 32) ? (std::uint32_t) target : 0u;
+            const double level = 0.08 * (double) (current & 1023u) / 1023.0;
+            if (current != 0) drawingHz_ = std::min ((double) (current >> 10) * 0.01, rate * 0.45);
+            if (level == 0.0 && drawingGain_ == 0.0) return;
+
+            constexpr double twoPi = 6.283185307179586;
+            const double step = twoPi * drawingHz_ / rate;
+            const double ramp = 0.08 / std::max (1.0, rate * 0.004);
+            for (int i = 0; i < samples; ++i)
+            {
+                drawingGain_ += std::clamp (level - drawingGain_, -ramp, ramp);
+                const auto tone = (float) (std::sin (drawingPhase_) * drawingGain_ * master);
+                left[i] += tone;
+                if (right != nullptr) right[i] += tone;
+                drawingPhase_ += step;
+                if (drawingPhase_ >= twoPi) drawingPhase_ -= twoPi;
+            }
+        }
+
         // The deferred-work gate: the component's lifetime, not the device's.
         //----------------------------------------------------------------------
 
@@ -163,6 +213,8 @@ namespace upic
         }
 
     private:
+        std::atomic<std::uint64_t> drawingTarget_ { 0 };
+        double drawingPhase_ = 0.0, drawingGain_ = 0.0, drawingHz_ = 440.0;
         std::mutex requestLock_;
         std::atomic<std::uint64_t> requestedGeneration_ { 0 };
         std::atomic<std::uint64_t> publishedGeneration_ { 0 };

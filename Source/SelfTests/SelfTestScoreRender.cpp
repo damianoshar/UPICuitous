@@ -892,6 +892,28 @@ void upic::runScoreRenderChecks (SelfTest& t)
             zonesApart = zonesApart && zoneRoles[i] != zoneRoles[j];
     check (zonesApart, "R5.17 the theme keeps the zones' four roles apart");
 
+    {
+        Rig rig;
+        rig.ed.setShowGrid (false);
+        rig.ed.setShowHints (false);
+        upic::Arc arc;
+        arc.id = 1;
+        arc.waveformId = 7;
+        arc.points = { { 1.0, 440.0, 0.1f }, { 7.0, 440.0, 1.0f } };
+        rig.page.arcs.push_back (arc);
+        const auto centre = (int) std::round (rig.ed.freqToY (440.0));
+        const int soft = (int) rig.ed.timeToX (2.0), loud = (int) rig.ed.timeToX (6.0);
+        const auto off = render (rig.ed);
+        rig.ed.setShowIntensity (true);
+        const auto on = render (rig.ed);
+        check (at (on, soft, centre).getRed() < at (off, soft, centre).getRed()
+                   && at (on, loud, centre).getRed() > at (on, soft, centre).getRed()
+                   && rig.page.arcs.front().points.front().i == 0.1f,
+               "D11 intensity display fades and thins the quieter part without changing the model");
+        rig.ed.setShowIntensity (false);
+        check (imageHash (render (rig.ed)) == imageHash (off), "D11 intensity display off restores the default canvas pixels");
+    }
+
     // External references are paint-only. A missing image is pixel-identical
     // to the same scene without an image.
     {

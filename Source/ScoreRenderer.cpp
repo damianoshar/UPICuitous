@@ -357,17 +357,41 @@ namespace upic
                         }
                         return (*points)[(size_t) index];
                     };
-                    juce::Path p;
-                    bool first = true;
-                    for (int i = 0; i < (int) arc.points.size(); ++i)
+                    const auto ink = c.withAlpha (arc.muted ? 0.3f : 0.95f);
+                    if (! s.showIntensity)
                     {
-                        const auto& pt = pointAt (i);
-                        float x = s.mapper.timeToX (pt.t), y = s.mapper.freqToY (pt.freq);
-                        if (first) { p.startNewSubPath(x, y); first = false; }
-                        else p.lineTo(x, y);
+                        juce::Path p;
+                        bool first = true;
+                        for (int i = 0; i < (int) points->size(); ++i)
+                        {
+                            const auto& pt = pointAt (i);
+                            const float x = s.mapper.timeToX (pt.t), y = s.mapper.freqToY (pt.freq);
+                            if (first) { p.startNewSubPath (x, y); first = false; }
+                            else p.lineTo (x, y);
+                        }
+                        g.setColour (ink);
+                        g.strokePath (p, juce::PathStrokeType (sel ? 3.0f : 2.0f));
                     }
-                    g.setColour(c.withAlpha(arc.muted ? 0.3f : 0.95f));
-                    g.strokePath(p, juce::PathStrokeType(sel ? 3.0f : 2.0f));
+                    else
+                    {
+                        const float width = sel ? 3.0f : 2.0f;
+                        for (int i = 1; i < (int) points->size(); ++i)
+                        {
+                            const auto& a = pointAt (i - 1);
+                            const auto& b = pointAt (i);
+                            const juce::Point<float> start { s.mapper.timeToX (a.t), s.mapper.freqToY (a.freq) };
+                            const juce::Point<float> end { s.mapper.timeToX (b.t), s.mapper.freqToY (b.freq) };
+                            const auto middle = (start + end) * 0.5f;
+                            const auto stroke = [&] (juce::Point<float> from, juce::Point<float> to, float intensity)
+                            {
+                                const float weight = 0.25f + 0.75f * juce::jlimit (0.0f, 1.0f, intensity);
+                                g.setColour (ink.withMultipliedAlpha (weight));
+                                g.drawLine ({ from, to }, width * weight);
+                            };
+                            stroke (start, middle, a.i);
+                            stroke (middle, end, b.i);
+                        }
+                    }
 
                     // dots (radius reflects the pressure-intensity curve)
                     g.setColour (c.brighter (0.3f));

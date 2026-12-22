@@ -3187,6 +3187,50 @@ void MainComponent::setSnapToGeometryUi (bool on)
         if (c != nullptr) c->setSnapToGeometry (on);
 }
 
+void MainComponent::applyDrawingFeedback()
+{
+    const bool audible = liveAuditionBtn.getToggleState() && ! pluginMode_;
+    score.setShowIntensity (intensityDisplayBtn.getToggleState());
+    score.setLiveAudition (audible);
+    for (auto& canvas : workspaceScores)
+    {
+        canvas->setShowIntensity (intensityDisplayBtn.getToggleState());
+        canvas->setLiveAudition (audible);
+    }
+    if (! audible)
+    {
+        audioRuntime.stopDrawingTone();
+        drawingToneCanvas = nullptr;
+    }
+}
+
+void MainComponent::wireDrawingFeedback (ScoreEditor& canvas)
+{
+    canvas.setShowIntensity (intensityDisplayBtn.getToggleState());
+    canvas.setLiveAudition (! pluginMode_ && liveAuditionBtn.getToggleState());
+    canvas.onDrawingTone = [this, &canvas] (double hz, float intensity)
+    {
+        updateDrawingTone (canvas, hz, intensity);
+    };
+}
+
+void MainComponent::updateDrawingTone (ScoreEditor& canvas, double hz, float intensity)
+{
+    if (hz <= 0.0)
+    {
+        if (drawingToneCanvas.getComponent() == &canvas)
+        {
+            audioRuntime.stopDrawingTone();
+            drawingToneCanvas = nullptr;
+        }
+        return;
+    }
+    if (pluginMode_ || canvas.getPeer() == nullptr || ! canvas.isShowing()
+        || ! liveAuditionBtn.getToggleState() || ! audioRuntime.audioIsPrepared()) return;
+    drawingToneCanvas = &canvas;
+    audioRuntime.setDrawingTone (hz, intensity);
+}
+
 void MainComponent::repaintReferenceLayers()
 {
     score.repaint();

@@ -250,6 +250,9 @@ public:
     bool getShowGuides() const;
 
     // v1.1: pen pressure -> per-point intensity multiplier (i, default 1)
+    void setShowIntensity (bool on);
+    void setLiveAudition (bool on);
+    std::function<void (double hz, float intensity)> onDrawingTone;
     void setRecordPressure(bool on);
 
     bool getRecordPressure() const;
@@ -395,6 +398,9 @@ public:
     void mouseDown(const juce::MouseEvent& e) override;
 
     void mouseDrag(const juce::MouseEvent& e) override;
+    void mouseExit (const juce::MouseEvent&) override;
+    void focusLost (FocusChangeType) override;
+    void visibilityChanged() override;
 
     void mouseUp(const juce::MouseEvent& e) override;
 
@@ -528,7 +534,7 @@ private:
     std::unique_ptr<upic::score_tools::EditingTool> eraseTool;
     std::unique_ptr<upic::score_tools::EditingTool> zoneTool;
     std::unique_ptr<upic::score_tools::EditingTool> cutTool;
-    std::unique_ptr<upic::score_tools::EditingTool> stampTool;
+    std::unique_ptr<upic::score_tools::StampTool> stampTool;
     std::unique_ptr<upic::score_tools::EditingTool> measureTool;
     std::unique_ptr<upic::score_tools::PointsTool> pointsTool;
     upic::score_tools::EditingTool* gestureTool = nullptr;
@@ -768,6 +774,13 @@ private:
     // then the pair becomes a view gesture: pinch = zoom (anchored at the
     // original centroid), centroid drag = pan. Mirrors the wheel bindings.
     void cancelInteraction();
+    void updateDrawingTone (const juce::MouseEvent&, bool dragging);
+    void stopDrawingTone();
+    bool showIntensity = false;
+    bool liveAudition = false;
+    bool drawingToneActive = false;
+    bool drawingToneCancelled = false;
+    double drawingToneUpdateMs = 0.0;
     bool commitUnderlay (std::optional<upic::Underlay> underlay, const juce::String& label);
     void cancelUnderlayBounds();
     void finishUnderlayBounds (juce::Point<float> end);

@@ -5,6 +5,7 @@
 #include "../ScoreEditingTools.h"
 #include "../ScoreGestureTheme.h"
 
+#include <array>
 #include <cmath>
 
 //==============================================================================
@@ -1164,6 +1165,82 @@ void upic::runEditingToolChecks (SelfTest& t)
             shell->undo();
             check (shell->undoDepth() == undoDepth, "D8 the shell can undo the point gesture");
         }
+    }
+
+    // Visual and audio feedback stay outside the document transaction.
+    {
+        Rig rig;
+        rig.ed.setTool (ScoreEditor::Line);
+        const juce::Point<float> start { 140.0f, 90.0f }, end { 360.0f, 155.0f };
+        std::vector<std::pair<double, float>> targets;
+        rig.ed.onDrawingTone = [&] (double hz, float level) { targets.emplace_back (hz, level); };
+        down (rig, start);
+        key (rig, juce::KeyPress::escapeKey);
+        up (rig, start, start);
+        check (targets.empty(), "D11 the disabled audition sends no pointer target");
+
+        rig.ed.setLiveAudition (true);
+        down (rig, start);
+        const auto edits = rig.editsStarted;
+        rig.ed.mouseExit (event (rig.ed, start, {}, false, start));
+        drag (rig, end, start);
+        key (rig, juce::KeyPress::escapeKey);
+        drag (rig, start, start);
+        check (targets.size() == 4 && std::abs (targets[0].first - rig.ed.yToFreq (start.y)) < 1e-8
+                   && targets[1].first == 0.0 && std::abs (targets[2].first - rig.ed.yToFreq (end.y)) < 1e-8
+                   && targets[3].first == 0.0 && rig.editsStarted == edits && rig.editsEnded == 0
+                   && rig.page.arcs.empty(),
+               "D11 drawing follows pointer pitch and stops on leave and Escape without a document change");
+        up (rig, start, start);
+
+        rig.addPointArc (3, 2.0, 440.0);
+        rig.page.arcs.front().points.front().i = 0.4f;
+        rig.ed.setTool (ScoreEditor::Points);
+        const juce::Point<float> point { rig.ed.timeToX (2.0), rig.ed.freqToY (440.0) };
+        targets.clear();
+        down (rig, point);
+        const auto moved = point.translated (8.0f, -10.0f);
+        drag (rig, moved, point);
+        check (targets.size() == 1 && targets.front().second == 0.4f
+                   && std::abs (targets.front().first - rig.ed.yToFreq (moved.y)) < 1e-8
+                   && rig.page.arcs.front().points.front().t == 2.0,
+               "D11 Points auditions the dragged point intensity during the view-only preview");
+        up (rig, moved, point);
+        check (targets.size() == 2 && targets.back().first == 0.0,
+               "D11 pointer release stops a point audition");
+    }
+
+    {
+        auto app = std::make_unique<MainComponent> (true);
+        app->setSize (1280, 800);
+        app->prepareToPlay (512, 48000.0);
+        const auto undo = app->undoDepth();
+        const auto publications = app->modelSnapshotPublishCount();
+        const auto revision = SelfTestAccess::document (*app).revision();
+        const auto defaults = app->sessionSettingsToVar();
+        check (! (bool) defaults.getProperty ("intensityDisplay", true)
+                   && ! (bool) defaults.getProperty ("liveAudition", true),
+               "D11 both feedback toggles default to off");
+        auto settings = app->sessionSettingsToVar();
+        settings.getDynamicObject()->setProperty ("intensityDisplay", true);
+        settings.getDynamicObject()->setProperty ("liveAudition", true);
+        app->sessionSettingsFromVar (settings);
+        const auto saved = app->sessionSettingsToVar();
+        auto& ed = SelfTestAccess::scoreEditor (*app);
+        check ((bool) saved.getProperty ("intensityDisplay", false) && (bool) saved.getProperty ("liveAudition", false),
+               "D11 both feedback preferences round-trip");
+        ed.setLiveAudition (true);
+        ed.setTool (ScoreEditor::Line);
+        const juce::Point<float> origin { 150.0f, 82.0f };
+        ed.mouseDown (event (ed, origin, {}, false, origin));
+        std::array<float, 512> output {};
+        SelfTestAccess::mixDrawingTone (*app, output.data(), (int) output.size());
+        check (std::all_of (output.begin(), output.end(), [] (float value) { return value == 0.0f; })
+                   && app->undoDepth() == undo && app->modelSnapshotPublishCount() == publications
+                   && SelfTestAccess::document (*app).revision() == revision,
+               "D11 a prepared plugin/headless shell refuses drawing audition without editing the model");
+        ed.mouseUp (event (ed, origin, {}, false, origin));
+        app->releaseResources();
     }
 
     // --- the scrub ----------------------------------------------------------------------------

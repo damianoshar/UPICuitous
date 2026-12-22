@@ -1128,6 +1128,7 @@ namespace upic
         {
         public:
             explicit StampTool (ScoreEditor& ed) : editor (ed) {}
+            bool gestureInProgress() const { return active; }
 
             void begin (const PointerInput& in) override
             {
@@ -1590,6 +1591,15 @@ namespace upic
                 applyChanges (translated (horizontal * timeStep, vertical * (coarse ? 1.0 : 1.0 / 12.0), 0.0f),
                               "Move points");
                 return true;
+            }
+
+            std::optional<float> auditionIntensity() const
+            {
+                if (! anchor || ! editor.page) return {};
+                const auto* arc = editor.findArc (anchor->arcId);
+                if (arc == nullptr || anchor->index >= (int) arc->points.size()) return {};
+                const auto changed = preview.find (*anchor);
+                return changed != preview.end() ? changed->second.i : arc->points[(size_t) anchor->index].i;
             }
 
             void applyRenderState (score_render::State& state) const

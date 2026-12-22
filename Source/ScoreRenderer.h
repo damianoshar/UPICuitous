@@ -121,6 +121,7 @@ namespace upic
             double timeGrid = 0.0;    // divisions per second (0 = off)
             double stickiness = 1.0;  // 0..1 magnetic strength
             bool recordPressure = false;
+            bool showIntensity = false;
             bool workspaceMarked = false;
             juce::String workspaceCaption;
             juce::String toolName;

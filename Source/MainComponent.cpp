@@ -262,6 +262,21 @@ void MainComponent::buildTransportControls()
     snapToGeoBtn.setToggleState (false, juce::dontSendNotification);
     addAndMakeVisible(snapBtn);
     addAndMakeVisible (snapToGeoBtn);
+    intensityDisplayBtn.setName ("intensityDisplayBtn");
+    intensityDisplayBtn.setTooltip ("Show point intensity in the width and opacity of the score's arcs.");
+    upic::buttonIcons::declareToggleRole (intensityDisplayBtn, upic::ui_metrics::control_roles::parameterSwitch,
+        "arc strokes show point intensity", "arc strokes use a constant width");
+    liveAuditionBtn.setName ("liveAuditionBtn");
+    liveAuditionBtn.setTooltip ("Hear the pointer's pitch while drawing or dragging a point in the standalone app.");
+    upic::buttonIcons::declareToggleRole (liveAuditionBtn, upic::ui_metrics::control_roles::parameterSwitch,
+        "drawing and point dragging play a preview tone", "drawing and point dragging are silent");
+    for (auto* button : { &intensityDisplayBtn, &liveAuditionBtn })
+    {
+        button->setColour (juce::ToggleButton::tickColourId, juce::Colour (upic::text_theme::look().accent));
+        button->onClick = [this] { applyDrawingFeedback(); };
+        addAndMakeVisible (*button);
+    }
+    liveAuditionBtn.setEnabled (! pluginMode_);
 
     playBtn.onClick = [this]{ startPlayback(); };
     playBtn.setColour (juce::TextButton::buttonColourId,   juce::Colour (0xff2a6a3a));
