@@ -66,6 +66,8 @@
         <FILE id="sDw78" name="SelfTestDrawingTools.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestDrawingTools.cpp"/>
         <!-- D16: the waveform editor's shape tools and additive partials. -->
         <FILE id="sWf84" name="SelfTestWaveformShapes.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestWaveformShapes.cpp"/>
+        <!-- D17: the envelope editor's shape tools. -->
+        <FILE id="sEn85" name="SelfTestEnvelopeShapes.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestEnvelopeShapes.cpp"/>
         <FILE id="sCj79" name="SelfTestCutJoin.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestCutJoin.cpp"/>
         <FILE id="sSy80" name="SelfTestSymmetry.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestSymmetry.cpp"/>
         <FILE id="sSt81" name="SelfTestStamp.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestStamp.cpp"/>
@@ -267,6 +269,8 @@
       <FILE id="mdWav49" name="WaveformCodec.h" compile="0" resource="0" file="Source/WaveformCodec.h"/>
       <!-- D16: the wave cycle's shape, whole-wave and partial arithmetic. -->
       <FILE id="mdWav50" name="WaveformShapes.h" compile="0" resource="0" file="Source/WaveformShapes.h"/>
+      <!-- D17: the envelope curve's generator, fit, mirror and scale arithmetic. -->
+      <FILE id="mdEnv56" name="EnvelopeShapes.h" compile="0" resource="0" file="Source/EnvelopeShapes.h"/>
       <FILE id="mdCha50" name="ChannelCodec.h" compile="0" resource="0" file="Source/ChannelCodec.h"/>
       <FILE id="mdSam51" name="SampleCodec.h" compile="0" resource="0" file="Source/SampleCodec.h"/>
       <FILE id="mdTun52" name="TuningCodec.h" compile="0" resource="0" file="Source/TuningCodec.h"/>
@@ -316,6 +320,8 @@
     <FILE id="tOpt33" name="ToolOptionsPopup.h" compile="0" resource="0" file="Source/ToolOptionsPopup.h"/>
     <!-- D16: the waveform editor's shape, whole-wave and partials card. -->
     <FILE id="wTls34" name="WaveformToolsPopup.h" compile="0" resource="0" file="Source/WaveformToolsPopup.h"/>
+    <!-- D17: the envelope editor's generator, mirror and whole-curve card. -->
+    <FILE id="eTls35" name="EnvelopeToolsPopup.h" compile="0" resource="0" file="Source/EnvelopeToolsPopup.h"/>
     <FILE id="oScr26" name="OscScrubReceiver.cpp" compile="1" resource="0" file="Source/OscScrubReceiver.cpp"/>
     <FILE id="oScH27" name="OscScrubReceiver.h" compile="0" resource="0" file="Source/OscScrubReceiver.h"/>
     <FILE id="jRu28" name="JobRunner.cpp" compile="1" resource="0" file="Source/JobRunner.cpp"/>

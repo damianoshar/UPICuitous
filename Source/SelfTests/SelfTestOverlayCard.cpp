@@ -43,6 +43,7 @@ namespace
         if (auto* p = dynamic_cast<AudioOverlay*> (c))    return p->cardRect();
         if (auto* p = dynamic_cast<ClearOverlay*> (c))    return p->cardRect();
         if (auto* p = dynamic_cast<ToolOptionsPopup*> (c)) return p->cardRect();
+        if (auto* p = dynamic_cast<EnvelopeToolsPopup*> (c)) return p->cardRect();
         return {};
     }
 
@@ -125,7 +126,9 @@ void upic::runOverlayCardChecks (upic::SelfTest& t)
         { "the clear warning",    "clearOverlay",  upic::overlay_card::Shell::ClearPage,
           { 400, 295, 480, 210 }, { 272, 245, 480, 210 } },
         { "the tool options",     "toolOptionsPopup", upic::overlay_card::Shell::ToolOptions,
-          { 450, 105, 380, 590 }, { 322, 55, 380, 590 } }
+          { 450, 105, 380, 590 }, { 322, 55, 380, 590 } },
+        { "the envelope tools",   "envToolsPopup",  upic::overlay_card::Shell::EnvTools,
+          { 430, 230, 420, 340 }, { 302, 180, 420, 340 } }
     };
 
     auto mcHolder = std::make_unique<MainComponent>();
@@ -248,6 +251,10 @@ void upic::runOverlayCardChecks (upic::SelfTest& t)
     {
         ToolOptionsPopup shell;
         checkDismissal (t, "the tool options", shell, shell.onDismiss, oc::Shell::ToolOptions);
+    }
+    {
+        EnvelopeToolsPopup shell;
+        checkDismissal (t, "the envelope tools", shell, shell.onDismiss, oc::Shell::EnvTools);
     }
 
     // the performance view is the one shell with no backdrop dismissal: it

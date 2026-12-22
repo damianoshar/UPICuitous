@@ -1213,6 +1213,10 @@ struct SelfTestAccess
     static const upic::DocumentSession& document (const MainComponent& mc) { return mc.document; }
     static const std::vector<upic::Waveform>& waveforms (const MainComponent& mc)             { return mc.waveforms; }
     static const std::vector<upic::Envelope>& envelopes (const MainComponent& mc)             { return mc.envelopes; }
+    // D17: the envelope tools' tests set up a known curve before a command.
+    static std::vector<upic::Envelope>& envelopesMut (MainComponent& mc)                      { return mc.envelopes; }
+    static EnvelopeEditor& envEditor (MainComponent& mc)                                       { return mc.envEd; }
+    static juce::TextButton& envPercussivePreset (MainComponent& mc)                          { return mc.ePerc; }
     static const std::vector<upic::Channel>& channels (const MainComponent& mc)               { return mc.channels; }
     static const std::vector<upic::PerformanceSequence>& sequences (const MainComponent& mc)  { return mc.sequences; }
     static const std::vector<upic::AmplitudeTable>& ampTables (const MainComponent& mc)       { return mc.ampTables; }

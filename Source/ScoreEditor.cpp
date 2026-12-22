@@ -1621,6 +1621,11 @@ void ScoreEditor::paint(juce::Graphics& g)
     s.hasPolylineHover = polylineHover.has_value();
     if (polylineHover) s.polylineHover = *polylineHover;
     s.shapePreviewPts = &shapePreviewPts;
+    if (tool == Shape)
+    {
+        s.shapePoints = &shapePts;
+        s.shapeDragAnchor = shapeAnchor;
+    }
     s.cutTool = (tool == Cut);
     s.cutArcId = cutArcId;
     s.cutDragging = cutDragging;

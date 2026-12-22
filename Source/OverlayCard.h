@@ -44,6 +44,7 @@ namespace upic::overlay_card
         Performance,         // the performance view
         ToolOptions,         // the drawing tools' options (D2)
         WaveTools,           // the waveform editor's tools (D16)
+        EnvTools,            // the envelope editor's tools (D17)
         count
     };
 
@@ -70,6 +71,7 @@ namespace upic::overlay_card
             case Shell::Performance:   return { 980, 620 };
             case Shell::ToolOptions:   return { 380, 590 };
             case Shell::WaveTools:     return { 420, 360 };
+            case Shell::EnvTools:      return { 420, 340 };
             default:                   return {};
         }
     }

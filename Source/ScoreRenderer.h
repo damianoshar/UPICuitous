@@ -31,6 +31,7 @@
 #include <algorithm>
 #include <iterator>
 #include <map>
+#include <optional>
 #include <set>
 #include <vector>
 
@@ -145,6 +146,8 @@ namespace upic
             juce::Point<float> polylineHover;
             // D2: the sampled shape in progress, in screen coordinates.
             const std::vector<juce::Point<float>>* shapePreviewPts = nullptr;
+            const std::vector<juce::Point<float>>* shapePoints = nullptr;
+            std::optional<juce::Point<float>> shapeDragAnchor;
             // D5: the next stamp copy's outline at the pointer (screen coordinates).
             const std::vector<juce::Point<float>>* stampPreviewPts = nullptr;
             // D6: the Measure tool's overlay - two screen points and the

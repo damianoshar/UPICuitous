@@ -27,6 +27,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <iterator>
 #include <vector>
 
 #include "Arc.h"
@@ -213,23 +214,30 @@ namespace upic
             }, a.x, b.x, opt);
         }
 
-        /** A circular arc through three points, as a function of x. The
-            branch is the one the middle point is on; if the points are
-            collinear the arc is the straight line through them. */
+        inline std::vector<Point> sampleParabola (Point a, Point b, Point c,
+                                                  const SampleOptions& opt);
+
+        /** A circular arc through three points as a function of time. If the
+            three points belong to different circle branches, a single-valued
+            circle cannot join them. Use the same three points on a parabola
+            instead of moving a placed point to the other branch. */
         inline std::vector<Point> sampleCircleArc (Point a, Point b, Point c,
                                                    const SampleOptions& opt)
         {
+            Point ordered[] = { a, b, c };
+            std::stable_sort (std::begin (ordered), std::end (ordered),
+                              [] (Point left, Point right) { return left.x < right.x; });
+            a = ordered[0]; b = ordered[1]; c = ordered[2];
+            if (b.x - a.x <= 1e-9 || c.x - b.x <= 1e-9)
+                return sampleLine (a, c, opt);
+
             const double x1 = a.x, y1 = a.y;
             const double x2 = b.x, y2 = b.y;
             const double x3 = c.x, y3 = c.y;
             const double d = 2.0 * (x1 * (y2 - y3) + x2 * (y3 - y1) + x3 * (y1 - y2));
 
             if (std::abs (d) < 1.0e-12)
-            {
-                Point left = a, right = c;
-                if (left.x > right.x) std::swap (left, right);
-                return sampleLine (left, right, opt);
-            }
+                return sampleLine (a, c, opt);
 
             const double s1 = x1 * x1 + y1 * y1;
             const double s2 = x2 * x2 + y2 * y2;
@@ -238,24 +246,23 @@ namespace upic
             const double cy = (s1 * (x3 - x2) + s2 * (x1 - x3) + s3 * (x2 - x1)) / d;
             const double r2 = (x1 - cx) * (x1 - cx) + (y1 - cy) * (y1 - cy);
             if (! (r2 > 1.0e-12))
-            {
-                Point left = a, right = c;
-                if (left.x > right.x) std::swap (left, right);
-                return sampleLine (left, right, opt);
-            }
+                return sampleLine (a, c, opt);
 
-            // Which side of the centre is the arc on? Ask the middle point.
-            const double bq = r2 - (x2 - cx) * (x2 - cx);
-            const double root = bq > 0.0 ? std::sqrt (bq) : 0.0;
-            const double sign = std::abs ((cy - root) - y2) <= std::abs ((cy + root) - y2) ? -1.0 : 1.0;
+            const double low = std::min ({ a.y, b.y, c.y });
+            const double high = std::max ({ a.y, b.y, c.y });
+            const double epsilon = 1e-9;
+            if (low < cy - epsilon && high > cy + epsilon)
+                return sampleParabola (a, b, c, opt);
 
-            const double x0 = std::min (a.x, c.x);
-            const double x1r = std::max (a.x, c.x);
-            return sampleFunction ([cx, cy, r2, sign] (double x)
+            const double sign = high > cy + epsilon ? 1.0 : -1.0;
+            return sampleFunction ([a, b, c, cx, cy, r2, sign] (double x)
             {
+                if (x == a.x) return a;
+                if (x == b.x) return b;
+                if (x == c.x) return c;
                 const double q = std::max (0.0, r2 - (x - cx) * (x - cx));
                 return Point { x, cy + sign * std::sqrt (q) };
-            }, x0, x1r, opt);
+            }, a.x, c.x, opt);
         }
 
         /** The upper (direction >= 0) or lower half of the ellipse inscribed
