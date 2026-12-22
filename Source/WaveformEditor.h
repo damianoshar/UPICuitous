@@ -26,6 +26,18 @@ public:
         upic::buttonIcons::declareSurfaceRole (*this,
             upic::ui_metrics::surface_roles::plot);
         setWantsKeyboardFocus(true);
+
+        // D16: the compact opener for the wave cycle's tools. It sits in
+        // the editor's title row and hides when the editor has no room for
+        // it (or is showing sample material, which the tools do not edit).
+        waveToolsBtn.setName ("waveToolsBtn");
+        waveToolsBtn.setTooltip ("Waveform tools: shapes, whole-wave commands and additive partials");
+        waveToolsBtn.onClick = [this]
+        {
+            if (onOpenTools != nullptr) onOpenTools();
+        };
+        addAndMakeVisible (waveToolsBtn);
+        waveToolsBtn.setVisible (false);
     }
 
     void bind(std::vector<upic::Waveform>* w, int* sel, std::function<void()> changed = nullptr)
@@ -50,8 +62,19 @@ public:
 
     // The loaded sample material (non-null => sample view).
     void setSampleView(std::vector<upic::SampleSlot>* slots, int idx)
-    { sampleSlots = slots; sampleIdx = idx; draggingEdge = -1; repaint(); }
+    { sampleSlots = slots; sampleIdx = idx; draggingEdge = -1; resized(); repaint(); }
     void setPlayhead(double p) { playhead = p; repaint(); }
+
+    // D16: the owner opens the waveform tools card from the title row's
+    // compact opener.
+    void setOnOpenTools(std::function<void()> cb) { onOpenTools = std::move(cb); }
+
+    // D16: the opener follows the layout's scale, like every other control.
+    void setLayoutScale(float s)
+    {
+        layoutScale = juce::jlimit (0.5f, 2.0f, s);
+        resized();
+    }
 
     void paint(juce::Graphics& g) override
     {
@@ -183,6 +206,24 @@ public:
         g.drawSingleLineText(w->name + "  [" + juce::String(w->id) + "]", (int)plot.getX() + 6, (int)plot.getBottom() - 6);
     }
 
+    void resized() override
+    {
+        // D16: a small icon-only opener in the title row. It has no caption,
+        // so it neither competes with the title nor with the preset row; it
+        // hides when the editor cannot give it the room, and in the material
+        // view (whose trim is its own editor).
+        const float s = layoutScale;
+        const int w = juce::roundToInt (32.0f * s);
+        const int h = juce::roundToInt (20.0f * s);
+        const bool fits = sampleSlots == nullptr
+                          && getWidth() >= w + 120
+                          && getHeight() >= h + 28;
+        waveToolsBtn.setVisible (fits);
+        if (fits)
+            waveToolsBtn.setBounds (getWidth() - w - 4,
+                                    juce::roundToInt (s), w, h);
+    }
+
     void mouseDown(const juce::MouseEvent& e) override
     {
         // M5: the material's trim - the two edges of the loop region are
@@ -244,6 +285,9 @@ private:
     int sampleIdx = -1;
     double playhead = -1.0;
     int draggingEdge = -1;   // M5: 0 = the region's start, 1 = its end
+    std::function<void()> onOpenTools;   // D16: the owner's tools card
+    juce::TextButton waveToolsBtn;       // D16: the compact opener
+    float layoutScale = 1.0f;            // D16: the opener's scale
 
     const upic::SampleSlot* currentSample() const
     {

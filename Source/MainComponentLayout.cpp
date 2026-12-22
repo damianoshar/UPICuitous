@@ -6,6 +6,7 @@
 #include "BottomLayoutEngine.h"
 #include "OverlayLayoutEngine.h"
 #include "UiMetrics.h"
+#include "WaveformShapes.h"   // D16: the wave cycle's shapes and partials
 #include <algorithm>
 #include <cmath>
 #include <fstream>
@@ -419,6 +420,13 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
     if (toolOptionsPopup.isVisible())
     {
         closeToolOptions();
+        return true;
+    }
+
+    // D16: the waveform tools card closes the same way.
+    if (waveToolsPopup.isVisible())
+    {
+        closeWaveTools();
         return true;
     }
 
@@ -838,10 +846,46 @@ void MainComponent::buildEditors()
     wSaw.onClick = [editWave]{ editWave([](upic::Waveform& w){ w.makeSaw(); w.smooth(1); }); };
     wSqr.onClick = [editWave]{ editWave([](upic::Waveform& w){ w.makeSquare(); w.smooth(2); }); };
     wTri.onClick = [editWave]{ editWave([](upic::Waveform& w){ w.makeTriangle(); }); };
-    wNoise.onClick = [editWave]{ editWave([](upic::Waveform& w){ w.makeNoise((unsigned)juce::Random::getSystemRandom().nextInt()); }); };
+    wNoise.onClick = [editWave]{ editWave([](upic::Waveform& w){
+        // D16: noise is seeded and reproducible - the same click makes the
+        // same table, and the seed is the one the tools card names.
+        w.samples = upic::wave_shapes::shapeSamples (
+            upic::wave_shapes::Shape::Noise, upic::kWaveSize,
+            upic::wave_shapes::kDefaultSeed); }); };
     wSmooth.onClick = [editWave]{ editWave([](upic::Waveform& w){ w.smooth(3); }); };
     wNorm.onClick = [editWave]{ editWave([](upic::Waveform& w){ w.normalize(); }); };
     updateWaveButtonColours();
+
+    // D16: the waveform editor's tools card. Every command runs through the
+    // same wave transaction as the preset row, so each one is one undo step.
+    waveEd.setOnOpenTools ([this]{ showWaveTools(); });
+    waveToolsPopup.onShape = [editWave] (upic::wave_shapes::Shape shape, unsigned seed)
+    {
+        editWave ([shape, seed] (upic::Waveform& w)
+        {
+            w.samples = upic::wave_shapes::shapeSamples (shape, upic::kWaveSize, seed);
+        });
+    };
+    waveToolsPopup.onWholeWave = [editWave] (upic::wave_shapes::WholeWave op)
+    {
+        editWave ([op] (upic::Waveform& w)
+        {
+            upic::wave_shapes::applyWholeWave (w.samples, op);
+        });
+    };
+    waveToolsPopup.onBuildPartials = [editWave] (int count,
+                                                  std::vector<float> amplitudes,
+                                                  std::vector<float> phases)
+    {
+        editWave ([count, amplitudes = std::move (amplitudes),
+                   phases = std::move (phases)] (upic::Waveform& w)
+        {
+            const auto partials = upic::wave_shapes::partialsFromLists (
+                count, amplitudes, phases);
+            w.samples = upic::wave_shapes::additiveCycleNormalized (
+                partials, upic::kWaveSize);
+        });
+    };
 
     // v1.33.4 (M22): the envelope presets change the model, so they mark it
     // as changed - the status timer publishes the snapshot only then.
@@ -2003,6 +2047,9 @@ void MainComponent::resized()
     }
     appLaf.uiScale = s;   // the fonts follow the layout's scale
 
+    // D16: the waveform editor's compact opener follows the same scale.
+    waveEd.setLayoutScale (s);
+
     // The hints' own font (P5): the text is scaled to the room the panel
     // has - the sidebar's column or the drawer's card - and the size it
     // never grows past is the app's hint size. The look and feel scales
@@ -2168,6 +2215,7 @@ void MainComponent::resized()
     {
         return audioOverlay.isVisible() || settingsOverlay.isVisible()
             || clearOverlay.isVisible() || toolOptionsPopup.isVisible()
+            || waveToolsPopup.isVisible()
             || groupPanel.isVisible()
             || seqPanel.isVisible() || ampTableEd.isVisible()
             || freqTableEd.isVisible() || perfView.isVisible()
@@ -2938,6 +2986,9 @@ void MainComponent::layoutOverlays (float s)
 
     // D2: the drawing tools' options card (full-window backdrop + card).
     toolOptionsPopup.setBounds (getLocalBounds());
+
+    // D16: the waveform editor's tools card (the same full-window shell).
+    waveToolsPopup.setBounds (getLocalBounds());
 
     // v1.7 audio settings overlay: full-window backdrop + centred card
     audioOverlay.setBounds(getLocalBounds());

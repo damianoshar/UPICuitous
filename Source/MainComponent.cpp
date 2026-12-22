@@ -112,6 +112,7 @@ MainComponent::MainComponent(bool pluginMode)
     buildSettingsOverlay();
     buildClearOverlay();
     buildToolOptionsPopup();
+    buildWaveToolsPopup();
     // P2/H9: the Guerrero workbench is an in-app overlay like the others, so
     // it must be a child before setVisible can show it.
 #if GUERRERO_INTEGRATION
@@ -163,7 +164,8 @@ MainComponent::MainComponent(bool pluginMode)
         &toolOptionsPopup.cyclesSlider, &toolOptionsPopup.phaseSlider,
         &toolOptionsPopup.seedSlider, &toolOptionsPopup.walkStepSlider,
         &toolOptionsPopup.axisTimeSlider, &toolOptionsPopup.axisPitchSlider,
-        &toolOptionsPopup.stampSpacingSlider, &toolOptionsPopup.stampMaxCopiesSlider };
+        &toolOptionsPopup.stampSpacingSlider, &toolOptionsPopup.stampMaxCopiesSlider,
+        &waveToolsPopup.seedSlider, &waveToolsPopup.countSlider };
     for (auto* slider : themedSliders)
         applyMasterVolumeSliderTheme (*slider);
     groupPanel.themeSliders();   // WP3
@@ -740,6 +742,19 @@ void MainComponent::buildToolOptionsPopup()
     toolOptionsPopup.setSymmetrySettings (score.getSymmetrySettings());
     toolOptionsPopup.setStampSettings (score.getStampSettings());
     toolOptionsPopup.setSnapToGeometry (score.getSnapToGeometry());
+}
+
+void MainComponent::buildWaveToolsPopup()
+{
+    // D16: the wave cycle's shape tools, whole-wave commands and additive
+    // partials. The card is an overlay like the other in-app panels, so a
+    // tap on the backdrop or Escape dismisses it. Its opener is the compact
+    // button in the waveform editor's title row.
+    waveToolsPopup.setName ("waveToolsPopup");
+    waveToolsPopup.setWantsKeyboardFocus (true);
+    waveToolsPopup.setVisible (false);
+    waveToolsPopup.onDismiss = [this]{ closeWaveTools(); };
+    addChildComponent (waveToolsPopup);
 }
 
 void MainComponent::buildLiveControls()

@@ -3112,6 +3112,7 @@ bool MainComponent::anyToolSurfaceOpen() const
         || audioOverlay.isVisible()
         || settingsOverlay.isVisible()
         || toolOptionsPopup.isVisible()
+        || waveToolsPopup.isVisible()
 #if GUERRERO_INTEGRATION
         || guerreroWorkbench.isVisible()
 #endif
@@ -3363,12 +3364,33 @@ void MainComponent::closeToolOptions()
     syncPanelsToggle();
 }
 
+void MainComponent::showWaveTools()
+{
+    // D16: the editor may be hidden (a focus view on the envelope), so the
+    // card is brought up over the whole window like the drawing tools' card.
+    waveToolsPopup.setBounds (getLocalBounds());
+    waveToolsPopup.setVisible (true);
+    resized();
+    waveToolsPopup.toFront (false);
+    waveToolsPopup.grabKeyboardFocus();
+    raiseCollapseControls();
+}
+
+void MainComponent::closeWaveTools()
+{
+    if (! waveToolsPopup.isVisible()) return;
+    waveToolsPopup.setVisible (false);
+    resized();
+    syncPanelsToggle();
+}
+
 void MainComponent::closeToolPanels()
 {
     // Each surface closes the way its own close button closes it.
     closeAudioSettings();
     closeSettings();
     closeToolOptions();
+    closeWaveTools();
     closeFreqTableEditor();
     closeAmpTableEditor();
     closeGroupPanel();

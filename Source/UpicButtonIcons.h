@@ -39,6 +39,8 @@ inline const ButtonMapping buttonMappings[] = {
     {"Arcs", "arc"}, {"arcListBtn", "arc"},
     // D2: the drawing tools' options opener
     {"toolOptionsBtn", "settings"},
+    // D16: the waveform editor's compact tools opener
+    {"waveToolsBtn", "more-horizontal"},
     // The collapse controls (the permanent strip)
     {"closePanelsBtn", "x"}, {"collapseToolsBtn", "panel-bottom"},
     {"hideLayersBtn", "layers"}, {"closeAllToolsBtn", "x"},
