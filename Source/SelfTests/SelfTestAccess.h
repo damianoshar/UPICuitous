@@ -893,6 +893,12 @@ struct SelfTestAccess
 
     // D3: the Cut tool's model commands, driven directly for the refusal and
     // invariant checks; the suite also drives the tool with pointer events.
+    static bool beautify (ScoreEditor& ed, int command,
+                          const std::map<int, std::pair<int, int>>* ranges = nullptr)
+    {
+        return ed.applyBeautify (command, ranges);
+    }
+
     static void arrayArcs (ScoreEditor& ed, int count, double seconds, double semitones)
     {
         ed.arrayArcs (count, seconds, semitones);

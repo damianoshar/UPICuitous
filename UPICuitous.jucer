@@ -198,6 +198,7 @@
       <FILE id="mdEdt56" name="ScoreEditingTool.h" compile="0" resource="0" file="Source/ScoreEditingTool.h"/>
       <FILE id="mdEdt57" name="ScoreEditingTools.h" compile="0" resource="0" file="Source/ScoreEditingTools.h"/>
       <FILE id="drSh32" name="DrawShapes.h" compile="0" resource="0" file="Source/DrawShapes.h"/>
+      <FILE id="d12Fit" name="CurveBeautify.h" compile="0" resource="0" file="Source/CurveBeautify.h"/>
       <FILE id="syBr34" name="SymmetryBrush.h" compile="0" resource="0" file="Source/SymmetryBrush.h"/>
       <FILE id="stBr35" name="StampBrush.h" compile="0" resource="0" file="Source/StampBrush.h"/>
       <FILE id="msRd36" name="MeasureReadout.h" compile="0" resource="0" file="Source/MeasureReadout.h"/>

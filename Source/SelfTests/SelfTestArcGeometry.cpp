@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "../ArcGeometry.h"
+#include "../CurveBeautify.h"
 #include "../PieceLimits.h"
 #include "../UpicConstants.h"
 
@@ -375,6 +376,88 @@ void upic::runArcGeometryChecks (upic::SelfTest& t)
                   && close (copy.points[0].freq, 880.0) && close (copy.points[1].freq, 1200.0)
                   && copy.points[0].i == 0.25f,
                "D9 array copies preserve arc material and duration, transpose, and stay in the page");
+    }
+
+    {
+        namespace beautify = upic::curve_beautify;
+        using Kind = beautify::Kind;
+        const upic::ArcFrame view { 8.0, 100.0, 6400.0 };
+        const beautify::Scale pixels { 800.0, 400.0 };
+        const auto makeCurve = [&] (const auto& y, double left = 0.1, double right = 0.9)
+        {
+            std::vector<upic::ArcPoint> points;
+            for (int i = 0; i <= 80; ++i)
+            {
+                const double x = left + (right - left) * i / 80.0;
+                points.push_back ({ view.denormX (x), view.denormY (y (x)), (float) i / 80.0f });
+            }
+            return points;
+        };
+        const auto error = [&] (const auto& points, const auto& y)
+        {
+            double sum = 0.0;
+            for (const auto& point : points)
+            {
+                const double residual = view.normY (point.freq) - y (view.normX (point.t));
+                sum += residual * residual;
+            }
+            return std::sqrt (sum / (double) points.size());
+        };
+        const auto line = [] (double x) { return 0.2 + 0.5 * x; };
+        const auto circle = [] (double x) { return 0.30 + std::sqrt (0.32 * 0.32 - (x - 0.5) * (x - 0.5)); };
+        const auto sine = [] (double x) { return 0.57 + 0.16 * std::sin (6.283185307179586 * 2.37 * x / 0.8 + 0.39); };
+        const auto noisyContour = makeCurve ([&] (double x) { return line (x) + 0.03 * std::sin (370.0 * x); });
+        const auto straightened = beautify::rewrite (noisyContour, view, pixels, { Kind::line }, 1000);
+        check (straightened && error (straightened->points, line) < 0.15 * error (noisyContour, line)
+                   && straightened->points.front().t == noisyContour.front().t
+                   && straightened->points.back().t == noisyContour.back().t
+                   && straightened->points[30].i == noisyContour[30].i,
+               "D12 least-squares line reduces noise and retains start, end and pressure knots");
+
+        const auto circleInput = makeCurve (circle, 0.26, 0.74);
+        const auto round = beautify::rewrite (circleInput, view, pixels, { Kind::circle }, 1000);
+        check (round && error (round->points, circle) < 1e-8, "D12 circle fitting recovers a known branch");
+        const auto sineInput = makeCurve (sine);
+        const auto wave = beautify::rewrite (sineInput, view, pixels, { Kind::sine }, 1000);
+        check (wave && error (wave->points, sine) < 0.0002, "D12 sine fitting recovers offset, amplitude, phase and fractional cycles");
+        const auto recognizedLine = beautify::rewrite (makeCurve (line), view, pixels, {}, 1000);
+        const auto recognizedCircle = beautify::rewrite (circleInput, view, pixels, {}, 1000);
+        const auto recognizedSine = beautify::rewrite (sineInput, view, pixels, {}, 1000);
+        check (recognizedLine && recognizedLine->kind == Kind::line
+                   && recognizedCircle && recognizedCircle->kind == Kind::circle
+                   && recognizedSine && recognizedSine->kind == Kind::sine,
+               "D12 auto fit distinguishes lines, circular arcs and sines");
+
+        const auto curve = [] (double x) { return 0.3 + 0.5 * x * x; };
+        const auto rough = makeCurve ([&] (double x) { return curve (x) + 0.025 * std::sin (157.0796326794897 * (x - 0.1)); });
+        const auto light = beautify::rewrite (rough, view, pixels, { Kind::smooth, beautify::Strength::light }, 1000);
+        const auto heavy = beautify::rewrite (rough, view, pixels, { Kind::smooth, beautify::Strength::heavy }, 1000);
+        check (light && heavy && error (heavy->points, curve) < error (light->points, curve)
+                   && error (light->points, curve) < error (rough, curve)
+                   && heavy->points.front().freq == rough.front().freq && heavy->points.back().freq == rough.back().freq,
+               "D12 spline strengths smooth a known contour and retain its end knots");
+
+        const auto straight = makeCurve (line);
+        const auto reduced = beautify::rewrite (straight, view, pixels, { Kind::reduce }, 1000);
+        check (reduced && reduced->points.size() == 2 && reduced->points.front().t == straight.front().t
+                   && reduced->points.back().t == straight.back().t
+                   && reduced->points.front().freq == straight.front().freq && reduced->points.back().i == straight.back().i,
+               "D12 point reduction preserves both endpoint positions and pressure");
+        auto pressure = straight;
+        pressure[40].i = 1.0f;
+        const auto pressureReduced = beautify::rewrite (pressure, view, pixels, { Kind::reduce }, 1000);
+        check (pressureReduced && pressureReduced->points.size() > 2
+                   && pressureReduced->points.size() < pressure.size(),
+               "D12 point reduction keeps a pressure change on a straight arc");
+
+        const std::vector<upic::ArcPoint> sparse { circleInput.front(), circleInput[40], circleInput.back() };
+        const auto sampled = beautify::rewrite (sparse, view, pixels, { Kind::circle }, 6);
+        check (sampled && sampled->points.size() <= 6 && sampled->points.size() > sparse.size()
+                   && sampled->points.front().t == sparse.front().t && sampled->points.back().t == sparse.back().t,
+               "D12 resampling a sparse fit honors the remaining point budget");
+        check (! beautify::rewrite ({ sparse.front() }, view, pixels, {}, 1000)
+                   && ! beautify::rewrite (sparse, view, pixels, { Kind::line }, 2),
+               "D12 an undersized selection or insufficient point budget refuses without a fit");
     }
 
     // --- the repeat --------------------------------------------------------

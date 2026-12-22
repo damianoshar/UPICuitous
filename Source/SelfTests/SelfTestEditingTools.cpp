@@ -2,6 +2,7 @@
 #include "SelfTest.h"
 #include "SelfTestAccess.h"
 #include "../ScoreEditor.h"
+#include "../ArcCodec.h"
 #include "../ScoreEditingTools.h"
 #include "../ScoreGestureTheme.h"
 
@@ -1241,6 +1242,75 @@ void upic::runEditingToolChecks (SelfTest& t)
                "D11 a prepared plugin/headless shell refuses drawing audition without editing the model");
         ed.mouseUp (event (ed, origin, {}, false, origin));
         app->releaseResources();
+    }
+
+    {
+        // Use the real shell transaction and codec to verify exact undo and
+        // all the non-point fields, including material and routing.
+        auto app = std::make_unique<MainComponent> (true);
+        app->setSize (1280, 800);
+        const auto fixture = juce::JSON::parse (
+            R"({"pages":[{"duration":8,"nextArcId":6,"arcs":[)"
+            R"({"id":4,"mode":0,"waveformId":1,"envelopeId":0,"intensity":0.45,"muted":true,)"
+            R"("points":[{"t":1,"f":220,"i":0.3},{"t":2,"f":330,"i":0.9},{"t":3,"f":860,"i":0.5},)"
+            R"({"t":4,"f":660,"i":0.4},{"t":5,"f":880,"i":0.7}]},)"
+            R"({"id":5,"mode":0,"points":[{"t":6,"f":500}]}]}]})");
+        const bool loaded = app->loadFromVar (fixture);
+        check (loaded && app->pageForTest().arcs.size() == 2, "D12 the shell fixture loads");
+        if (loaded && app->pageForTest().arcs.size() == 2)
+        {
+            auto& ed = SelfTestAccess::scoreEditor (*app);
+            ed.setTool (ScoreEditor::Select);
+            ed.setSelectedArc (5);
+            const auto snapshots = app->modelSnapshotPublishCount();
+            const auto undo = app->undoDepth();
+            const auto revision = SelfTestAccess::document (*app).revision();
+            SelfTestAccess::beautify (ed, 71);
+            check (app->undoDepth() == undo && app->modelSnapshotPublishCount() == snapshots
+                       && SelfTestAccess::document (*app).revision() == revision,
+                   "D12 a one-point selection creates no transaction or publication");
+
+            const auto before = app->pageForTest().arcs.front();
+            const auto beforeVar = juce::JSON::toString (upic::arcToVar (before));
+            const auto otherArc = juce::JSON::toString (upic::arcToVar (app->pageForTest().arcs.back()));
+            const std::map<int, std::pair<int, int>> range { { 4, { 1, 3 } } };
+            ed.setTool (ScoreEditor::Points);
+            SelfTestAccess::beautify (ed, 71, &range);
+            const auto& after = app->pageForTest().arcs.front();
+            auto metadataOnly = after;
+            metadataOnly.points = before.points;
+            check (after.points[2].freq != before.points[2].freq && after.points[1].t == 2.0
+                       && after.points[3].t == 4.0 && after.points[0].freq == before.points[0].freq
+                       && after.points[4].freq == before.points[4].freq && after.points[2].i == before.points[2].i
+                       && juce::JSON::toString (upic::arcToVar (metadataOnly)) == beforeVar
+                       && juce::JSON::toString (upic::arcToVar (app->pageForTest().arcs.back())) == otherArc,
+                   "D12 fitting a point range changes only its contour and keeps the arc's fields");
+            check (app->undoDepth() == undo + 1 && app->modelSnapshotPublishCount() == snapshots + 1
+                      && SelfTestAccess::document (*app).revision() == revision + 1,
+                   "D12 a fit creates one undo step, one revision and one publication");
+            app->undo();
+            check (app->undoDepth() == undo && juce::JSON::toString (upic::arcToVar (app->pageForTest().arcs.front())) == beforeVar,
+                   "D12 undo restores the exact original arc and points");
+        }
+    }
+
+    {
+        Rig rig;
+        rig.addPointArc (1, 1.0, 220.0);
+        auto& points = rig.page.arcs.front().points;
+        points.push_back ({ 2.0, 440.0 });
+        points.push_back ({ 3.0, 880.0 });
+        rig.page.arcs.resize ((size_t) upic::limits::kMaxArcsPerPage);
+        rig.ed.setTool (ScoreEditor::Select);
+        rig.ed.setSelectedArc (1);
+        const int nextId = rig.page.nextArcId;
+        SelfTestAccess::beautify (rig.ed, 78);
+        check (rig.page.arcs.size() == (size_t) upic::limits::kMaxArcsPerPage
+                   && rig.page.arcs.front().points.size() == 2 && rig.page.nextArcId == nextId
+                   && rig.editsStarted == 1 && rig.editsEnded == 1 && rig.lastLabel == "Reduce points",
+               "D12 reduction succeeds at the arc limit without adding arcs or taking IDs");
+        SelfTestAccess::beautify (rig.ed, 78);
+        check (rig.editsStarted == 1, "D12 repeating a no-op reduction adds no undo step");
     }
 
     // --- the scrub ----------------------------------------------------------------------------

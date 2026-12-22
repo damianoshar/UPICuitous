@@ -6,6 +6,7 @@
 // the header, and the header needs the canvas's own definition.
 #include "ScoreEditingTools.h"
 #include "ReferenceImage.h"
+#include "CurveBeautify.h"
 
 //==============================================================================
 // The ScoreEditor implementation. It used to live inside the class in the
@@ -2524,6 +2525,128 @@ void ScoreEditor::arrayArcs (int totalCount, double seconds, double semitones)
         commitGesture();
 }
 
+namespace
+{
+    namespace beautify = upic::curve_beautify;
+
+    struct BeautifyItem
+    {
+        const char* text;
+        const char* label;
+        beautify::Options options;
+    };
+
+    constexpr int firstBeautifyItem = 70;
+    constexpr BeautifyItem beautifyItems[] {
+        { "Auto fit", "Beautify drawing", { beautify::Kind::automatic } },
+        { "Beautify as line", "Beautify as line", { beautify::Kind::line } },
+        { "Beautify as arc", "Beautify as arc", { beautify::Kind::circle } },
+        { "Beautify as sine", "Beautify as sine", { beautify::Kind::sine } },
+        { "Light", "Beautify as smooth curve", { beautify::Kind::smooth, beautify::Strength::light } },
+        { "Medium", "Beautify as smooth curve", { beautify::Kind::smooth, beautify::Strength::medium } },
+        { "Heavy", "Beautify as smooth curve", { beautify::Kind::smooth, beautify::Strength::heavy } },
+        { "1 px", "Reduce points", { beautify::Kind::reduce, beautify::Strength::medium, 1.0 } },
+        { "2 px", "Reduce points", { beautify::Kind::reduce, beautify::Strength::medium, 2.0 } },
+        { "4 px", "Reduce points", { beautify::Kind::reduce, beautify::Strength::medium, 4.0 } },
+        { "8 px", "Reduce points", { beautify::Kind::reduce, beautify::Strength::medium, 8.0 } }
+    };
+}
+
+void ScoreEditor::addBeautifyMenu (juce::PopupMenu& menu, bool enabled)
+{
+        juce::PopupMenu commands, smoothing, reduction;
+        for (size_t i = 0; i < std::size (beautifyItems); ++i)
+        {
+            const auto& item = beautifyItems[i];
+            auto& target = item.options.kind == beautify::Kind::smooth ? smoothing
+                         : item.options.kind == beautify::Kind::reduce ? reduction : commands;
+            target.addItem (firstBeautifyItem + (int) i, item.text);
+        }
+        commands.addSubMenu ("Beautify as smooth curve", smoothing);
+        commands.addSubMenu ("Reduce points", reduction);
+        menu.addSubMenu ("Beautify", commands, enabled);
+}
+
+bool ScoreEditor::applyBeautify (int command, const BeautifyRanges* ranges)
+{
+        const int index = command - firstBeautifyItem;
+        if (! juce::isPositiveAndBelow (index, (int) std::size (beautifyItems))) return false;
+        if (! page) return true;
+        const auto& item = beautifyItems[(size_t) index];
+        const auto frame = page->frame();
+        const auto mapper = coordinateMapper();
+        const beautify::Scale scale { mapper.plot.getWidth() * mapper.timeZoom,
+                                      mapper.plot.getHeight() * mapper.freqZoom };
+        std::map<int, std::vector<upic::ArcPoint>> changes;
+        bool refused = false;
+        for (const auto& arc : page->arcs)
+        {
+            if (! arcInLayer (arc)) continue;
+            int first = 0, last = (int) arc.points.size() - 1;
+            if (ranges != nullptr)
+            {
+                const auto found = ranges->find (arc.id);
+                if (found == ranges->end()) continue;
+                first = found->second.first;
+                last = found->second.second;
+            }
+            else if (! isSel (arc.id)) continue;
+
+            if (first < 0 || last <= first || last >= (int) arc.points.size())
+            {
+                refused = true;
+                continue;
+            }
+            const auto begin = arc.points.begin() + first;
+            const auto end = arc.points.begin() + last + 1;
+            const size_t outside = arc.points.size() - (size_t) (end - begin);
+            const size_t cap = (size_t) upic::limits::kMaxPointsPerArc;
+            const auto fit = beautify::rewrite (std::vector<upic::ArcPoint> (begin, end),
+                                                 frame, scale, item.options, cap - std::min (cap, outside));
+            if (! fit)
+            {
+                refused = true;
+                continue;
+            }
+            const auto samePoint = [] (const upic::ArcPoint& a, const upic::ArcPoint& b)
+            {
+                return a.t == b.t && a.freq == b.freq && a.i == b.i;
+            };
+            if (std::equal (fit->points.begin(), fit->points.end(), begin, end, samePoint)) continue;
+
+            auto& rewritten = changes[arc.id];
+            rewritten.reserve (outside + fit->points.size());
+            rewritten.insert (rewritten.end(), arc.points.begin(), begin);
+            rewritten.insert (rewritten.end(), fit->points.begin(), fit->points.end());
+            rewritten.insert (rewritten.end(), end, arc.points.end());
+            // A legacy range may have been outside the page. Keep the
+            // untouched neighbours and never change their relative order.
+            if (! std::is_sorted (rewritten.begin(), rewritten.end(),
+                                  [] (const upic::ArcPoint& a, const upic::ArcPoint& b) { return a.t < b.t; }))
+            {
+                changes.erase (arc.id);
+                refused = true;
+            }
+        }
+
+        if (! changes.empty())
+        {
+            beginGesture (item.label);
+            {
+                const juce::ScopedLock lock (modelLock != nullptr ? *modelLock : dummyLock);
+                for (auto& arc : page->arcs)
+                    if (auto changed = changes.find (arc.id); changed != changes.end())
+                        arc.points = std::move (changed->second);
+            }
+            if (ranges != nullptr) pointsTool->reset();
+            notify();
+            commitGesture();
+        }
+        if (refused) notice (changes.empty() ? "The selection does not have enough suitable points for this fit"
+                                             : "Some selected arcs did not have enough suitable points for this fit");
+        return true;
+}
+
 void ScoreEditor::showArcMenu(int id)
 {
         touchArc (id);
@@ -2542,6 +2665,8 @@ void ScoreEditor::showArcMenu(int id)
             layout.addItem ((int) entry.command, label, count >= entry.minimumSelection && (! entry.needsGrid || timeGrid > 0.0));
         }
         m.addSubMenu ("Layout", layout, count != 0);
+        const auto scope = layoutSelection();
+        addBeautifyMenu (m, std::any_of (scope.begin(), scope.end(), [] (const auto* arc) { return arc->points.size() >= 2; }));
         {
             bool muted = false;
             if (auto* a = findArc(id)) muted = a->muted;
@@ -2585,6 +2710,7 @@ void ScoreEditor::showArcMenu(int id)
                     sp->layoutArcs ((LayoutCommand) result);
                 return;
             }
+            if (sp->layoutContext == context && sp->selArcs == selected && sp->applyBeautify (result)) return;
             switch (result)
             {
                 case 1: sp->duplicateSelected(); break;

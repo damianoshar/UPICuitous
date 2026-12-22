@@ -828,6 +828,9 @@ private:
     void dragZoneTo (juce::Point<float> pos);
 
     void showArcMenu(int id);
+    using BeautifyRanges = std::map<int, std::pair<int, int>>;
+    static void addBeautifyMenu (juce::PopupMenu&, bool enabled);
+    bool applyBeautify (int command, const BeautifyRanges* ranges = nullptr);
     bool layoutShortcut (const juce::KeyPress&);
     void layoutArcs (upic::arc_layout::Command);
     void showArrayDialog();

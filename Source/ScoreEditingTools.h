@@ -1795,19 +1795,31 @@ namespace upic
 
             void showMenu (juce::Point<float> pos, std::optional<PointRef> segment)
             {
+                ScoreEditor::BeautifyRanges ranges;
+                for (const auto ref : selection)
+                {
+                    const auto [it, inserted] = ranges.try_emplace (ref.arcId, ref.index, ref.index);
+                    if (! inserted) it->second.second = ref.index;
+                }
                 juce::PopupMenu menu;
                 menu.addItem (1, "Add a point", segment.has_value());
                 menu.addItem (2, "Delete points", ! selection.empty());
                 menu.addItem (3, "Smooth pitch", ! menuChanges (true).empty());
                 menu.addItem (4, "Reset intensity", ! menuChanges (false).empty());
+                const auto hasRange = std::any_of (ranges.begin(), ranges.end(), [] (const auto& item)
+                {
+                    return item.second.first < item.second.second;
+                });
+                editor.addBeautifyMenu (menu, hasRange);
                 const double time = editor.xToTime (pos.x);
                 const auto generation = ++menuGeneration;
                 menu.showMenuAsync (juce::PopupMenu::Options(), [safe = juce::Component::SafePointer<ScoreEditor> (&editor),
-                                                                 generation, segment, time] (int item)
+                                                                 generation, segment, time, ranges = std::move (ranges)] (int item)
                 {
                     if (safe == nullptr || safe->getTool() != ScoreEditor::Points) return;
                     auto& self = *safe->pointsTool;
                     if (self.menuGeneration != generation) return;
+                    if (safe->applyBeautify (item, &ranges)) return;
                     if (item == 1) self.insert (segment, time);
                     if (item == 2) self.deletePoints();
                     if (item == 3) self.applyChanges (self.menuChanges (true), "Smooth points");
