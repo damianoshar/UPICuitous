@@ -26,6 +26,8 @@ ScoreEditor::ScoreEditor()
         stampTool    = std::make_unique<upic::score_tools::StampTool> (*this);
         measureTool  = std::make_unique<upic::score_tools::MeasureTool> (*this);
 
+        pointsTool   = std::make_unique<upic::score_tools::PointsTool> (*this);
+
         // R5.5: the gesture's transaction. The doors reach the app's hooks
         // when the gesture needs them (the app fills them in after the
         // canvas is built), so the lambdas read them at the time of the call.
@@ -66,6 +68,7 @@ upic::score_tools::EditingTool* ScoreEditor::activeTool() const
             case Cut:                    return cutTool.get();
             case Stamp:                  return stampTool.get();
             case Measure:                return measureTool.get();
+            case Points:                 return pointsTool.get();
         }
         return nullptr;
 }
@@ -85,6 +88,8 @@ upic::score_tools::PointerInput ScoreEditor::pointerInput (const juce::MouseEven
 
 void ScoreEditor::bind(upic::Page* p, std::vector<upic::Waveform>* w, double* playhead, std::function<void()> changed)
 {
+        pointsTool->reset();
+        if (gestureTool == pointsTool.get()) gestureTool = nullptr;
         page = p; waves = w; playheadSec = playhead; onChange = changed;
         // page-local selection must not leak across pages (zone ids are
         // page-local; arc ids repeat between pages)
@@ -139,6 +144,11 @@ void ScoreEditor::setTool(Tool t)
         if (t != tool && cutTool) cutTool->cancel();
         if (t != tool && stampTool) stampTool->cancel();
         if (t != tool && measureTool) measureTool->cancel();
+        if (t != tool && tool == Points)
+        {
+            pointsTool->reset();
+            if (gestureTool == pointsTool.get()) gestureTool = nullptr;
+        }
         if (t != tool) { clearGeometrySnapMarker(); angleLockedGesture = false; }
         tool = t; if (t != Zone) selectedZone = -1; repaint();
 }
@@ -289,6 +299,7 @@ void ScoreEditor::setLayer(int m)
         m = juce::jlimit(0, 3, m);
         if (layer == m) return;
         layer = m;
+        pointsTool->reset();
         selArcs.clear();
         lastTouchedArcId = -1;
         // R5.4: the gesture in progress is abandoned - the tool that began
@@ -1394,7 +1405,8 @@ void ScoreEditor::paint(juce::Graphics& g)
     s.zoneRubberRect = zoneScreenRect();
     s.selectingMarquee = selectingMarquee;
     s.marqueeRect = marqueeRect();
-    s.scrubGrip = timeStripHitRect();
+    if (tool == Points) pointsTool->applyRenderState (s);
+    else s.scrubGrip = timeStripHitRect();
 
     // D4: the symmetry copies the open gesture would add, and the mirror
     // axes. This only builds the preview; the model is never touched.
@@ -1472,7 +1484,8 @@ void ScoreEditor::mouseDown(const juce::MouseEvent& e)
         if (!r.contains(e.position)) return;
 
         // v1.25: drag the playhead by its top triangle
-        if (! e.mods.isRightButtonDown() && playheadHandleRect().contains(e.position))
+        if (! e.mods.isRightButtonDown() && playheadHandleRect().contains(e.position)
+            && (tool != Points || ! hitTester().pickPoint (e.position)))
         {
             scrubbing = true;
             scrubDragged = false;
@@ -1486,7 +1499,7 @@ void ScoreEditor::mouseDown(const juce::MouseEvent& e)
         }
 
         // centre line: press inside the scrub target (any tool)
-        if (! e.mods.isRightButtonDown() && timeStripHitRect().contains(e.position))
+        if (tool != Points && ! e.mods.isRightButtonDown() && timeStripHitRect().contains(e.position))
         {
             scrubbing = true;
             scrubDragged = false;
@@ -1611,6 +1624,8 @@ bool ScoreEditor::keyPressed(const juce::KeyPress& k)
         const bool cmd = k.getModifiers().isCommandDown();
         const bool shift = k.getModifiers().isShiftDown();
         const int code = k.getKeyCode();
+
+        if (tool == Points && pointsTool->keyPressed (k)) return true;
 
         // D1: while a polyline is being placed, its keys own the gesture.
         if (polylineInProgress())
@@ -1922,7 +1937,7 @@ juce::String ScoreEditor::toolName() const
         switch (tool) { case Draw: return "Draw"; case Line: return "Line"; case SineStroke: return "Sine";
                         case Select: return "Select"; case Erase: return "Erase"; case Zone: return "Zone";
                         case Polyline: return "Polyline"; case Shape: return "Shape";
-                        case Cut: return "Cut"; case Stamp: return "Stamp"; case Measure: return "Measure"; }
+                        case Cut: return "Cut"; case Stamp: return "Stamp"; case Measure: return "Measure"; case Points: return "Points"; }
         return "?";
     }
 

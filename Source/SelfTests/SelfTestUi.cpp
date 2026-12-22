@@ -812,11 +812,10 @@ void upic::runWidgetChecks (upic::SelfTest& t)
                && upic::buttonIcons::compactShapeButton (*sine),
                "a narrow preset keeps its caption and gains its shape");
 
-        // D1/D2/D3/D5/D6: the tool selector appends Polyline (7), Shape (8),
-        // Cut/Join (9), Stamp (10) and Measure (11); each id maps to its tool
-        // and the selector draws the new icon.
+        // Drawing tools keep their IDs as new tools are added, and each
+        // selector item maps to its tool and icon.
         auto* toolBox = dynamic_cast<juce::ComboBox*> (findByName (mc, "toolBox"));
-        check (toolBox != nullptr && toolBox->getNumItems() == 11
+        check (toolBox != nullptr && toolBox->getNumItems() == 12
                && toolBox->getItemId (6) == 7
                && toolBox->getItemText (6) == "Polyline"
                && toolBox->getItemId (7) == 8
@@ -826,8 +825,10 @@ void upic::runWidgetChecks (upic::SelfTest& t)
                && toolBox->getItemId (9) == 10
                && toolBox->getItemText (9) == "Stamp"
                && toolBox->getItemId (10) == 11
-               && toolBox->getItemText (10) == "Measure",
-               "D1 the tool selector lists Polyline, Shape, Cut/Join, Stamp and Measure",
+               && toolBox->getItemText (10) == "Measure"
+               && toolBox->getItemId (11) == 12
+               && toolBox->getItemText (11) == "Points",
+               "D8 the selector includes Points and preserves the earlier drawing tool IDs",
                toolBox != nullptr ? juce::String (toolBox->getNumItems()) + " items"
                                   : juce::String ("no toolBox"));
         if (toolBox != nullptr)
@@ -912,6 +913,11 @@ void upic::runWidgetChecks (upic::SelfTest& t)
                    && SelfTestAccess::snapshotPublisher (mc).publishCount() == pubBefore
                    && (uint64_t) mc.modelSnapshotPublishCount() == modelPubBefore,
                    "D6 Esc clears the shell's overlay without revising or publishing");
+
+            toolBox->setSelectedId (12, juce::sendNotificationSync);
+            check (SelfTestAccess::scoreEditor (mc).getTool() == ScoreEditor::Points
+                   && upic::buttonIcons::toolDrawable (*toolBox) != nullptr,
+                   "D8 tool id 12 maps to the Points tool and draws its icon");
 
             toolBox->setSelectedId (1, juce::sendNotificationSync);
         }

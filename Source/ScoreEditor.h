@@ -35,6 +35,7 @@ namespace upic
         class CutTool;
         class StampTool;
         class MeasureTool;
+        class PointsTool;
     }
 }
 
@@ -61,7 +62,7 @@ namespace upic
 class ScoreEditor : public juce::Component, public juce::Timer
 {
 public:
-    enum Tool { Draw = 0, Line, SineStroke, Select, Erase, Zone, Polyline, Shape, Cut, Stamp, Measure };
+    enum Tool { Draw = 0, Line, SineStroke, Select, Erase, Zone, Polyline, Shape, Cut, Stamp, Measure, Points };
 
     ScoreEditor();
 
@@ -451,6 +452,7 @@ private:
     friend class upic::score_tools::CutTool;
     friend class upic::score_tools::StampTool;
     friend class upic::score_tools::MeasureTool;
+    friend class upic::score_tools::PointsTool;
 
     // The suites drive the canvas through this friend; its definition lives
     // with the tests (Source/SelfTests/SelfTestAccess.h).
@@ -517,6 +519,7 @@ private:
     std::unique_ptr<upic::score_tools::EditingTool> cutTool;
     std::unique_ptr<upic::score_tools::EditingTool> stampTool;
     std::unique_ptr<upic::score_tools::EditingTool> measureTool;
+    std::unique_ptr<upic::score_tools::PointsTool> pointsTool;
     upic::score_tools::EditingTool* gestureTool = nullptr;
 
     // D3: the Cut tool's preview state, read by the renderer.

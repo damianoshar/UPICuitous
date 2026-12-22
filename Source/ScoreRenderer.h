@@ -28,7 +28,11 @@
 // a home of its own: Source/ScoreCoordinateMapper.h.
 #include <JuceHeader.h>
 
+#include <map>
+#include <set>
 #include <vector>
+
+#include "ScoreHitTester.h"
 
 #include "ScoreCoordinateMapper.h"
 #include "UpicModel.h"
@@ -112,6 +116,11 @@ namespace upic
             bool measureDragging = false;
             juce::Point<float> measureA, measureB;
             juce::String measureLabel;
+            const std::set<score_hit_test::PointRef>* selectedPoints = nullptr;
+            const std::map<score_hit_test::PointRef, ArcPoint>* pointPreview = nullptr;
+            juce::String pointIntensityLabel;
+            juce::Point<float> pointIntensityPosition;
+
             // D7: the geometry snap marker - drawn only while a drawing
             // gesture or the Measure tool has a geometry target in range.
             bool snapMarkerShown = false;

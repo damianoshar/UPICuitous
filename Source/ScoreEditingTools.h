@@ -1315,5 +1315,363 @@ namespace upic
                 return p;
             }
         };
+
+        class PointsTool : public EditingTool
+        {
+        public:
+            explicit PointsTool (ScoreEditor& e) : editor (e) {}
+
+            void begin (const PointerInput& in) override
+            {
+                cancel();
+                const auto tester = editor.hitTester();
+                const auto hit = tester.pickPoint (in.position);
+                if (in.mods.isRightButtonDown())
+                {
+                    if (hit && selection.count (*hit) == 0) selection = { *hit };
+                    showMenu (in.position, tester.pickPointSegment (in.position));
+                    editor.repaint();
+                    return;
+                }
+
+                origin = in.position;
+                additive = in.mods.isShiftDown();
+                toggle = in.mods.isCtrlDown() || in.mods.isCommandDown();
+                if (in.clickCount >= 2 && ! hit)
+                {
+                    insert (tester.pickPointSegment (in.position), tester.mapper.xToTime (in.position.x));
+                    return;
+                }
+                if (hit)
+                {
+                    if (toggle && selection.erase (*hit) != 0)
+                    {
+                        editor.repaint();
+                        return;
+                    }
+                    if (! additive && ! toggle && selection.count (*hit) == 0) selection.clear();
+                    selection.insert (*hit);
+                    anchor = hit;
+                    intensity = in.mods.isAltDown();
+                }
+                else
+                {
+                    marquee = true;
+                    box = {};
+                }
+                editor.repaint();
+            }
+
+            void update (const PointerInput& in) override
+            {
+                if (! anchor && ! marquee) return;
+                dragged = true;
+                const auto pos = editor.clampToPlot (in.position);
+                if (marquee)
+                    box = juce::Rectangle<float> (origin, pos);
+                else if (intensity)
+                    preview = translated (0.0, 0.0, (origin.y - in.position.y) / 140.0f);
+                else
+                    preview = translated (editor.xToTime (pos.x) - editor.xToTime (origin.x),
+                                          std::log2 (editor.yToFreq (pos.y) / editor.yToFreq (origin.y)), 0.0f);
+                editor.repaint();
+            }
+
+            void end (const PointerInput& in) override
+            {
+                if (! anchor && ! marquee) return;
+                if (dragged) update (in);
+                if (marquee)
+                {
+                    if (! additive && ! toggle) selection.clear();
+                    if (! box.isEmpty())
+                        for (const auto& arc : editor.page->arcs)
+                        {
+                            if (arc.mode != editor.layer) continue;
+                            for (int i = 0; i < (int) arc.points.size(); ++i)
+                            {
+                                const auto& pt = arc.points[(size_t) i];
+                                if (! box.contains (editor.timeToX (pt.t), editor.freqToY (pt.freq))) continue;
+                                const PointRef ref { arc.id, i };
+                                if (! toggle || selection.erase (ref) == 0) selection.insert (ref);
+                            }
+                        }
+                }
+                else if (dragged)
+                    applyChanges (preview, intensity ? "Edit intensity" : "Move points");
+                else if (! additive && ! toggle && ! intensity)
+                    selection = { *anchor };
+                cancel();
+            }
+
+            void cancel() override
+            {
+                anchor.reset();
+                preview.clear();
+                box = {};
+                marquee = dragged = intensity = false;
+                editor.repaint();
+            }
+
+            void reset()
+            {
+                ++menuGeneration;
+                selection.clear();
+                cancel();
+            }
+
+            bool keyPressed (const juce::KeyPress& key)
+            {
+                const int code = key.getKeyCode();
+                if (code == juce::KeyPress::escapeKey)
+                {
+                    if (anchor || marquee) cancel();
+                    else reset();
+                    return true;
+                }
+                if (code == juce::KeyPress::deleteKey || code == juce::KeyPress::backspaceKey)
+                {
+                    cancel();
+                    deletePoints();
+                    return true;
+                }
+
+                const bool command = key.getModifiers().isCommandDown() || key.getModifiers().isCtrlDown();
+                if (command && (code == 'A' || code == 'a' || code == 'D' || code == 'd'))
+                {
+                    cancel();
+                    if (editor.page && (code == 'A' || code == 'a'))
+                        for (const auto& arc : editor.page->arcs)
+                            if (arc.mode == editor.layer)
+                                for (int i = 0; i < (int) arc.points.size(); ++i)
+                                    selection.insert ({ arc.id, i });
+                    editor.repaint();
+                    return true;
+                }
+
+                const int horizontal = (code == juce::KeyPress::rightKey) - (code == juce::KeyPress::leftKey);
+                const int vertical = (code == juce::KeyPress::upKey) - (code == juce::KeyPress::downKey);
+                if (horizontal == 0 && vertical == 0) return false;
+                if (anchor || marquee) return true;
+                const bool coarse = key.getModifiers().isShiftDown();
+                const double timeStep = coarse ? (editor.timeGrid > 0.0 ? 1.0 / editor.timeGrid : 0.25) : 0.02;
+                applyChanges (translated (horizontal * timeStep, vertical * (coarse ? 1.0 : 1.0 / 12.0), 0.0f),
+                              "Move points");
+                return true;
+            }
+
+            void applyRenderState (score_render::State& state) const
+            {
+                state.selectedPoints = &selection;
+                if (! preview.empty()) state.pointPreview = &preview;
+                if (marquee)
+                {
+                    state.selectingMarquee = true;
+                    state.marqueeRect = box;
+                }
+                if (intensity && dragged && anchor)
+                {
+                    const auto* arc = editor.findArc (anchor->arcId);
+                    if (arc == nullptr || anchor->index >= (int) arc->points.size()) return;
+                    const auto it = preview.find (*anchor);
+                    const auto& pt = it != preview.end() ? it->second : arc->points[(size_t) anchor->index];
+                    state.pointIntensityLabel = "Intensity " + juce::String (pt.i, 2);
+                    state.pointIntensityPosition = { editor.timeToX (pt.t), editor.freqToY (pt.freq) };
+                }
+            }
+
+        private:
+            using PointRef = score_hit_test::PointRef;
+            using Changes = std::map<PointRef, ArcPoint>;
+
+            ScoreEditor& editor;
+            std::set<PointRef> selection;
+            Changes preview;
+            std::optional<PointRef> anchor;
+            juce::Point<float> origin;
+            juce::Rectangle<float> box;
+            bool marquee = false, dragged = false, intensity = false;
+            bool additive = false, toggle = false;
+            unsigned menuGeneration = 0;
+
+            template <typename Visit>
+            void visitSelected (Visit visit) const
+            {
+                if (! editor.page || selection.empty()) return;
+                for (const auto& arc : editor.page->arcs)
+                {
+                    if (arc.mode != editor.layer) continue;
+                    for (auto it = selection.lower_bound ({ arc.id, 0 });
+                         it != selection.end() && it->arcId == arc.id && it->index < (int) arc.points.size(); ++it)
+                        visit (arc, *it, arc.points[(size_t) it->index]);
+                }
+            }
+
+            Changes translated (double dt, double octaves, float di) const
+            {
+                if (! editor.page || (dt == 0.0 && octaves == 0.0 && di == 0.0f)) return {};
+                if (dt != 0.0)
+                {
+                    constexpr double spacing = 1.0e-6;
+                    double lo = std::min (0.0, dt), hi = std::max (0.0, dt);
+                    visitSelected ([&] (const Arc& arc, PointRef ref, const ArcPoint& point)
+                    {
+                        double minTime = 0.0, maxTime = editor.page->durationSec;
+                        const size_t i = (size_t) ref.index;
+                        // Preserve the internal spacing of a selected run.
+                        // Existing coincident points may remain coincident.
+                        if (i > 0 && selection.count ({ arc.id, ref.index - 1 }) == 0)
+                        {
+                            const double neighbour = arc.points[i - 1].t;
+                            minTime = std::max (minTime, neighbour + std::min (spacing, point.t - neighbour));
+                        }
+                        if (i + 1 < arc.points.size() && selection.count ({ arc.id, ref.index + 1 }) == 0)
+                        {
+                            const double neighbour = arc.points[i + 1].t;
+                            maxTime = std::min (maxTime, neighbour - std::min (spacing, neighbour - point.t));
+                        }
+                        lo = std::max (lo, minTime - point.t);
+                        hi = std::min (hi, maxTime - point.t);
+                    });
+                    dt = lo <= hi ? juce::jlimit (lo, hi, dt) : 0.0;
+                }
+
+                const double pitchScale = std::exp2 (octaves);
+                Changes changes;
+                visitSelected ([&] (const Arc&, PointRef ref, const ArcPoint& point)
+                {
+                    auto updated = point;
+                    updated.t += dt;
+                    if (octaves != 0.0)
+                        updated.freq = juce::jlimit (editor.page->pitchLo, editor.page->pitchHi, point.freq * pitchScale);
+                    if (di != 0.0f) updated.i = juce::jlimit (0.0f, 1.0f, point.i + di);
+                    if (updated.t != point.t || updated.freq != point.freq || updated.i != point.i)
+                        changes.emplace (ref, updated);
+                });
+                return changes;
+            }
+
+            template <typename Edit>
+            void commit (const juce::String& label, Edit edit)
+            {
+                editor.beginGesture (label);
+                {
+                    const juce::ScopedLock lock (editor.modelLock != nullptr ? *editor.modelLock : editor.dummyLock);
+                    edit();
+                }
+                editor.notify();
+                editor.commitGesture();
+            }
+
+            void applyChanges (const Changes& changes, const juce::String& label)
+            {
+                if (! editor.page || changes.empty()) return;
+                commit (label, [&]
+                {
+                    for (auto& arc : editor.page->arcs)
+                    {
+                        if (arc.mode != editor.layer) continue;
+                        for (auto it = changes.lower_bound ({ arc.id, 0 });
+                             it != changes.end() && it->first.arcId == arc.id && it->first.index < (int) arc.points.size(); ++it)
+                            arc.points[(size_t) it->first.index] = it->second;
+                    }
+                });
+            }
+
+            static ArcPoint interpolate (const ArcPoint& left, const ArcPoint& right, double time)
+            {
+                const double fraction = (time - left.t) / (right.t - left.t);
+                const double pitch = std::exp2 ((1.0 - fraction) * std::log2 (left.freq) + fraction * std::log2 (right.freq));
+                return { time, pitch, (float) (left.i + fraction * (right.i - left.i)) };
+            }
+
+            void insert (std::optional<PointRef> segment, double time)
+            {
+                if (! segment) return;
+                auto* arc = editor.findArc (segment->arcId);
+                const int i = segment->index;
+                if (! arc || arc->mode != editor.layer || i <= 0 || i >= (int) arc->points.size()) return;
+                if ((int) arc->points.size() >= limits::kMaxPointsPerArc)
+                {
+                    editor.notice ("This arc already holds the maximum number of points");
+                    return;
+                }
+                const auto& left = arc->points[(size_t) i - 1];
+                const auto& right = arc->points[(size_t) i];
+                if (time <= left.t || time >= right.t) return;
+                const auto point = interpolate (left, right, time);
+                commit ("Add a point", [&] { arc->points.insert (arc->points.begin() + i, point); });
+                selection = { *segment };
+                editor.repaint();
+            }
+
+            void deletePoints()
+            {
+                if (! editor.page || selection.empty()) return;
+                std::map<int, std::vector<ArcPoint>> replacements;
+                for (const auto& arc : editor.page->arcs)
+                {
+                    const auto first = selection.lower_bound ({ arc.id, 0 });
+                    if (arc.mode != editor.layer || first == selection.end() || first->arcId != arc.id) continue;
+                    std::vector<ArcPoint> kept;
+                    for (int i = 0; i < (int) arc.points.size(); ++i)
+                        if (selection.count ({ arc.id, i }) == 0) kept.push_back (arc.points[(size_t) i]);
+                    // Keep the first point if the whole arc is selected.
+                    // Arc IDs, routing, and modulator references survive.
+                    if (kept.empty() && ! arc.points.empty()) kept.push_back (arc.points.front());
+                    if (kept.size() != arc.points.size()) replacements.emplace (arc.id, std::move (kept));
+                }
+                if (replacements.empty()) return;
+                commit ("Delete points", [&]
+                {
+                    for (auto& arc : editor.page->arcs)
+                        if (auto it = replacements.find (arc.id); it != replacements.end())
+                            arc.points = std::move (it->second);
+                });
+                selection.clear();
+                editor.repaint();
+            }
+
+            Changes menuChanges (bool smooth) const
+            {
+                Changes changes;
+                visitSelected ([&] (const Arc& arc, PointRef ref, const ArcPoint& point)
+                {
+                    auto updated = point;
+                    if (smooth)
+                    {
+                        const size_t i = (size_t) ref.index;
+                        if (i == 0 || i + 1 == arc.points.size() || arc.points[i - 1].t >= arc.points[i + 1].t) return;
+                        updated.freq = interpolate (arc.points[i - 1], arc.points[i + 1], point.t).freq;
+                    }
+                    else
+                        updated.i = 1.0f;
+                    if (updated.freq != point.freq || updated.i != point.i) changes.emplace (ref, updated);
+                });
+                return changes;
+            }
+
+            void showMenu (juce::Point<float> pos, std::optional<PointRef> segment)
+            {
+                juce::PopupMenu menu;
+                menu.addItem (1, "Add a point", segment.has_value());
+                menu.addItem (2, "Delete points", ! selection.empty());
+                menu.addItem (3, "Smooth pitch", ! menuChanges (true).empty());
+                menu.addItem (4, "Reset intensity", ! menuChanges (false).empty());
+                const double time = editor.xToTime (pos.x);
+                const auto generation = ++menuGeneration;
+                menu.showMenuAsync (juce::PopupMenu::Options(), [safe = juce::Component::SafePointer<ScoreEditor> (&editor),
+                                                                 generation, segment, time] (int item)
+                {
+                    if (safe == nullptr || safe->getTool() != ScoreEditor::Points) return;
+                    auto& self = *safe->pointsTool;
+                    if (self.menuGeneration != generation) return;
+                    if (item == 1) self.insert (segment, time);
+                    if (item == 2) self.deletePoints();
+                    if (item == 3) self.applyChanges (self.menuChanges (true), "Smooth points");
+                    if (item == 4) self.applyChanges (self.menuChanges (false), "Reset intensity");
+                });
+            }
+        };
     }
 }

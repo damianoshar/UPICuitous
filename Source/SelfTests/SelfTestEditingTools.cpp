@@ -3,6 +3,7 @@
 #include "SelfTestAccess.h"
 #include "../ScoreEditor.h"
 #include "../ScoreEditingTools.h"
+#include "../ScoreGestureTheme.h"
 
 #include <cmath>
 
@@ -883,6 +884,172 @@ void upic::runEditingToolChecks (SelfTest& t)
         check (rig.ed.getSelectedZone() == -1,
                "R5.4 the Zone tool on an arc takes no zone",
                juce::String (rig.ed.getSelectedZone()));
+    }
+
+    // Points uses its own selection and keeps the model untouched until release.
+    {
+        Rig rig;
+        rig.addPointArc (1, 1.0, 440.0);
+        auto& points = rig.page.arcs.front().points;
+        points = { { 1.0, 440.0, 0.2f }, { 3.0, 440.0, 0.4f }, { 5.0, 440.0, 0.8f } };
+        rig.ed.setTool (ScoreEditor::Points);
+        const auto middle = juce::Point<float> { rig.ed.timeToX (3.0), rig.ed.freqToY (440.0) };
+        click (rig, middle);
+        juce::Image image (juce::Image::RGB, 800, 400, true, juce::SoftwareImageType());
+        {
+            juce::Graphics graphics (image);
+            rig.ed.paint (graphics);
+        }
+        const auto accent = juce::Colour (upic::score_gesture_theme::look().marqueeBorder);
+        const auto centre = image.getPixelAt ((int) middle.x, (int) middle.y);
+        check (centre == accent, "D8 the selected point is drawn in the gesture accent",
+               centre.toDisplayString (true) + " vs " + accent.toDisplayString (true));
+        check (rig.ed.getSelectedArcs().empty() && rig.editsStarted == 0,
+               "D8 picking a point leaves arc selection and the transaction alone");
+
+        const auto beyond = juce::Point<float> { rig.ed.timeToX (6.0), middle.y - 20.0f };
+        down (rig, middle);
+        drag (rig, beyond, middle);
+        check (points[1].t == 3.0 && points[1].freq == 440.0 && rig.editsStarted == 0,
+               "D8 a point drag is a view-only preview before release");
+        up (rig, beyond, middle);
+        check (points[0].t == 1.0 && points[2].t == 5.0
+                   && points[1].t > 4.999 && points[1].t < points[2].t
+                   && points[0].freq == 440.0 && points[1].freq > 440.0 && points[2].freq == 440.0,
+               "D8 only the selected point moves and its time stops before the next point");
+        check (rig.editsStarted == 1 && rig.editsEnded == 1 && rig.lastLabel == "Move points",
+               "D8 a drag is one named transaction");
+
+        const auto now = juce::Point<float> { rig.ed.timeToX (points[1].t), rig.ed.freqToY (points[1].freq) };
+        down (rig, now);
+        drag (rig, now.translated (-20.0f, 0.0f), now);
+        drag (rig, now, now);
+        up (rig, now, now);
+        check (rig.editsStarted == 1, "D8 returning the drag to its origin opens no transaction");
+
+        const juce::ModifierKeys alt (juce::ModifierKeys::altModifier);
+        const auto t0 = points[1].t;
+        const auto f0 = points[1].freq;
+        down (rig, now, alt);
+        drag (rig, now.translated (22.0f, -250.0f), now, alt);
+        up (rig, now.translated (22.0f, -250.0f), now, alt);
+        check (points[1].i == 1.0f && points[0].i == 0.2f && points[2].i == 0.8f
+                  && points[1].t == t0 && points[1].freq == f0 && rig.lastLabel == "Edit intensity",
+               "D8 Alt-drag clamps intensity at one and leaves geometry untouched");
+        down (rig, now, alt);
+        drag (rig, now.translated (0.0f, 250.0f), now, alt);
+        up (rig, now.translated (0.0f, 250.0f), now, alt);
+        check (points[1].i == 0.0f, "D8 Alt-drag clamps intensity at zero");
+        down (rig, now, alt);
+        drag (rig, now.translated (0.0f, -250.0f), now, alt);
+        key (rig, juce::KeyPress::escapeKey);
+        up (rig, now, now, alt);
+        check (points[1].i == 0.0f && rig.editsStarted == 3,
+               "D8 Escape drops the intensity preview without an undo step");
+    }
+
+    {
+        Rig rig;
+        rig.addPointArc (1, 1.0, 440.0);
+        auto& points = rig.page.arcs.front().points;
+        points = { { 1.0, 440.0, 0.2f }, { 5.0, 1760.0, 0.8f } };
+        rig.ed.setTool (ScoreEditor::Points);
+        const juce::Point<float> midpoint { rig.ed.timeToX (3.0), rig.ed.freqToY (880.0) };
+        click (rig, midpoint, {}, 2);
+        check (points.size() == 3 && std::abs (points[1].t - 3.0) < 1e-5
+                  && std::abs (points[1].freq - 880.0) < 0.01 && std::abs (points[1].i - 0.5f) < 1e-5f
+                  && rig.lastLabel == "Add a point",
+               "D8 double-click inserts at the pointer time with log pitch and intensity interpolation");
+        rig.ed.setTimeGrid (4.0);
+        const juce::ModifierKeys shift (juce::ModifierKeys::shiftModifier);
+        rig.ed.keyPressed (juce::KeyPress (juce::KeyPress::rightKey, shift, 0));
+        rig.ed.keyPressed (juce::KeyPress (juce::KeyPress::upKey, shift, 0));
+        check (points.size() == 3 && std::abs (points[1].t - 3.25) < 1e-5
+                  && std::abs (points[1].freq - 1760.0) < 0.01 && rig.editsStarted == 3,
+               "D8 Shift-arrows nudge the new selection by a time-grid division and an octave");
+        key (rig, juce::KeyPress::deleteKey);
+        check (points.size() == 2 && points[0].t == 1.0 && points[1].t == 5.0
+                  && rig.lastLabel == "Delete points",
+               "D8 Delete removes the selected point only");
+
+        const juce::Point<float> from { rig.ed.timeToX (0.5), rig.ed.freqToY (2200.0) };
+        const juce::Point<float> to { rig.ed.timeToX (5.5), rig.ed.freqToY (300.0) };
+        down (rig, to);
+        drag (rig, from, to);
+        up (rig, from, to);
+        check (rig.editsStarted == 4, "D8 the point marquee opens no transaction");
+        key (rig, juce::KeyPress::deleteKey);
+        check (points.size() == 1 && points.front().t == 1.0 && rig.editsStarted == 5,
+               "D8 deleting a whole marquee preserves the first point and the arc");
+        click (rig, { rig.ed.timeToX (1.0), rig.ed.freqToY (440.0) });
+        key (rig, juce::KeyPress::deleteKey);
+        check (points.size() == 1 && rig.editsStarted == 5, "D8 deleting a lone point is a no-op");
+    }
+
+    {
+        Rig rig;
+        rig.addPointArc (1, 1.0, 440.0);
+        rig.addPointArc (2, 3.0, 440.0);
+        rig.addPointArc (3, 5.0, 440.0);
+        rig.page.arcs[2].mode = 1;
+        rig.ed.setTool (ScoreEditor::Points);
+        const auto pt = [&] (double t) { return juce::Point<float> (rig.ed.timeToX (t), rig.ed.freqToY (440.0)); };
+        click (rig, pt (1.0));
+        click (rig, pt (3.0), juce::ModifierKeys (juce::ModifierKeys::shiftModifier));
+        click (rig, pt (1.0), juce::ModifierKeys (juce::ModifierKeys::ctrlModifier));
+        click (rig, pt (5.0), juce::ModifierKeys (juce::ModifierKeys::shiftModifier));
+        key (rig, juce::KeyPress::rightKey);
+        check (rig.page.arcs[0].points[0].t == 1.0
+                  && std::abs (rig.page.arcs[1].points[0].t - 3.02) < 1e-6
+                  && rig.page.arcs[2].points[0].t == 5.0,
+               "D8 Shift adds, Ctrl toggles, and the point hit test ignores other layers");
+        rig.ed.setLayer (1);
+        rig.ed.setLayer (0);
+        key (rig, juce::KeyPress::rightKey);
+        check (rig.editsStarted == 1, "D8 switching layers clears point selection");
+    }
+
+    if (auto shell = std::make_unique<MainComponent> (true))
+    {
+        shell->setSize (1280, 800);
+        auto& ed = SelfTestAccess::scoreEditor (*shell);
+        ed.setTool (ScoreEditor::Points);
+        const auto& page = shell->pageForTest();
+        std::optional<juce::Point<float>> pos;
+        for (const auto& arc : page.arcs)
+        {
+            if (arc.mode != ed.getLayer()) continue;
+            for (const auto& point : arc.points)
+                if (point.t > 0.5 && point.t < page.durationSec - 0.5 && point.i > 0.0f)
+                {
+                    pos = { ed.timeToX (point.t), ed.freqToY (point.freq) };
+                    if (ed.getLocalBounds().toFloat().reduced (16.0f).contains (*pos)) break;
+                    pos.reset();
+                }
+            if (pos) break;
+        }
+        check (pos.has_value(), "D8 the standalone shell has a visible test point");
+        if (pos)
+        {
+            const auto revision = SelfTestAccess::document (*shell).revision();
+            const auto publications = shell->modelSnapshotPublishCount();
+            const auto undoDepth = shell->undoDepth();
+            ed.mouseDown (event (ed, *pos, {}, false, *pos));
+            ed.mouseUp (event (ed, *pos, {}, false, *pos));
+            check (SelfTestAccess::document (*shell).revision() == revision
+                      && shell->modelSnapshotPublishCount() == publications && shell->undoDepth() == undoDepth,
+                   "D8 point selection does not change revision, publication count or undo history");
+            const juce::ModifierKeys alt (juce::ModifierKeys::altModifier);
+            const auto target = pos->translated (0.0f, 200.0f);
+            ed.mouseDown (event (ed, *pos, alt, false, *pos));
+            ed.mouseDrag (event (ed, target, alt, true, *pos));
+            ed.mouseUp (event (ed, target, alt, true, *pos));
+            check (SelfTestAccess::document (*shell).revision() == revision + 1
+                      && shell->modelSnapshotPublishCount() == publications + 1 && shell->undoDepth() == undoDepth + 1,
+                   "D8 a point edit increments revision, publication count and undo depth once");
+            shell->undo();
+            check (shell->undoDepth() == undoDepth, "D8 the shell can undo the point gesture");
+        }
     }
 
     // --- the scrub ----------------------------------------------------------------------------

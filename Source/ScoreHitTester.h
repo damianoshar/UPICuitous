@@ -32,6 +32,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -42,6 +43,17 @@ namespace upic
 {
     namespace score_hit_test
     {
+        struct PointRef
+        {
+            int arcId;
+            int index;
+
+            bool operator< (const PointRef& other) const
+            {
+                return arcId < other.arcId || (arcId == other.arcId && index < other.index);
+            }
+        };
+
         //================ the hit tester =====================================
         struct ScoreHitTester
         {
@@ -148,6 +160,56 @@ namespace upic
                             best.endpoint = e;
                             best.distance = d;
                         }
+                    }
+                }
+                return best;
+            }
+
+            std::optional<PointRef> pickPoint (juce::Point<float> pos) const
+            {
+                if (! page) return {};
+                float bestDistance = touchSeen ? 16.0f : 7.0f;
+                std::optional<PointRef> best;
+                // At the same screen position, prefer the arc drawn on top.
+                for (auto arc = page->arcs.rbegin(); arc != page->arcs.rend(); ++arc)
+                {
+                    if (arc->mode != layer) continue;
+                    for (int i = 0; i < (int) arc->points.size(); ++i)
+                    {
+                        const auto& pt = arc->points[(size_t) i];
+                        const juce::Point<float> screen { mapper.timeToX (pt.t), mapper.freqToY (pt.freq) };
+                        const float distance = screen.getDistanceFrom (pos);
+                        if (! mapper.plot.expanded (0.5f).contains (screen) || distance >= bestDistance) continue;
+                        bestDistance = distance;
+                        best = PointRef { arc->id, i };
+                    }
+                }
+                return best;
+            }
+
+            // The nearest segment which brackets the pointer's time. A knot
+            // or a vertical segment cannot be split at the same time.
+            std::optional<PointRef> pickPointSegment (juce::Point<float> pos) const
+            {
+                if (! page) return {};
+                const double time = mapper.xToTime (pos.x);
+                float bestDistance = touchSeen ? 20.0f : 12.0f;
+                std::optional<PointRef> best;
+                for (auto arc = page->arcs.rbegin(); arc != page->arcs.rend(); ++arc)
+                {
+                    if (arc->mode != layer) continue;
+                    for (int i = 1; i < (int) arc->points.size(); ++i)
+                    {
+                        const auto& left = arc->points[(size_t) i - 1];
+                        const auto& right = arc->points[(size_t) i];
+                        if (time <= left.t || time >= right.t) continue;
+                        const juce::Line<float> line ({ mapper.timeToX (left.t), mapper.freqToY (left.freq) },
+                                                      { mapper.timeToX (right.t), mapper.freqToY (right.freq) });
+                        juce::Point<float> nearest;
+                        const float distance = line.getDistanceFromPoint (pos, nearest);
+                        if (distance >= bestDistance) continue;
+                        bestDistance = distance;
+                        best = PointRef { arc->id, i };
                     }
                 }
                 return best;

@@ -43,6 +43,7 @@ namespace upic
             // and painted in one final pass, so they always sit above zones/arcs.
             struct OverlayText { juce::String s; upic::TypeStep type; juce::Colour c; int x, y; };
             std::vector<OverlayText> overlay;
+            std::vector<juce::Point<float>> pointHighlights;
 
             // sieve zones: translucent magnetic regions (under the grid)
             if (s.page)
@@ -289,10 +290,20 @@ namespace upic
                     if (sel) c = c.brighter(0.6f);
                     if (arc.muted) c = c.withAlpha(0.25f);
 
+                    const auto pointAt = [&] (int index) -> const ArcPoint&
+                    {
+                        if (s.pointPreview != nullptr)
+                        {
+                            const auto found = s.pointPreview->find ({ arc.id, index });
+                            if (found != s.pointPreview->end()) return found->second;
+                        }
+                        return arc.points[(size_t) index];
+                    };
                     juce::Path p;
                     bool first = true;
-                    for (const auto& pt : arc.points)
+                    for (int i = 0; i < (int) arc.points.size(); ++i)
                     {
+                        const auto& pt = pointAt (i);
                         float x = s.mapper.timeToX (pt.t), y = s.mapper.freqToY (pt.freq);
                         if (first) { p.startNewSubPath(x, y); first = false; }
                         else p.lineTo(x, y);
@@ -301,18 +312,24 @@ namespace upic
                     g.strokePath(p, juce::PathStrokeType(sel ? 3.0f : 2.0f));
 
                     // dots (radius reflects the pressure-intensity curve)
-                    g.setColour(c.brighter(0.3f));
-                    for (const auto& pt : arc.points)
+                    g.setColour (c.brighter (0.3f));
+                    for (int i = 0; i < (int) arc.points.size(); ++i)
                     {
-                        const float rr = 2.5f * (0.35f + 0.65f * juce::jlimit(0.0f, 1.0f, pt.i));
-                        g.fillEllipse((float) s.mapper.timeToX (pt.t) - rr, (float) s.mapper.freqToY (pt.freq) - rr,
-                                      rr * 2.0f, rr * 2.0f);
+                        const auto& pt = pointAt (i);
+                        const juce::Point<float> pos { s.mapper.timeToX (pt.t), s.mapper.freqToY (pt.freq) };
+                        if (s.selectedPoints != nullptr && s.selectedPoints->count ({ arc.id, i }) != 0)
+                        {
+                            if (r.expanded (5.0f).contains (pos)) pointHighlights.push_back (pos);
+                            continue;
+                        }
+                        const float rr = 2.5f * (0.35f + 0.65f * juce::jlimit (0.0f, 1.0f, pt.i));
+                        g.fillEllipse (pos.x - rr, pos.y - rr, rr * 2.0f, rr * 2.0f);
                     }
 
                     // tag at end ("live" marks mic-input arcs)
                     if (!arc.points.empty())
                     {
-                        auto lp = arc.points.back();
+                        const auto& lp = pointAt ((int) arc.points.size() - 1);
                         overlay.push_back({ isLive ? "live e" + juce::String(arc.envelopeId)
                                                    : "v" + juce::String(arc.waveformId) + " e" + juce::String(arc.envelopeId),
                                         upic::type_theme::look().arcTag, c, (int)s.mapper.timeToX (lp.t) - 34, (int)s.mapper.freqToY (lp.freq) - 7 });
@@ -458,6 +475,15 @@ namespace upic
                 g.strokePath (p, juce::PathStrokeType (1.5f, juce::PathStrokeType::beveled,
                                                        juce::PathStrokeType::rounded));
             }
+            if (s.pointIntensityLabel.isNotEmpty())
+            {
+                const auto pos = s.pointIntensityPosition;
+                overlay.push_back ({ s.pointIntensityLabel, upic::type_theme::look().smallBold,
+                    juce::Colour (upic::score_gesture_theme::look().marqueeBorder),
+                    (int) juce::jlimit (r.getX(), juce::jmax (r.getX(), r.getRight() - 92.0f), pos.x + 10.0f),
+                    (int) juce::jlimit (r.getY() + 14.0f, juce::jmax (r.getY() + 14.0f, r.getBottom()), pos.y - 8.0f) });
+            }
+
             // D6: the Measure tool's overlay - the measured line, its two
             // endpoints and the readout label near the pointer. It wears the
             // gesture ink and the marquee border; the model is never touched.
@@ -606,6 +632,14 @@ namespace upic
                 }
             }
 
+            // Keep selected nodes visible over labels and overlapping arcs.
+            if (! pointHighlights.empty())
+            {
+                g.setColour (juce::Colour (upic::score_gesture_theme::look().marqueeBorder));
+                for (const auto& pos : pointHighlights)
+                    g.fillEllipse (pos.x - 5.0f, pos.y - 5.0f, 10.0f, 10.0f);
+            }
+
             // border + hint
             g.setColour(juce::Colour(upic::canvas_theme::look().inspector.border));
             g.drawRect(r, upic::canvas_theme::look().borderWidth);
@@ -635,6 +669,7 @@ namespace upic
                 + "  |  three points or a drag  |  Esc / R-click: cancel  |  Tool=Shape";
             if (s.cutTool) hint = "Cut: click an arc to split  |  drag across an arc to trim or erase  |  drag endpoint to endpoint to join  |  Tool=Cut";
             if (s.stampTool) hint = "Stamp: click to place a copy  |  drag to repeat at the spacing  |  Shift: 0/45/90 lock  |  options: spacing, follow pitch, max copies  |  Tool=Stamp";
+            if (s.selectedPoints != nullptr) hint = "Points: click or marquee  |  double-click: add  |  Alt-drag: intensity  |  arrows: nudge  |  Del: delete";
             if (s.measureTool) hint = "Measure: drag between two points  |  Shift: lock horizontal/vertical  |  Esc / R-click: clear  |  Tool=Measure";
             if (s.sieveOn && s.sieveR != nullptr)
             {

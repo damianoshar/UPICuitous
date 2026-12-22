@@ -1023,6 +1023,7 @@ void MainComponent::buildCombos()
     toolBox.addItem("Cut/Join", 9);
     toolBox.addItem("Stamp", 10);
     toolBox.addItem("Measure", 11);
+    toolBox.addItem("Points", 12);
     toolBox.setSelectedId(1, juce::dontSendNotification);
     toolBox.onChange = [this]{
         score.setTool((ScoreEditor::Tool)(toolBox.getSelectedId() - 1));
