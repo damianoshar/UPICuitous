@@ -1,5 +1,7 @@
 #include "ScoreEditor.h"
 
+#include <cstdlib>
+
 // R5.4: the editing tools - the canvas's controllers. Their bodies are in
 // the header, and the header needs the canvas's own definition.
 #include "ScoreEditingTools.h"
@@ -88,6 +90,8 @@ upic::score_tools::PointerInput ScoreEditor::pointerInput (const juce::MouseEven
 
 void ScoreEditor::bind(upic::Page* p, std::vector<upic::Waveform>* w, double* playhead, std::function<void()> changed)
 {
+        ++layoutContext;
+        if (selectTool->cancelBoxDrag() && gestureTool == selectTool.get()) gestureTool = nullptr;
         pointsTool->reset();
         if (gestureTool == pointsTool.get()) gestureTool = nullptr;
         page = p; waves = w; playheadSec = playhead; onChange = changed;
@@ -139,6 +143,11 @@ juce::Rectangle<float> ScoreEditor::playheadHandleRect() const
 
 void ScoreEditor::setTool(Tool t)
 {
+        if (t != tool)
+        {
+            ++layoutContext;
+            if (selectTool->cancelBoxDrag() && gestureTool == selectTool.get()) gestureTool = nullptr;
+        }
         if (t != tool && polylineInProgress()) cancelPolyline();
         if (t != tool && shapeInProgress()) cancelShape();
         if (t != tool && cutTool) cutTool->cancel();
@@ -299,6 +308,7 @@ void ScoreEditor::setLayer(int m)
         m = juce::jlimit(0, 3, m);
         if (layer == m) return;
         layer = m;
+        ++layoutContext;
         pointsTool->reset();
         selArcs.clear();
         lastTouchedArcId = -1;
@@ -1407,6 +1417,7 @@ void ScoreEditor::paint(juce::Graphics& g)
     s.marqueeRect = marqueeRect();
     if (tool == Points) pointsTool->applyRenderState (s);
     else s.scrubGrip = timeStripHitRect();
+    if (tool == Select) selectTool->applyRenderState (s);
 
     // D4: the symmetry copies the open gesture would add, and the mirror
     // axes. This only builds the preview; the model is never touched.
@@ -1443,7 +1454,8 @@ void ScoreEditor::resized()
 
 void ScoreEditor::beginArcMenu (juce::Point<float> pos)
 {
-        const int id = hitTester().pickArc (pos);
+        int id = hitTester().pickArc (pos);
+        if (id < 0 && tool == Select && selectTool->boxHit (pos)) id = getSelectedArc();
         if (id >= 0)
         {
                 // D3: a right-click on one of several selected arcs keeps the
@@ -1499,7 +1511,8 @@ void ScoreEditor::mouseDown(const juce::MouseEvent& e)
         }
 
         // centre line: press inside the scrub target (any tool)
-        if (tool != Points && ! e.mods.isRightButtonDown() && timeStripHitRect().contains(e.position))
+        if (tool != Points && ! e.mods.isRightButtonDown() && timeStripHitRect().contains(e.position)
+            && (tool != Select || ! selectTool->boxHit (e.position)))
         {
             scrubbing = true;
             scrubDragged = false;
@@ -1626,6 +1639,20 @@ bool ScoreEditor::keyPressed(const juce::KeyPress& k)
         const int code = k.getKeyCode();
 
         if (tool == Points && pointsTool->keyPressed (k)) return true;
+        if (tool == Select)
+        {
+            if (code == juce::KeyPress::escapeKey)
+            {
+                if (selectTool->cancelBoxDrag() || movingArc)
+                {
+                    if (movingArc) selectTool->cancel();
+                    gestureTool = nullptr;
+                    repaint();
+                    return true;
+                }
+            }
+            if (layoutShortcut (k)) return true;
+        }
 
         // D1: while a polyline is being placed, its keys own the gesture.
         if (polylineInProgress())
@@ -2057,11 +2084,201 @@ void ScoreEditor::dragZoneTo(juce::Point<float> pos)
         }
     }
 
+namespace
+{
+    using LayoutCommand = upic::arc_layout::Command;
+
+    constexpr struct
+    {
+        LayoutCommand command;
+        char key;
+        const char* text;
+        size_t minimumSelection;
+        bool needsGrid;
+    } selectionLayoutCommands[] {
+        { LayoutCommand::playhead,   'L', "Align starts to playhead", 1, false },
+        { LayoutCommand::grid,       'G', "Align starts to time grid", 1, true },
+        { LayoutCommand::earliest,   'J', "Align starts to each other", 2, false },
+        { LayoutCommand::distribute, 'E', "Distribute starts evenly", 3, false },
+        { LayoutCommand::quantise,   'Q', "Quantise starts to time grid", 1, true },
+        { LayoutCommand::array,      'R', "Array / echo...", 1, false }
+    };
+
+    std::optional<double> arrayParameter (const juce::String& text)
+    {
+        const auto trimmed = text.trim();
+        const auto* start = trimmed.toRawUTF8();
+        char* end = nullptr;
+        const double value = std::strtod (start, &end);
+        if (end == start || *end != '\0' || ! std::isfinite (value)) return {};
+        return value;
+    }
+}
+
+upic::ArcRefs ScoreEditor::layoutSelection()
+{
+        upic::ArcRefs arcs;
+        if (! page) return arcs;
+        for (auto& arc : page->arcs)
+            if (arcInLayer (arc) && isSel (arc.id) && ! arc.points.empty()) arcs.push_back (&arc);
+        return arcs;
+}
+
+bool ScoreEditor::layoutShortcut (const juce::KeyPress& key)
+{
+        const auto mods = key.getModifiers();
+        if (! mods.isShiftDown() || ! (mods.isCommandDown() || mods.isCtrlDown()) || mods.isAltDown())
+            return false;
+        const int code = key.getKeyCode();
+        for (const auto& entry : selectionLayoutCommands)
+        {
+            if (code != entry.key && code != entry.key + ('a' - 'A')) continue;
+            layoutArcs (entry.command);
+            return true;
+        }
+        return false;
+}
+
+void ScoreEditor::layoutArcs (LayoutCommand command)
+{
+        if (selectTool->cancelBoxDrag() && gestureTool == selectTool.get()) gestureTool = nullptr;
+        if (movingArc && gestureTool == selectTool.get())
+        {
+            selectTool->cancel();
+            gestureTool = nullptr;
+        }
+        const auto arcs = layoutSelection();
+        const auto entry = std::find_if (std::begin (selectionLayoutCommands), std::end (selectionLayoutCommands),
+                                        [command] (const auto& row) { return row.command == command; });
+        if (entry == std::end (selectionLayoutCommands) || arcs.size() < entry->minimumSelection) return;
+        if (entry->needsGrid && timeGrid <= 0.0)
+        {
+            notice ("Set a time grid first");
+            return;
+        }
+        if (command == LayoutCommand::array)
+        {
+            showArrayDialog();
+            return;
+        }
+
+        std::vector<upic::arc_layout::Timing> timings;
+        for (const auto* arc : arcs) timings.push_back ({ arc->startTime(), arc->endTime() });
+        const double playhead = playheadNow();
+        if (command == LayoutCommand::playhead && ! std::isfinite (playhead)) return;
+        const auto starts = upic::arc_layout::starts (timings, command, page->durationSec, playhead, timeGrid);
+        std::vector<double> shifts;
+        for (size_t i = 0; i < arcs.size(); ++i) shifts.push_back (starts[i] - timings[i].start);
+        if (std::none_of (shifts.begin(), shifts.end(), [] (double dt) { return std::abs (dt) > 1e-12; })) return;
+        beginGesture (entry->text);
+        {
+            const juce::ScopedLock lock (modelLock != nullptr ? *modelLock : dummyLock);
+            for (size_t i = 0; i < arcs.size(); ++i)
+            {
+                if (std::abs (shifts[i]) <= 1e-12) continue;
+                for (auto& point : arcs[i]->points)
+                    point.t = std::clamp (point.t + shifts[i], 0.0, page->durationSec);
+            }
+        }
+        notify();
+        commitGesture();
+}
+
+void ScoreEditor::showArrayDialog()
+{
+        auto* window = new juce::AlertWindow ("Array / echo", "Count includes the original selection.",
+                                              juce::MessageBoxIconType::NoIcon, this);
+        window->addTextEditor ("count", "1", "Count");
+        window->addTextEditor ("interval", juce::String (timeGrid > 0.0 ? 1.0 / timeGrid : 0.25, 6), "Interval (seconds)");
+        window->addTextEditor ("pitch", "0", "Pitch step (semitones)");
+        window->addButton ("Apply", 1, juce::KeyPress (juce::KeyPress::returnKey));
+        window->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+        const juce::Component::SafePointer<ScoreEditor> safe (this);
+        const juce::Component::SafePointer<juce::AlertWindow> dialog (window);
+        const auto context = layoutContext;
+        const auto selected = selArcs;
+        window->enterModalState (true, juce::ModalCallbackFunction::create ([safe, dialog, context, selected] (int result)
+        {
+            if (result != 1 || safe == nullptr || dialog == nullptr
+                || safe->layoutContext != context || safe->selArcs != selected) return;
+            const auto count = arrayParameter (dialog->getTextEditorContents ("count"));
+            const auto interval = arrayParameter (dialog->getTextEditorContents ("interval"));
+            const auto pitch = arrayParameter (dialog->getTextEditorContents ("pitch"));
+            if (! count || *count < 1.0 || *count != std::floor (*count)
+                || *count > upic::limits::kMaxArcsPerPage || ! interval || *interval < 0.0
+                || ! pitch || std::abs (*pitch) > 120.0)
+            {
+                safe->notice ("Enter a whole count of 1 to 4000, a nonnegative interval and a pitch step within 120 semitones");
+                return;
+            }
+            safe->arrayArcs ((int) *count, *interval, *pitch);
+        }), true);
+}
+
+void ScoreEditor::arrayArcs (int totalCount, double seconds, double semitones)
+{
+        if (totalCount <= 1 || ! std::isfinite (seconds) || seconds < 0.0
+            || ! std::isfinite (semitones) || std::abs (semitones) > 120.0
+            || (seconds == 0.0 && semitones == 0.0)) return;
+        const auto arcs = layoutSelection();
+        if (arcs.empty()) return;
+        const size_t count = arcs.size() * (size_t) (totalCount - 1);
+        if (count + page->arcs.size() > (size_t) upic::limits::kMaxArcsPerPage
+            || page->nextArcId < 1 || page->nextArcId > upic::limits::kMaxItemId
+            || count > (size_t) (upic::limits::kMaxItemId - page->nextArcId + 1))
+        {
+            notice ("The array would exceed the page's arc or ID limit");
+            return;
+        }
+
+        const auto frame = page->frame();
+        std::vector<upic::Arc> copies;
+        std::vector<int> selected;
+        copies.reserve (count);
+        selected.reserve (count);
+        int nextId = page->nextArcId;
+        for (int repeat = 1; repeat < totalCount; ++repeat)
+        {
+            // Offsets beyond the page have the same bounded destination.
+            const double offset = std::min (seconds, frame.duration) * repeat;
+            for (const auto* source : arcs)
+            {
+                copies.push_back (upic::arc_layout::arrayCopy (*source, frame, nextId, offset, semitones * repeat));
+                selected.push_back (nextId++);
+            }
+        }
+        beginGesture ("Array selected arcs");
+        {
+            const juce::ScopedLock lock (modelLock != nullptr ? *modelLock : dummyLock);
+            page->arcs.reserve (page->arcs.size() + copies.size());
+            for (auto& copy : copies) page->arcs.push_back (std::move (copy));
+            page->nextArcId = nextId;
+        }
+        selArcs = std::move (selected);
+        touchArc (selArcs.back());
+        notify();
+        if (onSelect) onSelect (getSelectedArc());
+        commitGesture();
+}
+
 void ScoreEditor::showArcMenu(int id)
 {
         touchArc (id);
         juce::PopupMenu m;
         m.addItem(1, "Duplicate");
+        const auto count = layoutSelection().size();
+        juce::PopupMenu layout;
+        for (const auto& entry : selectionLayoutCommands)
+        {
+#if JUCE_MAC
+            const juce::String shortcut = "Cmd+Shift+";
+#else
+            const juce::String shortcut = "Ctrl+Shift+";
+#endif
+            const juce::String label = juce::String (entry.text) + "  (" + shortcut + juce::String::charToString (entry.key) + ")";
+            layout.addItem ((int) entry.command, label, count >= entry.minimumSelection && (! entry.needsGrid || timeGrid > 0.0));
+        }
+        m.addSubMenu ("Layout", layout, count != 0);
         {
             bool muted = false;
             if (auto* a = findArc(id)) muted = a->muted;
@@ -2093,10 +2310,18 @@ void ScoreEditor::showArcMenu(int id)
         if (fillConvertMenu && onConvertCommand)
             m.addItem(convertMenuItem, "Convert as...");
         juce::Component::SafePointer<ScoreEditor> sp(this);
+        const auto context = layoutContext;
+        const auto selected = selArcs;
         m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this),
-                        [sp, id](int result)
+                        [sp, id, context, selected](int result)
         {
             if (sp == nullptr || result == 0) return;
+            if (result >= (int) LayoutCommand::playhead && result <= (int) LayoutCommand::array)
+            {
+                if (sp->layoutContext == context && sp->selArcs == selected)
+                    sp->layoutArcs ((LayoutCommand) result);
+                return;
+            }
             switch (result)
             {
                 case 1: sp->duplicateSelected(); break;

@@ -346,6 +346,37 @@ void upic::runArcGeometryChecks (upic::SelfTest& t)
         check (true, "the alignment of an empty scope does nothing");
     }
 
+    // Selection layout works on starts and keeps each arc's duration.
+    {
+        using namespace upic::arc_layout;
+        const auto close = [] (double a, double b) { return std::abs (a - b) < 1e-8; };
+        const std::vector<Timing> arcs { { 1.12, 2.12 }, { 5.13, 6.13 }, { 6.87, 7.87 } };
+        check (starts (arcs, Command::playhead, 8.0, 7.5, 4.0) == std::vector<double> { 7.0, 7.0, 7.0 },
+               "D9 aligning to the playhead respects the longest arc at the page edge");
+        check (starts (arcs, Command::grid, 8.0, 0.0, 4.0) == std::vector<double> { 1.0, 1.0, 1.0 },
+               "D9 aligning to grid uses one common grid start");
+        check (starts (arcs, Command::earliest, 8.0, 0.0, 0.0) == std::vector<double> { 1.12, 1.12, 1.12 },
+               "D9 align to each other uses the earliest start");
+        check (starts (arcs, Command::quantise, 8.0, 0.0, 4.0) == std::vector<double> { 1.0, 5.25, 6.75 },
+               "D9 quantise rounds each start on its own");
+        const auto distributed = starts (arcs, Command::distribute, 8.0, 0.0, 0.0);
+        check (close (distributed[0], 1.12) && close (distributed[1], 3.995) && close (distributed[2], 6.87),
+               "D9 distribute keeps the start span and spaces starts evenly");
+        const std::vector<Timing> longMiddle { { 1.0, 2.0 }, { 2.0, 7.0 }, { 7.0, 8.0 } };
+        check (starts (longMiddle, Command::distribute, 8.0, 0.0, 0.0) == std::vector<double> { 1.0, 3.0, 5.0 },
+               "D9 distribute reduces spacing uniformly when a longer arc would run over the page");
+
+        upic::Arc source;
+        source.id = 7;
+        source.waveformId = 3;
+        source.points = { { 1.0, 440.0, 0.25f }, { 2.0, 880.0, 0.75f } };
+        const auto copy = arrayCopy (source, upic::ArcFrame { 8.0, 220.0, 1200.0 }, 9, 20.0, 12.0);
+        check (copy.id == 9 && copy.waveformId == 3 && copy.startTime() == 7.0 && copy.endTime() == 8.0
+                  && close (copy.points[0].freq, 880.0) && close (copy.points[1].freq, 1200.0)
+                  && copy.points[0].i == 0.25f,
+               "D9 array copies preserve arc material and duration, transpose, and stay in the page");
+    }
+
     // --- the repeat --------------------------------------------------------
     {
         upic::Arc a;

@@ -886,6 +886,120 @@ void upic::runEditingToolChecks (SelfTest& t)
                juce::String (rig.ed.getSelectedZone()));
     }
 
+    // D9 selection transforms preview the full curve and commit once.
+    {
+        Rig rig;
+        rig.addPointArc (1, 2.0, 220.0);
+        auto& points = rig.page.arcs.front().points;
+        points.push_back ({ 4.0, 880.0, 0.4f });
+        rig.page.pitchLo = 110.0;
+        rig.page.pitchHi = 3520.0;
+        rig.ed.setTool (ScoreEditor::Select);
+        rig.ed.setSelectedArc (1);
+        const auto at = [&] (double t, double pitch)
+        {
+            return juce::Point<float> { rig.ed.timeToX (t), rig.ed.freqToY (pitch) };
+        };
+        const auto handle = at (4.0, 880.0);
+        juce::Image image (juce::Image::RGB, 800, 400, true, juce::SoftwareImageType());
+        {
+            juce::Graphics graphics (image);
+            rig.ed.paint (graphics);
+        }
+        check (image.getPixelAt ((int) handle.x, (int) handle.y)
+                    == juce::Colour (upic::score_gesture_theme::look().marqueeBorder)
+                  && rig.editsStarted == 0,
+               "D9 the corner handle renders without opening a transaction");
+        const auto to = at (5.0, 1760.0);
+        down (rig, handle);
+        drag (rig, to, handle);
+        check (points[1].t == 4.0 && points[1].freq == 880.0 && rig.editsStarted == 0,
+               "D9 a handle preview leaves the document alone");
+        up (rig, to, handle);
+        check (points[0].t == 2.0 && points[0].freq == 220.0
+                  && std::abs (points[1].t - 5.0) < 1e-6 && std::abs (points[1].freq - 1760.0) < 0.01
+                  && points[1].i == 0.4f && rig.editsStarted == 1 && rig.editsEnded == 1
+                  && rig.lastLabel == "Scale selected arcs",
+               "D9 scaling keeps the opposite corner fixed and uses logarithmic pitch");
+
+        const auto newHandle = at (points[1].t, points[1].freq);
+        const auto wider = at (6.0, points[1].freq);
+        const juce::ModifierKeys shift (juce::ModifierKeys::shiftModifier);
+        down (rig, newHandle, shift);
+        drag (rig, wider, newHandle, shift);
+        up (rig, wider, newHandle, shift);
+        const double timeScale = (points[1].t - 2.0) / 3.0;
+        const double pitchScale = std::log2 (points[1].freq / 220.0) / 3.0;
+        check (std::abs (timeScale - pitchScale) < 1e-6 && timeScale > 1.2 && rig.editsStarted == 2,
+               "D9 Shift scales time and log pitch by the same factor");
+
+        const auto corner = at (points[1].t, points[1].freq);
+        down (rig, corner);
+        drag (rig, corner.translated (600.0f, -300.0f), corner);
+        key (rig, juce::KeyPress::escapeKey);
+        up (rig, corner, corner);
+        check (rig.editsStarted == 2 && at (points[1].t, points[1].freq) == corner,
+               "D9 Escape discards the handle preview without an undo step");
+        down (rig, corner);
+        up (rig, corner, corner);
+        check (rig.editsStarted == 2, "D9 clicking a handle without moving is a no-op");
+        down (rig, corner);
+        const auto outside = corner.translated (600.0f, -300.0f);
+        drag (rig, outside, corner);
+        up (rig, outside, corner);
+        check (std::abs (points[1].t - 8.0) < 1e-6 && std::abs (points[1].freq - 3520.0) < 0.01
+                  && points[0].t <= points[1].t,
+               "D9 scaling stops at both page limits and preserves time order");
+
+        const auto interior = at (5.0, 260.0);
+        const auto left = at (4.0, 260.0);
+        down (rig, interior);
+        drag (rig, left, interior);
+        up (rig, left, interior);
+        check (std::abs (points[0].t - 1.0) < 1e-6 && std::abs (points[1].t - 7.0) < 1e-6
+                  && points[0].freq == 220.0 && rig.lastLabel == "Move the arc",
+               "D9 dragging inside the box away from the arc translates the whole selection");
+    }
+
+    {
+        Rig rig;
+        rig.addPointArc (1, 1.12, 440.0);
+        rig.addPointArc (2, 4.13, 440.0);
+        rig.addPointArc (3, 5.87, 440.0);
+        rig.page.nextArcId = 4;
+        rig.ed.setTool (ScoreEditor::Select);
+        rig.ed.setSelectedArcs ({ 1, 2, 3 });
+        rig.ed.setTimeGrid (4.0);
+        const juce::ModifierKeys shortcut (juce::ModifierKeys::commandModifier | juce::ModifierKeys::shiftModifier);
+        const auto press = [&] (int code) { return rig.ed.keyPressed (juce::KeyPress (code, shortcut, 0)); };
+        const auto time = [&] (size_t i) { return rig.page.arcs[i].startTime(); };
+        check (press ('Q') && time (0) == 1.0 && time (1) == 4.25 && time (2) == 5.75
+                  && rig.editsStarted == 1 && rig.editsEnded == 1,
+               "D9 the quantise shortcut commits all selected arcs in one transaction");
+        press ('E');
+        check (time (1) == 3.375 && rig.editsStarted == 2, "D9 the distribute shortcut commits the middle start");
+        rig.playhead = 2.5;
+        press ('L');
+        check (time (0) == 2.5 && time (1) == 2.5 && time (2) == 2.5 && rig.editsStarted == 3,
+               "D9 the playhead shortcut aligns all starts in one transaction");
+        press ('G');
+        check (rig.editsStarted == 3, "D9 re-aligning arcs already on the grid opens no transaction");
+
+        SelfTestAccess::arrayArcs (rig.ed, 1, 1.0, 12.0);
+        SelfTestAccess::arrayArcs (rig.ed, upic::limits::kMaxArcsPerPage, 1.0, 12.0);
+        check (rig.page.arcs.size() == 3 && rig.page.nextArcId == 4 && rig.editsStarted == 3
+                  && rig.lastNotice.isNotEmpty(),
+               "D9 the array default is a no-op and overflow leaves all arcs and IDs untouched");
+        SelfTestAccess::arrayArcs (rig.ed, 3, 1.0, 12.0);
+        check (rig.page.arcs.size() == 9 && rig.page.nextArcId == 10 && rig.editsStarted == 4 && rig.editsEnded == 4
+                  && rig.ed.getSelectedArcs().size() == 6,
+               "D9 the array adds all repeats with fresh IDs in one transaction");
+        check (rig.page.arcs[3].id == 4 && rig.page.arcs[6].id == 7
+                  && time (3) == 3.5 && time (6) == 4.5
+                  && std::abs (rig.page.arcs[6].points[0].freq - 1760.0) < 0.01,
+               "D9 successive repeats accumulate interval and semitone steps");
+    }
+
     // Points uses its own selection and keeps the model untouched until release.
     {
         Rig rig;

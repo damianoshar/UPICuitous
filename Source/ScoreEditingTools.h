@@ -430,13 +430,42 @@ namespace upic
         public:
             explicit SelectTool (ScoreEditor& ed) : editor (ed) {}
 
+            void applyRenderState (score_render::State& state) const
+            {
+                if (boxDrag && ! preview.empty()) state.selectionPreview = &preview;
+                state.selectionBox = selectionBox (state.selectionPreview);
+            }
+
+            bool boxHit (juce::Point<float> pos) const
+            {
+                const auto box = selectionBox (nullptr);
+                return box.contains (pos) || editor.hitTester().pickSelectionHandle (pos, box).has_value();
+            }
+
+            bool cancelBoxDrag()
+            {
+                if (! boxDrag) return false;
+                clearBoxDrag();
+                return true;
+            }
+
             void begin (const PointerInput& in) override
             {
                 if (in.mods.isRightButtonDown()) { editor.beginArcMenu (in.position); return; }
 
                 const bool ctrl  = in.mods.isCtrlDown() || in.mods.isCommandDown();
                 const bool shift = in.mods.isShiftDown();
-                const int hit = editor.hitTester().pickArc (in.position);
+                const auto tester = editor.hitTester();
+                const int hit = tester.pickArc (in.position);
+                const auto box = selectionBox (nullptr);
+                const auto handle = tester.pickSelectionHandle (in.position, box);
+                // Direct arc drags keep their live audition. The handles
+                // and the empty interior of the box use a visual preview.
+                if (! ctrl && (handle || (! shift && hit < 0 && box.contains (in.position))))
+                {
+                    startBoxDrag (in.position, handle);
+                    return;
+                }
 
                 if (hit >= 0)
                 {
@@ -486,6 +515,11 @@ namespace upic
 
             void update (const PointerInput& in) override
             {
+                if (boxDrag)
+                {
+                    updateBoxDrag (in);
+                    return;
+                }
                 if (editor.selectingMarquee)
                 {
                     editor.marqueeCur = in.position;
@@ -549,8 +583,26 @@ namespace upic
                 }
             }
 
-            void end (const PointerInput&) override
+            void end (const PointerInput& in) override
             {
+                if (boxDrag)
+                {
+                    if (in.position != editor.moveStartPos || ! preview.empty()) updateBoxDrag (in);
+                    auto changed = std::move (preview);
+                    const bool scaling = boxHandle.has_value();
+                    clearBoxDrag();
+                    if (changed.empty()) return;
+                    editor.beginGesture (scaling ? "Scale selected arcs" : "Move the arc");
+                    {
+                        const juce::ScopedLock lock (editor.modelLock != nullptr ? *editor.modelLock : editor.dummyLock);
+                        for (auto& arc : editor.page->arcs)
+                            if (auto found = changed.find (arc.id); found != changed.end())
+                                arc.points = std::move (found->second);
+                    }
+                    editor.notify();
+                    editor.commitGesture();
+                    return;
+                }
                 if (editor.selectingMarquee)
                 {
                     editor.selectingMarquee = false;
@@ -590,6 +642,9 @@ namespace upic
 
             void cancel() override
             {
+                if (cancelBoxDrag()) return;
+                editor.selectingMarquee = false;
+                if (editor.movingArc && editor.onArcEditingChanged) editor.onArcEditingChanged (false);
                 editor.movingArc = false;
                 // R5.5: the gesture is cancelled - the arcs go back to where
                 // they were, and the transaction is closed and dropped.
@@ -600,6 +655,83 @@ namespace upic
 
         private:
             ScoreEditor& editor;
+
+            using PointLists = std::map<int, std::vector<ArcPoint>>;
+            PointLists preview;
+            ArcBounds boxBounds;
+            std::optional<score_hit_test::SelectionHandle> boxHandle;
+            bool boxDrag = false;
+
+            juce::Rectangle<float> selectionBox (const PointLists* changed) const
+            {
+                if (! editor.page || editor.selArcs.empty()) return {};
+                ArcBounds bounds;
+                const auto frame = editor.page->frame();
+                for (const auto& arc : editor.page->arcs)
+                {
+                    if (! editor.arcInLayer (arc) || ! editor.isSel (arc.id)) continue;
+                    const auto* points = &arc.points;
+                    if (changed != nullptr)
+                    {
+                        const auto found = changed->find (arc.id);
+                        if (found != changed->end()) points = &found->second;
+                    }
+                    for (const auto& point : *points) arc_layout::include (bounds, point, frame);
+                }
+                return score_hit_test::selectionBox (bounds, frame, editor.coordinateMapper());
+            }
+
+            void startBoxDrag (juce::Point<float> pos, std::optional<score_hit_test::SelectionHandle> handle)
+            {
+                editor.moveStartPos = pos;
+                editor.moveStartMap.clear();
+                boxBounds = {};
+                const auto frame = editor.page->frame();
+                const juce::ScopedLock lock (editor.modelLock != nullptr ? *editor.modelLock : editor.dummyLock);
+                for (const auto& arc : editor.page->arcs)
+                {
+                    if (! editor.arcInLayer (arc) || ! editor.isSel (arc.id)) continue;
+                    editor.moveStartMap.emplace (arc.id, arc.points);
+                    for (const auto& point : arc.points) arc_layout::include (boxBounds, point, frame);
+                }
+                boxHandle = handle;
+                boxDrag = true;
+            }
+
+            void updateBoxDrag (const PointerInput& in)
+            {
+                const auto mapper = editor.coordinateMapper();
+                const auto frame = editor.page->frame();
+                const auto delta = (in.position - editor.moveStartPos) * (in.mods.isAltDown() ? 0.25f : 1.0f);
+                const double dx = (double) delta.x / std::max (1.0f, mapper.plot.getWidth()) / mapper.timeZoom;
+                const double dy = -(double) delta.y / std::max (1.0f, mapper.plot.getHeight()) / mapper.freqZoom;
+                const auto handle = boxHandle.value_or (score_hit_test::SelectionHandle { 0, 0 });
+                const auto transform = arc_layout::selectionTransform (boxBounds, handle.x, handle.y, dx, dy,
+                                                                       in.mods.isShiftDown(), ! boxHandle);
+                preview.clear();
+                for (const auto& [id, source] : editor.moveStartMap)
+                {
+                    auto points = source;
+                    bool changed = false;
+                    for (auto& point : points)
+                    {
+                        const auto updated = transform.apply (point, frame);
+                        changed = changed || updated.t != point.t || updated.freq != point.freq;
+                        point = updated;
+                    }
+                    if (changed) preview.emplace (id, std::move (points));
+                }
+                editor.repaint();
+            }
+
+            void clearBoxDrag()
+            {
+                boxDrag = false;
+                boxHandle.reset();
+                preview.clear();
+                editor.moveStartMap.clear();
+                editor.repaint();
+            }
 
             // Did the move really move something? The arcs are compared with
             // the state the move started from.

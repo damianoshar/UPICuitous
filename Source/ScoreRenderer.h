@@ -116,6 +116,8 @@ namespace upic
             bool measureDragging = false;
             juce::Point<float> measureA, measureB;
             juce::String measureLabel;
+            juce::Rectangle<float> selectionBox;
+            const std::map<int, std::vector<ArcPoint>>* selectionPreview = nullptr;
             const std::set<score_hit_test::PointRef>* selectedPoints = nullptr;
             const std::map<score_hit_test::PointRef, ArcPoint>* pointPreview = nullptr;
             juce::String pointIntensityLabel;

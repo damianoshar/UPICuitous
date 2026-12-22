@@ -290,6 +290,12 @@ namespace upic
                     if (sel) c = c.brighter(0.6f);
                     if (arc.muted) c = c.withAlpha(0.25f);
 
+                    const auto* points = &arc.points;
+                    if (s.selectionPreview != nullptr)
+                    {
+                        const auto found = s.selectionPreview->find (arc.id);
+                        if (found != s.selectionPreview->end()) points = &found->second;
+                    }
                     const auto pointAt = [&] (int index) -> const ArcPoint&
                     {
                         if (s.pointPreview != nullptr)
@@ -297,7 +303,7 @@ namespace upic
                             const auto found = s.pointPreview->find ({ arc.id, index });
                             if (found != s.pointPreview->end()) return found->second;
                         }
-                        return arc.points[(size_t) index];
+                        return (*points)[(size_t) index];
                     };
                     juce::Path p;
                     bool first = true;
@@ -632,6 +638,20 @@ namespace upic
                 }
             }
 
+            if (! s.selectionBox.isEmpty() && s.selectionBox.expanded (4.0f).intersects (r))
+            {
+                const juce::Graphics::ScopedSaveState clip (g);
+                g.reduceClipRegion (r.getSmallestIntegerContainer());
+                const auto accent = juce::Colour (upic::score_gesture_theme::look().marqueeBorder);
+                g.setColour (accent);
+                g.drawRect (s.selectionBox, 1.0f);
+                for (const auto handle : score_hit_test::selectionHandles)
+                {
+                    const auto pos = handle.centre (s.selectionBox);
+                    g.fillRect (pos.x - 3.0f, pos.y - 3.0f, 6.0f, 6.0f);
+                }
+            }
+
             // Keep selected nodes visible over labels and overlapping arcs.
             if (! pointHighlights.empty())
             {
@@ -669,6 +689,7 @@ namespace upic
                 + "  |  three points or a drag  |  Esc / R-click: cancel  |  Tool=Shape";
             if (s.cutTool) hint = "Cut: click an arc to split  |  drag across an arc to trim or erase  |  drag endpoint to endpoint to join  |  Tool=Cut";
             if (s.stampTool) hint = "Stamp: click to place a copy  |  drag to repeat at the spacing  |  Shift: 0/45/90 lock  |  options: spacing, follow pitch, max copies  |  Tool=Stamp";
+            if (! s.selectionBox.isEmpty()) hint = "Select: drag inside to move  |  handles: scale  |  Shift: lock aspect  |  R-click: layout";
             if (s.selectedPoints != nullptr) hint = "Points: click or marquee  |  double-click: add  |  Alt-drag: intensity  |  arrows: nudge  |  Del: delete";
             if (s.measureTool) hint = "Measure: drag between two points  |  Shift: lock horizontal/vertical  |  Esc / R-click: clear  |  Tool=Measure";
             if (s.sieveOn && s.sieveR != nullptr)

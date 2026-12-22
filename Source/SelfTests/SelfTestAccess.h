@@ -893,6 +893,11 @@ struct SelfTestAccess
 
     // D3: the Cut tool's model commands, driven directly for the refusal and
     // invariant checks; the suite also drives the tool with pointer events.
+    static void arrayArcs (ScoreEditor& ed, int count, double seconds, double semitones)
+    {
+        ed.arrayArcs (count, seconds, semitones);
+    }
+
     static bool splitArcAt (ScoreEditor& ed, int id, double t)
     {
         return ed.splitArcAt (id, t);

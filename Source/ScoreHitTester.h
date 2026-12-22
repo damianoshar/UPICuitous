@@ -31,6 +31,7 @@
 #include <JuceHeader.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <optional>
 #include <utility>
@@ -54,6 +55,31 @@ namespace upic
             }
         };
 
+        struct SelectionHandle
+        {
+            int x, y;
+
+            juce::Point<float> centre (juce::Rectangle<float> box) const
+            {
+                return { box.getCentreX() + (float) x * box.getWidth() * 0.5f,
+                         box.getCentreY() - (float) y * box.getHeight() * 0.5f };
+            }
+        };
+
+        inline constexpr std::array<SelectionHandle, 8> selectionHandles
+            {{ {-1, -1}, {-1, 1}, {1, -1}, {1, 1}, {-1, 0}, {1, 0}, {0, -1}, {0, 1} }};
+
+        inline juce::Rectangle<float> selectionBox (const ArcBounds& bounds, const ArcFrame& frame,
+                                                     const score_coordinates::ScoreCoordinateMapper& mapper)
+        {
+            if (! bounds.valid) return {};
+            const juce::Rectangle<float> points (
+                { mapper.timeToX (frame.denormX (bounds.x0)), mapper.freqToY (frame.denormY (bounds.y1)) },
+                { mapper.timeToX (frame.denormX (bounds.x1)), mapper.freqToY (frame.denormY (bounds.y0)) });
+            return points.withSizeKeepingCentre (std::max (20.0f, points.getWidth()),
+                                                 std::max (20.0f, points.getHeight()));
+        }
+
         //================ the hit tester =====================================
         struct ScoreHitTester
         {
@@ -70,6 +96,23 @@ namespace upic
             // A touch pointer has been seen: the grab band is wider (fat
             // fingers, no hover).
             bool touchSeen = false;
+
+            std::optional<SelectionHandle> pickSelectionHandle (juce::Point<float> pos,
+                                                                  juce::Rectangle<float> box) const
+            {
+                if (box.isEmpty()) return {};
+                const float radius = touchSeen ? 10.0f : 7.0f;
+                std::optional<SelectionHandle> hit;
+                float bestDistance = radius;
+                for (const auto handle : selectionHandles)
+                {
+                    const float distance = handle.centre (box).getDistanceFrom (pos);
+                    if (distance >= bestDistance) continue;
+                    bestDistance = distance;
+                    hit = handle;
+                }
+                return hit;
+            }
 
             // -- the arcs ------------------------------------------------------
             // All arcs whose polyline passes within maxD pixels of pos, nearest

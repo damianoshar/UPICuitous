@@ -513,7 +513,7 @@ private:
     std::unique_ptr<upic::score_tools::EditingTool> lineTool;
     std::unique_ptr<upic::score_tools::EditingTool> polylineTool;
     std::unique_ptr<upic::score_tools::EditingTool> shapeTool;
-    std::unique_ptr<upic::score_tools::EditingTool> selectTool;
+    std::unique_ptr<upic::score_tools::SelectTool> selectTool;
     std::unique_ptr<upic::score_tools::EditingTool> eraseTool;
     std::unique_ptr<upic::score_tools::EditingTool> zoneTool;
     std::unique_ptr<upic::score_tools::EditingTool> cutTool;
@@ -795,6 +795,12 @@ private:
     void dragZoneTo (juce::Point<float> pos);
 
     void showArcMenu(int id);
+    bool layoutShortcut (const juce::KeyPress&);
+    void layoutArcs (upic::arc_layout::Command);
+    void showArrayDialog();
+    void arrayArcs (int totalCount, double seconds, double semitones);
+    upic::ArcRefs layoutSelection();
+    unsigned layoutContext = 0;
 
     // Zone-menu action ids are declared with the public test hooks above.
 
