@@ -41,6 +41,8 @@ inline const ButtonMapping buttonMappings[] = {
     {"toolOptionsBtn", "settings"},
     // D16: the waveform editor's compact tools opener
     {"waveToolsBtn", "more-horizontal"},
+    // D17: the envelope editor's compact tools opener
+    {"envToolsBtn", "more-horizontal"},
     // The collapse controls (the permanent strip)
     {"closePanelsBtn", "x"}, {"collapseToolsBtn", "panel-bottom"},
     {"hideLayersBtn", "layers"}, {"closeAllToolsBtn", "x"},

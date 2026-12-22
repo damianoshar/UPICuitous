@@ -32,6 +32,7 @@
 #include "HintsDrawer.h"     // P5: the hints panel's second place (the drawer)
 #include "ToolOptionsPopup.h" // D2: the drawing tools' compact options card
 #include "WaveformToolsPopup.h" // D16: the waveform editor's tools card
+#include "EnvelopeToolsPopup.h" // D17: the envelope editor's tools card
 #include "FreqTableEditor.h"
 #include "AmpTableEditor.h"
 #include "GroupPanel.h"
@@ -730,6 +731,9 @@ public:
     // D16: the waveform editor's tools card.
     void showWaveTools();
     void closeWaveTools();
+    // D17: the envelope editor's tools card.
+    void showEnvTools();
+    void closeEnvTools();
     void setToolsCollapsed (bool on);
     void setCanvasLayersHidden (bool on);
     void closeAllTools();
@@ -786,6 +790,7 @@ private:
     void buildClearOverlay();
     void buildToolOptionsPopup();
     void buildWaveToolsPopup();
+    void buildEnvToolsPopup();
     void buildLiveControls();
     void buildCombos();
     void buildToolbarControls();
@@ -1674,6 +1679,9 @@ private:
     // D16: the waveform editor's shape tools, whole-wave commands and
     // additive partials. The opener is in the editor's title row.
     WaveformToolsPopup waveToolsPopup;
+    // D17: the envelope editor's generators, mirrors and whole-curve
+    // commands. The opener is in the editor's header row.
+    EnvelopeToolsPopup envToolsPopup;
     upic::score_render::ReferenceLayer referenceLayer;
     juce::TextButton toolOptionsBtn{ "Options" };
     // v1.9: live pitch algorithm for LIVE-tab arcs (session-only setting)

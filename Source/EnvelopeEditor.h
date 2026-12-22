@@ -56,6 +56,18 @@ public:
         };
         addAndMakeVisible(addBtn);
         addAndMakeVisible(delBtn);
+
+        // D17: the compact opener for the envelope's shape tools. It sits in
+        // the header beside the point buttons - a third slot - and hides
+        // when the editor cannot hold three slots and the title with them.
+        envToolsBtn.setName("envToolsBtn");
+        envToolsBtn.setTooltip("Envelope tools: generators, mirrors and whole-curve commands");
+        envToolsBtn.onClick = [this]
+        {
+            if (onOpenTools != nullptr) onOpenTools();
+        };
+        addAndMakeVisible(envToolsBtn);
+        envToolsBtn.setVisible(false);
     }
 
     void bind(std::vector<upic::Envelope>* e, int* sel, std::function<void()> changed = nullptr)
@@ -78,6 +90,10 @@ public:
     // (and the same fork) as the curve itself.
     bool beginEdit() { return onEditStart ? onEditStart() : true; }
     void endEdit() { if (onEditEnd) onEditEnd(); }
+
+    // D17: the owner opens the envelope tools card from the header's
+    // compact opener.
+    void setOnOpenTools(std::function<void()> cb) { onOpenTools = std::move(cb); }
 
     // --- the point API (the buttons and the selftest use the same calls) ---
 
@@ -295,6 +311,14 @@ public:
         const int w = upic::ui_metrics::width_roles::iconOnlyButton;
         addBtn.setBounds(top.removeFromRight(w).reduced(1, 2));
         delBtn.setBounds(top.removeFromRight(w).reduced(1, 2));
+
+        // D17: the tools opener takes a third slot, left of the two point
+        // buttons. It hides when the header cannot hold three slots and the
+        // title beside them.
+        const bool fits = getWidth() >= w * 3 + 120;
+        envToolsBtn.setVisible(fits);
+        if (fits)
+            envToolsBtn.setBounds(top.removeFromRight(w).reduced(1, 2));
     }
 
     void mouseDown(const juce::MouseEvent& e) override
@@ -459,6 +483,8 @@ private:
     std::vector<DragItem> dragBase;
     juce::Point<float> dragStartPos;
     juce::TextButton addBtn{ "+" }, delBtn{ "-" };
+    std::function<void()> onOpenTools;   // D17: the owner's tools card
+    juce::TextButton envToolsBtn;        // D17: the compact opener
 
     void clearSelection() { selIdxs.clear(); }
     bool isSelected(int i) const

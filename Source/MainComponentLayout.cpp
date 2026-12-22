@@ -430,6 +430,13 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
         return true;
     }
 
+    // D17: the envelope tools card too.
+    if (envToolsPopup.isVisible())
+    {
+        closeEnvTools();
+        return true;
+    }
+
     // P5: the hints drawer is an overlay too - Escape closes it.
     if (hintsDrawer.isVisible())
     {
@@ -906,6 +913,62 @@ void MainComponent::buildEditors()
     eSwell.onClick = [editEnv]{ editEnv([](upic::Envelope& e){ e.presetSwell(); }); };
     eGate.onClick = [editEnv]{ editEnv([](upic::Envelope& e){ e.presetGate(); }); };
     eStr.onClick = [editEnv]{ editEnv([](upic::Envelope& e){ e.presetStrings(); }); };
+
+    // D17: the envelope editor's tools card. Every command runs through the
+    // same envelope transaction as the preset row, so each one is one undo
+    // step (and a shared envelope forks first, exactly as a preset does).
+    envEd.setOnOpenTools ([this]{ showEnvTools(); });
+    envToolsPopup.onGenerate = [editEnv] (upic::env_shapes::Generator g, float rate)
+    {
+        editEnv ([g, rate] (upic::Envelope& e)
+        {
+            e.points = upic::env_shapes::generate<upic::EnvPoint> (
+                g, upic::env_shapes::kGeneratedPoints, rate);
+        });
+    };
+    envToolsPopup.onFitDecay = [editEnv] (float rate)
+    {
+        editEnv ([rate] (upic::Envelope& e)
+        {
+            upic::env_shapes::fitDecay (e.points, rate);
+        });
+    };
+    envToolsPopup.onSmooth = [editEnv]
+    {
+        editEnv ([] (upic::Envelope& e)
+        {
+            upic::env_shapes::smooth (e.points);
+        });
+    };
+    envToolsPopup.onNormalize = [editEnv]
+    {
+        editEnv ([] (upic::Envelope& e)
+        {
+            upic::env_shapes::normalize (e.points);
+        });
+    };
+    envToolsPopup.onMirrorTime = [editEnv]
+    {
+        editEnv ([] (upic::Envelope& e)
+        {
+            upic::env_shapes::mirrorTime (e.points);
+        });
+    };
+    envToolsPopup.onMirrorAmp = [editEnv]
+    {
+        editEnv ([] (upic::Envelope& e)
+        {
+            upic::env_shapes::mirrorAmp (e.points);
+        });
+    };
+    envToolsPopup.onScale = [editEnv] (float timeFactor, float ampFactor)
+    {
+        editEnv ([timeFactor, ampFactor] (upic::Envelope& e)
+        {
+            upic::env_shapes::scaleTime (e.points, timeFactor);
+            upic::env_shapes::scaleAmp (e.points, ampFactor);
+        });
+    };
 
     // WP9: the Convert As commands. They make a NEW asset; the one being
     // edited stays what it was.
@@ -2216,6 +2279,7 @@ void MainComponent::resized()
         return audioOverlay.isVisible() || settingsOverlay.isVisible()
             || clearOverlay.isVisible() || toolOptionsPopup.isVisible()
             || waveToolsPopup.isVisible()
+            || envToolsPopup.isVisible()
             || groupPanel.isVisible()
             || seqPanel.isVisible() || ampTableEd.isVisible()
             || freqTableEd.isVisible() || perfView.isVisible()
@@ -2989,6 +3053,9 @@ void MainComponent::layoutOverlays (float s)
 
     // D16: the waveform editor's tools card (the same full-window shell).
     waveToolsPopup.setBounds (getLocalBounds());
+
+    // D17: the envelope editor's tools card (the same full-window shell).
+    envToolsPopup.setBounds (getLocalBounds());
 
     // v1.7 audio settings overlay: full-window backdrop + centred card
     audioOverlay.setBounds(getLocalBounds());

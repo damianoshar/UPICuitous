@@ -229,6 +229,8 @@ int upic::runSelfTest()
     upic::runGeometrySnapChecks (t);
     // D16: the waveform editor's shapes, whole-wave commands and partials.
     upic::runWaveformShapeChecks (t);
+    // D17: the envelope editor's generators, mirrors and whole-curve commands.
+    upic::runEnvelopeShapeChecks (t);
     // R5.5: the gesture transactions - one command per gesture, one change per command.
     upic::runGestureTransactionChecks (t);
     // R5.6: the material inspector - the tabs, the hint and the material card.

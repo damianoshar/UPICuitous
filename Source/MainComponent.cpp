@@ -113,6 +113,7 @@ MainComponent::MainComponent(bool pluginMode)
     buildClearOverlay();
     buildToolOptionsPopup();
     buildWaveToolsPopup();
+    buildEnvToolsPopup();
     // P2/H9: the Guerrero workbench is an in-app overlay like the others, so
     // it must be a child before setVisible can show it.
 #if GUERRERO_INTEGRATION
@@ -165,7 +166,9 @@ MainComponent::MainComponent(bool pluginMode)
         &toolOptionsPopup.seedSlider, &toolOptionsPopup.walkStepSlider,
         &toolOptionsPopup.axisTimeSlider, &toolOptionsPopup.axisPitchSlider,
         &toolOptionsPopup.stampSpacingSlider, &toolOptionsPopup.stampMaxCopiesSlider,
-        &waveToolsPopup.seedSlider, &waveToolsPopup.countSlider };
+        &waveToolsPopup.seedSlider, &waveToolsPopup.countSlider,
+        &envToolsPopup.rateSlider, &envToolsPopup.scaleTimeSlider,
+        &envToolsPopup.scaleAmpSlider };
     for (auto* slider : themedSliders)
         applyMasterVolumeSliderTheme (*slider);
     groupPanel.themeSliders();   // WP3
@@ -755,6 +758,19 @@ void MainComponent::buildWaveToolsPopup()
     waveToolsPopup.setVisible (false);
     waveToolsPopup.onDismiss = [this]{ closeWaveTools(); };
     addChildComponent (waveToolsPopup);
+}
+
+void MainComponent::buildEnvToolsPopup()
+{
+    // D17: the envelope curve's generators, mirrors and whole-curve commands.
+    // The card is an overlay like the other in-app panels, so a tap on the
+    // backdrop or Escape dismisses it. Its opener is the compact button in
+    // the envelope editor's header row.
+    envToolsPopup.setName ("envToolsPopup");
+    envToolsPopup.setWantsKeyboardFocus (true);
+    envToolsPopup.setVisible (false);
+    envToolsPopup.onDismiss = [this]{ closeEnvTools(); };
+    addChildComponent (envToolsPopup);
 }
 
 void MainComponent::buildLiveControls()
