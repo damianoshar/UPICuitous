@@ -1,4 +1,5 @@
 #include "MainComponent.h"
+#include "ApplicationPaths.h"
 #include "FilePickerService.h"
 #include "PickedFile.h"
 #include "TextTheme.h"   // R5.24: the app's text, at an edge of its own
@@ -3117,6 +3118,7 @@ bool MainComponent::anyToolSurfaceOpen() const
         || audioOverlay.isVisible()
         || settingsOverlay.isVisible()
         || toolOptionsPopup.isVisible()
+        || waveToolsPopup.isVisible()
 #if GUERRERO_INTEGRATION
         || guerreroWorkbench.isVisible()
 #endif
@@ -3170,15 +3172,180 @@ void MainComponent::applyCanvasLayers()
     // canvases show the same view layers as the app's own canvas.
     const bool gridOn  = ! canvasLayersHidden;
     const bool hintsOn = showHints && ! canvasLayersHidden;
-    auto apply = [gridOn, hintsOn] (ScoreEditor& ed)
+    const bool geomOn  = score.getSnapToGeometry();
+    auto apply = [gridOn, hintsOn, geomOn] (ScoreEditor& ed)
     {
         ed.setShowGrid (gridOn);
         ed.setShowGuides (gridOn);
         ed.setShowHints (hintsOn);
+        ed.setSnapToGeometry (geomOn);
     };
     apply (score);
     for (auto& c : workspaceScores)
         if (c != nullptr) apply (*c);
+}
+
+void MainComponent::setSnapToGeometryUi (bool on)
+{
+    snapToGeoBtn.setToggleState (on, juce::dontSendNotification);
+    toolOptionsPopup.setSnapToGeometry (on);
+    score.setSnapToGeometry (on);
+    for (auto& c : workspaceScores)
+        if (c != nullptr) c->setSnapToGeometry (on);
+}
+
+void MainComponent::applyDrawingFeedback()
+{
+    const bool audible = liveAuditionBtn.getToggleState() && ! pluginMode_;
+    score.setShowIntensity (intensityDisplayBtn.getToggleState());
+    score.setLiveAudition (audible);
+    for (auto& canvas : workspaceScores)
+    {
+        canvas->setShowIntensity (intensityDisplayBtn.getToggleState());
+        canvas->setLiveAudition (audible);
+    }
+    if (! audible)
+    {
+        audioRuntime.stopDrawingTone();
+        drawingToneCanvas = nullptr;
+    }
+}
+
+void MainComponent::wireDrawingFeedback (ScoreEditor& canvas)
+{
+    canvas.setShowIntensity (intensityDisplayBtn.getToggleState());
+    canvas.setLiveAudition (! pluginMode_ && liveAuditionBtn.getToggleState());
+    canvas.onDrawingTone = [this, &canvas] (double hz, float intensity)
+    {
+        updateDrawingTone (canvas, hz, intensity);
+    };
+}
+
+void MainComponent::updateDrawingTone (ScoreEditor& canvas, double hz, float intensity)
+{
+    if (hz <= 0.0)
+    {
+        if (drawingToneCanvas.getComponent() == &canvas)
+        {
+            audioRuntime.stopDrawingTone();
+            drawingToneCanvas = nullptr;
+        }
+        return;
+    }
+    if (pluginMode_ || canvas.getPeer() == nullptr || ! canvas.isShowing()
+        || ! liveAuditionBtn.getToggleState() || ! audioRuntime.audioIsPrepared()) return;
+    drawingToneCanvas = &canvas;
+    audioRuntime.setDrawingTone (hz, intensity);
+}
+
+void MainComponent::repaintReferenceLayers()
+{
+    score.repaint();
+    for (auto& canvas : workspaceScores) canvas->repaint();
+}
+
+void MainComponent::showReferenceLayers()
+{
+    using Source = upic::score_render::ReferenceLayer::Source;
+    enum { toggleOnion = 1, previous, next, loadImage, lockImage, fitImage, placeImage, removeImage,
+           firstOnionOpacity = 20, firstImageOpacity = 40, firstPage = 100 };
+    juce::PopupMenu menu, sources, onionOpacity, imageOpacity;
+    std::vector<int> pageIds;
+    std::optional<upic::Underlay> underlay;
+    int pageId = 0;
+    {
+        const juce::ScopedLock lock (dataLock);
+        pageId = curPage().id;
+        underlay = curPage().underlay;
+        sources.addItem (previous, "Previous page", true, referenceLayer.source == Source::previous);
+        sources.addItem (next, "Next page", true, referenceLayer.source == Source::next);
+        for (size_t i = 0; i < pages.size(); ++i)
+        {
+            const int id = pages[i].id;
+            if (id == pageId) continue;
+            sources.addItem (firstPage + (int) pageIds.size(), "Page " + juce::String ((int) i + 1), true,
+                             referenceLayer.source == Source::page && referenceLayer.pageId == id);
+            pageIds.push_back (id);
+        }
+    }
+
+    const std::array<int, 9> percentages { 10, 15, 25, 35, 50, 65, 75, 90, 100 };
+    for (size_t i = 0; i < percentages.size(); ++i)
+    {
+        const int percent = percentages[i];
+        const juce::String text = juce::String (percent) + "%";
+        onionOpacity.addItem (firstOnionOpacity + (int) i, text, true,
+                              percent == (int) std::lround (referenceLayer.opacity * 100.0));
+        imageOpacity.addItem (firstImageOpacity + (int) i, text, true,
+                              underlay && percent == (int) std::lround (underlay->opacity * 100.0));
+    }
+
+    menu.addItem (toggleOnion, "Onion skin", true, referenceLayer.onionEnabled);
+    menu.addSubMenu ("Onion source", sources);
+    menu.addSubMenu ("Onion opacity", onionOpacity);
+    menu.addSeparator();
+    menu.addItem (loadImage, ! underlay ? "Load reference image..." : score.hasUnderlayImage()
+                               ? "Replace reference image..." : "Relocate reference image...");
+    menu.addSubMenu ("Image opacity", imageOpacity, underlay.has_value());
+    menu.addItem (lockImage, "Lock reference image", underlay.has_value(), underlay && underlay->locked);
+    menu.addItem (fitImage, "Fit image to page", underlay && ! underlay->locked);
+    menu.addItem (placeImage, "Drag image bounds", underlay && ! underlay->locked && ! canvasLayersHidden);
+    menu.addItem (removeImage, "Remove reference image", underlay.has_value());
+
+    const juce::Component::SafePointer<MainComponent> safe (this);
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&toolOptionsPopup.referenceBtn),
+        [safe, pageId, pageIds = std::move (pageIds), percentages] (int item)
+        {
+            if (safe == nullptr || item == 0 || safe->curPage().id != pageId) return;
+            auto& view = safe->referenceLayer;
+            if (item == toggleOnion) view.onionEnabled = ! view.onionEnabled;
+            else if (item == previous || item == next)
+            {
+                view.source = item == previous ? Source::previous : Source::next;
+                view.onionEnabled = true;
+            }
+            else if (item >= firstPage && (size_t) (item - firstPage) < pageIds.size())
+            {
+                view.source = Source::page;
+                view.pageId = pageIds[(size_t) (item - firstPage)];
+                view.onionEnabled = true;
+            }
+            else if (item >= firstOnionOpacity && item < firstOnionOpacity + (int) percentages.size())
+                view.opacity = percentages[(size_t) (item - firstOnionOpacity)] / 100.0f;
+            else if (item >= firstImageOpacity && item < firstImageOpacity + (int) percentages.size())
+                safe->score.setUnderlayOpacity (percentages[(size_t) (item - firstImageOpacity)] / 100.0);
+            else if (item == loadImage) safe->chooseReferenceImage();
+            else if (item == lockImage && safe->curPage().underlay)
+                safe->score.setUnderlayLocked (! safe->curPage().underlay->locked);
+            else if (item == fitImage) safe->score.fitUnderlay();
+            else if (item == placeImage)
+            {
+                safe->closeToolOptions();
+                safe->score.armUnderlayBounds();
+            }
+            else if (item == removeImage) safe->score.removeUnderlay();
+            safe->repaintReferenceLayers();
+        });
+}
+
+void MainComponent::chooseReferenceImage()
+{
+    const juce::Component::SafePointer<MainComponent> safe (this);
+    const int pageId = curPage().id;
+    const auto revision = document.revision();
+    closeToolOptions();
+    upic::file_picker::openFile ("Choose a reference image", upic::paths::documentsDirectory(),
+                              "*.png;*.jpg;*.jpeg;*.bmp",
+        [safe, pageId, revision] (const juce::URL& url)
+        {
+            if (safe == nullptr || url.isEmpty() || safe->curPage().id != pageId || safe->document.revision() != revision)
+                return;
+           #if JUCE_ANDROID
+            if (url.getScheme() == "content") juce::AndroidDocumentPermission::takePersistentReadWriteAccess (url);
+           #endif
+            const auto path = upic::isPlainFileURL (url) ? url.getLocalFile().getFullPathName() : url.toString (true);
+            safe->score.setUnderlayFile (path);
+        });
 }
 
 void MainComponent::showToolOptions()
@@ -3186,6 +3353,7 @@ void MainComponent::showToolOptions()
     toolOptionsPopup.setSettings (score.getShapeSettings());
     toolOptionsPopup.setSymmetrySettings (score.getSymmetrySettings());
     toolOptionsPopup.setStampSettings (score.getStampSettings());
+    toolOptionsPopup.setSnapToGeometry (score.getSnapToGeometry());
     toolOptionsPopup.setBounds (getLocalBounds());
     toolOptionsPopup.setVisible (true);
     resized();
@@ -3202,12 +3370,33 @@ void MainComponent::closeToolOptions()
     syncPanelsToggle();
 }
 
+void MainComponent::showWaveTools()
+{
+    // D16: the editor may be hidden (a focus view on the envelope), so the
+    // card is brought up over the whole window like the drawing tools' card.
+    waveToolsPopup.setBounds (getLocalBounds());
+    waveToolsPopup.setVisible (true);
+    resized();
+    waveToolsPopup.toFront (false);
+    waveToolsPopup.grabKeyboardFocus();
+    raiseCollapseControls();
+}
+
+void MainComponent::closeWaveTools()
+{
+    if (! waveToolsPopup.isVisible()) return;
+    waveToolsPopup.setVisible (false);
+    resized();
+    syncPanelsToggle();
+}
+
 void MainComponent::closeToolPanels()
 {
     // Each surface closes the way its own close button closes it.
     closeAudioSettings();
     closeSettings();
     closeToolOptions();
+    closeWaveTools();
     closeFreqTableEditor();
     closeAmpTableEditor();
     closeGroupPanel();

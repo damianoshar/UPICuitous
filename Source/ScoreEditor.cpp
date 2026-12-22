@@ -1,8 +1,12 @@
 #include "ScoreEditor.h"
 
+#include <cstdlib>
+
 // R5.4: the editing tools - the canvas's controllers. Their bodies are in
 // the header, and the header needs the canvas's own definition.
 #include "ScoreEditingTools.h"
+#include "ReferenceImage.h"
+#include "CurveBeautify.h"
 
 //==============================================================================
 // The ScoreEditor implementation. It used to live inside the class in the
@@ -25,6 +29,8 @@ ScoreEditor::ScoreEditor()
         cutTool      = std::make_unique<upic::score_tools::CutTool> (*this);
         stampTool    = std::make_unique<upic::score_tools::StampTool> (*this);
         measureTool  = std::make_unique<upic::score_tools::MeasureTool> (*this);
+
+        pointsTool   = std::make_unique<upic::score_tools::PointsTool> (*this);
 
         // R5.5: the gesture's transaction. The doors reach the app's hooks
         // when the gesture needs them (the app fills them in after the
@@ -66,6 +72,7 @@ upic::score_tools::EditingTool* ScoreEditor::activeTool() const
             case Cut:                    return cutTool.get();
             case Stamp:                  return stampTool.get();
             case Measure:                return measureTool.get();
+            case Points:                 return pointsTool.get();
         }
         return nullptr;
 }
@@ -85,7 +92,14 @@ upic::score_tools::PointerInput ScoreEditor::pointerInput (const juce::MouseEven
 
 void ScoreEditor::bind(upic::Page* p, std::vector<upic::Waveform>* w, double* playhead, std::function<void()> changed)
 {
+        stopDrawingTone();
+        cancelUnderlayBounds();
+        ++layoutContext;
+        if (selectTool->cancelBoxDrag() && gestureTool == selectTool.get()) gestureTool = nullptr;
+        pointsTool->reset();
+        if (gestureTool == pointsTool.get()) gestureTool = nullptr;
         page = p; waves = w; playheadSec = playhead; onChange = changed;
+        refreshUnderlayImage (true);
         // page-local selection must not leak across pages (zone ids are
         // page-local; arc ids repeat between pages)
         selectedZone = -1;
@@ -96,6 +110,8 @@ void ScoreEditor::bind(upic::Page* p, std::vector<upic::Waveform>* w, double* pl
         if (cutTool) cutTool->cancel();
         if (stampTool) stampTool->cancel();
         if (measureTool) measureTool->cancel();
+        clearGeometrySnapMarker();
+        angleLockedGesture = false;
         drawingZone = false; movingArc = false; scrubbing = false;
         draggingZone = false; zoneHandle = 0; zoneDragId = -1;
         repaint();
@@ -132,11 +148,23 @@ juce::Rectangle<float> ScoreEditor::playheadHandleRect() const
 
 void ScoreEditor::setTool(Tool t)
 {
+        if (t != tool)
+        {
+            stopDrawingTone();
+            ++layoutContext;
+            if (selectTool->cancelBoxDrag() && gestureTool == selectTool.get()) gestureTool = nullptr;
+        }
         if (t != tool && polylineInProgress()) cancelPolyline();
         if (t != tool && shapeInProgress()) cancelShape();
         if (t != tool && cutTool) cutTool->cancel();
         if (t != tool && stampTool) stampTool->cancel();
         if (t != tool && measureTool) measureTool->cancel();
+        if (t != tool && tool == Points)
+        {
+            pointsTool->reset();
+            if (gestureTool == pointsTool.get()) gestureTool = nullptr;
+        }
+        if (t != tool) { clearGeometrySnapMarker(); angleLockedGesture = false; }
         tool = t; if (t != Zone) selectedZone = -1; repaint();
 }
 
@@ -259,7 +287,21 @@ int ScoreEditor::getSelectedZone() const
 { return selectedZone; }
 
 void ScoreEditor::setSnap(bool s)
-{ snap = s; }
+{
+    snap = s;
+    if (! snap) clearGeometrySnapMarker();
+}
+
+void ScoreEditor::setSnapToGeometry (bool on)
+{
+    if (snapToGeometry == on) return;
+    snapToGeometry = on;
+    if (! on) clearGeometrySnapMarker();
+    repaint();
+}
+
+bool ScoreEditor::getSnapToGeometry() const
+{ return snapToGeometry; }
 
 void ScoreEditor::setShowGrid(bool s)
 { showGrid = s; repaint(); }
@@ -271,7 +313,10 @@ void ScoreEditor::setLayer(int m)
 {
         m = juce::jlimit(0, 3, m);
         if (layer == m) return;
+        stopDrawingTone();
         layer = m;
+        ++layoutContext;
+        pointsTool->reset();
         selArcs.clear();
         lastTouchedArcId = -1;
         // R5.4: the gesture in progress is abandoned - the tool that began
@@ -282,6 +327,7 @@ void ScoreEditor::setLayer(int m)
         if (shapeInProgress()) cancelShape();
         if (cutTool) cutTool->cancel();
         if (measureTool) measureTool->cancel();
+        clearGeometrySnapMarker();
         scrubbing = false;
         if (onSelect) onSelect(-1);
         repaint();
@@ -297,10 +343,217 @@ bool ScoreEditor::getShowHints() const
 { return showHints; }
 
 void ScoreEditor::setShowGuides(bool on)
-{ showGuides = on; repaint(); }
+{
+        showGuides = on;
+        if (! on) cancelUnderlayBounds();
+        repaint();
+}
+
+void ScoreEditor::setReferenceSource (const std::vector<upic::Page>* pages,
+                                      const upic::score_render::ReferenceLayer* state)
+{
+        referencePages = pages;
+        referenceLayer = state;
+        repaint();
+}
+
+void ScoreEditor::refreshUnderlayImage (bool rebind)
+{
+        juce::String path;
+        {
+            const juce::ScopedLock lock (modelLock != nullptr ? *modelLock : dummyLock);
+            if (page != nullptr && page->underlay) path = juce::String::fromUTF8 (page->underlay->path.c_str());
+        }
+        if (path.isEmpty())
+        {
+            if (underlayCache) { underlayCache.reset(); repaint(); }
+            return;
+        }
+        if (! underlayCache) underlayCache = std::make_unique<upic::reference_image::Cache>();
+        const bool changed = underlayCache->refresh (path, rebind);
+        if ((changed || rebind) && underlayCache->error.isNotEmpty())
+            notice (underlayCache->error + ". Use Reference layers to relocate the image.");
+        if (changed) repaint();
+}
+
+bool ScoreEditor::hasUnderlayImage() const
+{
+        return underlayCache != nullptr && underlayCache->image.isValid();
+}
+
+bool ScoreEditor::setUnderlayFile (const juce::String& path)
+{
+        if (page == nullptr || path.isEmpty()) return false;
+        auto candidate = std::make_unique<upic::reference_image::Cache>();
+        candidate->refresh (path, true);
+        if (! candidate->image.isValid())
+        {
+            notice (candidate->error);
+            return false;
+        }
+        auto data = page->underlay.value_or (upic::Underlay{});
+        const bool replacing = page->underlay.has_value();
+        if (! replacing) data.fit (page->frame());
+        data.path = path.toStdString();
+        underlayCache = std::move (candidate);
+        repaint();
+        return commitUnderlay (data, replacing ? "Replace reference image" : "Set reference image");
+}
+
+bool ScoreEditor::commitUnderlay (std::optional<upic::Underlay> underlay, const juce::String& label)
+{
+        if (page == nullptr) return false;
+        if (underlay) underlay->clampTo (page->frame());
+        if (page->underlay == underlay) return false;
+        beginGesture (label);
+        {
+            const juce::ScopedLock lock (modelLock != nullptr ? *modelLock : dummyLock);
+            page->underlay = std::move (underlay);
+        }
+        refreshUnderlayImage();
+        notify();
+        commitGesture();
+        return true;
+}
+
+void ScoreEditor::setUnderlayOpacity (double opacity)
+{
+        if (page == nullptr || ! page->underlay) return;
+        auto data = *page->underlay;
+        data.opacity = opacity;
+        commitUnderlay (data, "Change reference image opacity");
+}
+
+void ScoreEditor::setUnderlayLocked (bool locked)
+{
+        if (page == nullptr || ! page->underlay) return;
+        if (locked) cancelUnderlayBounds();
+        auto data = *page->underlay;
+        data.locked = locked;
+        commitUnderlay (data, locked ? "Lock reference image" : "Unlock reference image");
+}
+
+void ScoreEditor::fitUnderlay()
+{
+        if (page == nullptr || ! page->underlay || page->underlay->locked) return;
+        auto data = *page->underlay;
+        data.fit (page->frame());
+        commitUnderlay (data, "Fit reference image to page");
+}
+
+void ScoreEditor::removeUnderlay()
+{
+        cancelUnderlayBounds();
+        commitUnderlay ({}, "Remove reference image");
+}
+
+void ScoreEditor::armUnderlayBounds()
+{
+        if (page == nullptr || ! page->underlay || page->underlay->locked || ! showGuides) return;
+        cancelInteraction();
+        underlayBoundsArmed = true;
+        grabKeyboardFocus();
+        notice ("Drag the reference image bounds on the score. Escape cancels.");
+}
+
+void ScoreEditor::cancelUnderlayBounds()
+{
+        underlayBoundsArmed = false;
+        underlayStart.reset();
+        underlayPreview = {};
+}
+
+void ScoreEditor::finishUnderlayBounds (juce::Point<float> end)
+{
+        if (! underlayStart) return;
+        const juce::Rectangle<float> box (*underlayStart, clampToPlot (end));
+        underlayStart.reset();
+        underlayPreview = {};
+        repaint();
+        if (box.getWidth() < 3.0f || box.getHeight() < 3.0f) return;
+        cancelUnderlayBounds();
+        if (page == nullptr || ! page->underlay || page->underlay->locked) return;
+        auto data = *page->underlay;
+        data.t0 = xToTime (box.getX());
+        data.t1 = xToTime (box.getRight());
+        data.f0 = yToFreq (box.getBottom());
+        data.f1 = yToFreq (box.getY());
+        commitUnderlay (data, "Place reference image");
+}
 
 bool ScoreEditor::getShowGuides() const
 { return showGuides; }
+
+void ScoreEditor::setShowIntensity (bool on)
+{
+        showIntensity = on;
+        repaint();
+}
+
+void ScoreEditor::setLiveAudition (bool on)
+{
+        liveAudition = on;
+        if (! on) stopDrawingTone();
+}
+
+void ScoreEditor::stopDrawingTone()
+{
+        if (! drawingToneActive) return;
+        drawingToneActive = false;
+        if (onDrawingTone) onDrawingTone (0.0, 0.0f);
+}
+
+void ScoreEditor::updateDrawingTone (const juce::MouseEvent& e, bool dragging)
+{
+        if (! liveAudition || drawingToneCancelled || ! onDrawingTone || gestureTool == nullptr || gestureTool != activeTool()
+            || e.mods.isRightButtonDown() || ! plotArea().contains (e.position))
+        {
+            stopDrawingTone();
+            return;
+        }
+
+        float intensity = curInten * curPress (e);
+        auto position = e.position;
+        switch (tool)
+        {
+            case Draw: case SineStroke:
+                if (! drawing) return;
+                break;
+            case Line:
+                if (! lineAnchor) return;
+                position = lastMouse;
+                break;
+            case Polyline:
+                if (! polylineInProgress() || ! polylineHover) return;
+                position = *polylineHover;
+                break;
+            case Shape:
+                if (! shapeInProgress() || ! shapeHover) return;
+                position = *shapeHover;
+                break;
+            case Stamp:
+                if (! stampTool->gestureInProgress()) return;
+                break;
+            case Points:
+            {
+                const auto pressure = pointsTool->auditionIntensity();
+                if (! dragging || ! pressure) return;
+                intensity = *pressure;
+                break;
+            }
+            default: return;
+        }
+
+        const auto now = juce::Time::getMillisecondCounterHiRes();
+        if (drawingToneActive && now - drawingToneUpdateMs < 8.0) return;
+        drawingToneUpdateMs = now;
+        drawingToneActive = true;
+        onDrawingTone (yToFreq (position.y), intensity);
+}
+
+void ScoreEditor::mouseExit (const juce::MouseEvent&) { stopDrawingTone(); }
+void ScoreEditor::focusLost (FocusChangeType) { stopDrawingTone(); }
+void ScoreEditor::visibilityChanged() { if (! isShowing()) stopDrawingTone(); }
 
 void ScoreEditor::setRecordPressure(bool on)
 { recordPressure = on; }
@@ -566,6 +819,7 @@ void ScoreEditor::mouseMove (const juce::MouseEvent& e)
         if (e.mods.isShiftDown())
             p = clampToPlot (upic::score_tools::constrainAngle45 (polylinePts.back(), p));
         polylineHover = p;
+        updateGeometrySnapHover (p);
         lastMouse = p;
         repaint();
     }
@@ -576,19 +830,189 @@ void ScoreEditor::mouseMove (const juce::MouseEvent& e)
         const auto p = clampToPlot (e.position);
         shapeHover = p;
         lastMouse = p;
+        updateGeometrySnapHover (p);
         updateShapePreview();
         repaint();
     }
 }
 
-void ScoreEditor::quantizeXY(double& t, double& f) const
+void ScoreEditor::quantizeXY(double& t, double& f, bool allowGeometry) const
 {
         if (! page) return;
+        // D7: the geometry magnets win over the coarse grid when a target is
+        // in range; outside the radius the old quantizer runs unchanged.
+        if (allowGeometry && snap && snapToGeometry)
+            if (geometrySnapPoint (t, f, nullptr))
+                return;
         upic::quantizePoint(snap, sieveOn, sieveM, sieveR, timeGrid, stickiness,
                             page->zones, tuning, t, f);
         // v1.33: the page's ambitus - the drawing lives inside the page's
         // interval, so a stroke cannot leave the paper.
         f = juce::jlimit (page->pitchLo, page->pitchHi, f);
+    }
+
+//==============================================================================
+// D7: geometry magnets.
+upic::geom_snap::Scale ScoreEditor::geometrySnapScale() const
+{
+        const auto m = coordinateMapper();
+        upic::geom_snap::Scale sc;
+        const double dur = page != nullptr ? page->durationSec : m.durationSec;
+        sc.pxPerSec = (double) m.plot.getWidth() * timeZoom / std::max (1.0e-6, dur);
+        const double lo = std::log2 (std::max (1.0, m.pitchLo));
+        const double hi = std::log2 (std::max (1.0, m.pitchHi));
+        sc.pxPerLog2 = (double) m.plot.getHeight() * freqZoom / std::max (1.0e-6, hi - lo);
+        sc.radiusPx = upic::geom_snap::kDefaultRadiusPx;
+        return sc;
+    }
+
+void ScoreEditor::buildGeometryTargets (std::vector<upic::geom_snap::Target>& out) const
+{
+        using Kind = upic::geom_snap::Kind;
+        using Target = upic::geom_snap::Target;
+        out.clear();
+        if (page == nullptr) return;
+
+        // The arcs on the current layer: their endpoints are the strongest
+        // targets, their interior points the next.
+        for (const auto& a : page->arcs)
+        {
+            if (a.mode != layer) continue;
+            const size_t n = a.points.size();
+            for (size_t i = 0; i < n; ++i)
+            {
+                const Kind k = (i == 0 || i + 1 == n) ? Kind::arcEndpoint : Kind::arcPoint;
+                out.push_back (Target::point (k, a.points[i].t, a.points[i].freq));
+            }
+        }
+        // The user guides: vertical fixes time, horizontal pitch.
+        for (const auto& g : page->guides)
+            out.push_back (g.vertical ? Target::verticalLine (Kind::guide, g.value)
+                                      : Target::horizontalLine (Kind::guide, g.value));
+        // The playhead.
+        const double ph = playheadNow();
+        if (std::isfinite (ph) && ph >= 0.0 && ph <= page->durationSec)
+            out.push_back (Target::verticalLine (Kind::playhead, ph));
+        // Zone borders: both time edges and both pitch edges.
+        for (const auto& z : page->zones)
+        {
+            const double t0 = std::min (z.t0, z.t1), t1 = std::max (z.t0, z.t1);
+            const double f0 = std::min (z.f0, z.f1), f1 = std::max (z.f0, z.f1);
+            out.push_back (Target::verticalLine (Kind::zoneBorder, t0));
+            out.push_back (Target::verticalLine (Kind::zoneBorder, t1));
+            out.push_back (Target::horizontalLine (Kind::zoneBorder, f0));
+            out.push_back (Target::horizontalLine (Kind::zoneBorder, f1));
+        }
+        // The page's own edges.
+        out.push_back (Target::verticalLine (Kind::pageEdge, 0.0));
+        out.push_back (Target::verticalLine (Kind::pageEdge, page->durationSec));
+        out.push_back (Target::horizontalLine (Kind::pageEdge, page->pitchLo));
+        out.push_back (Target::horizontalLine (Kind::pageEdge, page->pitchHi));
+    }
+
+double ScoreEditor::geometryStickinessAt (double t, double f) const
+{
+        if (page != nullptr)
+            if (const auto* z = upic::zoneAt (page->zones, t, f))
+                return z->effectiveStickiness (stickiness);
+        return juce::jlimit (0.0, 1.0, stickiness);
+    }
+
+bool ScoreEditor::geometrySnapWithTargets (const std::vector<upic::geom_snap::Target>& targets,
+                                           double& t, double& f,
+                                           upic::geom_snap::Result* result) const
+{
+        if (! snap || ! snapToGeometry || page == nullptr || targets.empty())
+            return false;
+        const auto r = upic::geom_snap::snap (targets, t, f, geometrySnapScale());
+        if (! r.snapped) return false;
+        const double stick = geometryStickinessAt (t, f);
+        upic::geom_snap::blend (r, t, f, stick);
+        t = juce::jlimit (0.0, page->durationSec, t);
+        f = juce::jlimit (page->pitchLo, page->pitchHi, f);
+        if (result != nullptr) *result = r;
+        return true;
+    }
+
+bool ScoreEditor::geometrySnapPoint (double& t, double& f,
+                                     upic::geom_snap::Result* result) const
+{
+        if (! snap || ! snapToGeometry || page == nullptr) return false;
+        std::vector<upic::geom_snap::Target> targets;
+        buildGeometryTargets (targets);
+        return geometrySnapWithTargets (targets, t, f, result);
+    }
+
+juce::Point<float> ScoreEditor::snapMeasurePoint (juce::Point<float> p,
+                                                  upic::geom_snap::Kind& kind) const
+{
+        kind = upic::geom_snap::Kind::none;
+        if (! snap || ! snapToGeometry || page == nullptr) return p;
+        double t = xToTime (p.x);
+        double f = yToFreq (p.y);
+        std::vector<upic::geom_snap::Target> targets;
+        buildGeometryTargets (targets);
+        upic::geom_snap::Result r;
+        if (! geometrySnapWithTargets (targets, t, f, &r)) return p;
+        kind = r.target.kind;
+        return { timeToX (t), freqToY (f) };
+    }
+
+void ScoreEditor::showGeometrySnapMarker (const upic::geom_snap::Result& result,
+                                          double t, double f)
+{
+        if (! result.snapped) { clearGeometrySnapMarker(); return; }
+        double mt = result.target.t;
+        double mf = result.target.f;
+        if (result.target.line)
+        {
+            if (result.target.vertical) mf = f;
+            else mt = t;
+        }
+        snapMarkerShown = true;
+        snapMarkerPos = { timeToX (mt), freqToY (mf) };
+        snapMarkerLabel = juce::String (upic::geom_snap::kindName (result.target.kind));
+    }
+
+void ScoreEditor::updateGeometrySnapHover (const juce::Point<float>& pointer)
+{
+        if (! snap || ! snapToGeometry || page == nullptr)
+        {
+            clearGeometrySnapMarker();
+            return;
+        }
+        const double t = xToTime (pointer.x);
+        const double f = yToFreq (pointer.y);
+        std::vector<upic::geom_snap::Target> targets;
+        buildGeometryTargets (targets);
+        const auto r = upic::geom_snap::snap (targets, t, f, geometrySnapScale());
+        if (! r.snapped) { clearGeometrySnapMarker(); return; }
+        showGeometrySnapMarker (r, t, f);
+    }
+
+void ScoreEditor::updateMeasureSnapMarker()
+{
+        clearGeometrySnapMarker();
+        if (! snap || ! snapToGeometry || (! measureShown && ! measureDragging)) return;
+        if (measureSnapB != upic::geom_snap::Kind::none)
+        {
+            snapMarkerShown = true;
+            snapMarkerPos = measureB;
+            snapMarkerLabel = juce::String (upic::geom_snap::kindName (measureSnapB));
+        }
+        else if (measureSnapA != upic::geom_snap::Kind::none)
+        {
+            snapMarkerShown = true;
+            snapMarkerPos = measureA;
+            snapMarkerLabel = juce::String (upic::geom_snap::kindName (measureSnapA));
+        }
+    }
+
+void ScoreEditor::clearGeometrySnapMarker()
+{
+        snapMarkerShown = false;
+        snapMarkerPos = {};
+        snapMarkerLabel = {};
     }
 
 void ScoreEditor::deleteSelected()
@@ -1167,11 +1591,17 @@ void ScoreEditor::paint(juce::Graphics& g)
     s.showGrid = showGrid;
     s.showHints = showHints;
     s.showGuides = showGuides;
+    if (showGuides)
+    {
+        if (underlayCache) s.underlayImage = underlayCache->image;
+        s.underlayPreview = underlayPreview;
+    }
     s.sieveOn = sieveOn;
     s.sieveM = sieveM;
     s.timeGrid = timeGrid;
     s.stickiness = stickiness;
     s.recordPressure = recordPressure;
+    s.showIntensity = showIntensity;
     s.workspaceMarked = workspaceMarked;
     s.workspaceCaption = workspaceCaption;
     s.toolName = toolName();
@@ -1205,7 +1635,9 @@ void ScoreEditor::paint(juce::Graphics& g)
     s.zoneRubberRect = zoneScreenRect();
     s.selectingMarquee = selectingMarquee;
     s.marqueeRect = marqueeRect();
-    s.scrubGrip = timeStripHitRect();
+    if (tool == Points) pointsTool->applyRenderState (s);
+    else s.scrubGrip = timeStripHitRect();
+    if (tool == Select) selectTool->applyRenderState (s);
 
     // D4: the symmetry copies the open gesture would add, and the mirror
     // axes. This only builds the preview; the model is never touched.
@@ -1220,6 +1652,9 @@ void ScoreEditor::paint(juce::Graphics& g)
     s.measureA = measureA;
     s.measureB = measureB;
     s.measureLabel = measureShown ? measureReadoutText() : juce::String();
+    s.snapMarkerShown = snapMarkerShown;
+    s.snapMarkerPos = snapMarkerPos;
+    s.snapMarkerLabel = snapMarkerShown ? snapMarkerLabel : juce::String();
     s.symmetryShowTimeAxis = symmetryShowTimeAxis;
     s.symmetryTimeAxisX = symmetryTimeAxisX;
     s.symmetryShowPitchAxis = symmetryShowPitchAxis;
@@ -1230,8 +1665,18 @@ void ScoreEditor::paint(juce::Graphics& g)
     s.playhead = playheadNow();
     s.isPlaying = isPlaying;
     s.scrubbing = scrubbing;
+    if (! pitchTracePreview.empty()) s.pitchTrace = &pitchTracePreview;
 
-    upic::score_render::paint (g, s);
+    if (showGuides && page != nullptr && referencePages != nullptr && referenceLayer != nullptr
+        && referenceLayer->onionEnabled)
+    {
+        const juce::ScopedLock lock (modelLock != nullptr ? *modelLock : dummyLock);
+        s.onionPage = referenceLayer->resolve (*referencePages, page->id);
+        s.onionOpacity = referenceLayer->opacity;
+        upic::score_render::paint (g, s);
+    }
+    else
+        upic::score_render::paint (g, s);
 }
 
 void ScoreEditor::resized()
@@ -1239,7 +1684,8 @@ void ScoreEditor::resized()
 
 void ScoreEditor::beginArcMenu (juce::Point<float> pos)
 {
-        const int id = hitTester().pickArc (pos);
+        int id = hitTester().pickArc (pos);
+        if (id < 0 && tool == Select && selectTool->boxHit (pos)) id = getSelectedArc();
         if (id >= 0)
         {
                 // D3: a right-click on one of several selected arcs keeps the
@@ -1262,6 +1708,7 @@ void ScoreEditor::beginArcMenu (juce::Point<float> pos)
 void ScoreEditor::mouseDown(const juce::MouseEvent& e)
 {
         if (!page) return;
+        drawingToneCancelled = false;
         grabKeyboardFocus(); // so Del/Ctrl+A/arrows reach keyPressed()
         lastMouse = e.position;
 
@@ -1279,8 +1726,17 @@ void ScoreEditor::mouseDown(const juce::MouseEvent& e)
         auto r = plotArea();
         if (!r.contains(e.position)) return;
 
+        if (underlayBoundsArmed)
+        {
+            if (e.mods.isRightButtonDown()) cancelUnderlayBounds();
+            else underlayStart = clampToPlot (e.position);
+            repaint();
+            return;
+        }
+
         // v1.25: drag the playhead by its top triangle
-        if (! e.mods.isRightButtonDown() && playheadHandleRect().contains(e.position))
+        if (! e.mods.isRightButtonDown() && playheadHandleRect().contains(e.position)
+            && (tool != Points || ! hitTester().pickPoint (e.position)))
         {
             scrubbing = true;
             scrubDragged = false;
@@ -1294,7 +1750,8 @@ void ScoreEditor::mouseDown(const juce::MouseEvent& e)
         }
 
         // centre line: press inside the scrub target (any tool)
-        if (! e.mods.isRightButtonDown() && timeStripHitRect().contains(e.position))
+        if (tool != Points && ! e.mods.isRightButtonDown() && timeStripHitRect().contains(e.position)
+            && (tool != Select || ! selectTool->boxHit (e.position)))
         {
             scrubbing = true;
             scrubDragged = false;
@@ -1311,7 +1768,18 @@ void ScoreEditor::mouseDown(const juce::MouseEvent& e)
         // gesture owns it until the pointer is released (the bodies are in
         // Source/ScoreEditingTools.h).
         gestureTool = activeTool();
-        if (gestureTool != nullptr) gestureTool->begin (pointerInput (e));
+        if (gestureTool != nullptr)
+        {
+            gestureTool->begin (pointerInput (e));
+            updateDrawingTone (e, false);
+            const bool geomTool = (tool == Draw || tool == SineStroke || tool == Line
+                                   || tool == Polyline || tool == Shape);
+            if (geomTool && ! e.mods.isRightButtonDown())
+            {
+                updateGeometrySnapHover (e.position);
+                repaint();
+            }
+        }
     }
 
 void ScoreEditor::mouseDrag(const juce::MouseEvent& e)
@@ -1324,6 +1792,14 @@ void ScoreEditor::mouseDrag(const juce::MouseEvent& e)
             upsertTouch(e);
             if (touches.size() >= 2 || pinchMode) { updatePinch(); return; }
         }
+
+        if (underlayStart)
+        {
+            underlayPreview = juce::Rectangle<float> (*underlayStart, clampToPlot (e.position));
+            repaint();
+            return;
+        }
+        if (underlayBoundsArmed) return;
 
         if (scrubbing) {
             if (! scrubDragged) {
@@ -1339,11 +1815,26 @@ void ScoreEditor::mouseDrag(const juce::MouseEvent& e)
         }
 
         // R5.4: the tool that began the gesture follows the pointer.
-        if (gestureTool != nullptr) gestureTool->update (pointerInput (e));
+        if (gestureTool != nullptr)
+        {
+            gestureTool->update (pointerInput (e));
+            updateDrawingTone (e, true);
+            if (tool != Measure && (tool == Draw || tool == SineStroke || tool == Line
+                                    || tool == Polyline || tool == Shape))
+            {
+                juce::Point<float> preview = e.position;
+                if (tool == Line && lineAnchor) preview = lastMouse;
+                else if (tool == Polyline && polylineHover) preview = *polylineHover;
+                else if (tool == Shape && shapeHover) preview = *shapeHover;
+                updateGeometrySnapHover (preview);
+                repaint();
+            }
+        }
     }
 
 void ScoreEditor::mouseUp(const juce::MouseEvent& e)
 {
+        stopDrawingTone();
         if (!page) { cancelInteraction(); touches.clear(); pinchMode = false; gestureTool = nullptr; return; }
 
         if (e.source.isTouch())
@@ -1352,6 +1843,7 @@ void ScoreEditor::mouseUp(const juce::MouseEvent& e)
             removeTouch(e.source.getIndex());
             if (touches.size() < 2) { pinchMode = false; }
             if (wasPinch) { repaint(); return; } // gesture consumed: no click/commit
+            if (underlayBoundsArmed) { finishUnderlayBounds (e.position); return; }
 
             // long-press in Select/Zone tool = context menu (the touch twin of right-click)
             if (! scrubbing && ! drawing && ! movingArc && ! drawingZone
@@ -1364,6 +1856,7 @@ void ScoreEditor::mouseUp(const juce::MouseEvent& e)
             }
         }
 
+        if (underlayBoundsArmed) { finishUnderlayBounds (e.position); return; }
         if (scrubbing) {
             stopTimer();
             const bool wasDrag = scrubDragged;
@@ -1384,6 +1877,11 @@ void ScoreEditor::mouseUp(const juce::MouseEvent& e)
         // R5.4: the tool that began the gesture finishes it.
         if (gestureTool != nullptr) gestureTool->end (pointerInput (e));
         gestureTool = nullptr;
+        if (tool != Measure && snapMarkerShown)
+        {
+            clearGeometrySnapMarker();
+            repaint();
+        }
     }
 
 bool ScoreEditor::keyPressed(const juce::KeyPress& k)
@@ -1391,6 +1889,33 @@ bool ScoreEditor::keyPressed(const juce::KeyPress& k)
         const bool cmd = k.getModifiers().isCommandDown();
         const bool shift = k.getModifiers().isShiftDown();
         const int code = k.getKeyCode();
+        if (code == juce::KeyPress::escapeKey)
+        {
+            drawingToneCancelled = true;
+            stopDrawingTone();
+        }
+
+        if (underlayBoundsArmed && code == juce::KeyPress::escapeKey)
+        {
+            cancelUnderlayBounds();
+            repaint();
+            return true;
+        }
+        if (tool == Points && pointsTool->keyPressed (k)) return true;
+        if (tool == Select)
+        {
+            if (code == juce::KeyPress::escapeKey)
+            {
+                if (selectTool->cancelBoxDrag() || movingArc)
+                {
+                    if (movingArc) selectTool->cancel();
+                    gestureTool = nullptr;
+                    repaint();
+                    return true;
+                }
+            }
+            if (layoutShortcut (k)) return true;
+        }
 
         // D1: while a polyline is being placed, its keys own the gesture.
         if (polylineInProgress())
@@ -1589,6 +2114,8 @@ float ScoreEditor::touchSpread() const
 
 void ScoreEditor::cancelInteraction()
 {
+        stopDrawingTone();
+        cancelUnderlayBounds();
         // R5.4: the tool that began the gesture gives it up (it undoes what
         // it did and closes its transaction); the canvas keeps the model and
         // the commands.
@@ -1603,6 +2130,8 @@ void ScoreEditor::cancelInteraction()
         if (cutTool) cutTool->cancel();
         if (stampTool) stampTool->cancel();
         if (measureTool) measureTool->cancel();
+        clearGeometrySnapMarker();
+        angleLockedGesture = false;
         scrubbing = false;
     }
 
@@ -1700,7 +2229,7 @@ juce::String ScoreEditor::toolName() const
         switch (tool) { case Draw: return "Draw"; case Line: return "Line"; case SineStroke: return "Sine";
                         case Select: return "Select"; case Erase: return "Erase"; case Zone: return "Zone";
                         case Polyline: return "Polyline"; case Shape: return "Shape";
-                        case Cut: return "Cut"; case Stamp: return "Stamp"; case Measure: return "Measure"; }
+                        case Cut: return "Cut"; case Stamp: return "Stamp"; case Measure: return "Measure"; case Points: return "Points"; }
         return "?";
     }
 
@@ -1820,11 +2349,453 @@ void ScoreEditor::dragZoneTo(juce::Point<float> pos)
         }
     }
 
+namespace
+{
+    using LayoutCommand = upic::arc_layout::Command;
+    constexpr int harmonicMenuItem = 62;
+
+    constexpr struct
+    {
+        LayoutCommand command;
+        char key;
+        const char* text;
+        size_t minimumSelection;
+        bool needsGrid;
+    } selectionLayoutCommands[] {
+        { LayoutCommand::playhead,   'L', "Align starts to playhead", 1, false },
+        { LayoutCommand::grid,       'G', "Align starts to time grid", 1, true },
+        { LayoutCommand::earliest,   'J', "Align starts to each other", 2, false },
+        { LayoutCommand::distribute, 'E', "Distribute starts evenly", 3, false },
+        { LayoutCommand::quantise,   'Q', "Quantise starts to time grid", 1, true },
+        { LayoutCommand::array,      'R', "Array / echo...", 1, false }
+    };
+
+    std::optional<double> arrayParameter (const juce::String& text)
+    {
+        const auto trimmed = text.trim();
+        const auto* start = trimmed.toRawUTF8();
+        char* end = nullptr;
+        const double value = std::strtod (start, &end);
+        if (end == start || *end != '\0' || ! std::isfinite (value)) return {};
+        return value;
+    }
+}
+
+upic::ArcRefs ScoreEditor::layoutSelection()
+{
+        upic::ArcRefs arcs;
+        if (! page) return arcs;
+        for (auto& arc : page->arcs)
+            if (arcInLayer (arc) && isSel (arc.id) && ! arc.points.empty()) arcs.push_back (&arc);
+        return arcs;
+}
+
+bool ScoreEditor::layoutShortcut (const juce::KeyPress& key)
+{
+        const auto mods = key.getModifiers();
+        if (! mods.isShiftDown() || ! (mods.isCommandDown() || mods.isCtrlDown()) || mods.isAltDown())
+            return false;
+        const int code = key.getKeyCode();
+        if (code == 'H' || code == 'h')
+        {
+            showHarmonicsDialog();
+            return true;
+        }
+        for (const auto& entry : selectionLayoutCommands)
+        {
+            if (code != entry.key && code != entry.key + ('a' - 'A')) continue;
+            layoutArcs (entry.command);
+            return true;
+        }
+        return false;
+}
+
+void ScoreEditor::layoutArcs (LayoutCommand command)
+{
+        if (selectTool->cancelBoxDrag() && gestureTool == selectTool.get()) gestureTool = nullptr;
+        if (movingArc && gestureTool == selectTool.get())
+        {
+            selectTool->cancel();
+            gestureTool = nullptr;
+        }
+        const auto arcs = layoutSelection();
+        const auto entry = std::find_if (std::begin (selectionLayoutCommands), std::end (selectionLayoutCommands),
+                                        [command] (const auto& row) { return row.command == command; });
+        if (entry == std::end (selectionLayoutCommands) || arcs.size() < entry->minimumSelection) return;
+        if (entry->needsGrid && timeGrid <= 0.0)
+        {
+            notice ("Set a time grid first");
+            return;
+        }
+        if (command == LayoutCommand::array)
+        {
+            showArrayDialog();
+            return;
+        }
+
+        std::vector<upic::arc_layout::Timing> timings;
+        for (const auto* arc : arcs) timings.push_back ({ arc->startTime(), arc->endTime() });
+        const double playhead = playheadNow();
+        if (command == LayoutCommand::playhead && ! std::isfinite (playhead)) return;
+        const auto starts = upic::arc_layout::starts (timings, command, page->durationSec, playhead, timeGrid);
+        std::vector<double> shifts;
+        for (size_t i = 0; i < arcs.size(); ++i) shifts.push_back (starts[i] - timings[i].start);
+        if (std::none_of (shifts.begin(), shifts.end(), [] (double dt) { return std::abs (dt) > 1e-12; })) return;
+        beginGesture (entry->text);
+        {
+            const juce::ScopedLock lock (modelLock != nullptr ? *modelLock : dummyLock);
+            for (size_t i = 0; i < arcs.size(); ++i)
+            {
+                if (std::abs (shifts[i]) <= 1e-12) continue;
+                for (auto& point : arcs[i]->points)
+                    point.t = std::clamp (point.t + shifts[i], 0.0, page->durationSec);
+            }
+        }
+        notify();
+        commitGesture();
+}
+
+void ScoreEditor::showArrayDialog()
+{
+        auto* window = new juce::AlertWindow ("Array / echo", "Count includes the original selection.",
+                                              juce::MessageBoxIconType::NoIcon, this);
+        window->addTextEditor ("count", "1", "Count");
+        window->addTextEditor ("interval", juce::String (timeGrid > 0.0 ? 1.0 / timeGrid : 0.25, 6), "Interval (seconds)");
+        window->addTextEditor ("pitch", "0", "Pitch step (semitones)");
+        window->addButton ("Apply", 1, juce::KeyPress (juce::KeyPress::returnKey));
+        window->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+        const juce::Component::SafePointer<ScoreEditor> safe (this);
+        const juce::Component::SafePointer<juce::AlertWindow> dialog (window);
+        const auto context = layoutContext;
+        const auto selected = selArcs;
+        window->enterModalState (true, juce::ModalCallbackFunction::create ([safe, dialog, context, selected] (int result)
+        {
+            if (result != 1 || safe == nullptr || dialog == nullptr
+                || safe->layoutContext != context || safe->selArcs != selected) return;
+            const auto count = arrayParameter (dialog->getTextEditorContents ("count"));
+            const auto interval = arrayParameter (dialog->getTextEditorContents ("interval"));
+            const auto pitch = arrayParameter (dialog->getTextEditorContents ("pitch"));
+            if (! count || *count < 1.0 || *count != std::floor (*count)
+                || *count > upic::limits::kMaxArcsPerPage || ! interval || *interval < 0.0
+                || ! pitch || std::abs (*pitch) > 120.0)
+            {
+                safe->notice ("Enter a whole count of 1 to 4000, a nonnegative interval and a pitch step within 120 semitones");
+                return;
+            }
+            safe->arrayArcs ((int) *count, *interval, *pitch);
+        }), true);
+}
+
+void ScoreEditor::showHarmonicsDialog()
+{
+        if (selArcs.size() != 1)
+        {
+            notice ("Select one arc to generate its harmonics");
+            return;
+        }
+        const int sourceId = selArcs.front();
+        const auto* source = findArc (sourceId);
+        if (! source || ! arcInLayer (*source) || source->points.empty()) return;
+
+        auto* window = new juce::AlertWindow ("Generate harmonics", "Create a group of copies from the selected arc.",
+                                              juce::MessageBoxIconType::NoIcon, this);
+        juce::StringArray harmonics;
+        for (int i = upic::minHarmonic; i <= upic::maxHarmonic; ++i) harmonics.add (juce::String (i));
+        window->addComboBox ("highest", harmonics, "Highest harmonic");
+        window->getComboBoxComponent ("highest")->setSelectedId (8 - upic::minHarmonic + 1, juce::dontSendNotification);
+        window->addComboBox ("fundamental", { "Omit", "Include a copy" }, "Fundamental");
+        window->getComboBoxComponent ("fundamental")->setSelectedId (1, juce::dontSendNotification);
+        window->addTextEditor ("name", "Harmonics", "Group name");
+        window->addButton ("Generate", 1, juce::KeyPress (juce::KeyPress::returnKey));
+        window->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+        const juce::Component::SafePointer<ScoreEditor> safe (this);
+        const juce::Component::SafePointer<juce::AlertWindow> dialog (window);
+        const auto context = layoutContext;
+        window->enterModalState (true, juce::ModalCallbackFunction::create ([safe, dialog, context, sourceId] (int result)
+        {
+            if (result != 1 || safe == nullptr || dialog == nullptr || safe->layoutContext != context
+                || safe->selArcs.size() != 1 || safe->selArcs.front() != sourceId) return;
+            const int highest = dialog->getComboBoxComponent ("highest")->getSelectedId() + upic::minHarmonic - 1;
+            const bool include = dialog->getComboBoxComponent ("fundamental")->getSelectedId() == 2;
+            safe->generateHarmonics (highest, include, dialog->getTextEditorContents ("name"));
+        }), true);
+}
+
+bool ScoreEditor::generateHarmonics (int highest, bool includeFundamental, const juce::String& name)
+{
+        if (! page || selArcs.size() != 1 || highest < upic::minHarmonic || highest > upic::maxHarmonic) return false;
+        const auto* source = findArc (selArcs.front());
+        if (! source || ! arcInLayer (*source) || source->points.empty()) return false;
+        const size_t count = (size_t) (highest - (includeFundamental ? 0 : 1));
+        if (count + page->arcs.size() > (size_t) upic::limits::kMaxArcsPerPage
+            || page->groups.size() >= (size_t) upic::limits::kMaxGroupsPerPage)
+        {
+            notice ("The harmonic series would exceed the page's arc or group limit");
+            return false;
+        }
+
+        // IDs at the codec limit are legal, but counters may still hold the
+        // last used ID after loading or after an older group creation path.
+        int firstId = std::max (1, page->nextArcId);
+        int groupId = std::max (1, page->nextGroupId);
+        for (const auto& arc : page->arcs) firstId = std::max (firstId, arc.id + 1);
+        for (const auto& group : page->groups) groupId = std::max (groupId, group.id + 1);
+        if (firstId > upic::limits::kMaxItemId - (int) count + 1 || groupId > upic::limits::kMaxItemId)
+        {
+            notice ("The harmonic series would exceed the page's arc or group ID limit");
+            return false;
+        }
+
+        auto series = upic::generateHarmonicSeries (*source, page->frame(), highest, includeFundamental, firstId);
+        upic::ArcGroup group;
+        group.id = groupId;
+        group.name = name.trim().substring (0, 64);
+        if (group.name.isEmpty()) group.name = "Harmonics";
+        for (const auto& copy : series.arcs) group.arcIds.push_back (copy.id);
+        auto selected = group.arcIds;
+
+        beginGesture ("Generate harmonics");
+        {
+            const juce::ScopedLock lock (modelLock != nullptr ? *modelLock : dummyLock);
+            page->arcs.reserve (page->arcs.size() + count);
+            page->groups.reserve (page->groups.size() + 1);
+            for (auto& copy : series.arcs) page->arcs.push_back (std::move (copy));
+            page->groups.push_back (std::move (group));
+            page->nextArcId = firstId + (int) count;
+            page->nextGroupId = groupId + 1;
+        }
+        selArcs = std::move (selected);
+        touchArc (selArcs.back());
+        notify();
+        if (onSelect) onSelect (getSelectedArc());
+        commitGesture();
+        if (series.clamped) notice ("Generated harmonics. Some pitches were clamped to the page range.");
+        return true;
+}
+
+void ScoreEditor::arrayArcs (int totalCount, double seconds, double semitones)
+{
+        if (totalCount <= 1 || ! std::isfinite (seconds) || seconds < 0.0
+            || ! std::isfinite (semitones) || std::abs (semitones) > 120.0
+            || (seconds == 0.0 && semitones == 0.0)) return;
+        const auto arcs = layoutSelection();
+        if (arcs.empty()) return;
+        const size_t count = arcs.size() * (size_t) (totalCount - 1);
+        if (count + page->arcs.size() > (size_t) upic::limits::kMaxArcsPerPage
+            || page->nextArcId < 1 || page->nextArcId > upic::limits::kMaxItemId
+            || count > (size_t) (upic::limits::kMaxItemId - page->nextArcId + 1))
+        {
+            notice ("The array would exceed the page's arc or ID limit");
+            return;
+        }
+
+        const auto frame = page->frame();
+        std::vector<upic::Arc> copies;
+        std::vector<int> selected;
+        copies.reserve (count);
+        selected.reserve (count);
+        int nextId = page->nextArcId;
+        for (int repeat = 1; repeat < totalCount; ++repeat)
+        {
+            // Offsets beyond the page have the same bounded destination.
+            const double offset = std::min (seconds, frame.duration) * repeat;
+            for (const auto* source : arcs)
+            {
+                copies.push_back (upic::arc_layout::arrayCopy (*source, frame, nextId, offset, semitones * repeat));
+                selected.push_back (nextId++);
+            }
+        }
+        beginGesture ("Array selected arcs");
+        {
+            const juce::ScopedLock lock (modelLock != nullptr ? *modelLock : dummyLock);
+            page->arcs.reserve (page->arcs.size() + copies.size());
+            for (auto& copy : copies) page->arcs.push_back (std::move (copy));
+            page->nextArcId = nextId;
+        }
+        selArcs = std::move (selected);
+        touchArc (selArcs.back());
+        notify();
+        if (onSelect) onSelect (getSelectedArc());
+        commitGesture();
+}
+
+namespace
+{
+    namespace beautify = upic::curve_beautify;
+
+    struct BeautifyItem
+    {
+        const char* text;
+        const char* label;
+        beautify::Options options;
+    };
+
+    constexpr int firstBeautifyItem = 70;
+    constexpr BeautifyItem beautifyItems[] {
+        { "Auto fit", "Beautify drawing", { beautify::Kind::automatic } },
+        { "Beautify as line", "Beautify as line", { beautify::Kind::line } },
+        { "Beautify as arc", "Beautify as arc", { beautify::Kind::circle } },
+        { "Beautify as sine", "Beautify as sine", { beautify::Kind::sine } },
+        { "Light", "Beautify as smooth curve", { beautify::Kind::smooth, beautify::Strength::light } },
+        { "Medium", "Beautify as smooth curve", { beautify::Kind::smooth, beautify::Strength::medium } },
+        { "Heavy", "Beautify as smooth curve", { beautify::Kind::smooth, beautify::Strength::heavy } },
+        { "1 px", "Reduce points", { beautify::Kind::reduce, beautify::Strength::medium, 1.0 } },
+        { "2 px", "Reduce points", { beautify::Kind::reduce, beautify::Strength::medium, 2.0 } },
+        { "4 px", "Reduce points", { beautify::Kind::reduce, beautify::Strength::medium, 4.0 } },
+        { "8 px", "Reduce points", { beautify::Kind::reduce, beautify::Strength::medium, 8.0 } }
+    };
+}
+
+void ScoreEditor::addBeautifyMenu (juce::PopupMenu& menu, bool enabled)
+{
+        juce::PopupMenu commands, smoothing, reduction;
+        for (size_t i = 0; i < std::size (beautifyItems); ++i)
+        {
+            const auto& item = beautifyItems[i];
+            auto& target = item.options.kind == beautify::Kind::smooth ? smoothing
+                         : item.options.kind == beautify::Kind::reduce ? reduction : commands;
+            target.addItem (firstBeautifyItem + (int) i, item.text);
+        }
+        commands.addSubMenu ("Beautify as smooth curve", smoothing);
+        commands.addSubMenu ("Reduce points", reduction);
+        menu.addSubMenu ("Beautify", commands, enabled);
+}
+
+bool ScoreEditor::applyBeautify (int command, const BeautifyRanges* ranges)
+{
+        const int index = command - firstBeautifyItem;
+        if (! juce::isPositiveAndBelow (index, (int) std::size (beautifyItems))) return false;
+        if (! page) return true;
+        const auto& item = beautifyItems[(size_t) index];
+        const auto frame = page->frame();
+        const auto mapper = coordinateMapper();
+        const beautify::Scale scale { mapper.plot.getWidth() * mapper.timeZoom,
+                                      mapper.plot.getHeight() * mapper.freqZoom };
+        std::map<int, std::vector<upic::ArcPoint>> changes;
+        bool refused = false;
+        for (const auto& arc : page->arcs)
+        {
+            if (! arcInLayer (arc)) continue;
+            int first = 0, last = (int) arc.points.size() - 1;
+            if (ranges != nullptr)
+            {
+                const auto found = ranges->find (arc.id);
+                if (found == ranges->end()) continue;
+                first = found->second.first;
+                last = found->second.second;
+            }
+            else if (! isSel (arc.id)) continue;
+
+            if (first < 0 || last <= first || last >= (int) arc.points.size())
+            {
+                refused = true;
+                continue;
+            }
+            const auto begin = arc.points.begin() + first;
+            const auto end = arc.points.begin() + last + 1;
+            const size_t outside = arc.points.size() - (size_t) (end - begin);
+            const size_t cap = (size_t) upic::limits::kMaxPointsPerArc;
+            const auto fit = beautify::rewrite (std::vector<upic::ArcPoint> (begin, end),
+                                                 frame, scale, item.options, cap - std::min (cap, outside));
+            if (! fit)
+            {
+                refused = true;
+                continue;
+            }
+            const auto samePoint = [] (const upic::ArcPoint& a, const upic::ArcPoint& b)
+            {
+                return a.t == b.t && a.freq == b.freq && a.i == b.i;
+            };
+            if (std::equal (fit->points.begin(), fit->points.end(), begin, end, samePoint)) continue;
+
+            auto& rewritten = changes[arc.id];
+            rewritten.reserve (outside + fit->points.size());
+            rewritten.insert (rewritten.end(), arc.points.begin(), begin);
+            rewritten.insert (rewritten.end(), fit->points.begin(), fit->points.end());
+            rewritten.insert (rewritten.end(), end, arc.points.end());
+            // A legacy range may have been outside the page. Keep the
+            // untouched neighbours and never change their relative order.
+            if (! std::is_sorted (rewritten.begin(), rewritten.end(),
+                                  [] (const upic::ArcPoint& a, const upic::ArcPoint& b) { return a.t < b.t; }))
+            {
+                changes.erase (arc.id);
+                refused = true;
+            }
+        }
+
+        if (! changes.empty())
+        {
+            beginGesture (item.label);
+            {
+                const juce::ScopedLock lock (modelLock != nullptr ? *modelLock : dummyLock);
+                for (auto& arc : page->arcs)
+                    if (auto changed = changes.find (arc.id); changed != changes.end())
+                        arc.points = std::move (changed->second);
+            }
+            if (ranges != nullptr) pointsTool->reset();
+            notify();
+            commitGesture();
+        }
+        if (refused) notice (changes.empty() ? "The selection does not have enough suitable points for this fit"
+                                             : "Some selected arcs did not have enough suitable points for this fit");
+        return true;
+}
+
+namespace
+{
+    constexpr int firstInterpolationItem = 90;
+    constexpr const char* interpolationNames[] { "Linear", "Smooth (Catmull-Rom)", "Stepped", "Monotone (PCHIP)" };
+}
+
+bool ScoreEditor::setSelectedInterpolation (int mode)
+{
+        if (! juce::isPositiveAndBelow (mode, (int) std::size (interpolationNames))) return false;
+        if (! page) return true;
+        const auto inScope = [&] (const upic::Arc& arc) { return arcInLayer (arc) && isSel (arc.id); };
+        const auto needsChange = [&] (const upic::Arc& arc) { return inScope (arc) && arc.interp != mode; };
+        if (std::none_of (page->arcs.begin(), page->arcs.end(), needsChange)) return true;
+
+        beginGesture ("Set arc interpolation to " + juce::String (interpolationNames[mode]));
+        {
+            const juce::ScopedLock lock (modelLock != nullptr ? *modelLock : dummyLock);
+            for (auto& arc : page->arcs)
+                if (inScope (arc)) arc.interp = mode;
+        }
+        notify();
+        commitGesture();
+        return true;
+}
+
 void ScoreEditor::showArcMenu(int id)
 {
         touchArc (id);
         juce::PopupMenu m;
         m.addItem(1, "Duplicate");
+        const auto count = layoutSelection().size();
+        juce::PopupMenu layout;
+        for (const auto& entry : selectionLayoutCommands)
+        {
+#if JUCE_MAC
+            const juce::String shortcut = "Cmd+Shift+";
+#else
+            const juce::String shortcut = "Ctrl+Shift+";
+#endif
+            const juce::String label = juce::String (entry.text) + "  (" + shortcut + juce::String::charToString (entry.key) + ")";
+            layout.addItem ((int) entry.command, label, count >= entry.minimumSelection && (! entry.needsGrid || timeGrid > 0.0));
+        }
+        m.addSubMenu ("Layout", layout, count != 0);
+        juce::PopupMenu interpolation;
+        int commonMode = -1;
+        if (const auto* clicked = findArc (id)) commonMode = clicked->interp;
+        if (page && std::any_of (page->arcs.begin(), page->arcs.end(), [&] (const upic::Arc& arc)
+            { return arcInLayer (arc) && isSel (arc.id) && arc.interp != commonMode; })) commonMode = -1;
+        for (int i = 0; i < (int) std::size (interpolationNames); ++i)
+            interpolation.addItem (firstInterpolationItem + i, interpolationNames[i], true, i == commonMode);
+        m.addSubMenu ("Interpolation", interpolation, ! selArcs.empty());
+
+        const auto scope = layoutSelection();
+        m.addItem (harmonicMenuItem, "Generate harmonics...", selArcs.size() == 1 && scope.size() == 1);
+        addBeautifyMenu (m, std::any_of (scope.begin(), scope.end(), [] (const auto* arc) { return arc->points.size() >= 2; }));
         {
             bool muted = false;
             if (auto* a = findArc(id)) muted = a->muted;
@@ -1856,10 +2827,23 @@ void ScoreEditor::showArcMenu(int id)
         if (fillConvertMenu && onConvertCommand)
             m.addItem(convertMenuItem, "Convert as...");
         juce::Component::SafePointer<ScoreEditor> sp(this);
+        const auto context = layoutContext;
+        const auto selected = selArcs;
         m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this),
-                        [sp, id](int result)
+                        [sp, id, context, selected](int result)
         {
             if (sp == nullptr || result == 0) return;
+            if (result >= (int) LayoutCommand::playhead && result <= (int) LayoutCommand::array)
+            {
+                if (sp->layoutContext == context && sp->selArcs == selected)
+                    sp->layoutArcs ((LayoutCommand) result);
+                return;
+            }
+            if (sp->layoutContext == context && sp->selArcs == selected)
+            {
+                if (result == harmonicMenuItem) { sp->showHarmonicsDialog(); return; }
+                if (sp->applyBeautify (result) || sp->setSelectedInterpolation (result - firstInterpolationItem)) return;
+            }
             switch (result)
             {
                 case 1: sp->duplicateSelected(); break;
@@ -2118,7 +3102,29 @@ double ScoreEditor::minLineLengthSec() const
 
 void ScoreEditor::quantiseArcPoints(upic::Arc& a, const std::vector<bool>& magnetised)
 {
-        for (auto& p : a.points) quantizeXY (p.t, p.freq);
+        // D7: build the geometry targets once for the whole stroke, and note
+        // which points the geometry snapped so the staircase does not double
+        // them. Outside the radius the old quantizer runs unchanged.
+        const bool geometryActive = snap && snapToGeometry && page != nullptr
+                                    && ! angleLockedGesture;
+        std::vector<upic::geom_snap::Target> targets;
+        if (geometryActive) buildGeometryTargets (targets);
+        std::vector<bool> geomSnapped (a.points.size(), false);
+        for (size_t i = 0; i < a.points.size(); ++i)
+        {
+            auto& p = a.points[i];
+            if (geometryActive)
+            {
+                double t = p.t, f = p.freq;
+                if (geometrySnapWithTargets (targets, t, f, nullptr))
+                {
+                    p.t = t; p.freq = f;
+                    geomSnapped[i] = true;
+                    continue;
+                }
+            }
+            quantizeXY (p.t, p.freq);
+        }
 
         // re-sort: the grid can move a point's time
         std::vector<std::pair<double, size_t>> order;
@@ -2127,16 +3133,19 @@ void ScoreEditor::quantiseArcPoints(upic::Arc& a, const std::vector<bool>& magne
         std::stable_sort (order.begin(), order.end());
         std::vector<upic::ArcPoint> sorted;
         std::vector<bool> sortedMag;
+        std::vector<bool> sortedGeom;
         sorted.reserve (a.points.size());
         for (auto& o : order)
         {
             sorted.push_back (a.points[o.second]);
-            sortedMag.push_back (magnetised[o.second]);
+            sortedMag.push_back (o.second < magnetised.size() ? magnetised[o.second] : false);
+            sortedGeom.push_back (o.second < geomSnapped.size() ? geomSnapped[o.second] : false);
         }
 
         // merge the points that landed on the same time
         std::vector<upic::ArcPoint> merged;
         std::vector<bool> mergedMag;
+        std::vector<bool> mergedGeom;
         const double minSpacing = minPointSpacingSec();
         double lastT = -1.0e9;
         for (size_t i = 0; i < sorted.size(); ++i)
@@ -2144,19 +3153,21 @@ void ScoreEditor::quantiseArcPoints(upic::Arc& a, const std::vector<bool>& magne
             if (sorted[i].t <= lastT + minSpacing) continue;
             merged.push_back (sorted[i]);
             mergedMag.push_back (sortedMag[i]);
+            mergedGeom.push_back (sortedGeom[i]);
             lastT = sorted[i].t;
         }
 
         // the staircase: a hold and a jump at every magnetised step. Only a
         // HARD snap makes real stairs - with a soft stick the drawing keeps
         // its intermediate pitches, and freezing them into steps would just
-        // be a jagged copy of the same curve.
+        // be a jagged copy of the same curve. A point snapped to geometry is
+        // a target of its own, never a stair step.
         const bool hard = stickiness > 0.999;
         std::vector<upic::ArcPoint> out;
         out.reserve (merged.size() * 2);
         for (size_t i = 0; i < merged.size(); ++i)
         {
-            if (hard && i > 0 && mergedMag[i]
+            if (hard && i > 0 && mergedMag[i] && ! mergedGeom[i]
                 && std::abs (merged[i].freq - merged[i - 1].freq) > 1e-9)
             {
                 // the corner: the previous pitch holds until this moment
@@ -2193,6 +3204,41 @@ upic::Arc ScoreEditor::makeDefaultArc() const
             a.pmOps = curPmOps;
         }
         return a;
+}
+
+void ScoreEditor::setPitchTracePreview (std::vector<upic::ArcPoint> points)
+{
+    if (points.empty() && pitchTracePreview.empty()) return;
+    pitchTracePreview = std::move (points);
+    repaint();
+}
+
+bool ScoreEditor::commitPitchTrace (std::vector<upic::ArcPoint> points)
+{
+    if (! page || points.size() < 2 || points.size() > (size_t) upic::limits::kMaxPointsPerArc) return false;
+
+    int id = std::max (1, page->nextArcId);
+    for (const auto& arc : page->arcs) id = std::max (id, arc.id + 1);
+    if (page->arcs.size() >= (size_t) upic::limits::kMaxArcsPerPage || id > upic::limits::kMaxItemId)
+    {
+        notice ("The pitch contour would exceed the page's arc or ID limit");
+        return false;
+    }
+
+    auto arc = makeDefaultArc();
+    arc.id = id;
+    arc.points = std::move (points);
+    beginGesture ("Trace pitch from the sample");
+    {
+        const juce::ScopedLock lock (modelLock != nullptr ? *modelLock : dummyLock);
+        page->arcs.push_back (std::move (arc));
+        page->nextArcId = id + 1;
+    }
+    setSelectedArc (id);
+    notify();
+    if (onSelect) onSelect (id);
+    commitGesture();
+    return true;
 }
 
 void ScoreEditor::quantiseArcWithMagnets (upic::Arc& a)
@@ -2420,6 +3466,7 @@ bool ScoreEditor::finishPolyline()
         }
         const auto pts = polylinePts;
         const bool added = commitPolyline (pts);
+        angleLockedGesture = false;
         polylinePts.clear();
         polylineHover.reset();
         if (onArcEditingChanged != nullptr) onArcEditingChanged (false);
@@ -2433,6 +3480,7 @@ void ScoreEditor::cancelPolyline()
         if (! polylineInProgress()) return;
         polylinePts.clear();
         polylineHover.reset();
+        angleLockedGesture = false;
         if (onArcEditingChanged != nullptr) onArcEditingChanged (false);
         cancelGesture();
         repaint();
@@ -2616,8 +3664,17 @@ bool ScoreEditor::appendStampCopy (const upic::Arc& source,
 
 upic::measure::Readout ScoreEditor::measureReadout() const
 {
-        return upic::measure::compute (xToTime (measureA.x), yToFreq (measureA.y),
-                                       xToTime (measureB.x), yToFreq (measureB.y));
+        auto r = upic::measure::compute (xToTime (measureA.x), yToFreq (measureA.y),
+                                         xToTime (measureB.x), yToFreq (measureB.y));
+        auto addKind = [&r] (upic::geom_snap::Kind k)
+        {
+            if (k == upic::geom_snap::Kind::none) return;
+            if (! r.snappedTarget.empty()) r.snappedTarget += " + ";
+            r.snappedTarget += upic::geom_snap::kindName (k);
+        };
+        addKind (measureSnapA);
+        addKind (measureSnapB);
+        return r;
     }
 
 juce::String ScoreEditor::measureReadoutText() const
@@ -2633,6 +3690,9 @@ void ScoreEditor::clearMeasure()
         measureDragging = false;
         measureA = {};
         measureB = {};
+        measureSnapA = upic::geom_snap::Kind::none;
+        measureSnapB = upic::geom_snap::Kind::none;
+        clearGeometrySnapMarker();
         repaint();
     }
 

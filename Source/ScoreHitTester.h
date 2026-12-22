@@ -31,7 +31,9 @@
 #include <JuceHeader.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -42,6 +44,42 @@ namespace upic
 {
     namespace score_hit_test
     {
+        struct PointRef
+        {
+            int arcId;
+            int index;
+
+            bool operator< (const PointRef& other) const
+            {
+                return arcId < other.arcId || (arcId == other.arcId && index < other.index);
+            }
+        };
+
+        struct SelectionHandle
+        {
+            int x, y;
+
+            juce::Point<float> centre (juce::Rectangle<float> box) const
+            {
+                return { box.getCentreX() + (float) x * box.getWidth() * 0.5f,
+                         box.getCentreY() - (float) y * box.getHeight() * 0.5f };
+            }
+        };
+
+        inline constexpr std::array<SelectionHandle, 8> selectionHandles
+            {{ {-1, -1}, {-1, 1}, {1, -1}, {1, 1}, {-1, 0}, {1, 0}, {0, -1}, {0, 1} }};
+
+        inline juce::Rectangle<float> selectionBox (const ArcBounds& bounds, const ArcFrame& frame,
+                                                     const score_coordinates::ScoreCoordinateMapper& mapper)
+        {
+            if (! bounds.valid) return {};
+            const juce::Rectangle<float> points (
+                { mapper.timeToX (frame.denormX (bounds.x0)), mapper.freqToY (frame.denormY (bounds.y1)) },
+                { mapper.timeToX (frame.denormX (bounds.x1)), mapper.freqToY (frame.denormY (bounds.y0)) });
+            return points.withSizeKeepingCentre (std::max (20.0f, points.getWidth()),
+                                                 std::max (20.0f, points.getHeight()));
+        }
+
         //================ the hit tester =====================================
         struct ScoreHitTester
         {
@@ -58,6 +96,23 @@ namespace upic
             // A touch pointer has been seen: the grab band is wider (fat
             // fingers, no hover).
             bool touchSeen = false;
+
+            std::optional<SelectionHandle> pickSelectionHandle (juce::Point<float> pos,
+                                                                  juce::Rectangle<float> box) const
+            {
+                if (box.isEmpty()) return {};
+                const float radius = touchSeen ? 10.0f : 7.0f;
+                std::optional<SelectionHandle> hit;
+                float bestDistance = radius;
+                for (const auto handle : selectionHandles)
+                {
+                    const float distance = handle.centre (box).getDistanceFrom (pos);
+                    if (distance >= bestDistance) continue;
+                    bestDistance = distance;
+                    hit = handle;
+                }
+                return hit;
+            }
 
             // -- the arcs ------------------------------------------------------
             // All arcs whose polyline passes within maxD pixels of pos, nearest
@@ -148,6 +203,56 @@ namespace upic
                             best.endpoint = e;
                             best.distance = d;
                         }
+                    }
+                }
+                return best;
+            }
+
+            std::optional<PointRef> pickPoint (juce::Point<float> pos) const
+            {
+                if (! page) return {};
+                float bestDistance = touchSeen ? 16.0f : 7.0f;
+                std::optional<PointRef> best;
+                // At the same screen position, prefer the arc drawn on top.
+                for (auto arc = page->arcs.rbegin(); arc != page->arcs.rend(); ++arc)
+                {
+                    if (arc->mode != layer) continue;
+                    for (int i = 0; i < (int) arc->points.size(); ++i)
+                    {
+                        const auto& pt = arc->points[(size_t) i];
+                        const juce::Point<float> screen { mapper.timeToX (pt.t), mapper.freqToY (pt.freq) };
+                        const float distance = screen.getDistanceFrom (pos);
+                        if (! mapper.plot.expanded (0.5f).contains (screen) || distance >= bestDistance) continue;
+                        bestDistance = distance;
+                        best = PointRef { arc->id, i };
+                    }
+                }
+                return best;
+            }
+
+            // The nearest segment which brackets the pointer's time. A knot
+            // or a vertical segment cannot be split at the same time.
+            std::optional<PointRef> pickPointSegment (juce::Point<float> pos) const
+            {
+                if (! page) return {};
+                const double time = mapper.xToTime (pos.x);
+                float bestDistance = touchSeen ? 20.0f : 12.0f;
+                std::optional<PointRef> best;
+                for (auto arc = page->arcs.rbegin(); arc != page->arcs.rend(); ++arc)
+                {
+                    if (arc->mode != layer) continue;
+                    for (int i = 1; i < (int) arc->points.size(); ++i)
+                    {
+                        const auto& left = arc->points[(size_t) i - 1];
+                        const auto& right = arc->points[(size_t) i];
+                        if (time <= left.t || time >= right.t) continue;
+                        const juce::Line<float> line ({ mapper.timeToX (left.t), mapper.freqToY (left.freq) },
+                                                      { mapper.timeToX (right.t), mapper.freqToY (right.freq) });
+                        juce::Point<float> nearest;
+                        const float distance = line.getDistanceFromPoint (pos, nearest);
+                        if (distance >= bestDistance) continue;
+                        bestDistance = distance;
+                        best = PointRef { arc->id, i };
                     }
                 }
                 return best;

@@ -10,6 +10,7 @@
 #include "SymmetryBrush.h"
 #include "StampBrush.h"
 #include "MeasureReadout.h"
+#include "GeometrySnap.h"
 #include <optional>
 #include <algorithm>
 #include <cmath>
@@ -22,6 +23,8 @@
 // are in Source/ScoreEditingTools.h.
 namespace upic
 {
+    namespace reference_image { struct Cache; }
+
     namespace score_tools
     {
         class FreehandTool;
@@ -34,6 +37,7 @@ namespace upic
         class CutTool;
         class StampTool;
         class MeasureTool;
+        class PointsTool;
     }
 }
 
@@ -60,7 +64,7 @@ namespace upic
 class ScoreEditor : public juce::Component, public juce::Timer
 {
 public:
-    enum Tool { Draw = 0, Line, SineStroke, Select, Erase, Zone, Polyline, Shape, Cut, Stamp, Measure };
+    enum Tool { Draw = 0, Line, SineStroke, Select, Erase, Zone, Polyline, Shape, Cut, Stamp, Measure, Points };
 
     ScoreEditor();
 
@@ -205,6 +209,14 @@ public:
 
     void setSnap(bool s);
 
+    // D7: geometry magnets. Drawing snaps to the existing geometry on the
+    // page (arc points and endpoints, guides, playhead, zone borders and
+    // page edges) when the snap flag and this view toggle are both on. It is
+    // session state, default off, so existing strokes are unchanged.
+    void setSnapToGeometry (bool on);
+
+    bool getSnapToGeometry() const;
+
     void setShowGrid(bool s);
     bool getShowGrid() const;
 
@@ -225,10 +237,24 @@ public:
     // The guide layers: the sieve's allowed pitches and the zones' own time
     // grids. A view switch takes them down without touching the piece.
     void setShowGuides(bool on);
+    void setPitchTracePreview (std::vector<upic::ArcPoint> points);
+    bool commitPitchTrace (std::vector<upic::ArcPoint> points);
+    void setReferenceSource (const std::vector<upic::Page>* pages, const upic::score_render::ReferenceLayer* state);
+    void refreshUnderlayImage (bool rebind = false);
+    bool hasUnderlayImage() const;
+    bool setUnderlayFile (const juce::String& path);
+    void setUnderlayOpacity (double opacity);
+    void setUnderlayLocked (bool locked);
+    void fitUnderlay();
+    void removeUnderlay();
+    void armUnderlayBounds();
 
     bool getShowGuides() const;
 
     // v1.1: pen pressure -> per-point intensity multiplier (i, default 1)
+    void setShowIntensity (bool on);
+    void setLiveAudition (bool on);
+    std::function<void (double hz, float intensity)> onDrawingTone;
     void setRecordPressure(bool on);
 
     bool getRecordPressure() const;
@@ -316,7 +342,10 @@ public:
     std::function<void()> onViewChanged;
 
     // --- quantization used by draw/line/remagnetize (zone-aware, sticky) ---
-    void quantizeXY(double& t, double& f) const;
+    // D7: `allowGeometry` lets the shared commit path try the geometry
+    // magnets first; the two-argument call keeps the original behaviour (and
+    // remagnetize never self-snaps to the selected arcs).
+    void quantizeXY(double& t, double& f, bool allowGeometry = false) const;
 
     // --- editing operations (also used by the context menu / shortcuts) ---
     void deleteSelected();
@@ -371,6 +400,9 @@ public:
     void mouseDown(const juce::MouseEvent& e) override;
 
     void mouseDrag(const juce::MouseEvent& e) override;
+    void mouseExit (const juce::MouseEvent&) override;
+    void focusLost (FocusChangeType) override;
+    void visibilityChanged() override;
 
     void mouseUp(const juce::MouseEvent& e) override;
 
@@ -439,6 +471,7 @@ private:
     friend class upic::score_tools::CutTool;
     friend class upic::score_tools::StampTool;
     friend class upic::score_tools::MeasureTool;
+    friend class upic::score_tools::PointsTool;
 
     // The suites drive the canvas through this friend; its definition lives
     // with the tests (Source/SelfTests/SelfTestAccess.h).
@@ -471,6 +504,11 @@ private:
     int lastTouchedArcId = -1;  // D5: the stamp fallback when nothing is selected
     int selectedZone = -1;
     bool snap = true, showGrid = true, isPlaying = false;
+    // D7: geometry magnets (session view toggle, default off).
+    bool snapToGeometry = false;
+    // D7: Shift's 0/45/90 lock on Line/Polyline owns the gesture's exact
+    // angle, so geometry snapping is suppressed for that commit.
+    bool angleLockedGesture = false;
     int layer = 0;               // v1.8: 0 osc / 1 sample / 2 live - the tab is the material
     bool showHints = true;       // v1.7: instruction lines on/off
     bool showGuides = true;      // the sieve's pitches and the zones' time grids
@@ -494,12 +532,13 @@ private:
     std::unique_ptr<upic::score_tools::EditingTool> lineTool;
     std::unique_ptr<upic::score_tools::EditingTool> polylineTool;
     std::unique_ptr<upic::score_tools::EditingTool> shapeTool;
-    std::unique_ptr<upic::score_tools::EditingTool> selectTool;
+    std::unique_ptr<upic::score_tools::SelectTool> selectTool;
     std::unique_ptr<upic::score_tools::EditingTool> eraseTool;
     std::unique_ptr<upic::score_tools::EditingTool> zoneTool;
     std::unique_ptr<upic::score_tools::EditingTool> cutTool;
-    std::unique_ptr<upic::score_tools::EditingTool> stampTool;
+    std::unique_ptr<upic::score_tools::StampTool> stampTool;
     std::unique_ptr<upic::score_tools::EditingTool> measureTool;
+    std::unique_ptr<upic::score_tools::PointsTool> pointsTool;
     upic::score_tools::EditingTool* gestureTool = nullptr;
 
     // D3: the Cut tool's preview state, read by the renderer.
@@ -566,6 +605,15 @@ private:
     bool measureShown = false;
     bool measureDragging = false;
     juce::Point<float> measureA, measureB;
+    // D7: which geometry target each measured endpoint snapped to.
+    upic::geom_snap::Kind measureSnapA = upic::geom_snap::Kind::none;
+    upic::geom_snap::Kind measureSnapB = upic::geom_snap::Kind::none;
+
+    // D7: the geometry snap marker. View-only transient state: shown while a
+    // drawing gesture or the Measure overlay has a geometry target in range.
+    bool snapMarkerShown = false;
+    juce::Point<float> snapMarkerPos;
+    juce::String snapMarkerLabel;
 
     juce::Point<float> lastMouse, moveStartPos, zoneStart, zoneCur;
     std::map<int, std::vector<upic::ArcPoint>> moveStartMap;
@@ -660,6 +708,26 @@ private:
     juce::String measureReadoutText() const;
     void clearMeasure();
 
+    // D7: geometry magnets. Build the candidate targets from the page and
+    // snap a page-space point to the best target within the screen-space
+    // radius; stickiness softens the result. The marker helpers are
+    // view-only and never touch the page or the transaction.
+    upic::geom_snap::Scale geometrySnapScale() const;
+    void buildGeometryTargets (std::vector<upic::geom_snap::Target>& out) const;
+    double geometryStickinessAt (double t, double f) const;
+    bool geometrySnapWithTargets (const std::vector<upic::geom_snap::Target>& targets,
+                                  double& t, double& f,
+                                  upic::geom_snap::Result* result = nullptr) const;
+    bool geometrySnapPoint (double& t, double& f,
+                            upic::geom_snap::Result* result = nullptr) const;
+    juce::Point<float> snapMeasurePoint (juce::Point<float> p,
+                                         upic::geom_snap::Kind& kind) const;
+    void showGeometrySnapMarker (const upic::geom_snap::Result& result,
+                                 double t, double f);
+    void updateGeometrySnapHover (const juce::Point<float>& pointer);
+    void updateMeasureSnapMarker();
+    void clearGeometrySnapMarker();
+
     // D3: the Cut tool's model commands. Each validates first, refuses with
     // a notice (and changes nothing) or mutates in one labelled undo step.
     bool splitArcAt (int id, double t);
@@ -708,6 +776,23 @@ private:
     // then the pair becomes a view gesture: pinch = zoom (anchored at the
     // original centroid), centroid drag = pan. Mirrors the wheel bindings.
     void cancelInteraction();
+    void updateDrawingTone (const juce::MouseEvent&, bool dragging);
+    void stopDrawingTone();
+    bool showIntensity = false;
+    bool liveAudition = false;
+    bool drawingToneActive = false;
+    bool drawingToneCancelled = false;
+    double drawingToneUpdateMs = 0.0;
+    bool commitUnderlay (std::optional<upic::Underlay> underlay, const juce::String& label);
+    void cancelUnderlayBounds();
+    void finishUnderlayBounds (juce::Point<float> end);
+    std::vector<upic::ArcPoint> pitchTracePreview;
+    const std::vector<upic::Page>* referencePages = nullptr;
+    const upic::score_render::ReferenceLayer* referenceLayer = nullptr;
+    std::unique_ptr<upic::reference_image::Cache> underlayCache;
+    bool underlayBoundsArmed = false;
+    std::optional<juce::Point<float>> underlayStart;
+    juce::Rectangle<float> underlayPreview;
 
     void beginPinch();
 
@@ -746,6 +831,18 @@ private:
     void dragZoneTo (juce::Point<float> pos);
 
     void showArcMenu(int id);
+    bool setSelectedInterpolation (int mode);
+    using BeautifyRanges = std::map<int, std::pair<int, int>>;
+    static void addBeautifyMenu (juce::PopupMenu&, bool enabled);
+    bool applyBeautify (int command, const BeautifyRanges* ranges = nullptr);
+    bool layoutShortcut (const juce::KeyPress&);
+    void layoutArcs (upic::arc_layout::Command);
+    void showArrayDialog();
+    void showHarmonicsDialog();
+    bool generateHarmonics (int highest, bool includeFundamental, const juce::String& name);
+    void arrayArcs (int totalCount, double seconds, double semitones);
+    upic::ArcRefs layoutSelection();
+    unsigned layoutContext = 0;
 
     // Zone-menu action ids are declared with the public test hooks above.
 

@@ -28,7 +28,13 @@
 // a home of its own: Source/ScoreCoordinateMapper.h.
 #include <JuceHeader.h>
 
+#include <algorithm>
+#include <iterator>
+#include <map>
+#include <set>
 #include <vector>
+
+#include "ScoreHitTester.h"
 
 #include "ScoreCoordinateMapper.h"
 #include "UpicModel.h"
@@ -37,6 +43,36 @@ namespace upic
 {
     namespace score_render
     {
+        struct ReferenceLayer
+        {
+            enum class Source { previous, next, page };
+            bool onionEnabled = false;
+            Source source = Source::previous;
+            int pageId = 0;
+            float opacity = 0.25f;
+
+            const Page* resolve (const std::vector<Page>& pages, int currentId) const
+            {
+                if (! onionEnabled || opacity <= 0.0f) return nullptr;
+                const auto find = [&] (int id)
+                {
+                    return std::find_if (pages.begin(), pages.end(), [id] (const Page& page) { return page.id == id; });
+                };
+                if (source == Source::page)
+                {
+                    if (pageId == currentId || pageId <= 0) return nullptr;
+                    const auto chosen = find (pageId);
+                    return chosen != pages.end() ? &*chosen : nullptr;
+                }
+                const auto current = find (currentId);
+                if (current == pages.end()) return nullptr;
+                if (source == Source::previous)
+                    return current != pages.begin() ? &*std::prev (current) : nullptr;
+                const auto next = std::next (current);
+                return next != pages.end() ? &*next : nullptr;
+            }
+        };
+
         //================ what is drawn ======================================
         // One point of the stroke in progress.
         struct StrokePoint
@@ -64,6 +100,11 @@ namespace upic
             score_coordinates::ScoreCoordinateMapper mapper;
 
             const Page* page = nullptr;
+            const Page* onionPage = nullptr;
+            float onionOpacity = 0.0f;
+            const std::vector<ArcPoint>* pitchTrace = nullptr;
+            juce::Image underlayImage;
+            juce::Rectangle<float> underlayPreview;
             const std::vector<Waveform>* waves = nullptr;
             const Tuning* tuning = nullptr;
             const std::vector<int>* selArcs = nullptr;
@@ -81,6 +122,7 @@ namespace upic
             double timeGrid = 0.0;    // divisions per second (0 = off)
             double stickiness = 1.0;  // 0..1 magnetic strength
             bool recordPressure = false;
+            bool showIntensity = false;
             bool workspaceMarked = false;
             juce::String workspaceCaption;
             juce::String toolName;
@@ -112,6 +154,18 @@ namespace upic
             bool measureDragging = false;
             juce::Point<float> measureA, measureB;
             juce::String measureLabel;
+            juce::Rectangle<float> selectionBox;
+            const std::map<int, std::vector<ArcPoint>>* selectionPreview = nullptr;
+            const std::set<score_hit_test::PointRef>* selectedPoints = nullptr;
+            const std::map<score_hit_test::PointRef, ArcPoint>* pointPreview = nullptr;
+            juce::String pointIntensityLabel;
+            juce::Point<float> pointIntensityPosition;
+
+            // D7: the geometry snap marker - drawn only while a drawing
+            // gesture or the Measure tool has a geometry target in range.
+            bool snapMarkerShown = false;
+            juce::Point<float> snapMarkerPos;
+            juce::String snapMarkerLabel;
             // D4: the symmetry/harmonic ghost copies of the gesture in
             // progress (screen coordinates) and the mirror axis lines.
             const std::vector<std::vector<juce::Point<float>>>* symmetryGhostPts = nullptr;

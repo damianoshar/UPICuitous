@@ -43,6 +43,7 @@ namespace upic::overlay_card
         FreqTable,           // the frequency-table editor
         Performance,         // the performance view
         ToolOptions,         // the drawing tools' options (D2)
+        WaveTools,           // the waveform editor's tools (D16)
         count
     };
 
@@ -68,6 +69,7 @@ namespace upic::overlay_card
             case Shell::FreqTable:     return { 760, 560 };
             case Shell::Performance:   return { 980, 620 };
             case Shell::ToolOptions:   return { 380, 590 };
+            case Shell::WaveTools:     return { 420, 360 };
             default:                   return {};
         }
     }

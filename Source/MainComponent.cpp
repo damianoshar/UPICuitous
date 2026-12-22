@@ -116,6 +116,7 @@ MainComponent::MainComponent(bool pluginMode)
     buildSettingsOverlay();
     buildClearOverlay();
     buildToolOptionsPopup();
+    buildWaveToolsPopup();
     // P2/H9: the Guerrero workbench is an in-app overlay like the others, so
     // it must be a child before setVisible can show it.
 #if GUERRERO_INTEGRATION
@@ -167,7 +168,8 @@ MainComponent::MainComponent(bool pluginMode)
         &toolOptionsPopup.cyclesSlider, &toolOptionsPopup.phaseSlider,
         &toolOptionsPopup.seedSlider, &toolOptionsPopup.walkStepSlider,
         &toolOptionsPopup.axisTimeSlider, &toolOptionsPopup.axisPitchSlider,
-        &toolOptionsPopup.stampSpacingSlider, &toolOptionsPopup.stampMaxCopiesSlider };
+        &toolOptionsPopup.stampSpacingSlider, &toolOptionsPopup.stampMaxCopiesSlider,
+        &waveToolsPopup.seedSlider, &waveToolsPopup.countSlider };
     for (auto* slider : themedSliders)
         applyMasterVolumeSliderTheme (*slider);
     groupPanel.themeSliders();   // WP3
@@ -272,12 +274,36 @@ void MainComponent::buildTransportControls()
     upic::buttonIcons::declareToggleRole (snapBtn,
         upic::ui_metrics::control_roles::parameterSwitch,
         "the selection snaps to the grid", "the selection moves freely");
+    upic::buttonIcons::declareToggleRole (snapToGeoBtn,
+        upic::ui_metrics::control_roles::parameterSwitch,
+        "drawing snaps to nearby geometry", "drawing uses the grid only");
+    snapToGeoBtn.setName ("snapToGeoBtn");
+    snapToGeoBtn.setTooltip ("Snap drawing to arc points, guide lines, the playhead, zone borders and page edges.");
+    snapToGeoBtn.setColour (juce::ToggleButton::tickColourId,
+                            juce::Colour (upic::text_theme::look().accent));
 
     if (pluginMode_) audioBtn.setVisible(false);
     saveBtn.setVisible (false); loadBtn.setVisible (false); exportBtn.setVisible (false); stemsBtn.setVisible (false); audioBtn.setVisible (false);
     loopBtn.setToggleState(true, juce::dontSendNotification);
     snapBtn.setToggleState(true, juce::dontSendNotification);
+    snapToGeoBtn.setToggleState (false, juce::dontSendNotification);
     addAndMakeVisible(snapBtn);
+    addAndMakeVisible (snapToGeoBtn);
+    intensityDisplayBtn.setName ("intensityDisplayBtn");
+    intensityDisplayBtn.setTooltip ("Show point intensity in the width and opacity of the score's arcs.");
+    upic::buttonIcons::declareToggleRole (intensityDisplayBtn, upic::ui_metrics::control_roles::parameterSwitch,
+        "arc strokes show point intensity", "arc strokes use a constant width");
+    liveAuditionBtn.setName ("liveAuditionBtn");
+    liveAuditionBtn.setTooltip ("Hear the pointer's pitch while drawing or dragging a point in the standalone app.");
+    upic::buttonIcons::declareToggleRole (liveAuditionBtn, upic::ui_metrics::control_roles::parameterSwitch,
+        "drawing and point dragging play a preview tone", "drawing and point dragging are silent");
+    for (auto* button : { &intensityDisplayBtn, &liveAuditionBtn })
+    {
+        button->setColour (juce::ToggleButton::tickColourId, juce::Colour (upic::text_theme::look().accent));
+        button->onClick = [this] { applyDrawingFeedback(); };
+        addAndMakeVisible (*button);
+    }
+    liveAuditionBtn.setEnabled (! pluginMode_);
 
     playBtn.onClick = [this]{ startPlayback(); };
     playBtn.setColour (juce::TextButton::buttonColourId,   juce::Colour (0xff2a6a3a));
@@ -426,6 +452,7 @@ void MainComponent::buildTransportControls()
     addAndMakeVisible(dragSmoothSlider);
     stemsBtn.onClick = [this]{ exportStems(); };
     snapBtn.onClick = [this]{ score.setSnap(snapBtn.getToggleState()); };
+    snapToGeoBtn.onClick = [this]{ setSnapToGeometryUi (snapToGeoBtn.getToggleState()); };
 }
 
 void MainComponent::buildViewToggles()
@@ -727,16 +754,32 @@ void MainComponent::buildToolOptionsPopup()
     toolOptionsPopup.setWantsKeyboardFocus (true);
     toolOptionsPopup.setVisible (false);
     toolOptionsPopup.onDismiss = [this]{ closeToolOptions(); };
+    toolOptionsPopup.onReferenceLayers = [this]{ showReferenceLayers(); };
     toolOptionsPopup.onSettingsChanged = [this]
     {
         score.setShapeSettings (toolOptionsPopup.getSettings());
         score.setSymmetrySettings (toolOptionsPopup.getSymmetrySettings());
         score.setStampSettings (toolOptionsPopup.getStampSettings());
+        setSnapToGeometryUi (toolOptionsPopup.getSnapToGeometry());
     };
     addChildComponent (toolOptionsPopup);
     toolOptionsPopup.setSettings (score.getShapeSettings());
     toolOptionsPopup.setSymmetrySettings (score.getSymmetrySettings());
     toolOptionsPopup.setStampSettings (score.getStampSettings());
+    toolOptionsPopup.setSnapToGeometry (score.getSnapToGeometry());
+}
+
+void MainComponent::buildWaveToolsPopup()
+{
+    // D16: the wave cycle's shape tools, whole-wave commands and additive
+    // partials. The card is an overlay like the other in-app panels, so a
+    // tap on the backdrop or Escape dismisses it. Its opener is the compact
+    // button in the waveform editor's title row.
+    waveToolsPopup.setName ("waveToolsPopup");
+    waveToolsPopup.setWantsKeyboardFocus (true);
+    waveToolsPopup.setVisible (false);
+    waveToolsPopup.onDismiss = [this]{ closeWaveTools(); };
+    addChildComponent (waveToolsPopup);
 }
 
 void MainComponent::buildLiveControls()
@@ -970,6 +1013,7 @@ void MainComponent::showFileMenu (juce::Component* target)
             m.addItem (11, isFollowingHostTransport()
                               ? "Follow the host transport: on"
                               : "Follow the host transport: off");
+        m.addItem (19, "Trace pitch from sample...");
         // v1.33.4 (M28): the long jobs (the render, the stems, the decode,
         // the save) run on a worker thread, so they can be stopped.
         if (jobRunning())
@@ -1003,6 +1047,12 @@ void MainComponent::showFileMenu (juce::Component* target)
         juce::PopupMenu convert;
         fillConvertMenu (convert, 300);
         m.addSubMenu ("Convert as...", convert);
+        // D7: the page's guide layers - one transaction, one undo step.
+        juce::PopupMenu guidesMenu;
+        guidesMenu.addItem (401, "Add horizontal guide at playhead");
+        guidesMenu.addItem (402, "Add vertical guide at playhead");
+        guidesMenu.addItem (403, "Remove all guides");
+        m.addSubMenu ("Guides", guidesMenu);
         juce::Component::SafePointer<MainComponent> sp (this);
         m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (target),
             [sp] (int r) {
@@ -1072,6 +1122,18 @@ void MainComponent::showFileMenu (juce::Component* target)
                     case 18:
                         sp->selectTheme (upic::theme_registry::ThemeId::historical);
                         break;
+                    case 19:
+                        sp->showPitchTraceDialog();
+                        break;
+                    case 401:
+                        sp->addGuideAtPlayhead (false);
+                        break;
+                    case 402:
+                        sp->addGuideAtPlayhead (true);
+                        break;
+                    case 403:
+                        sp->removeAllGuides();
+                        break;
                     default:
                         // WP8: the transform menu's items are 200 and up.
                         // WP9: the convert menu's items are 300 and up.
@@ -1101,6 +1163,7 @@ void MainComponent::buildCombos()
     toolBox.addItem("Cut/Join", 9);
     toolBox.addItem("Stamp", 10);
     toolBox.addItem("Measure", 11);
+    toolBox.addItem("Points", 12);
     toolBox.setSelectedId(1, juce::dontSendNotification);
     toolBox.onChange = [this]{
         score.setTool((ScoreEditor::Tool)(toolBox.getSelectedId() - 1));
@@ -1378,6 +1441,11 @@ int MainComponent::liveLatencySamples() const
 void MainComponent::timerCallback()
 {
     ++timerTicks;
+    if (timerTicks % 30 == 0)
+    {
+        score.refreshUnderlayImage();
+        for (auto& canvas : workspaceScores) canvas->refreshUnderlayImage();
+    }
     // M6: the audio thread's messages to the message thread. They arrive in
     // the preallocated mailbox (no allocation on the audio thread) and are
     // taken out here, on the message thread.

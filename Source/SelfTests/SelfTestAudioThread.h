@@ -300,6 +300,33 @@ void upic::runAudioThreadChecks (upic::SelfTest& t)
                "a reset does not allocate or free in the audio thread",
                juce::String (afterReset) + " allocation(s) after a reset");
 
+        {
+            auto curves = pg;
+            curves.arcs.resize (1);
+            auto& oscillator = curves.arcs.front();
+            oscillator.points = { { 0.0, 220.0 }, { 0.02, 660.0 }, { 0.065, 330.0 } };
+            std::vector<float> linearReference (out.size());
+            bool realtime = true, audible = true, differs = true;
+            for (int mode = upic::Arc::linear; mode <= upic::Arc::monotone; ++mode)
+            {
+                oscillator.interp = mode;
+                e.reset();
+                upic::allocCount = 0;
+                upic::allocCounting = true;
+                for (int b = 0; b < 3; ++b)
+                {
+                    std::fill (out.begin(), out.end(), 0.0f);
+                    e.render (curves, (double) b * blk / sr, waves, envs, slots, out.data(), nullptr, blk, 1.0f);
+                }
+                upic::allocCounting = false;
+                realtime = realtime && upic::allocCount == 0;
+                audible = audible && std::any_of (out.begin(), out.end(), [] (float sample) { return std::abs (sample) > 0.0001f; });
+                if (mode == upic::Arc::linear) linearReference = out;
+                else differs = differs && out != linearReference;
+            }
+            check (audible && differs && realtime, "D13 all modes render audibly and the new contours differ from Linear without allocation");
+        }
+
         // The vocoder's working memory (~50 KB per voice plus the FFT
         // engine) is prepared on the message thread - that is what
         // prepareSampleVocoderMemory is for - so an arc that plays

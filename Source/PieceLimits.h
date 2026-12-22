@@ -85,6 +85,9 @@ namespace upic
         // WP3: the page's arc groups (the four performance groups the
         // historical page had, with room to organise).
         constexpr int kMaxGroupsPerPage = 64;
+        // D7: the page's user guide lines (horizontal pitch and vertical
+        // time guides). A generous bound that keeps a crafted file small.
+        constexpr int kMaxGuidesPerPage = 256;
         // WP4: the performance sequences. The historical UPIC kept two.
         // 20000 points is an eleven-minute gesture at the 30 Hz recorder;
         // WP10 makes the clock follow the page's, so a sparse gesture can

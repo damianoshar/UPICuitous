@@ -64,10 +64,13 @@
         <FILE id="sSh53" name="SelfTestScoreHitTest.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestScoreHitTest.cpp"/>
         <FILE id="sEt55" name="SelfTestEditingTools.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestEditingTools.cpp"/>
         <FILE id="sDw78" name="SelfTestDrawingTools.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestDrawingTools.cpp"/>
+        <!-- D16: the waveform editor's shape tools and additive partials. -->
+        <FILE id="sWf84" name="SelfTestWaveformShapes.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestWaveformShapes.cpp"/>
         <FILE id="sCj79" name="SelfTestCutJoin.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestCutJoin.cpp"/>
         <FILE id="sSy80" name="SelfTestSymmetry.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestSymmetry.cpp"/>
         <FILE id="sSt81" name="SelfTestStamp.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestStamp.cpp"/>
         <FILE id="sMs82" name="SelfTestMeasure.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestMeasure.cpp"/>
+        <FILE id="sGs83" name="SelfTestGeometrySnap.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestGeometrySnap.cpp"/>
         <FILE id="sGt56" name="SelfTestGestureTransactions.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestGestureTransactions.cpp"/>
         <FILE id="sMi57" name="SelfTestMaterialInspector.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestMaterialInspector.cpp"/>
         <FILE id="sSp60" name="SelfTestSievePanel.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestSievePanel.cpp"/>
@@ -181,6 +184,8 @@
             file="Source/UserLibrary.h"/>
       <FILE id="wp7Anl03" name="SampleAnalysis.h" compile="0" resource="0"
             file="Source/SampleAnalysis.h"/>
+      <FILE id="d15Ptc01" name="PitchContour.h" compile="0" resource="0"
+            file="Source/PitchContour.h"/>
       <FILE id="wp7Pnl04" name="SampleExtractPanel.h" compile="0" resource="0"
             file="Source/SampleExtractPanel.h"/>
       <FILE id="mChdr3" name="MainComponent.h" compile="0" resource="0" file="Source/MainComponent.h"/>
@@ -197,9 +202,11 @@
       <FILE id="mdEdt56" name="ScoreEditingTool.h" compile="0" resource="0" file="Source/ScoreEditingTool.h"/>
       <FILE id="mdEdt57" name="ScoreEditingTools.h" compile="0" resource="0" file="Source/ScoreEditingTools.h"/>
       <FILE id="drSh32" name="DrawShapes.h" compile="0" resource="0" file="Source/DrawShapes.h"/>
+      <FILE id="d12Fit" name="CurveBeautify.h" compile="0" resource="0" file="Source/CurveBeautify.h"/>
       <FILE id="syBr34" name="SymmetryBrush.h" compile="0" resource="0" file="Source/SymmetryBrush.h"/>
       <FILE id="stBr35" name="StampBrush.h" compile="0" resource="0" file="Source/StampBrush.h"/>
       <FILE id="msRd36" name="MeasureReadout.h" compile="0" resource="0" file="Source/MeasureReadout.h"/>
+      <FILE id="gsGd37" name="GeometrySnap.h" compile="0" resource="0" file="Source/GeometrySnap.h"/>
       <FILE id="mdGt58" name="ScoreGestureTransaction.h" compile="0" resource="0" file="Source/ScoreGestureTransaction.h"/>
       <FILE id="mdMi59" name="MaterialInspector.h" compile="0" resource="0" file="Source/MaterialInspector.h"/>
       <FILE id="icCl62" name="InspectorCell.h" compile="0" resource="0" file="Source/InspectorCell.h"/>
@@ -221,6 +228,7 @@
       <FILE id="szTh79" name="ScoreZoneTheme.h" compile="0" resource="0" file="Source/ScoreZoneTheme.h"/>
       <FILE id="scTh80" name="ScoreChromeTheme.h" compile="0" resource="0" file="Source/ScoreChromeTheme.h"/>
       <FILE id="sgdTh81" name="ScoreGuideTheme.h" compile="0" resource="0" file="Source/ScoreGuideTheme.h"/>
+      <FILE id="d10Ref" name="ReferenceImage.h" compile="0" resource="0" file="Source/ReferenceImage.h"/>
       <FILE id="sgtTh82" name="ScoreGestureTheme.h" compile="0" resource="0" file="Source/ScoreGestureTheme.h"/>
       <FILE id="thRg83" name="ThemeRegistry.h" compile="0" resource="0" file="Source/ThemeRegistry.h"/>
       <FILE id="ctlTh86" name="ControlTheme.h" compile="0" resource="0" file="Source/ControlTheme.h"/>
@@ -257,6 +265,8 @@
       <FILE id="mdThm32" name="UpicTheme.h" compile="0" resource="0" file="Source/UpicTheme.h"/>
       <FILE id="mdWav33" name="Waveform.h" compile="0" resource="0" file="Source/Waveform.h"/>
       <FILE id="mdWav49" name="WaveformCodec.h" compile="0" resource="0" file="Source/WaveformCodec.h"/>
+      <!-- D16: the wave cycle's shape, whole-wave and partial arithmetic. -->
+      <FILE id="mdWav50" name="WaveformShapes.h" compile="0" resource="0" file="Source/WaveformShapes.h"/>
       <FILE id="mdCha50" name="ChannelCodec.h" compile="0" resource="0" file="Source/ChannelCodec.h"/>
       <FILE id="mdSam51" name="SampleCodec.h" compile="0" resource="0" file="Source/SampleCodec.h"/>
       <FILE id="mdTun52" name="TuningCodec.h" compile="0" resource="0" file="Source/TuningCodec.h"/>
@@ -304,6 +314,8 @@
     <FILE id="hDrw31" name="HintsDrawer.h" compile="0" resource="0" file="Source/HintsDrawer.h"/>
     <!-- D2: the drawing tools' compact options card. -->
     <FILE id="tOpt33" name="ToolOptionsPopup.h" compile="0" resource="0" file="Source/ToolOptionsPopup.h"/>
+    <!-- D16: the waveform editor's shape, whole-wave and partials card. -->
+    <FILE id="wTls34" name="WaveformToolsPopup.h" compile="0" resource="0" file="Source/WaveformToolsPopup.h"/>
     <FILE id="oScr26" name="OscScrubReceiver.cpp" compile="1" resource="0" file="Source/OscScrubReceiver.cpp"/>
     <FILE id="oScH27" name="OscScrubReceiver.h" compile="0" resource="0" file="Source/OscScrubReceiver.h"/>
     <FILE id="jRu28" name="JobRunner.cpp" compile="1" resource="0" file="Source/JobRunner.cpp"/>

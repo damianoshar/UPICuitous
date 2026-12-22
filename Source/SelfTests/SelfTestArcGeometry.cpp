@@ -6,7 +6,9 @@
 #include <vector>
 
 #include "../ArcGeometry.h"
+#include "../CurveBeautify.h"
 #include "../PieceLimits.h"
+#include "../PitchContour.h"
 #include "../UpicConstants.h"
 
 //==============================================================================
@@ -69,6 +71,68 @@ void upic::runArcGeometryChecks (upic::SelfTest& t)
     {
         t.check (ok, name, detail);
     };
+
+    {
+        using namespace upic::pitch_contour;
+        constexpr double rate = 48000.0;
+        constexpr double startHz = 220.0;
+        const double slope = std::log (3.0);
+        std::vector<float> sweep ((size_t) rate);
+        for (size_t i = 0; i < sweep.size(); ++i)
+            sweep[i] = (float) (0.5 * std::sin (2.0 * kPi * startHz / slope * std::expm1 (slope * i / rate)));
+
+        Options options { 150.0, 900.0, -50.0, 0 };
+        const auto go = [] (int) { return true; };
+        const auto coarse = analyse (sweep.data(), (int) sweep.size(), rate, options, go, false);
+        const auto refined = analyse (sweep.data(), (int) sweep.size(), rate, options, go);
+        const auto error = [&] (const std::vector<Frame>& frames)
+        {
+            double worst = 0.0;
+            for (const auto& f : frames)
+            {
+                if (f.hz <= 0.0) return 10000.0;
+                worst = std::max (worst, std::abs (1200.0 * std::log2 (f.hz / (startHz * std::exp (slope * f.time)))));
+            }
+            return worst;
+        };
+        const auto coarseError = error (coarse);
+        const auto refinedError = error (refined);
+        check (coarse.size() >= 90 && coarseError < 50.0,
+               "D15 downsampled sweep stays within 50 cents", juce::String (coarseError, 3) + " cents");
+        check (refined.size() == coarse.size() && refinedError < 4.0 && refinedError < coarseError,
+               "D15 full-rate refinement stays within 4 cents", juce::String (refinedError, 3) + " cents");
+
+        std::fill (sweep.begin(), sweep.end(), 0.0001f);
+        const auto silence = analyse (sweep.data(), (int) sweep.size(), rate, options, go);
+        check (! silence.empty() && toArc (silence, 1.0, 8.0, 80.0, 1000.0).empty(),
+               "D15 a silent input has no voiced points");
+        int cancelledAt = 0;
+        const auto cancelled = analyse (sweep.data(), (int) sweep.size(), rate, options, [&] (int percent)
+        {
+            cancelledAt = percent;
+            return percent < 32;
+        });
+        check (cancelled.empty() && cancelledAt >= 32 && cancelledAt < 100,
+               "D15 cancellation discards partial analysis");
+
+        std::vector<Frame> dense;
+        for (int i = 0; i <= 2300; ++i)
+            dense.push_back ({ i / 2300.0, (i % 2 == 0 ? 50.0 : 800.0), 0.98 });
+        dense.insert (dense.begin(), { 0.0, 300.0, minConfidence - 0.01 });
+        const auto mapped = toArc (dense, 1.0, 120.0, 100.0, 500.0);
+        bool ordered = mapped.size() == (size_t) limits::kMaxPointsPerArc;
+        for (size_t i = 1; i < mapped.size(); ++i)
+            ordered = ordered && mapped[i].t - mapped[i - 1].t >= 0.015
+                      && mapped[i].freq >= 100.0 && mapped[i].freq <= 500.0;
+        check (ordered && mapped.front().freq == 100.0 && mapped.front().t == 0.0 && mapped.back().t == 120.0,
+               "D15 trace mapping drops low confidence and caps, spaces and clamps score points");
+
+        std::vector<Frame> noisy { { 0, 440, 1 }, { 1, 880, 1 }, { 2, 443, 1 },
+                                   { 3, 0, 0 }, { 4, 223, 1 } };
+        smoothVoicedFrames (noisy, 1);
+        check (noisy[1].hz == 443.0 && noisy[3].hz == 0.0 && noisy.back().hz == 223.0,
+               "D15 median smoothing preserves unvoiced breaks");
+    }
 
     const upic::ArcFrame frame = pageFrame();
 
@@ -344,6 +408,151 @@ void upic::runArcGeometryChecks (upic::SelfTest& t)
         const upic::ArcRefs nothing;
         upic::transformAlign (nothing, frame, 0);
         check (true, "the alignment of an empty scope does nothing");
+    }
+
+    // Selection layout works on starts and keeps each arc's duration.
+    {
+        using namespace upic::arc_layout;
+        const auto close = [] (double a, double b) { return std::abs (a - b) < 1e-8; };
+        const std::vector<Timing> arcs { { 1.12, 2.12 }, { 5.13, 6.13 }, { 6.87, 7.87 } };
+        check (starts (arcs, Command::playhead, 8.0, 7.5, 4.0) == std::vector<double> { 7.0, 7.0, 7.0 },
+               "D9 aligning to the playhead respects the longest arc at the page edge");
+        check (starts (arcs, Command::grid, 8.0, 0.0, 4.0) == std::vector<double> { 1.0, 1.0, 1.0 },
+               "D9 aligning to grid uses one common grid start");
+        check (starts (arcs, Command::earliest, 8.0, 0.0, 0.0) == std::vector<double> { 1.12, 1.12, 1.12 },
+               "D9 align to each other uses the earliest start");
+        check (starts (arcs, Command::quantise, 8.0, 0.0, 4.0) == std::vector<double> { 1.0, 5.25, 6.75 },
+               "D9 quantise rounds each start on its own");
+        const auto distributed = starts (arcs, Command::distribute, 8.0, 0.0, 0.0);
+        check (close (distributed[0], 1.12) && close (distributed[1], 3.995) && close (distributed[2], 6.87),
+               "D9 distribute keeps the start span and spaces starts evenly");
+        const std::vector<Timing> longMiddle { { 1.0, 2.0 }, { 2.0, 7.0 }, { 7.0, 8.0 } };
+        check (starts (longMiddle, Command::distribute, 8.0, 0.0, 0.0) == std::vector<double> { 1.0, 3.0, 5.0 },
+               "D9 distribute reduces spacing uniformly when a longer arc would run over the page");
+
+        upic::Arc source;
+        source.id = 7;
+        source.waveformId = 3;
+        source.points = { { 1.0, 440.0, 0.25f }, { 2.0, 880.0, 0.75f } };
+        const auto copy = arrayCopy (source, upic::ArcFrame { 8.0, 220.0, 1200.0 }, 9, 20.0, 12.0);
+        check (copy.id == 9 && copy.waveformId == 3 && copy.startTime() == 7.0 && copy.endTime() == 8.0
+                  && close (copy.points[0].freq, 880.0) && close (copy.points[1].freq, 1200.0)
+                  && copy.points[0].i == 0.25f,
+               "D9 array copies preserve arc material and duration, transpose, and stay in the page");
+    }
+
+    {
+        namespace beautify = upic::curve_beautify;
+        using Kind = beautify::Kind;
+        const upic::ArcFrame view { 8.0, 100.0, 6400.0 };
+        const beautify::Scale pixels { 800.0, 400.0 };
+        const auto makeCurve = [&] (const auto& y, double left = 0.1, double right = 0.9)
+        {
+            std::vector<upic::ArcPoint> points;
+            for (int i = 0; i <= 80; ++i)
+            {
+                const double x = left + (right - left) * i / 80.0;
+                points.push_back ({ view.denormX (x), view.denormY (y (x)), (float) i / 80.0f });
+            }
+            return points;
+        };
+        const auto error = [&] (const auto& points, const auto& y)
+        {
+            double sum = 0.0;
+            for (const auto& point : points)
+            {
+                const double residual = view.normY (point.freq) - y (view.normX (point.t));
+                sum += residual * residual;
+            }
+            return std::sqrt (sum / (double) points.size());
+        };
+        const auto line = [] (double x) { return 0.2 + 0.5 * x; };
+        const auto circle = [] (double x) { return 0.30 + std::sqrt (0.32 * 0.32 - (x - 0.5) * (x - 0.5)); };
+        const auto sine = [] (double x) { return 0.57 + 0.16 * std::sin (6.283185307179586 * 2.37 * x / 0.8 + 0.39); };
+        const auto noisyContour = makeCurve ([&] (double x) { return line (x) + 0.03 * std::sin (370.0 * x); });
+        const auto straightened = beautify::rewrite (noisyContour, view, pixels, { Kind::line }, 1000);
+        check (straightened && error (straightened->points, line) < 0.15 * error (noisyContour, line)
+                   && straightened->points.front().t == noisyContour.front().t
+                   && straightened->points.back().t == noisyContour.back().t
+                   && straightened->points[30].i == noisyContour[30].i,
+               "D12 least-squares line reduces noise and retains start, end and pressure knots");
+
+        const auto circleInput = makeCurve (circle, 0.26, 0.74);
+        const auto round = beautify::rewrite (circleInput, view, pixels, { Kind::circle }, 1000);
+        check (round && error (round->points, circle) < 1e-8, "D12 circle fitting recovers a known branch");
+        const auto sineInput = makeCurve (sine);
+        const auto wave = beautify::rewrite (sineInput, view, pixels, { Kind::sine }, 1000);
+        check (wave && error (wave->points, sine) < 0.0002, "D12 sine fitting recovers offset, amplitude, phase and fractional cycles");
+        const auto recognizedLine = beautify::rewrite (makeCurve (line), view, pixels, {}, 1000);
+        const auto recognizedCircle = beautify::rewrite (circleInput, view, pixels, {}, 1000);
+        const auto recognizedSine = beautify::rewrite (sineInput, view, pixels, {}, 1000);
+        check (recognizedLine && recognizedLine->kind == Kind::line
+                   && recognizedCircle && recognizedCircle->kind == Kind::circle
+                   && recognizedSine && recognizedSine->kind == Kind::sine,
+               "D12 auto fit distinguishes lines, circular arcs and sines");
+
+        const auto curve = [] (double x) { return 0.3 + 0.5 * x * x; };
+        const auto rough = makeCurve ([&] (double x) { return curve (x) + 0.025 * std::sin (157.0796326794897 * (x - 0.1)); });
+        const auto light = beautify::rewrite (rough, view, pixels, { Kind::smooth, beautify::Strength::light }, 1000);
+        const auto heavy = beautify::rewrite (rough, view, pixels, { Kind::smooth, beautify::Strength::heavy }, 1000);
+        check (light && heavy && error (heavy->points, curve) < error (light->points, curve)
+                   && error (light->points, curve) < error (rough, curve)
+                   && heavy->points.front().freq == rough.front().freq && heavy->points.back().freq == rough.back().freq,
+               "D12 spline strengths smooth a known contour and retain its end knots");
+
+        const auto straight = makeCurve (line);
+        const auto reduced = beautify::rewrite (straight, view, pixels, { Kind::reduce }, 1000);
+        check (reduced && reduced->points.size() == 2 && reduced->points.front().t == straight.front().t
+                   && reduced->points.back().t == straight.back().t
+                   && reduced->points.front().freq == straight.front().freq && reduced->points.back().i == straight.back().i,
+               "D12 point reduction preserves both endpoint positions and pressure");
+        auto pressure = straight;
+        pressure[40].i = 1.0f;
+        const auto pressureReduced = beautify::rewrite (pressure, view, pixels, { Kind::reduce }, 1000);
+        check (pressureReduced && pressureReduced->points.size() > 2
+                   && pressureReduced->points.size() < pressure.size(),
+               "D12 point reduction keeps a pressure change on a straight arc");
+
+        const std::vector<upic::ArcPoint> sparse { circleInput.front(), circleInput[40], circleInput.back() };
+        const auto sampled = beautify::rewrite (sparse, view, pixels, { Kind::circle }, 6);
+        check (sampled && sampled->points.size() <= 6 && sampled->points.size() > sparse.size()
+                   && sampled->points.front().t == sparse.front().t && sampled->points.back().t == sparse.back().t,
+               "D12 resampling a sparse fit honors the remaining point budget");
+        check (! beautify::rewrite ({ sparse.front() }, view, pixels, {}, 1000)
+                   && ! beautify::rewrite (sparse, view, pixels, { Kind::line }, 2),
+               "D12 an undersized selection or insufficient point budget refuses without a fit");
+    }
+
+    {
+        upic::Arc source;
+        source.id = 7;
+        source.waveformId = 3;
+        source.envelopeId = 4;
+        source.channelId = 2;
+        source.intensity = 0.6f;
+        source.interp = upic::Arc::monotone;
+        source.points = { { 1.0, 100.0, 0.25f }, { 2.5, 600.0, 0.75f } };
+        const upic::ArcFrame range { 8.0, 80.0, 1500.0 };
+        const auto generated = upic::generateHarmonicSeries (source, range, 3, false, 20);
+        check (generated.arcs.size() == 2 && generated.clamped
+                   && generated.arcs[0].id == 20 && generated.arcs[1].id == 21
+                   && generated.arcs[0].points[0].freq == 200.0 && generated.arcs[0].points[1].freq == 1200.0
+                   && generated.arcs[1].points[0].freq == 300.0 && generated.arcs[1].points[1].freq == 1500.0,
+               "D14 harmonics multiply pitch by harmonic number and report clipping at the page bound");
+        const auto included = upic::generateHarmonicSeries (source, range, 16, true, 20);
+        check (included.arcs.size() == 16 && included.arcs.front().points[0].freq == source.points[0].freq
+                   && included.arcs.back().points[1].t == source.points[1].t
+                   && included.arcs.back().points[1].i == source.points[1].i
+                   && included.arcs.back().waveformId == source.waveformId
+                   && included.arcs.back().envelopeId == source.envelopeId
+                   && included.arcs.back().channelId == source.channelId
+                   && included.arcs.back().interp == source.interp
+                   && included.arcs.back().intensity == source.intensity,
+               "D14 the optional fundamental is a copy and the series preserves material and timing");
+        check (upic::generateHarmonicSeries (source, range, 1, false, 20).arcs.empty()
+                   && upic::generateHarmonicSeries (source, range, 17, true, 20).arcs.empty()
+                   && upic::generateHarmonicSeries (source, range, 16, true, upic::limits::kMaxItemId).arcs.empty(),
+               "D14 the helper refuses invalid harmonic numbers and overflowing IDs");
     }
 
     // --- the repeat --------------------------------------------------------

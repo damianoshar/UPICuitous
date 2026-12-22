@@ -904,6 +904,27 @@ struct SelfTestAccess
 
     // D3: the Cut tool's model commands, driven directly for the refusal and
     // invariant checks; the suite also drives the tool with pointer events.
+    static bool setSelectedInterpolation (ScoreEditor& ed, int mode)
+    {
+        return ed.setSelectedInterpolation (mode);
+    }
+
+    static bool beautify (ScoreEditor& ed, int command,
+                          const std::map<int, std::pair<int, int>>* ranges = nullptr)
+    {
+        return ed.applyBeautify (command, ranges);
+    }
+
+    static bool generateHarmonics (ScoreEditor& ed, int highest, bool fundamental, const juce::String& name)
+    {
+        return ed.generateHarmonics (highest, fundamental, name);
+    }
+
+    static void arrayArcs (ScoreEditor& ed, int count, double seconds, double semitones)
+    {
+        ed.arrayArcs (count, seconds, semitones);
+    }
+
     static bool splitArcAt (ScoreEditor& ed, int id, double t)
     {
         return ed.splitArcAt (id, t);
@@ -974,6 +995,51 @@ struct SelfTestAccess
         return ed.measureReadout();
     }
     static juce::String measureText (const ScoreEditor& ed) { return ed.measureReadoutText(); }
+
+    // D7: geometry magnets, angle lock and guide layers.
+    static bool snapToGeometryState (const ScoreEditor& ed) { return ed.snapToGeometry; }
+    static bool snapMarkerShown (const ScoreEditor& ed)     { return ed.snapMarkerShown; }
+    static juce::Point<float> snapMarkerPos (const ScoreEditor& ed) { return ed.snapMarkerPos; }
+    static juce::String snapMarkerLabel (const ScoreEditor& ed)     { return ed.snapMarkerLabel; }
+    static upic::geom_snap::Kind measureSnapA (const ScoreEditor& ed) { return ed.measureSnapA; }
+    static upic::geom_snap::Kind measureSnapB (const ScoreEditor& ed) { return ed.measureSnapB; }
+    static bool angleLockedGesture (const ScoreEditor& ed) { return ed.angleLockedGesture; }
+    static int geometryTargetCount (const ScoreEditor& ed)
+    {
+        std::vector<upic::geom_snap::Target> targets;
+        ed.buildGeometryTargets (targets);
+        return (int) targets.size();
+    }
+    static std::vector<upic::geom_snap::Target> geometryTargets (const ScoreEditor& ed)
+    {
+        std::vector<upic::geom_snap::Target> targets;
+        ed.buildGeometryTargets (targets);
+        return targets;
+    }
+    static upic::geom_snap::Scale geometrySnapScale (const ScoreEditor& ed)
+    {
+        return ed.geometrySnapScale();
+    }
+    static bool geometrySnapPoint (const ScoreEditor& ed, double& t, double& f,
+                                   upic::geom_snap::Kind* kind = nullptr)
+    {
+        upic::geom_snap::Result r;
+        const bool hit = ed.geometrySnapPoint (t, f, &r);
+        if (kind != nullptr) *kind = hit ? r.target.kind : upic::geom_snap::Kind::none;
+        return hit;
+    }
+    static void quantizeXY (const ScoreEditor& ed, double& t, double& f, bool allowGeometry)
+    {
+        ed.quantizeXY (t, f, allowGeometry);
+    }
+    static juce::Point<float> snapMeasurePoint (const ScoreEditor& ed, juce::Point<float> p,
+                                                upic::geom_snap::Kind* kind = nullptr)
+    {
+        upic::geom_snap::Kind k = upic::geom_snap::Kind::none;
+        const auto out = ed.snapMeasurePoint (p, k);
+        if (kind != nullptr) *kind = k;
+        return out;
+    }
 
     static bool commitStroke (ScoreEditor& ed, const std::vector<juce::Point<float>>& points)
     {
@@ -1151,6 +1217,11 @@ struct SelfTestAccess
     static const std::vector<upic::PerformanceSequence>& sequences (const MainComponent& mc)  { return mc.sequences; }
     static const std::vector<upic::AmplitudeTable>& ampTables (const MainComponent& mc)       { return mc.ampTables; }
     static const upic::SnapshotPublisher& snapshotPublisher (const MainComponent& mc)         { return mc.snapshotPublisher; }
+    static upic::SnapshotPublisher& snapshotPublisher (MainComponent& mc)                 { return mc.snapshotPublisher; }
+    // D7: guide commands and the geometry magnet quick toggle.
+    static void addGuideAtPlayhead (MainComponent& mc, bool vertical) { mc.addGuideAtPlayhead (vertical); }
+    static void removeAllGuides (MainComponent& mc)                   { mc.removeAllGuides(); }
+    static void setSnapToGeometryUi (MainComponent& mc, bool on)      { mc.setSnapToGeometryUi (on); }
     static int waveformUseCount (const MainComponent& mc, int id)   { return mc.waveUseCount (id); }
     static int envelopeUseCount (const MainComponent& mc, int id)   { return mc.envelopeUseCount (id); }
     static juce::String flashMessage (const MainComponent& mc)      { return mc.flashMsg; }
@@ -1161,6 +1232,10 @@ struct SelfTestAccess
     static int oscMulticastPort (const MainComponent& mc)           { return mc.osc.getMulticastPort(); }
     static juce::String oscMulticastGroup (const MainComponent& mc) { return mc.osc.getMulticastGroup(); }
     static bool oscEnabled (const MainComponent& mc)                { return mc.osc.isEnabled(); }
+    static void mixDrawingTone (MainComponent& mc, float* buffer, int samples)
+    {
+        mc.audioRuntime.mixDrawingTone (buffer, nullptr, samples, 48000.0, 1.0f, true);
+    }
     static bool audioPreparationIsCurrent (const MainComponent& mc) { return mc.audioRuntime.audioIsPrepared(); }
     static std::uint64_t audioPreparationGeneration (const MainComponent& mc)
     {
@@ -1384,6 +1459,10 @@ struct SelfTestAccess
         mc.transformScope = (MainComponent::TransformScope) scope;
         mc.transformGroupId = groupId;
     }
+    static juce::AlertWindow* pitchTraceDialog (MainComponent& mc) { return mc.pitchTraceDialog.getComponent(); }
+    static bool pitchTracePending (const MainComponent& mc) { return ! mc.pitchTraceJob.expired(); }
+    static juce::String transientNotice (const MainComponent& mc) { return mc.flashMsg; }
+
     static bool setSampleSlot (MainComponent& mc, int slotIndex,
                                const juce::AudioBuffer<float>& data, double sampleRate)
     {

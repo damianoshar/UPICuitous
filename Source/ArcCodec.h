@@ -53,6 +53,8 @@ namespace upic
         o->setProperty("modDepth", a.modDepth);
         // v1.32: the discrete frequency space travels with the piece
         if (a.stepDivisions > 0) o->setProperty("sd", a.stepDivisions);
+        const int interpolation = juce::jlimit ((int) Arc::linear, (int) Arc::monotone, a.interp);
+        if (interpolation != Arc::linear) o->setProperty ("interp", interpolation);
         if (a.amplitudeTableId >= 0) o->setProperty ("ampTable", a.amplitudeTableId);
         if (a.modulatorArcId >= 0) o->setProperty ("mod", a.modulatorArcId);
         if (a.modTarget != 0) o->setProperty ("modTarget", a.modTarget);
@@ -113,6 +115,8 @@ namespace upic
         // v1.32: the discrete frequency space (absent in older pieces ->
         // the continuum)
         a.stepDivisions = juce::jlimit (0, 99, (int) v.getProperty ("sd", 0));
+        a.interp = (int) limits::clampFinite ((double) v.getProperty ("interp", 0),
+                                              (double) Arc::linear, (double) Arc::monotone);
         a.amplitudeTableId = juce::jlimit (-1, limits::kMaxItemId,
                                         (int) v.getProperty ("ampTable", -1));
         a.modulatorArcId = juce::jlimit (-1, limits::kMaxItemId,

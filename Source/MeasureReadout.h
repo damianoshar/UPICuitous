@@ -45,6 +45,8 @@ namespace upic
             long long ratioDenominator = 1;
             double semitones = 0.0;
             double cents = 0.0;
+            // D7: the geometry target the endpoint(s) snapped to, if any.
+            std::string snappedTarget;
         };
 
         /** The closest rational approximation to `value` with a denominator
@@ -131,6 +133,8 @@ namespace upic
             {
                 out << "n/a | ratio n/a | n/a st | n/a ct";
             }
+            if (! r.snappedTarget.empty())
+                out << " | snap: " << r.snappedTarget;
             return out.str();
         }
     }

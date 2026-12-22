@@ -1,7 +1,10 @@
 #include "MainComponent.h"
+#include "PitchContour.h"
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
+#include <limits>
 #include <utility>
 #include <vector>
 
@@ -46,6 +49,269 @@ namespace
 }
 
 //==============================================================================
+void MainComponent::invalidatePitchTrace()
+{
+    ++pitchTraceGeneration;
+    if (auto job = pitchTraceJob.lock()) job->cancelled.store (true, std::memory_order_relaxed);
+    pitchTraceJob.reset();
+    score.setPitchTracePreview ({});
+    if (auto* dialog = pitchTraceDialog.getComponent())
+    {
+        pitchTraceDialog = nullptr;
+        dialog->exitModalState (0);
+    }
+}
+
+namespace
+{
+    struct PitchTraceChoice
+    {
+        size_t index;
+        double start, end, rate;
+        std::weak_ptr<const juce::AudioBuffer<float>> data;
+    };
+
+    double traceNumber (const juce::AlertWindow& window, const juce::String& field)
+    {
+        const auto text = window.getTextEditorContents (field).trim().toStdString();
+        char* end = nullptr;
+        const double value = std::strtod (text.c_str(), &end);
+        return end != text.c_str() && *end == 0 ? value : std::numeric_limits<double>::quiet_NaN();
+    }
+
+    int traceChannel (const juce::AudioBuffer<float>& data, int first, int count, upic::Job& job)
+    {
+        // Analyse the strongest channel. A stereo sum can cancel a pitched
+        // signal when the channels are out of phase.
+        int best = 0;
+        double bestEnergy = 0.0;
+        for (int channel = 0; channel < data.getNumChannels(); ++channel)
+        {
+            const auto* signal = data.getReadPointer (channel, first);
+            double sum = 0.0, sumSquares = 0.0;
+            for (int i = 0; i < count; ++i)
+            {
+                if ((i & 4095) == 0 && job.cancelled.load (std::memory_order_relaxed)) return best;
+                const double sample = signal[i];
+                sum += sample;
+                sumSquares += sample * sample;
+            }
+            const double energy = sumSquares - sum * sum / count;
+            if (energy > bestEnergy) { best = channel; bestEnergy = energy; }
+        }
+        return best;
+    }
+}
+
+void MainComponent::showPitchTraceDialog()
+{
+    if (jobRunning())
+    {
+        flash ("Another job is running. Wait for it or cancel it first.");
+        return;
+    }
+
+    juce::StringArray names;
+    std::vector<PitchTraceChoice> choices;
+    int defaultChoice = 1;
+    {
+        const juce::ScopedLock lock (dataLock);
+        for (size_t i = 0; i < sampleSlots.size(); ++i)
+        {
+            const auto& slot = sampleSlots[i];
+            if (! slot.loaded() || ! std::isfinite (slot.sampleRate)
+                || slot.sampleRate < 1000.0 || slot.sampleRate > upic::limits::kMaxSampleRate) continue;
+            const auto rate = slot.sampleRate;
+            choices.push_back ({ i, slot.regionStart() / rate, slot.regionEnd() / rate, rate, slot.data });
+            names.add (juce::String (slot.id) + "  " + slot.name);
+            if ((int) i == document.selection().sampleSlot) defaultChoice = names.size();
+        }
+    }
+    if (choices.empty())
+    {
+        flash ("Load a sample before tracing its pitch");
+        return;
+    }
+
+    invalidatePitchTrace();
+    const auto generation = pitchTraceGeneration;
+    auto* window = new juce::AlertWindow ("Trace pitch from sample",
+                                          "Choose a range in the recorded sample.",
+                                          juce::MessageBoxIconType::NoIcon, this);
+    pitchTraceDialog = window;
+    window->addComboBox ("slot", names, "Sample");
+    window->addTextEditor ("start", {}, "Start (seconds)");
+    window->addTextEditor ("end", {}, "End (seconds)");
+    window->addTextEditor ("min", "60", "Minimum pitch (Hz)");
+    window->addTextEditor ("max", "1200", "Maximum pitch (Hz)");
+    window->addTextEditor ("smoothing", "1", "Smoothing (0 to 8 frames)");
+    window->addTextEditor ("silence", "-50", "Silence threshold (dBFS)");
+    window->addButton ("Preview", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    window->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+
+    const juce::Component::SafePointer<MainComponent> safe (this);
+    const juce::Component::SafePointer<juce::AlertWindow> dialog (window);
+    auto* slotBox = window->getComboBoxComponent ("slot");
+    slotBox->onChange = [dialog, choices]
+    {
+        if (dialog == nullptr) return;
+        const int index = dialog->getComboBoxComponent ("slot")->getSelectedItemIndex();
+        if (index < 0 || index >= (int) choices.size()) return;
+        const auto& choice = choices[(size_t) index];
+        dialog->getTextEditor ("start")->setText (juce::String (choice.start, 9));
+        dialog->getTextEditor ("end")->setText (juce::String (choice.end, 9));
+        dialog->getTextEditor ("max")->setText (juce::String (std::min (1200.0, choice.rate * 0.4)));
+    };
+    slotBox->setSelectedId (defaultChoice, juce::dontSendNotification);
+    slotBox->onChange();
+
+    window->enterModalState (true, juce::ModalCallbackFunction::create ([safe, dialog, choices, generation] (int action)
+    {
+        if (safe == nullptr || dialog == nullptr || safe->pitchTraceGeneration != generation) return;
+        safe->pitchTraceDialog = nullptr;
+        if (action != 1) return;
+        const int index = dialog->getComboBoxComponent ("slot")->getSelectedItemIndex();
+        if (index < 0 || index >= (int) choices.size()) return;
+        const auto& choice = choices[(size_t) index];
+        {
+            const juce::ScopedLock lock (safe->dataLock);
+            if (choice.index >= safe->sampleSlots.size()
+                || safe->sampleSlots[choice.index].data != choice.data.lock()
+                || safe->sampleSlots[choice.index].sampleRate != choice.rate)
+            {
+                safe->flash ("The selected sample changed. Open the pitch trace again.");
+                return;
+            }
+        }
+        safe->startPitchTrace (choice.index, traceNumber (*dialog, "start"),
+                               traceNumber (*dialog, "end"), traceNumber (*dialog, "min"),
+                               traceNumber (*dialog, "max"), traceNumber (*dialog, "smoothing"),
+                               traceNumber (*dialog, "silence"));
+    }), true);
+}
+
+void MainComponent::startPitchTrace (size_t slotIndex, double start, double end,
+                                     double minHz, double maxHz, double smoothing, double silenceDb)
+{
+    if (jobRunning())
+    {
+        flash ("Another job is running. Wait for it or cancel it first.");
+        return;
+    }
+    upic::SampleSlot sample;
+    upic::ArcFrame frame;
+    {
+        const juce::ScopedLock lock (dataLock);
+        if (slotIndex >= sampleSlots.size()) return;
+        sample = sampleSlots[slotIndex];
+        frame = curPage().frame();
+    }
+    if (! sample.loaded() || ! std::isfinite (sample.sampleRate)
+        || sample.sampleRate < 1000.0 || sample.sampleRate > upic::limits::kMaxSampleRate)
+    {
+        flash ("The selected sample is unavailable");
+        return;
+    }
+    const auto rate = sample.sampleRate;
+    const int size = sample.totalFrames();
+    const auto bytes = (std::uint64_t) size * sample.data->getNumChannels() * sizeof (float);
+    if (bytes > upic::limits::kMaxTotalSampleBytes)
+    {
+        flash ("The selected sample exceeds the sample memory limit");
+        return;
+    }
+    if (! std::isfinite (start) || ! std::isfinite (end) || start < 0.0 || end <= start
+        || end > ((double) size + 0.5) / rate)
+    {
+        flash ("Choose a start and end within the sample");
+        return;
+    }
+    if (! std::isfinite (minHz) || ! std::isfinite (maxHz) || minHz < 20.0 || maxHz <= minHz
+        || maxHz > std::min (8000.0, rate * 0.4) || ! std::isfinite (smoothing)
+        || smoothing < 0.0 || smoothing > 8.0 || std::floor (smoothing) != smoothing
+        || ! std::isfinite (silenceDb) || silenceDb < -100.0 || silenceDb > 0.0)
+    {
+        flash ("Check the pitch limits, smoothing (0 to 8), and silence threshold (-100 to 0 dBFS)");
+        return;
+    }
+
+    const int first = std::min (size, (int) std::lround (start * rate));
+    const int count = std::min (size, (int) std::lround (end * rate)) - first;
+    const upic::pitch_contour::Options options { minHz, maxHz, silenceDb, (int) smoothing };
+    invalidatePitchTrace();
+    const auto generation = pitchTraceGeneration;
+    auto result = std::make_shared<std::vector<upic::ArcPoint>>();
+    const juce::Component::SafePointer<MainComponent> safe (this);
+    const auto inputsMatch = [safe, frame, slotIndex, rate, data = std::weak_ptr (sample.data)]
+    {
+        const juce::ScopedLock lock (safe->dataLock);
+        const auto current = safe->curPage().frame();
+        const auto source = data.lock();
+        return source && slotIndex < safe->sampleSlots.size() && safe->sampleSlots[slotIndex].data == source
+            && safe->sampleSlots[slotIndex].sampleRate == rate && current.duration == frame.duration
+            && current.pitchLo == frame.pitchLo && current.pitchHi == frame.pitchHi;
+    };
+    startJob ("Tracing pitch", [sampleData = std::move (sample.data), rate, first, count, options, frame, result] (Job& job)
+    {
+        const auto progress = [&job] (int percent)
+        {
+            job.progress.store (percent, std::memory_order_relaxed);
+            return ! job.cancelled.load (std::memory_order_relaxed);
+        };
+        if (count >= 16)
+        {
+            const int channel = traceChannel (*sampleData, first, count, job);
+            if (! progress (0)) return;
+            const auto frames = upic::pitch_contour::analyse (sampleData->getReadPointer (channel, first),
+                                                                count, rate, options, progress);
+            if (job.cancelled.load (std::memory_order_relaxed)) return;
+            *result = upic::pitch_contour::toArc (frames, count / rate, frame.duration, frame.pitchLo, frame.pitchHi);
+        }
+        job.progress.store (100, std::memory_order_relaxed);
+        job.ok = true;
+    },
+    [safe, generation, inputsMatch, result] (Job& job)
+    {
+        if (safe == nullptr || generation != safe->pitchTraceGeneration) return;
+        safe->pitchTraceJob.reset();
+        if (job.cancelled.load (std::memory_order_relaxed))
+        {
+            safe->flash ("Pitch trace cancelled");
+            return;
+        }
+        if (! inputsMatch())
+        {
+            safe->flash ("The score or sample changed during the pitch trace");
+            return;
+        }
+        if (! job.ok || result->size() < 2)
+        {
+            safe->flash (job.ok ? "No confident pitch was found in the selected range" : "Pitch analysis failed");
+            return;
+        }
+
+        safe->score.setPitchTracePreview (*result);
+        auto* confirm = new juce::AlertWindow ("Pitch contour preview",
+                                               "Apply to add the contour as an arc on this page.",
+                                               juce::MessageBoxIconType::NoIcon, safe.getComponent());
+        safe->pitchTraceDialog = confirm;
+        confirm->addButton ("Apply", 1, juce::KeyPress (juce::KeyPress::returnKey));
+        confirm->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+        confirm->enterModalState (true, juce::ModalCallbackFunction::create ([safe, generation, inputsMatch, result] (int action)
+        {
+            if (safe == nullptr || safe->pitchTraceGeneration != generation) return;
+            safe->pitchTraceDialog = nullptr;
+            safe->score.setPitchTracePreview ({});
+            if (action != 1) return;
+            if (inputsMatch()) safe->score.commitPitchTrace (std::move (*result));
+            else safe->flash ("The score or sample changed. Open the pitch trace again.");
+        }), true);
+        const auto bounds = safe->getScreenBounds();
+        confirm->setCentrePosition (bounds.getCentreX(), bounds.getY() + confirm->getHeight() / 2 + 12);
+    });
+    pitchTraceJob = jobs.current();
+}
+
 void MainComponent::openSampleExtractPanel()
 {
     // The preview engine is prepared only by prepareToPlay()/the host's

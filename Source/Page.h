@@ -9,6 +9,8 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <optional>
+#include <string>
 #include <vector>
 
 #include "Arc.h"
@@ -25,6 +27,53 @@
 
 namespace upic
 {
+    // D7: a user guide line. A vertical guide fixes a time (seconds); a
+    // horizontal guide fixes a pitch (hertz). Both are stored on the page so
+    // they travel with the piece; they are drawn and snap targets only and
+    // never play.
+    struct DrawGuide
+    {
+        bool vertical = false;
+        double value = 0.0;
+    };
+
+    struct Underlay
+    {
+        std::string path;
+        double opacity = 0.35;
+        double t0 = 0.0, t1 = 30.0;
+        double f0 = kDefaultPitchLo, f1 = kDefaultPitchHi;
+        bool locked = true;
+
+        void fit (const ArcFrame& frame)
+        {
+            t0 = 0.0; t1 = frame.duration;
+            f0 = frame.pitchLo; f1 = frame.pitchHi;
+        }
+
+        void clampTo (const ArcFrame& frame)
+        {
+            const auto bounded = [] (double value, double lo, double hi, double fallback)
+            {
+                return std::isfinite (value) ? std::clamp (value, lo, hi) : fallback;
+            };
+            opacity = bounded (opacity, 0.0, 1.0, 0.35);
+            t0 = bounded (t0, 0.0, frame.duration, 0.0);
+            t1 = bounded (t1, 0.0, frame.duration, frame.duration);
+            f0 = bounded (f0, frame.pitchLo, frame.pitchHi, frame.pitchLo);
+            f1 = bounded (f1, frame.pitchLo, frame.pitchHi, frame.pitchHi);
+            if (t0 > t1) std::swap (t0, t1);
+            if (f0 > f1) std::swap (f0, f1);
+        }
+
+        bool operator== (const Underlay& other) const
+        {
+            return path == other.path && opacity == other.opacity
+                && t0 == other.t0 && t1 == other.t1 && f0 == other.f0 && f1 == other.f1
+                && locked == other.locked;
+        }
+    };
+
     //---------------- Page ----------------
     struct Page
     {
@@ -69,6 +118,11 @@ namespace upic
         // nothing, so an old piece is unchanged.
         std::vector<ArcGroup> groups;
         int nextGroupId = 1;
+
+        // D7: the page's user guides (empty by default, serialized to
+        // nothing, so an old piece is unchanged).
+        std::vector<DrawGuide> guides;
+        std::optional<Underlay> underlay;
 
         //---------------- the page's acceleration (v1.33) ----------------
         // The UPIC's page could be expanded and contracted in time "with the

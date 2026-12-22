@@ -93,6 +93,9 @@ namespace upic
         // of equal divisions per octave the pitch is moved through.
         int stepDivisions = 0;
 
+        enum Interpolation { linear = 0, smooth = 1, stepped = 2, monotone = 3 };
+        int interp = linear; // time/log2 pitch; pressure continues to interpolate linearly
+
         // WP2: the amplitude conversion table this arc plays through. -1 is
         // "the envelope as it is"; otherwise the envelope's output (0..1) is
         // read as the input of the table, and the table's output is the
@@ -267,9 +270,65 @@ namespace upic
             size_t cachedIndex = (size_t) -1;  // the segment the cache is for
             double t0 = 0.0, t1 = 0.0;
             double l0 = 0.0, l1 = 0.0;         // the log2 of the endpoints
+            double tangent0 = 0.0, tangent1 = 0.0; // cubic slopes scaled to the segment duration
             float  i0 = 1.0f, i1 = 1.0f;        // the endpoints' pressure
         };
 
+    private:
+        // PCHIP uses a duration-weighted harmonic mean at interior knots.
+        // On a change of direction or a flat segment the tangent is zero.
+        static double pchipInterior (double leftDuration, double rightDuration, double leftSlope, double rightSlope)
+        {
+            if (leftSlope == 0.0 || rightSlope == 0.0 || (leftSlope < 0.0) != (rightSlope < 0.0)) return 0.0;
+            const double leftWeight = 2.0 * rightDuration + leftDuration;
+            const double rightWeight = rightDuration + 2.0 * leftDuration;
+            return (leftWeight + rightWeight) / (leftWeight / leftSlope + rightWeight / rightSlope);
+        }
+
+        static double pchipEndpoint (double duration, double neighbourDuration, double slope, double neighbourSlope)
+        {
+            if (slope == 0.0) return 0.0;
+            const double tangent = slope + duration / (duration + neighbourDuration) * (slope - neighbourSlope);
+            if ((tangent < 0.0) != (slope < 0.0)) return 0.0;
+            return std::abs (tangent) > 3.0 * std::abs (slope) ? 3.0 * slope : tangent;
+        }
+
+        void cachePitchTangents (size_t left, size_t right, PitchCursor& c) const
+        {
+            const double duration = c.t1 - c.t0;
+            const double delta = c.l1 - c.l0;
+            c.tangent0 = c.tangent1 = delta;
+            if (duration <= 1e-12) return;
+            const double beforeDuration = left > 0 ? c.t0 - points[left - 1].t : 0.0;
+            const double afterDuration = right + 1 < points.size() ? points[right + 1].t - c.t1 : 0.0;
+            const bool hasBefore = beforeDuration > 1e-12;
+            const bool hasAfter = afterDuration > 1e-12;
+            const double beforeLog = hasBefore ? std::log2 (std::max (kMinFreq, points[left - 1].freq)) : c.l0;
+            const double afterLog = hasAfter ? std::log2 (std::max (kMinFreq, points[right + 1].freq)) : c.l1;
+
+            if (interp == smooth)
+            {
+                // Nonuniform Catmull-Rom: the slope of the chord through
+                // the surrounding knots. Repeated times split the spline.
+                if (hasBefore) c.tangent0 = (c.l1 - beforeLog) * (duration / (beforeDuration + duration));
+                if (hasAfter) c.tangent1 = (afterLog - c.l0) * (duration / (duration + afterDuration));
+                return;
+            }
+
+            const double slope = delta / duration;
+            const double beforeSlope = hasBefore ? (c.l0 - beforeLog) / beforeDuration : slope;
+            const double afterSlope = hasAfter ? (afterLog - c.l1) / afterDuration : slope;
+            if (hasBefore)
+                c.tangent0 = duration * pchipInterior (beforeDuration, duration, beforeSlope, slope);
+            else if (hasAfter)
+                c.tangent0 = duration * pchipEndpoint (duration, afterDuration, slope, afterSlope);
+            if (hasAfter)
+                c.tangent1 = duration * pchipInterior (duration, afterDuration, slope, afterSlope);
+            else if (hasBefore)
+                c.tangent1 = duration * pchipEndpoint (duration, beforeDuration, slope, beforeSlope);
+        }
+
+    public:
         // Moves the cursor to the segment that holds t and refreshes the
         // cached endpoints (they only change when the cursor moves).
         void seekCursor (double t, PitchCursor& c) const
@@ -285,6 +344,14 @@ namespace upic
             c.l0 = std::log2 (std::max (1.0, points[i0].freq));
             c.l1 = std::log2 (std::max (1.0, points[i1].freq));
             c.i0 = points[i0].i;   c.i1 = points[i1].i;
+            if (interp == smooth || interp == monotone)
+            {
+                // Match sub-Hz control points exactly in the new modes.
+                // Keep the legacy 1 Hz interpolation floor for Linear.
+                if (points[i0].freq < 1.0) c.l0 = std::log2 (std::max (kMinFreq, points[i0].freq));
+                if (points[i1].freq < 1.0) c.l1 = std::log2 (std::max (kMinFreq, points[i1].freq));
+                cachePitchTangents (i0, i1, c);
+            }
         }
 
         // log-domain interpolation so glissandi sound linear in pitch
@@ -303,7 +370,24 @@ namespace upic
             if (t >= points.back().t)  return points.back().freq;
             seekCursor (t, c);
             if (c.t1 <= c.t0) return points[c.cachedIndex].freq;
+            if (interp == stepped)
+                return points[t == c.t1 ? c.cachedIndex : c.cachedIndex - 1].freq;
             double f = (t - c.t0) / (c.t1 - c.t0);
+            if (interp == smooth || interp == monotone)
+            {
+                if (t == c.t1) return points[c.cachedIndex].freq;
+                const double blend = f * f * (3.0 - 2.0 * f);
+                const double pitch = c.l0 + (c.l1 - c.l0) * blend
+                                   + f * (1.0 - f) * ((1.0 - f) * c.tangent0 - f * c.tangent1);
+                if (interp == monotone)
+                {
+                    if (pitch <= std::min (c.l0, c.l1))
+                        return std::min (points[c.cachedIndex - 1].freq, points[c.cachedIndex].freq);
+                    if (pitch >= std::max (c.l0, c.l1))
+                        return std::max (points[c.cachedIndex - 1].freq, points[c.cachedIndex].freq);
+                }
+                return std::clamp (std::pow (2.0, pitch), kMinFreq, kMaxFreq);
+            }
             return std::pow (2.0, c.l0 + (c.l1 - c.l0) * f);
         }
         // 0..1 over arc lifetime

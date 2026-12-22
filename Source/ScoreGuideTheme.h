@@ -5,7 +5,8 @@
 //
 // The score canvas draws the magnetic sieves' guides with three colours: the
 // page's sieve's pitch guides, a zone's sieve's pitch guides and a zone's
-// time grid. The renderer used to write them again:
+// time grid. D7 adds the user's guide lines and the geometry snap marker as
+// two more roles in the same look.
 //
 //     drawSievePitches (..., juce::Colour (0x2438bdf8));   // the page's sieve
 //     drawSievePitches (..., juce::Colour (0x3048e0a0));   // the zone's sieve
@@ -36,7 +37,8 @@ namespace upic::score_guide_theme
     /** The score canvas's guides, as the active theme holds it.
 
         The roles are the members of `Look`: the page's sieve's pitch guides,
-        a zone's sieve's pitch guides and a zone's time grid. */
+        a zone's sieve's pitch guides, a zone's time grid, the user guide
+        lines and the geometry snap marker. */
     inline const Look& look()
     {
         return theme_registry::active().guides;

@@ -7,6 +7,7 @@
 
 #include <JuceHeader.h>
 
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <memory>
@@ -236,6 +237,63 @@ void upic::runAudioRuntimeChecks (upic::SelfTest& t)
         check (runtime.gate() == gate
                && ! gate->alive.load (std::memory_order_acquire),
                "R6.4 runtime: closing the gate twice is idempotent");
+    }
+
+    {
+        AudioRuntime runtime;
+        std::array<float, 4800> left {}, right {};
+        const auto block = [&] (bool allowed = true)
+        {
+            left.fill (0.0f);
+            right.fill (0.0f);
+            runtime.mixDrawingTone (left.data(), right.data(), (int) left.size(), 48000.0, 1.0f, allowed);
+        };
+        runtime.setDrawingTone (440.0, 1.0f);
+        block();
+        const auto silence = [&] { return std::all_of (left.begin(), left.end(), [] (float a) { return a == 0.0f; }); };
+        check (silence(), "D11 drawing audition is silent before preparation");
+        runtime.publishPreparation (runtime.requestPreparation());
+        block();
+        check (silence(), "D11 preparation cannot start an idle drawing voice");
+
+        const auto crossings = [&]
+        {
+            int rising = 0;
+            for (size_t i = 480; i < left.size(); ++i)
+                if (left[i - 1] <= 0.0f && left[i] > 0.0f) ++rising;
+            return rising;
+        };
+        const auto peak = [&] { return *std::max_element (left.begin(), left.end()); };
+        runtime.setDrawingTone (440.0, 0.5f);
+        upic::allocCount = 0;
+        upic::allocCounting = true;
+        block();
+        upic::allocCounting = false;
+        check (upic::allocCount == 0 && left == right && crossings() >= 39 && crossings() <= 41
+                   && std::abs (peak() - 0.04f) < 0.001f,
+               "D11 first stereo block follows pitch and pressure without an allocation");
+        runtime.setDrawingTone (880.0, 1.0f);
+        block();
+        check (crossings() >= 78 && crossings() <= 81 && std::abs (peak() - 0.08f) < 0.001f,
+               "D11 the tone follows a new pointer pitch and intensity");
+        block (false);
+        check (silence(), "D11 an active scrub or extraction route takes priority over drawing audition");
+        runtime.stopDrawingTone();
+        block();
+        check (silence(), "D11 stop drops the target");
+        runtime.setDrawingTone (330.0, 1.0f);
+        block();
+        runtime.stopDrawingTone();
+        block();
+        check (peak() > 0.0f && left[480] == 0.0f,
+               "D11 releasing a sounding tone fades it out within the block");
+        runtime.setDrawingTone (440.0, 1.0f);
+        runtime.invalidatePreparation();
+        block();
+        check (silence(), "D11 invalidating the host silences a sounding tone");
+        runtime.publishPreparation (runtime.requestPreparation());
+        block();
+        check (silence(), "D11 a new preparation cannot revive the previous pointer target");
     }
 
     // --- a fresh shell: no preparation, no sound ---------------------------

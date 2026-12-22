@@ -39,10 +39,63 @@ namespace upic
             g.setColour(juce::Colour(upic::canvas_theme::look().inspector.fill));
             g.fillRect(r);
 
+            if (s.showGuides && (s.underlayImage.isValid() || s.onionPage != nullptr || ! s.underlayPreview.isEmpty()))
+            {
+                const juce::Graphics::ScopedSaveState clip (g);
+                g.reduceClipRegion (r.getSmallestIntegerContainer());
+                const auto& guides = upic::score_guide_theme::look();
+                if (s.underlayImage.isValid() && s.page != nullptr && s.page->underlay)
+                {
+                    auto underlay = *s.page->underlay;
+                    underlay.clampTo (s.page->frame());
+                    const juce::Rectangle<float> bounds (
+                        { s.mapper.timeToX (underlay.t0), s.mapper.freqToY (underlay.f1) },
+                        { s.mapper.timeToX (underlay.t1), s.mapper.freqToY (underlay.f0) });
+                    if (underlay.opacity > 0.0 && ! bounds.isEmpty() && bounds.intersects (r))
+                    {
+                        g.setOpacity ((float) underlay.opacity);
+                        g.drawImage (s.underlayImage, bounds, juce::RectanglePlacement::stretchToFit);
+                        if (! underlay.locked)
+                        {
+                            g.setColour (juce::Colour (guides.underlayFrame));
+                            g.drawRect (bounds, 1.0f);
+                        }
+                    }
+                }
+                if (! s.underlayPreview.isEmpty())
+                {
+                    g.setColour (juce::Colour (guides.underlayFrame));
+                    g.drawRect (s.underlayPreview, 1.5f);
+                }
+                if (s.onionPage != nullptr)
+                {
+                    g.setColour (juce::Colour (guides.onionGhost).withMultipliedAlpha (s.onionOpacity));
+                    for (const auto& arc : s.onionPage->arcs)
+                    {
+                        if (arc.mode != s.layer || arc.points.empty()) continue;
+                        const auto position = [&] (const ArcPoint& point)
+                        {
+                            return juce::Point<float> { s.mapper.timeToX (point.t), s.mapper.freqToY (point.freq) };
+                        };
+                        const auto first = position (arc.points.front());
+                        if (arc.points.size() == 1)
+                        {
+                            g.fillEllipse (first.x - 1.5f, first.y - 1.5f, 3.0f, 3.0f);
+                            continue;
+                        }
+                        juce::Path ghost;
+                        ghost.startNewSubPath (first);
+                        for (size_t i = 1; i < arc.points.size(); ++i) ghost.lineTo (position (arc.points[i]));
+                        g.strokePath (ghost, juce::PathStrokeType (1.5f));
+                    }
+                }
+            }
+
             // Canvas texts (grid labels, zone labels, arc tags) are collected here
             // and painted in one final pass, so they always sit above zones/arcs.
             struct OverlayText { juce::String s; upic::TypeStep type; juce::Colour c; int x, y; };
             std::vector<OverlayText> overlay;
+            std::vector<juce::Point<float>> pointHighlights;
 
             // sieve zones: translucent magnetic regions (under the grid)
             if (s.page)
@@ -243,6 +296,26 @@ namespace upic
                         }
                     }
                 }
+
+                // D7: the page's user guide lines. A vertical guide fixes a
+                // time, a horizontal guide a pitch; they are view-only and
+                // hide with the same canvas-layers switch as the sieve guides.
+                g.setColour (juce::Colour (upic::score_guide_theme::look().userGuide));
+                for (const auto& guide : s.page->guides)
+                {
+                    if (guide.vertical)
+                    {
+                        const float x = s.mapper.timeToX (guide.value);
+                        if (x >= r.getX() && x <= r.getRight())
+                            g.drawVerticalLine ((int) x, r.getY(), r.getBottom());
+                    }
+                    else
+                    {
+                        const float y = s.mapper.freqToY (guide.value);
+                        if (y >= r.getY() && y <= r.getBottom())
+                            g.drawHorizontalLine ((int) y, r.getX(), r.getRight());
+                    }
+                }
             }
 
             // arcs (each tab draws only its own layer: osc = mode 0,
@@ -269,30 +342,76 @@ namespace upic
                     if (sel) c = c.brighter(0.6f);
                     if (arc.muted) c = c.withAlpha(0.25f);
 
-                    juce::Path p;
-                    bool first = true;
-                    for (const auto& pt : arc.points)
+                    const auto* points = &arc.points;
+                    if (s.selectionPreview != nullptr)
                     {
-                        float x = s.mapper.timeToX (pt.t), y = s.mapper.freqToY (pt.freq);
-                        if (first) { p.startNewSubPath(x, y); first = false; }
-                        else p.lineTo(x, y);
+                        const auto found = s.selectionPreview->find (arc.id);
+                        if (found != s.selectionPreview->end()) points = &found->second;
                     }
-                    g.setColour(c.withAlpha(arc.muted ? 0.3f : 0.95f));
-                    g.strokePath(p, juce::PathStrokeType(sel ? 3.0f : 2.0f));
+                    const auto pointAt = [&] (int index) -> const ArcPoint&
+                    {
+                        if (s.pointPreview != nullptr)
+                        {
+                            const auto found = s.pointPreview->find ({ arc.id, index });
+                            if (found != s.pointPreview->end()) return found->second;
+                        }
+                        return (*points)[(size_t) index];
+                    };
+                    const auto ink = c.withAlpha (arc.muted ? 0.3f : 0.95f);
+                    if (! s.showIntensity)
+                    {
+                        juce::Path p;
+                        bool first = true;
+                        for (int i = 0; i < (int) points->size(); ++i)
+                        {
+                            const auto& pt = pointAt (i);
+                            const float x = s.mapper.timeToX (pt.t), y = s.mapper.freqToY (pt.freq);
+                            if (first) { p.startNewSubPath (x, y); first = false; }
+                            else p.lineTo (x, y);
+                        }
+                        g.setColour (ink);
+                        g.strokePath (p, juce::PathStrokeType (sel ? 3.0f : 2.0f));
+                    }
+                    else
+                    {
+                        const float width = sel ? 3.0f : 2.0f;
+                        for (int i = 1; i < (int) points->size(); ++i)
+                        {
+                            const auto& a = pointAt (i - 1);
+                            const auto& b = pointAt (i);
+                            const juce::Point<float> start { s.mapper.timeToX (a.t), s.mapper.freqToY (a.freq) };
+                            const juce::Point<float> end { s.mapper.timeToX (b.t), s.mapper.freqToY (b.freq) };
+                            const auto middle = (start + end) * 0.5f;
+                            const auto stroke = [&] (juce::Point<float> from, juce::Point<float> to, float intensity)
+                            {
+                                const float weight = 0.25f + 0.75f * juce::jlimit (0.0f, 1.0f, intensity);
+                                g.setColour (ink.withMultipliedAlpha (weight));
+                                g.drawLine ({ from, to }, width * weight);
+                            };
+                            stroke (start, middle, a.i);
+                            stroke (middle, end, b.i);
+                        }
+                    }
 
                     // dots (radius reflects the pressure-intensity curve)
-                    g.setColour(c.brighter(0.3f));
-                    for (const auto& pt : arc.points)
+                    g.setColour (c.brighter (0.3f));
+                    for (int i = 0; i < (int) arc.points.size(); ++i)
                     {
-                        const float rr = 2.5f * (0.35f + 0.65f * juce::jlimit(0.0f, 1.0f, pt.i));
-                        g.fillEllipse((float) s.mapper.timeToX (pt.t) - rr, (float) s.mapper.freqToY (pt.freq) - rr,
-                                      rr * 2.0f, rr * 2.0f);
+                        const auto& pt = pointAt (i);
+                        const juce::Point<float> pos { s.mapper.timeToX (pt.t), s.mapper.freqToY (pt.freq) };
+                        if (s.selectedPoints != nullptr && s.selectedPoints->count ({ arc.id, i }) != 0)
+                        {
+                            if (r.expanded (5.0f).contains (pos)) pointHighlights.push_back (pos);
+                            continue;
+                        }
+                        const float rr = 2.5f * (0.35f + 0.65f * juce::jlimit (0.0f, 1.0f, pt.i));
+                        g.fillEllipse (pos.x - rr, pos.y - rr, rr * 2.0f, rr * 2.0f);
                     }
 
                     // tag at end ("live" marks mic-input arcs)
                     if (!arc.points.empty())
                     {
-                        auto lp = arc.points.back();
+                        const auto& lp = pointAt ((int) arc.points.size() - 1);
                         overlay.push_back({ isLive ? "live e" + juce::String(arc.envelopeId)
                                                    : "v" + juce::String(arc.waveformId) + " e" + juce::String(arc.envelopeId),
                                         upic::type_theme::look().arcTag, c, (int)s.mapper.timeToX (lp.t) - 34, (int)s.mapper.freqToY (lp.freq) - 7 });
@@ -438,6 +557,15 @@ namespace upic
                 g.strokePath (p, juce::PathStrokeType (1.5f, juce::PathStrokeType::beveled,
                                                        juce::PathStrokeType::rounded));
             }
+            if (s.pointIntensityLabel.isNotEmpty())
+            {
+                const auto pos = s.pointIntensityPosition;
+                overlay.push_back ({ s.pointIntensityLabel, upic::type_theme::look().smallBold,
+                    juce::Colour (upic::score_gesture_theme::look().marqueeBorder),
+                    (int) juce::jlimit (r.getX(), juce::jmax (r.getX(), r.getRight() - 92.0f), pos.x + 10.0f),
+                    (int) juce::jlimit (r.getY() + 14.0f, juce::jmax (r.getY() + 14.0f, r.getBottom()), pos.y - 8.0f) });
+            }
+
             // D6: the Measure tool's overlay - the measured line, its two
             // endpoints and the readout label near the pointer. It wears the
             // gesture ink and the marquee border; the model is never touched.
@@ -464,6 +592,23 @@ namespace upic
                     overlay.push_back ({ s.measureLabel, upic::type_theme::look().smallBold,
                                          juce::Colour (upic::score_chrome_theme::look().hint), tx, ty });
                 }
+            }
+
+            // D7: the geometry snap marker - a small ring and cross at the
+            // target, with its kind in the label overlay. It shows only while
+            // a drawing gesture or the Measure tool has a target in range.
+            if (s.snapMarkerShown)
+            {
+                const auto marker = juce::Colour (upic::score_guide_theme::look().snapMarker);
+                const float mx = s.snapMarkerPos.x;
+                const float my = s.snapMarkerPos.y;
+                g.setColour (marker);
+                g.drawEllipse (juce::Rectangle<float> (mx - 6.0f, my - 6.0f, 12.0f, 12.0f), 1.5f);
+                g.drawLine (mx - 9.0f, my, mx + 9.0f, my, 1.0f);
+                g.drawLine (mx, my - 9.0f, mx, my + 9.0f, 1.0f);
+                if (s.snapMarkerLabel.isNotEmpty())
+                    overlay.push_back ({ s.snapMarkerLabel, upic::type_theme::look().scoreLabel, marker,
+                                         (int) mx + 8, (int) my - 8 });
             }
 
             // D2: the shape in progress - the analytic curve, sampled back
@@ -495,6 +640,25 @@ namespace upic
                 g.fillRect(mr);
                 g.setColour(juce::Colour(upic::score_gesture_theme::look().marqueeBorder));
                 g.drawRect(mr, 1.0f);
+            }
+
+            if (s.pitchTrace != nullptr && s.pitchTrace->size() >= 2)
+            {
+                const juce::Graphics::ScopedSaveState clip (g);
+                g.reduceClipRegion (r.getSmallestIntegerContainer());
+                juce::Path ghost;
+                for (const auto& point : *s.pitchTrace)
+                {
+                    const auto x = s.mapper.timeToX (point.t);
+                    const auto y = s.mapper.freqToY (point.freq);
+                    if (&point == &s.pitchTrace->front()) ghost.startNewSubPath (x, y);
+                    else ghost.lineTo (x, y);
+                }
+                constexpr float dashes[] { 5.0f, 3.0f };
+                juce::Path dashed;
+                juce::PathStrokeType (2.0f).createDashedStroke (dashed, ghost, dashes, 2);
+                g.setColour (juce::Colour (upic::score_guide_theme::look().snapMarker).withMultipliedAlpha (0.8f));
+                g.fillPath (dashed);
             }
 
             // centre scrub line (drag the top edge to move the playhead). No box
@@ -569,6 +733,28 @@ namespace upic
                 }
             }
 
+            if (! s.selectionBox.isEmpty() && s.selectionBox.expanded (4.0f).intersects (r))
+            {
+                const juce::Graphics::ScopedSaveState clip (g);
+                g.reduceClipRegion (r.getSmallestIntegerContainer());
+                const auto accent = juce::Colour (upic::score_gesture_theme::look().marqueeBorder);
+                g.setColour (accent);
+                g.drawRect (s.selectionBox, 1.0f);
+                for (const auto handle : score_hit_test::selectionHandles)
+                {
+                    const auto pos = handle.centre (s.selectionBox);
+                    g.fillRect (pos.x - 3.0f, pos.y - 3.0f, 6.0f, 6.0f);
+                }
+            }
+
+            // Keep selected nodes visible over labels and overlapping arcs.
+            if (! pointHighlights.empty())
+            {
+                g.setColour (juce::Colour (upic::score_gesture_theme::look().marqueeBorder));
+                for (const auto& pos : pointHighlights)
+                    g.fillEllipse (pos.x - 5.0f, pos.y - 5.0f, 10.0f, 10.0f);
+            }
+
             // border + hint
             g.setColour(juce::Colour(upic::canvas_theme::look().inspector.border));
             g.drawRect(r, upic::canvas_theme::look().borderWidth);
@@ -597,7 +783,9 @@ namespace upic
             if (s.shapeTool) hint = "Shape: " + s.shapeKind
                 + "  |  three points or a drag  |  Esc / R-click: cancel  |  Tool=Shape";
             if (s.cutTool) hint = "Cut: click an arc to split  |  drag across an arc to trim or erase  |  drag endpoint to endpoint to join  |  Tool=Cut";
-            if (s.stampTool) hint = "Stamp: click to place a copy  |  drag to repeat at the spacing  |  options: spacing, follow pitch, max copies  |  Tool=Stamp";
+            if (s.stampTool) hint = "Stamp: click to place a copy  |  drag to repeat at the spacing  |  Shift: 0/45/90 lock  |  options: spacing, follow pitch, max copies  |  Tool=Stamp";
+            if (! s.selectionBox.isEmpty()) hint = "Select: drag inside to move  |  handles: scale  |  Shift: lock aspect  |  R-click: layout";
+            if (s.selectedPoints != nullptr) hint = "Points: click or marquee  |  double-click: add  |  Alt-drag: intensity  |  arrows: nudge  |  Del: delete";
             if (s.measureTool) hint = "Measure: drag between two points  |  Shift: lock horizontal/vertical  |  Esc / R-click: clear  |  Tool=Measure";
             if (s.sieveOn && s.sieveR != nullptr)
             {

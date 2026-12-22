@@ -2,6 +2,7 @@
 #include "SelfTest.h"
 #include "SelfTestAccess.h"
 #include "../ScoreEditor.h"
+#include "../ReferenceImage.h"
 #include "../ScoreGridTheme.h"
 #include "../ScoreZoneTheme.h"
 #include "../ScoreChromeTheme.h"
@@ -154,6 +155,17 @@ void upic::runScoreRenderChecks (SelfTest& t)
     {
         t.check (ok, name, detail);
     };
+
+    {
+        Rig rig;
+        const auto empty = imageHash (render (rig.ed));
+        const auto arcCount = rig.page.arcs.size();
+        rig.ed.setPitchTracePreview ({ { 0.1, 280.0 }, { 1.6, 480.0 }, { 2.8, 345.0 } });
+        check (imageHash (render (rig.ed)) != empty && rig.page.arcs.size() == arcCount,
+               "D15 pitch trace preview visibly overlays the score without editing the page");
+        rig.ed.setPitchTracePreview ({});
+        check (imageHash (render (rig.ed)) == empty, "D15 clearing the ghost restores the original canvas");
+    }
 
     // --- the canvas and its frame -------------------------------------------
     {
@@ -575,6 +587,64 @@ void upic::runScoreRenderChecks (SelfTest& t)
                    + themedGrid.toDisplayString (true));
     }
 
+    // --- D7: the page's user guides ------------------------------------------
+    {
+        Rig rig;
+        rig.page.guides.push_back ({ true, 2.0 });    // vertical at 2 s
+        rig.page.guides.push_back ({ false, 600.0 }); // horizontal at 600 Hz
+        rig.ed.setShowGrid (false);
+        rig.ed.setSnap (false);
+
+        const auto img = render (rig.ed);
+        const auto canvas = juce::Colour (0xff1e1e26);
+        const auto guide = canvas.overlaidWith (juce::Colour (upic::score_guide_theme::look().userGuide));
+        const int vx = (int) rig.ed.timeToX (2.0);
+        check (near (at (img, vx, 200), guide),
+               "D7 a vertical user guide is drawn in the guide colour",
+               at (img, vx, 200).toDisplayString (true) + " vs " + guide.toDisplayString (true));
+        const int hy = (int) rig.ed.freqToY (600.0);
+        check (near (at (img, 500, hy), guide),
+               "D7 a horizontal user guide is drawn in the guide colour",
+               at (img, 500, hy).toDisplayString (true) + " vs " + guide.toDisplayString (true));
+
+        rig.ed.setShowGuides (false);
+        const auto hidden = render (rig.ed);
+        check (at (hidden, vx, 200) == canvas && at (hidden, 500, hy) == canvas
+               && imageHash (hidden) != imageHash (img),
+               "D7 hiding the canvas layers hides the user guides",
+               at (hidden, vx, 200).toDisplayString (true));
+    }
+
+    // --- D7: the geometry snap marker ---------------------------------------
+    {
+        Rig rig;
+        rig.page.guides.push_back ({ true, 5.0 });
+        rig.ed.setShowGrid (false);
+        rig.ed.setSnapToGeometry (true);
+        rig.ed.setTool (ScoreEditor::Measure);
+
+        const juce::Point<float> pA ((float) rig.ed.timeToX (5.02),
+                                     (float) rig.ed.freqToY (1000.0));
+        const juce::Point<float> pB ((float) rig.ed.timeToX (1.5),
+                                     (float) rig.ed.freqToY (400.0));
+        rig.ed.mouseDown (event (rig.ed, pA, juce::ModifierKeys(), false, pA));
+        rig.ed.mouseDrag (event (rig.ed, pB, juce::ModifierKeys(), true, pA));
+        rig.ed.mouseUp (event (rig.ed, pB, juce::ModifierKeys(), false, pA));
+
+        const auto shown = render (rig.ed);
+        const auto marker = juce::Colour (upic::score_guide_theme::look().snapMarker);
+        check (countNear (shown, marker, 40) > 0,
+               "D7 the geometry snap marker is drawn in the marker colour",
+               juce::String (countNear (shown, marker, 40)));
+
+        rig.ed.setSnapToGeometry (false);
+        const auto hidden = render (rig.ed);
+        check (countNear (hidden, marker, 40) == 0
+               && imageHash (hidden) != imageHash (shown),
+               "D7 the geometry snap marker disappears when geometry snapping is off",
+               juce::String (countNear (hidden, marker, 40)));
+    }
+
     // --- R5.20: the gesture ---------------------------------------------------
     {
         Rig rig;
@@ -833,6 +903,175 @@ void upic::runScoreRenderChecks (SelfTest& t)
             zonesApart = zonesApart && zoneRoles[i] != zoneRoles[j];
     check (zonesApart, "R5.17 the theme keeps the zones' four roles apart");
 
+    {
+        Rig rig;
+        rig.ed.setShowGrid (false);
+        rig.ed.setShowHints (false);
+        upic::Arc arc;
+        arc.id = 1;
+        arc.waveformId = 7;
+        arc.points = { { 1.0, 440.0, 0.1f }, { 7.0, 440.0, 1.0f } };
+        rig.page.arcs.push_back (arc);
+        const auto centre = (int) std::round (rig.ed.freqToY (440.0));
+        const int soft = (int) rig.ed.timeToX (2.0), loud = (int) rig.ed.timeToX (6.0);
+        const auto off = render (rig.ed);
+        rig.ed.setShowIntensity (true);
+        const auto on = render (rig.ed);
+        check (at (on, soft, centre).getRed() < at (off, soft, centre).getRed()
+                   && at (on, loud, centre).getRed() > at (on, soft, centre).getRed()
+                   && rig.page.arcs.front().points.front().i == 0.1f,
+               "D11 intensity display fades and thins the quieter part without changing the model");
+        rig.ed.setShowIntensity (false);
+        check (imageHash (render (rig.ed)) == imageHash (off), "D11 intensity display off restores the default canvas pixels");
+    }
+
+    // External references are paint-only. A missing image is pixel-identical
+    // to the same scene without an image.
+    {
+        Rig rig;
+        rig.ed.setShowGrid (false);
+        rig.ed.setShowHints (false);
+        rig.page.id = 41;
+        const auto before = imageHash (render (rig.ed));
+        juce::TemporaryFile missing (".png");
+        auto data = upic::Underlay{};
+        data.path = missing.getFile().getFullPathName().toStdString();
+        data.fit (rig.page.frame());
+        rig.page.underlay = data;
+        juce::String notice;
+        rig.ed.onNotice = [&] (const juce::String& text) { notice = text; };
+        rig.ed.refreshUnderlayImage (true);
+        check (imageHash (render (rig.ed)) == before && notice.containsIgnoreCase ("relocate")
+                   && ! rig.ed.hasUnderlayImage(),
+               "D10 a missing underlay preserves the canvas and offers relocation");
+        rig.page.underlay.reset();
+        rig.ed.refreshUnderlayImage();
+
+        upic::Page source;
+        source.id = 17;
+        upic::Arc ghost;
+        ghost.id = 8;
+        ghost.points = { { 1.0, 440.0 }, { 4.0, 440.0 } };
+        source.arcs.push_back (ghost);
+        std::vector<upic::Page> pages { source, rig.page };
+        upic::score_render::ReferenceLayer view;
+        rig.ed.setReferenceSource (&pages, &view);
+        check (imageHash (render (rig.ed)) == before, "D10 onion skin off is pixel-identical to the default canvas");
+        view.onionEnabled = true;
+        view.source = upic::score_render::ReferenceLayer::Source::page;
+        view.pageId = source.id;
+        std::reverse (pages.begin(), pages.end());
+        const auto drawn = imageHash (render (rig.ed));
+        const juce::Point<float> onGhost { rig.ed.timeToX (2.0), rig.ed.freqToY (440.0) };
+        rig.ed.selectAll();
+        check (drawn != before && view.resolve (pages, 41) == &pages[1]
+                   && rig.ed.hitTester().pickArc (onGhost) == -1 && rig.ed.getSelectedArcs().empty(),
+               "D10 onion ghosts follow the source page ID and cannot be selected or hit-tested");
+        rig.ed.setShowGuides (false);
+        check (imageHash (render (rig.ed)) == before, "D10 Layers hides the onion skin without changing its preference");
+        view.source = upic::score_render::ReferenceLayer::Source::next;
+        check (view.resolve (pages, 41) == &pages[1], "D10 the relative next-page option follows page order");
+    }
+
+    {
+        juce::TemporaryFile png (".png"), jpeg (".jpg"), corrupt (".png");
+        juce::Image image (juce::Image::RGB, 12, 8, true, juce::SoftwareImageType());
+        {
+            juce::Graphics g (image);
+            g.fillAll (juce::Colours::red);
+        }
+        const auto write = [&] (juce::ImageFileFormat& format, const juce::File& file)
+        {
+            auto out = file.createOutputStream();
+            return out != nullptr && format.writeImageToStream (image, *out);
+        };
+        juce::PNGImageFormat pngFormat;
+        juce::JPEGImageFormat jpegFormat;
+        const bool pngWritten = write (pngFormat, png.getFile());
+        const bool jpegWritten = write (jpegFormat, jpeg.getFile());
+        juce::String error;
+        check (jpegWritten && upic::reference_image::load (jpeg.getFile().getFullPathName(), error).getWidth() == 12,
+               "D10 a bounded JPEG reference decodes");
+
+        uint8_t bmp[58] {};
+        bmp[0] = 'B'; bmp[1] = 'M'; bmp[2] = 58; bmp[10] = 54; bmp[14] = 40;
+        bmp[18] = 1; bmp[22] = 1; bmp[26] = 1; bmp[28] = 24; bmp[56] = 255;
+        const auto bitmap = upic::reference_image::decodeBitmap (bmp, sizeof bmp, error);
+        check (bitmap.isValid() && bitmap.getPixelAt (0, 0) == juce::Colours::red,
+               "D10 an uncompressed BMP reference decodes");
+        bmp[19] = 0x40;
+        check (! upic::reference_image::decodeBitmap (bmp, sizeof bmp, error).isValid(),
+               "D10 an oversized bitmap is refused before allocating its pixels");
+
+        auto app = std::make_unique<MainComponent> (true);
+        app->setSize (1280, 800);
+        auto& ed = SelfTestAccess::scoreEditor (*app);
+        const auto undo = app->undoDepth();
+        const auto pub = app->modelSnapshotPublishCount();
+        const auto revision = SelfTestAccess::document (*app).revision();
+        auto settings = app->sessionSettingsToVar();
+        auto* reference = new juce::DynamicObject();
+        reference->setProperty ("enabled", true);
+        reference->setProperty ("source", 2);
+        reference->setProperty ("pageId", 77);
+        reference->setProperty ("opacity", 0.5);
+        settings.getDynamicObject()->setProperty ("referenceLayer", juce::var (reference));
+        app->sessionSettingsFromVar (settings);
+        const auto stored = app->sessionSettingsToVar().getProperty ("referenceLayer", {});
+        check ((bool) stored.getProperty ("enabled", false) && (int) stored.getProperty ("pageId", 0) == 77
+                   && (int) stored.getProperty ("source", 0) == 2 && (double) stored.getProperty ("opacity", 0.0) == 0.5
+                   && app->modelSnapshotPublishCount() == pub && SelfTestAccess::document (*app).revision() == revision,
+               "D10 onion settings round-trip without a model change or publication");
+
+        const auto path = png.getFile().getFullPathName();
+        const auto before = imageHash (render (ed));
+        check (pngWritten && ed.setUnderlayFile (path) && app->pageForTest().underlay
+                   && app->pageForTest().underlay->locked && ed.hasUnderlayImage()
+                   && app->undoDepth() == undo + 1 && app->modelSnapshotPublishCount() == pub + 1,
+               "D10 loading a PNG creates one locked underlay, one undo step and one publication");
+        check (imageHash (render (ed)) != before, "D10 a valid underlay is drawn through the score renderer");
+        {
+            auto& publisher = SelfTestAccess::snapshotPublisher (*app);
+            auto* snapshot = publisher.take();
+            check (snapshot && snapshot->pages[(size_t) SelfTestAccess::currentPage (*app)].underlay
+                       == app->pageForTest().underlay,
+                   "D10 the snapshot carries the underlay metadata by value");
+            publisher.retireReader();
+        }
+
+        const bool wroteCorrupt = corrupt.getFile().replaceWithText ("this is not an image");
+        const auto withImage = imageHash (render (ed));
+        check (wroteCorrupt && ! ed.setUnderlayFile (corrupt.getFile().getFullPathName())
+                   && imageHash (render (ed)) == withImage
+                   && app->modelSnapshotPublishCount() == pub + 1
+                   && SelfTestAccess::flashMessage (*app).containsIgnoreCase ("corrupt"),
+               "D10 a corrupt replacement keeps the current image and emits a notice");
+        ed.setUnderlayOpacity (0.25);
+        ed.setUnderlayLocked (false);
+        const auto beforeBounds = app->modelSnapshotPublishCount();
+        ed.armUnderlayBounds();
+        const auto from = juce::Point<float> (120.0f, 90.0f);
+        const auto to = juce::Point<float> (230.0f, 165.0f);
+        ed.mouseDown (event (ed, from, {}, false, from));
+        ed.mouseDrag (event (ed, to, {}, true, from));
+        check (app->modelSnapshotPublishCount() == beforeBounds,
+               "D10 the bounds preview does not publish an intermediate snapshot");
+        ed.mouseUp (event (ed, to, {}, true, from));
+        const auto& placed = app->pageForTest().underlay;
+        check (placed && ! placed->locked && placed->opacity == 0.25
+                   && std::abs (placed->t0 - ed.xToTime (from.x)) < 1e-6
+                   && std::abs (placed->f0 - ed.yToFreq (to.y)) < 1e-6
+                   && app->undoDepth() == undo + 4 && app->modelSnapshotPublishCount() == pub + 4,
+               "D10 unlock, opacity and placement are each one undo step and publication");
+        ed.removeUnderlay();
+        check (! app->pageForTest().underlay && app->undoDepth() == undo + 5
+                   && app->modelSnapshotPublishCount() == pub + 5,
+               "D10 removing the underlay is one undo step and publication");
+        app->undo();
+        check (app->pageForTest().underlay && ed.hasUnderlayImage(),
+               "D10 undo restores the underlay metadata and its image");
+    }
+
     // --- the theme holds the chrome's look ------------------------------------
     check (upic::score_chrome_theme::look().playhead == 0xffff375fu
            && upic::score_chrome_theme::look().workspaceMark == 0xff30d158u
@@ -857,17 +1096,21 @@ void upic::runScoreRenderChecks (SelfTest& t)
     // --- the theme holds the guides' look -------------------------------------
     check (upic::score_guide_theme::look().sieveGuide == 0x2438bdf8u
            && upic::score_guide_theme::look().zoneSieveGuide == 0x3048e0a0u
-           && upic::score_guide_theme::look().zoneTimeGrid == 0x2848e0a0u,
+           && upic::score_guide_theme::look().zoneTimeGrid == 0x2848e0a0u
+           && upic::score_guide_theme::look().userGuide == 0x78ffc857u
+           && upic::score_guide_theme::look().snapMarker == 0xfffff1a8u,
            "R5.19 the theme holds the score guides' look");
 
     const std::uint32_t guideRoles[] = { upic::score_guide_theme::look().sieveGuide,
                                          upic::score_guide_theme::look().zoneSieveGuide,
-                                         upic::score_guide_theme::look().zoneTimeGrid };
+                                         upic::score_guide_theme::look().zoneTimeGrid,
+                                         upic::score_guide_theme::look().userGuide,
+                                         upic::score_guide_theme::look().snapMarker };
     bool guidesApart = true;
-    for (int i = 0; i < 3; ++i)
-        for (int j = i + 1; j < 3; ++j)
+    for (int i = 0; i < 5; ++i)
+        for (int j = i + 1; j < 5; ++j)
             guidesApart = guidesApart && guideRoles[i] != guideRoles[j];
-    check (guidesApart, "R5.19 the theme keeps the guides' three roles apart");
+    check (guidesApart, "R5.19 the theme keeps the guides' five roles apart");
 
     // --- the theme holds the gesture's look -----------------------------------
     check (upic::score_gesture_theme::look().ink == 0xffffffffu

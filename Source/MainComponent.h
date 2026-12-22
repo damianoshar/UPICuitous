@@ -32,6 +32,7 @@
 #include "OverlayPanels.h"
 #include "HintsDrawer.h"     // P5: the hints panel's second place (the drawer)
 #include "ToolOptionsPopup.h" // D2: the drawing tools' compact options card
+#include "WaveformToolsPopup.h" // D16: the waveform editor's tools card
 #include "FreqTableEditor.h"
 #include "AmpTableEditor.h"
 #include "GroupPanel.h"
@@ -411,6 +412,10 @@ public:
     // WP7: the sample extraction panel. The panel itself is built lazily on
     // the message thread; these commands are the paths its buttons use.
     void openSampleExtractPanel();
+    void showPitchTraceDialog();
+    void startPitchTrace (size_t slotIndex, double start, double end,
+                          double minHz, double maxHz, double smoothing, double silenceDb);
+    void invalidatePitchTrace();
     void closeSampleExtractPanel();
     void previewSampleExtract();
     bool saveSampleCycleToWave();
@@ -745,6 +750,9 @@ public:
     // D2: the drawing tools' options card.
     void showToolOptions();
     void closeToolOptions();
+    // D16: the waveform editor's tools card.
+    void showWaveTools();
+    void closeWaveTools();
     void setToolsCollapsed (bool on);
     void setCanvasLayersHidden (bool on);
     void closeAllTools();
@@ -800,6 +808,7 @@ private:
     void buildSettingsOverlay();
     void buildClearOverlay();
     void buildToolOptionsPopup();
+    void buildWaveToolsPopup();
     void buildLiveControls();
     void buildCombos();
     void buildToolbarControls();
@@ -1261,6 +1270,9 @@ private:
     // --- v1.33.4 (M28): the worker thread ---
     // The job that is running and the thread itself (one job at a time).
     upic::JobRunner jobs;
+    std::uint64_t pitchTraceGeneration = 0;
+    std::weak_ptr<upic::Job> pitchTraceJob;
+    juce::Component::SafePointer<juce::AlertWindow> pitchTraceDialog;
     std::atomic<int> pageEpoch { 0 };               // message -> audio
 
     // audio <-> message: the transport run, so a queued stop from an earlier
@@ -1480,6 +1492,12 @@ private:
     static constexpr int kStatusMinWidthDp = 220;
 
     juce::ToggleButton snapBtn{ "Snap" };
+    // D7: geometry magnets. The quick toggle joins the Tools flow group
+    // (the same session preference the tool options card lists).
+    juce::ToggleButton snapToGeoBtn{ "Snap to geometry" };
+    juce::ToggleButton intensityDisplayBtn { "Show intensity" };
+    juce::ToggleButton liveAuditionBtn { "Live audition" };
+    juce::Component::SafePointer<ScoreEditor> drawingToneCanvas;
     // v1.8 one strip: each material is a tab AND its own canvas layer
     // (Osc = mode 0, Sample = mode 1, Live = mode 2, Hz grid)
     // v1.7 view toggles: bottom editors + instruction hints (right end of
@@ -1728,6 +1746,10 @@ private:
     // D2: the drawing tools' options card. The opener lives in the Tools
     // flow group, so the permanent strip keeps its shape.
     ToolOptionsPopup toolOptionsPopup;
+    // D16: the waveform editor's shape tools, whole-wave commands and
+    // additive partials. The opener is in the editor's title row.
+    WaveformToolsPopup waveToolsPopup;
+    upic::score_render::ReferenceLayer referenceLayer;
     juce::TextButton toolOptionsBtn{ "Options" };
     // v1.9: live pitch algorithm for LIVE-tab arcs (session-only setting)
     juce::ComboBox livePitchBox;
@@ -2512,6 +2534,18 @@ private:
     void showClearWarning();
     void closeClearWarning();
     void clearCurrentPage();
+    // D7: geometry magnets and guide layers. Each guide command is one
+    // edit transaction; a no-op remove makes neither an undo step nor a
+    // snapshot publication.
+    void setSnapToGeometryUi (bool on);
+    void applyDrawingFeedback();
+    void wireDrawingFeedback (ScoreEditor&);
+    void updateDrawingTone (ScoreEditor&, double hz, float intensity);
+    void showReferenceLayers();
+    void chooseReferenceImage();
+    void repaintReferenceLayers();
+    void addGuideAtPlayhead (bool vertical);
+    void removeAllGuides();
     // v1.31 (U3): the UPIC's pitch transformations (transpose, invert).
     void transformPage (int op);
     // WP8: the scope the geometric transforms work on. The app remembers it,

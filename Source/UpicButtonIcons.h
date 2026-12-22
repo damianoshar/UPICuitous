@@ -39,6 +39,8 @@ inline const ButtonMapping buttonMappings[] = {
     {"Arcs", "arc"}, {"arcListBtn", "arc"},
     // D2: the drawing tools' options opener
     {"toolOptionsBtn", "settings"},
+    // D16: the waveform editor's compact tools opener
+    {"waveToolsBtn", "more-horizontal"},
     // The collapse controls (the permanent strip)
     {"closePanelsBtn", "x"}, {"collapseToolsBtn", "panel-bottom"},
     {"hideLayersBtn", "layers"}, {"closeAllToolsBtn", "x"},
@@ -142,9 +144,9 @@ inline const juce::Drawable* toolDrawable (const juce::ComboBox& box)
 {
     if (box.getName() != "toolBox") return nullptr;
     const char* keys[] = { "pencil", "line-tool", "wave-sine", "move", "eraser",
-                           "zone", "polyline", "shape", "cut", "stamp", "measure" };
+                           "zone", "polyline", "shape", "cut", "stamp", "measure", "polyline" };
     const int i = box.getSelectedId() - 1;
-    return juce::isPositiveAndBelow (i, 11) ? find (keys[i]) : nullptr;
+    return juce::isPositiveAndBelow (i, (int) std::size (keys)) ? find (keys[i]) : nullptr;
 }
 
 // --- the named control roles (P3) -------------------------------------------

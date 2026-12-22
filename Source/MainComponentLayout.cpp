@@ -9,6 +9,7 @@
 #if GUERRERO_INTEGRATION && UPIC_LAB_WORKSPACE
 #include "LabWorkspace.h"
 #endif
+#include "WaveformShapes.h"   // D16: the wave cycle's shapes and partials
 #include <algorithm>
 #include <cmath>
 #include <fstream>
@@ -227,6 +228,16 @@ juce::var MainComponent::sessionSettingsToVar() const
     o->setProperty ("toolsCollapsed", toolsCollapsed);
     o->setProperty ("canvasLayersHidden", canvasLayersHidden);
     o->setProperty ("snapUi", snapUi);
+    // D7: the geometry magnet quick toggle is a session view preference.
+    o->setProperty ("snapToGeometry", score.getSnapToGeometry());
+    o->setProperty ("intensityDisplay", intensityDisplayBtn.getToggleState());
+    o->setProperty ("liveAudition", liveAuditionBtn.getToggleState());
+    auto* reference = new juce::DynamicObject();
+    reference->setProperty ("enabled", referenceLayer.onionEnabled);
+    reference->setProperty ("source", (int) referenceLayer.source);
+    reference->setProperty ("pageId", referenceLayer.pageId);
+    reference->setProperty ("opacity", referenceLayer.opacity);
+    o->setProperty ("referenceLayer", juce::var (reference));
     // F4: the focus view is session state too (never piece state).
     o->setProperty ("focus", (int) focusedPanel);
     // D2: the Shape tool's options are view preferences, not piece state.
@@ -272,6 +283,19 @@ void MainComponent::sessionSettingsFromVar (const juce::var& v)
     collapseToolsBtn.setToggleState (toolsCollapsed, juce::dontSendNotification);
     hideLayersBtn.setToggleState (canvasLayersHidden, juce::dontSendNotification);
     applyCanvasLayers();
+    // D7: snap to geometry (the default keeps an old session grid-only).
+    setSnapToGeometryUi ((bool) v.getProperty ("snapToGeometry", false));
+    intensityDisplayBtn.setToggleState ((bool) v.getProperty ("intensityDisplay", false), juce::dontSendNotification);
+    liveAuditionBtn.setToggleState ((bool) v.getProperty ("liveAudition", false), juce::dontSendNotification);
+    applyDrawingFeedback();
+    const auto reference = v.getProperty ("referenceLayer", {});
+    referenceLayer.onionEnabled = (bool) reference.getProperty ("enabled", false);
+    referenceLayer.source = (upic::score_render::ReferenceLayer::Source)
+        juce::jlimit (0, 2, (int) reference.getProperty ("source", 0));
+    referenceLayer.pageId = juce::jlimit (0, upic::limits::kMaxItemId, (int) reference.getProperty ("pageId", 0));
+    const double onionOpacity = (double) reference.getProperty ("opacity", 0.25);
+    referenceLayer.opacity = std::isfinite (onionOpacity) ? (float) juce::jlimit (0.0, 1.0, onionOpacity) : 0.25f;
+    repaintReferenceLayers();
     focusedPanel = (FocusPanel) juce::jlimit (0, 3,
                                 (int) v.getProperty ("focus", 0));
     updateFocusButtons();
@@ -413,6 +437,13 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
     if (toolOptionsPopup.isVisible())
     {
         closeToolOptions();
+        return true;
+    }
+
+    // D16: the waveform tools card closes the same way.
+    if (waveToolsPopup.isVisible())
+    {
+        closeWaveTools();
         return true;
     }
 
@@ -682,6 +713,7 @@ void MainComponent::buildScoreArea()
     // v1.33.4 (H13): the editor refuses an edit that the piece format
     // cannot hold and says why.
     score.onNotice = [this](const juce::String& m){ flash (m); };
+    wireDrawingFeedback (score);
     // v1.33.4 (M22): a drag edits the model in place. The light hook marks
     // the model as changed, so the status timer publishes it - the full
     // change callback (which refreshes every combo box) is too heavy to run
@@ -831,10 +863,46 @@ void MainComponent::buildEditors()
     wSaw.onClick = [editWave]{ editWave([](upic::Waveform& w){ w.makeSaw(); w.smooth(1); }); };
     wSqr.onClick = [editWave]{ editWave([](upic::Waveform& w){ w.makeSquare(); w.smooth(2); }); };
     wTri.onClick = [editWave]{ editWave([](upic::Waveform& w){ w.makeTriangle(); }); };
-    wNoise.onClick = [editWave]{ editWave([](upic::Waveform& w){ w.makeNoise((unsigned)juce::Random::getSystemRandom().nextInt()); }); };
+    wNoise.onClick = [editWave]{ editWave([](upic::Waveform& w){
+        // D16: noise is seeded and reproducible - the same click makes the
+        // same table, and the seed is the one the tools card names.
+        w.samples = upic::wave_shapes::shapeSamples (
+            upic::wave_shapes::Shape::Noise, upic::kWaveSize,
+            upic::wave_shapes::kDefaultSeed); }); };
     wSmooth.onClick = [editWave]{ editWave([](upic::Waveform& w){ w.smooth(3); }); };
     wNorm.onClick = [editWave]{ editWave([](upic::Waveform& w){ w.normalize(); }); };
     updateWaveButtonColours();
+
+    // D16: the waveform editor's tools card. Every command runs through the
+    // same wave transaction as the preset row, so each one is one undo step.
+    waveEd.setOnOpenTools ([this]{ showWaveTools(); });
+    waveToolsPopup.onShape = [editWave] (upic::wave_shapes::Shape shape, unsigned seed)
+    {
+        editWave ([shape, seed] (upic::Waveform& w)
+        {
+            w.samples = upic::wave_shapes::shapeSamples (shape, upic::kWaveSize, seed);
+        });
+    };
+    waveToolsPopup.onWholeWave = [editWave] (upic::wave_shapes::WholeWave op)
+    {
+        editWave ([op] (upic::Waveform& w)
+        {
+            upic::wave_shapes::applyWholeWave (w.samples, op);
+        });
+    };
+    waveToolsPopup.onBuildPartials = [editWave] (int count,
+                                                  std::vector<float> amplitudes,
+                                                  std::vector<float> phases)
+    {
+        editWave ([count, amplitudes = std::move (amplitudes),
+                   phases = std::move (phases)] (upic::Waveform& w)
+        {
+            const auto partials = upic::wave_shapes::partialsFromLists (
+                count, amplitudes, phases);
+            w.samples = upic::wave_shapes::additiveCycleNormalized (
+                partials, upic::kWaveSize);
+        });
+    };
 
     // v1.33.4 (M22): the envelope presets change the model, so they mark it
     // as changed - the status timer publishes the snapshot only then.
@@ -1033,6 +1101,7 @@ MainComponent::~MainComponent()
     // v1.33.4 (M28): the worker must be gone before the members it could
     // touch are. It is asked to stop first - a render checks the flag
     // between the blocks, so it ends at once.
+    invalidatePitchTrace();
     jobs.shutdown();
     // v1.18: stop the audio thread first (no callback can be in flight), then
     // hand back the snapshots it owned so the handover can free them here.
@@ -1466,7 +1535,11 @@ void MainComponent::resized()
     // so the "Gen" label above the dropdown is gone.
     // D2: the Shape tool's options opener joins the same card. The card
     // wraps inside itself, so the permanent strip does not grow.
-    groups.push_back ({ "tools", { F(&genBox, 220), F(&toolOptionsBtn, 96) } });
+    // D7: the Snap to geometry quick toggle joins the same card; its width
+    // is its measured toggle role so the caption stays whole.
+    groups.push_back ({ "tools", { F(&genBox, 220), F(&toolOptionsBtn, 96),
+                                   F(&snapToGeoBtn, 0), F(&intensityDisplayBtn, 0),
+                                   F(&liveAuditionBtn, 0) } });
 
     // the scrub's parameters and the arc dragging
     groups.push_back ({ "scrub", { FK(&scrubLenLab, 60, &scrubLenSlider),
@@ -2002,6 +2075,9 @@ void MainComponent::resized()
     }
     appLaf.uiScale = s;   // the fonts follow the layout's scale
 
+    // D16: the waveform editor's compact opener follows the same scale.
+    waveEd.setLayoutScale (s);
+
     // The hints' own font (P5): the text is scaled to the room the panel
     // has - the sidebar's column or the drawer's card - and the size it
     // never grows past is the app's hint size. The look and feel scales
@@ -2167,6 +2243,7 @@ void MainComponent::resized()
     {
         return audioOverlay.isVisible() || settingsOverlay.isVisible()
             || clearOverlay.isVisible() || toolOptionsPopup.isVisible()
+            || waveToolsPopup.isVisible()
             || groupPanel.isVisible()
             || seqPanel.isVisible() || ampTableEd.isVisible()
             || freqTableEd.isVisible() || perfView.isVisible()
@@ -2769,6 +2846,7 @@ void MainComponent::buildWorkspaceCanvases()
     {
         auto& c = workspaceScores.back();
         removeChildComponent (c.get());
+        workspaceScores.back()->setLiveAudition (false);
         workspaceScores.pop_back();
     }
 
@@ -2799,6 +2877,7 @@ void MainComponent::buildWorkspaceCanvases()
         ed.setTimeGrid (timeGrid);
         ed.setTuning (tuning);
         ed.setFineDrawing (score.getFineDrawing());
+        ed.setSnapToGeometry (score.getSnapToGeometry());
         ed.sampleDurations = score.sampleDurations;
     }
 }
@@ -2836,6 +2915,8 @@ void MainComponent::bindWorkspacePages()
 
 void MainComponent::wireWorkspaceCanvas (ScoreEditor& ed)
 {
+    wireDrawingFeedback (ed);
+    ed.setReferenceSource (&pages, &referenceLayer);
     // every editor mutates the same model the timer copies into the audio
     // snapshot, so they all share the message-thread model lock
     ed.setModelLock (&dataLock);
@@ -2938,6 +3019,9 @@ void MainComponent::layoutOverlays (float s)
 
     // D2: the drawing tools' options card (full-window backdrop + card).
     toolOptionsPopup.setBounds (getLocalBounds());
+
+    // D16: the waveform editor's tools card (the same full-window shell).
+    waveToolsPopup.setBounds (getLocalBounds());
 
     // v1.7 audio settings overlay: full-window backdrop + centred card
     audioOverlay.setBounds(getLocalBounds());

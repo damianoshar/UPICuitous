@@ -2,8 +2,12 @@
 #include "SelfTest.h"
 #include "SelfTestAccess.h"
 #include "../ScoreEditor.h"
+#include "../ArcCodec.h"
+#include "../PageCodec.h"
 #include "../ScoreEditingTools.h"
+#include "../ScoreGestureTheme.h"
 
+#include <array>
 #include <cmath>
 
 //==============================================================================
@@ -883,6 +887,539 @@ void upic::runEditingToolChecks (SelfTest& t)
         check (rig.ed.getSelectedZone() == -1,
                "R5.4 the Zone tool on an arc takes no zone",
                juce::String (rig.ed.getSelectedZone()));
+    }
+
+    // D9 selection transforms preview the full curve and commit once.
+    {
+        Rig rig;
+        rig.addPointArc (1, 2.0, 220.0);
+        auto& points = rig.page.arcs.front().points;
+        points.push_back ({ 4.0, 880.0, 0.4f });
+        rig.page.pitchLo = 110.0;
+        rig.page.pitchHi = 3520.0;
+        rig.ed.setTool (ScoreEditor::Select);
+        rig.ed.setSelectedArc (1);
+        const auto at = [&] (double t, double pitch)
+        {
+            return juce::Point<float> { rig.ed.timeToX (t), rig.ed.freqToY (pitch) };
+        };
+        const auto handle = at (4.0, 880.0);
+        juce::Image image (juce::Image::RGB, 800, 400, true, juce::SoftwareImageType());
+        {
+            juce::Graphics graphics (image);
+            rig.ed.paint (graphics);
+        }
+        check (image.getPixelAt ((int) handle.x, (int) handle.y)
+                    == juce::Colour (upic::score_gesture_theme::look().marqueeBorder)
+                  && rig.editsStarted == 0,
+               "D9 the corner handle renders without opening a transaction");
+        const auto to = at (5.0, 1760.0);
+        down (rig, handle);
+        drag (rig, to, handle);
+        check (points[1].t == 4.0 && points[1].freq == 880.0 && rig.editsStarted == 0,
+               "D9 a handle preview leaves the document alone");
+        up (rig, to, handle);
+        check (points[0].t == 2.0 && points[0].freq == 220.0
+                  && std::abs (points[1].t - 5.0) < 1e-6 && std::abs (points[1].freq - 1760.0) < 0.01
+                  && points[1].i == 0.4f && rig.editsStarted == 1 && rig.editsEnded == 1
+                  && rig.lastLabel == "Scale selected arcs",
+               "D9 scaling keeps the opposite corner fixed and uses logarithmic pitch");
+
+        const auto newHandle = at (points[1].t, points[1].freq);
+        const auto wider = at (6.0, points[1].freq);
+        const juce::ModifierKeys shift (juce::ModifierKeys::shiftModifier);
+        down (rig, newHandle, shift);
+        drag (rig, wider, newHandle, shift);
+        up (rig, wider, newHandle, shift);
+        const double timeScale = (points[1].t - 2.0) / 3.0;
+        const double pitchScale = std::log2 (points[1].freq / 220.0) / 3.0;
+        check (std::abs (timeScale - pitchScale) < 1e-6 && timeScale > 1.2 && rig.editsStarted == 2,
+               "D9 Shift scales time and log pitch by the same factor");
+
+        const auto corner = at (points[1].t, points[1].freq);
+        down (rig, corner);
+        drag (rig, corner.translated (600.0f, -300.0f), corner);
+        key (rig, juce::KeyPress::escapeKey);
+        up (rig, corner, corner);
+        check (rig.editsStarted == 2 && at (points[1].t, points[1].freq) == corner,
+               "D9 Escape discards the handle preview without an undo step");
+        down (rig, corner);
+        up (rig, corner, corner);
+        check (rig.editsStarted == 2, "D9 clicking a handle without moving is a no-op");
+        down (rig, corner);
+        const auto outside = corner.translated (600.0f, -300.0f);
+        drag (rig, outside, corner);
+        up (rig, outside, corner);
+        check (std::abs (points[1].t - 8.0) < 1e-6 && std::abs (points[1].freq - 3520.0) < 0.01
+                  && points[0].t <= points[1].t,
+               "D9 scaling stops at both page limits and preserves time order");
+
+        const auto interior = at (5.0, 260.0);
+        const auto left = at (4.0, 260.0);
+        down (rig, interior);
+        drag (rig, left, interior);
+        up (rig, left, interior);
+        check (std::abs (points[0].t - 1.0) < 1e-6 && std::abs (points[1].t - 7.0) < 1e-6
+                  && points[0].freq == 220.0 && rig.lastLabel == "Move the arc",
+               "D9 dragging inside the box away from the arc translates the whole selection");
+    }
+
+    {
+        Rig rig;
+        rig.addPointArc (1, 1.12, 440.0);
+        rig.addPointArc (2, 4.13, 440.0);
+        rig.addPointArc (3, 5.87, 440.0);
+        rig.page.nextArcId = 4;
+        rig.ed.setTool (ScoreEditor::Select);
+        rig.ed.setSelectedArcs ({ 1, 2, 3 });
+        rig.ed.setTimeGrid (4.0);
+        const juce::ModifierKeys shortcut (juce::ModifierKeys::commandModifier | juce::ModifierKeys::shiftModifier);
+        const auto press = [&] (int code) { return rig.ed.keyPressed (juce::KeyPress (code, shortcut, 0)); };
+        const auto time = [&] (size_t i) { return rig.page.arcs[i].startTime(); };
+        check (press ('Q') && time (0) == 1.0 && time (1) == 4.25 && time (2) == 5.75
+                  && rig.editsStarted == 1 && rig.editsEnded == 1,
+               "D9 the quantise shortcut commits all selected arcs in one transaction");
+        press ('E');
+        check (time (1) == 3.375 && rig.editsStarted == 2, "D9 the distribute shortcut commits the middle start");
+        rig.playhead = 2.5;
+        press ('L');
+        check (time (0) == 2.5 && time (1) == 2.5 && time (2) == 2.5 && rig.editsStarted == 3,
+               "D9 the playhead shortcut aligns all starts in one transaction");
+        press ('G');
+        check (rig.editsStarted == 3, "D9 re-aligning arcs already on the grid opens no transaction");
+
+        SelfTestAccess::arrayArcs (rig.ed, 1, 1.0, 12.0);
+        SelfTestAccess::arrayArcs (rig.ed, upic::limits::kMaxArcsPerPage, 1.0, 12.0);
+        check (rig.page.arcs.size() == 3 && rig.page.nextArcId == 4 && rig.editsStarted == 3
+                  && rig.lastNotice.isNotEmpty(),
+               "D9 the array default is a no-op and overflow leaves all arcs and IDs untouched");
+        SelfTestAccess::arrayArcs (rig.ed, 3, 1.0, 12.0);
+        check (rig.page.arcs.size() == 9 && rig.page.nextArcId == 10 && rig.editsStarted == 4 && rig.editsEnded == 4
+                  && rig.ed.getSelectedArcs().size() == 6,
+               "D9 the array adds all repeats with fresh IDs in one transaction");
+        check (rig.page.arcs[3].id == 4 && rig.page.arcs[6].id == 7
+                  && time (3) == 3.5 && time (6) == 4.5
+                  && std::abs (rig.page.arcs[6].points[0].freq - 1760.0) < 0.01,
+               "D9 successive repeats accumulate interval and semitone steps");
+    }
+
+    // Points uses its own selection and keeps the model untouched until release.
+    {
+        Rig rig;
+        rig.addPointArc (1, 1.0, 440.0);
+        auto& points = rig.page.arcs.front().points;
+        points = { { 1.0, 440.0, 0.2f }, { 3.0, 440.0, 0.4f }, { 5.0, 440.0, 0.8f } };
+        rig.ed.setTool (ScoreEditor::Points);
+        const auto middle = juce::Point<float> { rig.ed.timeToX (3.0), rig.ed.freqToY (440.0) };
+        click (rig, middle);
+        juce::Image image (juce::Image::RGB, 800, 400, true, juce::SoftwareImageType());
+        {
+            juce::Graphics graphics (image);
+            rig.ed.paint (graphics);
+        }
+        const auto accent = juce::Colour (upic::score_gesture_theme::look().marqueeBorder);
+        const auto centre = image.getPixelAt ((int) middle.x, (int) middle.y);
+        check (centre == accent, "D8 the selected point is drawn in the gesture accent",
+               centre.toDisplayString (true) + " vs " + accent.toDisplayString (true));
+        check (rig.ed.getSelectedArcs().empty() && rig.editsStarted == 0,
+               "D8 picking a point leaves arc selection and the transaction alone");
+
+        const auto beyond = juce::Point<float> { rig.ed.timeToX (6.0), middle.y - 20.0f };
+        down (rig, middle);
+        drag (rig, beyond, middle);
+        check (points[1].t == 3.0 && points[1].freq == 440.0 && rig.editsStarted == 0,
+               "D8 a point drag is a view-only preview before release");
+        up (rig, beyond, middle);
+        check (points[0].t == 1.0 && points[2].t == 5.0
+                   && points[1].t > 4.999 && points[1].t < points[2].t
+                   && points[0].freq == 440.0 && points[1].freq > 440.0 && points[2].freq == 440.0,
+               "D8 only the selected point moves and its time stops before the next point");
+        check (rig.editsStarted == 1 && rig.editsEnded == 1 && rig.lastLabel == "Move points",
+               "D8 a drag is one named transaction");
+
+        const auto now = juce::Point<float> { rig.ed.timeToX (points[1].t), rig.ed.freqToY (points[1].freq) };
+        down (rig, now);
+        drag (rig, now.translated (-20.0f, 0.0f), now);
+        drag (rig, now, now);
+        up (rig, now, now);
+        check (rig.editsStarted == 1, "D8 returning the drag to its origin opens no transaction");
+
+        const juce::ModifierKeys alt (juce::ModifierKeys::altModifier);
+        const auto t0 = points[1].t;
+        const auto f0 = points[1].freq;
+        down (rig, now, alt);
+        drag (rig, now.translated (22.0f, -250.0f), now, alt);
+        up (rig, now.translated (22.0f, -250.0f), now, alt);
+        check (points[1].i == 1.0f && points[0].i == 0.2f && points[2].i == 0.8f
+                  && points[1].t == t0 && points[1].freq == f0 && rig.lastLabel == "Edit intensity",
+               "D8 Alt-drag clamps intensity at one and leaves geometry untouched");
+        down (rig, now, alt);
+        drag (rig, now.translated (0.0f, 250.0f), now, alt);
+        up (rig, now.translated (0.0f, 250.0f), now, alt);
+        check (points[1].i == 0.0f, "D8 Alt-drag clamps intensity at zero");
+        down (rig, now, alt);
+        drag (rig, now.translated (0.0f, -250.0f), now, alt);
+        key (rig, juce::KeyPress::escapeKey);
+        up (rig, now, now, alt);
+        check (points[1].i == 0.0f && rig.editsStarted == 3,
+               "D8 Escape drops the intensity preview without an undo step");
+    }
+
+    {
+        Rig rig;
+        rig.addPointArc (1, 1.0, 440.0);
+        auto& points = rig.page.arcs.front().points;
+        points = { { 1.0, 440.0, 0.2f }, { 5.0, 1760.0, 0.8f } };
+        rig.ed.setTool (ScoreEditor::Points);
+        const juce::Point<float> midpoint { rig.ed.timeToX (3.0), rig.ed.freqToY (880.0) };
+        click (rig, midpoint, {}, 2);
+        check (points.size() == 3 && std::abs (points[1].t - 3.0) < 1e-5
+                  && std::abs (points[1].freq - 880.0) < 0.01 && std::abs (points[1].i - 0.5f) < 1e-5f
+                  && rig.lastLabel == "Add a point",
+               "D8 double-click inserts at the pointer time with log pitch and intensity interpolation");
+        rig.ed.setTimeGrid (4.0);
+        const juce::ModifierKeys shift (juce::ModifierKeys::shiftModifier);
+        rig.ed.keyPressed (juce::KeyPress (juce::KeyPress::rightKey, shift, 0));
+        rig.ed.keyPressed (juce::KeyPress (juce::KeyPress::upKey, shift, 0));
+        check (points.size() == 3 && std::abs (points[1].t - 3.25) < 1e-5
+                  && std::abs (points[1].freq - 1760.0) < 0.01 && rig.editsStarted == 3,
+               "D8 Shift-arrows nudge the new selection by a time-grid division and an octave");
+        key (rig, juce::KeyPress::deleteKey);
+        check (points.size() == 2 && points[0].t == 1.0 && points[1].t == 5.0
+                  && rig.lastLabel == "Delete points",
+               "D8 Delete removes the selected point only");
+
+        const juce::Point<float> from { rig.ed.timeToX (0.5), rig.ed.freqToY (2200.0) };
+        const juce::Point<float> to { rig.ed.timeToX (5.5), rig.ed.freqToY (300.0) };
+        down (rig, to);
+        drag (rig, from, to);
+        up (rig, from, to);
+        check (rig.editsStarted == 4, "D8 the point marquee opens no transaction");
+        key (rig, juce::KeyPress::deleteKey);
+        check (points.size() == 1 && points.front().t == 1.0 && rig.editsStarted == 5,
+               "D8 deleting a whole marquee preserves the first point and the arc");
+        click (rig, { rig.ed.timeToX (1.0), rig.ed.freqToY (440.0) });
+        key (rig, juce::KeyPress::deleteKey);
+        check (points.size() == 1 && rig.editsStarted == 5, "D8 deleting a lone point is a no-op");
+    }
+
+    {
+        Rig rig;
+        rig.addPointArc (1, 1.0, 440.0);
+        rig.addPointArc (2, 3.0, 440.0);
+        rig.addPointArc (3, 5.0, 440.0);
+        rig.page.arcs[2].mode = 1;
+        rig.ed.setTool (ScoreEditor::Points);
+        const auto pt = [&] (double t) { return juce::Point<float> (rig.ed.timeToX (t), rig.ed.freqToY (440.0)); };
+        click (rig, pt (1.0));
+        click (rig, pt (3.0), juce::ModifierKeys (juce::ModifierKeys::shiftModifier));
+        click (rig, pt (1.0), juce::ModifierKeys (juce::ModifierKeys::ctrlModifier));
+        click (rig, pt (5.0), juce::ModifierKeys (juce::ModifierKeys::shiftModifier));
+        key (rig, juce::KeyPress::rightKey);
+        check (rig.page.arcs[0].points[0].t == 1.0
+                  && std::abs (rig.page.arcs[1].points[0].t - 3.02) < 1e-6
+                  && rig.page.arcs[2].points[0].t == 5.0,
+               "D8 Shift adds, Ctrl toggles, and the point hit test ignores other layers");
+        rig.ed.setLayer (1);
+        rig.ed.setLayer (0);
+        key (rig, juce::KeyPress::rightKey);
+        check (rig.editsStarted == 1, "D8 switching layers clears point selection");
+    }
+
+    if (auto shell = std::make_unique<MainComponent> (true))
+    {
+        shell->setSize (1280, 800);
+        auto& ed = SelfTestAccess::scoreEditor (*shell);
+        ed.setTool (ScoreEditor::Points);
+        const auto& page = shell->pageForTest();
+        std::optional<juce::Point<float>> pos;
+        for (const auto& arc : page.arcs)
+        {
+            if (arc.mode != ed.getLayer()) continue;
+            for (const auto& point : arc.points)
+                if (point.t > 0.5 && point.t < page.durationSec - 0.5 && point.i > 0.0f)
+                {
+                    pos = { ed.timeToX (point.t), ed.freqToY (point.freq) };
+                    if (ed.getLocalBounds().toFloat().reduced (16.0f).contains (*pos)) break;
+                    pos.reset();
+                }
+            if (pos) break;
+        }
+        check (pos.has_value(), "D8 the standalone shell has a visible test point");
+        if (pos)
+        {
+            const auto revision = SelfTestAccess::document (*shell).revision();
+            const auto publications = shell->modelSnapshotPublishCount();
+            const auto undoDepth = shell->undoDepth();
+            ed.mouseDown (event (ed, *pos, {}, false, *pos));
+            ed.mouseUp (event (ed, *pos, {}, false, *pos));
+            check (SelfTestAccess::document (*shell).revision() == revision
+                      && shell->modelSnapshotPublishCount() == publications && shell->undoDepth() == undoDepth,
+                   "D8 point selection does not change revision, publication count or undo history");
+            const juce::ModifierKeys alt (juce::ModifierKeys::altModifier);
+            const auto target = pos->translated (0.0f, 200.0f);
+            ed.mouseDown (event (ed, *pos, alt, false, *pos));
+            ed.mouseDrag (event (ed, target, alt, true, *pos));
+            ed.mouseUp (event (ed, target, alt, true, *pos));
+            check (SelfTestAccess::document (*shell).revision() == revision + 1
+                      && shell->modelSnapshotPublishCount() == publications + 1 && shell->undoDepth() == undoDepth + 1,
+                   "D8 a point edit increments revision, publication count and undo depth once");
+            shell->undo();
+            check (shell->undoDepth() == undoDepth, "D8 the shell can undo the point gesture");
+        }
+    }
+
+    // Visual and audio feedback stay outside the document transaction.
+    {
+        Rig rig;
+        rig.ed.setTool (ScoreEditor::Line);
+        const juce::Point<float> start { 140.0f, 90.0f }, end { 360.0f, 155.0f };
+        std::vector<std::pair<double, float>> targets;
+        rig.ed.onDrawingTone = [&] (double hz, float level) { targets.emplace_back (hz, level); };
+        down (rig, start);
+        key (rig, juce::KeyPress::escapeKey);
+        up (rig, start, start);
+        check (targets.empty(), "D11 the disabled audition sends no pointer target");
+
+        rig.ed.setLiveAudition (true);
+        down (rig, start);
+        const auto edits = rig.editsStarted;
+        rig.ed.mouseExit (event (rig.ed, start, {}, false, start));
+        drag (rig, end, start);
+        key (rig, juce::KeyPress::escapeKey);
+        drag (rig, start, start);
+        check (targets.size() == 4 && std::abs (targets[0].first - rig.ed.yToFreq (start.y)) < 1e-8
+                   && targets[1].first == 0.0 && std::abs (targets[2].first - rig.ed.yToFreq (end.y)) < 1e-8
+                   && targets[3].first == 0.0 && rig.editsStarted == edits && rig.editsEnded == 0
+                   && rig.page.arcs.empty(),
+               "D11 drawing follows pointer pitch and stops on leave and Escape without a document change");
+        up (rig, start, start);
+
+        rig.addPointArc (3, 2.0, 440.0);
+        rig.page.arcs.front().points.front().i = 0.4f;
+        rig.ed.setTool (ScoreEditor::Points);
+        const juce::Point<float> point { rig.ed.timeToX (2.0), rig.ed.freqToY (440.0) };
+        targets.clear();
+        down (rig, point);
+        const auto moved = point.translated (8.0f, -10.0f);
+        drag (rig, moved, point);
+        check (targets.size() == 1 && targets.front().second == 0.4f
+                   && std::abs (targets.front().first - rig.ed.yToFreq (moved.y)) < 1e-8
+                   && rig.page.arcs.front().points.front().t == 2.0,
+               "D11 Points auditions the dragged point intensity during the view-only preview");
+        up (rig, moved, point);
+        check (targets.size() == 2 && targets.back().first == 0.0,
+               "D11 pointer release stops a point audition");
+    }
+
+    {
+        auto app = std::make_unique<MainComponent> (true);
+        app->setSize (1280, 800);
+        app->prepareToPlay (512, 48000.0);
+        const auto undo = app->undoDepth();
+        const auto publications = app->modelSnapshotPublishCount();
+        const auto revision = SelfTestAccess::document (*app).revision();
+        const auto defaults = app->sessionSettingsToVar();
+        check (! (bool) defaults.getProperty ("intensityDisplay", true)
+                   && ! (bool) defaults.getProperty ("liveAudition", true),
+               "D11 both feedback toggles default to off");
+        auto settings = app->sessionSettingsToVar();
+        settings.getDynamicObject()->setProperty ("intensityDisplay", true);
+        settings.getDynamicObject()->setProperty ("liveAudition", true);
+        app->sessionSettingsFromVar (settings);
+        const auto saved = app->sessionSettingsToVar();
+        auto& ed = SelfTestAccess::scoreEditor (*app);
+        check ((bool) saved.getProperty ("intensityDisplay", false) && (bool) saved.getProperty ("liveAudition", false),
+               "D11 both feedback preferences round-trip");
+        ed.setLiveAudition (true);
+        ed.setTool (ScoreEditor::Line);
+        const juce::Point<float> origin { 150.0f, 82.0f };
+        ed.mouseDown (event (ed, origin, {}, false, origin));
+        std::array<float, 512> output {};
+        SelfTestAccess::mixDrawingTone (*app, output.data(), (int) output.size());
+        check (std::all_of (output.begin(), output.end(), [] (float value) { return value == 0.0f; })
+                   && app->undoDepth() == undo && app->modelSnapshotPublishCount() == publications
+                   && SelfTestAccess::document (*app).revision() == revision,
+               "D11 a prepared plugin/headless shell refuses drawing audition without editing the model");
+        ed.mouseUp (event (ed, origin, {}, false, origin));
+        app->releaseResources();
+    }
+
+    {
+        // Use the real shell transaction and codec to verify exact undo and
+        // all the non-point fields, including material and routing.
+        auto app = std::make_unique<MainComponent> (true);
+        app->setSize (1280, 800);
+        const auto fixture = juce::JSON::parse (
+            R"({"pages":[{"duration":8,"nextArcId":6,"arcs":[)"
+            R"({"id":4,"mode":0,"waveformId":1,"envelopeId":0,"intensity":0.45,"muted":true,)"
+            R"("points":[{"t":1,"f":220,"i":0.3},{"t":2,"f":330,"i":0.9},{"t":3,"f":860,"i":0.5},)"
+            R"({"t":4,"f":660,"i":0.4},{"t":5,"f":880,"i":0.7}]},)"
+            R"({"id":5,"mode":0,"points":[{"t":6,"f":500}]}]}]})");
+        const bool loaded = app->loadFromVar (fixture);
+        check (loaded && app->pageForTest().arcs.size() == 2, "D12 the shell fixture loads");
+        if (loaded && app->pageForTest().arcs.size() == 2)
+        {
+            auto& ed = SelfTestAccess::scoreEditor (*app);
+            ed.setTool (ScoreEditor::Select);
+            ed.setSelectedArc (5);
+            const auto snapshots = app->modelSnapshotPublishCount();
+            const auto undo = app->undoDepth();
+            const auto revision = SelfTestAccess::document (*app).revision();
+            SelfTestAccess::beautify (ed, 71);
+            check (app->undoDepth() == undo && app->modelSnapshotPublishCount() == snapshots
+                       && SelfTestAccess::document (*app).revision() == revision,
+                   "D12 a one-point selection creates no transaction or publication");
+
+            const auto before = app->pageForTest().arcs.front();
+            const auto beforeVar = juce::JSON::toString (upic::arcToVar (before));
+            const auto otherArc = juce::JSON::toString (upic::arcToVar (app->pageForTest().arcs.back()));
+            const std::map<int, std::pair<int, int>> range { { 4, { 1, 3 } } };
+            ed.setTool (ScoreEditor::Points);
+            SelfTestAccess::beautify (ed, 71, &range);
+            const auto& after = app->pageForTest().arcs.front();
+            auto metadataOnly = after;
+            metadataOnly.points = before.points;
+            check (after.points[2].freq != before.points[2].freq && after.points[1].t == 2.0
+                       && after.points[3].t == 4.0 && after.points[0].freq == before.points[0].freq
+                       && after.points[4].freq == before.points[4].freq && after.points[2].i == before.points[2].i
+                       && juce::JSON::toString (upic::arcToVar (metadataOnly)) == beforeVar
+                       && juce::JSON::toString (upic::arcToVar (app->pageForTest().arcs.back())) == otherArc,
+                   "D12 fitting a point range changes only its contour and keeps the arc's fields");
+            check (app->undoDepth() == undo + 1 && app->modelSnapshotPublishCount() == snapshots + 1
+                      && SelfTestAccess::document (*app).revision() == revision + 1,
+                   "D12 a fit creates one undo step, one revision and one publication");
+            app->undo();
+            check (app->undoDepth() == undo && juce::JSON::toString (upic::arcToVar (app->pageForTest().arcs.front())) == beforeVar,
+                   "D12 undo restores the exact original arc and points");
+        }
+    }
+
+    {
+        Rig rig;
+        rig.addPointArc (1, 1.0, 220.0);
+        auto& points = rig.page.arcs.front().points;
+        points.push_back ({ 2.0, 440.0 });
+        points.push_back ({ 3.0, 880.0 });
+        rig.page.arcs.resize ((size_t) upic::limits::kMaxArcsPerPage);
+        rig.ed.setTool (ScoreEditor::Select);
+        rig.ed.setSelectedArc (1);
+        const int nextId = rig.page.nextArcId;
+        SelfTestAccess::beautify (rig.ed, 78);
+        check (rig.page.arcs.size() == (size_t) upic::limits::kMaxArcsPerPage
+                   && rig.page.arcs.front().points.size() == 2 && rig.page.nextArcId == nextId
+                   && rig.editsStarted == 1 && rig.editsEnded == 1 && rig.lastLabel == "Reduce points",
+               "D12 reduction succeeds at the arc limit without adding arcs or taking IDs");
+        SelfTestAccess::beautify (rig.ed, 78);
+        check (rig.editsStarted == 1, "D12 repeating a no-op reduction adds no undo step");
+    }
+
+    {
+        auto app = std::make_unique<MainComponent> (true);
+        app->setSize (1280, 800);
+        const auto fixture = juce::JSON::parse (
+            R"({"pages":[{"duration":4,"arcs":[{"id":1,"points":[{"t":0,"f":100},{"t":2,"f":400}]},)"
+            R"({"id":2,"points":[{"t":0,"f":220},{"t":2,"f":660}]},)"
+            R"({"id":3,"mode":1,"points":[{"t":0,"f":110}]}]}]})");
+        const bool loaded = app->loadFromVar (fixture);
+        check (loaded && app->pageForTest().arcs.size() == 3, "D13 the interpolation shell fixture loads");
+        if (loaded && app->pageForTest().arcs.size() == 3)
+        {
+            auto& canvas = SelfTestAccess::scoreEditor (*app);
+            canvas.setTool (ScoreEditor::Select);
+            canvas.setSelectedArcs ({ 1, 2 });
+            const auto pub = app->modelSnapshotPublishCount();
+            const auto depth = app->undoDepth();
+            const auto revision = SelfTestAccess::document (*app).revision();
+            const auto original = upic::Arc::geometryFingerprint (app->pageForTest().arcs[0].points);
+            SelfTestAccess::setSelectedInterpolation (canvas, upic::Arc::monotone);
+            const auto& arcs = app->pageForTest().arcs;
+            check (arcs[0].interp == upic::Arc::monotone && arcs[1].interp == upic::Arc::monotone
+                      && arcs[2].interp == upic::Arc::linear
+                      && upic::Arc::geometryFingerprint (arcs[0].points) == original
+                      && app->undoDepth() == depth + 1 && app->modelSnapshotPublishCount() == pub + 1
+                      && SelfTestAccess::document (*app).revision() == revision + 1,
+                   "D13 changing interpolation commits the selected arcs in one undo step and publication");
+            auto& publisher = SelfTestAccess::snapshotPublisher (*app);
+            const auto* snapshot = publisher.take();
+            check (snapshot && snapshot->pages[(size_t) SelfTestAccess::currentPage (*app)].arcs[1].interp == upic::Arc::monotone,
+                   "D13 the playback snapshot carries interpolation by value");
+            publisher.retireReader();
+            SelfTestAccess::setSelectedInterpolation (canvas, upic::Arc::monotone);
+            check (app->undoDepth() == depth + 1 && app->modelSnapshotPublishCount() == pub + 1,
+                   "D13 selecting the current mode opens no edit");
+            app->undo();
+            check (app->pageForTest().arcs[0].interp == upic::Arc::linear
+                       && app->pageForTest().arcs[1].interp == upic::Arc::linear && app->undoDepth() == depth,
+                   "D13 undo restores both selected arc modes");
+        }
+    }
+
+    {
+        auto app = std::make_unique<MainComponent> (true);
+        app->setSize (1280, 800);
+        const auto fixture = juce::JSON::parse (
+            R"({"pages":[{"duration":4,"ambLo":80,"ambHi":1500,"nextArcId":6,"nextGroupId":13,)"
+            R"("arcs":[{"id":5,"mode":0,"waveformId":1,"intensity":0.4,"interp":3,)"
+            R"("points":[{"t":1,"f":100,"i":0.5},{"t":2,"f":600,"i":0.8}]}],)"
+            R"("groups":[{"id":12,"name":"Original","arcs":[5]}]}]})");
+        const bool loaded = app->loadFromVar (fixture);
+        check (loaded && app->pageForTest().arcs.size() == 1, "D14 the harmonic series fixture loads");
+        if (loaded && app->pageForTest().arcs.size() == 1)
+        {
+            auto& canvas = SelfTestAccess::scoreEditor (*app);
+            canvas.setTool (ScoreEditor::Select);
+            canvas.setSelectedArc (5);
+            const auto prior = app->pageForTest();
+            const auto undo = app->undoDepth();
+            const auto pubs = app->modelSnapshotPublishCount();
+            const auto rev = SelfTestAccess::document (*app).revision();
+            const bool added = SelfTestAccess::generateHarmonics (canvas, 3, true, "  Harmonic series  ");
+            const auto& page = app->pageForTest();
+            check (added && page.arcs.size() == 4 && page.groups.size() == 2
+                       && page.groups[0].arcIds == std::vector<int> { 5 }
+                       && page.groups[1].id == 13 && page.groups[1].name == "Harmonic series"
+                       && page.groups[1].arcIds == std::vector<int> { 6, 7, 8 }
+                       && canvas.getSelectedArcs() == page.groups[1].arcIds
+                       && page.nextArcId == 9 && page.nextGroupId == 14
+                       && juce::JSON::toString (upic::arcToVar (page.arcs[0])) == juce::JSON::toString (upic::arcToVar (prior.arcs[0])),
+                   "D14 the new group contains precisely the fresh copies and the source keeps its membership");
+            check (added && app->undoDepth() == undo + 1 && app->modelSnapshotPublishCount() == pubs + 1
+                       && SelfTestAccess::document (*app).revision() == rev + 1
+                       && SelfTestAccess::flashMessage (*app).containsIgnoreCase ("clamped"),
+                   "D14 generation commits once, publishes once, and reports clamped pitches");
+
+            const auto encoded = juce::JSON::toString (upic::pageToVar (page));
+            const auto round = upic::pageFromVar (juce::JSON::parse (encoded));
+            check (round.groups.size() == 2 && round.arcs.size() == 4 && round.groups[1].name == "Harmonic series"
+                       && round.groups[1].arcIds == std::vector<int> { 6, 7, 8 }
+                       && round.arcs[3].points[1].freq == 1500.0 && round.arcs[3].interp == upic::Arc::monotone,
+                   "D14 harmonic copies and their group round-trip using the existing page format");
+            app->undo();
+            const auto& restored = app->pageForTest();
+            check (restored.arcs.size() == 1 && restored.groups.size() == 1
+                       && restored.nextArcId == prior.nextArcId && restored.nextGroupId == prior.nextGroupId
+                       && app->undoDepth() == undo,
+                   "D14 a single undo removes the entire series and group and restores both counters");
+        }
+    }
+
+    {
+        Rig rig;
+        rig.addPointArc (1, 1.0, 220.0);
+        rig.ed.setSelectedArc (1);
+        rig.page.arcs.resize ((size_t) upic::limits::kMaxArcsPerPage - 1);
+        const bool arcRefused = ! SelfTestAccess::generateHarmonics (rig.ed, 3, false, "Test");
+        check (arcRefused && rig.page.arcs.size() == (size_t) upic::limits::kMaxArcsPerPage - 1
+                   && rig.page.groups.empty() && rig.editsStarted == 0
+                   && rig.page.nextArcId == 1 && rig.page.nextGroupId == 1,
+               "D14 arc overflow refuses atomically without consuming IDs");
+        rig.page.arcs.resize (1);
+        rig.page.groups.resize ((size_t) upic::limits::kMaxGroupsPerPage);
+        const bool groupRefused = ! SelfTestAccess::generateHarmonics (rig.ed, 2, false, "Test");
+        check (groupRefused && rig.page.arcs.size() == 1
+                   && rig.page.groups.size() == (size_t) upic::limits::kMaxGroupsPerPage && rig.editsStarted == 0,
+               "D14 a full group bank refuses before opening a transaction");
     }
 
     // --- the scrub ----------------------------------------------------------------------------

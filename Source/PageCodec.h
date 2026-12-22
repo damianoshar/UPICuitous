@@ -26,6 +26,7 @@
 #include <JuceHeader.h>
 
 #include <algorithm>
+#include <cmath>
 #include <vector>
 
 #include "ArcCodec.h"
@@ -106,6 +107,35 @@ namespace upic
             for (auto& g : p.groups) garr.add (arcGroupToVar (g));
             o->setProperty ("groups", garr);
             o->setProperty ("nextGroupId", p.nextGroupId);
+        }
+        // D7: the user guides. Omitted when the page has none, so an old
+        // piece's file is byte-for-byte what it was. A guide is
+        // { "vertical": bool, "value": number }: a vertical guide fixes a
+        // time in seconds, a horizontal guide a pitch in hertz.
+        if (! p.guides.empty())
+        {
+            juce::Array<juce::var> guiarr;
+            for (auto& g : p.guides)
+            {
+                auto* go = new juce::DynamicObject();
+                go->setProperty ("vertical", g.vertical);
+                go->setProperty ("value", g.value);
+                guiarr.add (juce::var (go));
+            }
+            o->setProperty ("guides", guiarr);
+        }
+        if (p.underlay && ! p.underlay->path.empty())
+        {
+            const auto& u = *p.underlay;
+            auto* image = new juce::DynamicObject();
+            image->setProperty ("path", juce::String::fromUTF8 (u.path.c_str()));
+            image->setProperty ("opacity", u.opacity);
+            image->setProperty ("t0", u.t0);
+            image->setProperty ("t1", u.t1);
+            image->setProperty ("f0", u.f0);
+            image->setProperty ("f1", u.f1);
+            image->setProperty ("locked", u.locked);
+            o->setProperty ("underlay", juce::var (image));
         }
         return juce::var(o);
     }
@@ -228,6 +258,40 @@ namespace upic
                     kept.push_back (aid);
                 }
                 g.arcIds = std::move (kept);
+            }
+        }
+        // D7: the user guides (absent in old pieces -> none). Each value
+        // is clamped on read to the page's own range: time to
+        // [0, durationSec], pitch to [pitchLo, pitchHi]. A non-finite
+        // value is ignored.
+        if (auto* guiarr = v.getProperty ("guides", juce::var()).getArray())
+            for (auto& gv : *guiarr)
+            {
+                if ((int) p.guides.size() >= limits::kMaxGuidesPerPage) break;
+                const double raw = (double) gv.getProperty ("value", 0.0);
+                if (! std::isfinite (raw)) continue;
+                DrawGuide g;
+                g.vertical = (bool) gv.getProperty ("vertical", false);
+                g.value = g.vertical ? std::clamp (raw, 0.0, p.durationSec)
+                                     : std::clamp (raw, p.pitchLo, p.pitchHi);
+                p.guides.push_back (g);
+            }
+        const auto image = v.getProperty ("underlay", {});
+        if (image.isObject())
+        {
+            const auto path = image.getProperty ("path", {});
+            if (path.isString() && path.toString().isNotEmpty())
+            {
+                Underlay u;
+                u.path = path.toString().toStdString();
+                u.opacity = (double) image.getProperty ("opacity", u.opacity);
+                u.t0 = (double) image.getProperty ("t0", 0.0);
+                u.t1 = (double) image.getProperty ("t1", p.durationSec);
+                u.f0 = (double) image.getProperty ("f0", p.pitchLo);
+                u.f1 = (double) image.getProperty ("f1", p.pitchHi);
+                u.locked = (bool) image.getProperty ("locked", true);
+                u.clampTo (p.frame());
+                p.underlay = std::move (u);
             }
         }
         return p;
