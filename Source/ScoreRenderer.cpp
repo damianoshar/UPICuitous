@@ -747,6 +747,18 @@ namespace upic
                 }
             }
 
+            if ((s.shapePoints != nullptr && ! s.shapePoints->empty()) || s.shapeDragAnchor)
+            {
+                const auto mark = [&] (juce::Point<float> pos)
+                {
+                    if (r.contains (pos)) g.drawEllipse (pos.x - 3.5f, pos.y - 3.5f, 7.0f, 7.0f, 1.5f);
+                };
+                g.setColour (juce::Colour (upic::score_gesture_theme::look().marqueeBorder));
+                if (s.shapePoints != nullptr)
+                    for (auto pos : *s.shapePoints) mark (pos);
+                if (s.shapeDragAnchor) mark (*s.shapeDragAnchor);
+            }
+
             // Keep selected nodes visible over labels and overlapping arcs.
             if (! pointHighlights.empty())
             {

@@ -3,6 +3,7 @@
 #include "SelfTestAccess.h"
 #include "../ScoreEditor.h"
 #include "../DrawShapes.h"
+#include "../ScoreGestureTheme.h"
 
 #include <cmath>
 
@@ -218,6 +219,19 @@ void upic::runDrawingToolChecks (upic::SelfTest& t)
                top != nullptr ? juce::String (top->y, 4) : juce::String ("no apex"));
     }
 
+    {
+        const ds::Point a { 0.4, 0.5 - std::sqrt (0.03) };
+        const ds::Point b { 0.55, 0.5 + std::sqrt (0.0375) };
+        const ds::Point c { 0.65, 0.5 + std::sqrt (0.0175) };
+        bool staysPinned = true;
+        for (const double dx : { -0.003, 0.0, 0.003 })
+        {
+            const auto pts = ds::sampleCircleArc (a, b, { c.x + dx, c.y }, opt);
+            staysPinned = staysPinned && pts.size() >= 2 && near (pts.front().x, a.x) && near (pts.front().y, a.y);
+        }
+        check (staysPinned, "D2 a circular preview keeps the first pitch as the cursor crosses circle branches");
+    }
+
     // --- the generators -----------------------------------------------------
     {
         ds::ShapeSettings s;
@@ -317,6 +331,36 @@ void upic::runDrawingToolChecks (upic::SelfTest& t)
     }
 
     // --- the tool's gestures ------------------------------------------------
+    {
+        Rig rig;
+        rig.ed.setTool (ScoreEditor::Shape);
+        const juce::Point<float> first { 126.0f, 106.0f };
+        click (rig, first);
+        const auto anchorIsDrawn = [&]
+        {
+            juce::Image image (juce::Image::RGB, 800, 400, true, juce::SoftwareImageType());
+            {
+                juce::Graphics graphics (image);
+                rig.ed.paint (graphics);
+            }
+            const auto accent = juce::Colour (upic::score_gesture_theme::look().marqueeBorder);
+            for (int x = 122; x <= 130; ++x)
+                for (int y = 102; y <= 110; ++y)
+                    if (image.getPixelAt (x, y) == accent) return true;
+            return false;
+        };
+
+        bool remainsVisible = anchorIsDrawn();
+        for (int dx = 1; dx <= 7; ++dx)
+        {
+            const auto hover = first.translated ((float) dx, (float) (dx % 3 - 1));
+            rig.ed.mouseMove (event (rig.ed, hover, {}, false, first));
+            remainsVisible = anchorIsDrawn() && remainsVisible;
+        }
+        check (remainsVisible && rig.page.arcs.empty(),
+               "D2 the first click stays visibly pinned during the first pixels of cursor movement");
+    }
+
     {
         Rig rig;
         rig.ed.setSnap (false);
