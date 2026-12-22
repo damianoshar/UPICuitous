@@ -373,13 +373,15 @@ void upic::runThemeRegistryChecks (upic::SelfTest& t)
             upic::score_guide_theme::look().zoneSieveGuide,
             upic::score_guide_theme::look().zoneTimeGrid,
             upic::score_guide_theme::look().userGuide,
-            upic::score_guide_theme::look().snapMarker };
+            upic::score_guide_theme::look().snapMarker,
+            upic::score_guide_theme::look().onionGhost,
+            upic::score_guide_theme::look().underlayFrame };
         bool guidesApart = true;
-        for (int i = 0; i < 5; ++i)
-            for (int j = i + 1; j < 5; ++j)
+        for (size_t i = 0; i < std::size (guideRoles); ++i)
+            for (size_t j = i + 1; j < std::size (guideRoles); ++j)
                 guidesApart = guidesApart && guideRoles[i] != guideRoles[j];
         check (guidesApart,
-               "R5.21 the score canvas's five guides are different colours");
+               "D10 the score canvas guide and reference roles are distinct");
     }
 
     // --- the arcs' colours are the waves' data -------------------------------
@@ -620,7 +622,8 @@ void upic::runThemeRegistryChecks (upic::SelfTest& t)
 
             ok = ok && th.guides.sieveGuide != 0 && th.guides.zoneSieveGuide != 0
                  && th.guides.zoneTimeGrid != 0 && th.guides.userGuide != 0
-                 && th.guides.snapMarker != 0;
+                 && th.guides.snapMarker != 0 && th.guides.onionGhost != 0
+                 && th.guides.underlayFrame != 0;
 
             ok = ok && th.gesture.ink != 0 && th.gesture.marqueeFill != 0
                  && th.gesture.marqueeBorder != 0;
@@ -788,7 +791,9 @@ void upic::runThemeRegistryChecks (upic::SelfTest& t)
                   || modern.guides.zoneSieveGuide != historical.guides.zoneSieveGuide
                   || modern.guides.zoneTimeGrid != historical.guides.zoneTimeGrid
                   || modern.guides.userGuide != historical.guides.userGuide
-                  || modern.guides.snapMarker != historical.guides.snapMarker, "guides");
+                  || modern.guides.snapMarker != historical.guides.snapMarker
+                  || modern.guides.onionGhost != historical.guides.onionGhost
+                  || modern.guides.underlayFrame != historical.guides.underlayFrame, "guides");
         noteSame (modern.gesture.ink != historical.gesture.ink
                   || modern.gesture.marqueeFill != historical.gesture.marqueeFill
                   || modern.gesture.marqueeBorder != historical.gesture.marqueeBorder, "gesture");

@@ -28,6 +28,8 @@
 // a home of its own: Source/ScoreCoordinateMapper.h.
 #include <JuceHeader.h>
 
+#include <algorithm>
+#include <iterator>
 #include <map>
 #include <set>
 #include <vector>
@@ -41,6 +43,36 @@ namespace upic
 {
     namespace score_render
     {
+        struct ReferenceLayer
+        {
+            enum class Source { previous, next, page };
+            bool onionEnabled = false;
+            Source source = Source::previous;
+            int pageId = 0;
+            float opacity = 0.25f;
+
+            const Page* resolve (const std::vector<Page>& pages, int currentId) const
+            {
+                if (! onionEnabled || opacity <= 0.0f) return nullptr;
+                const auto find = [&] (int id)
+                {
+                    return std::find_if (pages.begin(), pages.end(), [id] (const Page& page) { return page.id == id; });
+                };
+                if (source == Source::page)
+                {
+                    if (pageId == currentId || pageId <= 0) return nullptr;
+                    const auto chosen = find (pageId);
+                    return chosen != pages.end() ? &*chosen : nullptr;
+                }
+                const auto current = find (currentId);
+                if (current == pages.end()) return nullptr;
+                if (source == Source::previous)
+                    return current != pages.begin() ? &*std::prev (current) : nullptr;
+                const auto next = std::next (current);
+                return next != pages.end() ? &*next : nullptr;
+            }
+        };
+
         //================ what is drawn ======================================
         // One point of the stroke in progress.
         struct StrokePoint
@@ -68,6 +100,10 @@ namespace upic
             score_coordinates::ScoreCoordinateMapper mapper;
 
             const Page* page = nullptr;
+            const Page* onionPage = nullptr;
+            float onionOpacity = 0.0f;
+            juce::Image underlayImage;
+            juce::Rectangle<float> underlayPreview;
             const std::vector<Waveform>* waves = nullptr;
             const Tuning* tuning = nullptr;
             const std::vector<int>* selArcs = nullptr;

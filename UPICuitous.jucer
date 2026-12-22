@@ -223,6 +223,7 @@
       <FILE id="szTh79" name="ScoreZoneTheme.h" compile="0" resource="0" file="Source/ScoreZoneTheme.h"/>
       <FILE id="scTh80" name="ScoreChromeTheme.h" compile="0" resource="0" file="Source/ScoreChromeTheme.h"/>
       <FILE id="sgdTh81" name="ScoreGuideTheme.h" compile="0" resource="0" file="Source/ScoreGuideTheme.h"/>
+      <FILE id="d10Ref" name="ReferenceImage.h" compile="0" resource="0" file="Source/ReferenceImage.h"/>
       <FILE id="sgtTh82" name="ScoreGestureTheme.h" compile="0" resource="0" file="Source/ScoreGestureTheme.h"/>
       <FILE id="thRg83" name="ThemeRegistry.h" compile="0" resource="0" file="Source/ThemeRegistry.h"/>
       <FILE id="ctlTh86" name="ControlTheme.h" compile="0" resource="0" file="Source/ControlTheme.h"/>

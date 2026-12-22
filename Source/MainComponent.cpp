@@ -712,6 +712,7 @@ void MainComponent::buildToolOptionsPopup()
     toolOptionsPopup.setWantsKeyboardFocus (true);
     toolOptionsPopup.setVisible (false);
     toolOptionsPopup.onDismiss = [this]{ closeToolOptions(); };
+    toolOptionsPopup.onReferenceLayers = [this]{ showReferenceLayers(); };
     toolOptionsPopup.onSettingsChanged = [this]
     {
         score.setShapeSettings (toolOptionsPopup.getSettings());
@@ -1301,6 +1302,11 @@ int MainComponent::liveLatencySamples() const
 void MainComponent::timerCallback()
 {
     ++timerTicks;
+    if (timerTicks % 30 == 0)
+    {
+        score.refreshUnderlayImage();
+        for (auto& canvas : workspaceScores) canvas->refreshUnderlayImage();
+    }
     // M6: the audio thread's messages to the message thread. They arrive in
     // the preallocated mailbox (no allocation on the audio thread) and are
     // taken out here, on the message thread.

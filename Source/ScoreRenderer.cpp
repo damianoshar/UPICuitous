@@ -39,6 +39,58 @@ namespace upic
             g.setColour(juce::Colour(upic::canvas_theme::look().inspector.fill));
             g.fillRect(r);
 
+            if (s.showGuides && (s.underlayImage.isValid() || s.onionPage != nullptr || ! s.underlayPreview.isEmpty()))
+            {
+                const juce::Graphics::ScopedSaveState clip (g);
+                g.reduceClipRegion (r.getSmallestIntegerContainer());
+                const auto& guides = upic::score_guide_theme::look();
+                if (s.underlayImage.isValid() && s.page != nullptr && s.page->underlay)
+                {
+                    auto underlay = *s.page->underlay;
+                    underlay.clampTo (s.page->frame());
+                    const juce::Rectangle<float> bounds (
+                        { s.mapper.timeToX (underlay.t0), s.mapper.freqToY (underlay.f1) },
+                        { s.mapper.timeToX (underlay.t1), s.mapper.freqToY (underlay.f0) });
+                    if (underlay.opacity > 0.0 && ! bounds.isEmpty() && bounds.intersects (r))
+                    {
+                        g.setOpacity ((float) underlay.opacity);
+                        g.drawImage (s.underlayImage, bounds, juce::RectanglePlacement::stretchToFit);
+                        if (! underlay.locked)
+                        {
+                            g.setColour (juce::Colour (guides.underlayFrame));
+                            g.drawRect (bounds, 1.0f);
+                        }
+                    }
+                }
+                if (! s.underlayPreview.isEmpty())
+                {
+                    g.setColour (juce::Colour (guides.underlayFrame));
+                    g.drawRect (s.underlayPreview, 1.5f);
+                }
+                if (s.onionPage != nullptr)
+                {
+                    g.setColour (juce::Colour (guides.onionGhost).withMultipliedAlpha (s.onionOpacity));
+                    for (const auto& arc : s.onionPage->arcs)
+                    {
+                        if (arc.mode != s.layer || arc.points.empty()) continue;
+                        const auto position = [&] (const ArcPoint& point)
+                        {
+                            return juce::Point<float> { s.mapper.timeToX (point.t), s.mapper.freqToY (point.freq) };
+                        };
+                        const auto first = position (arc.points.front());
+                        if (arc.points.size() == 1)
+                        {
+                            g.fillEllipse (first.x - 1.5f, first.y - 1.5f, 3.0f, 3.0f);
+                            continue;
+                        }
+                        juce::Path ghost;
+                        ghost.startNewSubPath (first);
+                        for (size_t i = 1; i < arc.points.size(); ++i) ghost.lineTo (position (arc.points[i]));
+                        g.strokePath (ghost, juce::PathStrokeType (1.5f));
+                    }
+                }
+            }
+
             // Canvas texts (grid labels, zone labels, arc tags) are collected here
             // and painted in one final pass, so they always sit above zones/arcs.
             struct OverlayText { juce::String s; upic::TypeStep type; juce::Colour c; int x, y; };

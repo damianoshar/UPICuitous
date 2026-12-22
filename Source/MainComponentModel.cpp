@@ -340,6 +340,7 @@ void MainComponent::refreshBoxes()
 
 void MainComponent::refreshScoreBinding()
 {
+    score.setReferenceSource (&pages, &referenceLayer);
     // v1.33.4 (M22): the editors change the model, so they mark it as
     // changed - the status timer publishes the snapshot only when the
     // revision moved (it used to copy the model on every tick, whatever

@@ -215,6 +215,10 @@ struct ToolOptionsPopup : juce::Component
         addRow (stampMaxCopiesLab, stampMaxCopiesSlider, "Max copies");
         addRow (snapToGeometryLab, snapToGeometryToggle, "Snap");
         addAndMakeVisible (doneBtn);
+        referenceBtn.setName ("toolReferenceLayersBtn");
+        referenceBtn.setTooltip ("Show onion-skin and tracing image controls.");
+        referenceBtn.onClick = [this] { if (onReferenceLayers) onReferenceLayers(); };
+        addAndMakeVisible (referenceBtn);
 
         auto changed = [this]
         {
@@ -464,6 +468,8 @@ struct ToolOptionsPopup : juce::Component
 
         auto buttonRow = inner.removeFromBottom (upic::ui_metrics::overlayButtonRow);
         doneBtn.setBounds (buttonRow.removeFromRight (upic::ui_metrics::overlayOkButtonWidth));
+        const int referenceWidth = upic::ui_metrics::overlayOkButtonWidth * 2;
+        referenceBtn.setBounds (buttonRow.removeFromLeft (referenceWidth));
     }
 
     void mouseDown (const juce::MouseEvent& e) override
@@ -485,6 +491,7 @@ struct ToolOptionsPopup : juce::Component
 
     std::function<void()> onDismiss;
     std::function<void()> onSettingsChanged;
+    std::function<void()> onReferenceLayers;
 
     juce::ComboBox kindBox, directionBox;
     juce::Slider cyclesSlider, phaseSlider, seedSlider, walkStepSlider;
@@ -497,6 +504,7 @@ struct ToolOptionsPopup : juce::Component
     juce::ToggleButton stampFollowPitchToggle;
     juce::ToggleButton snapToGeometryToggle;
     juce::TextButton doneBtn;
+    juce::TextButton referenceBtn { "Reference layers" };
 
 private:
     void updateEnabled()

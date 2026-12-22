@@ -528,6 +528,25 @@ void upic::runPageCodecChecks (upic::SelfTest& t)
                    "an arc belongs to the first group that names it");
     }
 
+    {
+        const auto missing = fromJson (R"({"duration":8})");
+        check (! missing.underlay && ! encode (missing).hasProperty ("underlay"),
+               "D10 old pages omit an absent reference image");
+        const auto data = fromJson (R"({"duration":8,"ambLo":110,"ambHi":1760,)"
+                                    R"("underlay":{"path":"reference.png","opacity":2,"t0":9,"t1":-2,)"
+                                    R"("f0":2200,"f1":30,"locked":false}})");
+        check (data.underlay && data.underlay->opacity == 1.0 && data.underlay->t0 == 0.0
+                   && data.underlay->t1 == 8.0 && data.underlay->f0 == data.pitchLo
+                   && data.underlay->f1 == data.pitchHi && ! data.underlay->locked,
+               "D10 the codec clamps and orders reference image bounds");
+        const auto back = decode (encode (data));
+        check (back.underlay && back.underlay == data.underlay && back.underlay->path == "reference.png",
+               "D10 the codec preserves underlay fields and the exact external path");
+        const auto noPath = fromJson (R"({"underlay":{"opacity":0.5}})");
+        check (! noPath.underlay && ! encode (noPath).hasProperty ("underlay"),
+               "D10 an underlay without a path is omitted");
+    }
+
     // --- the round trip ---------------------------------------------------
     {
         upic::Page p;

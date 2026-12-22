@@ -124,6 +124,19 @@ namespace upic
             }
             o->setProperty ("guides", guiarr);
         }
+        if (p.underlay && ! p.underlay->path.empty())
+        {
+            const auto& u = *p.underlay;
+            auto* image = new juce::DynamicObject();
+            image->setProperty ("path", juce::String::fromUTF8 (u.path.c_str()));
+            image->setProperty ("opacity", u.opacity);
+            image->setProperty ("t0", u.t0);
+            image->setProperty ("t1", u.t1);
+            image->setProperty ("f0", u.f0);
+            image->setProperty ("f1", u.f1);
+            image->setProperty ("locked", u.locked);
+            o->setProperty ("underlay", juce::var (image));
+        }
         return juce::var(o);
     }
 
@@ -263,6 +276,24 @@ namespace upic
                                      : std::clamp (raw, p.pitchLo, p.pitchHi);
                 p.guides.push_back (g);
             }
+        const auto image = v.getProperty ("underlay", {});
+        if (image.isObject())
+        {
+            const auto path = image.getProperty ("path", {});
+            if (path.isString() && path.toString().isNotEmpty())
+            {
+                Underlay u;
+                u.path = path.toString().toStdString();
+                u.opacity = (double) image.getProperty ("opacity", u.opacity);
+                u.t0 = (double) image.getProperty ("t0", 0.0);
+                u.t1 = (double) image.getProperty ("t1", p.durationSec);
+                u.f0 = (double) image.getProperty ("f0", p.pitchLo);
+                u.f1 = (double) image.getProperty ("f1", p.pitchHi);
+                u.locked = (bool) image.getProperty ("locked", true);
+                u.clampTo (p.frame());
+                p.underlay = std::move (u);
+            }
+        }
         return p;
     }
 }

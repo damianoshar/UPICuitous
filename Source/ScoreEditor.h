@@ -23,6 +23,8 @@
 // are in Source/ScoreEditingTools.h.
 namespace upic
 {
+    namespace reference_image { struct Cache; }
+
     namespace score_tools
     {
         class FreehandTool;
@@ -235,6 +237,15 @@ public:
     // The guide layers: the sieve's allowed pitches and the zones' own time
     // grids. A view switch takes them down without touching the piece.
     void setShowGuides(bool on);
+    void setReferenceSource (const std::vector<upic::Page>* pages, const upic::score_render::ReferenceLayer* state);
+    void refreshUnderlayImage (bool rebind = false);
+    bool hasUnderlayImage() const;
+    bool setUnderlayFile (const juce::String& path);
+    void setUnderlayOpacity (double opacity);
+    void setUnderlayLocked (bool locked);
+    void fitUnderlay();
+    void removeUnderlay();
+    void armUnderlayBounds();
 
     bool getShowGuides() const;
 
@@ -757,6 +768,15 @@ private:
     // then the pair becomes a view gesture: pinch = zoom (anchored at the
     // original centroid), centroid drag = pan. Mirrors the wheel bindings.
     void cancelInteraction();
+    bool commitUnderlay (std::optional<upic::Underlay> underlay, const juce::String& label);
+    void cancelUnderlayBounds();
+    void finishUnderlayBounds (juce::Point<float> end);
+    const std::vector<upic::Page>* referencePages = nullptr;
+    const upic::score_render::ReferenceLayer* referenceLayer = nullptr;
+    std::unique_ptr<upic::reference_image::Cache> underlayCache;
+    bool underlayBoundsArmed = false;
+    std::optional<juce::Point<float>> underlayStart;
+    juce::Rectangle<float> underlayPreview;
 
     void beginPinch();
 

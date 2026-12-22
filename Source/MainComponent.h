@@ -1656,6 +1656,7 @@ private:
     // D2: the drawing tools' options card. The opener lives in the Tools
     // flow group, so the permanent strip keeps its shape.
     ToolOptionsPopup toolOptionsPopup;
+    upic::score_render::ReferenceLayer referenceLayer;
     juce::TextButton toolOptionsBtn{ "Options" };
     // v1.9: live pitch algorithm for LIVE-tab arcs (session-only setting)
     juce::ComboBox livePitchBox;
@@ -2390,6 +2391,9 @@ private:
     // edit transaction; a no-op remove makes neither an undo step nor a
     // snapshot publication.
     void setSnapToGeometryUi (bool on);
+    void showReferenceLayers();
+    void chooseReferenceImage();
+    void repaintReferenceLayers();
     void addGuideAtPlayhead (bool vertical);
     void removeAllGuides();
     // v1.31 (U3): the UPIC's pitch transformations (transpose, invert).

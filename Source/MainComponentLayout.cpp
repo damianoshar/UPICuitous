@@ -226,6 +226,12 @@ juce::var MainComponent::sessionSettingsToVar() const
     o->setProperty ("snapUi", snapUi);
     // D7: the geometry magnet quick toggle is a session view preference.
     o->setProperty ("snapToGeometry", score.getSnapToGeometry());
+    auto* reference = new juce::DynamicObject();
+    reference->setProperty ("enabled", referenceLayer.onionEnabled);
+    reference->setProperty ("source", (int) referenceLayer.source);
+    reference->setProperty ("pageId", referenceLayer.pageId);
+    reference->setProperty ("opacity", referenceLayer.opacity);
+    o->setProperty ("referenceLayer", juce::var (reference));
     // F4: the focus view is session state too (never piece state).
     o->setProperty ("focus", (int) focusedPanel);
     // D2: the Shape tool's options are view preferences, not piece state.
@@ -273,6 +279,14 @@ void MainComponent::sessionSettingsFromVar (const juce::var& v)
     applyCanvasLayers();
     // D7: snap to geometry (the default keeps an old session grid-only).
     setSnapToGeometryUi ((bool) v.getProperty ("snapToGeometry", false));
+    const auto reference = v.getProperty ("referenceLayer", {});
+    referenceLayer.onionEnabled = (bool) reference.getProperty ("enabled", false);
+    referenceLayer.source = (upic::score_render::ReferenceLayer::Source)
+        juce::jlimit (0, 2, (int) reference.getProperty ("source", 0));
+    referenceLayer.pageId = juce::jlimit (0, upic::limits::kMaxItemId, (int) reference.getProperty ("pageId", 0));
+    const double onionOpacity = (double) reference.getProperty ("opacity", 0.25);
+    referenceLayer.opacity = std::isfinite (onionOpacity) ? (float) juce::jlimit (0.0, 1.0, onionOpacity) : 0.25f;
+    repaintReferenceLayers();
     focusedPanel = (FocusPanel) juce::jlimit (0, 3,
                                 (int) v.getProperty ("focus", 0));
     updateFocusButtons();
@@ -2811,6 +2825,7 @@ void MainComponent::bindWorkspacePages()
 
 void MainComponent::wireWorkspaceCanvas (ScoreEditor& ed)
 {
+    ed.setReferenceSource (&pages, &referenceLayer);
     // every editor mutates the same model the timer copies into the audio
     // snapshot, so they all share the message-thread model lock
     ed.setModelLock (&dataLock);

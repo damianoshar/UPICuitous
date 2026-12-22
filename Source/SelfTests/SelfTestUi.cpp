@@ -1168,6 +1168,11 @@ void upic::runWidgetChecks (upic::SelfTest& t)
                            && snapTip->doneBtn.getBottom() <= snapTip->cardRect().getBottom(),
                            "D7 the card's snap section fits inside the pinned card");
 
+                    check (snapTip->referenceBtn.isVisible()
+                               && snapTip->cardRect().contains (snapTip->referenceBtn.getBounds())
+                               && snapTip->referenceBtn.getRight() <= snapTip->doneBtn.getX(),
+                           "D10 the Reference layers button fits beside Done in Tool options");
+
                     snapTip->snapToGeometryToggle.setToggleState (true, juce::sendNotificationSync);
                     check (SelfTestAccess::scoreEditor (mc).getSnapToGeometry()
                            && geoBtn->getToggleState(),

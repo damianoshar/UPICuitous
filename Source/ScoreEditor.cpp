@@ -5,6 +5,7 @@
 // R5.4: the editing tools - the canvas's controllers. Their bodies are in
 // the header, and the header needs the canvas's own definition.
 #include "ScoreEditingTools.h"
+#include "ReferenceImage.h"
 
 //==============================================================================
 // The ScoreEditor implementation. It used to live inside the class in the
@@ -90,11 +91,13 @@ upic::score_tools::PointerInput ScoreEditor::pointerInput (const juce::MouseEven
 
 void ScoreEditor::bind(upic::Page* p, std::vector<upic::Waveform>* w, double* playhead, std::function<void()> changed)
 {
+        cancelUnderlayBounds();
         ++layoutContext;
         if (selectTool->cancelBoxDrag() && gestureTool == selectTool.get()) gestureTool = nullptr;
         pointsTool->reset();
         if (gestureTool == pointsTool.get()) gestureTool = nullptr;
         page = p; waves = w; playheadSec = playhead; onChange = changed;
+        refreshUnderlayImage (true);
         // page-local selection must not leak across pages (zone ids are
         // page-local; arc ids repeat between pages)
         selectedZone = -1;
@@ -336,7 +339,143 @@ bool ScoreEditor::getShowHints() const
 { return showHints; }
 
 void ScoreEditor::setShowGuides(bool on)
-{ showGuides = on; repaint(); }
+{
+        showGuides = on;
+        if (! on) cancelUnderlayBounds();
+        repaint();
+}
+
+void ScoreEditor::setReferenceSource (const std::vector<upic::Page>* pages,
+                                      const upic::score_render::ReferenceLayer* state)
+{
+        referencePages = pages;
+        referenceLayer = state;
+        repaint();
+}
+
+void ScoreEditor::refreshUnderlayImage (bool rebind)
+{
+        juce::String path;
+        {
+            const juce::ScopedLock lock (modelLock != nullptr ? *modelLock : dummyLock);
+            if (page != nullptr && page->underlay) path = juce::String::fromUTF8 (page->underlay->path.c_str());
+        }
+        if (path.isEmpty())
+        {
+            if (underlayCache) { underlayCache.reset(); repaint(); }
+            return;
+        }
+        if (! underlayCache) underlayCache = std::make_unique<upic::reference_image::Cache>();
+        const bool changed = underlayCache->refresh (path, rebind);
+        if ((changed || rebind) && underlayCache->error.isNotEmpty())
+            notice (underlayCache->error + ". Use Reference layers to relocate the image.");
+        if (changed) repaint();
+}
+
+bool ScoreEditor::hasUnderlayImage() const
+{
+        return underlayCache != nullptr && underlayCache->image.isValid();
+}
+
+bool ScoreEditor::setUnderlayFile (const juce::String& path)
+{
+        if (page == nullptr || path.isEmpty()) return false;
+        auto candidate = std::make_unique<upic::reference_image::Cache>();
+        candidate->refresh (path, true);
+        if (! candidate->image.isValid())
+        {
+            notice (candidate->error);
+            return false;
+        }
+        auto data = page->underlay.value_or (upic::Underlay{});
+        const bool replacing = page->underlay.has_value();
+        if (! replacing) data.fit (page->frame());
+        data.path = path.toStdString();
+        underlayCache = std::move (candidate);
+        repaint();
+        return commitUnderlay (data, replacing ? "Replace reference image" : "Set reference image");
+}
+
+bool ScoreEditor::commitUnderlay (std::optional<upic::Underlay> underlay, const juce::String& label)
+{
+        if (page == nullptr) return false;
+        if (underlay) underlay->clampTo (page->frame());
+        if (page->underlay == underlay) return false;
+        beginGesture (label);
+        {
+            const juce::ScopedLock lock (modelLock != nullptr ? *modelLock : dummyLock);
+            page->underlay = std::move (underlay);
+        }
+        refreshUnderlayImage();
+        notify();
+        commitGesture();
+        return true;
+}
+
+void ScoreEditor::setUnderlayOpacity (double opacity)
+{
+        if (page == nullptr || ! page->underlay) return;
+        auto data = *page->underlay;
+        data.opacity = opacity;
+        commitUnderlay (data, "Change reference image opacity");
+}
+
+void ScoreEditor::setUnderlayLocked (bool locked)
+{
+        if (page == nullptr || ! page->underlay) return;
+        if (locked) cancelUnderlayBounds();
+        auto data = *page->underlay;
+        data.locked = locked;
+        commitUnderlay (data, locked ? "Lock reference image" : "Unlock reference image");
+}
+
+void ScoreEditor::fitUnderlay()
+{
+        if (page == nullptr || ! page->underlay || page->underlay->locked) return;
+        auto data = *page->underlay;
+        data.fit (page->frame());
+        commitUnderlay (data, "Fit reference image to page");
+}
+
+void ScoreEditor::removeUnderlay()
+{
+        cancelUnderlayBounds();
+        commitUnderlay ({}, "Remove reference image");
+}
+
+void ScoreEditor::armUnderlayBounds()
+{
+        if (page == nullptr || ! page->underlay || page->underlay->locked || ! showGuides) return;
+        cancelInteraction();
+        underlayBoundsArmed = true;
+        grabKeyboardFocus();
+        notice ("Drag the reference image bounds on the score. Escape cancels.");
+}
+
+void ScoreEditor::cancelUnderlayBounds()
+{
+        underlayBoundsArmed = false;
+        underlayStart.reset();
+        underlayPreview = {};
+}
+
+void ScoreEditor::finishUnderlayBounds (juce::Point<float> end)
+{
+        if (! underlayStart) return;
+        const juce::Rectangle<float> box (*underlayStart, clampToPlot (end));
+        underlayStart.reset();
+        underlayPreview = {};
+        repaint();
+        if (box.getWidth() < 3.0f || box.getHeight() < 3.0f) return;
+        cancelUnderlayBounds();
+        if (page == nullptr || ! page->underlay || page->underlay->locked) return;
+        auto data = *page->underlay;
+        data.t0 = xToTime (box.getX());
+        data.t1 = xToTime (box.getRight());
+        data.f0 = yToFreq (box.getBottom());
+        data.f1 = yToFreq (box.getY());
+        commitUnderlay (data, "Place reference image");
+}
 
 bool ScoreEditor::getShowGuides() const
 { return showGuides; }
@@ -1377,6 +1516,11 @@ void ScoreEditor::paint(juce::Graphics& g)
     s.showGrid = showGrid;
     s.showHints = showHints;
     s.showGuides = showGuides;
+    if (showGuides)
+    {
+        if (underlayCache) s.underlayImage = underlayCache->image;
+        s.underlayPreview = underlayPreview;
+    }
     s.sieveOn = sieveOn;
     s.sieveM = sieveM;
     s.timeGrid = timeGrid;
@@ -1446,7 +1590,16 @@ void ScoreEditor::paint(juce::Graphics& g)
     s.isPlaying = isPlaying;
     s.scrubbing = scrubbing;
 
-    upic::score_render::paint (g, s);
+    if (showGuides && page != nullptr && referencePages != nullptr && referenceLayer != nullptr
+        && referenceLayer->onionEnabled)
+    {
+        const juce::ScopedLock lock (modelLock != nullptr ? *modelLock : dummyLock);
+        s.onionPage = referenceLayer->resolve (*referencePages, page->id);
+        s.onionOpacity = referenceLayer->opacity;
+        upic::score_render::paint (g, s);
+    }
+    else
+        upic::score_render::paint (g, s);
 }
 
 void ScoreEditor::resized()
@@ -1494,6 +1647,14 @@ void ScoreEditor::mouseDown(const juce::MouseEvent& e)
 
         auto r = plotArea();
         if (!r.contains(e.position)) return;
+
+        if (underlayBoundsArmed)
+        {
+            if (e.mods.isRightButtonDown()) cancelUnderlayBounds();
+            else underlayStart = clampToPlot (e.position);
+            repaint();
+            return;
+        }
 
         // v1.25: drag the playhead by its top triangle
         if (! e.mods.isRightButtonDown() && playheadHandleRect().contains(e.position)
@@ -1553,6 +1714,14 @@ void ScoreEditor::mouseDrag(const juce::MouseEvent& e)
             if (touches.size() >= 2 || pinchMode) { updatePinch(); return; }
         }
 
+        if (underlayStart)
+        {
+            underlayPreview = juce::Rectangle<float> (*underlayStart, clampToPlot (e.position));
+            repaint();
+            return;
+        }
+        if (underlayBoundsArmed) return;
+
         if (scrubbing) {
             if (! scrubDragged) {
                 scrubDragged = true;
@@ -1593,6 +1762,7 @@ void ScoreEditor::mouseUp(const juce::MouseEvent& e)
             removeTouch(e.source.getIndex());
             if (touches.size() < 2) { pinchMode = false; }
             if (wasPinch) { repaint(); return; } // gesture consumed: no click/commit
+            if (underlayBoundsArmed) { finishUnderlayBounds (e.position); return; }
 
             // long-press in Select/Zone tool = context menu (the touch twin of right-click)
             if (! scrubbing && ! drawing && ! movingArc && ! drawingZone
@@ -1605,6 +1775,7 @@ void ScoreEditor::mouseUp(const juce::MouseEvent& e)
             }
         }
 
+        if (underlayBoundsArmed) { finishUnderlayBounds (e.position); return; }
         if (scrubbing) {
             stopTimer();
             const bool wasDrag = scrubDragged;
@@ -1638,6 +1809,12 @@ bool ScoreEditor::keyPressed(const juce::KeyPress& k)
         const bool shift = k.getModifiers().isShiftDown();
         const int code = k.getKeyCode();
 
+        if (underlayBoundsArmed && code == juce::KeyPress::escapeKey)
+        {
+            cancelUnderlayBounds();
+            repaint();
+            return true;
+        }
         if (tool == Points && pointsTool->keyPressed (k)) return true;
         if (tool == Select)
         {
@@ -1851,6 +2028,7 @@ float ScoreEditor::touchSpread() const
 
 void ScoreEditor::cancelInteraction()
 {
+        cancelUnderlayBounds();
         // R5.4: the tool that began the gesture gives it up (it undoes what
         // it did and closes its transaction); the canvas keeps the model and
         // the commands.
