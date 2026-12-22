@@ -2351,6 +2351,7 @@ void ScoreEditor::dragZoneTo(juce::Point<float> pos)
 namespace
 {
     using LayoutCommand = upic::arc_layout::Command;
+    constexpr int harmonicMenuItem = 62;
 
     constexpr struct
     {
@@ -2394,6 +2395,11 @@ bool ScoreEditor::layoutShortcut (const juce::KeyPress& key)
         if (! mods.isShiftDown() || ! (mods.isCommandDown() || mods.isCtrlDown()) || mods.isAltDown())
             return false;
         const int code = key.getKeyCode();
+        if (code == 'H' || code == 'h')
+        {
+            showHarmonicsDialog();
+            return true;
+        }
         for (const auto& entry : selectionLayoutCommands)
         {
             if (code != entry.key && code != entry.key + ('a' - 'A')) continue;
@@ -2477,6 +2483,93 @@ void ScoreEditor::showArrayDialog()
             }
             safe->arrayArcs ((int) *count, *interval, *pitch);
         }), true);
+}
+
+void ScoreEditor::showHarmonicsDialog()
+{
+        if (selArcs.size() != 1)
+        {
+            notice ("Select one arc to generate its harmonics");
+            return;
+        }
+        const int sourceId = selArcs.front();
+        const auto* source = findArc (sourceId);
+        if (! source || ! arcInLayer (*source) || source->points.empty()) return;
+
+        auto* window = new juce::AlertWindow ("Generate harmonics", "Create a group of copies from the selected arc.",
+                                              juce::MessageBoxIconType::NoIcon, this);
+        juce::StringArray harmonics;
+        for (int i = upic::minHarmonic; i <= upic::maxHarmonic; ++i) harmonics.add (juce::String (i));
+        window->addComboBox ("highest", harmonics, "Highest harmonic");
+        window->getComboBoxComponent ("highest")->setSelectedId (8 - upic::minHarmonic + 1, juce::dontSendNotification);
+        window->addComboBox ("fundamental", { "Omit", "Include a copy" }, "Fundamental");
+        window->getComboBoxComponent ("fundamental")->setSelectedId (1, juce::dontSendNotification);
+        window->addTextEditor ("name", "Harmonics", "Group name");
+        window->addButton ("Generate", 1, juce::KeyPress (juce::KeyPress::returnKey));
+        window->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+        const juce::Component::SafePointer<ScoreEditor> safe (this);
+        const juce::Component::SafePointer<juce::AlertWindow> dialog (window);
+        const auto context = layoutContext;
+        window->enterModalState (true, juce::ModalCallbackFunction::create ([safe, dialog, context, sourceId] (int result)
+        {
+            if (result != 1 || safe == nullptr || dialog == nullptr || safe->layoutContext != context
+                || safe->selArcs.size() != 1 || safe->selArcs.front() != sourceId) return;
+            const int highest = dialog->getComboBoxComponent ("highest")->getSelectedId() + upic::minHarmonic - 1;
+            const bool include = dialog->getComboBoxComponent ("fundamental")->getSelectedId() == 2;
+            safe->generateHarmonics (highest, include, dialog->getTextEditorContents ("name"));
+        }), true);
+}
+
+bool ScoreEditor::generateHarmonics (int highest, bool includeFundamental, const juce::String& name)
+{
+        if (! page || selArcs.size() != 1 || highest < upic::minHarmonic || highest > upic::maxHarmonic) return false;
+        const auto* source = findArc (selArcs.front());
+        if (! source || ! arcInLayer (*source) || source->points.empty()) return false;
+        const size_t count = (size_t) (highest - (includeFundamental ? 0 : 1));
+        if (count + page->arcs.size() > (size_t) upic::limits::kMaxArcsPerPage
+            || page->groups.size() >= (size_t) upic::limits::kMaxGroupsPerPage)
+        {
+            notice ("The harmonic series would exceed the page's arc or group limit");
+            return false;
+        }
+
+        // IDs at the codec limit are legal, but counters may still hold the
+        // last used ID after loading or after an older group creation path.
+        int firstId = std::max (1, page->nextArcId);
+        int groupId = std::max (1, page->nextGroupId);
+        for (const auto& arc : page->arcs) firstId = std::max (firstId, arc.id + 1);
+        for (const auto& group : page->groups) groupId = std::max (groupId, group.id + 1);
+        if (firstId > upic::limits::kMaxItemId - (int) count + 1 || groupId > upic::limits::kMaxItemId)
+        {
+            notice ("The harmonic series would exceed the page's arc or group ID limit");
+            return false;
+        }
+
+        auto series = upic::generateHarmonicSeries (*source, page->frame(), highest, includeFundamental, firstId);
+        upic::ArcGroup group;
+        group.id = groupId;
+        group.name = name.trim().substring (0, 64);
+        if (group.name.isEmpty()) group.name = "Harmonics";
+        for (const auto& copy : series.arcs) group.arcIds.push_back (copy.id);
+        auto selected = group.arcIds;
+
+        beginGesture ("Generate harmonics");
+        {
+            const juce::ScopedLock lock (modelLock != nullptr ? *modelLock : dummyLock);
+            page->arcs.reserve (page->arcs.size() + count);
+            page->groups.reserve (page->groups.size() + 1);
+            for (auto& copy : series.arcs) page->arcs.push_back (std::move (copy));
+            page->groups.push_back (std::move (group));
+            page->nextArcId = firstId + (int) count;
+            page->nextGroupId = groupId + 1;
+        }
+        selArcs = std::move (selected);
+        touchArc (selArcs.back());
+        notify();
+        if (onSelect) onSelect (getSelectedArc());
+        commitGesture();
+        if (series.clamped) notice ("Generated harmonics. Some pitches were clamped to the page range.");
+        return true;
 }
 
 void ScoreEditor::arrayArcs (int totalCount, double seconds, double semitones)
@@ -2700,6 +2793,7 @@ void ScoreEditor::showArcMenu(int id)
         m.addSubMenu ("Interpolation", interpolation, ! selArcs.empty());
 
         const auto scope = layoutSelection();
+        m.addItem (harmonicMenuItem, "Generate harmonics...", selArcs.size() == 1 && scope.size() == 1);
         addBeautifyMenu (m, std::any_of (scope.begin(), scope.end(), [] (const auto* arc) { return arc->points.size() >= 2; }));
         {
             bool muted = false;
@@ -2746,6 +2840,7 @@ void ScoreEditor::showArcMenu(int id)
             }
             if (sp->layoutContext == context && sp->selArcs == selected)
             {
+                if (result == harmonicMenuItem) { sp->showHarmonicsDialog(); return; }
                 if (sp->applyBeautify (result) || sp->setSelectedInterpolation (result - firstInterpolationItem)) return;
             }
             switch (result)

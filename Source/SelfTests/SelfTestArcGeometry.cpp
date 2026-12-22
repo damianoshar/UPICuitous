@@ -460,6 +460,38 @@ void upic::runArcGeometryChecks (upic::SelfTest& t)
                "D12 an undersized selection or insufficient point budget refuses without a fit");
     }
 
+    {
+        upic::Arc source;
+        source.id = 7;
+        source.waveformId = 3;
+        source.envelopeId = 4;
+        source.channelId = 2;
+        source.intensity = 0.6f;
+        source.interp = upic::Arc::monotone;
+        source.points = { { 1.0, 100.0, 0.25f }, { 2.5, 600.0, 0.75f } };
+        const upic::ArcFrame range { 8.0, 80.0, 1500.0 };
+        const auto generated = upic::generateHarmonicSeries (source, range, 3, false, 20);
+        check (generated.arcs.size() == 2 && generated.clamped
+                   && generated.arcs[0].id == 20 && generated.arcs[1].id == 21
+                   && generated.arcs[0].points[0].freq == 200.0 && generated.arcs[0].points[1].freq == 1200.0
+                   && generated.arcs[1].points[0].freq == 300.0 && generated.arcs[1].points[1].freq == 1500.0,
+               "D14 harmonics multiply pitch by harmonic number and report clipping at the page bound");
+        const auto included = upic::generateHarmonicSeries (source, range, 16, true, 20);
+        check (included.arcs.size() == 16 && included.arcs.front().points[0].freq == source.points[0].freq
+                   && included.arcs.back().points[1].t == source.points[1].t
+                   && included.arcs.back().points[1].i == source.points[1].i
+                   && included.arcs.back().waveformId == source.waveformId
+                   && included.arcs.back().envelopeId == source.envelopeId
+                   && included.arcs.back().channelId == source.channelId
+                   && included.arcs.back().interp == source.interp
+                   && included.arcs.back().intensity == source.intensity,
+               "D14 the optional fundamental is a copy and the series preserves material and timing");
+        check (upic::generateHarmonicSeries (source, range, 1, false, 20).arcs.empty()
+                   && upic::generateHarmonicSeries (source, range, 17, true, 20).arcs.empty()
+                   && upic::generateHarmonicSeries (source, range, 16, true, upic::limits::kMaxItemId).arcs.empty(),
+               "D14 the helper refuses invalid harmonic numbers and overflowing IDs");
+    }
+
     // --- the repeat --------------------------------------------------------
     {
         upic::Arc a;

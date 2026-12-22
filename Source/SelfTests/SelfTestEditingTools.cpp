@@ -3,6 +3,7 @@
 #include "SelfTestAccess.h"
 #include "../ScoreEditor.h"
 #include "../ArcCodec.h"
+#include "../PageCodec.h"
 #include "../ScoreEditingTools.h"
 #include "../ScoreGestureTheme.h"
 
@@ -1352,6 +1353,73 @@ void upic::runEditingToolChecks (SelfTest& t)
                        && app->pageForTest().arcs[1].interp == upic::Arc::linear && app->undoDepth() == depth,
                    "D13 undo restores both selected arc modes");
         }
+    }
+
+    {
+        auto app = std::make_unique<MainComponent> (true);
+        app->setSize (1280, 800);
+        const auto fixture = juce::JSON::parse (
+            R"({"pages":[{"duration":4,"ambLo":80,"ambHi":1500,"nextArcId":6,"nextGroupId":13,)"
+            R"("arcs":[{"id":5,"mode":0,"waveformId":1,"intensity":0.4,"interp":3,)"
+            R"("points":[{"t":1,"f":100,"i":0.5},{"t":2,"f":600,"i":0.8}]}],)"
+            R"("groups":[{"id":12,"name":"Original","arcs":[5]}]}]})");
+        const bool loaded = app->loadFromVar (fixture);
+        check (loaded && app->pageForTest().arcs.size() == 1, "D14 the harmonic series fixture loads");
+        if (loaded && app->pageForTest().arcs.size() == 1)
+        {
+            auto& canvas = SelfTestAccess::scoreEditor (*app);
+            canvas.setTool (ScoreEditor::Select);
+            canvas.setSelectedArc (5);
+            const auto prior = app->pageForTest();
+            const auto undo = app->undoDepth();
+            const auto pubs = app->modelSnapshotPublishCount();
+            const auto rev = SelfTestAccess::document (*app).revision();
+            const bool added = SelfTestAccess::generateHarmonics (canvas, 3, true, "  Harmonic series  ");
+            const auto& page = app->pageForTest();
+            check (added && page.arcs.size() == 4 && page.groups.size() == 2
+                       && page.groups[0].arcIds == std::vector<int> { 5 }
+                       && page.groups[1].id == 13 && page.groups[1].name == "Harmonic series"
+                       && page.groups[1].arcIds == std::vector<int> { 6, 7, 8 }
+                       && canvas.getSelectedArcs() == page.groups[1].arcIds
+                       && page.nextArcId == 9 && page.nextGroupId == 14
+                       && juce::JSON::toString (upic::arcToVar (page.arcs[0])) == juce::JSON::toString (upic::arcToVar (prior.arcs[0])),
+                   "D14 the new group contains precisely the fresh copies and the source keeps its membership");
+            check (added && app->undoDepth() == undo + 1 && app->modelSnapshotPublishCount() == pubs + 1
+                       && SelfTestAccess::document (*app).revision() == rev + 1
+                       && SelfTestAccess::flashMessage (*app).containsIgnoreCase ("clamped"),
+                   "D14 generation commits once, publishes once, and reports clamped pitches");
+
+            const auto encoded = juce::JSON::toString (upic::pageToVar (page));
+            const auto round = upic::pageFromVar (juce::JSON::parse (encoded));
+            check (round.groups.size() == 2 && round.arcs.size() == 4 && round.groups[1].name == "Harmonic series"
+                       && round.groups[1].arcIds == std::vector<int> { 6, 7, 8 }
+                       && round.arcs[3].points[1].freq == 1500.0 && round.arcs[3].interp == upic::Arc::monotone,
+                   "D14 harmonic copies and their group round-trip using the existing page format");
+            app->undo();
+            const auto& restored = app->pageForTest();
+            check (restored.arcs.size() == 1 && restored.groups.size() == 1
+                       && restored.nextArcId == prior.nextArcId && restored.nextGroupId == prior.nextGroupId
+                       && app->undoDepth() == undo,
+                   "D14 a single undo removes the entire series and group and restores both counters");
+        }
+    }
+
+    {
+        Rig rig;
+        rig.addPointArc (1, 1.0, 220.0);
+        rig.ed.setSelectedArc (1);
+        rig.page.arcs.resize ((size_t) upic::limits::kMaxArcsPerPage - 1);
+        const bool arcRefused = ! SelfTestAccess::generateHarmonics (rig.ed, 3, false, "Test");
+        check (arcRefused && rig.page.arcs.size() == (size_t) upic::limits::kMaxArcsPerPage - 1
+                   && rig.page.groups.empty() && rig.editsStarted == 0
+                   && rig.page.nextArcId == 1 && rig.page.nextGroupId == 1,
+               "D14 arc overflow refuses atomically without consuming IDs");
+        rig.page.arcs.resize (1);
+        rig.page.groups.resize ((size_t) upic::limits::kMaxGroupsPerPage);
+        const bool groupRefused = ! SelfTestAccess::generateHarmonics (rig.ed, 2, false, "Test");
+        check (groupRefused && rig.page.arcs.size() == 1
+                   && rig.page.groups.size() == (size_t) upic::limits::kMaxGroupsPerPage && rig.editsStarted == 0,
+               "D14 a full group bank refuses before opening a transaction");
     }
 
     // --- the scrub ----------------------------------------------------------------------------

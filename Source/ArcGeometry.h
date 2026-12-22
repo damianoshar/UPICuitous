@@ -289,6 +289,41 @@ namespace upic
         return out;
     }
 
+    constexpr int minHarmonic = 2;
+    constexpr int maxHarmonic = 16;
+
+    struct HarmonicSeries
+    {
+        std::vector<Arc> arcs;
+        bool clamped = false;
+    };
+
+    // The caller reserves a contiguous ID range before creating copies.
+    // The fundamental, when requested, is a copy like the other partials.
+    inline HarmonicSeries generateHarmonicSeries (const Arc& source, const ArcFrame& frame,
+                                                  int highest, bool includeFundamental, int firstId)
+    {
+        HarmonicSeries result;
+        const int first = includeFundamental ? 1 : minHarmonic;
+        if (highest < minHarmonic || highest > maxHarmonic || source.points.empty()
+            || firstId < 1 || firstId > limits::kMaxItemId - (highest - first)) return result;
+
+        result.arcs.reserve ((size_t) (highest - first + 1));
+        for (int harmonic = first; harmonic <= highest; ++harmonic)
+        {
+            auto copy = source;
+            copy.id = firstId + harmonic - first;
+            for (auto& point : copy.points)
+            {
+                const double pitch = point.freq * (double) harmonic;
+                point.freq = std::clamp (pitch, frame.pitchLo, frame.pitchHi);
+                result.clamped = result.clamped || pitch != point.freq;
+            }
+            result.arcs.push_back (std::move (copy));
+        }
+        return result;
+    }
+
     namespace arc_layout
     {
         inline void include (ArcBounds& bounds, const ArcPoint& point, const ArcFrame& frame)

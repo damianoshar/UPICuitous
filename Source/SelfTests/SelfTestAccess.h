@@ -904,6 +904,11 @@ struct SelfTestAccess
         return ed.applyBeautify (command, ranges);
     }
 
+    static bool generateHarmonics (ScoreEditor& ed, int highest, bool fundamental, const juce::String& name)
+    {
+        return ed.generateHarmonics (highest, fundamental, name);
+    }
+
     static void arrayArcs (ScoreEditor& ed, int count, double seconds, double semitones)
     {
         ed.arrayArcs (count, seconds, semitones);

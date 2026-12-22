@@ -835,6 +835,8 @@ private:
     bool layoutShortcut (const juce::KeyPress&);
     void layoutArcs (upic::arc_layout::Command);
     void showArrayDialog();
+    void showHarmonicsDialog();
+    bool generateHarmonics (int highest, bool includeFundamental, const juce::String& name);
     void arrayArcs (int totalCount, double seconds, double semitones);
     upic::ArcRefs layoutSelection();
     unsigned layoutContext = 0;
