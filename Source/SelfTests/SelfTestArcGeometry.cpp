@@ -8,6 +8,7 @@
 #include "../ArcGeometry.h"
 #include "../CurveBeautify.h"
 #include "../PieceLimits.h"
+#include "../PitchContour.h"
 #include "../UpicConstants.h"
 
 //==============================================================================
@@ -70,6 +71,68 @@ void upic::runArcGeometryChecks (upic::SelfTest& t)
     {
         t.check (ok, name, detail);
     };
+
+    {
+        using namespace upic::pitch_contour;
+        constexpr double rate = 48000.0;
+        constexpr double startHz = 220.0;
+        const double slope = std::log (3.0);
+        std::vector<float> sweep ((size_t) rate);
+        for (size_t i = 0; i < sweep.size(); ++i)
+            sweep[i] = (float) (0.5 * std::sin (2.0 * kPi * startHz / slope * std::expm1 (slope * i / rate)));
+
+        Options options { 150.0, 900.0, -50.0, 0 };
+        const auto go = [] (int) { return true; };
+        const auto coarse = analyse (sweep.data(), (int) sweep.size(), rate, options, go, false);
+        const auto refined = analyse (sweep.data(), (int) sweep.size(), rate, options, go);
+        const auto error = [&] (const std::vector<Frame>& frames)
+        {
+            double worst = 0.0;
+            for (const auto& f : frames)
+            {
+                if (f.hz <= 0.0) return 10000.0;
+                worst = std::max (worst, std::abs (1200.0 * std::log2 (f.hz / (startHz * std::exp (slope * f.time)))));
+            }
+            return worst;
+        };
+        const auto coarseError = error (coarse);
+        const auto refinedError = error (refined);
+        check (coarse.size() >= 90 && coarseError < 50.0,
+               "D15 downsampled sweep stays within 50 cents", juce::String (coarseError, 3) + " cents");
+        check (refined.size() == coarse.size() && refinedError < 4.0 && refinedError < coarseError,
+               "D15 full-rate refinement stays within 4 cents", juce::String (refinedError, 3) + " cents");
+
+        std::fill (sweep.begin(), sweep.end(), 0.0001f);
+        const auto silence = analyse (sweep.data(), (int) sweep.size(), rate, options, go);
+        check (! silence.empty() && toArc (silence, 1.0, 8.0, 80.0, 1000.0).empty(),
+               "D15 a silent input has no voiced points");
+        int cancelledAt = 0;
+        const auto cancelled = analyse (sweep.data(), (int) sweep.size(), rate, options, [&] (int percent)
+        {
+            cancelledAt = percent;
+            return percent < 32;
+        });
+        check (cancelled.empty() && cancelledAt >= 32 && cancelledAt < 100,
+               "D15 cancellation discards partial analysis");
+
+        std::vector<Frame> dense;
+        for (int i = 0; i <= 2300; ++i)
+            dense.push_back ({ i / 2300.0, (i % 2 == 0 ? 50.0 : 800.0), 0.98 });
+        dense.insert (dense.begin(), { 0.0, 300.0, minConfidence - 0.01 });
+        const auto mapped = toArc (dense, 1.0, 120.0, 100.0, 500.0);
+        bool ordered = mapped.size() == (size_t) limits::kMaxPointsPerArc;
+        for (size_t i = 1; i < mapped.size(); ++i)
+            ordered = ordered && mapped[i].t - mapped[i - 1].t >= 0.015
+                      && mapped[i].freq >= 100.0 && mapped[i].freq <= 500.0;
+        check (ordered && mapped.front().freq == 100.0 && mapped.front().t == 0.0 && mapped.back().t == 120.0,
+               "D15 trace mapping drops low confidence and caps, spaces and clamps score points");
+
+        std::vector<Frame> noisy { { 0, 440, 1 }, { 1, 880, 1 }, { 2, 443, 1 },
+                                   { 3, 0, 0 }, { 4, 223, 1 } };
+        smoothVoicedFrames (noisy, 1);
+        check (noisy[1].hz == 443.0 && noisy[3].hz == 0.0 && noisy.back().hz == 223.0,
+               "D15 median smoothing preserves unvoiced breaks");
+    }
 
     const upic::ArcFrame frame = pageFrame();
 

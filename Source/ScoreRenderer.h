@@ -102,6 +102,7 @@ namespace upic
             const Page* page = nullptr;
             const Page* onionPage = nullptr;
             float onionOpacity = 0.0f;
+            const std::vector<ArcPoint>* pitchTrace = nullptr;
             juce::Image underlayImage;
             juce::Rectangle<float> underlayPreview;
             const std::vector<Waveform>* waves = nullptr;

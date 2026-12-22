@@ -919,6 +919,7 @@ void MainComponent::buildLiveControls()
             m.addItem (11, isFollowingHostTransport()
                               ? "Follow the host transport: on"
                               : "Follow the host transport: off");
+        m.addItem (19, "Trace pitch from sample...");
         // v1.33.4 (M28): the long jobs (the render, the stems, the decode,
         // the save) run on a worker thread, so they can be stopped.
         if (jobRunning())
@@ -995,6 +996,9 @@ void MainComponent::buildLiveControls()
                         break;
                     case 18:
                         sp->selectTheme (upic::theme_registry::ThemeId::historical);
+                        break;
+                    case 19:
+                        sp->showPitchTraceDialog();
                         break;
                     case 401:
                         sp->addGuideAtPlayhead (false);

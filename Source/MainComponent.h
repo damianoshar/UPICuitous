@@ -388,6 +388,10 @@ public:
     // WP7: the sample extraction panel. The panel itself is built lazily on
     // the message thread; these commands are the paths its buttons use.
     void openSampleExtractPanel();
+    void showPitchTraceDialog();
+    void startPitchTrace (size_t slotIndex, double start, double end,
+                          double minHz, double maxHz, double smoothing, double silenceDb);
+    void invalidatePitchTrace();
     void closeSampleExtractPanel();
     void previewSampleExtract();
     bool saveSampleCycleToWave();
@@ -1233,6 +1237,9 @@ private:
     // --- v1.33.4 (M28): the worker thread ---
     // The job that is running and the thread itself (one job at a time).
     upic::JobRunner jobs;
+    std::uint64_t pitchTraceGeneration = 0;
+    std::weak_ptr<upic::Job> pitchTraceJob;
+    juce::Component::SafePointer<juce::AlertWindow> pitchTraceDialog;
     std::atomic<int> pageEpoch { 0 };               // message -> audio
 
     // audio <-> message: the transport run, so a queued stop from an earlier

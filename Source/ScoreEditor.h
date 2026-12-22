@@ -237,6 +237,8 @@ public:
     // The guide layers: the sieve's allowed pitches and the zones' own time
     // grids. A view switch takes them down without touching the piece.
     void setShowGuides(bool on);
+    void setPitchTracePreview (std::vector<upic::ArcPoint> points);
+    bool commitPitchTrace (std::vector<upic::ArcPoint> points);
     void setReferenceSource (const std::vector<upic::Page>* pages, const upic::score_render::ReferenceLayer* state);
     void refreshUnderlayImage (bool rebind = false);
     bool hasUnderlayImage() const;
@@ -784,6 +786,7 @@ private:
     bool commitUnderlay (std::optional<upic::Underlay> underlay, const juce::String& label);
     void cancelUnderlayBounds();
     void finishUnderlayBounds (juce::Point<float> end);
+    std::vector<upic::ArcPoint> pitchTracePreview;
     const std::vector<upic::Page>* referencePages = nullptr;
     const upic::score_render::ReferenceLayer* referenceLayer = nullptr;
     std::unique_ptr<upic::reference_image::Cache> underlayCache;

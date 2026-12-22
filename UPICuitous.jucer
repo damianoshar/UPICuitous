@@ -182,6 +182,8 @@
             file="Source/UserLibrary.h"/>
       <FILE id="wp7Anl03" name="SampleAnalysis.h" compile="0" resource="0"
             file="Source/SampleAnalysis.h"/>
+      <FILE id="d15Ptc01" name="PitchContour.h" compile="0" resource="0"
+            file="Source/PitchContour.h"/>
       <FILE id="wp7Pnl04" name="SampleExtractPanel.h" compile="0" resource="0"
             file="Source/SampleExtractPanel.h"/>
       <FILE id="mChdr3" name="MainComponent.h" compile="0" resource="0" file="Source/MainComponent.h"/>

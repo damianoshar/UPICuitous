@@ -156,6 +156,17 @@ void upic::runScoreRenderChecks (SelfTest& t)
         t.check (ok, name, detail);
     };
 
+    {
+        Rig rig;
+        const auto empty = imageHash (render (rig.ed));
+        const auto arcCount = rig.page.arcs.size();
+        rig.ed.setPitchTracePreview ({ { 0.1, 280.0 }, { 1.6, 480.0 }, { 2.8, 345.0 } });
+        check (imageHash (render (rig.ed)) != empty && rig.page.arcs.size() == arcCount,
+               "D15 pitch trace preview visibly overlays the score without editing the page");
+        rig.ed.setPitchTracePreview ({});
+        check (imageHash (render (rig.ed)) == empty, "D15 clearing the ghost restores the original canvas");
+    }
+
     // --- the canvas and its frame -------------------------------------------
     {
         Rig rig;

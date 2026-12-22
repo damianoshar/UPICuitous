@@ -642,6 +642,25 @@ namespace upic
                 g.drawRect(mr, 1.0f);
             }
 
+            if (s.pitchTrace != nullptr && s.pitchTrace->size() >= 2)
+            {
+                const juce::Graphics::ScopedSaveState clip (g);
+                g.reduceClipRegion (r.getSmallestIntegerContainer());
+                juce::Path ghost;
+                for (const auto& point : *s.pitchTrace)
+                {
+                    const auto x = s.mapper.timeToX (point.t);
+                    const auto y = s.mapper.freqToY (point.freq);
+                    if (&point == &s.pitchTrace->front()) ghost.startNewSubPath (x, y);
+                    else ghost.lineTo (x, y);
+                }
+                constexpr float dashes[] { 5.0f, 3.0f };
+                juce::Path dashed;
+                juce::PathStrokeType (2.0f).createDashedStroke (dashed, ghost, dashes, 2);
+                g.setColour (juce::Colour (upic::score_guide_theme::look().snapMarker).withMultipliedAlpha (0.8f));
+                g.fillPath (dashed);
+            }
+
             // centre scrub line (drag the top edge to move the playhead). No box
             // or time readout: the transport row already shows the playhead time.
             {

@@ -1665,6 +1665,7 @@ void ScoreEditor::paint(juce::Graphics& g)
     s.playhead = playheadNow();
     s.isPlaying = isPlaying;
     s.scrubbing = scrubbing;
+    if (! pitchTracePreview.empty()) s.pitchTrace = &pitchTracePreview;
 
     if (showGuides && page != nullptr && referencePages != nullptr && referenceLayer != nullptr
         && referenceLayer->onionEnabled)
@@ -3203,6 +3204,41 @@ upic::Arc ScoreEditor::makeDefaultArc() const
             a.pmOps = curPmOps;
         }
         return a;
+}
+
+void ScoreEditor::setPitchTracePreview (std::vector<upic::ArcPoint> points)
+{
+    if (points.empty() && pitchTracePreview.empty()) return;
+    pitchTracePreview = std::move (points);
+    repaint();
+}
+
+bool ScoreEditor::commitPitchTrace (std::vector<upic::ArcPoint> points)
+{
+    if (! page || points.size() < 2 || points.size() > (size_t) upic::limits::kMaxPointsPerArc) return false;
+
+    int id = std::max (1, page->nextArcId);
+    for (const auto& arc : page->arcs) id = std::max (id, arc.id + 1);
+    if (page->arcs.size() >= (size_t) upic::limits::kMaxArcsPerPage || id > upic::limits::kMaxItemId)
+    {
+        notice ("The pitch contour would exceed the page's arc or ID limit");
+        return false;
+    }
+
+    auto arc = makeDefaultArc();
+    arc.id = id;
+    arc.points = std::move (points);
+    beginGesture ("Trace pitch from the sample");
+    {
+        const juce::ScopedLock lock (modelLock != nullptr ? *modelLock : dummyLock);
+        page->arcs.push_back (std::move (arc));
+        page->nextArcId = id + 1;
+    }
+    setSelectedArc (id);
+    notify();
+    if (onSelect) onSelect (id);
+    commitGesture();
+    return true;
 }
 
 void ScoreEditor::quantiseArcWithMagnets (upic::Arc& a)

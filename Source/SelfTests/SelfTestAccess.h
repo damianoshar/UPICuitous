@@ -1435,6 +1435,10 @@ struct SelfTestAccess
         mc.transformScope = (MainComponent::TransformScope) scope;
         mc.transformGroupId = groupId;
     }
+    static juce::AlertWindow* pitchTraceDialog (MainComponent& mc) { return mc.pitchTraceDialog.getComponent(); }
+    static bool pitchTracePending (const MainComponent& mc) { return ! mc.pitchTraceJob.expired(); }
+    static juce::String transientNotice (const MainComponent& mc) { return mc.flashMsg; }
+
     static bool setSampleSlot (MainComponent& mc, int slotIndex,
                                const juce::AudioBuffer<float>& data, double sampleRate)
     {
