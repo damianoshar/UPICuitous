@@ -3164,15 +3164,26 @@ void MainComponent::applyCanvasLayers()
     // canvases show the same view layers as the app's own canvas.
     const bool gridOn  = ! canvasLayersHidden;
     const bool hintsOn = showHints && ! canvasLayersHidden;
-    auto apply = [gridOn, hintsOn] (ScoreEditor& ed)
+    const bool geomOn  = score.getSnapToGeometry();
+    auto apply = [gridOn, hintsOn, geomOn] (ScoreEditor& ed)
     {
         ed.setShowGrid (gridOn);
         ed.setShowGuides (gridOn);
         ed.setShowHints (hintsOn);
+        ed.setSnapToGeometry (geomOn);
     };
     apply (score);
     for (auto& c : workspaceScores)
         if (c != nullptr) apply (*c);
+}
+
+void MainComponent::setSnapToGeometryUi (bool on)
+{
+    snapToGeoBtn.setToggleState (on, juce::dontSendNotification);
+    toolOptionsPopup.setSnapToGeometry (on);
+    score.setSnapToGeometry (on);
+    for (auto& c : workspaceScores)
+        if (c != nullptr) c->setSnapToGeometry (on);
 }
 
 void MainComponent::showToolOptions()
@@ -3180,6 +3191,7 @@ void MainComponent::showToolOptions()
     toolOptionsPopup.setSettings (score.getShapeSettings());
     toolOptionsPopup.setSymmetrySettings (score.getSymmetrySettings());
     toolOptionsPopup.setStampSettings (score.getStampSettings());
+    toolOptionsPopup.setSnapToGeometry (score.getSnapToGeometry());
     toolOptionsPopup.setBounds (getLocalBounds());
     toolOptionsPopup.setVisible (true);
     resized();

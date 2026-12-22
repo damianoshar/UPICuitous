@@ -243,6 +243,26 @@ namespace upic
                         }
                     }
                 }
+
+                // D7: the page's user guide lines. A vertical guide fixes a
+                // time, a horizontal guide a pitch; they are view-only and
+                // hide with the same canvas-layers switch as the sieve guides.
+                g.setColour (juce::Colour (upic::score_guide_theme::look().userGuide));
+                for (const auto& guide : s.page->guides)
+                {
+                    if (guide.vertical)
+                    {
+                        const float x = s.mapper.timeToX (guide.value);
+                        if (x >= r.getX() && x <= r.getRight())
+                            g.drawVerticalLine ((int) x, r.getY(), r.getBottom());
+                    }
+                    else
+                    {
+                        const float y = s.mapper.freqToY (guide.value);
+                        if (y >= r.getY() && y <= r.getBottom())
+                            g.drawHorizontalLine ((int) y, r.getX(), r.getRight());
+                    }
+                }
             }
 
             // arcs (each tab draws only its own layer: osc = mode 0,
@@ -466,6 +486,23 @@ namespace upic
                 }
             }
 
+            // D7: the geometry snap marker - a small ring and cross at the
+            // target, with its kind in the label overlay. It shows only while
+            // a drawing gesture or the Measure tool has a target in range.
+            if (s.snapMarkerShown)
+            {
+                const auto marker = juce::Colour (upic::score_guide_theme::look().snapMarker);
+                const float mx = s.snapMarkerPos.x;
+                const float my = s.snapMarkerPos.y;
+                g.setColour (marker);
+                g.drawEllipse (juce::Rectangle<float> (mx - 6.0f, my - 6.0f, 12.0f, 12.0f), 1.5f);
+                g.drawLine (mx - 9.0f, my, mx + 9.0f, my, 1.0f);
+                g.drawLine (mx, my - 9.0f, mx, my + 9.0f, 1.0f);
+                if (s.snapMarkerLabel.isNotEmpty())
+                    overlay.push_back ({ s.snapMarkerLabel, upic::type_theme::look().scoreLabel, marker,
+                                         (int) mx + 8, (int) my - 8 });
+            }
+
             // D2: the shape in progress - the analytic curve, sampled back
             // into the screen's own coordinates.
             if (s.shapePreviewPts != nullptr && s.shapePreviewPts->size() >= 2)
@@ -597,7 +634,7 @@ namespace upic
             if (s.shapeTool) hint = "Shape: " + s.shapeKind
                 + "  |  three points or a drag  |  Esc / R-click: cancel  |  Tool=Shape";
             if (s.cutTool) hint = "Cut: click an arc to split  |  drag across an arc to trim or erase  |  drag endpoint to endpoint to join  |  Tool=Cut";
-            if (s.stampTool) hint = "Stamp: click to place a copy  |  drag to repeat at the spacing  |  options: spacing, follow pitch, max copies  |  Tool=Stamp";
+            if (s.stampTool) hint = "Stamp: click to place a copy  |  drag to repeat at the spacing  |  Shift: 0/45/90 lock  |  options: spacing, follow pitch, max copies  |  Tool=Stamp";
             if (s.measureTool) hint = "Measure: drag between two points  |  Shift: lock horizontal/vertical  |  Esc / R-click: clear  |  Tool=Measure";
             if (s.sieveOn && s.sieveR != nullptr)
             {

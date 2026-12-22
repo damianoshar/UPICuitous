@@ -1151,7 +1151,8 @@ void upic::runLegacyFixtureChecks (upic::SelfTest& t)
     {
         const auto& page = sourcePages->getReference (0);
         oldPageShape = ! page.hasProperty ("spaceTables")
-                    && ! page.hasProperty ("groups");
+                    && ! page.hasProperty ("groups")
+                    && ! page.hasProperty ("guides");
     }
     check (oldShape && oldPageShape,
            "legacy fixture: the v0.29 piece has no post-v0.29 feature keys");
@@ -1162,7 +1163,8 @@ void upic::runLegacyFixtureChecks (upic::SelfTest& t)
     const auto legacyPage = upic::pageFromVar (sourcePages->getReference (0));
     check (legacyPage.arcs.size() == 1
            && legacyPage.arcs.front().id == 1
-           && legacyPage.arcs.front().points.size() == 2,
+           && legacyPage.arcs.front().points.size() == 2
+           && legacyPage.guides.empty(),
            "legacy fixture: the old page and arc load without repair",
            juce::String (legacyPage.arcs.size()) + " arc(s)");
 

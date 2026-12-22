@@ -124,7 +124,9 @@ void upic::runThemeRegistryChecks (upic::SelfTest& t)
 
     check (upic::score_guide_theme::look().sieveGuide == 0x2438bdf8u
            && upic::score_guide_theme::look().zoneSieveGuide == 0x3048e0a0u
-           && upic::score_guide_theme::look().zoneTimeGrid == 0x2848e0a0u,
+           && upic::score_guide_theme::look().zoneTimeGrid == 0x2848e0a0u
+           && upic::score_guide_theme::look().userGuide == 0x78ffc857u
+           && upic::score_guide_theme::look().snapMarker == 0xfffff1a8u,
            "R5.21 the score canvas's guides are the one the app has always painted");
 
     check (upic::score_gesture_theme::look().ink == 0xffffffffu
@@ -365,9 +367,20 @@ void upic::runThemeRegistryChecks (upic::SelfTest& t)
            && upic::score_gesture_theme::look().marqueeFill != upic::score_gesture_theme::look().ink,
            "R5.21 the marquee's fill, its frame and the gesture's ink are different colours");
 
-    check (upic::score_guide_theme::look().sieveGuide != upic::score_guide_theme::look().zoneSieveGuide
-           && upic::score_guide_theme::look().zoneSieveGuide != upic::score_guide_theme::look().zoneTimeGrid,
-           "R5.21 the score canvas's three guides are different colours");
+    {
+        const std::uint32_t guideRoles[] = {
+            upic::score_guide_theme::look().sieveGuide,
+            upic::score_guide_theme::look().zoneSieveGuide,
+            upic::score_guide_theme::look().zoneTimeGrid,
+            upic::score_guide_theme::look().userGuide,
+            upic::score_guide_theme::look().snapMarker };
+        bool guidesApart = true;
+        for (int i = 0; i < 5; ++i)
+            for (int j = i + 1; j < 5; ++j)
+                guidesApart = guidesApart && guideRoles[i] != guideRoles[j];
+        check (guidesApart,
+               "R5.21 the score canvas's five guides are different colours");
+    }
 
     // --- the arcs' colours are the waves' data -------------------------------
 
@@ -606,7 +619,8 @@ void upic::runThemeRegistryChecks (upic::SelfTest& t)
                  && th.chrome.hint != 0 && th.chrome.hintSub != 0;
 
             ok = ok && th.guides.sieveGuide != 0 && th.guides.zoneSieveGuide != 0
-                 && th.guides.zoneTimeGrid != 0;
+                 && th.guides.zoneTimeGrid != 0 && th.guides.userGuide != 0
+                 && th.guides.snapMarker != 0;
 
             ok = ok && th.gesture.ink != 0 && th.gesture.marqueeFill != 0
                  && th.gesture.marqueeBorder != 0;
@@ -772,7 +786,9 @@ void upic::runThemeRegistryChecks (upic::SelfTest& t)
                   || modern.chrome.hintSub != historical.chrome.hintSub, "chrome");
         noteSame (modern.guides.sieveGuide != historical.guides.sieveGuide
                   || modern.guides.zoneSieveGuide != historical.guides.zoneSieveGuide
-                  || modern.guides.zoneTimeGrid != historical.guides.zoneTimeGrid, "guides");
+                  || modern.guides.zoneTimeGrid != historical.guides.zoneTimeGrid
+                  || modern.guides.userGuide != historical.guides.userGuide
+                  || modern.guides.snapMarker != historical.guides.snapMarker, "guides");
         noteSame (modern.gesture.ink != historical.gesture.ink
                   || modern.gesture.marqueeFill != historical.gesture.marqueeFill
                   || modern.gesture.marqueeBorder != historical.gesture.marqueeBorder, "gesture");

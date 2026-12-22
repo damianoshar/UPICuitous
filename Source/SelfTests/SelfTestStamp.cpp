@@ -980,5 +980,29 @@ void upic::runStampChecks (upic::SelfTest& t)
                && edited.followPitch && edited.maxCopies == 12,
                "D5 editing each stamp control reports a settings change",
                juce::String (changes) + " changes");
+
+        // D7: the snap-to-geometry row is the card's sixteenth row, and the
+        // card still fits inside its pinned size.
+        check (popup.snapToGeometryToggle.getName() == "toolSnapToGeometryToggle"
+               && popup.snapToGeometryToggle.getButtonText() == "Snap to geometry"
+               && ! popup.getSnapToGeometry(),
+               "D7 the options card starts with snap to geometry off");
+        check (popup.stampMaxCopiesSlider.getBottom() <= popup.snapToGeometryToggle.getY()
+               && popup.snapToGeometryToggle.getBottom() <= popup.doneBtn.getY()
+               && popup.doneBtn.getBottom() <= popup.cardRect().getBottom(),
+               "D7 the snap-to-geometry row fits between the stamp controls and Done",
+               juce::String (popup.stampMaxCopiesSlider.getBottom()) + " / "
+                   + juce::String (popup.snapToGeometryToggle.getY()) + " / "
+                   + juce::String (popup.doneBtn.getY()));
+        popup.setSnapToGeometry (true);
+        check (popup.getSnapToGeometry() && popup.snapToGeometryToggle.getToggleState(),
+               "D7 the options card round-trips the snap-to-geometry toggle");
+        int snapChanges = 0;
+        popup.onSettingsChanged = [&snapChanges] { ++snapChanges; };
+        popup.snapToGeometryToggle.setToggleState (false, juce::sendNotificationSync);
+        check (! popup.getSnapToGeometry() && snapChanges == 1,
+               "D7 clicking the snap-to-geometry toggle reports a settings change",
+               juce::String (snapChanges) + " changes");
+        popup.onSettingsChanged = nullptr;
     }
 }

@@ -122,6 +122,8 @@ void upic::runPageCodecChecks (upic::SelfTest& t)
         check (! has (v, "warp"), "a default page writes no warp");
         check (! has (v, "groups") && ! has (v, "nextGroupId"),
                "a default page writes no groups");
+        check (! has (v, "guides"),
+               "a default page writes no guides");
         check ((double) v.getProperty ("duration", 0.0) == 30.0,
                "the default page lasts 30 s");
         check ((int) v.getProperty ("nextArcId", 0) == 1,
@@ -144,11 +146,12 @@ void upic::runPageCodecChecks (upic::SelfTest& t)
         p.spaceDefs[0].points = { { 0.0f, 8.0f }, { 1.0f, 10.0f } };
         p.warp = 0.25;
         p.groups.push_back (aGroup (1, { 1 }));
+        p.guides.push_back ({ true, 2.0 });
 
         const auto v = encode (p);
         check (names (v).joinIntoString (",")
                  == "duration,tempo,nextArcId,arcs,zones,nextZoneId,ambLo,ambHi,"
-                    "spaces,spaceTables,warp,groups,nextGroupId",
+                    "spaces,spaceTables,warp,groups,nextGroupId,guides",
                "the page's keys are written in the order the format has always used",
                names (v).joinIntoString (","));
     }
@@ -232,6 +235,20 @@ void upic::runPageCodecChecks (upic::SelfTest& t)
         check (groups != nullptr && groups->size() == 1,
                "the page writes its groups");
     }
+    {
+        upic::Page p;
+        p.guides.push_back ({ true, 2.5 });
+        p.guides.push_back ({ false, 440.0 });
+        const auto v = encode (p);
+        check (has (v, "guides"), "a page with guides writes them");
+        auto* guides = arrayOf (v, "guides");
+        check (guides != nullptr && guides->size() == 2
+               && (bool) (*guides)[0].getProperty ("vertical", false)
+               && (double) (*guides)[0].getProperty ("value", 0.0) == 2.5
+               && ! (bool) (*guides)[1].getProperty ("vertical", true)
+               && (double) (*guides)[1].getProperty ("value", 0.0) == 440.0,
+               "a guide is written as its direction and its value");
+    }
 
     // --- the clamps a crafted file gets -----------------------------------
     {
@@ -286,6 +303,50 @@ void upic::runPageCodecChecks (upic::SelfTest& t)
         const auto p = fromJson (R"({"spaces":[99,-5,3,0],"arcs":[]})");
         check (p.spaces[0] == 6 && p.spaces[1] == 0 && p.spaces[2] == 3,
                "a space outside the presets is pulled back into them");
+    }
+    {
+        const auto p = fromJson (R"({"duration":2,"ambLo":100,"ambHi":800,"arcs":[],)"
+                                 R"("guides":[{"vertical":true,"value":-5},)"
+                                 R"({"vertical":true,"value":99},)"
+                                 R"({"vertical":false,"value":10},)"
+                                 R"({"vertical":false,"value":9999},)"
+                                 R"({"value":250}]})");
+        check (p.guides.size() == 5,
+               "a page reads all its guides",
+               juce::String ((int) p.guides.size()));
+        if (p.guides.size() == 5)
+        {
+            check (p.guides[0].vertical && p.guides[0].value == 0.0
+                   && p.guides[1].vertical && p.guides[1].value == 2.0,
+                   "a vertical guide is clamped to the page's time");
+            check (! p.guides[2].vertical && p.guides[2].value == 100.0
+                   && ! p.guides[3].vertical && p.guides[3].value == 800.0,
+                   "a horizontal guide is clamped to the page's ambitus");
+            check (! p.guides[4].vertical && p.guides[4].value == 250.0,
+                   "a guide without a vertical flag is horizontal");
+        }
+    }
+    {
+        auto* root = new juce::DynamicObject();
+        juce::Array<juce::var> gs;
+        auto* bad = new juce::DynamicObject();
+        bad->setProperty ("vertical", true);
+        bad->setProperty ("value", std::numeric_limits<double>::quiet_NaN());
+        gs.add (juce::var (bad));
+        auto* good = new juce::DynamicObject();
+        good->setProperty ("vertical", false);
+        good->setProperty ("value", 440.0);
+        gs.add (juce::var (good));
+        root->setProperty ("guides", gs);
+        const auto p = decode (juce::var (root));
+        check (p.guides.size() == 1 && ! p.guides[0].vertical
+               && std::abs (p.guides[0].value - 440.0) < 1e-9,
+               "a guide with a non-finite value is ignored on read");
+    }
+    {
+        const auto p = fromJson (R"({"arcs":[]})");
+        check (p.guides.empty(),
+               "a page without a guides key has no guides");
     }
     {
         const auto p = fromJson (R"({"spaceTables":[{"space":99,"editable":true,"points":[{"x":0,"hz":256},{"x":1,"hz":1024}]}],"arcs":[]})");
@@ -427,6 +488,20 @@ void upic::runPageCodecChecks (upic::SelfTest& t)
                "a page cannot carry more groups than the model's ceiling",
                juce::String (p.groups.size()));
     }
+    {
+        juce::String json = R"({"guides":[)";
+        for (int i = 1; i <= upic::limits::kMaxGuidesPerPage + 1; ++i)
+        {
+            if (i > 1) json += ",";
+            json += (i % 2) ? R"({"vertical":true,"value":1})"
+                            : R"({"vertical":false,"value":440})";
+        }
+        json += "]}";
+        const auto p = fromJson (json);
+        check ((int) p.guides.size() == upic::limits::kMaxGuidesPerPage,
+               "a page cannot carry more guides than the model's ceiling",
+               juce::String (p.guides.size()));
+    }
 
     // --- the group's membership -------------------------------------------
     {
@@ -471,6 +546,8 @@ void upic::runPageCodecChecks (upic::SelfTest& t)
         p.nextZoneId = 2;
         p.groups.push_back (aGroup (1, { 1, 2 }));
         p.nextGroupId = 2;
+        p.guides.push_back ({ true, 3.5 });
+        p.guides.push_back ({ false, 330.0 });
 
         const auto back = decode (encode (p));
         check (std::abs (back.durationSec - 12.5) < 1e-9
@@ -496,6 +573,12 @@ void upic::runPageCodecChecks (upic::SelfTest& t)
                && back.groups[0].arcIds.size() == 2,
                "the page's groups come back");
         check (back.nextGroupId == 2, "the page's next group id comes back");
+        check (back.guides.size() == 2
+               && back.guides[0].vertical
+               && std::abs (back.guides[0].value - 3.5) < 1e-9
+               && ! back.guides[1].vertical
+               && std::abs (back.guides[1].value - 330.0) < 1e-6,
+               "the page's guides come back");
     }
     {
         // A page that is written and read twice is the same page: the
@@ -504,6 +587,7 @@ void upic::runPageCodecChecks (upic::SelfTest& t)
         p.arcs.push_back (anArc (1, 1.0, 220.0));
         p.nextArcId = 2;
         p.groups.push_back (aGroup (1, { 1 }));
+        p.guides.push_back ({ true, 1.5 });
         const auto once = encode (p);
         const auto twice = encode (decode (once));
         check (names (once).joinIntoString (",") == names (twice).joinIntoString (","),

@@ -131,6 +131,7 @@ namespace upic
                 if (in.mods.isRightButtonDown()) { editor.beginArcMenu (in.position); return; }
 
                 editor.lineAnchor = in.position;
+                editor.angleLockedGesture = false;
                 // v1.33.4 (L15, part 2): the undo transaction
                 // R5.5: the gesture's transaction - the canvas's own door.
                 editor.beginGesture (editor.gestureLabel ("Draw a line"));
@@ -160,7 +161,11 @@ namespace upic
                     : in.position;
                 editor.lastMouse = endpoint;
                 if (editor.onArcEditingChanged != nullptr) editor.onArcEditingChanged (false);
+                // D7: Shift's angle lock takes precedence over geometry
+                // snapping, so the committed segment stays exactly 0/45/90.
+                editor.angleLockedGesture = in.mods.isShiftDown();
                 const bool added = editor.commitLine (*editor.lineAnchor, endpoint, in.pressure);
+                editor.angleLockedGesture = false;
                 editor.lineAnchor.reset();
                 // v1.33.4 (L15, part 2): the transaction ends after the line is
                 // committed, so the app can see that something really changed.
@@ -173,6 +178,7 @@ namespace upic
             void cancel() override
             {
                 editor.lineAnchor.reset();
+                editor.angleLockedGesture = false;
                 // R5.5: the gesture produced nothing - the transaction is
                 // closed and dropped.
                 editor.cancelGesture();
@@ -210,6 +216,7 @@ namespace upic
                 if (! editor.polylineInProgress())
                 {
                     editor.polylinePts.clear();
+                    editor.angleLockedGesture = false;
                     editor.polylinePts.push_back (p);
                     editor.polylineHover = p;
                     editor.lastMouse = p;
@@ -225,7 +232,10 @@ namespace upic
                     // The first press of a double-click already placed the
                     // final vertex; a double-click at a new spot adds it.
                     if (in.mods.isShiftDown())
+                    {
                         p = editor.clampToPlot (constrainAngle45 (editor.polylinePts.back(), p));
+                        editor.angleLockedGesture = true;
+                    }
                     if (p.getDistanceFrom (editor.polylinePts.back()) > 0.5f)
                         editor.polylinePts.push_back (p);
                     editor.polylineHover = p;
@@ -235,7 +245,10 @@ namespace upic
                 }
 
                 if (in.mods.isShiftDown())
+                {
                     p = editor.clampToPlot (constrainAngle45 (editor.polylinePts.back(), p));
+                    editor.angleLockedGesture = true;
+                }
                 editor.polylinePts.push_back (p);
                 editor.polylineHover = p;
                 editor.lastMouse = p;
@@ -1036,6 +1049,7 @@ namespace upic
                 }
 
                 nextArcIdBefore = editor.page->nextArcId;
+                anchorPos = p;
                 lastSample = p;
                 basePointerPitch = editor.yToFreq (p.y);
                 lastPlacedTime = editor.xToTime (p.x);
@@ -1065,7 +1079,9 @@ namespace upic
             void update (const PointerInput& in) override
             {
                 if (! active) return;
-                const auto p = editor.clampToPlot (in.position);
+                // D7: Shift constrains the stamp path to 0/45/90 degrees
+                // from the press point, like the Line and Polyline tools.
+                const auto p = constrainedPointer (in);
                 editor.stampPreviewPos = p;
                 samplePath (p);
                 editor.repaint();
@@ -1074,7 +1090,7 @@ namespace upic
             void end (const PointerInput& in) override
             {
                 if (! active) return;
-                const auto p = editor.clampToPlot (in.position);
+                const auto p = constrainedPointer (in);
                 samplePath (p);
 
                 editor.stampPreviewShown = false;
@@ -1120,9 +1136,18 @@ namespace upic
             bool overflowed = false;
             bool limitNotified = false;
             std::vector<int> addedIds;
+            juce::Point<float> anchorPos;
             juce::Point<float> lastSample;
             double basePointerPitch = 0.0;
             double lastPlacedTime = 0.0;
+
+            juce::Point<float> constrainedPointer (const PointerInput& in) const
+            {
+                auto p = editor.clampToPlot (in.position);
+                if (in.mods.isShiftDown())
+                    p = editor.clampToPlot (constrainAngle45 (anchorPos, p));
+                return p;
+            }
 
             void samplePath (juce::Point<float> p)
             {
@@ -1211,27 +1236,39 @@ namespace upic
                     editor.clearMeasure();
                     return;
                 }
-                const auto p = editor.clampToPlot (in.position);
-                editor.measureA = p;
-                editor.measureB = p;
+                auto pa = editor.clampToPlot (in.position);
+                upic::geom_snap::Kind ka = upic::geom_snap::Kind::none;
+                if (editor.snap && editor.snapToGeometry)
+                    pa = editor.snapMeasurePoint (pa, ka);
+                editor.measureA = pa;
+                editor.measureB = pa;
+                editor.measureSnapA = ka;
+                editor.measureSnapB = upic::geom_snap::Kind::none;
                 editor.measureShown = true;
                 editor.measureDragging = true;
+                editor.updateMeasureSnapMarker();
                 editor.repaint();
             }
 
             void update (const PointerInput& in) override
             {
                 if (! editor.measureDragging) return;
-                editor.measureB = pointFor (in);
+                upic::geom_snap::Kind kind = upic::geom_snap::Kind::none;
+                editor.measureB = pointFor (in, kind);
+                editor.measureSnapB = kind;
+                editor.updateMeasureSnapMarker();
                 editor.repaint();
             }
 
             void end (const PointerInput& in) override
             {
                 if (! editor.measureDragging) return;
-                editor.measureB = pointFor (in);
+                upic::geom_snap::Kind kind = upic::geom_snap::Kind::none;
+                editor.measureB = pointFor (in, kind);
+                editor.measureSnapB = kind;
                 editor.measureDragging = false;
                 editor.measureShown = true;
+                editor.updateMeasureSnapMarker();
                 editor.repaint();
             }
 
@@ -1243,16 +1280,38 @@ namespace upic
         private:
             ScoreEditor& editor;
 
-            juce::Point<float> pointFor (const PointerInput& in) const
+            juce::Point<float> pointFor (const PointerInput& in,
+                                         upic::geom_snap::Kind& kind) const
             {
                 auto p = editor.clampToPlot (in.position);
-                if (! in.mods.isShiftDown()) return p;
-                const float dx = p.x - editor.measureA.x;
-                const float dy = p.y - editor.measureA.y;
-                if (std::abs (dx) >= std::abs (dy))
-                    p.y = editor.measureA.y;       // horizontal
-                else
-                    p.x = editor.measureA.x;       // vertical
+                const bool shift = in.mods.isShiftDown();
+                bool lockHorizontal = false;
+                if (shift)
+                {
+                    const float dx = p.x - editor.measureA.x;
+                    const float dy = p.y - editor.measureA.y;
+                    lockHorizontal = std::abs (dx) >= std::abs (dy);
+                    if (lockHorizontal)
+                        p.y = editor.measureA.y;       // horizontal
+                    else
+                        p.x = editor.measureA.x;       // vertical
+                }
+                kind = upic::geom_snap::Kind::none;
+                if (editor.snap && editor.snapToGeometry)
+                {
+                    // D7: snap the endpoint to the geometry when a target is
+                    // in range. Shift's axis lock stays exact.
+                    const auto snapped = editor.snapMeasurePoint (p, kind);
+                    if (kind != upic::geom_snap::Kind::none)
+                    {
+                        p = snapped;
+                        if (shift)
+                        {
+                            if (lockHorizontal) p.y = editor.measureA.y;
+                            else p.x = editor.measureA.x;
+                        }
+                    }
+                }
                 return p;
             }
         };

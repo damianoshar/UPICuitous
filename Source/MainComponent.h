@@ -1447,6 +1447,9 @@ private:
     static constexpr int kStatusMinWidthDp = 220;
 
     juce::ToggleButton snapBtn{ "Snap" };
+    // D7: geometry magnets. The quick toggle joins the Tools flow group
+    // (the same session preference the tool options card lists).
+    juce::ToggleButton snapToGeoBtn{ "Snap to geometry" };
     // v1.8 one strip: each material is a tab AND its own canvas layer
     // (Osc = mode 0, Sample = mode 1, Live = mode 2, Hz grid)
     // v1.7 view toggles: bottom editors + instruction hints (right end of
@@ -2383,6 +2386,12 @@ private:
     void showClearWarning();
     void closeClearWarning();
     void clearCurrentPage();
+    // D7: geometry magnets and guide layers. Each guide command is one
+    // edit transaction; a no-op remove makes neither an undo step nor a
+    // snapshot publication.
+    void setSnapToGeometryUi (bool on);
+    void addGuideAtPlayhead (bool vertical);
+    void removeAllGuides();
     // v1.31 (U3): the UPIC's pitch transformations (transpose, invert).
     void transformPage (int op);
     // WP8: the scope the geometric transforms work on. The app remembers it,

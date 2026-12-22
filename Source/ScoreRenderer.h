@@ -112,6 +112,11 @@ namespace upic
             bool measureDragging = false;
             juce::Point<float> measureA, measureB;
             juce::String measureLabel;
+            // D7: the geometry snap marker - drawn only while a drawing
+            // gesture or the Measure tool has a geometry target in range.
+            bool snapMarkerShown = false;
+            juce::Point<float> snapMarkerPos;
+            juce::String snapMarkerLabel;
             // D4: the symmetry/harmonic ghost copies of the gesture in
             // progress (screen coordinates) and the mirror axis lines.
             const std::vector<std::vector<juce::Point<float>>>* symmetryGhostPts = nullptr;

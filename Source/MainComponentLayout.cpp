@@ -224,6 +224,8 @@ juce::var MainComponent::sessionSettingsToVar() const
     o->setProperty ("toolsCollapsed", toolsCollapsed);
     o->setProperty ("canvasLayersHidden", canvasLayersHidden);
     o->setProperty ("snapUi", snapUi);
+    // D7: the geometry magnet quick toggle is a session view preference.
+    o->setProperty ("snapToGeometry", score.getSnapToGeometry());
     // F4: the focus view is session state too (never piece state).
     o->setProperty ("focus", (int) focusedPanel);
     // D2: the Shape tool's options are view preferences, not piece state.
@@ -269,6 +271,8 @@ void MainComponent::sessionSettingsFromVar (const juce::var& v)
     collapseToolsBtn.setToggleState (toolsCollapsed, juce::dontSendNotification);
     hideLayersBtn.setToggleState (canvasLayersHidden, juce::dontSendNotification);
     applyCanvasLayers();
+    // D7: snap to geometry (the default keeps an old session grid-only).
+    setSnapToGeometryUi ((bool) v.getProperty ("snapToGeometry", false));
     focusedPanel = (FocusPanel) juce::jlimit (0, 3,
                                 (int) v.getProperty ("focus", 0));
     updateFocusButtons();
@@ -1443,7 +1447,10 @@ void MainComponent::resized()
     // so the "Gen" label above the dropdown is gone.
     // D2: the Shape tool's options opener joins the same card. The card
     // wraps inside itself, so the permanent strip does not grow.
-    groups.push_back ({ "tools", { F(&genBox, 220), F(&toolOptionsBtn, 96) } });
+    // D7: the Snap to geometry quick toggle joins the same card; its width
+    // is its measured toggle role so the caption stays whole.
+    groups.push_back ({ "tools", { F(&genBox, 220), F(&toolOptionsBtn, 96),
+                                   F(&snapToGeoBtn, 0) } });
 
     // the scrub's parameters and the arc dragging
     groups.push_back ({ "scrub", { FK(&scrubLenLab, 60, &scrubLenSlider),
@@ -2766,6 +2773,7 @@ void MainComponent::buildWorkspaceCanvases()
         ed.setTimeGrid (timeGrid);
         ed.setTuning (tuning);
         ed.setFineDrawing (score.getFineDrawing());
+        ed.setSnapToGeometry (score.getSnapToGeometry());
         ed.sampleDurations = score.sampleDurations;
     }
 }

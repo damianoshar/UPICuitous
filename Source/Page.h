@@ -25,6 +25,16 @@
 
 namespace upic
 {
+    // D7: a user guide line. A vertical guide fixes a time (seconds); a
+    // horizontal guide fixes a pitch (hertz). Both are stored on the page so
+    // they travel with the piece; they are drawn and snap targets only and
+    // never play.
+    struct DrawGuide
+    {
+        bool vertical = false;
+        double value = 0.0;
+    };
+
     //---------------- Page ----------------
     struct Page
     {
@@ -69,6 +79,10 @@ namespace upic
         // nothing, so an old piece is unchanged.
         std::vector<ArcGroup> groups;
         int nextGroupId = 1;
+
+        // D7: the page's user guides (empty by default, serialized to
+        // nothing, so an old piece is unchanged).
+        std::vector<DrawGuide> guides;
 
         //---------------- the page's acceleration (v1.33) ----------------
         // The UPIC's page could be expanded and contracted in time "with the

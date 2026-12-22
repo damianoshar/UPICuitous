@@ -10,6 +10,7 @@
 #include "SymmetryBrush.h"
 #include "StampBrush.h"
 #include "MeasureReadout.h"
+#include "GeometrySnap.h"
 #include <optional>
 #include <algorithm>
 #include <cmath>
@@ -205,6 +206,14 @@ public:
 
     void setSnap(bool s);
 
+    // D7: geometry magnets. Drawing snaps to the existing geometry on the
+    // page (arc points and endpoints, guides, playhead, zone borders and
+    // page edges) when the snap flag and this view toggle are both on. It is
+    // session state, default off, so existing strokes are unchanged.
+    void setSnapToGeometry (bool on);
+
+    bool getSnapToGeometry() const;
+
     void setShowGrid(bool s);
     bool getShowGrid() const;
 
@@ -316,7 +325,10 @@ public:
     std::function<void()> onViewChanged;
 
     // --- quantization used by draw/line/remagnetize (zone-aware, sticky) ---
-    void quantizeXY(double& t, double& f) const;
+    // D7: `allowGeometry` lets the shared commit path try the geometry
+    // magnets first; the two-argument call keeps the original behaviour (and
+    // remagnetize never self-snaps to the selected arcs).
+    void quantizeXY(double& t, double& f, bool allowGeometry = false) const;
 
     // --- editing operations (also used by the context menu / shortcuts) ---
     void deleteSelected();
@@ -471,6 +483,11 @@ private:
     int lastTouchedArcId = -1;  // D5: the stamp fallback when nothing is selected
     int selectedZone = -1;
     bool snap = true, showGrid = true, isPlaying = false;
+    // D7: geometry magnets (session view toggle, default off).
+    bool snapToGeometry = false;
+    // D7: Shift's 0/45/90 lock on Line/Polyline owns the gesture's exact
+    // angle, so geometry snapping is suppressed for that commit.
+    bool angleLockedGesture = false;
     int layer = 0;               // v1.8: 0 osc / 1 sample / 2 live - the tab is the material
     bool showHints = true;       // v1.7: instruction lines on/off
     bool showGuides = true;      // the sieve's pitches and the zones' time grids
@@ -566,6 +583,15 @@ private:
     bool measureShown = false;
     bool measureDragging = false;
     juce::Point<float> measureA, measureB;
+    // D7: which geometry target each measured endpoint snapped to.
+    upic::geom_snap::Kind measureSnapA = upic::geom_snap::Kind::none;
+    upic::geom_snap::Kind measureSnapB = upic::geom_snap::Kind::none;
+
+    // D7: the geometry snap marker. View-only transient state: shown while a
+    // drawing gesture or the Measure overlay has a geometry target in range.
+    bool snapMarkerShown = false;
+    juce::Point<float> snapMarkerPos;
+    juce::String snapMarkerLabel;
 
     juce::Point<float> lastMouse, moveStartPos, zoneStart, zoneCur;
     std::map<int, std::vector<upic::ArcPoint>> moveStartMap;
@@ -659,6 +685,26 @@ private:
     upic::measure::Readout measureReadout() const;
     juce::String measureReadoutText() const;
     void clearMeasure();
+
+    // D7: geometry magnets. Build the candidate targets from the page and
+    // snap a page-space point to the best target within the screen-space
+    // radius; stickiness softens the result. The marker helpers are
+    // view-only and never touch the page or the transaction.
+    upic::geom_snap::Scale geometrySnapScale() const;
+    void buildGeometryTargets (std::vector<upic::geom_snap::Target>& out) const;
+    double geometryStickinessAt (double t, double f) const;
+    bool geometrySnapWithTargets (const std::vector<upic::geom_snap::Target>& targets,
+                                  double& t, double& f,
+                                  upic::geom_snap::Result* result = nullptr) const;
+    bool geometrySnapPoint (double& t, double& f,
+                            upic::geom_snap::Result* result = nullptr) const;
+    juce::Point<float> snapMeasurePoint (juce::Point<float> p,
+                                         upic::geom_snap::Kind& kind) const;
+    void showGeometrySnapMarker (const upic::geom_snap::Result& result,
+                                 double t, double f);
+    void updateGeometrySnapHover (const juce::Point<float>& pointer);
+    void updateMeasureSnapMarker();
+    void clearGeometrySnapMarker();
 
     // D3: the Cut tool's model commands. Each validates first, refuses with
     // a notice (and changes nothing) or mutates in one labelled undo step.

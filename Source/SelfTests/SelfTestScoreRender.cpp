@@ -575,6 +575,64 @@ void upic::runScoreRenderChecks (SelfTest& t)
                    + themedGrid.toDisplayString (true));
     }
 
+    // --- D7: the page's user guides ------------------------------------------
+    {
+        Rig rig;
+        rig.page.guides.push_back ({ true, 2.0 });    // vertical at 2 s
+        rig.page.guides.push_back ({ false, 600.0 }); // horizontal at 600 Hz
+        rig.ed.setShowGrid (false);
+        rig.ed.setSnap (false);
+
+        const auto img = render (rig.ed);
+        const auto canvas = juce::Colour (0xff1e1e26);
+        const auto guide = canvas.overlaidWith (juce::Colour (upic::score_guide_theme::look().userGuide));
+        const int vx = (int) rig.ed.timeToX (2.0);
+        check (near (at (img, vx, 200), guide),
+               "D7 a vertical user guide is drawn in the guide colour",
+               at (img, vx, 200).toDisplayString (true) + " vs " + guide.toDisplayString (true));
+        const int hy = (int) rig.ed.freqToY (600.0);
+        check (near (at (img, 500, hy), guide),
+               "D7 a horizontal user guide is drawn in the guide colour",
+               at (img, 500, hy).toDisplayString (true) + " vs " + guide.toDisplayString (true));
+
+        rig.ed.setShowGuides (false);
+        const auto hidden = render (rig.ed);
+        check (at (hidden, vx, 200) == canvas && at (hidden, 500, hy) == canvas
+               && imageHash (hidden) != imageHash (img),
+               "D7 hiding the canvas layers hides the user guides",
+               at (hidden, vx, 200).toDisplayString (true));
+    }
+
+    // --- D7: the geometry snap marker ---------------------------------------
+    {
+        Rig rig;
+        rig.page.guides.push_back ({ true, 5.0 });
+        rig.ed.setShowGrid (false);
+        rig.ed.setSnapToGeometry (true);
+        rig.ed.setTool (ScoreEditor::Measure);
+
+        const juce::Point<float> pA ((float) rig.ed.timeToX (5.02),
+                                     (float) rig.ed.freqToY (1000.0));
+        const juce::Point<float> pB ((float) rig.ed.timeToX (1.5),
+                                     (float) rig.ed.freqToY (400.0));
+        rig.ed.mouseDown (event (rig.ed, pA, juce::ModifierKeys(), false, pA));
+        rig.ed.mouseDrag (event (rig.ed, pB, juce::ModifierKeys(), true, pA));
+        rig.ed.mouseUp (event (rig.ed, pB, juce::ModifierKeys(), false, pA));
+
+        const auto shown = render (rig.ed);
+        const auto marker = juce::Colour (upic::score_guide_theme::look().snapMarker);
+        check (countNear (shown, marker, 40) > 0,
+               "D7 the geometry snap marker is drawn in the marker colour",
+               juce::String (countNear (shown, marker, 40)));
+
+        rig.ed.setSnapToGeometry (false);
+        const auto hidden = render (rig.ed);
+        check (countNear (hidden, marker, 40) == 0
+               && imageHash (hidden) != imageHash (shown),
+               "D7 the geometry snap marker disappears when geometry snapping is off",
+               juce::String (countNear (hidden, marker, 40)));
+    }
+
     // --- R5.20: the gesture ---------------------------------------------------
     {
         Rig rig;
@@ -857,17 +915,21 @@ void upic::runScoreRenderChecks (SelfTest& t)
     // --- the theme holds the guides' look -------------------------------------
     check (upic::score_guide_theme::look().sieveGuide == 0x2438bdf8u
            && upic::score_guide_theme::look().zoneSieveGuide == 0x3048e0a0u
-           && upic::score_guide_theme::look().zoneTimeGrid == 0x2848e0a0u,
+           && upic::score_guide_theme::look().zoneTimeGrid == 0x2848e0a0u
+           && upic::score_guide_theme::look().userGuide == 0x78ffc857u
+           && upic::score_guide_theme::look().snapMarker == 0xfffff1a8u,
            "R5.19 the theme holds the score guides' look");
 
     const std::uint32_t guideRoles[] = { upic::score_guide_theme::look().sieveGuide,
                                          upic::score_guide_theme::look().zoneSieveGuide,
-                                         upic::score_guide_theme::look().zoneTimeGrid };
+                                         upic::score_guide_theme::look().zoneTimeGrid,
+                                         upic::score_guide_theme::look().userGuide,
+                                         upic::score_guide_theme::look().snapMarker };
     bool guidesApart = true;
-    for (int i = 0; i < 3; ++i)
-        for (int j = i + 1; j < 3; ++j)
+    for (int i = 0; i < 5; ++i)
+        for (int j = i + 1; j < 5; ++j)
             guidesApart = guidesApart && guideRoles[i] != guideRoles[j];
-    check (guidesApart, "R5.19 the theme keeps the guides' three roles apart");
+    check (guidesApart, "R5.19 the theme keeps the guides' five roles apart");
 
     // --- the theme holds the gesture's look -----------------------------------
     check (upic::score_gesture_theme::look().ink == 0xffffffffu

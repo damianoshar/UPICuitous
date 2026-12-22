@@ -3092,6 +3092,99 @@ void MainComponent::clearCurrentPage()
 }
 
 //==============================================================================
+// D7: the page's guide layers.
+//
+// "Add horizontal guide at playhead" and "Add vertical guide at playhead"
+// each add one DrawGuide to the current page: a vertical guide fixes the
+// playhead's time (clamped to [0, durationSec]); a horizontal guide fixes the
+// pitch at the playhead - the selected arc's interpolated pitch when an arc
+// is selected, else the selection's anchor pitch, else the page's pitch
+// centre on the log axis (clamped to [pitchLo, pitchHi]). Each command is one
+// edit transaction, one undo step and one snapshot publication (the page
+// changed). "Remove all guides" is one transaction too, and a no-op when the
+// page has no guides: no undo step and no publication.
+void MainComponent::addGuideAtPlayhead (bool vertical)
+{
+    const auto selected = score.getSelectedArcs();
+    double anchorT = 0.0, anchorHz = 0.0;
+    const bool hasAnchor = score.selectionAnchor (anchorT, anchorHz);
+    const double ph = displayPlayhead();
+    double value = 0.0;
+    bool atLimit = false;
+    {
+        const juce::ScopedLock l (dataLock);
+        const auto& pg = curPage();
+        const double dur = juce::jmax (0.0, pg.durationSec);
+        const double tPlay = juce::jlimit (0.0, dur, std::isfinite (ph) ? ph : 0.0);
+        if (vertical)
+        {
+            value = tPlay;
+        }
+        else
+        {
+            bool found = false;
+            double hz = 0.0;
+            for (const auto& a : pg.arcs)
+            {
+                if (std::find (selected.begin(), selected.end(), a.id) == selected.end())
+                    continue;
+                if (a.points.empty()) continue;
+                hz = a.freqAt (tPlay);
+                found = true;
+                break;
+            }
+            if (! found && hasAnchor)
+            {
+                hz = anchorHz;
+                found = true;
+            }
+            if (! found)
+                hz = std::sqrt (std::max (1.0, pg.pitchLo) * std::max (1.0, pg.pitchHi));
+            value = juce::jlimit (pg.pitchLo, pg.pitchHi, hz);
+        }
+        atLimit = (int) pg.guides.size() >= upic::limits::kMaxGuidesPerPage;
+    }
+    if (atLimit)
+    {
+        flash ("This page already holds " + juce::String (upic::limits::kMaxGuidesPerPage)
+               + " guides (the limit)");
+        return;
+    }
+
+    beginEdit (vertical ? "Add vertical guide" : "Add horizontal guide");
+    {
+        const juce::ScopedLock l (dataLock);
+        curPage().guides.push_back (upic::DrawGuide { vertical, value });
+    }
+    markModelChanged();
+    publishModelSnapshot();
+    endEdit();
+    score.repaint();
+    flash (vertical ? "Vertical guide added at the playhead"
+                    : "Horizontal guide added at the playhead");
+}
+
+void MainComponent::removeAllGuides()
+{
+    bool any = false;
+    {
+        const juce::ScopedLock l (dataLock);
+        any = ! curPage().guides.empty();
+    }
+    if (! any) return;
+
+    beginEdit ("Remove all guides");
+    {
+        const juce::ScopedLock l (dataLock);
+        curPage().guides.clear();
+    }
+    markModelChanged();
+    publishModelSnapshot();
+    endEdit();
+    score.repaint();
+}
+
+//==============================================================================
 // v1.31 (U3): the UPIC's pitch transformations.
 //
 // The reverse is already here (the Rev box, the global Rev, the slot Rev).

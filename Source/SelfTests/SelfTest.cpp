@@ -225,6 +225,8 @@ int upic::runSelfTest()
     upic::runStampChecks (t);
     // D6: the Measure tool.
     upic::runMeasureChecks (t);
+    // D7: geometry magnets, angle lock and guide layers.
+    upic::runGeometrySnapChecks (t);
     // R5.5: the gesture transactions - one command per gesture, one change per command.
     upic::runGestureTransactionChecks (t);
     // R5.6: the material inspector - the tabs, the hint and the material card.

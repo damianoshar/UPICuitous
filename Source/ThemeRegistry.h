@@ -129,12 +129,15 @@ namespace upic
     };
 
     /** The score canvas's guides: the page's sieve's pitch guides, a zone's
-        sieve's pitch guides and a zone's time grid. */
+        sieve's pitch guides, a zone's time grid, the user's own guide
+        lines (D7) and the geometry snap marker (D7). */
     struct ScoreGuideLook
     {
         std::uint32_t sieveGuide = 0;
         std::uint32_t zoneSieveGuide = 0;
         std::uint32_t zoneTimeGrid = 0;
+        std::uint32_t userGuide = 0;
+        std::uint32_t snapMarker = 0;
     };
 
     /** The score canvas's gesture: the ink the pointer's work is drawn with,
@@ -469,7 +472,7 @@ namespace upic
             ScoreGridLook    { 0xff2a2a35, 0xff26262f, 0xff3a3a4d, 0xffff9f0a, 0xff8a8a99 },
             ScoreZoneLook    { 0x2a5ac8fa, 0x805ac8fa, 0xff8ad4ff, 0xffb8e0ff },
             ScoreChromeLook  { 0xffff375f, 0xff30d158, 0x5042506a, 0xcc0e0e14, 0xff9a9aa5, 0xff6f7080 },
-            ScoreGuideLook   { 0x2438bdf8, 0x3048e0a0, 0x2848e0a0 },
+            ScoreGuideLook   { 0x2438bdf8, 0x3048e0a0, 0x2848e0a0, 0x78ffc857, 0xfffff1a8 },
             ScoreGestureLook { 0xffffffff, 0x30ffffff, 0xff8ab0ff },
             ControlLook
             {
@@ -578,7 +581,7 @@ namespace upic
             ScoreGridLook    { 0xff3a2e1c, 0xff30261a, 0xff5a4628, 0xffffb03a, 0xffc0a06a },
             ScoreZoneLook    { 0x2ae0a040, 0x80e0a040, 0xffffcf70, 0xffffe2a8 },
             ScoreChromeLook  { 0xffff7a3a, 0xffb8c04a, 0x506a5030, 0xcc140e08, 0xffc0a878, 0xff907a54 },
-            ScoreGuideLook   { 0x24e0a040, 0x30c0b050, 0x28d0a838 },
+            ScoreGuideLook   { 0x24e0a040, 0x30c0b050, 0x28d0a838, 0x78e0a848, 0xffffe0a0 },
             ScoreGestureLook { 0xfffff4d8, 0x30ffd890, 0xffffc060 },
             ControlLook
             {

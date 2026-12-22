@@ -26,6 +26,7 @@
 #include <JuceHeader.h>
 
 #include <algorithm>
+#include <cmath>
 #include <vector>
 
 #include "ArcCodec.h"
@@ -106,6 +107,22 @@ namespace upic
             for (auto& g : p.groups) garr.add (arcGroupToVar (g));
             o->setProperty ("groups", garr);
             o->setProperty ("nextGroupId", p.nextGroupId);
+        }
+        // D7: the user guides. Omitted when the page has none, so an old
+        // piece's file is byte-for-byte what it was. A guide is
+        // { "vertical": bool, "value": number }: a vertical guide fixes a
+        // time in seconds, a horizontal guide a pitch in hertz.
+        if (! p.guides.empty())
+        {
+            juce::Array<juce::var> guiarr;
+            for (auto& g : p.guides)
+            {
+                auto* go = new juce::DynamicObject();
+                go->setProperty ("vertical", g.vertical);
+                go->setProperty ("value", g.value);
+                guiarr.add (juce::var (go));
+            }
+            o->setProperty ("guides", guiarr);
         }
         return juce::var(o);
     }
@@ -230,6 +247,22 @@ namespace upic
                 g.arcIds = std::move (kept);
             }
         }
+        // D7: the user guides (absent in old pieces -> none). Each value
+        // is clamped on read to the page's own range: time to
+        // [0, durationSec], pitch to [pitchLo, pitchHi]. A non-finite
+        // value is ignored.
+        if (auto* guiarr = v.getProperty ("guides", juce::var()).getArray())
+            for (auto& gv : *guiarr)
+            {
+                if ((int) p.guides.size() >= limits::kMaxGuidesPerPage) break;
+                const double raw = (double) gv.getProperty ("value", 0.0);
+                if (! std::isfinite (raw)) continue;
+                DrawGuide g;
+                g.vertical = (bool) gv.getProperty ("vertical", false);
+                g.value = g.vertical ? std::clamp (raw, 0.0, p.durationSec)
+                                     : std::clamp (raw, p.pitchLo, p.pitchHi);
+                p.guides.push_back (g);
+            }
         return p;
     }
 }

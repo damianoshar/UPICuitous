@@ -247,12 +247,21 @@ void MainComponent::buildTransportControls()
     upic::buttonIcons::declareToggleRole (snapBtn,
         upic::ui_metrics::control_roles::parameterSwitch,
         "the selection snaps to the grid", "the selection moves freely");
+    upic::buttonIcons::declareToggleRole (snapToGeoBtn,
+        upic::ui_metrics::control_roles::parameterSwitch,
+        "drawing snaps to nearby geometry", "drawing uses the grid only");
+    snapToGeoBtn.setName ("snapToGeoBtn");
+    snapToGeoBtn.setTooltip ("Snap drawing to arc points, guide lines, the playhead, zone borders and page edges.");
+    snapToGeoBtn.setColour (juce::ToggleButton::tickColourId,
+                            juce::Colour (upic::text_theme::look().accent));
 
     if (pluginMode_) audioBtn.setVisible(false);
     saveBtn.setVisible (false); loadBtn.setVisible (false); exportBtn.setVisible (false); stemsBtn.setVisible (false); audioBtn.setVisible (false);
     loopBtn.setToggleState(true, juce::dontSendNotification);
     snapBtn.setToggleState(true, juce::dontSendNotification);
+    snapToGeoBtn.setToggleState (false, juce::dontSendNotification);
     addAndMakeVisible(snapBtn);
+    addAndMakeVisible (snapToGeoBtn);
 
     playBtn.onClick = [this]{ startPlayback(); };
     playBtn.setColour (juce::TextButton::buttonColourId,   juce::Colour (0xff2a6a3a));
@@ -401,6 +410,7 @@ void MainComponent::buildTransportControls()
     addAndMakeVisible(dragSmoothSlider);
     stemsBtn.onClick = [this]{ exportStems(); };
     snapBtn.onClick = [this]{ score.setSnap(snapBtn.getToggleState()); };
+    snapToGeoBtn.onClick = [this]{ setSnapToGeometryUi (snapToGeoBtn.getToggleState()); };
 }
 
 void MainComponent::buildViewToggles()
@@ -707,11 +717,13 @@ void MainComponent::buildToolOptionsPopup()
         score.setShapeSettings (toolOptionsPopup.getSettings());
         score.setSymmetrySettings (toolOptionsPopup.getSymmetrySettings());
         score.setStampSettings (toolOptionsPopup.getStampSettings());
+        setSnapToGeometryUi (toolOptionsPopup.getSnapToGeometry());
     };
     addChildComponent (toolOptionsPopup);
     toolOptionsPopup.setSettings (score.getShapeSettings());
     toolOptionsPopup.setSymmetrySettings (score.getSymmetrySettings());
     toolOptionsPopup.setStampSettings (score.getStampSettings());
+    toolOptionsPopup.setSnapToGeometry (score.getSnapToGeometry());
 }
 
 void MainComponent::buildLiveControls()
@@ -924,6 +936,12 @@ void MainComponent::buildLiveControls()
         juce::PopupMenu convert;
         fillConvertMenu (convert, 300);
         m.addSubMenu ("Convert as...", convert);
+        // D7: the page's guide layers - one transaction, one undo step.
+        juce::PopupMenu guidesMenu;
+        guidesMenu.addItem (401, "Add horizontal guide at playhead");
+        guidesMenu.addItem (402, "Add vertical guide at playhead");
+        guidesMenu.addItem (403, "Remove all guides");
+        m.addSubMenu ("Guides", guidesMenu);
         juce::Component::SafePointer<MainComponent> sp (this);
         m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&menuBtn),
             [sp] (int r) {
@@ -961,6 +979,15 @@ void MainComponent::buildLiveControls()
                         break;
                     case 18:
                         sp->selectTheme (upic::theme_registry::ThemeId::historical);
+                        break;
+                    case 401:
+                        sp->addGuideAtPlayhead (false);
+                        break;
+                    case 402:
+                        sp->addGuideAtPlayhead (true);
+                        break;
+                    case 403:
+                        sp->removeAllGuides();
                         break;
                     default:
                         // WP8: the transform menu's items are 200 and up.

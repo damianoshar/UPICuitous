@@ -1137,6 +1137,72 @@ void upic::runWidgetChecks (upic::SelfTest& t)
                 }
             }
 
+            // D7: snap to geometry lives in the card's snap section and as a
+            // quick toggle in the Tools group, and both share the session's
+            // snapToGeometry view preference.
+            {
+                auto* snapTip = dynamic_cast<ToolOptionsPopup*> (popup);
+                auto* geoBtn = dynamic_cast<juce::ToggleButton*> (
+                    findByName (mc, "snapToGeoBtn"));
+                check (snapTip != nullptr && geoBtn != nullptr
+                       && snapTip->snapToGeometryToggle.getName() == "toolSnapToGeometryToggle"
+                       && snapTip->snapToGeometryToggle.getButtonText() == "Snap to geometry"
+                       && ! snapTip->getSnapToGeometry()
+                       && ! SelfTestAccess::scoreEditor (mc).getSnapToGeometry()
+                       && ! geoBtn->getToggleState()
+                       && geoBtn->getButtonText() == "Snap to geometry"
+                       && upic::buttonIcons::declaredRole (*geoBtn)
+                              == upic::ui_metrics::control_roles::parameterSwitch,
+                       "D7 the card and the Tools group start with snap to geometry off");
+                if (snapTip != nullptr && geoBtn != nullptr)
+                {
+                    check (snapTip->stampMaxCopiesSlider.getBottom()
+                               <= snapTip->snapToGeometryToggle.getY()
+                           && snapTip->snapToGeometryToggle.getBottom() <= snapTip->doneBtn.getY()
+                           && snapTip->doneBtn.getBottom() <= snapTip->cardRect().getBottom(),
+                           "D7 the card's snap section fits inside the pinned card");
+
+                    snapTip->snapToGeometryToggle.setToggleState (true, juce::sendNotificationSync);
+                    check (SelfTestAccess::scoreEditor (mc).getSnapToGeometry()
+                           && geoBtn->getToggleState(),
+                           "D7 the card's snap toggle edits the editor and the quick toggle");
+
+                    const auto geoSaved = mc.sessionSettingsToVar();
+                    check (geoSaved.hasProperty ("snapToGeometry")
+                           && (bool) geoSaved.getProperty ("snapToGeometry", false),
+                           "D7 the session carries the snap-to-geometry preference");
+
+                    mc.sessionSettingsFromVar (juce::JSON::parse ("{\"shapeKind\":0}"));
+                    check (! SelfTestAccess::scoreEditor (mc).getSnapToGeometry()
+                           && ! geoBtn->getToggleState()
+                           && ! snapTip->getSnapToGeometry(),
+                           "D7 a session without snapToGeometry restores grid-only snapping");
+
+                    mc.sessionSettingsFromVar (juce::JSON::parse ("{\"snapToGeometry\":true}"));
+                    check (SelfTestAccess::scoreEditor (mc).getSnapToGeometry()
+                           && geoBtn->getToggleState()
+                           && snapTip->getSnapToGeometry(),
+                           "D7 a session with snapToGeometry restores the card, the editor and the quick toggle");
+
+                    geoBtn->setToggleState (false, juce::dontSendNotification);
+                    geoBtn->onClick();
+                    check (! SelfTestAccess::scoreEditor (mc).getSnapToGeometry()
+                           && ! snapTip->getSnapToGeometry()
+                           && ! (bool) mc.sessionSettingsToVar().getProperty ("snapToGeometry", true),
+                           "D7 the quick toggle edits the editor, the card and the session");
+                    geoBtn->setToggleState (true, juce::dontSendNotification);
+                    geoBtn->onClick();
+                    check (SelfTestAccess::scoreEditor (mc).getSnapToGeometry()
+                           && snapTip->getSnapToGeometry()
+                           && (bool) mc.sessionSettingsToVar().getProperty ("snapToGeometry", false),
+                           "D7 turning the quick toggle back on restores every face");
+
+                    geoBtn->setToggleState (false, juce::dontSendNotification);
+                    geoBtn->onClick();
+                    mc.sessionSettingsFromVar (saved);
+                }
+            }
+
             optionsBtn->onClick();
             check (! SelfTestAccess::toolOptionsVisible (mc),
                    "D2 the options opener closes the card again");
@@ -2978,15 +3044,20 @@ void upic::runCollapseChecks (upic::SelfTest& t)
 
     // --- Layers: the canvas's guide layers go; the arcs stay --------------
     {
+        auto* geoQuick = dynamic_cast<juce::ToggleButton*> (find ("snapToGeoBtn"));
+        SelfTestAccess::setSnapToGeometryUi (mc, true);
         check (! SelfTestAccess::canvasLayersHidden (mc)
-               && score->getShowGrid() && score->getShowGuides() && score->getShowHints(),
+               && score->getShowGrid() && score->getShowGuides() && score->getShowHints()
+               && score->getSnapToGeometry() && geoQuick != nullptr
+               && geoQuick->getToggleState(),
                "collapse: the canvas guide layers start visible");
 
         layersBtn->setToggleState (true, juce::dontSendNotification);
         layersBtn->onClick();
         check (SelfTestAccess::canvasLayersHidden (mc) && layersBtn->getToggleState()
                && ! score->getShowGrid() && ! score->getShowGuides()
-               && ! score->getShowHints(),
+               && ! score->getShowHints() && score->getSnapToGeometry()
+               && geoQuick != nullptr && geoQuick->getToggleState(),
                "collapse: Layers hides the grid, the guides and the canvas hints");
         check (SelfTestAccess::showHintsState (mc)
                && SelfTestAccess::hintsToggleOn (mc)
@@ -2996,7 +3067,8 @@ void upic::runCollapseChecks (upic::SelfTest& t)
         layersBtn->setToggleState (false, juce::dontSendNotification);
         layersBtn->onClick();
         check (! SelfTestAccess::canvasLayersHidden (mc)
-               && score->getShowGrid() && score->getShowGuides() && score->getShowHints(),
+               && score->getShowGrid() && score->getShowGuides() && score->getShowHints()
+               && score->getSnapToGeometry(),
                "collapse: Layers brings the canvas guide layers back");
         check (juce::JSON::toString (mc.pieceToVar()) == piece0
                && mc.undoDepth() == undo0
@@ -3008,12 +3080,12 @@ void upic::runCollapseChecks (upic::SelfTest& t)
         SelfTestAccess::setShowHints (mc, false);
         layersBtn->setToggleState (true, juce::dontSendNotification);
         layersBtn->onClick();
-        check (! score->getShowHints(),
+        check (! score->getShowHints() && score->getSnapToGeometry(),
                "collapse: hiding the layers hides the canvas hints");
         layersBtn->setToggleState (false, juce::dontSendNotification);
         layersBtn->onClick();
         check (score->getShowGrid() && score->getShowGuides()
-               && ! score->getShowHints(),
+               && ! score->getShowHints() && score->getSnapToGeometry(),
                "collapse: showing the layers keeps Hints off when its toggle is off");
 
         // Restore is the way back from Layers too.
@@ -3021,7 +3093,8 @@ void upic::runCollapseChecks (upic::SelfTest& t)
         layersBtn->onClick();
         check (SelfTestAccess::canvasLayersHidden (mc)
                && layersBtn->getToggleState()
-               && ! score->getShowGrid() && ! score->getShowGuides(),
+               && ! score->getShowGrid() && ! score->getShowGuides()
+               && score->getSnapToGeometry(),
                "collapse: the layers are hidden before Restore");
         {
             auto* restoreAfterLayers = dynamic_cast<juce::Button*> (find ("restoreGroupsBtn"));
@@ -3032,9 +3105,11 @@ void upic::runCollapseChecks (upic::SelfTest& t)
         }
         check (! SelfTestAccess::canvasLayersHidden (mc)
                && ! layersBtn->getToggleState()
-               && score->getShowGrid() && score->getShowGuides(),
+               && score->getShowGrid() && score->getShowGuides()
+               && score->getSnapToGeometry(),
                "collapse: Restore brings the canvas guide layers back");
         SelfTestAccess::setShowHints (mc, true);
+        SelfTestAccess::setSnapToGeometryUi (mc, false);
     }
 
     // --- Collapse: the toolbar cards fold and come back -------------------
@@ -3307,11 +3382,14 @@ void upic::runCollapseChecks (upic::SelfTest& t)
 
     // --- the session settings round trip ----------------------------------
     {
+        SelfTestAccess::setSnapToGeometryUi (mc, true);
         const auto saved = mc.sessionSettingsToVar();
         check (saved.hasProperty ("toolsCollapsed")
                && saved.hasProperty ("canvasLayersHidden")
                && saved.hasProperty ("showWaveEd")
-               && saved.hasProperty ("showEnvEd"),
+               && saved.hasProperty ("showEnvEd")
+               && saved.hasProperty ("snapToGeometry")
+               && (bool) saved.getProperty ("snapToGeometry", false),
                "collapse: the session settings carry the collapse controls");
 
         collapseBtn->setToggleState (false, juce::dontSendNotification);
@@ -3333,10 +3411,12 @@ void upic::runCollapseChecks (upic::SelfTest& t)
                && SelfTestAccess::waveEditorVisible (mc)
                && SelfTestAccess::envelopeEditorVisible (mc)
                && score->getShowGrid() && score->getShowGuides()
-               && score->getShowHints(),
+               && score->getShowHints() && score->getSnapToGeometry(),
                "collapse: the controls return the shell to its normal view");
 
         mc.sessionSettingsFromVar (saved);
+        auto* geoRound = dynamic_cast<juce::ToggleButton*> (find ("snapToGeoBtn"));
+        auto* geoRoundTip = dynamic_cast<ToolOptionsPopup*> (find ("toolOptionsPopup"));
         check (SelfTestAccess::toolsCollapsed (mc)
                && SelfTestAccess::canvasLayersHidden (mc)
                && panelsBtn->getToggleState()
@@ -3345,7 +3425,10 @@ void upic::runCollapseChecks (upic::SelfTest& t)
                && ! SelfTestAccess::waveEditorVisible (mc)
                && ! SelfTestAccess::envelopeEditorVisible (mc)
                && ! score->getShowGrid() && ! score->getShowGuides()
-               && ! score->getShowHints(),
+               && ! score->getShowHints()
+               && score->getSnapToGeometry()
+               && geoRound != nullptr && geoRound->getToggleState()
+               && geoRoundTip != nullptr && geoRoundTip->getSnapToGeometry(),
                "collapse: a session round trip restores the collapsed state, layers and toggles");
         {
             auto* fileFoldRound = dynamic_cast<juce::Button*> (find ("fileFoldBtn"));
@@ -3365,7 +3448,8 @@ void upic::runCollapseChecks (upic::SelfTest& t)
         check (! SelfTestAccess::waveEditorVisible (mc)
                && ! SelfTestAccess::envelopeEditorVisible (mc)
                && SelfTestAccess::canvasLayersHidden (mc)
-               && ! score->getShowGrid() && ! score->getShowGuides(),
+               && ! score->getShowGrid() && ! score->getShowGuides()
+               && score->getSnapToGeometry(),
                "collapse: expanding after the round trip restores the cards and leaves the closed editors closed");
         {
             auto* fileFoldRound = dynamic_cast<juce::Button*> (find ("fileFoldBtn"));
@@ -3392,7 +3476,7 @@ void upic::runCollapseChecks (upic::SelfTest& t)
         layersBtn->onClick();
         check (! SelfTestAccess::canvasLayersHidden (mc)
                && score->getShowGrid() && score->getShowGuides()
-               && ! score->getShowHints(),
+               && ! score->getShowHints() && score->getSnapToGeometry(),
                "collapse: the layers return after the round trip and Hints stays off");
 
         // a session saved before the four controls existed
@@ -3404,6 +3488,9 @@ void upic::runCollapseChecks (upic::SelfTest& t)
                && ! collapseBtn->getToggleState() && ! layersBtn->getToggleState()
                && score->getShowGrid() && score->getShowGuides()
                && score->getShowHints()
+               && ! score->getSnapToGeometry()
+               && geoRound != nullptr && ! geoRound->getToggleState()
+               && geoRoundTip != nullptr && ! geoRoundTip->getSnapToGeometry()
                && SelfTestAccess::waveEditorVisible (mc)
                && ! SelfTestAccess::envelopeEditorVisible (mc),
                "collapse: an old session without the collapse fields loads uncollapsed");

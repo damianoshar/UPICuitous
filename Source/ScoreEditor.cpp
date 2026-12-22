@@ -96,6 +96,8 @@ void ScoreEditor::bind(upic::Page* p, std::vector<upic::Waveform>* w, double* pl
         if (cutTool) cutTool->cancel();
         if (stampTool) stampTool->cancel();
         if (measureTool) measureTool->cancel();
+        clearGeometrySnapMarker();
+        angleLockedGesture = false;
         drawingZone = false; movingArc = false; scrubbing = false;
         draggingZone = false; zoneHandle = 0; zoneDragId = -1;
         repaint();
@@ -137,6 +139,7 @@ void ScoreEditor::setTool(Tool t)
         if (t != tool && cutTool) cutTool->cancel();
         if (t != tool && stampTool) stampTool->cancel();
         if (t != tool && measureTool) measureTool->cancel();
+        if (t != tool) { clearGeometrySnapMarker(); angleLockedGesture = false; }
         tool = t; if (t != Zone) selectedZone = -1; repaint();
 }
 
@@ -259,7 +262,21 @@ int ScoreEditor::getSelectedZone() const
 { return selectedZone; }
 
 void ScoreEditor::setSnap(bool s)
-{ snap = s; }
+{
+    snap = s;
+    if (! snap) clearGeometrySnapMarker();
+}
+
+void ScoreEditor::setSnapToGeometry (bool on)
+{
+    if (snapToGeometry == on) return;
+    snapToGeometry = on;
+    if (! on) clearGeometrySnapMarker();
+    repaint();
+}
+
+bool ScoreEditor::getSnapToGeometry() const
+{ return snapToGeometry; }
 
 void ScoreEditor::setShowGrid(bool s)
 { showGrid = s; repaint(); }
@@ -282,6 +299,7 @@ void ScoreEditor::setLayer(int m)
         if (shapeInProgress()) cancelShape();
         if (cutTool) cutTool->cancel();
         if (measureTool) measureTool->cancel();
+        clearGeometrySnapMarker();
         scrubbing = false;
         if (onSelect) onSelect(-1);
         repaint();
@@ -566,6 +584,7 @@ void ScoreEditor::mouseMove (const juce::MouseEvent& e)
         if (e.mods.isShiftDown())
             p = clampToPlot (upic::score_tools::constrainAngle45 (polylinePts.back(), p));
         polylineHover = p;
+        updateGeometrySnapHover (p);
         lastMouse = p;
         repaint();
     }
@@ -576,19 +595,189 @@ void ScoreEditor::mouseMove (const juce::MouseEvent& e)
         const auto p = clampToPlot (e.position);
         shapeHover = p;
         lastMouse = p;
+        updateGeometrySnapHover (p);
         updateShapePreview();
         repaint();
     }
 }
 
-void ScoreEditor::quantizeXY(double& t, double& f) const
+void ScoreEditor::quantizeXY(double& t, double& f, bool allowGeometry) const
 {
         if (! page) return;
+        // D7: the geometry magnets win over the coarse grid when a target is
+        // in range; outside the radius the old quantizer runs unchanged.
+        if (allowGeometry && snap && snapToGeometry)
+            if (geometrySnapPoint (t, f, nullptr))
+                return;
         upic::quantizePoint(snap, sieveOn, sieveM, sieveR, timeGrid, stickiness,
                             page->zones, tuning, t, f);
         // v1.33: the page's ambitus - the drawing lives inside the page's
         // interval, so a stroke cannot leave the paper.
         f = juce::jlimit (page->pitchLo, page->pitchHi, f);
+    }
+
+//==============================================================================
+// D7: geometry magnets.
+upic::geom_snap::Scale ScoreEditor::geometrySnapScale() const
+{
+        const auto m = coordinateMapper();
+        upic::geom_snap::Scale sc;
+        const double dur = page != nullptr ? page->durationSec : m.durationSec;
+        sc.pxPerSec = (double) m.plot.getWidth() * timeZoom / std::max (1.0e-6, dur);
+        const double lo = std::log2 (std::max (1.0, m.pitchLo));
+        const double hi = std::log2 (std::max (1.0, m.pitchHi));
+        sc.pxPerLog2 = (double) m.plot.getHeight() * freqZoom / std::max (1.0e-6, hi - lo);
+        sc.radiusPx = upic::geom_snap::kDefaultRadiusPx;
+        return sc;
+    }
+
+void ScoreEditor::buildGeometryTargets (std::vector<upic::geom_snap::Target>& out) const
+{
+        using Kind = upic::geom_snap::Kind;
+        using Target = upic::geom_snap::Target;
+        out.clear();
+        if (page == nullptr) return;
+
+        // The arcs on the current layer: their endpoints are the strongest
+        // targets, their interior points the next.
+        for (const auto& a : page->arcs)
+        {
+            if (a.mode != layer) continue;
+            const size_t n = a.points.size();
+            for (size_t i = 0; i < n; ++i)
+            {
+                const Kind k = (i == 0 || i + 1 == n) ? Kind::arcEndpoint : Kind::arcPoint;
+                out.push_back (Target::point (k, a.points[i].t, a.points[i].freq));
+            }
+        }
+        // The user guides: vertical fixes time, horizontal pitch.
+        for (const auto& g : page->guides)
+            out.push_back (g.vertical ? Target::verticalLine (Kind::guide, g.value)
+                                      : Target::horizontalLine (Kind::guide, g.value));
+        // The playhead.
+        const double ph = playheadNow();
+        if (std::isfinite (ph) && ph >= 0.0 && ph <= page->durationSec)
+            out.push_back (Target::verticalLine (Kind::playhead, ph));
+        // Zone borders: both time edges and both pitch edges.
+        for (const auto& z : page->zones)
+        {
+            const double t0 = std::min (z.t0, z.t1), t1 = std::max (z.t0, z.t1);
+            const double f0 = std::min (z.f0, z.f1), f1 = std::max (z.f0, z.f1);
+            out.push_back (Target::verticalLine (Kind::zoneBorder, t0));
+            out.push_back (Target::verticalLine (Kind::zoneBorder, t1));
+            out.push_back (Target::horizontalLine (Kind::zoneBorder, f0));
+            out.push_back (Target::horizontalLine (Kind::zoneBorder, f1));
+        }
+        // The page's own edges.
+        out.push_back (Target::verticalLine (Kind::pageEdge, 0.0));
+        out.push_back (Target::verticalLine (Kind::pageEdge, page->durationSec));
+        out.push_back (Target::horizontalLine (Kind::pageEdge, page->pitchLo));
+        out.push_back (Target::horizontalLine (Kind::pageEdge, page->pitchHi));
+    }
+
+double ScoreEditor::geometryStickinessAt (double t, double f) const
+{
+        if (page != nullptr)
+            if (const auto* z = upic::zoneAt (page->zones, t, f))
+                return z->effectiveStickiness (stickiness);
+        return juce::jlimit (0.0, 1.0, stickiness);
+    }
+
+bool ScoreEditor::geometrySnapWithTargets (const std::vector<upic::geom_snap::Target>& targets,
+                                           double& t, double& f,
+                                           upic::geom_snap::Result* result) const
+{
+        if (! snap || ! snapToGeometry || page == nullptr || targets.empty())
+            return false;
+        const auto r = upic::geom_snap::snap (targets, t, f, geometrySnapScale());
+        if (! r.snapped) return false;
+        const double stick = geometryStickinessAt (t, f);
+        upic::geom_snap::blend (r, t, f, stick);
+        t = juce::jlimit (0.0, page->durationSec, t);
+        f = juce::jlimit (page->pitchLo, page->pitchHi, f);
+        if (result != nullptr) *result = r;
+        return true;
+    }
+
+bool ScoreEditor::geometrySnapPoint (double& t, double& f,
+                                     upic::geom_snap::Result* result) const
+{
+        if (! snap || ! snapToGeometry || page == nullptr) return false;
+        std::vector<upic::geom_snap::Target> targets;
+        buildGeometryTargets (targets);
+        return geometrySnapWithTargets (targets, t, f, result);
+    }
+
+juce::Point<float> ScoreEditor::snapMeasurePoint (juce::Point<float> p,
+                                                  upic::geom_snap::Kind& kind) const
+{
+        kind = upic::geom_snap::Kind::none;
+        if (! snap || ! snapToGeometry || page == nullptr) return p;
+        double t = xToTime (p.x);
+        double f = yToFreq (p.y);
+        std::vector<upic::geom_snap::Target> targets;
+        buildGeometryTargets (targets);
+        upic::geom_snap::Result r;
+        if (! geometrySnapWithTargets (targets, t, f, &r)) return p;
+        kind = r.target.kind;
+        return { timeToX (t), freqToY (f) };
+    }
+
+void ScoreEditor::showGeometrySnapMarker (const upic::geom_snap::Result& result,
+                                          double t, double f)
+{
+        if (! result.snapped) { clearGeometrySnapMarker(); return; }
+        double mt = result.target.t;
+        double mf = result.target.f;
+        if (result.target.line)
+        {
+            if (result.target.vertical) mf = f;
+            else mt = t;
+        }
+        snapMarkerShown = true;
+        snapMarkerPos = { timeToX (mt), freqToY (mf) };
+        snapMarkerLabel = juce::String (upic::geom_snap::kindName (result.target.kind));
+    }
+
+void ScoreEditor::updateGeometrySnapHover (const juce::Point<float>& pointer)
+{
+        if (! snap || ! snapToGeometry || page == nullptr)
+        {
+            clearGeometrySnapMarker();
+            return;
+        }
+        const double t = xToTime (pointer.x);
+        const double f = yToFreq (pointer.y);
+        std::vector<upic::geom_snap::Target> targets;
+        buildGeometryTargets (targets);
+        const auto r = upic::geom_snap::snap (targets, t, f, geometrySnapScale());
+        if (! r.snapped) { clearGeometrySnapMarker(); return; }
+        showGeometrySnapMarker (r, t, f);
+    }
+
+void ScoreEditor::updateMeasureSnapMarker()
+{
+        clearGeometrySnapMarker();
+        if (! snap || ! snapToGeometry || (! measureShown && ! measureDragging)) return;
+        if (measureSnapB != upic::geom_snap::Kind::none)
+        {
+            snapMarkerShown = true;
+            snapMarkerPos = measureB;
+            snapMarkerLabel = juce::String (upic::geom_snap::kindName (measureSnapB));
+        }
+        else if (measureSnapA != upic::geom_snap::Kind::none)
+        {
+            snapMarkerShown = true;
+            snapMarkerPos = measureA;
+            snapMarkerLabel = juce::String (upic::geom_snap::kindName (measureSnapA));
+        }
+    }
+
+void ScoreEditor::clearGeometrySnapMarker()
+{
+        snapMarkerShown = false;
+        snapMarkerPos = {};
+        snapMarkerLabel = {};
     }
 
 void ScoreEditor::deleteSelected()
@@ -1220,6 +1409,9 @@ void ScoreEditor::paint(juce::Graphics& g)
     s.measureA = measureA;
     s.measureB = measureB;
     s.measureLabel = measureShown ? measureReadoutText() : juce::String();
+    s.snapMarkerShown = snapMarkerShown;
+    s.snapMarkerPos = snapMarkerPos;
+    s.snapMarkerLabel = snapMarkerShown ? snapMarkerLabel : juce::String();
     s.symmetryShowTimeAxis = symmetryShowTimeAxis;
     s.symmetryTimeAxisX = symmetryTimeAxisX;
     s.symmetryShowPitchAxis = symmetryShowPitchAxis;
@@ -1311,7 +1503,17 @@ void ScoreEditor::mouseDown(const juce::MouseEvent& e)
         // gesture owns it until the pointer is released (the bodies are in
         // Source/ScoreEditingTools.h).
         gestureTool = activeTool();
-        if (gestureTool != nullptr) gestureTool->begin (pointerInput (e));
+        if (gestureTool != nullptr)
+        {
+            gestureTool->begin (pointerInput (e));
+            const bool geomTool = (tool == Draw || tool == SineStroke || tool == Line
+                                   || tool == Polyline || tool == Shape);
+            if (geomTool && ! e.mods.isRightButtonDown())
+            {
+                updateGeometrySnapHover (e.position);
+                repaint();
+            }
+        }
     }
 
 void ScoreEditor::mouseDrag(const juce::MouseEvent& e)
@@ -1339,7 +1541,20 @@ void ScoreEditor::mouseDrag(const juce::MouseEvent& e)
         }
 
         // R5.4: the tool that began the gesture follows the pointer.
-        if (gestureTool != nullptr) gestureTool->update (pointerInput (e));
+        if (gestureTool != nullptr)
+        {
+            gestureTool->update (pointerInput (e));
+            if (tool != Measure && (tool == Draw || tool == SineStroke || tool == Line
+                                    || tool == Polyline || tool == Shape))
+            {
+                juce::Point<float> preview = e.position;
+                if (tool == Line && lineAnchor) preview = lastMouse;
+                else if (tool == Polyline && polylineHover) preview = *polylineHover;
+                else if (tool == Shape && shapeHover) preview = *shapeHover;
+                updateGeometrySnapHover (preview);
+                repaint();
+            }
+        }
     }
 
 void ScoreEditor::mouseUp(const juce::MouseEvent& e)
@@ -1384,6 +1599,11 @@ void ScoreEditor::mouseUp(const juce::MouseEvent& e)
         // R5.4: the tool that began the gesture finishes it.
         if (gestureTool != nullptr) gestureTool->end (pointerInput (e));
         gestureTool = nullptr;
+        if (tool != Measure && snapMarkerShown)
+        {
+            clearGeometrySnapMarker();
+            repaint();
+        }
     }
 
 bool ScoreEditor::keyPressed(const juce::KeyPress& k)
@@ -1603,6 +1823,8 @@ void ScoreEditor::cancelInteraction()
         if (cutTool) cutTool->cancel();
         if (stampTool) stampTool->cancel();
         if (measureTool) measureTool->cancel();
+        clearGeometrySnapMarker();
+        angleLockedGesture = false;
         scrubbing = false;
     }
 
@@ -2118,7 +2340,29 @@ double ScoreEditor::minLineLengthSec() const
 
 void ScoreEditor::quantiseArcPoints(upic::Arc& a, const std::vector<bool>& magnetised)
 {
-        for (auto& p : a.points) quantizeXY (p.t, p.freq);
+        // D7: build the geometry targets once for the whole stroke, and note
+        // which points the geometry snapped so the staircase does not double
+        // them. Outside the radius the old quantizer runs unchanged.
+        const bool geometryActive = snap && snapToGeometry && page != nullptr
+                                    && ! angleLockedGesture;
+        std::vector<upic::geom_snap::Target> targets;
+        if (geometryActive) buildGeometryTargets (targets);
+        std::vector<bool> geomSnapped (a.points.size(), false);
+        for (size_t i = 0; i < a.points.size(); ++i)
+        {
+            auto& p = a.points[i];
+            if (geometryActive)
+            {
+                double t = p.t, f = p.freq;
+                if (geometrySnapWithTargets (targets, t, f, nullptr))
+                {
+                    p.t = t; p.freq = f;
+                    geomSnapped[i] = true;
+                    continue;
+                }
+            }
+            quantizeXY (p.t, p.freq);
+        }
 
         // re-sort: the grid can move a point's time
         std::vector<std::pair<double, size_t>> order;
@@ -2127,16 +2371,19 @@ void ScoreEditor::quantiseArcPoints(upic::Arc& a, const std::vector<bool>& magne
         std::stable_sort (order.begin(), order.end());
         std::vector<upic::ArcPoint> sorted;
         std::vector<bool> sortedMag;
+        std::vector<bool> sortedGeom;
         sorted.reserve (a.points.size());
         for (auto& o : order)
         {
             sorted.push_back (a.points[o.second]);
-            sortedMag.push_back (magnetised[o.second]);
+            sortedMag.push_back (o.second < magnetised.size() ? magnetised[o.second] : false);
+            sortedGeom.push_back (o.second < geomSnapped.size() ? geomSnapped[o.second] : false);
         }
 
         // merge the points that landed on the same time
         std::vector<upic::ArcPoint> merged;
         std::vector<bool> mergedMag;
+        std::vector<bool> mergedGeom;
         const double minSpacing = minPointSpacingSec();
         double lastT = -1.0e9;
         for (size_t i = 0; i < sorted.size(); ++i)
@@ -2144,19 +2391,21 @@ void ScoreEditor::quantiseArcPoints(upic::Arc& a, const std::vector<bool>& magne
             if (sorted[i].t <= lastT + minSpacing) continue;
             merged.push_back (sorted[i]);
             mergedMag.push_back (sortedMag[i]);
+            mergedGeom.push_back (sortedGeom[i]);
             lastT = sorted[i].t;
         }
 
         // the staircase: a hold and a jump at every magnetised step. Only a
         // HARD snap makes real stairs - with a soft stick the drawing keeps
         // its intermediate pitches, and freezing them into steps would just
-        // be a jagged copy of the same curve.
+        // be a jagged copy of the same curve. A point snapped to geometry is
+        // a target of its own, never a stair step.
         const bool hard = stickiness > 0.999;
         std::vector<upic::ArcPoint> out;
         out.reserve (merged.size() * 2);
         for (size_t i = 0; i < merged.size(); ++i)
         {
-            if (hard && i > 0 && mergedMag[i]
+            if (hard && i > 0 && mergedMag[i] && ! mergedGeom[i]
                 && std::abs (merged[i].freq - merged[i - 1].freq) > 1e-9)
             {
                 // the corner: the previous pitch holds until this moment
@@ -2420,6 +2669,7 @@ bool ScoreEditor::finishPolyline()
         }
         const auto pts = polylinePts;
         const bool added = commitPolyline (pts);
+        angleLockedGesture = false;
         polylinePts.clear();
         polylineHover.reset();
         if (onArcEditingChanged != nullptr) onArcEditingChanged (false);
@@ -2433,6 +2683,7 @@ void ScoreEditor::cancelPolyline()
         if (! polylineInProgress()) return;
         polylinePts.clear();
         polylineHover.reset();
+        angleLockedGesture = false;
         if (onArcEditingChanged != nullptr) onArcEditingChanged (false);
         cancelGesture();
         repaint();
@@ -2616,8 +2867,17 @@ bool ScoreEditor::appendStampCopy (const upic::Arc& source,
 
 upic::measure::Readout ScoreEditor::measureReadout() const
 {
-        return upic::measure::compute (xToTime (measureA.x), yToFreq (measureA.y),
-                                       xToTime (measureB.x), yToFreq (measureB.y));
+        auto r = upic::measure::compute (xToTime (measureA.x), yToFreq (measureA.y),
+                                         xToTime (measureB.x), yToFreq (measureB.y));
+        auto addKind = [&r] (upic::geom_snap::Kind k)
+        {
+            if (k == upic::geom_snap::Kind::none) return;
+            if (! r.snappedTarget.empty()) r.snappedTarget += " + ";
+            r.snappedTarget += upic::geom_snap::kindName (k);
+        };
+        addKind (measureSnapA);
+        addKind (measureSnapB);
+        return r;
     }
 
 juce::String ScoreEditor::measureReadoutText() const
@@ -2633,6 +2893,9 @@ void ScoreEditor::clearMeasure()
         measureDragging = false;
         measureA = {};
         measureB = {};
+        measureSnapA = upic::geom_snap::Kind::none;
+        measureSnapB = upic::geom_snap::Kind::none;
+        clearGeometrySnapMarker();
         repaint();
     }
 

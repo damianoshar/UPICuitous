@@ -162,6 +162,20 @@ struct ToolOptionsPopup : juce::Component
                                        upic::stamp::kMaxMaxCopies, 1.0);
         stampMaxCopiesSlider.setTooltip ("The most copies one stamp gesture may place.");
 
+        // D7: the snap section's geometry magnet toggle (session view
+        // preference, mirrored by the quick toggle in the Tools card).
+        snapToGeometryToggle.setName ("toolSnapToGeometryToggle");
+        snapToGeometryToggle.setButtonText ("Snap to geometry");
+        snapToGeometryToggle.setTooltip ("Snap drawing to arc points, guide lines, the playhead, zone borders and page edges.");
+        upic::buttonIcons::declareToggleRole (snapToGeometryToggle,
+            upic::ui_metrics::control_roles::parameterSwitch,
+            "drawing snaps to nearby geometry",
+            "drawing uses the grid only");
+        snapToGeometryToggle.setColour (juce::ToggleButton::textColourId,
+                                        juce::Colour (upic::text_theme::look().strong));
+        snapToGeometryToggle.setColour (juce::ToggleButton::tickColourId,
+                                        juce::Colour (upic::text_theme::look().accent));
+
         doneBtn.setName ("toolOptionsDoneBtn");
         doneBtn.setButtonText ("Done");
         upic::buttonIcons::declareRole (doneBtn,
@@ -199,6 +213,7 @@ struct ToolOptionsPopup : juce::Component
         addRow (stampSpacingLab, stampSpacingSlider, "Spacing");
         addRow (stampFollowPitchLab, stampFollowPitchToggle, "Follow pitch");
         addRow (stampMaxCopiesLab, stampMaxCopiesSlider, "Max copies");
+        addRow (snapToGeometryLab, snapToGeometryToggle, "Snap");
         addAndMakeVisible (doneBtn);
 
         auto changed = [this]
@@ -239,10 +254,12 @@ struct ToolOptionsPopup : juce::Component
         };
         stampFollowPitchToggle.onClick = changed;
         stampMaxCopiesSlider.onValueChange = changed;
+        snapToGeometryToggle.onClick = changed;
 
         setSettings (upic::draw_shapes::ShapeSettings{});
         setSymmetrySettings (upic::symmetry::SymmetrySettings{});
         setStampSettings (upic::stamp::StampSettings{});
+        setSnapToGeometry (false);
     }
 
     /** The card's rectangle inside the window. */
@@ -375,6 +392,16 @@ struct ToolOptionsPopup : juce::Component
         return upic::stamp::normalise (s);
     }
 
+    void setSnapToGeometry (bool on)
+    {
+        updating = true;
+        snapToGeometryToggle.setToggleState (on, juce::dontSendNotification);
+        updating = false;
+        repaint();
+    }
+
+    bool getSnapToGeometry() const { return snapToGeometryToggle.getToggleState(); }
+
     void paint (juce::Graphics& g) override
     {
         // R5.12: the card's frame is the theme's frame.
@@ -405,7 +432,9 @@ struct ToolOptionsPopup : juce::Component
 
         const int labelW = upic::ui_metrics::labelColumnWide;
         const int rowH = upic::ui_metrics::controlRow;
-        const int gap = upic::ui_metrics::rowGap;
+        // D7: sixteen rows now share the card; the tighter inline gap keeps
+        // every existing row's size and the card's fixed rectangle.
+        const int gap = upic::ui_metrics::inlineGap;
 
         auto placeRow = [&inner, labelW, rowH, gap] (juce::Label& label,
                                                      juce::Component& control)
@@ -431,6 +460,7 @@ struct ToolOptionsPopup : juce::Component
         placeRow (stampSpacingLab, stampSpacingSlider);
         placeRow (stampFollowPitchLab, stampFollowPitchToggle);
         placeRow (stampMaxCopiesLab, stampMaxCopiesSlider);
+        placeRow (snapToGeometryLab, snapToGeometryToggle);
 
         auto buttonRow = inner.removeFromBottom (upic::ui_metrics::overlayButtonRow);
         doneBtn.setBounds (buttonRow.removeFromRight (upic::ui_metrics::overlayOkButtonWidth));
@@ -465,6 +495,7 @@ struct ToolOptionsPopup : juce::Component
     juce::ComboBox stampSpacingModeBox;
     juce::Slider stampSpacingSlider, stampMaxCopiesSlider;
     juce::ToggleButton stampFollowPitchToggle;
+    juce::ToggleButton snapToGeometryToggle;
     juce::TextButton doneBtn;
 
 private:
@@ -488,6 +519,7 @@ private:
     juce::Label kindLab, cyclesLab, phaseLab, seedLab, walkStepLab, directionLab;
     juce::Label symmetryLab, axisToggleLab, axisTimeLab, axisPitchLab, harmonicsLab;
     juce::Label stampSpacingModeLab, stampSpacingLab, stampFollowPitchLab, stampMaxCopiesLab;
+    juce::Label snapToGeometryLab;
     double stampSecondsValue = 0.5;
     int stampStepsValue = 1;
     bool updating = false;
