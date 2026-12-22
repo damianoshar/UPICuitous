@@ -1313,6 +1313,47 @@ void upic::runEditingToolChecks (SelfTest& t)
         check (rig.editsStarted == 1, "D12 repeating a no-op reduction adds no undo step");
     }
 
+    {
+        auto app = std::make_unique<MainComponent> (true);
+        app->setSize (1280, 800);
+        const auto fixture = juce::JSON::parse (
+            R"({"pages":[{"duration":4,"arcs":[{"id":1,"points":[{"t":0,"f":100},{"t":2,"f":400}]},)"
+            R"({"id":2,"points":[{"t":0,"f":220},{"t":2,"f":660}]},)"
+            R"({"id":3,"mode":1,"points":[{"t":0,"f":110}]}]}]})");
+        const bool loaded = app->loadFromVar (fixture);
+        check (loaded && app->pageForTest().arcs.size() == 3, "D13 the interpolation shell fixture loads");
+        if (loaded && app->pageForTest().arcs.size() == 3)
+        {
+            auto& canvas = SelfTestAccess::scoreEditor (*app);
+            canvas.setTool (ScoreEditor::Select);
+            canvas.setSelectedArcs ({ 1, 2 });
+            const auto pub = app->modelSnapshotPublishCount();
+            const auto depth = app->undoDepth();
+            const auto revision = SelfTestAccess::document (*app).revision();
+            const auto original = upic::Arc::geometryFingerprint (app->pageForTest().arcs[0].points);
+            SelfTestAccess::setSelectedInterpolation (canvas, upic::Arc::monotone);
+            const auto& arcs = app->pageForTest().arcs;
+            check (arcs[0].interp == upic::Arc::monotone && arcs[1].interp == upic::Arc::monotone
+                      && arcs[2].interp == upic::Arc::linear
+                      && upic::Arc::geometryFingerprint (arcs[0].points) == original
+                      && app->undoDepth() == depth + 1 && app->modelSnapshotPublishCount() == pub + 1
+                      && SelfTestAccess::document (*app).revision() == revision + 1,
+                   "D13 changing interpolation commits the selected arcs in one undo step and publication");
+            auto& publisher = SelfTestAccess::snapshotPublisher (*app);
+            const auto* snapshot = publisher.take();
+            check (snapshot && snapshot->pages[(size_t) SelfTestAccess::currentPage (*app)].arcs[1].interp == upic::Arc::monotone,
+                   "D13 the playback snapshot carries interpolation by value");
+            publisher.retireReader();
+            SelfTestAccess::setSelectedInterpolation (canvas, upic::Arc::monotone);
+            check (app->undoDepth() == depth + 1 && app->modelSnapshotPublishCount() == pub + 1,
+                   "D13 selecting the current mode opens no edit");
+            app->undo();
+            check (app->pageForTest().arcs[0].interp == upic::Arc::linear
+                       && app->pageForTest().arcs[1].interp == upic::Arc::linear && app->undoDepth() == depth,
+                   "D13 undo restores both selected arc modes");
+        }
+    }
+
     // --- the scrub ----------------------------------------------------------------------------
     {
         Rig rig;

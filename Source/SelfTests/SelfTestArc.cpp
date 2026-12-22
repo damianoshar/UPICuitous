@@ -1,4 +1,5 @@
 #include <JuceHeader.h>
+#include "../UpicEngine.h"
 #include "SelfTest.h"
 
 #include <cmath>
@@ -235,6 +236,86 @@ void upic::runArcChecks (upic::SelfTest& t)
                "the cursor follows the time forwards");
         check (std::abs (a.intensityAt (1.5, c) - a.intensityAt (1.5)) < 1e-6f,
                "the cursor reads the pressure as well");
+    }
+
+    {
+        using Arc = upic::Arc;
+        Arc a;
+        a.points = { { 0.0, 100.0, 0.2f }, { 1.0, 400.0, 0.8f }, { 3.0, 800.0, 0.4f } };
+        const upic::Page::SpaceMap identity;
+        const auto expected = [] (double octaves) { return 100.0 * std::pow (2.0, octaves); };
+        const auto near = [] (double x, double y) { return std::abs (x - y) < 1e-8; };
+        const double midpoint[] { 200.0, expected (1.125), 100.0, expected (1.0 + (2.5 - 6.0 / 7.0) / 8.0) };
+        bool exact = true, interior = true, pressure = true, cursors = true;
+        const auto shapeHash = Arc::geometryFingerprint (a.points);
+        for (int mode = Arc::linear; mode <= Arc::monotone; ++mode)
+        {
+            a.interp = mode;
+            Arc::PitchCursor cursor;
+            const auto pitch = [&] (double time) { return UpicEngine::arcPitch (a, time, identity, cursor); };
+            interior = interior && near (pitch (0.5), midpoint[mode]);
+            for (const auto& p : a.points) exact = exact && near (pitch (p.t), p.freq);
+            exact = exact && near (pitch (-1.0), 100.0) && near (pitch (4.0), 800.0);
+            for (const double time : { 0.125, 0.99, 1.0, 1.25, 2.98, 1.0, 0.99, 0.2 })
+                cursors = cursors && pitch (time) == UpicEngine::arcPitch (a, time, identity);
+            pressure = pressure && std::abs (a.intensityAt (0.5, cursor) - 0.5f) < 1e-6f
+                                && std::abs (a.intensityAt (2.0, cursor) - 0.6f) < 1e-6f;
+        }
+        check (interior, "D13 playback matches known nonuniform three-knot interpolation values");
+        check (exact && cursors, "D13 all modes reach the knots and the reversible cursor agrees with random access");
+        check (pressure && Arc::geometryFingerprint (a.points) == shapeHash,
+               "D13 intensity stays linear and interpolation is outside the geometry fingerprint");
+
+        a.interp = Arc::stepped;
+        check (a.freqAt (0.99999) == 100.0 && a.freqAt (1.0) == 400.0 && a.freqAt (2.99999) == 400.0,
+               "D13 stepped pitch holds the left frequency until the next knot");
+        a.interp = Arc::smooth;
+        const double dt = 1e-5;
+        const auto logAt = [&] (double time) { return std::log2 (a.freqAt (time)); };
+        const double before = (logAt (1.0) - logAt (1.0 - dt)) / dt;
+        const double after = (logAt (1.0 + dt) - logAt (1.0)) / dt;
+        check (std::abs (before - 1.0) < 1e-4 && std::abs (after - 1.0) < 1e-4,
+               "D13 nonuniform Catmull-Rom has one continuous tangent at a knot");
+
+        a.points = { { 0.0, 0.1 }, { 0.5, 8000.0 }, { 2.0, 100.0 }, { 3.0, 100.0 }, { 4.0, 500.0 } };
+        a.interp = Arc::monotone;
+        bool staysInside = true;
+        for (size_t s = 1; s < a.points.size(); ++s)
+        {
+            const auto l = a.points[s - 1], r = a.points[s];
+            double previous = l.freq;
+            for (int i = 1; i <= 80; ++i)
+            {
+                const double time = l.t + (r.t - l.t) * (double) i / 80.0;
+                const double value = a.freqAt (time);
+                staysInside = staysInside && value >= std::min (l.freq, r.freq) && value <= std::max (l.freq, r.freq)
+                    && (l.freq < r.freq ? value >= previous : value <= previous);
+                previous = value;
+            }
+        }
+        check (staysInside, "D13 PCHIP stays monotone on rises, falls and flats, including sub-Hz points");
+        a.points = { { 0.0, 100.0 }, { 1.0, 200.0 }, { 1.0, 400.0 }, { 2.0, 800.0 } };
+        check (a.freqAt (1.0) == 200.0 && a.freqAt (1.0 + dt) >= 400.0 && a.freqAt (1.0 - dt) < 200.0,
+               "D13 a repeated time keeps the pitch discontinuity and a deterministic exact-knot value");
+    }
+
+    {
+        using Arc = upic::Arc;
+        Arc arc;
+        const auto absent = decode (encode (arc));
+        check (! encode (arc).hasProperty ("interp") && absent.interp == Arc::linear,
+               "D13 default interpolation is omitted and older arcs remain linear");
+        bool roundTrips = true;
+        for (int mode = Arc::smooth; mode <= Arc::monotone; ++mode)
+        {
+            arc.interp = mode;
+            const auto encoded = encode (arc);
+            roundTrips = roundTrips && (int) encoded.getProperty ("interp", 0) == mode && decode (encoded).interp == mode;
+        }
+        check (roundTrips, "D13 non-default interpolation modes survive codec round trips");
+        check (decode (juce::JSON::parse (R"({"interp":-20})")).interp == Arc::linear
+                   && decode (juce::JSON::parse (R"({"interp":99999999999})")).interp == Arc::monotone,
+               "D13 the codec clamps past both interpolation limits");
     }
 
     // --- the codec: the round trip ----------------------------------------

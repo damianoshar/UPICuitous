@@ -828,6 +828,7 @@ private:
     void dragZoneTo (juce::Point<float> pos);
 
     void showArcMenu(int id);
+    bool setSelectedInterpolation (int mode);
     using BeautifyRanges = std::map<int, std::pair<int, int>>;
     static void addBeautifyMenu (juce::PopupMenu&, bool enabled);
     bool applyBeautify (int command, const BeautifyRanges* ranges = nullptr);

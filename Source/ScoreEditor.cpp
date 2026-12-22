@@ -2647,6 +2647,31 @@ bool ScoreEditor::applyBeautify (int command, const BeautifyRanges* ranges)
         return true;
 }
 
+namespace
+{
+    constexpr int firstInterpolationItem = 90;
+    constexpr const char* interpolationNames[] { "Linear", "Smooth (Catmull-Rom)", "Stepped", "Monotone (PCHIP)" };
+}
+
+bool ScoreEditor::setSelectedInterpolation (int mode)
+{
+        if (! juce::isPositiveAndBelow (mode, (int) std::size (interpolationNames))) return false;
+        if (! page) return true;
+        const auto inScope = [&] (const upic::Arc& arc) { return arcInLayer (arc) && isSel (arc.id); };
+        const auto needsChange = [&] (const upic::Arc& arc) { return inScope (arc) && arc.interp != mode; };
+        if (std::none_of (page->arcs.begin(), page->arcs.end(), needsChange)) return true;
+
+        beginGesture ("Set arc interpolation to " + juce::String (interpolationNames[mode]));
+        {
+            const juce::ScopedLock lock (modelLock != nullptr ? *modelLock : dummyLock);
+            for (auto& arc : page->arcs)
+                if (inScope (arc)) arc.interp = mode;
+        }
+        notify();
+        commitGesture();
+        return true;
+}
+
 void ScoreEditor::showArcMenu(int id)
 {
         touchArc (id);
@@ -2665,6 +2690,15 @@ void ScoreEditor::showArcMenu(int id)
             layout.addItem ((int) entry.command, label, count >= entry.minimumSelection && (! entry.needsGrid || timeGrid > 0.0));
         }
         m.addSubMenu ("Layout", layout, count != 0);
+        juce::PopupMenu interpolation;
+        int commonMode = -1;
+        if (const auto* clicked = findArc (id)) commonMode = clicked->interp;
+        if (page && std::any_of (page->arcs.begin(), page->arcs.end(), [&] (const upic::Arc& arc)
+            { return arcInLayer (arc) && isSel (arc.id) && arc.interp != commonMode; })) commonMode = -1;
+        for (int i = 0; i < (int) std::size (interpolationNames); ++i)
+            interpolation.addItem (firstInterpolationItem + i, interpolationNames[i], true, i == commonMode);
+        m.addSubMenu ("Interpolation", interpolation, ! selArcs.empty());
+
         const auto scope = layoutSelection();
         addBeautifyMenu (m, std::any_of (scope.begin(), scope.end(), [] (const auto* arc) { return arc->points.size() >= 2; }));
         {
@@ -2710,7 +2744,10 @@ void ScoreEditor::showArcMenu(int id)
                     sp->layoutArcs ((LayoutCommand) result);
                 return;
             }
-            if (sp->layoutContext == context && sp->selArcs == selected && sp->applyBeautify (result)) return;
+            if (sp->layoutContext == context && sp->selArcs == selected)
+            {
+                if (sp->applyBeautify (result) || sp->setSelectedInterpolation (result - firstInterpolationItem)) return;
+            }
             switch (result)
             {
                 case 1: sp->duplicateSelected(); break;
