@@ -391,6 +391,20 @@ function Test-CMakeCompilersExist {
 if ($Version) { Set-ProjectVersion $Version }
 Test-VersionSync
 
+# ------------------------------------------------------------ JUCE tree ---
+# KI-001 (H2): the JUCE tree is gitignored, and an external sync once left a
+# damaged VST3 SDK header in it. A damaged tree fails the compile with
+# confusing errors, so check the pinned hashes before spending a build on it.
+Step "JUCE tree"
+try {
+    & (Join-Path $PSScriptRoot "check_juce.ps1")
+    $juceRc = $LASTEXITCODE
+}
+catch {
+    Die "the JUCE tree check failed: $_"
+}
+if ($juceRc -ne 0) { Die "the JUCE tree check failed (see known-issues.yaml, KI-001)" }
+
 # ---------------------------------------------------- dependency boundaries ---
 # The refactoring plan's adaptation of the review's "enforce the dependency
 # rules": the Windows gate does not build through the root CMake file, so the
