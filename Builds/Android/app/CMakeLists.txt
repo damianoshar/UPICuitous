@@ -5412,6 +5412,72 @@ if( JUCE_BUILD_CONFIGURATION MATCHES "RELEASE" )
     target_compile_options( ${BINARY_NAME} PRIVATE "-fsigned-char" )
 endif()
 
+# UPIC_ANDROID_GUERRERO: optional Guerrero composition engine. The source
+# tree may be supplied from a sibling checkout; without it the Android build
+# keeps the non-Guerrero shell, like the root CMake build.
+set(GUERRERO_SOURCE_DIR "" CACHE PATH
+    "Path to Guerrero's Source directory (containing guerrero/upic/GuerreroUpicPlan.h)")
+if (NOT GUERRERO_SOURCE_DIR)
+    foreach(_guerrero_candidate
+        "${CMAKE_CURRENT_SOURCE_DIR}/../../../../gurrero/Source"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../../../../guerrero/Source"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../../../../Guerrero/Source")
+        if (EXISTS "${_guerrero_candidate}/guerrero/upic/GuerreroUpicPlan.h")
+            set(GUERRERO_SOURCE_DIR "${_guerrero_candidate}")
+            break()
+        endif()
+    endforeach()
+    if (NOT GUERRERO_SOURCE_DIR)
+        file(GLOB _guerrero_sibling_sources LIST_DIRECTORIES true
+             "${CMAKE_CURRENT_SOURCE_DIR}/../../../../*/Source")
+        foreach(_guerrero_candidate IN LISTS _guerrero_sibling_sources)
+            if (EXISTS "${_guerrero_candidate}/guerrero/upic/GuerreroUpicPlan.h")
+                set(GUERRERO_SOURCE_DIR "${_guerrero_candidate}")
+                break()
+            endif()
+        endforeach()
+    endif()
+endif()
+
+if (GUERRERO_SOURCE_DIR AND EXISTS "${GUERRERO_SOURCE_DIR}/guerrero/upic/GuerreroUpicPlan.h")
+    get_filename_component(GUERRERO_SOURCE_DIR "${GUERRERO_SOURCE_DIR}" ABSOLUTE)
+    message(STATUS "Guerrero: integrating engine from ${GUERRERO_SOURCE_DIR} (Android)")
+    target_include_directories(${BINARY_NAME} PRIVATE
+        "${GUERRERO_SOURCE_DIR}"
+        "${GUERRERO_SOURCE_DIR}/guerrero/third_party")
+    target_compile_definitions(${BINARY_NAME} PRIVATE GUERRERO_INTEGRATION=1)
+    target_sources(${BINARY_NAME} PRIVATE
+        "${GUERRERO_SOURCE_DIR}/guerrero/core/Types.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/core/Curves.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/core/ThreadTransforms.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/core/CompositionIO.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/core/SoundMassRealization.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/core/RhythmicRealization.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/core/GenerationProvenance.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/core/Segmentation.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/core/Modulation.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/core/EventHash.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/core/OfflineRender.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/core/FormalPlan.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/core/FormalSection.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/generator/Generator.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/geometry/Geometry3D.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/geometry/Station3D.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/geometry/PointCloudIO.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/image/Pgm.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/image/Bmp.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/image/Contour.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/core/Spline.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/reduction/Reduction.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/upic/GuerreroUpicPlan.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/upic/CompositionMusicXml.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/upic/MidiExport.cpp"
+        "${GUERRERO_SOURCE_DIR}/guerrero/upic/MidiImport.cpp")
+else()
+    message(WARNING "Guerrero engine not found; the Android build will build without Guerrero integration.")
+    target_compile_definitions(${BINARY_NAME} PRIVATE GUERRERO_INTEGRATION=0)
+endif()
+
 find_library(log "log")
 find_library(android "android")
 find_library(glesv3 "GLESv3")
