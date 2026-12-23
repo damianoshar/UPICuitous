@@ -158,7 +158,7 @@ void MainComponent::preparePublishedVocoderMemory()
     scrubEngine.prepareLiveVocoderMemory (liveVoices);
 }
 
-void MainComponent::publishModelSnapshot()
+void MainComponent::publishModelSnapshot (bool continuous)
 {
     // v1.33.4 (M21): the vocoder's memory is prepared before the snapshot
     // goes out, so an arc that plays through the vocoder finds it there
@@ -227,6 +227,9 @@ void MainComponent::publishModelSnapshot()
 
     // v1.33.4 (M22): the revision this snapshot was built from
     snap->revision = document.revision();
+    // L2: a live drag edit updates the sounding model in place; the reader
+    // must not fade/reset the voices for it.
+    snap->continuous = continuous;
     // R6.2: the publisher owns the handover, the policy and the count. The
     // epoch is what the status timer watches - it moves with every change,
     // so a drag is published while it is drawn. The revision moves once per
@@ -618,6 +621,11 @@ void MainComponent::getNextAudioBlock(const juce::AudioSourceChannelInfo& info)
     bool modelChanged = false;
     const bool playingAtStart = transportActive();
     const bool transportStarting = (transport() == TransportState::starting);
+    // L2: mute-while-dragging is an audio gate, not just a skipped publish.
+    // The voice goes quiet for the duration of the gesture (faded by the
+    // score fade), and the release publishes the final model.
+    const bool dragMuted = muteWhileDragging.load (std::memory_order_relaxed)
+                        && arcEditing.load (std::memory_order_relaxed);
     {
 #if GUERRERO_INTEGRATION
         // A page change or a forward loop wrap re-starts the composition
@@ -852,12 +860,17 @@ void MainComponent::getNextAudioBlock(const juce::AudioSourceChannelInfo& info)
                                            == audioPreviewGenerationFromToken (routeToken);
             renderSampleExtractPreview (*snap, block, extractionRoute ? 1.0 : 0.0);
 
-            // Absorb model edits while stopped (no sound to fade).
-            const auto epoch = document.epoch();
-            modelChanged = (epoch != seenModelEpoch);
+            // L2: the change signal is the snapshot's own epoch. It is
+            // absorbed only when the snapshot carrying the change has been
+            // taken, so the audio never fades ahead of the data. A continuous
+            // publication (a drag in place) swaps the model without the
+            // model-change fade/reset, so it sounds while it is drawn.
+            const auto epoch = snap->epoch;
+            const bool snapshotChanged = (epoch != seenModelEpoch);
             seenModelEpoch = epoch;
+            modelChanged = snapshotChanged && ! snap->continuous;
 
-            if (playingAtStart)
+            if (playingAtStart && ! dragMuted)
             {
                 rendered = true;
                 renderScoreBlock(*snap, SL, SR, n, sr);
@@ -914,7 +927,8 @@ void MainComponent::getNextAudioBlock(const juce::AudioSourceChannelInfo& info)
                 playRate.load (std::memory_order_relaxed)))
             guerreroRenderer.seek (0.0);
 
-        if (guerreroRenderer.render (guerreroSchedule, snap, playingAtStart, n, SL, SR))
+        if (! dragMuted
+            && guerreroRenderer.render (guerreroSchedule, snap, playingAtStart, n, SL, SR))
             rendered = true;
 #endif
     }

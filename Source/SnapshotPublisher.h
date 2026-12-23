@@ -58,6 +58,10 @@ namespace upic
         void publish (ModelSnapshot* snapshot, std::uint64_t epoch,
                       std::uint64_t nowMs)
         {
+            // L2: the snapshot carries the epoch it was built from, so the
+            // audio thread's "the model moved" answer is tied to the
+            // handover that delivered it.
+            snapshot->epoch = epoch;
             handover_.publish (snapshot);
             lastEpoch_ = epoch;
             lastPublishedMs_ = nowMs;

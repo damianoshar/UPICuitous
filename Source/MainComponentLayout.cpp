@@ -722,10 +722,18 @@ void MainComponent::buildScoreArea()
     score.onNotice = [this](const juce::String& m){ flash (m); };
     wireDrawingFeedback (score);
     // v1.33.4 (M22): a drag edits the model in place. The light hook marks
-    // the model as changed, so the status timer publishes it - the full
-    // change callback (which refreshes every combo box) is too heavy to run
-    // on every mouse move.
-    score.onModelEdited = [this]{ markModelChanged(); };
+    // the model as changed so it is counted; L2 also publishes the live drag
+    // immediately when the voice is audible while dragging (no 33 ms timer
+    // wait), and marks the snapshot continuous so the audio swaps the model
+    // without a fade/reset. With mute-while-dragging the publish waits for
+    // the release, and the audio gate keeps the score silent meanwhile.
+    score.onModelEdited = [this]{
+        markModelChanged();
+        smoothGestureEdit = true;
+        if (! (muteWhileDragging.load (std::memory_order_relaxed)
+               && arcEditing.load (std::memory_order_relaxed)))
+            publishModelSnapshot (true);
+    };
     score.onArcEditingChanged = [this](bool editing){
         arcEditing.store(editing, std::memory_order_relaxed);
         // A successful stroke or line calls notify() after it has added the
@@ -736,11 +744,17 @@ void MainComponent::buildScoreArea()
     // v1.33.4 (L15, part 2): the undo transaction. The editor says when a
     // change starts and when it is over; the app keeps the state from
     // before it (one snapshot per gesture - a drag is one undo step).
-    score.onEditStart = [this](const juce::String& what){ beginEdit (what); };
+    score.onEditStart = [this](const juce::String& what){
+        beginEdit (what);
+        smoothGestureEdit = false;
+    };
     score.onEditEnd   = [this]{
         endEdit();
         // v1.36: publish after the commit, not before it.
-        publishModelSnapshot();
+        // L2: a drag's release is still a continuous swap, not a structural
+        // reset; the gesture's final snapshot fades in after a muted drag.
+        publishModelSnapshot (smoothGestureEdit);
+        smoothGestureEdit = false;
     };
     // R5.5: the gesture's third exit. A gesture that was cancelled (the
     // layer switched under it, a pinch took the pointer over) closes its
@@ -750,6 +764,7 @@ void MainComponent::buildScoreArea()
     score.onEditCancel = [this]{
         cancelEdit();
         publishModelSnapshot();
+        smoothGestureEdit = false;
     };
     score.onUndo = [this]{ undo(); };
 #if GUERRERO_INTEGRATION
@@ -3008,18 +3023,30 @@ void MainComponent::wireWorkspaceCanvas (ScoreEditor& ed)
         // intentionally no-op: releasing a drag does not start playback
     };
     // the undo transaction (one gesture, one step)
-    ed.onEditStart = [this](const juce::String& what){ beginEdit (what); };
+    ed.onEditStart = [this](const juce::String& what){
+        beginEdit (what);
+        smoothGestureEdit = false;
+    };
     ed.onEditEnd = [this]{
         endEdit();
-        publishModelSnapshot();
+        // L2: keep a drag's continuous handover across the release.
+        publishModelSnapshot (smoothGestureEdit);
+        smoothGestureEdit = false;
     };
     // R5.5: the gesture's third exit - a cancelled gesture closes its
     // transaction without keeping it.
     ed.onEditCancel = [this]{
         cancelEdit();
         publishModelSnapshot();
+        smoothGestureEdit = false;
     };
-    ed.onModelEdited = [this]{ markModelChanged(); };
+    ed.onModelEdited = [this]{
+        markModelChanged();
+        smoothGestureEdit = true;
+        if (! (muteWhileDragging.load (std::memory_order_relaxed)
+               && arcEditing.load (std::memory_order_relaxed)))
+            publishModelSnapshot (true);
+    };
     ed.onNotice = [this](const juce::String& m){ flash (m); };
     ed.onUndo = [this]{ undo(); };
     ed.onRedo = [this]{ redo(); };

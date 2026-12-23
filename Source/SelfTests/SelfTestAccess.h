@@ -68,6 +68,11 @@ struct SelfTestAccess
     // --- the transport and the sample material ----------------------------
     static void clickPlay (MainComponent& mc) { mc.playBtn.onClick(); }
     static void clickStop (MainComponent& mc) { mc.stopBtn.onClick(); }
+    static void setMuteWhileDragging (MainComponent& mc, bool mute)
+    {
+        mc.muteWhileDragging.store (mute, std::memory_order_relaxed);
+        mc.muteDragBtn.setToggleState (mute, juce::dontSendNotification);
+    }
 
     static void sampleReverse (MainComponent& mc)
     {

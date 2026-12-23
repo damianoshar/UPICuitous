@@ -1018,8 +1018,13 @@ private:
     bool   scrubActive = false;
     bool   scrubAudition = true;            // v1.28: short audio preview while scrubbing
     std::atomic<bool> arcEditing { false }; // an arc is being dragged/drawn
-    std::atomic<bool> muteWhileDragging { true };        // skip model publishes while editing
+    std::atomic<bool> muteWhileDragging { true };        // mute the score while dragging
     std::atomic<int> dragSmoothMs { 20 };              // fade time on release
+    // L2: message-thread state for the open score gesture. An arc dragged in
+    // place publishes while it moves (continuous, no fade/reset); the release
+    // carries the same flag so the final snapshot is not mistaken for a
+    // structural change. Other gestures keep the normal fade/reset.
+    bool smoothGestureEdit = false;
     // R6.3: the token, the ordinary record and the arbitration table have
     // one owner. The shell holds the lifecycle lock across a host boundary;
     // the router holds the epoch and the route lock.
@@ -1942,7 +1947,7 @@ private:
     void refreshBoxes();
     void refreshScoreBinding();
     void updateStatus();
-    void publishModelSnapshot();      // v1.18: message -> audio handover
+    void publishModelSnapshot (bool continuous = false); // v1.18: message -> audio handover
     // WP7: the A/B preview's isolated page and material. It is built on the
     // message thread into the snapshot; the audio thread only reads it.
     void addSampleExtractPreview (ModelSnapshot& snap);

@@ -230,6 +230,14 @@ struct ModelSnapshot : SnapshotBase
     // v1.33.4 (M22): the model revision this snapshot was built from - the
     // status timer publishes only when the revision moved.
     uint64_t revision = 0;
+    // L2: the document epoch this snapshot was built from. The audio thread
+    // compares this (not the live document's counter) against the epoch it
+    // last saw, so a change is heard exactly when the snapshot carrying it
+    // is taken. `continuous` marks a drag edit: the reader swaps the model
+    // without the model-change fade/reset, so a moving arc sounds while it
+    // is drawn instead of stuttering once per mouse move.
+    uint64_t epoch = 0;
+    bool continuous = false;
 
     // WP1: the drawn frequency tables compiled to render-time LUTs. Only the
     // spaces that have a curve get one (the presets stay analytic), so the

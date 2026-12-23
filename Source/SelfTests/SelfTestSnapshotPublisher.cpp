@@ -4,6 +4,7 @@
 #include "SelfTestAccess.h"
 #include "../ModelSnapshot.h"
 #include "../SnapshotPublisher.h"
+#include "../ScoreEditor.h"
 #include "../AllocCounter.h"
 
 //==============================================================================
@@ -257,6 +258,9 @@ void upic::runSnapshotPublisherChecks (upic::SelfTest& t)
         check (publisher.publishCount() == 1,
                "R6.2 the publisher counts the publication",
                juce::String (publisher.publishCount()) + " publication(s)");
+        check (snap->epoch == 7,
+               "R6.2 the publisher stamps the snapshot with its epoch",
+               juce::String ((juce::int64) snap->epoch));
         check (publisher.lastEpoch() == 7,
                "R6.2 the publisher remembers the epoch it published",
                juce::String ((juce::int64) publisher.lastEpoch()));
@@ -396,6 +400,175 @@ void upic::runSnapshotPublisherChecks (upic::SelfTest& t)
                    juce::String (published ? "published" : "did not publish")
                        + " / the publisher says "
                        + (shouldPublish ? "yes" : "no"));
+        }
+    }
+
+    // --- L2: a drag reaches the snapshot and the audio without a timer tick --
+    //
+    // The row was "the score can be up to 33 ms stale while dragging an arc".
+    // Two paths:
+    //   - the voice sounds while dragging (muteWhileDragging off): every live
+    //     edit publishes at once, marked continuous, so the audio swaps the
+    //     model without the model-change fade/reset;
+    //   - the voice is muted while dragging (the default): the snapshot is
+    //     held until the release, the audio is explicitly gated silent while
+    //     the gesture is open, and the release publishes the moved arc
+    //     continuously so the fade back in is not a reset.
+    {
+        const juce::String loud =
+            "{\"master\":1,\"pages\":[{\"duration\":4,\"nextArcId\":2,\"arcs\":["
+            "{\"id\":1,\"mode\":0,\"waveformId\":1,\"envelopeId\":1,\"intensity\":1,"
+            "\"points\":[{\"t\":0,\"f\":220},{\"t\":4,\"f\":220}]}]}]}";
+
+        auto makeRig = [&loud] (bool mute) -> std::unique_ptr<MainComponent>
+        {
+            auto mc = std::make_unique<MainComponent> (true);
+            mc->setSize (1280, 800);
+            mc->prepareToPlay (512, 44100.0);
+            mc->loadFromVar (juce::JSON::parse (loud));
+            // loading a piece restores its own mute-while-dragging preference
+            SelfTestAccess::setMuteWhileDragging (*mc, mute);
+            return mc;
+        };
+
+        auto renderPeak = [] (MainComponent& mc, int blockSize, bool tailOnly)
+        {
+            juce::AudioBuffer<float> out (2, blockSize);
+            out.clear();
+            juce::AudioSourceChannelInfo info (&out, 0, blockSize);
+            mc.getNextAudioBlock (info);
+            float peak = 0.0f;
+            const int from = tailOnly ? blockSize / 2 : 0;
+            for (int c = 0; c < out.getNumChannels(); ++c)
+                for (int i = from; i < blockSize; ++i)
+                    peak = juce::jmax (peak, std::abs (out.getSample (c, i)));
+            return peak;
+        };
+
+        auto settlePlaying = [&renderPeak] (MainComponent& mc)
+        {
+            renderPeak (mc, 512, false);          // absorb the load
+            SelfTestAccess::clickPlay (mc);
+            float peak = 0.0f;
+            for (int i = 0; i < 10; ++i)
+                peak = renderPeak (mc, 512, false);
+            return peak;
+        };
+
+        auto mouseEvent = [] (ScoreEditor& ed, juce::Point<float> pos,
+                             juce::ModifierKeys mods, bool dragged,
+                             juce::Point<float> downPos)
+        {
+            const auto now = juce::Time::getCurrentTime();
+            const auto src = juce::Desktop::getInstance().getMainMouseSource();
+            return juce::MouseEvent (src, pos, mods, 1.0f, 0.0f, 0.0f, 0.0f,
+                                     0.0f, &ed, &ed, now, downPos, now, 1, dragged);
+        };
+
+        {
+            auto mc = makeRig (false);
+            const float steady = settlePlaying (*mc);
+            check (steady > 0.001f,
+                   "L2 the audible-drag test piece sounds before the drag",
+                   juce::String (steady, 4) + " peak");
+
+            auto& ed = SelfTestAccess::scoreEditor (*mc);
+            ed.setTool (ScoreEditor::Select);
+            ed.setSelectedArc (1);
+            const auto from = juce::Point<float> (ed.timeToX (2.0), ed.freqToY (220.0));
+            const auto to = from.translated (0.0f, -60.0f);
+            const double freqBefore = mc->pageForTest().arcs.front().points.front().freq;
+            const auto epochBefore = SelfTestAccess::document (*mc).epoch();
+            const auto pubsBefore = mc->modelSnapshotPublishCount();
+            auto& pub = SelfTestAccess::snapshotPublisher (*mc);
+
+            ed.mouseDown (mouseEvent (ed, from, {}, false, from));
+            check (mc->modelSnapshotPublishCount() == pubsBefore,
+                   "L2 selecting the arc to drag publishes nothing");
+
+            ed.mouseDrag (mouseEvent (ed, to, {}, true, from));
+            check (SelfTestAccess::document (*mc).epoch() > epochBefore,
+                   "L2 the drag moves the model epoch");
+            check (mc->modelSnapshotPublishCount() == pubsBefore + 1,
+                   "L2 the audible drag publishes immediately without a timer tick",
+                   juce::String (mc->modelSnapshotPublishCount() - pubsBefore) + " publish(es)");
+
+            const ModelSnapshot* snap = pub.take();
+            const auto pageIndex = (size_t) SelfTestAccess::currentPage (*mc);
+            check (snap != nullptr && snap->continuous
+                       && snap->epoch == SelfTestAccess::document (*mc).epoch()
+                       && pageIndex < snap->pages.size()
+                       && ! snap->pages[pageIndex].arcs.empty()
+                       && snap->pages[pageIndex].arcs.front().points.front().freq != freqBefore,
+                   "L2 the drag snapshot carries the moved arc and is continuous");
+
+            const float dragTail = renderPeak (*mc, 2048, true);
+            check (dragTail > 0.0005f,
+                   "L2 the audio swaps the continuous snapshot without fading out",
+                   juce::String (dragTail, 5) + " tail peak");
+
+            const auto pubsAtRelease = mc->modelSnapshotPublishCount();
+            ed.mouseUp (mouseEvent (ed, to, {}, false, from));
+            check (mc->modelSnapshotPublishCount() == pubsAtRelease + 1,
+                   "L2 releasing the drag publishes the final snapshot",
+                   juce::String (mc->modelSnapshotPublishCount() - pubsAtRelease) + " publish(es)");
+            const ModelSnapshot* released = pub.take();
+            check (released != nullptr && released->continuous
+                       && released->epoch == SelfTestAccess::document (*mc).epoch(),
+                   "L2 the drag release keeps the continuous handover");
+        }
+
+        {
+            auto mc = makeRig (true);
+            const float steady = settlePlaying (*mc);
+            check (steady > 0.001f,
+                   "L2 the muted-drag test piece sounds before the drag",
+                   juce::String (steady, 4) + " peak");
+
+            auto& ed = SelfTestAccess::scoreEditor (*mc);
+            ed.setTool (ScoreEditor::Select);
+            ed.setSelectedArc (1);
+            const auto from = juce::Point<float> (ed.timeToX (2.0), ed.freqToY (220.0));
+            const auto to = from.translated (0.0f, -60.0f);
+            const double freqBefore = mc->pageForTest().arcs.front().points.front().freq;
+            const auto epochBefore = SelfTestAccess::document (*mc).epoch();
+            const auto pubsBefore = mc->modelSnapshotPublishCount();
+            auto& pub = SelfTestAccess::snapshotPublisher (*mc);
+            const auto lastEpochBefore = pub.lastEpoch();
+
+            ed.mouseDown (mouseEvent (ed, from, {}, false, from));
+            ed.mouseDrag (mouseEvent (ed, to, {}, true, from));
+            check (SelfTestAccess::document (*mc).epoch() > epochBefore
+                       && mc->modelSnapshotPublishCount() == pubsBefore
+                       && pub.lastEpoch() == lastEpochBefore,
+                   "L2 mute-while-dragging holds the snapshot until the release",
+                   juce::String (mc->modelSnapshotPublishCount() - pubsBefore) + " publish(es)");
+
+            const float mutedTail = renderPeak (*mc, 2048, true);
+            check (mutedTail < 1.0e-6f,
+                   "L2 mute-while-dragging silences the score while the arc is dragged",
+                   juce::String (mutedTail, 7) + " tail peak");
+
+            const auto pubsAtRelease = mc->modelSnapshotPublishCount();
+            ed.mouseUp (mouseEvent (ed, to, {}, false, from));
+            check (mc->modelSnapshotPublishCount() == pubsAtRelease + 1
+                       && SelfTestAccess::document (*mc).epoch() > epochBefore,
+                   "L2 the muted drag publishes the moved arc on release",
+                   juce::String (mc->modelSnapshotPublishCount() - pubsAtRelease) + " publish(es)");
+
+            const ModelSnapshot* snap = pub.take();
+            const auto pageIndex = (size_t) SelfTestAccess::currentPage (*mc);
+            check (snap != nullptr && snap->continuous
+                       && snap->epoch == SelfTestAccess::document (*mc).epoch()
+                       && pageIndex < snap->pages.size()
+                       && ! snap->pages[pageIndex].arcs.empty()
+                       && snap->pages[pageIndex].arcs.front().points.front().freq != freqBefore,
+                   "L2 the release snapshot carries the moved arc and is continuous");
+
+            const float releasedTail = renderPeak (*mc, 2048, true);
+            check (releasedTail > 0.0005f,
+                   "L2 the voice returns after the muted drag",
+                   juce::String (releasedTail, 5) + " tail peak");
         }
     }
 }
