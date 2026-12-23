@@ -4,15 +4,18 @@
     "C:\Program Files\VstPlugIns" needs administrator rights, so the copy
     runs elevated (UAC prompt). The script verifies the result: the
     installed binary's SHA-256 must match the build output, and the
-    version resource / moduleinfo must read the expected version.
+    FileVersion, ProductVersion and moduleinfo Version must all read the
+    expected version (the .jucer's version unless -Version is given).
 
     Usage:
-        .\scripts\install_plugin.ps1                 # install (UAC prompt)
-        .\scripts\install_plugin.ps1 -Version 1.18.0 # also check the version
+        .\scripts\install_plugin.ps1                  # install (UAC prompt)
+        .\scripts\install_plugin.ps1 -CheckOnly       # verify the built VST3 only
+        .\scripts\install_plugin.ps1 -Version 1.18.0  # check a specific version
 #>
 [CmdletBinding()]
 param(
-    [string] $Version = ""
+    [string] $Version = "",
+    [switch] $CheckOnly
 )
 
 $ErrorActionPreference = "Stop"
@@ -26,6 +29,22 @@ if (-not (Test-Path $src)) {
     exit 1
 }
 
+# The .jucer is the source of truth for the project version.
+function Get-ProjectVersion {
+    $jucer = Join-Path $root "UPICuitous.jucer"
+    if (-not (Test-Path $jucer)) { return "" }
+    $raw = Get-Content -Path $jucer -Raw
+    $m = [regex]::Match($raw, '<JUCERPROJECT\b[^>]*\bversion="([^"]+)"')
+    if ($m.Success) { return $m.Groups[1].Value }
+    return ""
+}
+
+$expectedVersion = if ($Version) { $Version } else { Get-ProjectVersion }
+if (-not $expectedVersion) {
+    Write-Host "No expected version: pass -Version or put version= in UPICuitous.jucer." -ForegroundColor Red
+    exit 1
+}
+
 # The VST3 is a bundle: the binary with the version resource is inside.
 function Get-PluginBinary([string] $bundle) {
     $inner = Get-ChildItem -LiteralPath (Join-Path $bundle "Contents") -Recurse -File `
@@ -34,8 +53,79 @@ function Get-PluginBinary([string] $bundle) {
     return $bundle
 }
 
+# Every "Version" in moduleinfo.json (the plugin and each class) is checked.
+function Get-ModuleInfoVersions([string] $bundle) {
+    $mi = Join-Path $bundle "Contents\Resources\moduleinfo.json"
+    if (-not (Test-Path $mi)) { return @() }
+    $raw = Get-Content -Path $mi -Raw
+    $versions = @()
+    foreach ($m in [regex]::Matches($raw, '"Version"\s*:\s*"([^"]+)"')) {
+        $versions += $m.Groups[1].Value
+    }
+    return $versions
+}
+
+# FileVersion, ProductVersion and moduleinfo must all agree with the
+# expected version - the DAW reads these to decide whether it has the new
+# plugin, and a stale copy shows the old number.
+function Test-VersionTrio([string] $bin, [string] $bundle, [string] $expected) {
+    $ok = $true
+    $info = (Get-Item -LiteralPath $bin).VersionInfo
+    $fileVer = if ($info.FileVersion) { $info.FileVersion.Trim() } else { "" }
+    $prodVer = if ($info.ProductVersion) { $info.ProductVersion.Trim() } else { "" }
+    $moduleVersions = @(Get-ModuleInfoVersions $bundle)
+    Write-Host "  Expected version: $expected"
+    Write-Host "  FileVersion:      $fileVer"
+    Write-Host "  ProductVersion:   $prodVer"
+    Write-Host "  moduleinfo:       $($moduleVersions -join ', ')"
+    if ($fileVer -ne $expected) {
+        Write-Host "  FileVersion does not match $expected." -ForegroundColor Yellow
+        $ok = $false
+    }
+    if ($prodVer -ne $expected) {
+        Write-Host "  ProductVersion does not match $expected." -ForegroundColor Yellow
+        $ok = $false
+    }
+    if ($moduleVersions.Count -eq 0) {
+        Write-Host "  moduleinfo.json is missing or has no Version." -ForegroundColor Yellow
+        $ok = $false
+    }
+    else {
+        foreach ($v in $moduleVersions) {
+            if ($v -ne $expected) {
+                Write-Host "  moduleinfo Version '$v' does not match $expected." -ForegroundColor Yellow
+                $ok = $false
+                break
+            }
+        }
+    }
+    return $ok
+}
+
 $srcBin = Get-PluginBinary $src
 $srcHash = (Get-FileHash -Path $srcBin -Algorithm SHA256).Hash
+
+# -CheckOnly runs without elevation, so the build can be verified headlessly.
+if ($CheckOnly) {
+    Write-Host "Checking the built VST3 (not installing): $src" -ForegroundColor Cyan
+    if (-not (Test-Path -LiteralPath $srcBin -PathType Leaf)) {
+        Write-Host "The plugin binary is missing: $srcBin" -ForegroundColor Red
+        exit 1
+    }
+    Write-Host "  SHA-256: $srcHash" -ForegroundColor Green
+    if (-not (Test-VersionTrio $srcBin $src $expectedVersion)) {
+        Write-Host "The built plugin's version does not match $expectedVersion." -ForegroundColor Red
+        exit 1
+    }
+    Write-Host "Built plugin verified ($expectedVersion, not installed)." -ForegroundColor Green
+    exit 0
+}
+
+# Refuse to install a build whose own version resource is wrong.
+if (-not (Test-VersionTrio $srcBin $src $expectedVersion)) {
+    Write-Host "The built plugin's version does not match $expectedVersion - not installing." -ForegroundColor Red
+    exit 1
+}
 
 # The copy needs admin rights -> run it elevated and wait for it.
 #
@@ -91,21 +181,9 @@ if ($srcHash -ne $dstHash) {
 }
 Write-Host "  SHA-256 matches: $srcHash" -ForegroundColor Green
 
-$info = (Get-Item $dstBin).VersionInfo
-Write-Host "  FileVersion:    $($info.FileVersion)"
-Write-Host "  ProductVersion: $($info.ProductVersion)"
-
-$mi = Join-Path $dst "Contents\Resources\moduleinfo.json"
-if (Test-Path $mi) {
-    $m = Select-String -Path $mi -Pattern '"Version"\s*:\s*"([^"]+)"' | Select-Object -First 1
-    if ($m) { Write-Host "  moduleinfo:     $($m.Matches[0].Groups[1].Value)" }
-}
-
-if ($Version) {
-    if ($info.ProductVersion -ne $Version) {
-        Write-Host "Expected version $Version, found '$($info.ProductVersion)'." -ForegroundColor Yellow
-        exit 1
-    }
+if (-not (Test-VersionTrio $dstBin $dst $expectedVersion)) {
+    Write-Host "The installed plugin's version does not match $expectedVersion." -ForegroundColor Red
+    exit 1
 }
 
 Write-Host "Installed." -ForegroundColor Green
