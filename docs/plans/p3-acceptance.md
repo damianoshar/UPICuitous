@@ -21,6 +21,15 @@ or a plugin host.
 > structurally verified, not opened in a named application). The sanitizer pass,
 > the device, the plugin host and the profiling records remain **not run**.
 >
+> **Verdicts recorded (2026-12-23, build `62d937e`, app/VST3 0.38.0, observer:
+> Damianos).** The user accepted the **W** real-window visual pass (see
+> `real-window-visual-pass.md` and §4) and the **P** plugin/DAW session in
+> their host (§6): M1 version `0.38.0` visible, transport follow on/off,
+> state save/reopen, multiple instances, L1 granular tick gone, L2 drag
+> behaviour with mute-while-dragging off and on. Device (D), long-session
+> profiling and opening exported MIDI/MusicXML in a named notation application
+> remain not run.
+>
 > The branch was rebased onto `origin/main` (`88f8bb1`) on 2026-12-06; the
 > rebased tree re-passes the headless gate at 4,766 checks.
 
@@ -98,6 +107,14 @@ MIDI and MusicXML were produced and structurally verified but not opened in a
 named DAW or notation application. The observations and the defects fixed on the
 way are in `p3-window-record.md`.
 
+**Result (2026-12-23), build `62d937e` (app 0.38.0, observer: Damianos),
+CMake Guerrero build from `build-local`.** The live-window visual checklist
+in `real-window-visual-pass.md` was accepted (spacing, score legibility,
+colour modes, 3D viewport, export/status text, start/recent/new form,
+playback controls, host compact reflow and hierarchy); no visual defect was
+reported. The earlier item results above stand, and item 5's export opening
+in a named notation application was not part of this pass.
+
 ## 5. Device checklist (Android, low RAM)
 
 Run on a named device and Android version; logcat is captured for each line.
@@ -120,11 +137,23 @@ Run on a named device and Android version; logcat is captured for each line.
 
 1. **Load** in a named DAW; the editor opens and closes; no modal loop blocks the
    host.
-2. **Transport** — follow-host on and off: play/stop/seek align with the DAW; the
+2. **Transport** – follow-host on and off: play/stop/seek align with the DAW; the
    Guerrero schedule starts at the host's beat zero where the policy says so.
-3. **State** — save the project, reopen; the piece, the document and the
+3. **State** – save the project, reopen; the piece, the document and the
    projection are restored; an older state loads without repair.
-4. **Multiple instances** — two instances do not share document state.
+4. **Multiple instances** – two instances do not share document state.
+
+**Result (2026-12-23), build `62d937e`, VST3 0.38.0 installed at
+`C:\\Program Files\\VstPlugIns\\UPICuitous.vst3` (SHA-256
+`584E1E02E9FBD491AC3FD8229F4CB9DAAB4E255C87B92D6A3BF9F4DA12902149`),
+observer: Damianos, class P.** The human plugin-host session accepted items
+1-4 in the user's DAW (host application name not recorded in the sign-off
+note), and the audible checks: the host sees version `0.38.0`; transport
+follow on/off, state save/reopen and independent multiple instances pass;
+the granular pitch tick on a moving sample arc is gone (L1); dragging an arc
+with mute-while-dragging off follows immediately without the 33 ms delay or
+stutter, and with it on silences the voice during the drag and returns at
+release (L2).
 
 ## 7. Profiling
 

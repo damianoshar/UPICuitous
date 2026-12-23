@@ -2,8 +2,10 @@
 
 This record covers the three passes that the headless self-test does not: a
 real audio device, the VST3 build in a validator, and a long-session
-profiling run. The real-window visual verdict and a human plugin-host session
-remain user-driven; everything below runs headlessly.
+profiling run. The real-window visual verdict and the human plugin-host
+session were accepted by the user on 2026-12-23 (build `62d937e`, app/VST3
+0.38.0; see `real-window-visual-pass.md` and `p3-acceptance.md`); everything
+below runs headlessly.
 
 Environment: Windows 11, Visual Studio 18 2026 (MSVC 14.52), JUCE 8.0.16,
 Realtek(R) Audio through Windows Audio.
@@ -72,8 +74,12 @@ cmake --build Builds/Plugin --config Release --target UPICuitousPluginSmokeTest 
 & Builds/Plugin/UPICuitousPluginSmokeTest_artefacts/Release/UPICuitousPluginSmokeTest.exe
 ```
 
-A human session in a named host (Cubase, Reaper, Live) is still required for
-the audible/desktop verdict.
+**Human host verdict (2026-12-23, build `62d937e`, VST3 0.38.0, observer:
+Damianos): pass.** The user loaded the installed plugin in their DAW host
+(host application name not recorded in the sign-off note) and accepted the
+editor, transport follow on/off, state save/reopen, multiple instances and
+the audible L1/L2 checks. The host name is the one detail still worth
+adding if the record is ever published as a named-host P record.
 
 **Result: pass.** pluginval reports `SUCCESS` at strictness 5 (stereo in/out,
 bus layouts listed and restored), and the smoke test passes all 38 checks

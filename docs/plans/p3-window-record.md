@@ -1,7 +1,9 @@
 # P3 real-window record (stand-alone, Windows)
 
-**Class:** W (real window)
-**Build:** UPICuitous 0.38.0, host `0856389` (Release, `UPIC_ALLOW_TEST_HOOKS=ON`)
+**Class:** W (real window) and P (plugin host, added 2026-12-23)
+**Build:** UPICuitous 0.38.0, host `0856389` (Release, `UPIC_ALLOW_TEST_HOOKS=ON`);
+visual/plugin verdicts re-run on host `62d937e`, app/VST3 0.38.0 (CMake Guerrero
+build from `build-local` and the installed VST3)
 **Engine:** `1cc5b58` (`gurrero`, master)
 **Date:** 2026-12-03 to 2026-12-05
 **Observer:** Damianos
@@ -27,6 +29,26 @@ A line is filled only from a W observation on this build. Anything not run stays
 | 5 | Export (MIDI + MusicXML, the inspector's losses, open in a named DAW and notation app) | partial | The inspector opened and listed the arcs/notes and the loss matrix. Both files wrote: the MIDI is format 1 — a tempo track plus five `Arc N (Osc)` tracks, 120 BPM, 480 ppq, 82 note-ons; the MusicXML is five parts × 15 measures of 4/4 at 120 BPM, 125 pitched notes and 24 rests. The extra pitched notes over the MIDI's 82 are the documented bar-crossing ties (86 tie elements = 43 continuations). Opening the files in a named DAW/notation app was **not run**. |
 | 6 | Files (save/reopen with projected arcs, sidecar + provenance survive, failed load leaves state) | pass | Saved a piece with the projected arcs and reopened it: the arcs, the document sidecar and the provenance survive. Opening a broken file is refused and the piece is kept; the refusal now shows a warning dialog (`226a253`) rather than only a four-second status line. |
 | 7 | Keyboard and focus (shortcut map, overlay focus, no typing leaks to the canvas) | pass | Space toggles play/stop (`0856389` — it was never bound); Ctrl+Z / Ctrl+Shift+Z, Ctrl+A and Del work. Typing in a workbench text box stays in the box, Escape closes the workbench, and the Audio and MIDI + OSC overlays take focus and dismiss cleanly. |
+
+## 6b. Plugin session (class P, 2026-12-23)
+
+Run on build `62d937e` (app/VST3 0.38.0, observer: Damianos; host application
+name not recorded in the sign-off note), installed VST3 at
+`C:\Program Files\VstPlugIns\UPICuitous.vst3` (SHA-256
+`584E1E02E9FBD491AC3FD8229F4CB9DAAB4E255C87B92D6A3BF9F4DA12902149`).
+
+| # | Item | Result | Notes |
+|---|---|---|---|
+| 1 | Load in a named host (M1) | pass | Host sees version `0.38.0`; editor opens and closes, no modal loop blocks the host. |
+| 2 | Transport | pass | Follow-host off and on: play/stop/seek align with the DAW and the score. |
+| 3 | State | pass | Save/reopen restores the piece, document and projection. |
+| 4 | Multiple instances | pass | Two instances keep independent document state. |
+| 5 | Granular pitch tick (L1) | pass | Moving-pitch sample arc in granular mode: tick gone; varispeed/vocoder unchanged as reference. |
+| 6 | Arc drag (L2) | pass | mute-while-dragging off: immediate follow, no 33 ms lag or fade; on: voice silences during drag and returns at release. |
+
+This session shares the 2026-12-23 human verdict with the live-window visual
+pass in `real-window-visual-pass.md`; both were accepted with no defect
+reported.
 
 ## 7. Profiling records
 

@@ -55,20 +55,20 @@ size (no window-manager clamping).
   at 1440 (score background dominates) with 3.9% bright text/notes; the host
   frames are about 67% dark. Neither capture is an empty window.
 
-## Human checklist (still open)
+## Human checklist (passed 2026-12-23)
 
 Open the six PNGs and the live windows and judge:
 
-- [ ] Spacing and alignment of the top bar, layer toggles and tabs.
-- [ ] Score legibility: note heads, stems, labels, staff at 100% and after
+- [x] Spacing and alignment of the top bar, layer toggles and tabs.
+- [x] Score legibility: note heads, stems, labels, staff at 100% and after
       zooming the window.
-- [ ] The five colour modes and their contrast against the score background.
-- [ ] The 3D station viewport: point size/depth, axes/grid, rotation feel.
-- [ ] The export report and handoff status text.
-- [ ] Start screen, recent-document list and the new-document form.
-- [ ] Playback controls: playhead slider, position label and score playhead.
-- [ ] Host compact reflow at 1024x700 (the token drop above).
-- [ ] Overall colour, typography and visual hierarchy.
+- [x] The five colour modes and their contrast against the score background.
+- [x] The 3D station viewport: point size/depth, axes/grid, rotation feel.
+- [x] The export report and handoff status text.
+- [x] Start screen, recent-document list and the new-document form.
+- [x] Playback controls: playhead slider, position label and score playhead.
+- [x] Host compact reflow at 1024x700 (the token drop above).
+- [x] Overall colour, typography and visual hierarchy.
 
 ## Verdict
 
@@ -78,3 +78,10 @@ functional groups in compact mode. The **aesthetic verdict remains human**;
 the checklist above is the sign-off form. No layout defect was fixed in this
 pass because the captures showed no blank regions, clipped window frames or
 missing top-level navigation.
+
+**Human verdict (2026-12-23, build `62d937e`, app 0.38.0, observer:
+Damianos).** Live-window pass accepted: all checklist items passed on the
+CMake Guerrero build from `build-local` (Performance | Lab switch, lab
+layout, score legibility, colour modes, 3D station viewport, export/status
+text, start/recent/new form, playback controls, host compact reflow and
+overall hierarchy). No visual defect was reported.
