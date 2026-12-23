@@ -389,6 +389,45 @@ void upic::runDspChecks (upic::SelfTest& t)
         check(playScrubDiff < 1e-6,
               "granular stretch playback matches scrub",
               "max diff " + juce::String(playScrubDiff, 6));
+
+        // L1: the grain taps integrate the pitch ratio per sample, so a
+        // moving ratio changes the read speed instead of jumping the read
+        // position, and the grain handover stays phase-continuous.
+        {
+            upic::GrainCore core;
+            const double hop = 0.04, uStep = 1.0 / 44100.0;
+            core.prepare(hop, uStep);
+            core.reset(10.0);
+            core.setTimeScale(0.5);
+            bool okSteps = true, okHandover = true;
+            int wraps = 0;
+            for (int i = 0; i < 20000; ++i)
+            {
+                const double ratio = 1.0 + 3.5
+                    * (1.0 + std::sin(2.0 * 3.14159265358979323846 * i / 2000.0));
+                const double a0 = core.tapA(), b0 = core.tapB();
+                core.advance(ratio);
+                const double da = core.tapA() - a0;
+                const double db = core.tapB() - b0;
+                if (std::abs(da - ratio * uStep) < 1e-12)
+                {
+                    // ordinary sample: both taps advance at the ratio
+                    if (std::abs(db - ratio * uStep) > 1e-12) okSteps = false;
+                }
+                else
+                {
+                    // grain boundary: the outgoing A tap becomes the
+                    // incoming B tap, so the crossfade cannot click
+                    ++wraps;
+                    if (std::abs(core.tapB() - (a0 + ratio * uStep)) > 1e-12)
+                        okHandover = false;
+                }
+            }
+            check(okSteps && wraps > 10,
+                  "grain taps integrate a moving pitch ratio",
+                  "wraps " + juce::String(wraps));
+            check(okHandover, "grain boundary hands the outgoing tap to the crossfade");
+        }
     }
 
     // 6. seamless loop preprocessing (reads may cross the seam)

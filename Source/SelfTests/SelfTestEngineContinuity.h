@@ -195,11 +195,10 @@ void upic::runContinuityChecks (upic::SelfTest& t)
             double pk = 0.0;
             for (int i = from; i < total; ++i)
                 pk = juce::jmax(pk, (double) std::abs(o[(size_t) i]));
-            // the sample granular shifts the grain taps while the ratio
-            // moves, which leaves a small (-40 dB) tick at the grain
-            // boundary - the rest must stay clean
-            const double limit = (c.mode == 1 && c.sampleMode == 1) ? 0.02 : 0.005;
-            check(sp.first < limit, juce::String("click hunt (sweep): ") + c.name,
+            // The grain taps integrate the pitch ratio per sample, so a
+            // moving pitch curve no longer ticks at the grain boundary -
+            // the sweep must stay as clean as the fixed-ratio cases.
+            check(sp.first < 0.005, juce::String("click hunt (sweep): ") + c.name,
                   "spike " + juce::String(sp.first, 5) + " @" + juce::String(sp.second)
                   + "  peak " + juce::String(pk, 4));
         }

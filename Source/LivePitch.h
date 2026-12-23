@@ -15,7 +15,12 @@
 //   GrainCore    - overlapping Hann grains: q (the current grain's start)
 //                  advances at 1x by `hop`, the reads inside a grain run at
 //                  `ratio`; the caller reads the two taps, mixes them with
-//                  crossfadeWeight() and advance()s.
+//                  crossfadeWeight() and advance()s. The read positions are
+//                  integrated per sample (aPos/bPos += ratio * uStep), so a
+//                  moving ratio changes the speed of the read instead of
+//                  jumping it. On a grain boundary the crossfade's outgoing
+//                  tap continues as the incoming tap (bPos = aPos), so the
+//                  grain handover stays phase-continuous.
 //   VocoderCore  - phase vocoder after smbPitchShift (Bernsee), fed one input
 //                  sample per call (`in`, the stream advances at 1x) with the
 //                  current `ratio`; returns the time-aligned output sample.
@@ -104,9 +109,11 @@ public:
         uStep = uStepPerSample;
         u = 0.0;
         q = 0.0;
+        aPos = 0.0;
+        bPos = 0.0;
     }
 
-    void reset(double anchor) { q = anchor; u = 0.0; }
+    void reset(double anchor) { q = anchor; u = 0.0; aPos = anchor; bPos = anchor; }
 
     // Scale the grain-start timeline (1.0 = normal material speed; negative
     // values read backwards). The read inside the grain still runs at the
@@ -126,37 +133,53 @@ public:
     }
     double getHop() const { return hop; }
 
-    double tapA(double ratio) const { return q + u * ratio; }
-    double tapB(double ratio) const { return tapA(ratio) + (ratio - 1.0) * hop; }
-    // Crossfade tap for a grain-start timeline that advances at `scale`
-    // instead of 1x: at the grain boundary the current grain's tapA meets
-    // the next grain's tapB, so the crossfade stays continuous (no click).
-    double tapBForScale(double ratio, double scale) const
-    {
-        return tapA(ratio) + (ratio - scale) * hop;
-    }
+    double tapA() const { return aPos; }
+    double tapB() const { return bPos; }
     float crossfadeWeight() const
     {
         return (float) (0.5 - 0.5 * std::cos(kPi * u / hop));
     }
 
-    void advance()
+    // Advances the two read taps by `ratio` output samples and the crossfade
+    // phase by one. On the grain boundary the outgoing tap (A, weight 1)
+    // becomes the incoming tap (B, weight 0), so the crossfade is seamless
+    // even while the ratio moves; the next grain then starts at q.
+    void advance(double ratio)
     {
+        aPos += ratio * uStep;
+        bPos += ratio * uStep;
         u += uStep;
-        if (u >= hop) { u -= hop; q += hop * qScale; }
+        if (u >= hop)
+        {
+            u -= hop;
+            bPos = aPos;
+            q += hop * qScale;
+            // the boundary fell between two samples: the next grain has
+            // already read `u` into its window (u is the overshoot)
+            aPos = q + ratio * u;
+        }
     }
 
-    // Hold the current grain: the read position inside the grain advances,
-    // but the grain start (q) stays put, so the same short window repeats.
-    void advanceHold()
+    // Hold the current grain: the grain start (q) stays put, so the same
+    // short window repeats, while the reads inside the grain still advance
+    // at `ratio` and the handover stays phase-continuous.
+    void advanceHold(double ratio)
     {
+        aPos += ratio * uStep;
+        bPos += ratio * uStep;
         u += uStep;
-        if (u >= hop) u -= hop;
+        if (u >= hop)
+        {
+            u -= hop;
+            bPos = aPos;
+            aPos = q + ratio * u;
+        }
     }
 
 private:
     static constexpr double kPi = 3.14159265358979323846;
     double hop = 1764.0, uStep = 1.0, u = 0.0, q = 0.0, qScale = 1.0;
+    double aPos = 0.0, bPos = 0.0;   // integrated read positions of the two taps
 };
 
 //==============================================================================
@@ -209,9 +232,9 @@ public:
                         ? srcHop / std::max(1.0, ratio) : fixedHop);
 
         const float wA = core.crossfadeWeight();
-        const float out = wA * readLiveRing(ringA, ringB, size, writeEnd, core.tapA(ratio))
-                        + (1.0f - wA) * readLiveRing(ringA, ringB, size, writeEnd, core.tapB(ratio));
-        core.advance();
+        const float out = wA * readLiveRing(ringA, ringB, size, writeEnd, core.tapA())
+                        + (1.0f - wA) * readLiveRing(ringA, ringB, size, writeEnd, core.tapB());
+        core.advance(ratio);
         return out;
     }
 

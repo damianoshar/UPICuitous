@@ -1180,9 +1180,9 @@ void UpicEngine::renderSampleArc(const upic::Arc& arc, const upic::SampleSlot& s
                 // granular: the grain-start timeline follows the arc x-axis;
                 // the reads inside the grains run at `ratio` for pitch
                 const float wA = v.grain.crossfadeWeight();
-                const double pa = v.grain.tapA(ratio);
-                const double pb = v.grain.tapBForScale(ratio, timeScale);
-                if (freeze) v.grain.advanceHold(); else v.grain.advance();
+                const double pa = v.grain.tapA();
+                const double pb = v.grain.tapB();
+                if (freeze) v.grain.advanceHold(ratio); else v.grain.advance(ratio);
                 s = wA * readMaterial(smp, pa, mirrored) + (1.0f - wA) * readMaterial(smp, pb, mirrored);
             }
             else if (mode == 2)
@@ -1203,9 +1203,9 @@ void UpicEngine::renderSampleArc(const upic::Arc& arc, const upic::SampleSlot& s
                 // at the pitch ratio - the slot keeps its length and only the
                 // pitch shifts. It never maps the slot onto the arc.
                 const float wA = v.grain.crossfadeWeight();
-                const double pa = v.grain.tapA(ratio);
-                const double pb = v.grain.tapBForScale(ratio, timeScale);
-                if (freeze) v.grain.advanceHold(); else v.grain.advance();
+                const double pa = v.grain.tapA();
+                const double pb = v.grain.tapB();
+                if (freeze) v.grain.advanceHold(ratio); else v.grain.advance(ratio);
                 s = wA * readMaterial(smp, pa, mirrored)
                     + (1.0f - wA) * readMaterial(smp, pb, mirrored);
             }
