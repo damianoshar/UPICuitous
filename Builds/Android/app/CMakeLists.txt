@@ -5444,8 +5444,10 @@ if (GUERRERO_SOURCE_DIR AND EXISTS "${GUERRERO_SOURCE_DIR}/guerrero/upic/Guerrer
     message(STATUS "Guerrero: integrating engine from ${GUERRERO_SOURCE_DIR} (Android)")
     target_include_directories(${BINARY_NAME} PRIVATE
         "${GUERRERO_SOURCE_DIR}"
-        "${GUERRERO_SOURCE_DIR}/guerrero/third_party")
-    target_compile_definitions(${BINARY_NAME} PRIVATE GUERRERO_INTEGRATION=1)
+        "${GUERRERO_SOURCE_DIR}/guerrero/third_party"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../../../Source"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../../../CompositionLab")
+    target_compile_definitions(${BINARY_NAME} PRIVATE GUERRERO_INTEGRATION=1 UPIC_LAB_WORKSPACE=1)
     target_sources(${BINARY_NAME} PRIVATE
         "${GUERRERO_SOURCE_DIR}/guerrero/core/Types.cpp"
         "${GUERRERO_SOURCE_DIR}/guerrero/core/Curves.cpp"
@@ -5472,10 +5474,29 @@ if (GUERRERO_SOURCE_DIR AND EXISTS "${GUERRERO_SOURCE_DIR}/guerrero/upic/Guerrer
         "${GUERRERO_SOURCE_DIR}/guerrero/upic/GuerreroUpicPlan.cpp"
         "${GUERRERO_SOURCE_DIR}/guerrero/upic/CompositionMusicXml.cpp"
         "${GUERRERO_SOURCE_DIR}/guerrero/upic/MidiExport.cpp"
-        "${GUERRERO_SOURCE_DIR}/guerrero/upic/MidiImport.cpp")
+        "${GUERRERO_SOURCE_DIR}/guerrero/upic/MidiImport.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../../../CompositionLab/CompositionLabComponent.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../../../CompositionLab/CompositionLabDocument.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../../../CompositionLab/DocumentHistory.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../../../CompositionLab/ExportPanel.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../../../CompositionLab/GeneratorLabPanel.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../../../CompositionLab/ImageDecode.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../../../CompositionLab/LabWorkspace.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../../../CompositionLab/ModulationPanel.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../../../CompositionLab/PlaybackEngine.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../../../CompositionLab/RecentDocuments.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../../../CompositionLab/ReductionPanel.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../../../CompositionLab/ScoreColours.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../../../CompositionLab/ScoreView.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../../../CompositionLab/StarterComposition.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../../../CompositionLab/StartScreen.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../../../CompositionLab/Station3DPanel.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../../../CompositionLab/Station3DView.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../../../CompositionLab/VoiceDashboardPanel.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../../../CompositionLab/VoiceStats.cpp")
 else()
     message(WARNING "Guerrero engine not found; the Android build will build without Guerrero integration.")
-    target_compile_definitions(${BINARY_NAME} PRIVATE GUERRERO_INTEGRATION=0)
+    target_compile_definitions(${BINARY_NAME} PRIVATE GUERRERO_INTEGRATION=0 UPIC_LAB_WORKSPACE=0)
 endif()
 
 find_library(log "log")
