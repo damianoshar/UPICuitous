@@ -118,7 +118,7 @@ namespace upic::reference_image
             return {};
         }
         juce::MemoryBlock data;
-        stream->readIntoMemoryBlock (data, (juce::ssize_t) maxFileBytes + 1);
+        stream->readIntoMemoryBlock (data, maxFileBytes + 1);
         const auto size = data.getSize();
         if (size > (size_t) maxFileBytes)
         {
