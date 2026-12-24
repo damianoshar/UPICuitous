@@ -136,6 +136,7 @@ MainComponent::MainComponent(bool pluginMode)
             upic::ui_metrics::surfaces::workbenchSidebarMaxWidth,
             workbenchDragStartWidth - deltaX);
         resized();
+        saveSessionSettings();
     };
     workbenchSplitter.onReset = [this]
     {

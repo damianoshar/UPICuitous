@@ -3810,6 +3810,97 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
                  "Guerrero workbench: it is a child of the window",
                  workbench.getParentComponent() == nullptr ? juce::String ("no parent")
                                                            : juce::String ("attached"));
+
+        // --- W6: the sidebar splitter resizes and remembers its width -------
+        {
+            const int initialWidth = wb.workbenchSidebarWidth();
+            t.check (SelfTestAccess::workbenchSplitterVisible (wb)
+                         && initialWidth > 0,
+                     "Guerrero workbench: the sidebar splitter is visible when docked");
+            SelfTestAccess::workbenchSidebarDragStart (wb);
+            SelfTestAccess::workbenchSidebarDragBy (wb, 70);
+            const int draggedWidth = wb.workbenchSidebarWidth();
+            t.check (draggedWidth == initialWidth - 70
+                         && draggedWidth >= upic::ui_metrics::surfaces::workbenchSidebarMinWidth
+                         && draggedWidth <= upic::ui_metrics::surfaces::workbenchSidebarMaxWidth
+                         && workbench.getWidth() == draggedWidth
+                         && (int) wb.sessionSettingsToVar()
+                                     .getProperty ("workbenchSidebarWidth", 0) == draggedWidth,
+                     "Guerrero workbench: dragging the splitter resizes the sidebar and remembers the width",
+                     juce::String (initialWidth) + " -> " + juce::String (draggedWidth));
+
+            SelfTestAccess::workbenchSidebarDragStart (wb);
+            SelfTestAccess::workbenchSidebarDragBy (wb, 5000);
+            t.check (wb.workbenchSidebarWidth()
+                         == upic::ui_metrics::surfaces::workbenchSidebarMinWidth,
+                     "Guerrero workbench: a drag past the left edge clamps at the sidebar minimum",
+                     juce::String (wb.workbenchSidebarWidth()));
+            SelfTestAccess::workbenchSidebarDragStart (wb);
+            SelfTestAccess::workbenchSidebarDragBy (wb, -5000);
+            t.check (wb.workbenchSidebarWidth()
+                         == upic::ui_metrics::surfaces::workbenchSidebarMaxWidth,
+                     "Guerrero workbench: a drag past the right edge clamps at the sidebar maximum",
+                     juce::String (wb.workbenchSidebarWidth()));
+
+            // Settle on a remembered mid-band width.
+            SelfTestAccess::workbenchSidebarDragStart (wb);
+            SelfTestAccess::workbenchSidebarDragBy (wb,
+                wb.workbenchSidebarWidth() - 340);
+            const int rememberedWidth = wb.workbenchSidebarWidth();
+            const auto openSession = wb.sessionSettingsToVar();
+
+            // Hide via the workbench's own Hide callback.
+            workbench.onClose();
+            t.check (! workbench.isVisible()
+                         && ! SelfTestAccess::workbenchSplitterVisible (wb)
+                         && wb.workbenchSidebarWidth() == 0
+                         && ! wb.workbenchSidebarOpenForTest()
+                         && ! (bool) wb.sessionSettingsToVar()
+                                      .getProperty ("workbenchSidebarOpen", true),
+                     "Guerrero workbench: Hide closes the sidebar and remembers the hidden state");
+
+            // A fresh shell reading the saved session gets the same width and
+            // open state back.
+            auto restoredOwner = std::make_unique<MainComponent> (true);
+            auto& restored = *restoredOwner;
+            restored.setSize (1280, 800);
+            restored.sessionSettingsFromVar (
+                juce::JSON::parse (juce::JSON::toString (openSession)));
+            restored.showGuerreroWorkbench();
+            t.check (restored.workbenchSidebarOpenForTest()
+                         && restored.guerreroWorkbenchForTest().isVisible()
+                         && SelfTestAccess::workbenchSplitterVisible (restored)
+                         && restored.workbenchSidebarWidth() == rememberedWidth
+                         && restored.guerreroWorkbenchForTest().getWidth()
+                                == rememberedWidth
+                         && (int) restored.sessionSettingsToVar()
+                                        .getProperty ("workbenchSidebarWidth", 0)
+                                == rememberedWidth,
+                     "Guerrero workbench: the remembered width and open state survive a session reload",
+                     juce::String (restored.workbenchSidebarWidth()) + " / "
+                         + juce::String (rememberedWidth));
+
+            auto hiddenOwner = std::make_unique<MainComponent> (true);
+            auto& hidden = *hiddenOwner;
+            hidden.setSize (1280, 800);
+            hidden.sessionSettingsFromVar (wb.sessionSettingsToVar());
+            t.check (! hidden.workbenchSidebarOpenForTest()
+                         && ! hidden.guerreroWorkbenchForTest().isVisible()
+                         && hidden.workbenchSidebarWidth() == 0,
+                     "Guerrero workbench: a hidden sidebar stays hidden on reload");
+
+            // Double-click resets to the default width; restore the shell.
+            SelfTestAccess::workbenchSidebarReset (wb);
+            t.check ((int) wb.sessionSettingsToVar()
+                                 .getProperty ("workbenchSidebarWidth", -1) == 0,
+                     "Guerrero workbench: a splitter double-click resets the remembered width");
+            wb.showGuerreroWorkbench();
+            t.check (wb.workbenchSidebarWidth() == initialWidth,
+                     "Guerrero workbench: the default width returns after a reset",
+                     juce::String (wb.workbenchSidebarWidth()) + " / "
+                         + juce::String (initialWidth));
+        }
+
         t.check (workbench.statusText().contains ("no Guerrero composition loaded"),
                  "Guerrero workbench: the status reports an empty document",
                  workbench.statusText());
@@ -4438,6 +4529,364 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
         dir.deleteRecursively();
     }
 
+    // --- W6: structured workbench editors ----------------------------------
+    {
+        auto w6Owner = std::make_unique<MainComponent> (true);
+        auto& w6 = *w6Owner;
+        w6.setSize (1280, 800);
+        w6.setGuerreroCompositionForTest (c);
+        w6.showGuerreroWorkbench();
+        auto& wb = w6.guerreroWorkbenchForTest();
+        auto& doc = w6.guerreroDocumentForTest();
+        juce::String w6Error;
+
+        t.check (wb.directWritableTextEditorCountForTest() == 0,
+                 "Workbench W6: the workbench exposes no direct writable raw parser editor",
+                 juce::String (wb.directWritableTextEditorCountForTest()));
+
+        // --- Geometry: the typed knots table with Add/Remove/Duplicate ----
+        t.check (wb.knotTableRowCountForTest() == 2
+                     && wb.knotTableColumnCountForTest() == 4
+                     && wb.knotTableCaptionForTest (0) == "Time"
+                     && wb.knotTableCaptionForTest (1) == "log2(Hz)"
+                     && wb.knotTableCaptionForTest (2) == "Amplitude"
+                     && wb.knotTableCaptionForTest (3) == "Flags",
+                 "Workbench W6: the knots table loads the selected curve into typed columns",
+                 wb.knotTableTextForTest());
+
+        t.check (wb.knotTableAddRowForTest() && wb.knotTableRowCountForTest() == 3
+                     && wb.knotTableSetCellForTest (0, 1, "7.25")
+                     && wb.knotTableSetCellForTest (2, 0, "8")
+                     && wb.knotTableSetCellForTest (2, 1, "8.25")
+                     && wb.knotTableSetCellForTest (2, 2, "1"),
+                 "Workbench W6: a knot row can be added and edited cell by cell");
+        const auto knotRevision = doc.revision();
+        const auto knotUndo = doc.undoCount();
+        t.check (wb.applyKnotsFromTable (w6Error)
+                     && doc.revision() == knotRevision + 1
+                     && doc.undoCount() == knotUndo + 1
+                     && doc.composition().envelopes[0].knots.size() == 3
+                     && std::abs (doc.composition().envelopes[0].knots[0].log2Hz - 7.25)
+                            < 1.0e-9
+                     && std::abs (doc.composition().envelopes[0].knots[2].time - 8.0)
+                            < 1.0e-9,
+                 "Workbench W6: the knots table applies as one revision", w6Error);
+        t.check (wb.undoEdit (w6Error)
+                     && doc.composition().envelopes[0].knots.size() == 2
+                     && wb.knotTableRowCountForTest() == 2,
+                 "Workbench W6: one undo restores the curve and the table", w6Error);
+
+        t.check (wb.knotTableDuplicateRowForTest (0)
+                     && wb.knotTableRowCountForTest() == 3
+                     && wb.knotTableRemoveRowForTest (2)
+                     && wb.knotTableRowCountForTest() == 2,
+                 "Workbench W6: a knot row can be duplicated and removed");
+
+        const auto badKnotRevision = doc.revision();
+        wb.knotTableSetCellForTest (0, 1, "oops");
+        t.check (! wb.applyKnotsFromTable (w6Error) && w6Error.isNotEmpty()
+                     && wb.knotTableValidationForTest().isNotEmpty()
+                     && doc.revision() == badKnotRevision,
+                 "Workbench W6: an invalid knot cell is refused inline and changes nothing",
+                 w6Error);
+        wb.knotTableSetCellForTest (0, 1, "6.64385619");
+
+        // --- Layers: the typed meters/phrases/grids/segments tables --------
+        t.check (wb.layerTableRowCountForTest (0) == 0
+                     && wb.layerTableColumnCountForTest (0) == 3
+                     && wb.layerTableColumnCountForTest (1) == 5
+                     && wb.layerTableColumnCountForTest (2) == 3
+                     && wb.layerTableColumnCountForTest (3) == 9,
+                 "Workbench W6: the layers tables declare their typed columns");
+
+        // Meters: add, fill, apply; a repeated measure is refused inline.
+        t.check (wb.layerTableAddRowForTest (0)
+                     && wb.layerTableSetCellForTest (0, 0, 0, "1")
+                     && wb.layerTableSetCellForTest (0, 0, 1, "3")
+                     && wb.layerTableSetCellForTest (0, 0, 2, "4"),
+                 "Workbench W6: a meter row can be added and filled");
+        const auto meterRevision = doc.revision();
+        const auto meterUndo = doc.undoCount();
+        t.check (wb.applyLayerTableForTest (0, w6Error)
+                     && doc.revision() == meterRevision + 1
+                     && doc.undoCount() == meterUndo + 1
+                     && doc.composition().meters.size() == 1
+                     && doc.composition().meters[0].numerator == 3,
+                 "Workbench W6: the meters table applies as one revision", w6Error);
+        t.check (wb.layerTableDuplicateRowForTest (0, 0)
+                     && wb.layerTableRowCountForTest (0) == 2,
+                 "Workbench W6: a meter row can be duplicated");
+        const auto badMeterRevision = doc.revision();
+        t.check (! wb.applyLayerTableForTest (0, w6Error) && w6Error.isNotEmpty()
+                     && wb.layerTableValidationForTest (0).isNotEmpty()
+                     && doc.revision() == badMeterRevision,
+                 "Workbench W6: duplicate meter measures are refused inline", w6Error);
+        t.check (wb.undoEdit (w6Error)
+                     && doc.composition().meters.empty()
+                     && wb.layerTableRowCountForTest (0) == 0,
+                 "Workbench W6: the meters edit undoes and reloads the table", w6Error);
+
+        // Phrases: choice + text cells.
+        t.check (wb.layerTableAddRowForTest (1)
+                     && wb.layerTableSetCellForTest (1, 0, 0, "7")
+                     && wb.layerTableSetCellForTest (1, 0, 1, "articulation")
+                     && wb.layerTableSetCellForTest (1, 0, 2, "1")
+                     && wb.layerTableSetCellForTest (1, 0, 3, "4")
+                     && wb.layerTableSetCellForTest (1, 0, 4, "Opening"),
+                 "Workbench W6: a phrase row can be added and filled with typed fields");
+        const auto phraseRevision = doc.revision();
+        t.check (wb.applyLayerTableForTest (1, w6Error)
+                     && doc.revision() == phraseRevision + 1
+                     && doc.composition().phrases.size() == 1
+                     && doc.composition().phrases[0].id == 7
+                     && doc.composition().phrases[0].kind
+                            == guerrero::PhraseKind::Articulation
+                     && doc.composition().phrases[0].name == "Opening",
+                 "Workbench W6: the phrases table applies its choice and text cells",
+                 w6Error);
+        t.check (wb.undoEdit (w6Error) && doc.composition().phrases.empty(),
+                 "Workbench W6: the phrases edit undoes", w6Error);
+
+        // Grids: a subdivision outside 4..32 is refused inline before apply.
+        t.check (wb.layerTableAddRowForTest (2)
+                     && wb.layerTableSetCellForTest (2, 0, 0, "1")
+                     && wb.layerTableSetCellForTest (2, 0, 1, "1")
+                     && wb.layerTableSetCellForTest (2, 0, 2, "3 4 4 4"),
+                 "Workbench W6: a grid row can be added and filled");
+        const auto badGridRevision = doc.revision();
+        t.check (! wb.applyLayerTableForTest (2, w6Error)
+                     && w6Error.contains ("4..32")
+                     && doc.revision() == badGridRevision,
+                 "Workbench W6: an out-of-range grid subdivision is refused inline",
+                 w6Error);
+        t.check (wb.layerTableSetCellForTest (2, 0, 2, "4 4 4 4"),
+                 "Workbench W6: the grid cell can be corrected");
+        const auto gridRevision = doc.revision();
+        t.check (wb.applyLayerTableForTest (2, w6Error)
+                     && doc.revision() == gridRevision + 1
+                     && doc.composition().rhythmGrids.size() == 1
+                     && doc.composition().rhythmGrids[0].measures.size() == 1
+                     && doc.composition().rhythmGrids[0].measures[0].subdivisions.size() == 4,
+                 "Workbench W6: the grids table applies as one revision", w6Error);
+        t.check (wb.undoEdit (w6Error) && doc.composition().rhythmGrids.empty(),
+                 "Workbench W6: the grids edit undoes", w6Error);
+
+        // Segments: invalid voices refused inline; valid row applies.
+        t.check (wb.layerTableAddRowForTest (3)
+                     && wb.layerTableSetCellForTest (3, 0, 0, "1")
+                     && wb.layerTableSetCellForTest (3, 0, 1, "seg")
+                     && wb.layerTableSetCellForTest (3, 0, 2, "proportional")
+                     && wb.layerTableSetCellForTest (3, 0, 3, "16")
+                     && wb.layerTableSetCellForTest (3, 0, 4, "0")
+                     && wb.layerTableSetCellForTest (3, 0, 5, "2")
+                     && wb.layerTableSetCellForTest (3, 0, 6, "4")
+                     && wb.layerTableSetCellForTest (3, 0, 7, "2")
+                     && wb.layerTableSetCellForTest (3, 0, 8, "0"),
+                 "Workbench W6: a segment row can be added and filled");
+        const auto badSegmentRevision = doc.revision();
+        t.check (! wb.applyLayerTableForTest (3, w6Error)
+                     && w6Error.contains ("1..128")
+                     && doc.revision() == badSegmentRevision,
+                 "Workbench W6: an out-of-range segment voice is refused inline",
+                 w6Error);
+        t.check (wb.layerTableSetCellForTest (3, 0, 8, "1"),
+                 "Workbench W6: the segment voice cell can be corrected");
+        const auto segmentRevision = doc.revision();
+        t.check (wb.applyLayerTableForTest (3, w6Error)
+                     && doc.revision() == segmentRevision + 1
+                     && doc.composition().segmentations.size() == 1
+                     && doc.composition().segmentations[0].name == "seg"
+                     && doc.composition().segmentations[0].sourceVoices.size() == 1
+                     && doc.composition().segmentations[0].sourceVoices[0] == 1,
+                 "Workbench W6: the segments table applies as one revision", w6Error);
+        t.check (wb.undoEdit (w6Error) && doc.composition().segmentations.empty(),
+                 "Workbench W6: the segments edit undoes", w6Error);
+
+        // --- Events: the structured form replaces the raw line parser ------
+        // The fixture already carries its two projection events; the form
+        // adds after them, so the added event is the last in start order.
+        wb.setDocument (&doc);
+        const int eventsBeforeForm = (int) doc.composition().events.size();
+        wb.setEventFormForTest (8, 1, false, 60, 0.8, 1, 2);
+        t.check (wb.eventFieldsTextForTest() == "8 1 60 0.8 1 2",
+                 "Workbench W6: the event form builds canonical text from typed fields",
+                 wb.eventFieldsTextForTest());
+        const auto eventRevision = doc.revision();
+        t.check (wb.addEventFromFormForTest (w6Error)
+                     && doc.revision() == eventRevision + 1
+                     && (int) doc.composition().events.size() == eventsBeforeForm + 1
+                     && doc.composition().events.back().pitch.has_value()
+                     && doc.composition().events.back().pitch->value == 60
+                     && std::abs (doc.composition().events.back().dynamics - 0.8) < 1.0e-9
+                     && doc.composition().events.back().articulation == 1
+                     && doc.composition().events.back().flags == 2,
+                 "Workbench W6: the event form adds one undoable event", w6Error);
+        wb.setEventFormForTest (8, 1, false, 62, 0.5, 0, 0);
+        t.check (wb.editEventFromFormForTest (eventsBeforeForm, w6Error)
+                     && doc.composition().events.back().pitch->value == 62
+                     && std::abs (doc.composition().events.back().dynamics - 0.5) < 1.0e-9,
+                 "Workbench W6: the event form edits the selected event", w6Error);
+        const auto badEventRevision = doc.revision();
+        wb.setEventFormForTest (10, 1, false, 60, 0.8, 0, 0);
+        wb.setEventChordForTest ({ "72", "x" });
+        t.check (! wb.addEventFromFormForTest (w6Error)
+                     && w6Error.contains ("chord")
+                     && doc.revision() == badEventRevision,
+                 "Workbench W6: an invalid chord pitch is refused before the document changes",
+                 w6Error);
+        wb.setEventFormForTest (10, 1, true, 0, 0.8, 0, 0);
+        wb.setEventChordForTest ({ "72" });
+        t.check (! wb.addEventFromFormForTest (w6Error)
+                     && w6Error.contains ("rest")
+                     && doc.revision() == badEventRevision,
+                 "Workbench W6: a rest with chord pitches is refused", w6Error);
+        wb.setEventFormForTest (10, 1, true, 0, 0.8, 0, 0);
+        t.check (wb.addEventFromFormForTest (w6Error)
+                     && (int) doc.composition().events.size() == eventsBeforeForm + 2
+                     && ! doc.composition().events.back().pitch.has_value(),
+                 "Workbench W6: a rest can be added from the structured form", w6Error);
+        t.check (wb.undoEdit (w6Error)
+                     && (int) doc.composition().events.size() == eventsBeforeForm + 1
+                     && doc.composition().events.back().pitch->value == 62,
+                 "Workbench W6: the form edits undo in one step", w6Error);
+
+        // --- Transform form: fixed choice and parameters --------------------
+        wb.setTransformFormForTest (4, 12, 0);
+        t.check (wb.transformParamsTextForTest() == "12",
+                 "Workbench W6: the transform form builds canonical parameters",
+                 wb.transformParamsTextForTest());
+        const auto transformRevision = doc.revision();
+        t.check (wb.transformFormForTest (0, w6Error)
+                     && doc.revision() == transformRevision + 1
+                     && doc.composition().threads[0].transformOperations.size() == 1
+                     && std::abs (doc.composition().threads[0].knots[0].log2Hz
+                                  - (std::log2 (220.0) + 1.0)) < 1.0e-9,
+                 "Workbench W6: the transform form applies one undoable operation",
+                 w6Error);
+        t.check (wb.undoEdit (w6Error), "Workbench W6: the transform form undoes", w6Error);
+        wb.setTransformFormForTest (4, 1.5, 0);
+        const auto badTransformRevision = doc.revision();
+        t.check (! wb.transformFormForTest (0, w6Error)
+                     && w6Error.contains ("whole semitone")
+                     && doc.revision() == badTransformRevision,
+                 "Workbench W6: a fractional transpose is refused before the document changes",
+                 w6Error);
+        wb.setTransformFormForTest (1, 0, 0);
+        t.check (wb.transformParamsTextForTest().isEmpty()
+                     && wb.transformFormForTest (0, w6Error),
+                 "Workbench W6: a parameterless transform uses an empty parameter line",
+                 w6Error);
+        t.check (wb.undoEdit (w6Error), "Workbench W6: the retrograde undoes", w6Error);
+
+        // --- Mass form: structured fields and references --------------------
+        wb.setMassFormForTest (0, 4, 1, 1, { "3" });
+        t.check (wb.massFieldsTextForTest() == "0 4 1 1 3",
+                 "Workbench W6: the mass form builds canonical fields",
+                 wb.massFieldsTextForTest());
+        const auto massRevision = doc.revision();
+        t.check (wb.massFormForTest (0, w6Error)
+                     && doc.revision() == massRevision + 1
+                     && doc.composition().masses[0].duration
+                            == guerrero::RationalBeatTime (4, 1)
+                     && doc.composition().masses[0].threadIds.size() == 1
+                     && doc.composition().masses[0].threadIds[0] == 3,
+                 "Workbench W6: the mass form applies one revision", w6Error);
+        t.check (wb.undoEdit (w6Error), "Workbench W6: the mass form undoes", w6Error);
+
+        wb.setMassFormForTest (0, 4, 1, 1, { "0" });
+        const auto badMassRevision = doc.revision();
+        t.check (! wb.massFormForTest (0, w6Error)
+                     && w6Error.contains ("thread id")
+                     && doc.revision() == badMassRevision,
+                 "Workbench W6: an invalid mass thread id is refused before the document changes",
+                 w6Error);
+        wb.setMassFormForTest (0, 4, 1, 1, { "3" });
+        t.check (! wb.massFormForTest (99, w6Error)
+                     && doc.revision() == badMassRevision,
+                 "Workbench W6: applying a mass form to no mass changes nothing", w6Error);
+
+        // --- Section form: name, window and mass references -----------------
+        wb.setSectionFormForTest ("II", 8, 8, { "10" });
+        t.check (wb.sectionFieldsTextForTest() == "II 8 8 10",
+                 "Workbench W6: the section form builds canonical fields",
+                 wb.sectionFieldsTextForTest());
+        const auto sectionRevision = doc.revision();
+        t.check (wb.sectionFormForTest (0, w6Error)
+                     && doc.revision() == sectionRevision + 1
+                     && doc.composition().sections[0].name == "II"
+                     && doc.composition().sections[0].duration
+                            == guerrero::RationalBeatTime (8, 1)
+                     && doc.composition().sections[0].massIds.size() == 1
+                     && doc.composition().sections[0].massIds[0] == 10,
+                 "Workbench W6: the section form applies one revision", w6Error);
+        t.check (wb.undoEdit (w6Error), "Workbench W6: the section form undoes", w6Error);
+
+        wb.setSectionFormForTest ("Bad name", 0, 8, { "10" });
+        const auto badSectionRevision = doc.revision();
+        t.check (! wb.sectionFormForTest (0, w6Error)
+                     && w6Error.contains ("name")
+                     && doc.revision() == badSectionRevision,
+                 "Workbench W6: a section name with whitespace is refused before the document changes",
+                 w6Error);
+        wb.setSectionFormForTest ("I", 0, 8, { "0" });
+        t.check (! wb.sectionFormForTest (0, w6Error)
+                     && w6Error.contains ("mass id")
+                     && doc.revision() == badSectionRevision,
+                 "Workbench W6: an invalid section mass id is refused before the document changes",
+                 w6Error);
+
+        // --- Rhythm structured controls: grid, yacente, policy, seed --------
+        t.check (wb.rhythmFieldsForTest()
+                     && wb.gridTextForTest() == "6 5 6 4"
+                     && wb.yacenteTextForTest() == "3 2",
+                 "Workbench W6: the rhythm controls hold the structured default grid and yacente",
+                 wb.gridTextForTest() + " / " + wb.yacenteTextForTest());
+        wb.setGridItemsForTest ({ "3", "5", "6", "4" });
+        t.check (! wb.rhythmFieldsForTest()
+                     && wb.rhythmFieldsErrorForTest().contains ("4-32"),
+                 "Workbench W6: a grid subdivision outside 4-32 is refused inline",
+                 wb.rhythmFieldsErrorForTest());
+        wb.setGridItemsForTest ({ "6", "5", "6" });
+        t.check (! wb.rhythmFieldsForTest()
+                     && wb.rhythmFieldsErrorForTest().contains ("four"),
+                 "Workbench W6: a grid of the wrong length is refused inline",
+                 wb.rhythmFieldsErrorForTest());
+        wb.setGridItemsForTest ({ "6", "5", "6", "4" });
+        wb.setYacenteItemsForTest ({ "0" });
+        t.check (! wb.rhythmFieldsForTest()
+                     && wb.rhythmFieldsErrorForTest().contains ("at least 1"),
+                 "Workbench W6: a zero yacente count is refused inline",
+                 wb.rhythmFieldsErrorForTest());
+        wb.setYacenteItemsForTest ({ "3:1", "2:0.5" });
+        wb.setDurationPolicyForTest (2);
+        wb.setRepeatForTest (2);
+        t.check (wb.rhythmFieldsForTest()
+                     && wb.rhythmFieldsErrorForTest().isEmpty()
+                     && wb.yacenteTextForTest() == "3:1 2:0.5",
+                 "Workbench W6: weighted yacente tokens and policy commit cleanly",
+                 wb.rhythmFieldsErrorForTest());
+        wb.setYacenteItemsForTest ({ "3", "2" });
+        wb.setDurationPolicyForTest (0);
+        wb.setRepeatForTest (3);
+
+        // --- Schedule table: typed columns and inline placement validation --
+        wb.setDocument (&doc);
+        t.check (wb.scheduleTableRowCountForTest() == 4,
+                 "Workbench W6: the schedule table loads the four texture segments",
+                 juce::String (wb.scheduleTableRowCountForTest()));
+        t.check (wb.validateScheduleTableForTest (w6Error)
+                     && wb.scheduleTableValidationForTest().isEmpty(),
+                 "Workbench W6: the preset schedule validates", w6Error);
+        wb.scheduleTableSetCellForTest (0, 3, "bad");
+        t.check (! wb.validateScheduleTableForTest (w6Error)
+                     && w6Error.contains ("mass:group")
+                     && wb.scheduleTableValidationForTest().contains ("mass:group"),
+                 "Workbench W6: an invalid schedule placement is refused inline",
+                 w6Error);
+
+        w6.closeGuerreroWorkbench();
+    }
+
     // --- Phase 3: the unified workspace shell -------------------------------
 #if UPIC_LAB_WORKSPACE
     {
@@ -4519,6 +4968,21 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
                      + juce::String ((juce::int64) revision0)),
                  "Lab workspace: the workbench reports the shared document and revision",
                  workbench.statusText());
+
+        // W6: resizing the sidebar survives a workspace switch.
+        SelfTestAccess::workbenchSidebarDragStart (ws);
+        const int wsWidthBefore = ws.workbenchSidebarWidth();
+        SelfTestAccess::workbenchSidebarDragBy (ws, 50);
+        const int wsWidthAfter = ws.workbenchSidebarWidth();
+        ws.showPerformanceWorkspace();
+        t.check (workbench.isVisible()
+                     && wsWidthAfter == wsWidthBefore - 50
+                     && ws.workbenchSidebarWidth() == wsWidthAfter
+                     && workbench.getWidth() == wsWidthAfter,
+                 "Lab workspace: the sidebar width survives a workspace switch",
+                 juce::String (wsWidthBefore) + " -> " + juce::String (wsWidthAfter));
+        ws.showLabWorkspace();
+        SelfTestAccess::workbenchSidebarReset (ws);
         ws.closeGuerreroWorkbench();
         t.check (! workbench.isVisible()
                      && ! ws.workbenchSidebarOpenForTest()

@@ -31,6 +31,8 @@ inline juce::Colour labFieldColour() { return juce::Colour (0xff14161c); }
 inline juce::Colour labOutlineColour() { return juce::Colour (0xff2a2c36); }
 inline juce::Colour labSelectionColour() { return juce::Colour (0xff3a3f52); }
 inline juce::Colour labErrorColour() { return juce::Colour (0xffff9a8a); }
+inline juce::Colour labFocusColour() { return juce::Colour (0xff5a6a9a); }
+inline juce::Colour labHeaderColour() { return juce::Colour (0xff232633); }
 
 //==============================================================================
 // A numeric text field with -/+ step buttons, bounds, decimals and an

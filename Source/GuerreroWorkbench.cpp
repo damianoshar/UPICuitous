@@ -339,6 +339,96 @@ namespace upic
             }
             return text.trimEnd();
         }
+
+        juce::String formatDecimal (double value)
+        {
+            auto s = juce::String (value, 9);
+            if (s.containsChar ('.'))
+            {
+                while (s.endsWithChar ('0'))
+                    s = s.dropLastCharacters (1);
+                if (s.endsWithChar ('.'))
+                    s = s.dropLastCharacters (1);
+            }
+            if (s == "-0")
+                s = "0";
+            return s.isEmpty() ? juce::String ("0") : s;
+        }
+
+        juce::String validateGridToken (const juce::String& text)
+        {
+            const auto t = text.trim();
+            if (t.isEmpty() || ! t.containsOnly ("0123456789"))
+                return "a grid field is not a number";
+            const int n = t.getIntValue();
+            if (n < 4 || n > 32)
+                return "a subdivision is outside 4-32";
+            return {};
+        }
+
+        juce::String validateYacenteToken (const juce::String& text)
+        {
+            const auto t = text.trim();
+            const int colon = t.indexOfChar (':');
+            const auto unitsText = colon >= 0 ? t.substring (0, colon) : t;
+            if (unitsText.isEmpty() || ! unitsText.containsOnly ("0123456789")
+                || unitsText.getIntValue() < 1)
+                return "a yacente count must be at least 1";
+            if (colon >= 0)
+            {
+                const auto weightText = t.substring (colon + 1).trim();
+                char* end = nullptr;
+                const auto utf8 = weightText.toRawUTF8();
+                const double weight = std::strtod (utf8, &end);
+                if (weightText.isEmpty() || end == utf8 || *end != 0
+                    || ! std::isfinite (weight) || weight < 0.0)
+                    return "a yacente weight must be a non-negative number";
+            }
+            return {};
+        }
+
+        void layoutControlRow (
+            juce::Rectangle<int> row,
+            std::initializer_list<std::pair<juce::Component*, int>> items)
+        {
+            if (row.isEmpty())
+            {
+                for (const auto& item : items)
+                    if (item.first != nullptr)
+                        item.first->setBounds ({});
+                return;
+            }
+
+            const int gap = upic::ui_metrics::rowGap;
+            int total = 0;
+            for (const auto& item : items)
+                total += juce::jmax (1, item.second);
+            const int gaps = items.size() > 1 ? gap * ((int) items.size() - 1) : 0;
+            const int available = juce::jmax (0, row.getWidth() - gaps);
+            const bool fits = total <= available;
+
+            int remainingWeight = total;
+            int remainingAvailable = available;
+            bool first = true;
+            for (const auto& item : items)
+            {
+                if (! first)
+                    row.removeFromLeft (gap);
+                first = false;
+
+                const int weight = juce::jmax (1, item.second);
+                const int width = fits ? weight
+                                      : (remainingWeight > 0
+                                             ? (int) ((juce::int64) remainingAvailable * weight
+                                                      / remainingWeight)
+                                             : 0);
+                remainingAvailable -= width;
+                remainingWeight -= weight;
+                auto slice = row.removeFromLeft (width);
+                if (item.first != nullptr)
+                    item.first->setBounds (slice);
+            }
+        }
     }
 
     const char* GuerreroWorkbench::tabName (int index) noexcept
@@ -418,45 +508,95 @@ namespace upic
         layersRefreshButton.onClick = [this] { refreshFromDocument(); };
         addAndMakeVisible (layersRefreshButton);
 
-        auto makeLayerLabel = [this] (juce::Label& label, const char* text)
+        metersTable.setColumns ({
+            compositionlab::ui::LabTableColumn::number ("Measure", 0.8f, 44, false, "1"),
+            compositionlab::ui::LabTableColumn::number ("Numerator", 0.8f, 44, false, "4"),
+            compositionlab::ui::LabTableColumn::number ("Denominator", 0.8f, 44, false, "4")
+        });
+        phrasesTable.setColumns ({
+            compositionlab::ui::LabTableColumn::number ("Id", 0.6f, 36, false, "1"),
+            compositionlab::ui::LabTableColumn::choice ("Kind",
+                { "architectural", "articulation" }, 1.3f, 84),
+            compositionlab::ui::LabTableColumn::number ("Start", 0.7f, 44, false, "1"),
+            compositionlab::ui::LabTableColumn::number ("End", 0.7f, 44, false, "1"),
+            compositionlab::ui::LabTableColumn::text ("Name", 1.4f, 60, true)
+        });
+        gridsTable.setColumns ({
+            compositionlab::ui::LabTableColumn::number ("Voice", 0.7f, 44, false, "1"),
+            compositionlab::ui::LabTableColumn::number ("Measure", 0.8f, 44, false, "1"),
+            compositionlab::ui::LabTableColumn::text ("Subdivisions", 2.0f, 90, true)
+        });
+        gridsTable.setColumnValidator (2, [] (const juce::String& cell)
         {
-            label.setText (text, juce::dontSendNotification);
-            label.setFont (upic::type_theme::font (upic::type_theme::scaled (upic::type_theme::look().small, 11.5f)));
-            label.setColour (juce::Label::textColourId, juce::Colour (wb::look().body));
-            addAndMakeVisible (label);
-        };
-        auto makeLayerEditor = [this] (juce::TextEditor& editor)
+            juce::StringArray tokens;
+            tokens.addTokens (cell, " ,\t", "");
+            tokens.removeEmptyStrings();
+            if (tokens.isEmpty())
+                return juce::String ("a grid line needs subdivisions");
+            for (const auto& token : tokens)
+            {
+                if (! token.containsOnly ("0123456789"))
+                    return juce::String ("a grid field is not a number");
+                const int value = token.getIntValue();
+                if (value < 4 || value > 32)
+                    return juce::String ("a grid subdivision is outside 4..32");
+            }
+            return juce::String();
+        });
+        segmentsTable.setColumns ({
+            compositionlab::ui::LabTableColumn::number ("Id", 0.6f, 34, false, "1"),
+            compositionlab::ui::LabTableColumn::text ("Name", 1.0f, 50),
+            compositionlab::ui::LabTableColumn::choice ("Relationship",
+                { "proportional", "equalmesh" }, 1.3f, 78),
+            compositionlab::ui::LabTableColumn::number ("Slots", 0.6f, 36, false, "16"),
+            compositionlab::ui::LabTableColumn::number ("Src Start", 0.8f, 44, false, "0"),
+            compositionlab::ui::LabTableColumn::number ("Src Dur", 0.8f, 44, false, "2"),
+            compositionlab::ui::LabTableColumn::number ("Dst Start", 0.8f, 44, false, "4"),
+            compositionlab::ui::LabTableColumn::number ("Dst Dur", 0.8f, 44, false, "2"),
+            compositionlab::ui::LabTableColumn::text ("Voices", 0.9f, 54, true)
+        });
+        segmentsTable.setColumnValidator (8, [] (const juce::String& cell)
         {
-            editor.setMultiLine (true, true);
-            editor.setFont (upic::type_theme::font (upic::type_theme::scaled (upic::type_theme::look().small, 11.5f)));
-            addAndMakeVisible (editor);
-        };
-        makeLayerLabel (metersLabel,
-                        "Meters: measure numerator denominator (1-based)");
-        makeLayerLabel (phrasesLabel,
-                        "Phrases: id kind start end name (1-based, end inclusive)");
-        makeLayerLabel (gridsLabel,
-                        "Grids: voice measure subdivisions... (1-based)");
-        makeLayerLabel (segmentsLabel,
-                        "Segments: id name relationship slots srcStart srcDur dstStart dstDur [voices] (beats)");
-        makeLayerEditor (metersEditor);
-        makeLayerEditor (phrasesEditor);
-        makeLayerEditor (gridsEditor);
-        makeLayerEditor (segmentsEditor);
+            juce::StringArray tokens;
+            tokens.addTokens (cell, " ,\t", "");
+            tokens.removeEmptyStrings();
+            for (const auto& token : tokens)
+            {
+                if (! token.containsOnly ("0123456789"))
+                    return juce::String ("a segment voice is not a number");
+                const int voice = token.getIntValue();
+                if (voice < 1 || voice > 128)
+                    return juce::String ("a segment voice is outside 1..128");
+            }
+            return juce::String();
+        });
+        segmentsTable.setTooltip (
+            "One typed row per segment: id, name, relationship, slots, source/destination beats and optional voices");
+        addAndMakeVisible (metersTable);
+        addAndMakeVisible (phrasesTable);
+        addAndMakeVisible (gridsTable);
+        addAndMakeVisible (segmentsTable);
 
         auto bindApply = [this] (juce::TextButton& button,
-                                 juce::TextEditor& editor,
+                                 compositionlab::ui::LabTableField& table,
                                  std::function<bool (const juce::String&,
                                                      juce::String&)> apply)
         {
-            button.onClick = [this, &editor, apply]
+            button.onClick = [this, &table, apply]
             {
                 juce::String error;
-                if (! apply (editor.getText(), error))
+                if (! table.validate (error))
                 {
                     layersResult.setText (error, juce::dontSendNotification);
                     return;
                 }
+                if (! apply (table.getText(), error))
+                {
+                    table.setError (error);
+                    layersResult.setText (error, juce::dontSendNotification);
+                    return;
+                }
+                table.clearError();
                 layersResult.setText ("Applied.", juce::dontSendNotification);
                 refreshFromDocument();
                 if (onDocumentEdited != nullptr)
@@ -464,16 +604,16 @@ namespace upic
             };
             addAndMakeVisible (button);
         };
-        bindApply (applyMetersButton, metersEditor,
+        bindApply (applyMetersButton, metersTable,
                    [this] (const auto& text, auto& error)
                    { return applyMeters (text, error); });
-        bindApply (applyPhrasesButton, phrasesEditor,
+        bindApply (applyPhrasesButton, phrasesTable,
                    [this] (const auto& text, auto& error)
                    { return applyPhrases (text, error); });
-        bindApply (applyGridsButton, gridsEditor,
+        bindApply (applyGridsButton, gridsTable,
                    [this] (const auto& text, auto& error)
                    { return applyGrids (text, error); });
-        bindApply (applySegmentsButton, segmentsEditor,
+        bindApply (applySegmentsButton, segmentsTable,
                    [this] (const auto& text, auto& error)
                    { return applySegments (text, error); });
 
@@ -547,20 +687,24 @@ namespace upic
 
         // Geometry.
         curveBox.setTextWhenNothingSelected ("No curve selected");
+        curveBox.onChange = [this] { loadKnotsForCurve (curveBox.getSelectedItemIndex()); };
         addAndMakeVisible (curveBox);
 
-        knotsEditor.setMultiLine (true, true);
-        knotsEditor.setReturnKeyStartsNewLine (true);
-        knotsEditor.setFont (juce::Font (juce::FontOptions (14.0f).withName (
-            juce::Font::getDefaultMonospacedFontName())));
-        knotsEditor.setText ("0 7.7 1");
-        addAndMakeVisible (knotsEditor);
+        knotsTable.setColumns ({
+            compositionlab::ui::LabTableColumn::number ("Time", 1.0f, 56, false, "0"),
+            compositionlab::ui::LabTableColumn::number ("log2(Hz)", 1.0f, 64, false, "7.7"),
+            compositionlab::ui::LabTableColumn::number ("Amplitude", 1.0f, 64, false, "1"),
+            compositionlab::ui::LabTableColumn::number ("Flags", 0.8f, 48, true, "")
+        });
+        knotsTable.setTooltip ("Knots: time (beats), log2(Hz), amplitude and optional flags");
+        knotsTable.setText ("0 7.7 1");
+        addAndMakeVisible (knotsTable);
 
         applyKnotsButton.setButtonText ("Apply knots");
         applyKnotsButton.onClick = [this]
         {
             juce::String error;
-            if (! applyKnots (curveBox.getSelectedItemIndex(), knotsEditor.getText(), error))
+            if (! applyKnotsFromTable (error))
             {
                 errorLabel.setText (error, juce::dontSendNotification);
                 return;
@@ -594,46 +738,60 @@ namespace upic
         };
         addAndMakeVisible (deleteCurveButton);
 
-        // Rhythm.
+        // Rhythm (structured inputs: grid list, yacente list, repeat/policy/seed).
         threadBox.setTextWhenNothingSelected ("No thread selected");
+        threadBox.onChange = [this]
+        {
+            if (auto* c = getDocument(); c != nullptr && c->hasDocument())
+                previewButton.setTooltip ("Preview thread realisation and materials");
+        };
         addAndMakeVisible (threadBox);
 
-        gridEditor.setMultiLine (false);
-        gridEditor.setText ("6 5 6 4");
-        gridEditor.setTooltip ("Four subdivisions, each 4-32");
-        addAndMakeVisible (gridEditor);
+        gridField.setValidator ([] (const juce::String& text)
+        {
+            return validateGridToken (text);
+        });
+        gridField.setItems ({ "6", "5", "6", "4" });
+        gridField.setTooltip ("Four grid subdivisions (4-32), one beat each");
+        addAndMakeVisible (gridField);
 
-        yacenteEditor.setMultiLine (false);
-        yacenteEditor.setText ("3 2");
-        yacenteEditor.setTooltip ("Yacente counts: units, or units:weight, e.g. 3 2 or 3:1 2:3");
-        addAndMakeVisible (yacenteEditor);
+        yacenteField.setValidator ([] (const juce::String& text)
+        {
+            return validateYacenteToken (text);
+        });
+        yacenteField.setItems ({ "3", "2" });
+        yacenteField.setTooltip ("Yacente counts: units or units:weight, e.g. 3 or 3:1");
+        addAndMakeVisible (yacenteField);
 
-        repeatEditor.setMultiLine (false);
-        repeatEditor.setText ("3");
-        repeatEditor.setTooltip ("Repeated material: repeats per event (0 = the rhythmic units)");
-        addAndMakeVisible (repeatEditor);
+        repeatField.setValue (3.0, false);
+        repeatField.setCaptionWidth (58);
+        repeatField.setTooltip ("Repeated material: repeats per event (0 = the rhythmic units)");
+        addAndMakeVisible (repeatField);
 
-        durationPolicyBox.addItem ("Explicit", 1);
-        durationPolicyBox.addItem ("Random", 2);
-        durationPolicyBox.addItem ("Weighted", 3);
-        durationPolicyBox.setSelectedItemIndex (0, juce::dontSendNotification);
-        durationPolicyBox.setTooltip ("Yacente selection policy");
-        addAndMakeVisible (durationPolicyBox);
+        durationPolicyField.setOptions ({ "Explicit", "Random", "Weighted" }, 1);
+        durationPolicyField.setCaption ("Policy");
+        durationPolicyField.setCaptionWidth (48);
+        durationPolicyField.setTooltip ("Yacente selection policy");
+        addAndMakeVisible (durationPolicyField);
 
-        durationSeedEditor.setMultiLine (false);
-        durationSeedEditor.setText ("1");
-        durationSeedEditor.setTooltip ("Seed for the Random/Weighted yacente policy");
-        addAndMakeVisible (durationSeedEditor);
+        durationSeedField.setValue (1.0, false);
+        durationSeedField.setCaptionWidth (42);
+        durationSeedField.setTooltip ("Seed for the Random/Weighted yacente policy");
+        addAndMakeVisible (durationSeedField);
 
         previewButton.setButtonText ("Preview");
         previewButton.onClick = [this]
         {
+            if (! commitRhythmFields())
+            {
+                previewText.setText ("Resultant: " + rhythmFieldsError,
+                                     juce::dontSendNotification);
+                return;
+            }
             previewText.setText (previewRhythmAndMaterials (
                                      threadBox.getSelectedItemIndex(),
-                                     gridEditor.getText(), yacenteEditor.getText(),
-                                     repeatEditor.getText().getIntValue(),
-                                     durationPolicyBox.getSelectedItemIndex(),
-                                     durationSeedEditor.getText()),
+                                     gridText(), yacenteText(), repeatCount(),
+                                     durationPolicyIndex(), durationSeedField.getText()),
                                  juce::dontSendNotification);
         };
         addAndMakeVisible (previewButton);
@@ -648,25 +806,37 @@ namespace upic
         voiceBox.setTextWhenNothingSelected ("No thread selected");
         addAndMakeVisible (voiceBox);
 
-        transformBox.addItem ("Invert pitch", 1);
-        transformBox.addItem ("Retrograde time", 2);
-        transformBox.addItem ("Compress pitch", 3);
-        transformBox.addItem ("Scale time", 4);
-        transformBox.addItem ("Transpose (semitones)", 5);
-        transformBox.setSelectedItemIndex (4, juce::dontSendNotification);
-        addAndMakeVisible (transformBox);
+        transformField.setOptions ({ "Invert pitch", "Retrograde time",
+                                     "Compress pitch", "Scale time",
+                                     "Transpose (semitones)" }, 5);
+        transformField.setCaption ("Transform");
+        transformField.setCaptionWidth (72);
+        transformField.onChange = [this] { refreshTransformParamState(); };
+        addAndMakeVisible (transformField);
 
-        transformParamEditor.setMultiLine (false);
-        transformParamEditor.setText ("12");
-        addAndMakeVisible (transformParamEditor);
+        transformParamAField.setValue (12.0, false);
+        transformParamAField.setCaptionWidth (68);
+        transformParamAField.setTooltip ("Transform parameter A (center, anchor or semitones)");
+        addAndMakeVisible (transformParamAField);
+
+        transformParamBField.setValue (1.0, false);
+        transformParamBField.setCaptionWidth (68);
+        transformParamBField.setTooltip ("Transform parameter B (pitch or time scale)");
+        addAndMakeVisible (transformParamBField);
 
         applyTransformButton.setButtonText ("Apply transform");
         applyTransformButton.onClick = [this]
         {
             juce::String error;
-            const int kind = juce::jmax (0, transformBox.getSelectedItemIndex());
+            if (! commitTransformFields())
+            {
+                voiceResult.setText (transformFieldsError(),
+                                     juce::dontSendNotification);
+                return;
+            }
+            const int kind = juce::jmax (0, transformField.getSelectedId() - 1);
             if (! applyTransform (voiceBox.getSelectedItemIndex(), kind,
-                                  transformParamEditor.getText(), error))
+                                  transformParamsText(), error))
             {
                 voiceResult.setText (error, juce::dontSendNotification);
                 return;
@@ -691,36 +861,92 @@ namespace upic
         seedBox.setTextWhenNothingSelected ("No seed selected");
         addAndMakeVisible (seedBox);
 
-        voiceCountEditor.setMultiLine (false);
-        voiceCountEditor.setText ("4");
-        voiceCountEditor.setTooltip ("How many threads the seed is sent to (1-32)");
-        addAndMakeVisible (voiceCountEditor);
+        voiceCountField.setValue (4.0, false);
+        voiceCountField.setCaptionWidth (58);
+        voiceCountField.setTooltip ("How many threads the seed is sent to (1-32)");
+        addAndMakeVisible (voiceCountField);
 
         sendSeedButton.setButtonText ("Send seed to voices");
         sendSeedButton.onClick = [this]
         {
             juce::String e;
+            if (! voiceCountField.commit())
+            {
+                voiceResult.setText (voiceCountField.getValidationError(),
+                                     juce::dontSendNotification);
+                return;
+            }
             voiceResult.setText (sendSeedToVoices (seedBox.getSelectedItemIndex(),
-                                                   voiceCountEditor.getText().getIntValue(), e)
+                                                   (int) std::llround (voiceCountField.getValue()), e)
                                      ? "Sent" : e,
                                  juce::dontSendNotification);
         };
         addAndMakeVisible (sendSeedButton);
 
-        // Event editing (A4).
+        // Event editing (A4) - structured fields, no raw line parser.
         eventBox.setTextWhenNothingSelected ("No event selected");
+        eventBox.onChange = [this] { loadEventForm (eventBox.getSelectedItemIndex()); };
         addAndMakeVisible (eventBox);
 
-        eventFieldsEditor.setMultiLine (false);
-        eventFieldsEditor.setText ("0 1 60 1");
-        eventFieldsEditor.setTooltip ("start duration pitch|rest dynamics");
-        addAndMakeVisible (eventFieldsEditor);
+        eventStartField.setValue (0.0, false);
+        eventStartField.setCaptionWidth (44);
+        eventDurationField.setValue (1.0, false);
+        eventDurationField.setCaptionWidth (56);
+        eventPitchMode.setOptions ({ "Pitch", "Rest" }, 1);
+        eventPitchMode.setCaption ("Kind");
+        eventPitchMode.setCaptionWidth (40);
+        eventPitchMode.setTooltip ("Event pitch: a quarter-tone value or a rest");
+        eventPitchMode.onChange = [this]
+        {
+            const bool pitched = eventPitchMode.getSelectedId() == 1;
+            eventPitchField.setFieldEnabled (pitched);
+            if (! pitched)
+                eventChordField.setItems ({});
+        };
+        eventPitchField.setValue (60.0, false);
+        eventPitchField.setCaptionWidth (40);
+        eventPitchField.setTooltip ("Quarter-tone pitch");
+        eventDynamicsField.setValue (1.0, false);
+        eventDynamicsField.setCaptionWidth (60);
+        eventDynamicsField.setRange (0.0, 1.0);
+        eventArticulationField.setValue (0.0, false);
+        eventArticulationField.setCaptionWidth (72);
+        eventFlagsField.setValue (0.0, false);
+        eventFlagsField.setCaptionWidth (42);
+        for (auto* field : { &eventStartField, &eventDurationField,
+                             &eventPitchField, &eventDynamicsField,
+                             &eventArticulationField, &eventFlagsField })
+            addAndMakeVisible (*field);
+        addAndMakeVisible (eventPitchMode);
+
+        eventChordField.setValidator ([] (const juce::String& text)
+        {
+            const auto t = text.trim();
+            if (t.isEmpty() || t[0] == '+' || t[0] == '-')
+            {
+                const auto digits = (t[0] == '+' || t[0] == '-')
+                                        ? t.substring (1) : t;
+                if (digits.isEmpty() || ! digits.containsOnly ("0123456789"))
+                    return juce::String ("a chord pitch is not a number");
+                return juce::String();
+            }
+            if (! t.containsOnly ("0123456789"))
+                return juce::String ("a chord pitch is not a number");
+            return juce::String();
+        });
+        eventChordField.setTooltip ("Ascending quarter-tone chord pitches above the primary pitch");
+        addAndMakeVisible (eventChordField);
 
         addEventButton.setButtonText ("Add event");
         addEventButton.onClick = [this]
         {
             juce::String e;
-            eventResult.setText (addEvent (eventFieldsEditor.getText(), e) ? "Event added" : e,
+            if (! commitEventFields())
+            {
+                eventResult.setText (eventFieldsError(), juce::dontSendNotification);
+                return;
+            }
+            eventResult.setText (addEvent (eventFieldsText(), e) ? "Event added" : e,
                                  juce::dontSendNotification);
         };
         addAndMakeVisible (addEventButton);
@@ -729,8 +955,13 @@ namespace upic
         editEventButton.onClick = [this]
         {
             juce::String e;
+            if (! commitEventFields())
+            {
+                eventResult.setText (eventFieldsError(), juce::dontSendNotification);
+                return;
+            }
             eventResult.setText (editEvent (eventBox.getSelectedItemIndex(),
-                                            eventFieldsEditor.getText(), e)
+                                            eventFieldsText(), e)
                                      ? "Event edited" : e,
                                  juce::dontSendNotification);
         };
@@ -784,20 +1015,47 @@ namespace upic
         materialResult.setColour (juce::Label::textColourId, juce::Colour (wb::look().body));
         addAndMakeVisible (materialResult);
 
-        // Masses (M3).
+        // Masses (M3) - structured window, scales and thread references.
         massBox.setTextWhenNothingSelected ("No mass selected");
+        massBox.onChange = [this] { loadMassForm (massBox.getSelectedItemIndex()); };
         addAndMakeVisible (massBox);
 
-        massFieldsEditor.setMultiLine (false);
-        massFieldsEditor.setText ("0 4 1 1 3");
-        massFieldsEditor.setTooltip ("start duration timeScale pitchScale threadId...");
-        addAndMakeVisible (massFieldsEditor);
+        massStartField.setValue (0.0, false);
+        massStartField.setCaptionWidth (44);
+        massDurationField.setValue (4.0, false);
+        massDurationField.setCaptionWidth (56);
+        massDurationField.setRange (1.0, 1000000.0);
+        massTimeScaleField.setValue (1.0, false);
+        massTimeScaleField.setCaptionWidth (70);
+        massPitchScaleField.setValue (1.0, false);
+        massPitchScaleField.setCaptionWidth (74);
+        for (auto* field : { &massStartField, &massDurationField,
+                             &massTimeScaleField, &massPitchScaleField })
+            addAndMakeVisible (*field);
+
+        massThreadsField.setValidator ([] (const juce::String& text)
+        {
+            if (text.isEmpty() || ! text.containsOnly ("0123456789"))
+                return juce::String ("a mass reference is not a valid thread id");
+            return text.getLargeIntValue() == 0
+                       ? juce::String ("a mass reference is not a valid thread id")
+                       : juce::String();
+        });
+        massThreadsField.setAllowDuplicates (true);
+        massThreadsField.setItems ({ "3" });
+        massThreadsField.setTooltip ("Thread ids referenced by the mass (duplicates preserved)");
+        addAndMakeVisible (massThreadsField);
 
         applyMassButton.setButtonText ("Apply mass");
         applyMassButton.onClick = [this]
         {
             juce::String error;
-            if (! applyMass (massBox.getSelectedItemIndex(), massFieldsEditor.getText(), error))
+            if (! commitMassFields())
+            {
+                massResult.setText (massFieldsError(), juce::dontSendNotification);
+                return;
+            }
+            if (! applyMass (massBox.getSelectedItemIndex(), massFieldsText(), error))
             {
                 massResult.setText (error, juce::dontSendNotification);
                 return;
@@ -813,23 +1071,43 @@ namespace upic
             juce::Font::getDefaultMonospacedFontName())));
         addAndMakeVisible (massResult);
 
-        // Form, textures and provenance (M4).
+        // Form, textures and provenance (M4) - structured controls.
         sectionBox.setTextWhenNothingSelected ("No section selected");
+        sectionBox.onChange = [this] { loadSectionForm (sectionBox.getSelectedItemIndex()); };
         addAndMakeVisible (sectionBox);
 
-        formTotalEditor.setMultiLine (false);
-        formTotalEditor.setText ("188");
-        addAndMakeVisible (formTotalEditor);
+        formTotalField.setValue (188.0, false);
+        formTotalField.setCaptionWidth (48);
+        formTotalField.setTooltip ("Total measures of the piece");
+        addAndMakeVisible (formTotalField);
 
-        formWeightsEditor.setMultiLine (false);
-        formWeightsEditor.setText ("93 60 21 14");
-        addAndMakeVisible (formWeightsEditor);
+        formWeightsField.setValidator ([] (const juce::String& text)
+        {
+            const auto utf8 = text.toRawUTF8();
+            char* end = nullptr;
+            const double value = std::strtod (utf8, &end);
+            if (text.isEmpty() || end == utf8 || *end != 0 || ! std::isfinite (value))
+                return juce::String ("a weight is not a number");
+            if (value < 0.0)
+                return juce::String ("a weight must be non-negative");
+            return juce::String();
+        });
+        formWeightsField.setAllowDuplicates (true);
+        formWeightsField.setItems ({ "93", "60", "21", "14" });
+        formWeightsField.setTooltip ("Section weights passed to the formal plan (transient)");
+        addAndMakeVisible (formWeightsField);
 
         planButton.setButtonText ("Plan");
         planButton.onClick = [this]
         {
-            planResult.setText (planSections (formTotalEditor.getText().getIntValue(),
-                                              formWeightsEditor.getText()),
+            if (! formTotalField.commit())
+            {
+                planResult.setText (formTotalField.getValidationError(),
+                                    juce::dontSendNotification);
+                return;
+            }
+            planResult.setText (planSections ((int) std::llround (formTotalField.getValue()),
+                                              weightsText()),
                                 juce::dontSendNotification);
         };
         addAndMakeVisible (planButton);
@@ -838,17 +1116,42 @@ namespace upic
         planResult.setColour (juce::Label::textColourId, juce::Colour (wb::look().body));
         addAndMakeVisible (planResult);
 
-        sectionFieldsEditor.setMultiLine (false);
-        sectionFieldsEditor.setText ("I 0 8 10");
-        sectionFieldsEditor.setTooltip ("name start duration massId...");
-        addAndMakeVisible (sectionFieldsEditor);
+        sectionNameField.setText ("I", false);
+        sectionNameField.setCaptionWidth (48);
+        sectionNameField.setTooltip ("Section name");
+        addAndMakeVisible (sectionNameField);
+
+        sectionStartField.setValue (0.0, false);
+        sectionStartField.setCaptionWidth (42);
+        sectionDurationField.setValue (8.0, false);
+        sectionDurationField.setCaptionWidth (56);
+        sectionDurationField.setRange (1.0, 1000000.0);
+        addAndMakeVisible (sectionStartField);
+        addAndMakeVisible (sectionDurationField);
+
+        sectionMassesField.setValidator ([] (const juce::String& text)
+        {
+            if (text.isEmpty() || ! text.containsOnly ("0123456789")
+                || text.getLargeIntValue() == 0)
+                return juce::String ("a section reference is not a valid mass id");
+            return juce::String();
+        });
+        sectionMassesField.setAllowDuplicates (true);
+        sectionMassesField.setItems ({ "10" });
+        sectionMassesField.setTooltip ("Mass ids referenced by the section (duplicates preserved)");
+        addAndMakeVisible (sectionMassesField);
 
         applySectionButton.setButtonText ("Apply section");
         applySectionButton.onClick = [this]
         {
             juce::String error;
+            if (! commitSectionFields())
+            {
+                sectionResult.setText (sectionFieldsError(), juce::dontSendNotification);
+                return;
+            }
             if (! applySection (sectionBox.getSelectedItemIndex(),
-                                sectionFieldsEditor.getText(), error))
+                                sectionFieldsText(), error))
             {
                 sectionResult.setText (error, juce::dontSendNotification);
                 return;
@@ -861,24 +1164,62 @@ namespace upic
         sectionResult.setColour (juce::Label::textColourId, juce::Colour (wb::look().body));
         addAndMakeVisible (sectionResult);
 
-        scheduleEditor.setMultiLine (true, true);
-        scheduleEditor.setFont (juce::Font (juce::FontOptions (14.0f).withName (
-            juce::Font::getDefaultMonospacedFontName())));
-        scheduleEditor.setText (oleadaScheduleText());
-        addAndMakeVisible (scheduleEditor);
+        scheduleTable.setColumns ({
+            compositionlab::ui::LabTableColumn::choice ("Texture",
+                { "alpha", "beta", "gamma" }, 1.2f, 76),
+            compositionlab::ui::LabTableColumn::number ("Measures", 0.8f, 52, false, "4"),
+            compositionlab::ui::LabTableColumn::number ("Group mask", 0.8f, 58, false, "1"),
+            compositionlab::ui::LabTableColumn::text ("Placements", 2.0f, 110, true)
+        });
+        scheduleTable.setColumnValidator (3, [] (const juce::String& cell)
+        {
+            juce::StringArray tokens;
+            tokens.addTokens (cell, " ,\t", "");
+            tokens.removeEmptyStrings();
+            for (const auto& token : tokens)
+            {
+                const int colon = token.indexOfChar (':');
+                if (colon <= 0 || colon >= token.length() - 1)
+                    return juce::String ("a placement must be mass:group");
+                const auto massPart = token.substring (0, colon);
+                const auto groupPart = token.substring (colon + 1);
+                if (! massPart.containsOnly ("0123456789")
+                    || ! groupPart.containsOnly ("0123456789"))
+                    return juce::String ("a placement must be mass:group");
+            }
+            return juce::String();
+        });
+        scheduleTable.setTooltip (
+            "Texture segments: texture, measures, group mask and mass:group placements");
+        scheduleTable.setText (oleadaScheduleText());
+        addAndMakeVisible (scheduleTable);
 
         presetButton.setButtonText ("Oleada preset");
         presetButton.onClick = [this]
         {
-            scheduleEditor.setText (oleadaScheduleText(), juce::dontSendNotification);
+            scheduleTable.setText (oleadaScheduleText());
+            scheduleResult.setText ({}, juce::dontSendNotification);
         };
         addAndMakeVisible (presetButton);
 
         validateScheduleButton.setButtonText ("Validate schedule");
         validateScheduleButton.onClick = [this]
         {
-            scheduleResult.setText (validateSchedule (scheduleEditor.getText(),
-                                                      formTotalEditor.getText().getIntValue()),
+            juce::String error;
+            if (! scheduleTable.validate (error))
+            {
+                scheduleResult.setText ("Schedule: " + error, juce::dontSendNotification);
+                return;
+            }
+            if (! formTotalField.commit())
+            {
+                scheduleResult.setText ("Schedule: " + formTotalField.getValidationError(),
+                                        juce::dontSendNotification);
+                return;
+            }
+            scheduleResult.setText (validateSchedule (
+                                        scheduleTable.getText(),
+                                        (int) std::llround (formTotalField.getValue())),
                                     juce::dontSendNotification);
         };
         addAndMakeVisible (validateScheduleButton);
@@ -896,7 +1237,14 @@ namespace upic
         exportProvenanceButton.setButtonText ("Show provenance");
         exportProvenanceButton.onClick = [this]
         {
-            provenanceView.setText (provenanceText (scheduleEditor.getText()),
+            juce::String error;
+            if (! scheduleTable.validate (error))
+            {
+                provenanceView.setText ("Provenance: " + error,
+                                        juce::dontSendNotification);
+                return;
+            }
+            provenanceView.setText (provenanceText (scheduleTable.getText()),
                                     juce::dontSendNotification);
         };
         addAndMakeVisible (exportProvenanceButton);
@@ -1536,23 +1884,31 @@ namespace upic
         sectionBox.clear (juce::dontSendNotification);
         eventBox.clear (juce::dontSendNotification);
 
+        eventFormError.clear();
+        massFormError.clear();
+        sectionFormError.clear();
+        transformFormError.clear();
+        rhythmFieldsError.clear();
+
         if (document == nullptr || ! document->hasDocument())
         {
             layersText.setText ("No document.", juce::dontSendNotification);
-            metersEditor.clear();
-            phrasesEditor.clear();
-            gridsEditor.clear();
-            segmentsEditor.clear();
+            metersTable.setLines ({});
+            phrasesTable.setLines ({});
+            gridsTable.setLines ({});
+            segmentsTable.setLines ({});
+            knotsTable.setLines ({});
             resized();
             return;
         }
 
         const auto& c = document->composition();
         layersText.setText (layersSummary (c), juce::dontSendNotification);
-        metersEditor.setText (formatMeters (c), juce::dontSendNotification);
-        phrasesEditor.setText (formatPhrases (c), juce::dontSendNotification);
-        gridsEditor.setText (formatGrids (c), juce::dontSendNotification);
-        segmentsEditor.setText (formatSegments (c), juce::dontSendNotification);
+        metersTable.setLines (formatMeters (c));
+        phrasesTable.setLines (formatPhrases (c));
+        gridsTable.setLines (formatGrids (c));
+        segmentsTable.setLines (formatSegments (c));
+
         int index = 0;
         for (const auto& e : c.envelopes)
             curveBox.addItem ("Envelope " + juce::String (e.id), ++index);
@@ -1573,45 +1929,669 @@ namespace upic
         for (size_t i = 0; i < c.seeds.size(); ++i)
             seedBox.addItem ("Seed " + juce::String (c.seeds[i].id), (int) i + 1);
 
+        for (size_t i = 0; i < c.events.size(); ++i)
+            eventBox.addItem ("Event " + juce::String ((juce::int64) c.events[i].id)
+                                  + " @" + juce::String (c.events[i].startTime.toDouble(), 3),
+                              (int) i + 1);
+
         if (curveBox.getNumItems() > 0)
         {
             curveBox.setSelectedItemIndex (0, juce::dontSendNotification);
-            juce::String text;
-            for (const auto& k : c.envelopes.empty() ? std::vector<guerrero::CurveKnot>{}
-                                                     : c.envelopes[0].knots)
-                text << juce::String (k.time) << " " << juce::String (k.log2Hz)
-                     << " " << juce::String (k.amplitude) << "\n";
-            knotsEditor.setText (text.trimEnd(), juce::dontSendNotification);
+            loadKnotsForCurve (0);
+        }
+        else
+        {
+            knotsTable.setLines ({});
         }
         if (threadBox.getNumItems() > 0)
             threadBox.setSelectedItemIndex (0, juce::dontSendNotification);
         if (voiceBox.getNumItems() > 0)
             voiceBox.setSelectedItemIndex (0, juce::dontSendNotification);
         if (sectionBox.getNumItems() > 0)
+        {
             sectionBox.setSelectedItemIndex (0, juce::dontSendNotification);
+            loadSectionForm (0);
+        }
         if (seedBox.getNumItems() > 0)
             seedBox.setSelectedItemIndex (0, juce::dontSendNotification);
-        for (size_t i = 0; i < c.events.size(); ++i)
-            eventBox.addItem ("Event " + juce::String ((juce::int64) c.events[i].id)
-                                  + " @" + juce::String (c.events[i].startTime.toDouble(), 3),
-                              (int) i + 1);
         if (eventBox.getNumItems() > 0)
+        {
             eventBox.setSelectedItemIndex (0, juce::dontSendNotification);
+            loadEventForm (0);
+        }
         if (massBox.getNumItems() > 0)
         {
             massBox.setSelectedItemIndex (0, juce::dontSendNotification);
-            const auto& m = c.masses[0];
-            juce::String fields;
-            fields << juce::String ((double) m.startTime.numerator / (double) m.startTime.denominator)
-                   << " "
-                   << juce::String ((double) m.duration.numerator / (double) m.duration.denominator)
-                   << " " << juce::String (m.timeScale) << " " << juce::String (m.pitchScale);
-            for (const auto id : m.threadIds)
-                fields << " " << juce::String ((juce::int64) id);
-            massFieldsEditor.setText (fields, juce::dontSendNotification);
+            loadMassForm (0);
         }
 
         resized();
+    }
+
+    void GuerreroWorkbench::loadKnotsForCurve (int curveIndex)
+    {
+        knotsTable.clearError();
+        if (document == nullptr || ! document->hasDocument())
+        {
+            knotsTable.setLines ({});
+            return;
+        }
+
+        const auto& c = document->composition();
+        auto setKnots = [this] (const std::vector<guerrero::CurveKnot>& knots)
+        {
+            juce::String text;
+            for (const auto& k : knots)
+            {
+                text << formatDecimal (k.time) << " "
+                     << formatDecimal (k.log2Hz) << " "
+                     << formatDecimal (k.amplitude);
+                if (k.flags != 0)
+                    text << " " << juce::String ((juce::int64) k.flags);
+                text << "\n";
+            }
+            knotsTable.setLines (text);
+        };
+
+        int index = 0;
+        for (const auto& e : c.envelopes)
+        {
+            if (index == curveIndex) { setKnots (e.knots); return; }
+            ++index;
+        }
+        for (const auto& s : c.seeds)
+        {
+            if (index == curveIndex) { setKnots (s.knots); return; }
+            ++index;
+        }
+        for (const auto& t : c.threads)
+        {
+            if (index == curveIndex) { setKnots (t.knots); return; }
+            ++index;
+        }
+        knotsTable.setLines ({});
+    }
+
+    bool GuerreroWorkbench::applyKnotsFromTable (juce::String& error)
+    {
+        error.clear();
+        if (! knotsTable.validate (error))
+        {
+            knotsTable.setError (error);
+            return false;
+        }
+        if (! applyKnots (curveBox.getSelectedItemIndex(), knotsTable.getText(), error))
+        {
+            knotsTable.setError (error);
+            return false;
+        }
+        knotsTable.clearError();
+        return true;
+    }
+
+    juce::String GuerreroWorkbench::gridText() const
+    {
+        return gridField.getItems().joinIntoString (" ");
+    }
+
+    juce::String GuerreroWorkbench::yacenteText() const
+    {
+        return yacenteField.getItems().joinIntoString (" ");
+    }
+
+    int GuerreroWorkbench::repeatCount() const
+    {
+        return (int) std::llround (repeatField.getValue());
+    }
+
+    int GuerreroWorkbench::durationPolicyIndex() const
+    {
+        return juce::jmax (0, durationPolicyField.getSelectedId() - 1);
+    }
+
+    int GuerreroWorkbench::durationSeedValue() const
+    {
+        return (int) std::llround (durationSeedField.getValue());
+    }
+
+    bool GuerreroWorkbench::commitRhythmFields()
+    {
+        juce::StringArray errors;
+        if (! repeatField.commit())
+            errors.add (repeatField.getValidationError());
+        if (! durationSeedField.commit())
+            errors.add (durationSeedField.getValidationError());
+
+        const auto grid = gridField.getItems();
+        if (grid.size() != 4)
+        {
+            errors.add ("the grid needs four subdivisions (4-32)");
+        }
+        else
+        {
+            for (const auto& item : grid)
+            {
+                const auto failure = validateGridToken (item);
+                if (failure.isNotEmpty()) { errors.add (failure); break; }
+            }
+        }
+
+        const auto yac = yacenteField.getItems();
+        if (yac.isEmpty())
+        {
+            errors.add ("the yacente sequence is empty");
+        }
+        else
+        {
+            for (const auto& item : yac)
+            {
+                const auto failure = validateYacenteToken (item);
+                if (failure.isNotEmpty()) { errors.add (failure); break; }
+            }
+        }
+
+        rhythmFieldsError = errors.joinIntoString ("; ");
+        return rhythmFieldsError.isEmpty();
+    }
+
+    juce::String GuerreroWorkbench::eventFieldsText() const
+    {
+        juce::String text;
+        text << eventStartField.getText().trim() << " "
+             << eventDurationField.getText().trim() << " ";
+        if (eventPitchMode.getSelectedId() == 2)
+            text << "rest ";
+        else
+            text << eventPitchField.getText().trim() << " ";
+        text << eventDynamicsField.getText().trim() << " "
+             << eventArticulationField.getText().trim() << " "
+             << eventFlagsField.getText().trim();
+        for (const auto& pitch : eventChordField.getItems())
+            text << " " << pitch.trim();
+        return text;
+    }
+
+    juce::String GuerreroWorkbench::currentEventFieldsText() const
+    {
+        return eventFieldsText();
+    }
+
+    bool GuerreroWorkbench::commitEventFields()
+    {
+        juce::StringArray errors;
+        if (! eventStartField.commit())
+            errors.add (eventStartField.getValidationError());
+        if (! eventDurationField.commit())
+            errors.add (eventDurationField.getValidationError());
+        const bool pitched = eventPitchMode.getSelectedId() == 1;
+        if (pitched && ! eventPitchField.commit())
+            errors.add (eventPitchField.getValidationError());
+        if (! eventDynamicsField.commit())
+            errors.add (eventDynamicsField.getValidationError());
+        if (! eventArticulationField.commit())
+            errors.add (eventArticulationField.getValidationError());
+        if (! eventFlagsField.commit())
+            errors.add (eventFlagsField.getValidationError());
+
+        for (const auto& item : eventChordField.getItems())
+        {
+            const auto t = item.trim();
+            if (t.isEmpty())
+                continue;
+            const bool signedPitch = t.startsWithChar ('+') || t.startsWithChar ('-');
+            const auto digits = signedPitch ? t.substring (1) : t;
+            if (digits.isEmpty() || ! digits.containsOnly ("0123456789"))
+            {
+                errors.add ("a chord pitch is not a number");
+                break;
+            }
+        }
+        if (! pitched && ! eventChordField.getItems().isEmpty())
+            errors.add ("a rest cannot carry chord pitches");
+
+        eventFormError = errors.joinIntoString ("; ");
+        return eventFormError.isEmpty();
+    }
+
+    void GuerreroWorkbench::loadEventForm (int index)
+    {
+        eventFormError.clear();
+        if (document == nullptr || ! document->hasDocument())
+            return;
+        const auto& events = document->composition().events;
+        if (index < 0 || index >= (int) events.size())
+            return;
+
+        const auto& e = events[(size_t) index];
+        eventStartField.setValue (e.startTime.toDouble(), false);
+        eventDurationField.setValue (e.duration.toDouble(), false);
+        if (e.pitch.has_value())
+        {
+            eventPitchMode.setSelectedId (1, false);
+            eventPitchField.setFieldEnabled (true);
+            eventPitchField.setValue ((double) e.pitch->value, false);
+        }
+        else
+        {
+            eventPitchMode.setSelectedId (2, false);
+            eventPitchField.setFieldEnabled (false);
+            eventPitchField.setValue (0.0, false);
+        }
+        eventDynamicsField.setValue (e.dynamics, false);
+        eventArticulationField.setValue ((double) e.articulation, false);
+        eventFlagsField.setValue ((double) e.flags, false);
+        juce::StringArray chord;
+        for (const auto& p : e.chord)
+            chord.add (juce::String (p.value));
+        eventChordField.setItems (chord);
+    }
+
+    void GuerreroWorkbench::setEventFormForTest (int start, int duration, bool rest,
+                                                int pitch, double dynamics,
+                                                int articulation, int flags)
+    {
+        eventStartField.setValue ((double) start, false);
+        eventDurationField.setValue ((double) duration, false);
+        eventPitchMode.setSelectedId (rest ? 2 : 1, false);
+        eventPitchField.setFieldEnabled (! rest);
+        eventPitchField.setValue ((double) pitch, false);
+        eventDynamicsField.setValue (dynamics, false);
+        eventArticulationField.setValue ((double) articulation, false);
+        eventFlagsField.setValue ((double) flags, false);
+        eventChordField.setItems ({});
+        eventFormError.clear();
+    }
+
+    void GuerreroWorkbench::setMassFormForTest (int start, int duration,
+                                                double timeScale, double pitchScale,
+                                                const juce::StringArray& threads)
+    {
+        massStartField.setValue ((double) start, false);
+        massDurationField.setValue ((double) duration, false);
+        massTimeScaleField.setValue (timeScale, false);
+        massPitchScaleField.setValue (pitchScale, false);
+        massThreadsField.setItems (threads);
+        massFormError.clear();
+    }
+
+    void GuerreroWorkbench::setSectionFormForTest (const juce::String& name,
+                                                   int start, int duration,
+                                                   const juce::StringArray& masses)
+    {
+        sectionNameField.setText (name, false);
+        sectionStartField.setValue ((double) start, false);
+        sectionDurationField.setValue ((double) duration, false);
+        sectionMassesField.setItems (masses);
+        sectionFormError.clear();
+    }
+
+    void GuerreroWorkbench::setTransformFormForTest (int kind, double paramA,
+                                                     double paramB)
+    {
+        transformField.setSelectedId (juce::jlimit (1, 5, kind + 1), false);
+        transformParamAField.setValue (paramA, false);
+        transformParamBField.setValue (paramB, false);
+        refreshTransformParamState();
+    }
+
+    bool GuerreroWorkbench::transformFormForTest (int threadIndex,
+                                                  juce::String& error)
+    {
+        error.clear();
+        if (! commitTransformFields())
+        {
+            error = transformFieldsError();
+            return false;
+        }
+        return applyTransform (threadIndex,
+                               juce::jmax (0, transformField.getSelectedId() - 1),
+                               transformParamsText(), error);
+    }
+
+    juce::String GuerreroWorkbench::massFieldsText() const
+    {
+        juce::String text;
+        text << massStartField.getText().trim() << " "
+             << massDurationField.getText().trim() << " "
+             << massTimeScaleField.getText().trim() << " "
+             << massPitchScaleField.getText().trim();
+        for (const auto& id : massThreadsField.getItems())
+            text << " " << id.trim();
+        return text;
+    }
+
+    bool GuerreroWorkbench::commitMassFields()
+    {
+        juce::StringArray errors;
+        if (! massStartField.commit())
+            errors.add (massStartField.getValidationError());
+        if (! massDurationField.commit())
+            errors.add (massDurationField.getValidationError());
+        if (! massTimeScaleField.commit())
+            errors.add (massTimeScaleField.getValidationError());
+        if (! massPitchScaleField.commit())
+            errors.add (massPitchScaleField.getValidationError());
+
+        const auto threads = massThreadsField.getItems();
+        if (threads.isEmpty())
+        {
+            errors.add ("a mass needs start, duration, time scale, pitch scale and a thread id");
+        }
+        else
+        {
+            for (const auto& item : threads)
+            {
+                const auto t = item.trim();
+                if (t.isEmpty() || ! t.containsOnly ("0123456789")
+                    || t.getLargeIntValue() == 0)
+                {
+                    errors.add ("a mass reference is not a valid thread id");
+                    break;
+                }
+            }
+        }
+        massFormError = errors.joinIntoString ("; ");
+        return massFormError.isEmpty();
+    }
+
+    void GuerreroWorkbench::loadMassForm (int index)
+    {
+        massFormError.clear();
+        if (document == nullptr || ! document->hasDocument())
+            return;
+        const auto& masses = document->composition().masses;
+        if (index < 0 || index >= (int) masses.size())
+            return;
+
+        const auto& m = masses[(size_t) index];
+        massStartField.setValue (m.startTime.toDouble(), false);
+        massDurationField.setValue (m.duration.toDouble(), false);
+        massTimeScaleField.setValue (m.timeScale, false);
+        massPitchScaleField.setValue (m.pitchScale, false);
+        juce::StringArray threads;
+        for (const auto id : m.threadIds)
+            threads.add (juce::String ((juce::int64) id));
+        massThreadsField.setItems (threads);
+    }
+
+    juce::String GuerreroWorkbench::sectionFieldsText() const
+    {
+        juce::String text;
+        text << sectionNameField.getText().trim() << " "
+             << sectionStartField.getText().trim() << " "
+             << sectionDurationField.getText().trim();
+        for (const auto& id : sectionMassesField.getItems())
+            text << " " << id.trim();
+        return text;
+    }
+
+    bool GuerreroWorkbench::commitSectionFields()
+    {
+        juce::StringArray errors;
+        const auto name = sectionNameField.getText().trim();
+        if (name.isEmpty())
+            errors.add ("a section needs a name");
+        else if (name.containsAnyOf (" \t,"))
+            errors.add ("a section name cannot contain whitespace or commas");
+        if (! sectionStartField.commit())
+            errors.add (sectionStartField.getValidationError());
+        if (! sectionDurationField.commit())
+            errors.add (sectionDurationField.getValidationError());
+
+        const auto masses = sectionMassesField.getItems();
+        if (masses.isEmpty())
+        {
+            errors.add ("a section needs a name, start, duration and a mass id");
+        }
+        else
+        {
+            for (const auto& item : masses)
+            {
+                const auto t = item.trim();
+                if (t.isEmpty() || ! t.containsOnly ("0123456789")
+                    || t.getLargeIntValue() == 0)
+                {
+                    errors.add ("a section reference is not a valid mass id");
+                    break;
+                }
+            }
+        }
+        sectionFormError = errors.joinIntoString ("; ");
+        return sectionFormError.isEmpty();
+    }
+
+    void GuerreroWorkbench::loadSectionForm (int index)
+    {
+        sectionFormError.clear();
+        if (document == nullptr || ! document->hasDocument())
+            return;
+        const auto& sections = document->composition().sections;
+        if (index < 0 || index >= (int) sections.size())
+            return;
+
+        const auto& s = sections[(size_t) index];
+        sectionNameField.setText (juce::String (s.name), false);
+        sectionStartField.setValue (s.startTime.toDouble(), false);
+        sectionDurationField.setValue (s.duration.toDouble(), false);
+        juce::StringArray masses;
+        for (const auto id : s.massIds)
+            masses.add (juce::String ((juce::int64) id));
+        sectionMassesField.setItems (masses);
+    }
+
+    juce::String GuerreroWorkbench::weightsText() const
+    {
+        return formWeightsField.getItems().joinIntoString (" ");
+    }
+
+    juce::String GuerreroWorkbench::transformParamsText() const
+    {
+        const int kind = juce::jmax (0, transformField.getSelectedId() - 1);
+        switch (kind)
+        {
+            case 0:
+            case 4:
+                return transformParamAField.getText().trim();
+            case 1:
+                return {};
+            case 2:
+            case 3:
+                return transformParamAField.getText().trim() + " "
+                       + transformParamBField.getText().trim();
+            default:
+                return {};
+        }
+    }
+
+    bool GuerreroWorkbench::commitTransformFields()
+    {
+        transformFormError.clear();
+        const int kind = juce::jmax (0, transformField.getSelectedId() - 1);
+        if (kind == 1)
+            return true;
+
+        juce::StringArray errors;
+        if (! transformParamAField.commit())
+            errors.add (transformParamAField.getValidationError());
+        if ((kind == 2 || kind == 3) && ! transformParamBField.commit())
+            errors.add (transformParamBField.getValidationError());
+        if (kind == 4 && errors.isEmpty())
+        {
+            const double value = transformParamAField.getValue();
+            if (std::abs (value - std::round (value)) > 1.0e-9)
+                errors.add ("transpose needs a whole semitone count");
+        }
+        transformFormError = errors.joinIntoString ("; ");
+        return transformFormError.isEmpty();
+    }
+
+    void GuerreroWorkbench::refreshTransformParamState()
+    {
+        const int kind = juce::jmax (0, transformField.getSelectedId() - 1);
+        transformFormError.clear();
+        switch (kind)
+        {
+            case 0:
+                transformParamAField.setCaption ("Center");
+                transformParamAField.setTooltip ("Pitch inversion center in log2(Hz)");
+                transformParamAField.setFieldEnabled (true);
+                transformParamBField.setFieldEnabled (false);
+                break;
+            case 1:
+                transformParamAField.setFieldEnabled (false);
+                transformParamBField.setFieldEnabled (false);
+                break;
+            case 2:
+                transformParamAField.setCaption ("Anchor");
+                transformParamAField.setTooltip ("Compress pitch anchor in log2(Hz)");
+                transformParamAField.setFieldEnabled (true);
+                transformParamBField.setCaption ("Scale");
+                transformParamBField.setTooltip ("Compress pitch scale factor");
+                transformParamBField.setFieldEnabled (true);
+                break;
+            case 3:
+                transformParamAField.setCaption ("Anchor");
+                transformParamAField.setTooltip ("Time scale anchor in beats");
+                transformParamAField.setFieldEnabled (true);
+                transformParamBField.setCaption ("Scale");
+                transformParamBField.setTooltip ("Time scale factor");
+                transformParamBField.setFieldEnabled (true);
+                break;
+            case 4:
+                transformParamAField.setCaption ("Semitones");
+                transformParamAField.setTooltip ("Transpose by semitones");
+                transformParamAField.setFieldEnabled (true);
+                transformParamBField.setFieldEnabled (false);
+                break;
+            default:
+                break;
+        }
+    }
+
+    compositionlab::ui::LabTableField* GuerreroWorkbench::layerTable (int which)
+    {
+        switch (which)
+        {
+            case 0: return &metersTable;
+            case 1: return &phrasesTable;
+            case 2: return &gridsTable;
+            case 3: return &segmentsTable;
+            default: return nullptr;
+        }
+    }
+
+    const compositionlab::ui::LabTableField*
+    GuerreroWorkbench::layerTable (int which) const
+    {
+        switch (which)
+        {
+            case 0: return &metersTable;
+            case 1: return &phrasesTable;
+            case 2: return &gridsTable;
+            case 3: return &segmentsTable;
+            default: return nullptr;
+        }
+    }
+
+    int GuerreroWorkbench::layerTableRowCountForTest (int which) const
+    {
+        const auto* table = layerTable (which);
+        return table != nullptr ? table->getRowCount() : 0;
+    }
+
+    int GuerreroWorkbench::layerTableColumnCountForTest (int which) const
+    {
+        const auto* table = layerTable (which);
+        return table != nullptr ? table->getColumnCount() : 0;
+    }
+
+    juce::String GuerreroWorkbench::layerTableTextForTest (int which) const
+    {
+        const auto* table = layerTable (which);
+        return table != nullptr ? table->getText() : juce::String();
+    }
+
+    bool GuerreroWorkbench::layerTableSetCellForTest (int which, int row, int col,
+                                                      const juce::String& text)
+    {
+        auto* table = layerTable (which);
+        return table != nullptr && table->setCellText (row, col, text);
+    }
+
+    juce::String GuerreroWorkbench::layerTableValidationForTest (int which) const
+    {
+        const auto* table = layerTable (which);
+        return table != nullptr ? table->getValidationError()
+                                : juce::String ("No layer table");
+    }
+
+    bool GuerreroWorkbench::layerTableAddRowForTest (int which)
+    {
+        auto* table = layerTable (which);
+        if (table == nullptr)
+            return false;
+        table->addRow();
+        return true;
+    }
+
+    bool GuerreroWorkbench::layerTableRemoveRowForTest (int which, int row)
+    {
+        auto* table = layerTable (which);
+        return table != nullptr && table->removeRowAt (row);
+    }
+
+    bool GuerreroWorkbench::layerTableDuplicateRowForTest (int which, int row)
+    {
+        auto* table = layerTable (which);
+        if (table == nullptr || row < 0 || row >= table->getRowCount())
+            return false;
+        table->selectRow (row);
+        return table->duplicateSelectedRow();
+    }
+
+    bool GuerreroWorkbench::applyLayerTableForTest (int which, juce::String& error)
+    {
+        auto* table = layerTable (which);
+        if (table == nullptr)
+        {
+            error = "No layer table";
+            return false;
+        }
+        if (! table->validate (error))
+        {
+            table->setError (error);
+            return false;
+        }
+        const auto text = table->getText();
+        bool ok = false;
+        switch (which)
+        {
+            case 0: ok = applyMeters (text, error); break;
+            case 1: ok = applyPhrases (text, error); break;
+            case 2: ok = applyGrids (text, error); break;
+            case 3: ok = applySegments (text, error); break;
+            default: ok = false; break;
+        }
+        if (! ok)
+        {
+            table->setError (error);
+            return false;
+        }
+        table->clearError();
+        refreshFromDocument();
+        if (onDocumentEdited != nullptr)
+            onDocumentEdited();
+        return true;
+    }
+
+    int GuerreroWorkbench::directWritableTextEditorCountForTest() const
+    {
+        int count = 0;
+        for (int i = 0; i < getNumChildComponents(); ++i)
+            if (auto* editor = dynamic_cast<juce::TextEditor*> (getChildComponent (i)))
+                if (! editor->isReadOnly())
+                    ++count;
+        return count;
     }
 
     juce::String GuerreroWorkbench::curveListText() const
@@ -2059,11 +3039,15 @@ namespace upic
     bool GuerreroWorkbench::realiseSelectedThreadToEvents (juce::String& error)
     {
         error.clear();
+        if (! commitRhythmFields())
+        {
+            error = rhythmFieldsError;
+            return false;
+        }
         guerrero::RhythmicRealizationResult realised;
-        if (! buildRealisation (threadBox.getSelectedItemIndex(), gridEditor.getText(),
-                                yacenteEditor.getText(),
-                                durationPolicyBox.getSelectedItemIndex(),
-                                durationSeedEditor.getText(), realised, error))
+        if (! buildRealisation (threadBox.getSelectedItemIndex(), gridText(),
+                                yacenteText(), durationPolicyIndex(),
+                                durationSeedField.getText(), realised, error))
             return false;
 
         std::string failure;
@@ -3162,7 +4146,7 @@ namespace upic
         applyKnotsButton.setBounds (bottom.removeFromRight (130));
         errorLabel.setBounds (bottom);
 
-        knotsEditor.setBounds (area);
+        knotsTable.setBounds (area);
     }
 
     void GuerreroWorkbench::layoutRhythm (juce::Rectangle<int> area)
@@ -3170,41 +4154,55 @@ namespace upic
         auto top = area.removeFromTop (srf::workbenchEditorRow);
         threadBox.setBounds (top.removeFromLeft (juce::jmin (220, top.getWidth() / 3)));
         top.removeFromLeft (met::wideGap);
-        gridEditor.setBounds (top.removeFromLeft (160));
-        top.removeFromLeft (met::rowGap);
-        yacenteEditor.setBounds (top.removeFromLeft (120));
-        top.removeFromLeft (met::rowGap);
-        repeatEditor.setBounds (top.removeFromLeft (70));
-        top.removeFromLeft (met::rowGap);
         previewButton.setBounds (top.removeFromLeft (100));
 
         area.removeFromTop (met::rowGap);
-        auto policyRow = area.removeFromTop (srf::workbenchEditorRow);
-        durationPolicyBox.setBounds (policyRow.removeFromLeft (130));
-        policyRow.removeFromLeft (met::rowGap);
-        durationSeedEditor.setBounds (policyRow.removeFromLeft (100));
+        auto listRow = area.removeFromTop (juce::jmin (96, juce::jmax (60, area.getHeight() / 3)));
+        const int half = (listRow.getWidth() - met::rowGap) / 2;
+        gridField.setBounds (listRow.removeFromLeft (half));
+        listRow.removeFromLeft (met::rowGap);
+        yacenteField.setBounds (listRow);
 
         area.removeFromTop (met::rowGap);
-        auto eventRow = area.removeFromTop (srf::workbenchEditorRow);
-        eventBox.setBounds (eventRow.removeFromLeft (130));
-        eventRow.removeFromLeft (met::rowGap);
-        eventFieldsEditor.setBounds (eventRow.removeFromLeft (170));
-        eventRow.removeFromLeft (met::rowGap);
-        addEventButton.setBounds (eventRow.removeFromLeft (90));
-        editEventButton.setBounds (eventRow.removeFromLeft (90));
-        deleteEventButton.setBounds (eventRow.removeFromLeft (100));
-        eventRow.removeFromLeft (met::rowGap);
-        realiseEventsButton.setBounds (eventRow.removeFromLeft (175));
-        eventRow.removeFromLeft (met::rowGap);
-        eventResult.setBounds (eventRow);
+        auto policyRow = area.removeFromTop (srf::workbenchEditorRow);
+        layoutControlRow (policyRow, {
+            { &repeatField, 110 },
+            { &durationPolicyField, 170 },
+            { &durationSeedField, 170 } });
+
+        area.removeFromTop (met::rowGap);
+        auto eventSelectRow = area.removeFromTop (srf::workbenchEditorRow);
+        layoutControlRow (eventSelectRow, {
+            { &eventBox, 130 },
+            { &addEventButton, 90 },
+            { &editEventButton, 90 },
+            { &deleteEventButton, 100 },
+            { &realiseEventsButton, 175 } });
+
+        area.removeFromTop (met::rowGap);
+        auto eventFieldRow = area.removeFromTop (srf::workbenchEditorRow);
+        layoutControlRow (eventFieldRow, {
+            { &eventStartField, 110 },
+            { &eventDurationField, 120 },
+            { &eventPitchMode, 90 },
+            { &eventPitchField, 90 },
+            { &eventDynamicsField, 100 },
+            { &eventArticulationField, 120 },
+            { &eventFlagsField, 90 } });
+
+        area.removeFromTop (met::rowGap);
+        auto eventChordRow = area.removeFromTop (juce::jmin (76, juce::jmax (56, area.getHeight() / 3)));
+        eventChordField.setBounds (eventChordRow.removeFromLeft (
+            juce::jmin (220, eventChordRow.getWidth() / 3)));
+        eventChordRow.removeFromLeft (met::rowGap);
+        eventResult.setBounds (eventChordRow.removeFromTop (srf::workbenchCompactRow));
 
         area.removeFromTop (met::rowGap);
         auto materialRow = area.removeFromTop (srf::workbenchEditorRow);
-        materialBox.setBounds (materialRow.removeFromLeft (150));
-        materialRow.removeFromLeft (met::rowGap);
-        assignButton.setBounds (materialRow.removeFromLeft (140));
-        materialRow.removeFromLeft (met::rowGap);
-        materialResult.setBounds (materialRow);
+        layoutControlRow (materialRow, {
+            { &materialBox, 150 },
+            { &assignButton, 140 },
+            { &materialResult, 240 } });
 
         // A canvas only takes space when it has something to draw; an empty
         // tab leaves the text area the full height instead of a blank band.
@@ -3239,23 +4237,20 @@ namespace upic
     void GuerreroWorkbench::layoutVoices (juce::Rectangle<int> area)
     {
         auto top = area.removeFromTop (srf::workbenchEditorRow);
-        voiceBox.setBounds (top.removeFromLeft (160));
-        top.removeFromLeft (met::wideGap);
-        transformBox.setBounds (top.removeFromLeft (180));
-        top.removeFromLeft (met::wideGap);
-        transformParamEditor.setBounds (top.removeFromLeft (110));
-        top.removeFromLeft (met::wideGap);
-        applyTransformButton.setBounds (top.removeFromLeft (140));
-        top.removeFromLeft (met::wideGap);
-        undoButton.setBounds (top.removeFromLeft (100));
+        layoutControlRow (top, {
+            { &voiceBox, 160 },
+            { &transformField, 230 },
+            { &transformParamAField, 140 },
+            { &transformParamBField, 140 },
+            { &applyTransformButton, 140 },
+            { &undoButton, 100 } });
 
         area.removeFromTop (met::sectionGap);
         auto seedRow = area.removeFromTop (srf::workbenchEditorRow);
-        seedBox.setBounds (seedRow.removeFromLeft (150));
-        seedRow.removeFromLeft (met::rowGap);
-        voiceCountEditor.setBounds (seedRow.removeFromLeft (60));
-        seedRow.removeFromLeft (met::rowGap);
-        sendSeedButton.setBounds (seedRow.removeFromLeft (170));
+        layoutControlRow (seedRow, {
+            { &seedBox, 150 },
+            { &voiceCountField, 150 },
+            { &sendSeedButton, 170 } });
 
         area.removeFromTop (met::sectionGap);
         voiceResult.setBounds (area.removeFromTop (srf::workbenchCompactRow));
@@ -3264,11 +4259,20 @@ namespace upic
     void GuerreroWorkbench::layoutMasses (juce::Rectangle<int> area)
     {
         auto top = area.removeFromTop (srf::workbenchEditorRow);
-        massBox.setBounds (top.removeFromLeft (150));
-        top.removeFromLeft (met::wideGap);
-        massFieldsEditor.setBounds (top.removeFromLeft (250));
-        top.removeFromLeft (met::wideGap);
-        applyMassButton.setBounds (top.removeFromLeft (120));
+        layoutControlRow (top, {
+            { &massBox, 150 },
+            { &massStartField, 110 },
+            { &massDurationField, 120 },
+            { &massTimeScaleField, 130 },
+            { &massPitchScaleField, 135 } });
+
+        area.removeFromTop (met::rowGap);
+        auto refRow = area.removeFromTop (juce::jmin (84, juce::jmax (58, area.getHeight() / 2)));
+        massThreadsField.setBounds (refRow.removeFromLeft (
+            juce::jmin (240, refRow.getWidth() / 2)));
+        refRow.removeFromLeft (met::rowGap);
+        applyMassButton.setBounds (refRow.removeFromTop (srf::workbenchEditorRow)
+                                        .removeFromLeft (130));
 
         if (! massLines.empty())
         {
@@ -3287,41 +4291,48 @@ namespace upic
     void GuerreroWorkbench::layoutForm (juce::Rectangle<int> area)
     {
         auto row = area.removeFromTop (srf::workbenchEditorRow);
-        formTotalEditor.setBounds (row.removeFromLeft (70));
-        row.removeFromLeft (met::rowGap);
-        formWeightsEditor.setBounds (row.removeFromLeft (170));
-        row.removeFromLeft (met::rowGap);
-        planButton.setBounds (row.removeFromLeft (70));
-        row.removeFromLeft (met::rowGap);
-        planResult.setBounds (row);
+        layoutControlRow (row, {
+            { &formTotalField, 130 },
+            { &planButton, 70 },
+            { &planResult, 320 } });
+
+        area.removeFromTop (met::rowGap);
+        auto weightsRow = area.removeFromTop (juce::jmin (76, juce::jmax (54, area.getHeight() / 5)));
+        formWeightsField.setBounds (weightsRow.removeFromLeft (
+            juce::jmin (360, weightsRow.getWidth() / 2)));
 
         area.removeFromTop (met::rowGap);
         row = area.removeFromTop (srf::workbenchEditorRow);
-        sectionBox.setBounds (row.removeFromLeft (150));
-        row.removeFromLeft (met::rowGap);
-        sectionFieldsEditor.setBounds (row.removeFromLeft (250));
-        row.removeFromLeft (met::rowGap);
-        applySectionButton.setBounds (row.removeFromLeft (120));
-        row.removeFromLeft (met::rowGap);
-        sectionResult.setBounds (row);
+        layoutControlRow (row, {
+            { &sectionBox, 150 },
+            { &sectionNameField, 150 },
+            { &sectionStartField, 110 },
+            { &sectionDurationField, 130 },
+            { &applySectionButton, 130 } });
+
+        area.removeFromTop (met::rowGap);
+        auto massesRow = area.removeFromTop (juce::jmin (72, juce::jmax (54, area.getHeight() / 5)));
+        sectionMassesField.setBounds (massesRow.removeFromLeft (
+            juce::jmin (300, massesRow.getWidth() / 2)));
+        massesRow.removeFromLeft (met::rowGap);
+        sectionResult.setBounds (massesRow.removeFromTop (srf::workbenchCompactRow));
 
         area.removeFromTop (met::rowGap);
         auto scheduleButtons = area.removeFromTop (srf::workbenchEditorRow);
-        presetButton.setBounds (scheduleButtons.removeFromLeft (110));
-        scheduleButtons.removeFromLeft (met::rowGap);
-        validateScheduleButton.setBounds (scheduleButtons.removeFromLeft (140));
-        scheduleButtons.removeFromLeft (met::rowGap);
-        scheduleResult.setBounds (scheduleButtons);
+        layoutControlRow (scheduleButtons, {
+            { &presetButton, 110 },
+            { &validateScheduleButton, 140 },
+            { &scheduleResult, 320 } });
 
         area.removeFromTop (met::rowGap);
-        auto provenanceArea = area.removeFromBottom (juce::jmin (160, area.getHeight() / 3));
+        auto provenanceArea = area.removeFromBottom (juce::jmin (140, area.getHeight() / 3));
         auto exportRow = provenanceArea.removeFromTop (srf::workbenchEditorRow);
         exportProvenanceButton.setBounds (exportRow.removeFromLeft (130));
         provenanceArea.removeFromTop (met::inlineGap);
         provenanceView.setBounds (provenanceArea);
 
         area.removeFromTop (met::rowGap);
-        scheduleEditor.setBounds (area);
+        scheduleTable.setBounds (area);
     }
 
     void GuerreroWorkbench::layoutLayers (juce::Rectangle<int> area)
@@ -3340,7 +4351,7 @@ namespace upic
         clearReductionsButton.setBounds (bottom.removeFromLeft (150)
                                              .reduced (0, srf::workbenchLayerInsetY));
         bottom.removeFromLeft (met::wideGap);
-        layersResult.setBounds (bottom);
+        layersResult.setBounds (bottom.removeFromTop (srf::workbenchLabelRow));
         area.removeFromBottom (met::inlineGap);
 
         auto left = area.removeFromLeft (area.getWidth() / 2);
@@ -3351,21 +4362,20 @@ namespace upic
         auto topRight = right.removeFromTop (right.getHeight() / 2);
         auto bottomRight = right;
 
-        auto cell = [] (juce::Rectangle<int> bounds, juce::Label& label,
-                        juce::TextEditor& editor, juce::TextButton& button)
+        auto cell = [] (juce::Rectangle<int> bounds,
+                        compositionlab::ui::LabTableField& table,
+                        juce::TextButton& button)
         {
-            label.setBounds (bounds.removeFromTop (srf::workbenchLabelRow));
-            bounds.removeFromTop (met::hairlineGap);
             button.setBounds (bounds.removeFromBottom (srf::workbenchCompactRow)
                                   .removeFromRight (120)
                                   .reduced (0, srf::workbenchLayerInsetY));
             bounds.removeFromBottom (met::inlineGap);
-            editor.setBounds (bounds);
+            table.setBounds (bounds);
         };
-        cell (topLeft, metersLabel, metersEditor, applyMetersButton);
-        cell (bottomLeft, phrasesLabel, phrasesEditor, applyPhrasesButton);
-        cell (topRight, gridsLabel, gridsEditor, applyGridsButton);
-        cell (bottomRight, segmentsLabel, segmentsEditor, applySegmentsButton);
+        cell (topLeft, metersTable, applyMetersButton);
+        cell (bottomLeft, phrasesTable, applyPhrasesButton);
+        cell (topRight, gridsTable, applyGridsButton);
+        cell (bottomRight, segmentsTable, applySegmentsButton);
     }
 
     void GuerreroWorkbench::resized()
@@ -3452,7 +4462,7 @@ namespace upic
         const bool layers = currentTab == 5;
 
         curveBox.setVisible (geometry);
-        knotsEditor.setVisible (geometry);
+        knotsTable.setVisible (geometry);
         applyKnotsButton.setVisible (geometry);
         errorLabel.setVisible (geometry);
         addEnvButton.setVisible (geometry);
@@ -3461,15 +4471,20 @@ namespace upic
         deleteCurveButton.setVisible (geometry);
 
         threadBox.setVisible (rhythm);
-        gridEditor.setVisible (rhythm);
-        yacenteEditor.setVisible (rhythm);
-        repeatEditor.setVisible (rhythm);
-        durationPolicyBox.setVisible (rhythm);
-        durationSeedEditor.setVisible (rhythm);
+        gridField.setVisible (rhythm);
+        yacenteField.setVisible (rhythm);
+        repeatField.setVisible (rhythm);
+        durationPolicyField.setVisible (rhythm);
+        durationSeedField.setVisible (rhythm);
         previewButton.setVisible (rhythm);
         previewText.setVisible (rhythm);
         eventBox.setVisible (rhythm);
-        eventFieldsEditor.setVisible (rhythm);
+        for (auto* field : { &eventStartField, &eventDurationField,
+                             &eventPitchField, &eventDynamicsField,
+                             &eventArticulationField, &eventFlagsField })
+            field->setVisible (rhythm);
+        eventPitchMode.setVisible (rhythm);
+        eventChordField.setVisible (rhythm);
         addEventButton.setVisible (rhythm);
         editEventButton.setVisible (rhythm);
         deleteEventButton.setVisible (rhythm);
@@ -3480,29 +4495,36 @@ namespace upic
         materialResult.setVisible (rhythm);
 
         voiceBox.setVisible (voices);
-        transformBox.setVisible (voices);
-        transformParamEditor.setVisible (voices);
+        transformField.setVisible (voices);
+        transformParamAField.setVisible (voices);
+        transformParamBField.setVisible (voices);
         applyTransformButton.setVisible (voices);
         undoButton.setVisible (voices);
         voiceResult.setVisible (voices);
         seedBox.setVisible (voices);
-        voiceCountEditor.setVisible (voices);
+        voiceCountField.setVisible (voices);
         sendSeedButton.setVisible (voices);
 
         massBox.setVisible (masses);
-        massFieldsEditor.setVisible (masses);
+        for (auto* field : { &massStartField, &massDurationField,
+                             &massTimeScaleField, &massPitchScaleField })
+            field->setVisible (masses);
+        massThreadsField.setVisible (masses);
         applyMassButton.setVisible (masses);
         massResult.setVisible (masses);
 
         sectionBox.setVisible (form);
-        formTotalEditor.setVisible (form);
-        formWeightsEditor.setVisible (form);
+        formTotalField.setVisible (form);
+        formWeightsField.setVisible (form);
         planButton.setVisible (form);
         planResult.setVisible (form);
-        sectionFieldsEditor.setVisible (form);
+        sectionNameField.setVisible (form);
+        sectionStartField.setVisible (form);
+        sectionDurationField.setVisible (form);
+        sectionMassesField.setVisible (form);
         applySectionButton.setVisible (form);
         sectionResult.setVisible (form);
-        scheduleEditor.setVisible (form);
+        scheduleTable.setVisible (form);
         presetButton.setVisible (form);
         validateScheduleButton.setVisible (form);
         scheduleResult.setVisible (form);
@@ -3511,14 +4533,10 @@ namespace upic
 
         layersText.setVisible (layers);
         layersRefreshButton.setVisible (layers);
-        metersLabel.setVisible (layers);
-        phrasesLabel.setVisible (layers);
-        gridsLabel.setVisible (layers);
-        segmentsLabel.setVisible (layers);
-        metersEditor.setVisible (layers);
-        phrasesEditor.setVisible (layers);
-        gridsEditor.setVisible (layers);
-        segmentsEditor.setVisible (layers);
+        metersTable.setVisible (layers);
+        phrasesTable.setVisible (layers);
+        gridsTable.setVisible (layers);
+        segmentsTable.setVisible (layers);
         applyMetersButton.setVisible (layers);
         applyPhrasesButton.setVisible (layers);
         applyGridsButton.setVisible (layers);

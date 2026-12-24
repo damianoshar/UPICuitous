@@ -3735,6 +3735,10 @@ void upic::runUiSnapChecks (upic::SelfTest& t)
         std::vector<juce::Component*> controls;
         std::function<void (juce::Component&)> walk = [&] (juce::Component& c)
         {
+            // A hidden overlay's subtree is not on screen: its own flags stay
+            // set even though no ancestor shows it, so skip it whole.
+            if (! c.isVisible())
+                return;
             for (int i = 0; i < c.getNumChildComponents(); ++i)
             {
                 auto* child = c.getChildComponent (i);

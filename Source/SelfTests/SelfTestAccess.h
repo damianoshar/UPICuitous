@@ -1389,6 +1389,26 @@ static void closeAmpTableEditor (MainComponent& mc)           { mc.closeAmpTable
     static void openPerfView (MainComponent& mc)                  { mc.showPerformanceView(); }
     static void closePerfView (MainComponent& mc)                 { mc.closePerformanceView(); }
 
+#if GUERRERO_INTEGRATION
+    // --- the workbench sidebar's splitter (W6) ----------------------------
+    static void workbenchSidebarDragStart (MainComponent& mc)
+    {
+        if (mc.workbenchSplitter.onDragStart) mc.workbenchSplitter.onDragStart();
+    }
+    static void workbenchSidebarDragBy (MainComponent& mc, int deltaX)
+    {
+        if (mc.workbenchSplitter.onDragDelta) mc.workbenchSplitter.onDragDelta (deltaX);
+    }
+    static void workbenchSidebarReset (MainComponent& mc)
+    {
+        if (mc.workbenchSplitter.onReset) mc.workbenchSplitter.onReset();
+    }
+    static bool workbenchSplitterVisible (const MainComponent& mc)
+    {
+        return mc.workbenchSplitter.isVisible();
+    }
+#endif
+
 #if GUERRERO_INTEGRATION && UPIC_LAB_WORKSPACE
     // --- the unified lab workspace (Phase 3) ------------------------------
     static LabWorkspace* labWorkspace (MainComponent& mc) { return mc.labWorkspaceForTest(); }

@@ -20,6 +20,7 @@
 
 #include "GuerreroDocument.h"
 #include "UpicCaptionTooltips.h"
+#include "WorkbenchControls.h"
 #include "guerrero/core/RhythmicRealization.h"
 
 #include <functional>
@@ -123,6 +124,145 @@ namespace upic
         // "time log2Hz amplitude [flags]". One validated revision on success;
         // on failure the document and the revision are untouched.
         bool applyKnots (int curveIndex, const juce::String& text, juce::String& error);
+
+        // The Geometry tab's Apply path: validate the structured knots table
+        // (typed columns + inline error) then apply its canonical text.
+        bool applyKnotsFromTable (juce::String& error);
+
+        // W6 structured editor test hooks: the knots and layers row tables and
+        // the event form build canonical lines from typed controls.
+        int knotTableRowCountForTest() const { return knotsTable.getRowCount(); }
+        int knotTableColumnCountForTest() const { return knotsTable.getColumnCount(); }
+        juce::String knotTableCaptionForTest (int col) const
+        {
+            return knotsTable.getColumnCaption (col);
+        }
+        juce::String knotTableTextForTest() const { return knotsTable.getText(); }
+        bool knotTableSetCellForTest (int row, int col, const juce::String& text)
+        {
+            return knotsTable.setCellText (row, col, text);
+        }
+        bool knotTableAddRowForTest() { knotsTable.addRow(); return true; }
+        bool knotTableRemoveRowForTest (int row)
+        {
+            return knotsTable.removeRowAt (row);
+        }
+        bool knotTableDuplicateRowForTest (int row)
+        {
+            knotsTable.selectRow (row);
+            return knotsTable.duplicateSelectedRow();
+        }
+        juce::String knotTableValidationForTest() const
+        {
+            return knotsTable.getValidationError();
+        }
+        int layerTableRowCountForTest (int which) const;
+        int layerTableColumnCountForTest (int which) const;
+        juce::String layerTableTextForTest (int which) const;
+        bool layerTableSetCellForTest (int which, int row, int col,
+                                       const juce::String& text);
+        juce::String layerTableValidationForTest (int which) const;
+        bool applyLayerTableForTest (int which, juce::String& error);
+        juce::String eventFieldsTextForTest() const { return eventFieldsText(); }
+        bool addEventFromFormForTest (juce::String& error)
+        {
+            if (! commitEventFields())
+            {
+                error = eventFieldsError();
+                return false;
+            }
+            return addEvent (eventFieldsText(), error);
+        }
+        bool editEventFromFormForTest (int index, juce::String& error)
+        {
+            if (! commitEventFields())
+            {
+                error = eventFieldsError();
+                return false;
+            }
+            return editEvent (index, eventFieldsText(), error);
+        }
+        bool massFormForTest (int index, juce::String& error)
+        {
+            if (! commitMassFields())
+            {
+                error = massFieldsError();
+                return false;
+            }
+            return applyMass (index, massFieldsText(), error);
+        }
+        bool sectionFormForTest (int index, juce::String& error)
+        {
+            if (! commitSectionFields())
+            {
+                error = sectionFieldsError();
+                return false;
+            }
+            return applySection (index, sectionFieldsText(), error);
+        }
+        juce::String massFieldsTextForTest() const { return massFieldsText(); }
+        juce::String sectionFieldsTextForTest() const { return sectionFieldsText(); }
+        juce::String gridTextForTest() const { return gridText(); }
+        juce::String yacenteTextForTest() const { return yacenteText(); }
+        juce::String weightsTextForTest() const { return weightsText(); }
+        juce::String transformParamsTextForTest() const { return transformParamsText(); }
+        bool rhythmFieldsForTest() { return commitRhythmFields(); }
+        juce::String rhythmFieldsErrorForTest() const { return rhythmFieldsError; }
+        void setEventFormForTest (int start, int duration, bool rest, int pitch,
+                                  double dynamics, int articulation, int flags);
+        void setEventChordForTest (const juce::StringArray& chord)
+        {
+            eventChordField.setItems (chord);
+            eventFormError.clear();
+        }
+        void setMassFormForTest (int start, int duration, double timeScale,
+                                 double pitchScale, const juce::StringArray& threads);
+        void setSectionFormForTest (const juce::String& name, int start,
+                                    int duration, const juce::StringArray& masses);
+        void setTransformFormForTest (int kind, double paramA, double paramB);
+        bool transformFormForTest (int threadIndex, juce::String& error);
+        bool layerTableAddRowForTest (int which);
+        bool layerTableRemoveRowForTest (int which, int row);
+        bool layerTableDuplicateRowForTest (int which, int row);
+        int scheduleTableRowCountForTest() const { return scheduleTable.getRowCount(); }
+        bool scheduleTableSetCellForTest (int row, int col, const juce::String& text)
+        {
+            return scheduleTable.setCellText (row, col, text);
+        }
+        juce::String scheduleTableTextForTest() const { return scheduleTable.getText(); }
+        juce::String scheduleTableValidationForTest() const
+        {
+            return scheduleTable.getValidationError();
+        }
+        bool validateScheduleTableForTest (juce::String& error)
+        {
+            if (! scheduleTable.validate (error))
+            {
+                scheduleTable.setError (error);
+                return false;
+            }
+            scheduleTable.clearError();
+            return true;
+        }
+        void setGridItemsForTest (const juce::StringArray& items)
+        {
+            gridField.setItems (items);
+            rhythmFieldsError.clear();
+        }
+        void setYacenteItemsForTest (const juce::StringArray& items)
+        {
+            yacenteField.setItems (items);
+            rhythmFieldsError.clear();
+        }
+        void setRepeatForTest (int value)
+        {
+            repeatField.setValue ((double) value, false);
+        }
+        void setDurationPolicyForTest (int index)
+        {
+            durationPolicyField.setSelectedId (juce::jlimit (1, 3, index + 1), false);
+        }
+        int directWritableTextEditorCountForTest() const;
 
         // Run the resultant and the three material behaviours on explicit
         // inputs and return the preview text ("Resultant: N event(s)" ...).
@@ -253,6 +393,35 @@ namespace upic
         void layoutForm (juce::Rectangle<int> area);
         void layoutLayers (juce::Rectangle<int> area);
         void updatePlaceholder();
+        void loadKnotsForCurve (int curveIndex);
+        void loadEventForm (int index);
+        void loadMassForm (int index);
+        void loadSectionForm (int index);
+        juce::String gridText() const;
+        juce::String yacenteText() const;
+        juce::String eventFieldsText() const;
+        juce::String massFieldsText() const;
+        juce::String sectionFieldsText() const;
+        juce::String transformParamsText() const;
+        juce::String weightsText() const;
+        int repeatCount() const;
+        int durationPolicyIndex() const;
+        int durationSeedValue() const;
+        bool commitRhythmFields();
+        bool commitEventFields();
+        bool commitMassFields();
+        bool commitSectionFields();
+        bool commitTransformFields();
+        void refreshTransformParamState();
+        juce::String currentEventFieldsText() const;
+        juce::String eventFieldsError() const { return eventFormError; }
+        juce::String massFieldsError() const { return massFormError; }
+        juce::String sectionFieldsError() const { return sectionFormError; }
+        juce::String transformFieldsError() const { return transformFormError; }
+        compositionlab::ui::LabTableField* layerTable (int which);
+        const compositionlab::ui::LabTableField* layerTable (int which) const;
+        juce::String eventFormError, massFormError, sectionFormError,
+                    transformFormError, rhythmFieldsError;
 
         GuerreroDocument* document = nullptr;
 
@@ -263,11 +432,13 @@ namespace upic
         juce::TextButton openInLabButton {"Open in Lab"};
         juce::TextButton closeButton;
 
-        // Layers (V8 metadata inspector and editors)
+        // Layers (V8 metadata inspector and structured row editors)
         juce::TextEditor layersText;
         juce::TextButton layersRefreshButton {"Refresh"};
-        juce::Label metersLabel, phrasesLabel, gridsLabel, segmentsLabel;
-        juce::TextEditor metersEditor, phrasesEditor, gridsEditor, segmentsEditor;
+        compositionlab::ui::LabTableField metersTable {"Meters", "Add meter", "Remove", "Duplicate"};
+        compositionlab::ui::LabTableField phrasesTable {"Phrases", "Add phrase", "Remove", "Duplicate"};
+        compositionlab::ui::LabTableField gridsTable {"Grids", "Add grid", "Remove", "Duplicate"};
+        compositionlab::ui::LabTableField segmentsTable {"Segments", "Add segment", "Remove", "Duplicate"};
         juce::TextButton applyMetersButton {"Apply meters"};
         juce::TextButton applyPhrasesButton {"Apply phrases"};
         juce::TextButton applyGridsButton {"Apply grids"};
@@ -278,7 +449,7 @@ namespace upic
 
         // Geometry (M2)
         juce::ComboBox curveBox;
-        juce::TextEditor knotsEditor;
+        compositionlab::ui::LabTableField knotsTable {"Knots", "Add knot", "Remove", "Duplicate"};
         juce::TextButton applyKnotsButton;
         juce::Label errorLabel;
         juce::TextButton addEnvButton, addSeedButton, addThreadButton, deleteCurveButton;
@@ -303,35 +474,50 @@ namespace upic
 
         // Voices (M3 polish)
         juce::ComboBox seedBox;
-        juce::TextEditor voiceCountEditor;
+        compositionlab::ui::LabNumberField voiceCountField {"Voices", 1.0, 32.0, 1.0, 0};
         juce::TextButton sendSeedButton;
 
-        // Events + material assignment
+        // Events + material assignment (structured event form)
         juce::ComboBox eventBox, materialBox;
-        juce::TextEditor eventFieldsEditor;
+        compositionlab::ui::LabNumberField eventStartField {"Start", 0.0, 1000000.0, 0.25, 6, "beats"};
+        compositionlab::ui::LabNumberField eventDurationField {"Duration", 0.000001, 1000000.0, 0.25, 6, "beats"};
+        compositionlab::ui::LabChoiceField eventPitchMode {"Pitch"};
+        compositionlab::ui::LabNumberField eventPitchField {"Pitch", -1000000.0, 1000000.0, 1.0, 0, "q.t."};
+        compositionlab::ui::LabNumberField eventDynamicsField {"Dynamics", 0.0, 1.0, 0.1, 2};
+        compositionlab::ui::LabNumberField eventArticulationField {"Articulation", 0.0, 65535.0, 1.0, 0};
+        compositionlab::ui::LabNumberField eventFlagsField {"Flags", 0.0, 65535.0, 1.0, 0};
+        compositionlab::ui::LabListField eventChordField {"Chord pitches"};
         juce::TextButton addEventButton, editEventButton, deleteEventButton,
                         realiseEventsButton, assignButton;
         juce::Label eventResult, materialResult;
         std::vector<guerrero::MusicalEvent> lastPreviewEvents;
         std::map<guerrero::ThreadId, guerrero::MaterialType> materialAssignments;
 
-        // Rhythm (M2)
+        // Rhythm (structured grid/yacente/policy controls)
         juce::ComboBox threadBox;
-        juce::TextEditor gridEditor, yacenteEditor, repeatEditor;
-        juce::ComboBox durationPolicyBox;
-        juce::TextEditor durationSeedEditor;
+        compositionlab::ui::LabListField gridField {"Grid subdivisions (4)"};
+        compositionlab::ui::LabListField yacenteField {"Yacente (units or units:weight)"};
+        compositionlab::ui::LabNumberField repeatField {"Repeat", 0.0, 64.0, 1.0, 0};
+        compositionlab::ui::LabChoiceField durationPolicyField {"Policy"};
+        compositionlab::ui::LabNumberField durationSeedField {"Seed", 0.0, 2147483647.0, 1.0, 0};
         juce::TextButton previewButton;
         juce::TextEditor previewText;
 
         // Voices (M3)
-        juce::ComboBox voiceBox, transformBox;
-        juce::TextEditor transformParamEditor;
+        juce::ComboBox voiceBox;
+        compositionlab::ui::LabChoiceField transformField {"Transform"};
+        compositionlab::ui::LabNumberField transformParamAField {"Param A", -1000000.0, 1000000.0, 0.25, 4};
+        compositionlab::ui::LabNumberField transformParamBField {"Param B", -1000000.0, 1000000.0, 0.25, 4};
         juce::TextButton applyTransformButton, undoButton;
         juce::Label voiceResult;
 
         // Masses (M3)
         juce::ComboBox massBox;
-        juce::TextEditor massFieldsEditor;
+        compositionlab::ui::LabNumberField massStartField {"Start", 0.0, 1000000.0, 1.0, 0};
+        compositionlab::ui::LabNumberField massDurationField {"Duration", 1.0, 1000000.0, 1.0, 0};
+        compositionlab::ui::LabNumberField massTimeScaleField {"Time scale", -1000000.0, 1000000.0, 0.1, 3};
+        compositionlab::ui::LabNumberField massPitchScaleField {"Pitch scale", -1000000.0, 1000000.0, 0.1, 3};
+        compositionlab::ui::LabListField massThreadsField {"Thread ids"};
         juce::TextButton applyMassButton;
         juce::TextEditor massResult;
 
@@ -342,12 +528,18 @@ namespace upic
         juce::TextButton actionLoad, actionSave, actionUndo, actionRedo,
                          actionFreeze, actionAdopt;
 
-        // Form, textures and provenance (M4)
+        // Form, textures and provenance (M4) - structured form controls
         juce::ComboBox sectionBox;
-        juce::TextEditor formTotalEditor, formWeightsEditor, sectionFieldsEditor;
+        compositionlab::ui::LabNumberField formTotalField {"Total", 0.0, 1000000.0, 1.0, 0, "measures"};
+        compositionlab::ui::LabListField formWeightsField {"Section weights"};
+        compositionlab::ui::LabTextField sectionNameField {"Name", "I"};
+        compositionlab::ui::LabNumberField sectionStartField {"Start", 0.0, 1000000.0, 1.0, 0};
+        compositionlab::ui::LabNumberField sectionDurationField {"Duration", 1.0, 1000000.0, 1.0, 0};
+        compositionlab::ui::LabListField sectionMassesField {"Mass ids"};
+        compositionlab::ui::LabTableField scheduleTable {"Schedule", "Add segment", "Remove", "Duplicate"};
         juce::TextButton planButton, applySectionButton, presetButton, validateScheduleButton;
         juce::Label planResult, sectionResult, scheduleResult;
-        juce::TextEditor scheduleEditor, provenanceView;
+        juce::TextEditor provenanceView;
         juce::TextButton exportProvenanceButton;
 
         Status status;
