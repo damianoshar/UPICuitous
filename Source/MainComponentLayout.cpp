@@ -224,6 +224,8 @@ juce::var MainComponent::sessionSettingsToVar() const
     o->setProperty ("showHints", showHints);
     o->setProperty ("workbenchSidebarWidth", workbenchSidebarWidthSetting);
     o->setProperty ("workbenchSidebarOpen", workbenchSidebarOpen);
+    o->setProperty ("generatorSidebarWidth", generatorSidebarWidthSetting);
+    o->setProperty ("generatorSidebarOpen", generatorSidebarOpen);
     // The collapse controls' state: the toolbar cards' collapsed flag and
     // the canvas layers. The editors are the showWaveEd/showEnvEd toggles'
     // own state above.
@@ -279,6 +281,10 @@ void MainComponent::sessionSettingsFromVar (const juce::var& v)
         0, upic::ui_metrics::surfaces::workbenchSidebarMaxWidth,
         (int) v.getProperty ("workbenchSidebarWidth", 0));
     workbenchSidebarOpen = (bool) v.getProperty ("workbenchSidebarOpen", false);
+    generatorSidebarWidthSetting = juce::jlimit (
+        0, upic::ui_metrics::surfaces::generatorSidebarMaxWidth,
+        (int) v.getProperty ("generatorSidebarWidth", 0));
+    generatorSidebarOpen = (bool) v.getProperty ("generatorSidebarOpen", false);
     toolsCollapsed = (bool) v.getProperty ("toolsCollapsed", false);
     collapsedExpandedGroups.clear();
     canvasLayersHidden = (bool) v.getProperty ("canvasLayersHidden", false);
@@ -1265,10 +1271,47 @@ int MainComponent::workbenchSidebarWidth() const
 #endif
 }
 
+bool MainComponent::generatorInSheetMode() const
+{
+#if GUERRERO_INTEGRATION
+    return getWidth() > 0
+           && getWidth() < upic::ui_metrics::surfaces::generatorSidebarMinWidth
+                               + upic::ui_metrics::surfaces::generatorShellMinWidth;
+#else
+    return false;
+#endif
+}
+
+int MainComponent::generatorSidebarWidth() const
+{
+#if GUERRERO_INTEGRATION
+    if (! generatorSidebar.isVisible()) return 0;
+    const int w = getWidth();
+    if (w <= 0) return 0;
+    if (generatorInSheetMode()) return 0;
+    int side = generatorSidebarWidthSetting > 0
+                   ? generatorSidebarWidthSetting
+                   : (int) std::lround ((double) w * 0.36);
+    side = juce::jlimit (upic::ui_metrics::surfaces::generatorSidebarMinWidth,
+                         upic::ui_metrics::surfaces::generatorSidebarMaxWidth,
+                         side);
+    const int leaveShell =
+        juce::jmax (0, w - upic::ui_metrics::surfaces::generatorShellMinWidth);
+    side = juce::jmin (side, leaveShell);
+    return juce::jmax (0, side);
+#else
+    return 0;
+#endif
+}
+
 juce::Rectangle<int> MainComponent::shellContentBounds() const
 {
     auto r = getLocalBounds();
-    const int side = workbenchSidebarWidth();
+    // A docked right-hand sidebar reserves its column from the shell. The
+    // workbench owns the right side while it is open; otherwise the
+    // Performance generator sidebar does.
+    const int wbSide = workbenchSidebarWidth();
+    const int side = wbSide > 0 ? wbSide : generatorSidebarWidth();
     if (side > 0)
         r.removeFromRight (side + upic::ui_metrics::inlineGap);
     return r;
@@ -3215,6 +3258,24 @@ void MainComponent::layoutOverlays (float s)
     else
     {
         guerreroWorkbench.setBounds (getLocalBounds());
+    }
+    // W7: the Performance generator sidebar follows the same dock policy.
+    {
+        const int generatorW = generatorSidebarWidth();
+        generatorSplitter.setVisible (generatorW > 0);
+        if (generatorW > 0)
+        {
+            auto side = getLocalBounds().removeFromRight (generatorW);
+            generatorSidebar.setBounds (side);
+            generatorSplitter.setBounds (side.getX() - 3, 0, 6, getHeight());
+            generatorSidebar.toFront (false);
+            generatorSplitter.toFront (false);
+        }
+        else if (generatorSidebar.isVisible())
+        {
+            generatorSidebar.setBounds (getLocalBounds());
+            generatorSidebar.toFront (false);
+        }
     }
 #if UPIC_LAB_WORKSPACE
     // Phase 3: the lab workspace is a full-window child of the shell; while

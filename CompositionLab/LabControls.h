@@ -166,6 +166,15 @@ public:
         unitLabel.setEnabled (enabled);
     }
 
+    // Larger +/- hit targets for touch/narrow sidebars. The editor keeps the
+    // middle of the row; the steps grow from 18-24 px to 30-36 px wide.
+    void setLargeStepButtons (bool on)
+    {
+        largeStepButtons = on;
+        resized();
+    }
+    bool areStepButtonsLarge() const { return largeStepButtons; }
+
     // An optional field may be left empty: hasValue() is then false.
     void setOptional (bool isOptional)
     {
@@ -281,7 +290,9 @@ public:
             unitLabel.setBounds (r.removeFromRight (unitWidth).reduced (3, 0));
         else
             unitLabel.setBounds ({});
-        const int buttonWidth = std::min (24, std::max (18, r.getWidth() / 6));
+        const int buttonWidth = largeStepButtons
+                                    ? std::min (36, std::max (30, r.getWidth() / 4))
+                                    : std::min (24, std::max (18, r.getWidth() / 6));
         plusButton.setBounds (r.removeFromRight (buttonWidth).reduced (1, 1));
         minusButton.setBounds (r.removeFromLeft (buttonWidth).reduced (1, 1));
         editor.setBounds (r.reduced (1, 1));
@@ -366,6 +377,7 @@ private:
     juce::String baseTooltip;
     int captionWidth = 170;
     int unitWidth = 56;
+    bool largeStepButtons = false;
 
     juce::Label label, unitLabel;
     juce::TextEditor editor;

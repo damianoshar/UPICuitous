@@ -448,6 +448,11 @@ namespace upic::ui_metrics
         constexpr int workbenchSidebarMinWidth = 220;
         constexpr int workbenchSidebarMaxWidth = 640;
         constexpr int workbenchShellMinWidth = 420;
+        // W7: the Performance generator sidebar follows the same policy with
+        // its own band; a window too narrow for both uses a full-window sheet.
+        constexpr int generatorSidebarMinWidth = 240;
+        constexpr int generatorSidebarMaxWidth = 560;
+        constexpr int generatorShellMinWidth = 420;
         // The action buttons' floor and cap. A button in an action row
         // never falls below the floor and never grows past the cap, so a
         // row of them lines up and a narrow window says so instead of

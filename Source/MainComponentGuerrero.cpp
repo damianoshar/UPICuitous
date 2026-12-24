@@ -901,6 +901,12 @@ void MainComponent::clearRecentGuerreroDocuments()
 
 void MainComponent::showGuerreroWorkbench()
 {
+#if GUERRERO_INTEGRATION
+    // One right-hand sidebar at a time: opening the workbench hides the
+    // Performance generator sidebar (and its preview ghost).
+    if (generatorSidebarOpen || generatorSidebar.isVisible())
+        closeGeneratorSidebar();
+#endif
 #if UPIC_LAB_WORKSPACE
     // The workbench covers the laboratory: stop any lab audition before its
     // editors open over it.
@@ -1106,6 +1112,17 @@ void MainComponent::showLabWorkspace()
 
     closeHostOverlaysForLab();
 
+    // The lab is an opaque full-window workspace; hide the Performance
+    // generator sidebar while keeping its remembered open state so returning
+    // to Performance restores the docked sidebar.
+#if GUERRERO_INTEGRATION
+    if (generatorSidebar.isVisible())
+    {
+        generatorSidebar.setVisible (false);
+        generatorSplitter.setVisible (false);
+    }
+#endif
+
     if (labWorkspace == nullptr)
     {
         // Lazily created on first entry and reused afterwards. It reads the
@@ -1182,6 +1199,17 @@ void MainComponent::showPerformanceWorkspace()
 
     activeWorkspace = Workspace::performance;
     refreshWorkspaceButtons();
+#if GUERRERO_INTEGRATION
+    // Returning to Performance restores a generator sidebar that was open
+    // before the lab covered the shell.
+    if (generatorSidebarOpen && ! generatorSidebar.isVisible())
+    {
+        generatorSidebar.setVisible (true);
+        generatorSplitter.setVisible (true);
+        generatorSidebar.setPageDuration (curPage().durationSec);
+        refreshGeneratorPreview();
+    }
+#endif
     // Leaving the lab refreshes the host status and the workbench from the
     // shared document (every lab edit already republished the schedule).
     refreshGuerreroWorkbench();

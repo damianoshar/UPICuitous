@@ -19,6 +19,7 @@
 #include "ModelSnapshot.h"
 #include "GuerreroEventRenderer.h"
 #include "GuerreroWorkbench.h"
+#include "GeneratorSidebar.h"
 #include "ScoreEditor.h"
 #include "ScoreViewBar.h"
 #include "Knob.h"
@@ -833,6 +834,18 @@ public:
     // W6: a window too narrow to hold the shell minimum plus the sidebar
     // minimum uses the workbench as a full-window sheet instead.
     bool workbenchInSheetMode() const;
+    // W7: the Performance generator sidebar uses the same dock/resize/hide
+    // policy. Its preview arcs live in the score's ghost layer and are never
+    // part of the page or the undo history until Apply.
+    int generatorSidebarWidth() const;
+    bool generatorInSheetMode() const;
+#if GUERRERO_INTEGRATION
+    void showGeneratorSidebar (int kind = -1);
+    void closeGeneratorSidebar();
+    void refreshGeneratorPreview();
+    bool applyGeneratorSidebar();
+    void clearGeneratorPreview (const juce::String& statusText = {});
+#endif
     juce::Rectangle<int> shellContentBounds() const;
     // The two keyboard doors: Space is the transport's play/stop, and P1's
     // Escape leaves a focus view when no overlay or value editor owns it.
@@ -2424,6 +2437,16 @@ public:
     int workbenchDragStartWidth = 0;
     bool workbenchSidebarOpen = false;
 
+    // W7: the Performance generator sidebar and its live-preview ghost.
+    GeneratorSidebar generatorSidebar;
+    WorkbenchSidebarSplitter generatorSplitter;
+    int generatorSidebarWidthSetting = 0;
+    int generatorDragStartWidth = 0;
+    bool generatorSidebarOpen = false;
+    std::vector<upic::Arc> generatorPreviewArcs;
+    juce::String generatorPreviewError;
+    int arcInsertModeOverride = -1;
+
     // P0.2b: the audio-thread renderer and the immutable schedule handover.
     // `guerreroScheduleLive` is audio-thread owned; the publisher is message
     // thread owned.
@@ -2480,6 +2503,10 @@ public:
     int adoptUnboundGuerreroArcsForTest() { return adoptUnboundGuerreroArcs(); }
     int clearGuerreroBindingsForTest();
     bool workbenchSidebarOpenForTest() const { return workbenchSidebarOpen; }
+    GeneratorSidebar& generatorSidebarForTest() { return generatorSidebar; }
+    bool generatorSidebarOpenForTest() const { return generatorSidebarOpen; }
+    int generatorSidebarWidthForTest() const { return generatorSidebarWidth(); }
+    bool applyGeneratorSidebarForTest() { return applyGeneratorSidebar(); }
 #endif
 #endif
 

@@ -128,6 +128,12 @@ void ScoreEditor::setWorkspaceMarked (bool marked, const juce::String& caption)
 void ScoreEditor::setPlayheadSource(std::function<double()> getter, std::function<void(double)> seek)
 { playheadGetter = std::move(getter); onSeek = std::move(seek); }
 
+void ScoreEditor::setGeneratorPreviewArcs (std::vector<upic::Arc> arcs)
+{
+    generatorPreviewArcs = std::move (arcs);
+    repaint();
+}
+
 void ScoreEditor::setModelLock(juce::CriticalSection* l)
 { modelLock = l; }
 
@@ -1671,6 +1677,7 @@ void ScoreEditor::paint(juce::Graphics& g)
     s.isPlaying = isPlaying;
     s.scrubbing = scrubbing;
     if (! pitchTracePreview.empty()) s.pitchTrace = &pitchTracePreview;
+    s.generatorPreviewArcs = &generatorPreviewArcs;
 
     if (showGuides && page != nullptr && referencePages != nullptr && referenceLayer != nullptr
         && referenceLayer->onionEnabled)

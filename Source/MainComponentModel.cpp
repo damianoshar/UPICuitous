@@ -2091,6 +2091,294 @@ void MainComponent::runGenerator(int kind)
     flash(msg);
 }
 
+#if GUERRERO_INTEGRATION
+//==============================================================================
+// W7: the Performance generator sidebar's live preview and one-step Apply.
+//
+// Editing a control only asks for a preview: the candidate arc(s) are built
+// in memory and handed to the score's ghost layer. The page, its arcs, the
+// audio snapshot and the undo history are untouched until Apply, which uses
+// the same transaction contract as runGenerator()/insertGuerreroArcs().
+void MainComponent::showGeneratorSidebar (int kind)
+{
+    if (kind >= 0) generatorSidebar.setKind (kind, false);
+    // The workbench and the generator sidebar share the right-hand dock.
+    if (guerreroWorkbench.isVisible() || workbenchSidebarOpen)
+        closeGuerreroWorkbench();
+    generatorSidebarOpen = true;
+    generatorSidebar.setVisible (true);
+    generatorSplitter.setVisible (true);
+    generatorSidebar.setPageDuration (curPage().durationSec);
+    resized();
+    refreshGeneratorPreview();
+    generatorSidebar.toFront (false);
+    generatorSplitter.toFront (false);
+    saveSessionSettings();
+}
+
+void MainComponent::closeGeneratorSidebar()
+{
+    generatorSidebar.setVisible (false);
+    generatorSplitter.setVisible (false);
+    generatorSidebarOpen = false;
+    clearGeneratorPreview();
+    saveSessionSettings();
+    resized();
+}
+
+void MainComponent::clearGeneratorPreview (const juce::String& statusText)
+{
+    generatorPreviewArcs.clear();
+    generatorPreviewError.clear();
+    score.setGeneratorPreviewArcs ({});
+    generatorSidebar.setPreviewStatus (statusText);
+}
+
+void MainComponent::refreshGeneratorPreview()
+{
+    if (! generatorSidebar.isVisible()) return;
+
+    // A refused or changed preview must never leave a stale ghost behind.
+    generatorPreviewArcs.clear();
+    generatorPreviewError.clear();
+    score.setGeneratorPreviewArcs ({});
+
+    juce::String error;
+    std::vector<upic::Arc> preview;
+    const int kind = generatorSidebar.selectedKind();
+    const double pageSeconds = curPage().durationSec;
+
+    if (kind == 4)
+    {
+        upic::GuerreroRecipe recipe;
+        if (! generatorSidebar.collectRecipe (recipe, error))
+        {
+            generatorPreviewError = error;
+            generatorSidebar.setPreviewStatus ("Preview refused: " + error, true);
+            return;
+        }
+
+        guerrero::upicadapter::PlannedArc plan;
+        bool lossy = false;
+        uint32_t omitted = 0;
+        size_t clamped = 0;
+        std::string plannerMessage;
+        if (! upic::guerrero_bridge::regenerateFromRecipe (
+                recipe, plan, &lossy, &omitted, &clamped, &plannerMessage))
+        {
+            error = plannerMessage.empty()
+                        ? juce::String ("the recipe could not be generated")
+                        : juce::String (plannerMessage);
+        }
+        else if (plan.points.size() < 2)
+        {
+            error = "the recipe produced too little material";
+        }
+        else
+        {
+            upic::Arc arc;
+            arc.intensity = juce::jlimit (0.0f, 1.0f, plan.intensity);
+            bool fits = true;
+            for (const auto& p : plan.points)
+            {
+                if (! std::isfinite (p.t) || p.t < 0.0 || p.t > pageSeconds
+                    || ! std::isfinite (p.freq)
+                    || p.freq < upic::kMinFreq || p.freq > upic::kMaxFreq)
+                {
+                    fits = false;
+                    break;
+                }
+                arc.points.push_back ({ p.t, p.freq,
+                    juce::jlimit (0.0f, 1.0f, p.i) });
+            }
+            if (! fits)
+                error = "the generated arc does not fit this page";
+            else
+                preview.push_back (std::move (arc));
+        }
+    }
+    else
+    {
+        upic::GenParams gp;
+        std::uint64_t seed = 0;
+        if (! generatorSidebar.collectProcedural (gp, seed, error))
+        {
+            generatorPreviewError = error;
+            generatorSidebar.setPreviewStatus ("Preview refused: " + error, true);
+            return;
+        }
+        if (gp.t1 > pageSeconds + 1e-9)
+        {
+            error = "Time end (s) must be within the current page ("
+                    + juce::String (pageSeconds, 2) + " s).";
+        }
+        else
+        {
+            juce::Random rng ((juce::int64) seed);
+            juce::String name = "generator";
+            switch (kind)
+            {
+                case 0: preview = upic::genStochasticArborescence (gp, rng);
+                        name = "stochastic arborescence"; break;
+                case 1: preview = upic::genConvergentArborescence (gp, rng);
+                        name = "convergent arborescence"; break;
+                case 2: preview = upic::genEchelon (gp, rng);
+                        name = "echelon construction"; break;
+                case 3: preview = upic::genOrdinalSpine (gp, rng);
+                        name = "ordinal spine"; break;
+                default: break;
+            }
+            if (preview.empty())
+                error = "Generator produced no arcs (" + name + ")";
+        }
+    }
+
+    if (error.isNotEmpty())
+    {
+        generatorPreviewError = error;
+        generatorSidebar.setPreviewStatus ("Preview refused: " + error, true);
+        return;
+    }
+
+    generatorPreviewError.clear();
+    generatorPreviewArcs = preview;
+    score.setGeneratorPreviewArcs (generatorPreviewArcs);
+
+    double firstT = 0.0, lastT = 0.0;
+    bool haveBounds = false;
+    int points = 0;
+    for (const auto& arc : generatorPreviewArcs)
+    {
+        for (const auto& pt : arc.points)
+        {
+            if (! haveBounds)
+            {
+                firstT = lastT = pt.t;
+                haveBounds = true;
+            }
+            else
+            {
+                firstT = juce::jmin (firstT, pt.t);
+                lastT = juce::jmax (lastT, pt.t);
+            }
+            ++points;
+        }
+    }
+    generatorSidebar.setPreviewStatus (
+        "Preview: " + juce::String ((int) generatorPreviewArcs.size())
+        + " arc" + (generatorPreviewArcs.size() == 1 ? "" : "s") + ", "
+        + juce::String (points) + " points, "
+        + juce::String (firstT, 2) + "-" + juce::String (lastT, 2)
+        + " s (not inserted)");
+}
+
+bool MainComponent::applyGeneratorSidebar()
+{
+    const int kind = generatorSidebar.selectedKind();
+    if (kind == 4)
+    {
+        upic::GuerreroRecipe recipe;
+        juce::String error;
+        if (! generatorSidebar.collectRecipe (recipe, error))
+        {
+            generatorPreviewError = error;
+            generatorSidebar.setPreviewStatus ("Preview refused: " + error, true);
+            flash ("Guerrero: " + error);
+            return false;
+        }
+
+        const int savedOverride = arcInsertModeOverride;
+        arcInsertModeOverride = generatorSidebar.targetMode();
+        const bool ok = applyGuerreroRecipe (0, recipe, error);
+        arcInsertModeOverride = savedOverride;
+        if (! ok)
+        {
+            generatorPreviewError = error;
+            generatorSidebar.setPreviewStatus ("Preview refused: " + error, true);
+            flash ("Guerrero: " + error);
+            return false;
+        }
+        clearGeneratorPreview ("Applied: 1 arc (Guerrero)");
+        return true;
+    }
+
+    if (generatorPreviewError.isNotEmpty() || generatorPreviewArcs.empty())
+    {
+        const auto why = generatorPreviewError.isNotEmpty()
+                             ? generatorPreviewError
+                             : juce::String ("no preview to apply");
+        generatorSidebar.setPreviewStatus ("Preview refused: " + why, true);
+        flash ("Generator: " + why);
+        return false;
+    }
+
+    std::vector<upic::Arc> arcs = generatorPreviewArcs;
+    std::vector<int> created;
+    int added = 0, skipped = 0;
+    beginEdit ("Generate arcs");
+    {
+        const juce::ScopedLock l (dataLock);
+        auto& pg = curPage();
+        for (auto& a : arcs)
+        {
+            if ((int) pg.arcs.size() >= upic::limits::kMaxArcsPerPage)
+            {
+                ++skipped;
+                continue;
+            }
+            a.id = pg.nextArcId++;
+            a.waveformId = document.selection().wave;
+            a.envelopeId = document.selection().envelope;
+            a.intensity = drawIntensity;
+            const int target = generatorSidebar.targetMode();
+            a.mode = target >= 0 ? target : drawMatMode;
+            a.sampleId = drawSampleId;
+            a.refFreq = drawRef;
+            if (a.mode == 3)
+            {
+                a.pmRatio = pmRatioSlider.getValue();
+                a.pmIndex = pmIndexSlider.getValue();
+                const int pmIdx = pmIndexEnvBox.getSelectedId();
+                a.pmIndexEnv = (pmIdx >= 2 && pmIdx - 2 < (int) envelopes.size())
+                                   ? envelopes[(size_t) (pmIdx - 2)].id : 0;
+                a.pmFeedback = pmFeedbackSlider.getValue();
+                a.pmOps = upic::phase_modulation::opsCountForItemId (
+                    pmOpsBox.getSelectedId());
+            }
+            created.push_back (a.id);
+            pg.arcs.push_back (std::move (a));
+            ++added;
+        }
+        score.setSelectedArcs (created);
+    }
+    refreshBoxes();
+    updateStatus();
+    score.repaint();
+    if (added > 0)
+    {
+        markModelChanged();
+        publishModelSnapshot();
+    }
+    endEdit();
+
+    if (added == 0)
+    {
+        generatorSidebar.setPreviewStatus (
+            "Preview refused: no arc fit on this page", true);
+        flash ("Generator: no arcs were inserted");
+        return false;
+    }
+
+    const juce::String msg = "Generated " + juce::String (added) + " arc"
+                             + (added == 1 ? "" : "s");
+    clearGeneratorPreview ("Applied: " + juce::String (added) + " arc"
+                           + (added == 1 ? "" : "s"));
+    flash (msg + (skipped > 0 ? " (" + juce::String (skipped)
+                                + " did not fit)" : juce::String()));
+    return true;
+}
+#endif // GUERRERO_INTEGRATION
+
 //==============================================================================
 // Guerrero integration: insert externally generated arcs.
 //
@@ -2160,7 +2448,7 @@ int MainComponent::insertGuerreroArcsInCommand (const std::vector<upic::Guerrero
             a.waveformId = document.selection().wave;
             a.envelopeId = document.selection().envelope;
             a.intensity = in.intensity;
-            a.mode = drawMatMode;
+            a.mode = arcInsertModeOverride >= 0 ? arcInsertModeOverride : drawMatMode;
             a.sampleId = drawSampleId;
             a.refFreq = drawRef;
 

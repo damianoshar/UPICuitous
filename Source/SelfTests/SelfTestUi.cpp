@@ -553,6 +553,10 @@ void upic::runPanelChecks (upic::SelfTest& t)
             fb->setValue(0.25, juce::sendNotificationSync);
             ops->setSelectedId(2, juce::sendNotificationSync); // 4-op
             gen->setSelectedId(1, juce::sendNotificationSync); // stochastic arborescence
+            // W7: the toolbar dropdown opens the generator sidebar with a
+            // live preview; Apply commits the previewed arcs (with the PM
+            // controls above) as one undoable edit.
+            SelfTestAccess::applyGeneratorSidebar(mc);
 
             auto out = mc.pieceToVar();
             auto* pagesArr = out.getProperty("pages", juce::var()).getArray();

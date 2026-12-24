@@ -5642,3 +5642,437 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
     juce::ignoreUnused (t);
 #endif
 }
+
+//==============================================================================
+// W7: the Performance generator sidebar with live preview and one-step Apply.
+//==============================================================================
+void upic::runGeneratorSidebarChecks (SelfTest& t)
+{
+#if GUERRERO_INTEGRATION
+    auto findComboByName = [] (juce::Component& root, const juce::String& name)
+        -> juce::ComboBox*
+    {
+        std::function<juce::ComboBox* (juce::Component&)> walk =
+            [&walk, &name] (juce::Component& c) -> juce::ComboBox*
+        {
+            if (c.getName() == name)
+                if (auto* cb = dynamic_cast<juce::ComboBox*> (&c))
+                    return cb;
+            for (int i = 0; i < c.getNumChildComponents(); ++i)
+                if (auto* r = walk (*c.getChildComponent (i)))
+                    return r;
+            return nullptr;
+        };
+        return walk (root);
+    };
+
+    auto visibleInTree = [] (const juce::Component* c,
+                             const juce::Component* stopAt)
+    {
+        while (c != nullptr && c != stopAt)
+        {
+            if (! c->isVisible()) return false;
+            c = c->getParentComponent();
+        }
+        return stopAt == nullptr || stopAt->isVisible();
+    };
+
+    // Collect every visible +/- step button in the sidebar and report the
+    // smallest hit box. Touch steppers must be at least 28 x 34 px. The walk
+    // stops visibility checks at the sidebar itself: a standalone selftest
+    // window is not attached to a desktop.
+    auto collectStepButtons = [&visibleInTree] (juce::Component& root,
+                                               int& count, int& minW, int& minH)
+    {
+        std::function<void (juce::Component&)> walk = [&] (juce::Component& c)
+        {
+            if (auto* b = dynamic_cast<juce::Button*> (&c))
+            {
+                const auto text = b->getButtonText();
+                if ((text == "+" || text == "-")
+                    && visibleInTree (b, &root))
+                {
+                    ++count;
+                    minW = juce::jmin (minW, b->getWidth());
+                    minH = juce::jmin (minH, b->getHeight());
+                }
+            }
+            for (int i = 0; i < c.getNumChildComponents(); ++i)
+                walk (*c.getChildComponent (i));
+        };
+        walk (root);
+    };
+
+    auto fingerprintOf = [] (const std::vector<upic::Arc>& arcs)
+    {
+        juce::uint64 h = 1469598103934665603ULL;
+        auto mix = [&h] (juce::uint64 v)
+        {
+            h ^= v;
+            h *= 1099511628211ULL;
+        };
+        mix ((juce::uint64) arcs.size());
+        for (const auto& a : arcs)
+        {
+            mix ((juce::uint64) a.points.size());
+            for (const auto& p : a.points)
+            {
+                mix ((juce::uint64) (juce::int64) std::llround (p.t * 1.0e6));
+                mix ((juce::uint64) (juce::int64) std::llround (p.freq * 1.0e3));
+                mix ((juce::uint64) (juce::int64) std::llround ((double) p.i * 1.0e6));
+            }
+        }
+        return h;
+    };
+
+    auto mcOwner = std::make_unique<MainComponent> (true);
+    auto& mc = *mcOwner;
+    mc.setSize (1280, 800);
+    auto& sidebar = mc.generatorSidebarForTest();
+
+    // The toolbar combo keeps the generator ID contract 1..5 (5 = Guerrero).
+    if (auto* gen = findComboByName (mc, "genBox"))
+    {
+        t.check (gen->getNumItems() == 5
+                     && gen->getItemText (4).contains ("Guerrero"),
+                 "Generator sidebar: the toolbar combo keeps generator ids 1..5",
+                 gen->getItemText (4));
+    }
+    else
+    {
+        t.check (false, "Generator sidebar: the toolbar combo is present");
+    }
+
+    const int arcsBefore = SelfTestAccess::pageArcCount (mc, 0);
+    const int undoBefore = mc.undoDepth();
+    const auto revisionBefore = SelfTestAccess::documentRevision (mc);
+    const auto pieceBefore = juce::JSON::toString (mc.pieceToVar(), false);
+
+    // --- opening the sidebar docks it and draws a ghost preview ------------
+    SelfTestAccess::showGeneratorSidebar (mc, 0);
+    const int dockedWidth = mc.generatorSidebarWidthForTest();
+    t.check (mc.generatorSidebarOpenForTest()
+                 && sidebar.isVisible()
+                 && SelfTestAccess::generatorSplitterVisible (mc)
+                 && dockedWidth >= upic::ui_metrics::surfaces::generatorSidebarMinWidth
+                 && dockedWidth <= upic::ui_metrics::surfaces::generatorSidebarMaxWidth
+                 && sidebar.getWidth() == dockedWidth
+                 && SelfTestAccess::generatorPreviewArcCount (mc) > 0
+                 && SelfTestAccess::generatorScoreGhostCount (mc)
+                        == SelfTestAccess::generatorPreviewArcCount (mc)
+                 && sidebar.previewStatusText().contains ("Preview")
+                 && sidebar.previewStatusText().contains ("not inserted"),
+             "Generator sidebar: opening docks it and draws a live ghost preview",
+             juce::String (dockedWidth) + " / " + sidebar.previewStatusText());
+
+    // Preview must not touch the document, page, undo stack or serialized piece.
+    t.check (SelfTestAccess::pageArcCount (mc, 0) == arcsBefore
+                 && mc.undoDepth() == undoBefore
+                 && SelfTestAccess::documentRevision (mc) == revisionBefore
+                 && juce::JSON::toString (mc.pieceToVar(), false) == pieceBefore,
+             "Generator sidebar: opening and previewing never mutates the document",
+             "arcs " + juce::String (SelfTestAccess::pageArcCount (mc, 0))
+                 + " undo " + juce::String (mc.undoDepth())
+                 + " rev " + juce::String ((juce::int64) SelfTestAccess::documentRevision (mc)));
+
+    // --- changing a parameter or generator refreshes the preview ----------
+    const auto fp0 = fingerprintOf (SelfTestAccess::generatorPreviewArcs (mc));
+    t.check (sidebar.setNumberForTest ("seed", 2.0, true)
+                 && fingerprintOf (SelfTestAccess::generatorPreviewArcs (mc)) != fp0
+                 && SelfTestAccess::generatorPreviewArcCount (mc) > 0
+                 && SelfTestAccess::generatorScoreGhostCount (mc)
+                        == SelfTestAccess::generatorPreviewArcCount (mc)
+                 && SelfTestAccess::documentRevision (mc) == revisionBefore,
+             "Generator sidebar: changing the seed immediately refreshes the preview ghost",
+             sidebar.previewStatusText());
+
+    const auto fpSeed = fingerprintOf (SelfTestAccess::generatorPreviewArcs (mc));
+    sidebar.setKindForTest (2, true);
+    t.check (sidebar.selectedKind() == 2
+                 && fingerprintOf (SelfTestAccess::generatorPreviewArcs (mc)) != fpSeed
+                 && SelfTestAccess::generatorPreviewArcCount (mc) > 0
+                 && SelfTestAccess::documentRevision (mc) == revisionBefore,
+             "Generator sidebar: changing the generator immediately refreshes the preview ghost",
+             sidebar.previewStatusText());
+
+    // Invalid text refuses inline, clears the stale ghost and never edits.
+    const bool invalidRefused = sidebar.commitTextForTest ("f1", "not a number");
+    const juce::String invalidStatus = sidebar.previewStatusText();
+    t.check (! invalidRefused
+                 && sidebar.fieldHasErrorForTest ("f1")
+                 && invalidStatus.contains ("refused")
+                 && SelfTestAccess::generatorPreviewArcCount (mc) == 0
+                 && SelfTestAccess::generatorScoreGhostCount (mc) == 0
+                 && SelfTestAccess::documentRevision (mc) == revisionBefore,
+             "Generator sidebar: an invalid field refuses and clears the preview ghost",
+             invalidStatus);
+    const bool fixed = sidebar.setNumberForTest ("f1", 4000.0, true);
+    t.check (fixed
+                 && ! sidebar.fieldHasErrorForTest ("f1")
+                 && SelfTestAccess::generatorPreviewArcCount (mc) > 0,
+             "Generator sidebar: fixing the field restores the preview",
+             sidebar.previewStatusText());
+
+    // Reset restores the current generator's defaults and refreshes.
+    sidebar.setNumberForTest ("t0", 1.5, true);
+    sidebar.pressResetForTest();
+    t.check (sidebar.selectedKind() == 2
+                 && std::abs (sidebar.numberForTest ("t0") - 0.0) < 1e-9
+                 && std::abs (sidebar.numberForTest ("seed") - 1.0) < 1e-9
+                 && std::abs (sidebar.numberForTest ("f1") - 4000.0) < 1e-9
+                 && SelfTestAccess::generatorPreviewArcCount (mc) > 0
+                 && SelfTestAccess::documentRevision (mc) == revisionBefore,
+             "Generator sidebar: Reset restores defaults and refreshes the preview",
+             sidebar.previewStatusText());
+
+    // Clear preview removes the ghost without touching the document.
+    sidebar.pressClearForTest();
+    t.check (SelfTestAccess::generatorPreviewArcCount (mc) == 0
+                 && SelfTestAccess::generatorScoreGhostCount (mc) == 0
+                 && sidebar.previewStatusText().contains ("cleared")
+                 && SelfTestAccess::documentRevision (mc) == revisionBefore,
+             "Generator sidebar: Clear preview removes the ghost without editing the piece",
+             sidebar.previewStatusText());
+
+    // --- Apply is exactly one undo step -----------------------------------
+    sidebar.setKindForTest (0, true);
+    const int expectedFromPreview = SelfTestAccess::generatorPreviewArcCount (mc);
+    const int pageBeforeApply = SelfTestAccess::pageArcCount (mc, 0);
+    const int undoBeforeApply = mc.undoDepth();
+    const auto revBeforeApply = SelfTestAccess::documentRevision (mc);
+    const bool applied = SelfTestAccess::applyGeneratorSidebar (mc);
+    t.check (applied
+                 && expectedFromPreview > 0
+                 && SelfTestAccess::pageArcCount (mc, 0)
+                        == pageBeforeApply + expectedFromPreview
+                 && mc.undoDepth() == undoBeforeApply + 1
+                 && SelfTestAccess::documentRevision (mc) > revBeforeApply
+                 && SelfTestAccess::generatorPreviewArcCount (mc) == 0
+                 && SelfTestAccess::generatorScoreGhostCount (mc) == 0
+                 && sidebar.previewStatusText().contains ("Applied"),
+             "Generator sidebar: Apply inserts exactly the previewed arcs as one undo step",
+             sidebar.previewStatusText() + " arcs "
+                 + juce::String (SelfTestAccess::pageArcCount (mc, 0)));
+    mc.undo();
+    t.check (SelfTestAccess::pageArcCount (mc, 0) == pageBeforeApply
+                 && mc.undoDepth() == undoBeforeApply,
+             "Generator sidebar: one undo removes the whole generated batch",
+             juce::String (SelfTestAccess::pageArcCount (mc, 0)) + " / undo "
+                 + juce::String (mc.undoDepth()));
+
+    // --- Guerrero recipe: structured fields, seeds list, target mode -------
+    const auto revisionBeforeGuerrero = SelfTestAccess::documentRevision (mc);
+    sidebar.setKindForTest (4, true);
+    t.check (sidebar.selectedKind() == 4
+                 && sidebar.seedsForTest().size() == 3
+                 && SelfTestAccess::generatorPreviewArcCount (mc) == 1
+                 && SelfTestAccess::generatorScoreGhostCount (mc) == 1
+                 && SelfTestAccess::documentRevision (mc) == revisionBeforeGuerrero
+                 && sidebar.previewStatusText().contains ("not inserted"),
+             "Generator sidebar: Guerrero selection previews one arc from the recipe",
+             sidebar.previewStatusText());
+
+    const auto fpRecipe = fingerprintOf (SelfTestAccess::generatorPreviewArcs (mc));
+    sidebar.setNumberForTest ("g.bpm", 127.0, true);
+    t.check (SelfTestAccess::generatorPreviewArcCount (mc) == 1
+                 && fingerprintOf (SelfTestAccess::generatorPreviewArcs (mc)) != fpRecipe,
+             "Generator sidebar: changing a Guerrero recipe field refreshes its preview",
+             sidebar.previewStatusText());
+
+    // The seeds list is structured: remove one -> refused, add it back -> ok.
+    t.check (sidebar.removeSeedForTest (0)
+                 && sidebar.seedsForTest().size() == 2
+                 && sidebar.previewStatusText().contains ("three")
+                 && SelfTestAccess::generatorPreviewArcCount (mc) == 0,
+             "Generator sidebar: the seeds list rejects a recipe without three seeds",
+             sidebar.previewStatusText());
+    t.check (sidebar.addSeedForTest ("20261118")
+                 && sidebar.seedsForTest().size() == 3
+                 && SelfTestAccess::generatorPreviewArcCount (mc) == 1,
+             "Generator sidebar: adding the third seed restores the Guerrero preview",
+             sidebar.previewStatusText());
+
+    sidebar.pressResetForTest();
+    t.check (std::abs (sidebar.numberForTest ("g.lowerRough") - 0.35) < 1e-9
+                 && std::abs (sidebar.numberForTest ("g.bpm") - 120.0) < 1e-9
+                 && sidebar.seedsForTest().size() == 3
+                 && SelfTestAccess::generatorPreviewArcCount (mc) == 1,
+             "Generator sidebar: Reset restores the Guerrero recipe defaults",
+             sidebar.previewStatusText());
+
+    // Target selection stamps the committed Guerrero arc's mode.
+    sidebar.setTargetForTest (1, false);
+    const int guErrPageBefore = SelfTestAccess::pageArcCount (mc, 0);
+    const int guErrUndoBefore = mc.undoDepth();
+    const bool guErrApplied = SelfTestAccess::applyGeneratorSidebar (mc);
+    const bool guErrHasLast = ! mc.pageForTest (0).arcs.empty();
+    const int guErrMode = guErrHasLast ? mc.pageForTest (0).arcs.back().mode : -1;
+    const bool guErrHasProvenance =
+        guErrHasLast && mc.pageForTest (0).arcs.back().hasGuerrero;
+    t.check (guErrApplied
+                 && SelfTestAccess::pageArcCount (mc, 0) == guErrPageBefore + 1
+                 && mc.undoDepth() == guErrUndoBefore + 1
+                 && guErrHasProvenance
+                 && guErrMode == 1
+                 && SelfTestAccess::generatorPreviewArcCount (mc) == 0,
+             "Generator sidebar: Apply commits the Guerrero recipe with the selected target in one undo step",
+             "mode " + juce::String (guErrMode) + " / " + sidebar.previewStatusText());
+    mc.undo();
+    t.check (SelfTestAccess::pageArcCount (mc, 0) == guErrPageBefore
+                 && mc.undoDepth() == guErrUndoBefore,
+             "Generator sidebar: one undo removes the Guerrero arc");
+
+    // --- resize, clamp, persist, hide/restore -----------------------------
+    sidebar.setKindForTest (0, true);
+    const int widthBeforeDrag = mc.generatorSidebarWidthForTest();
+    SelfTestAccess::generatorSidebarDragStart (mc);
+    SelfTestAccess::generatorSidebarDragBy (mc, -60);
+    const int draggedWidth = mc.generatorSidebarWidthForTest();
+    t.check (draggedWidth == widthBeforeDrag + 60
+                 && sidebar.getWidth() == draggedWidth
+                 && (int) mc.sessionSettingsToVar()
+                              .getProperty ("generatorSidebarWidth", 0) == draggedWidth,
+             "Generator sidebar: dragging the splitter resizes it and remembers the width",
+             juce::String (widthBeforeDrag) + " -> " + juce::String (draggedWidth));
+
+    SelfTestAccess::generatorSidebarDragStart (mc);
+    SelfTestAccess::generatorSidebarDragBy (mc, 5000);
+    t.check (mc.generatorSidebarWidthForTest()
+                 == upic::ui_metrics::surfaces::generatorSidebarMinWidth,
+             "Generator sidebar: a drag past the left edge clamps at the minimum",
+             juce::String (mc.generatorSidebarWidthForTest()));
+    SelfTestAccess::generatorSidebarDragStart (mc);
+    SelfTestAccess::generatorSidebarDragBy (mc, -5000);
+    t.check (mc.generatorSidebarWidthForTest()
+                 == upic::ui_metrics::surfaces::generatorSidebarMaxWidth,
+             "Generator sidebar: a drag past the right edge clamps at the maximum",
+             juce::String (mc.generatorSidebarWidthForTest()));
+
+    SelfTestAccess::generatorSidebarDragStart (mc);
+    SelfTestAccess::generatorSidebarDragBy (mc,
+        mc.generatorSidebarWidthForTest() - 340);
+    const int rememberedWidth = mc.generatorSidebarWidthForTest();
+    const auto openSession = mc.sessionSettingsToVar();
+
+    // A fresh shell gets the same docked width and open state back.
+    auto restoredOwner = std::make_unique<MainComponent> (true);
+    auto& restored = *restoredOwner;
+    restored.setSize (1280, 800);
+    restored.sessionSettingsFromVar (
+        juce::JSON::parse (juce::JSON::toString (openSession)));
+    SelfTestAccess::showGeneratorSidebar (restored, 0);
+    t.check (restored.generatorSidebarOpenForTest()
+                 && SelfTestAccess::generatorSidebarVisible (restored)
+                 && SelfTestAccess::generatorSplitterVisible (restored)
+                 && restored.generatorSidebarWidthForTest() == rememberedWidth
+                 && restored.generatorSidebarForTest().getWidth() == rememberedWidth
+                 && (int) restored.sessionSettingsToVar()
+                                .getProperty ("generatorSidebarWidth", 0)
+                        == rememberedWidth,
+             "Generator sidebar: the remembered width and open state survive a session reload",
+             juce::String (restored.generatorSidebarWidthForTest()) + " / "
+                 + juce::String (rememberedWidth));
+
+    // Hide via the sidebar's own Hide callback and check the hidden state.
+    sidebar.pressHideForTest();
+    t.check (! SelfTestAccess::generatorSidebarVisible (mc)
+                 && ! SelfTestAccess::generatorSplitterVisible (mc)
+                 && mc.generatorSidebarWidthForTest() == 0
+                 && ! mc.generatorSidebarOpenForTest()
+                 && SelfTestAccess::generatorPreviewArcCount (mc) == 0
+                 && ! (bool) mc.sessionSettingsToVar()
+                                 .getProperty ("generatorSidebarOpen", true),
+             "Generator sidebar: Hide closes it, clears the ghost and remembers hidden");
+
+    auto hiddenOwner = std::make_unique<MainComponent> (true);
+    auto& hidden = *hiddenOwner;
+    hidden.setSize (1280, 800);
+    hidden.sessionSettingsFromVar (mc.sessionSettingsToVar());
+    t.check (! hidden.generatorSidebarOpenForTest()
+                 && ! SelfTestAccess::generatorSidebarVisible (hidden)
+                 && hidden.generatorSidebarWidthForTest() == 0,
+             "Generator sidebar: a hidden sidebar stays hidden on reload");
+
+    // --- touch sizing and narrow (phone/tablet) sheet policy --------------
+    SelfTestAccess::showGeneratorSidebar (mc, 0);
+    SelfTestAccess::generatorSidebarDragStart (mc);
+    SelfTestAccess::generatorSidebarReset (mc);
+    t.check ((int) mc.sessionSettingsToVar()
+                         .getProperty ("generatorSidebarWidth", -1) == 0
+                 && mc.generatorSidebarWidthForTest() > 0,
+             "Generator sidebar: a splitter double-click resets the remembered width");
+
+    // Tablet docked: step buttons are touch-sized.
+    mc.setSize (1280, 800);
+    mc.resized();
+    int stepCount = 0, minStepW = 9999, minStepH = 9999;
+    collectStepButtons (sidebar, stepCount, minStepW, minStepH);
+    t.check (stepCount >= 10 && minStepW >= 28 && minStepH >= 34,
+             "Generator sidebar: docked tablet step buttons are touch-sized",
+             juce::String (stepCount) + " buttons, min "
+                 + juce::String (minStepW) + "x" + juce::String (minStepH));
+
+    // Phone: too narrow for shell + sidebar -> full-height sheet.
+    mc.setSize (560, 800);
+    mc.resized();
+    t.check (mc.generatorInSheetMode()
+                 && mc.generatorSidebarWidthForTest() == 0
+                 && ! SelfTestAccess::generatorSplitterVisible (mc)
+                 && SelfTestAccess::generatorSidebarBounds (mc)
+                        == mc.getLocalBounds()
+                 && SelfTestAccess::generatorPreviewArcCount (mc) > 0,
+             "Generator sidebar: a narrow phone window makes it a full-height sheet",
+             SelfTestAccess::generatorSidebarBounds (mc).toString());
+
+    stepCount = 0; minStepW = 9999; minStepH = 9999;
+    collectStepButtons (sidebar, stepCount, minStepW, minStepH);
+    t.check (stepCount >= 10 && minStepW >= 28 && minStepH >= 34,
+             "Generator sidebar: phone sheet step buttons are touch-sized",
+             juce::String (stepCount) + " buttons, min "
+                 + juce::String (minStepW) + "x" + juce::String (minStepH));
+
+    // Back to tablet restores the docked sidebar and its preview.
+    mc.setSize (1280, 800);
+    mc.resized();
+    t.check (! mc.generatorInSheetMode()
+                 && mc.generatorSidebarWidthForTest() > 0
+                 && SelfTestAccess::generatorSplitterVisible (mc)
+                 && SelfTestAccess::generatorPreviewArcCount (mc) > 0,
+             "Generator sidebar: returning to tablet width restores the docked sidebar");
+
+#if UPIC_LAB_WORKSPACE
+    // --- workspace switch: hide behind the lab and restore on return ------
+    const int beforeSwitchWidth = mc.generatorSidebarWidthForTest();
+    const auto revisionBeforeSwitch = SelfTestAccess::documentRevision (mc);
+    mc.showLabWorkspace();
+    t.check (mc.isLabWorkspaceActiveForTest()
+                 && mc.generatorSidebarOpenForTest()
+                 && ! SelfTestAccess::generatorSidebarVisible (mc)
+                 && mc.generatorSidebarWidthForTest() == 0
+                 && SelfTestAccess::documentRevision (mc) == revisionBeforeSwitch,
+             "Generator sidebar: entering the lab hides it without losing its open state");
+    mc.showPerformanceWorkspace();
+    t.check (! mc.isLabWorkspaceActiveForTest()
+                 && SelfTestAccess::generatorSidebarVisible (mc)
+                 && mc.generatorSidebarOpenForTest()
+                 && mc.generatorSidebarWidthForTest() == beforeSwitchWidth
+                 && SelfTestAccess::generatorPreviewArcCount (mc) > 0
+                 && SelfTestAccess::documentRevision (mc) == revisionBeforeSwitch,
+             "Generator sidebar: returning to Performance restores width, open state and preview",
+             juce::String (mc.generatorSidebarWidthForTest()) + " / "
+                 + juce::String (beforeSwitchWidth));
+#endif
+
+    // Closing leaves no ghost and no document change.
+    const auto revisionBeforeClose = SelfTestAccess::documentRevision (mc);
+    SelfTestAccess::closeGeneratorSidebar (mc);
+    t.check (! mc.generatorSidebarOpenForTest()
+                 && ! SelfTestAccess::generatorSidebarVisible (mc)
+                 && SelfTestAccess::generatorScoreGhostCount (mc) == 0
+                 && SelfTestAccess::documentRevision (mc) == revisionBeforeClose,
+             "Generator sidebar: closing clears the preview but never changes the document",
+             juce::String ((juce::int64) SelfTestAccess::documentRevision (mc)));
+#else
+    juce::ignoreUnused (t);
+#endif
+}

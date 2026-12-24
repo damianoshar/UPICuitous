@@ -104,6 +104,9 @@ namespace upic
             const Page* onionPage = nullptr;
             float onionOpacity = 0.0f;
             const std::vector<ArcPoint>* pitchTrace = nullptr;
+            // W7: the generator sidebar's live preview arcs. They are drawn
+            // as a dashed ghost over the page and are never model arcs.
+            const std::vector<Arc>* generatorPreviewArcs = nullptr;
             juce::Image underlayImage;
             juce::Rectangle<float> underlayPreview;
             const std::vector<Waveform>* waves = nullptr;

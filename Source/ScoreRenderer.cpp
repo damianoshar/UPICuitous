@@ -661,6 +661,38 @@ namespace upic
                 g.fillPath (dashed);
             }
 
+            // W7: the generator sidebar's live preview. Each candidate arc is
+            // drawn as a dashed ghost; the model and the undo history stay
+            // untouched until the sidebar's Apply commits the generation.
+            if (s.generatorPreviewArcs != nullptr && ! s.generatorPreviewArcs->empty())
+            {
+                const juce::Graphics::ScopedSaveState clip (g);
+                g.reduceClipRegion (r.getSmallestIntegerContainer());
+                constexpr float dashes[] { 5.0f, 3.0f };
+                const auto ghost = juce::Colour (
+                    upic::score_guide_theme::look().snapMarker).withMultipliedAlpha (0.9f);
+                for (const auto& arc : *s.generatorPreviewArcs)
+                {
+                    if (arc.points.size() < 2) continue;
+                    juce::Path path;
+                    bool first = true;
+                    for (const auto& point : arc.points)
+                    {
+                        const auto x = s.mapper.timeToX (point.t);
+                        const auto y = s.mapper.freqToY (point.freq);
+                        if (first) { path.startNewSubPath (x, y); first = false; }
+                        else path.lineTo (x, y);
+                    }
+                    juce::Path dashed;
+                    juce::PathStrokeType (2.0f).createDashedStroke (dashed, path, dashes, 2);
+                    g.setColour (ghost);
+                    g.fillPath (dashed);
+                    g.fillEllipse (s.mapper.timeToX (arc.points.front().t) - 2.5f,
+                                   s.mapper.freqToY (arc.points.front().freq) - 2.5f,
+                                   5.0f, 5.0f);
+                }
+            }
+
             // centre scrub line (drag the top edge to move the playhead). No box
             // or time readout: the transport row already shows the playhead time.
             {

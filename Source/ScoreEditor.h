@@ -238,6 +238,14 @@ public:
     // grids. A view switch takes them down without touching the piece.
     void setShowGuides(bool on);
     void setPitchTracePreview (std::vector<upic::ArcPoint> points);
+    // W7: the generator sidebar's live preview arcs. Drawn as a dashed ghost
+    // over the page; never part of the page's arcs or the undo history.
+    void setGeneratorPreviewArcs (std::vector<upic::Arc> arcs);
+    int generatorPreviewArcCount() const { return (int) generatorPreviewArcs.size(); }
+    const std::vector<upic::Arc>& generatorPreviewArcsForTest() const
+    {
+        return generatorPreviewArcs;
+    }
     bool commitPitchTrace (std::vector<upic::ArcPoint> points);
     void setReferenceSource (const std::vector<upic::Page>* pages, const upic::score_render::ReferenceLayer* state);
     void refreshUnderlayImage (bool rebind = false);
@@ -787,6 +795,7 @@ private:
     void cancelUnderlayBounds();
     void finishUnderlayBounds (juce::Point<float> end);
     std::vector<upic::ArcPoint> pitchTracePreview;
+    std::vector<upic::Arc> generatorPreviewArcs;
     const std::vector<upic::Page>* referencePages = nullptr;
     const upic::score_render::ReferenceLayer* referenceLayer = nullptr;
     std::unique_ptr<upic::reference_image::Cache> underlayCache;

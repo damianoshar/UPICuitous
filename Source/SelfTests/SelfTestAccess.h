@@ -1407,6 +1407,60 @@ static void closeAmpTableEditor (MainComponent& mc)           { mc.closeAmpTable
     {
         return mc.workbenchSplitter.isVisible();
     }
+
+    // --- the Performance generator sidebar (W7) ----------------------------
+    static void generatorSidebarDragStart (MainComponent& mc)
+    {
+        if (mc.generatorSplitter.onDragStart) mc.generatorSplitter.onDragStart();
+    }
+    static void generatorSidebarDragBy (MainComponent& mc, int deltaX)
+    {
+        if (mc.generatorSplitter.onDragDelta) mc.generatorSplitter.onDragDelta (deltaX);
+    }
+    static void generatorSidebarReset (MainComponent& mc)
+    {
+        if (mc.generatorSplitter.onReset) mc.generatorSplitter.onReset();
+    }
+    static bool generatorSplitterVisible (const MainComponent& mc)
+    {
+        return mc.generatorSplitter.isVisible();
+    }
+    static bool generatorSidebarVisible (const MainComponent& mc)
+    {
+        return mc.generatorSidebar.isVisible();
+    }
+    static juce::Rectangle<int> generatorSidebarBounds (const MainComponent& mc)
+    {
+        return mc.generatorSidebar.getBounds();
+    }
+    static int generatorScoreGhostCount (const MainComponent& mc)
+    {
+        return mc.score.generatorPreviewArcCount();
+    }
+    static std::vector<upic::Arc> generatorPreviewArcs (const MainComponent& mc)
+    {
+        return mc.generatorPreviewArcs;
+    }
+    static int generatorPreviewArcCount (const MainComponent& mc)
+    {
+        return (int) mc.generatorPreviewArcs.size();
+    }
+    static std::uint64_t documentRevision (const MainComponent& mc)
+    {
+        return mc.document.revision();
+    }
+    static void showGeneratorSidebar (MainComponent& mc, int kind = -1)
+    {
+        mc.showGeneratorSidebar (kind);
+    }
+    static void closeGeneratorSidebar (MainComponent& mc)
+    {
+        mc.closeGeneratorSidebar();
+    }
+    static bool applyGeneratorSidebar (MainComponent& mc)
+    {
+        return mc.applyGeneratorSidebar();
+    }
 #endif
 
 #if GUERRERO_INTEGRATION && UPIC_LAB_WORKSPACE

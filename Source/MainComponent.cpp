@@ -144,6 +144,39 @@ MainComponent::MainComponent(bool pluginMode)
         resized();
         saveSessionSettings();
     };
+    addChildComponent (generatorSidebar);
+    addChildComponent (generatorSplitter);
+    generatorSidebar.onChanged = [this] { refreshGeneratorPreview(); };
+    generatorSidebar.onApply = [this] { applyGeneratorSidebar(); };
+    generatorSidebar.onClear = [this]
+    {
+        generatorPreviewArcs.clear();
+        generatorPreviewError.clear();
+        score.setGeneratorPreviewArcs ({});
+        generatorSidebar.setPreviewStatus ("Preview cleared");
+    };
+    generatorSidebar.onHide = [this] { closeGeneratorSidebar(); };
+    generatorSplitter.onDragStart = [this]
+    {
+        generatorDragStartWidth = generatorSidebarWidth();
+    };
+    generatorSplitter.onDragDelta = [this] (int deltaX)
+    {
+        if (generatorDragStartWidth <= 0)
+            return;
+        generatorSidebarWidthSetting = juce::jlimit (
+            upic::ui_metrics::surfaces::generatorSidebarMinWidth,
+            upic::ui_metrics::surfaces::generatorSidebarMaxWidth,
+            generatorDragStartWidth - deltaX);
+        resized();
+        saveSessionSettings();
+    };
+    generatorSplitter.onReset = [this]
+    {
+        generatorSidebarWidthSetting = 0;
+        resized();
+        saveSessionSettings();
+    };
 #endif
     buildLiveControls();
     buildCombos();
@@ -235,6 +268,11 @@ MainComponent::MainComponent(bool pluginMode)
     // is known, so the narrow-window sheet policy applies on the first frame.
     if (workbenchSidebarOpen)
         showGuerreroWorkbench();
+    // W7: restore the Performance generator sidebar's open state/width too.
+    // The two right-hand sidebars share the dock, so the workbench wins if a
+    // stale session somehow remembered both.
+    else if (generatorSidebarOpen)
+        showGeneratorSidebar();
 #endif
 }
 

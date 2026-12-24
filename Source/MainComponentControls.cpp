@@ -415,18 +415,19 @@ void MainComponent::buildToolsControls()
 #endif
     genBox.onChange = [this]{
         const int id = genBox.getSelectedId();
-#if GUERRERO_INTEGRATION
-        if (id == 5)
+        if (id >= 1 && id <= 5)
         {
-            // Open the parameter dialog rather than generating with defaults.
-            openGuerreroDialog(0);
-            genBox.setSelectedId(0, juce::dontSendNotification);
+            // W7: the toolbar dropdown launches the generator sidebar at the
+            // chosen generator; the preview is drawn as a ghost until Apply.
+#if GUERRERO_INTEGRATION
+            showGeneratorSidebar (id - 1);
+#else
+            runGenerator (id - 1);
+#endif
+            genBox.setSelectedId (0, juce::dontSendNotification);
             return;
         }
-#endif
-        const int kind = id - 1;
-        if (kind >= 0) runGenerator(kind);
-        genBox.setSelectedId(0);
+        genBox.setSelectedId(0, juce::dontSendNotification);
     };
 
     // D2: the Shape tool's options live in a compact card (the Tool options
