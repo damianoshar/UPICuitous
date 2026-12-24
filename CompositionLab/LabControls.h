@@ -694,7 +694,7 @@ public:
 
         items.add (text);
         listBox.updateContent();
-        listBox.selectRow (items.size() - 1);
+        listBox.selectRow ((int) items.size() - 1);
         setFeedback ({});
         refreshRemoveButton();
         if (onItemsChanged != nullptr)
@@ -715,14 +715,14 @@ public:
 
     bool removeItemAt (int row)
     {
-        if (row < 0 || row >= items.size())
+        if (row < 0 || row >= (int) items.size())
             return false;
         items.remove (row);
         listBox.updateContent();
         if (items.isEmpty())
             listBox.deselectAllRows();
         else
-            listBox.selectRow (std::min (row, items.size() - 1));
+            listBox.selectRow (std::min (row, (int) items.size() - 1));
         setFeedback ({});
         refreshRemoveButton();
         if (onItemsChanged != nullptr)
@@ -735,12 +735,12 @@ public:
         removeItemAt (listBox.getSelectedRow());
     }
 
-    int getNumRows() override { return items.size(); }
+    int getNumRows() override { return (int) items.size(); }
 
     void paintListBoxItem (int row, juce::Graphics& g, int width, int height,
                            bool rowIsSelected) override
     {
-        if (row < 0 || row >= items.size())
+        if (row < 0 || row >= (int) items.size())
             return;
         if (rowIsSelected)
         {
