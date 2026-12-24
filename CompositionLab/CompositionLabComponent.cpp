@@ -343,7 +343,9 @@ CompositionLabComponent::CompositionLabComponent()
         auto& composition = document->composition();
         voicePanel.setComposition (&composition);
         scoreView.setComposition (&composition);
-        scoreView.setPreviewEvents (generatorPanel.previewEvents());
+        // A document change clears any preview: the stale pink outline must
+        // not look like a second copy of the events that were just edited.
+        scoreView.setPreviewEvents (nullptr);
         refreshVoiceFilter();
         refreshMeasureBoxes();
         refreshSegments();
@@ -842,6 +844,9 @@ void CompositionLabComponent::selectTab (int index)
 {
     tabs.setCurrentTabIndex (
         juce::jlimit (0, juce::jmax (0, tabs.getNumTabs() - 1), index));
+    // A preview belongs to the tab that made it; leaving that tab hides it
+    // so an unrelated tab never shows a stale outline over the document.
+    scoreView.setPreviewEvents (nullptr);
     layoutTabPages();
     tabs.repaint();
     scoreView.repaint();

@@ -206,7 +206,7 @@ namespace upic
                         g.drawHorizontalLine((int)y, r.getX(), r.getRight());
                         const int octave = (int) std::floor(st.step / (double) n);
                         overlay.push_back({ juce::MidiMessage::getMidiNoteName(s.tuning->baseNote + 12 * octave,
-                                                                               true, true, 3),
+                                                                               true, true, 4),
                                             upic::type_theme::look().scoreLabel, juce::Colour(upic::score_grid_theme::look().label), (int)r.getX() + 3, (int)y - 3 });
                     }
                 }
@@ -226,7 +226,7 @@ namespace upic
                     g.drawHorizontalLine((int)y, r.getX(), r.getRight());
                     if (isC || isA440)
                     {
-                        overlay.push_back({ juce::MidiMessage::getMidiNoteName(midi, true, true, 3),
+                        overlay.push_back({ juce::MidiMessage::getMidiNoteName(midi, true, true, 4),
                                             upic::type_theme::look().scoreLabel, juce::Colour(upic::score_grid_theme::look().label), (int)r.getX() + 3, (int)y - 3 });
                     }
                 }

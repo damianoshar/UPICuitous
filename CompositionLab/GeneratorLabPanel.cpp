@@ -416,8 +416,14 @@ void GeneratorLabPanel::sendToDocument()
         ++added;
     }
 
+    // The preview has been applied: clear it so the pink outline does not
+    // stay on the score as a misleading duplicate of the document events.
+    hasPreview = false;
+    previewResult = {};
     status.setText ("Added " + juce::String (added) + " events to the document.",
                     juce::dontSendNotification);
+    if (onPreviewChanged)
+        onPreviewChanged();
     if (onDocumentChanged)
         onDocumentChanged ("Generate " + generatorBox.getText());
 }
