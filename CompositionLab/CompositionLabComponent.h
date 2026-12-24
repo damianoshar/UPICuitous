@@ -138,6 +138,7 @@ private:
     void takeSample();
     void dumpSample();
     void undoPoured();
+    void deleteSelectedEvent (bool secondLayer, guerrero::EventId id);
     void previewSample();
     void removeSelectedSegment();
     bool makeSample (guerrero::Segmentation& sample);
@@ -171,6 +172,7 @@ private:
     juce::TextButton undoPouredButton {"Undo poured"};
     juce::TextButton previewButton {"Preview"};
     juce::TextButton removeSegmentButton {"Remove"};
+    juce::TextButton deleteEventButton {"Delete event"};
     juce::ComboBox startMeasureBox;
     juce::ComboBox endMeasureBox;
     juce::ComboBox slotBox;

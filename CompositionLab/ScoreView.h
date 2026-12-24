@@ -10,12 +10,13 @@
 
 #include <JuceHeader.h>
 
+#include <functional>
 #include <vector>
 
 class ScoreView : public juce::Component
 {
 public:
-    ScoreView() = default;
+    ScoreView() { setWantsKeyboardFocus (true); }
 
     void setComposition (const guerrero::Composition* newComposition);
 
@@ -50,14 +51,37 @@ public:
     // 0..1 across the score's time range; negative hides the playhead.
     void setPlayhead (double fraction) { playhead = fraction; repaint(); }
 
+    // M41: navigation (zoom/pan) and event selection/delete.
+    void resetView();
+    void zoomTime (double factor);
+    void zoomPitch (double factor);
+    void panTime (double fraction);
+    void panPitch (double fraction);
+    bool hasSelection() const noexcept { return selectedEventId != 0; }
+    bool selectedIsSecondLayer() const noexcept { return selectionSecondLayer; }
+    guerrero::EventId selectedEvent() const noexcept { return selectedEventId; }
+    void clearSelection();
+
+    std::function<void()> onSelectionChanged;
+    std::function<void (bool secondLayer, guerrero::EventId id)> onDeleteEvent;
+
     void paint (juce::Graphics& g) override;
     void mouseMove (const juce::MouseEvent& e) override;
     void mouseExit (const juce::MouseEvent& e) override;
+    void mouseDown (const juce::MouseEvent& e) override;
+    void mouseDrag (const juce::MouseEvent& e) override;
+    void mouseUp (const juce::MouseEvent& e) override;
+    void mouseDoubleClick (const juce::MouseEvent& e) override;
+    void mouseWheelMove (const juce::MouseEvent& e,
+                         const juce::MouseWheelDetails& wheel) override;
+    bool keyPressed (const juce::KeyPress& key) override;
 
 private:
     juce::Rectangle<float> plotArea() const;
     float xForTime (double beats) const;
     float yForPitch (int quarterTone) const;
+    void clampView();
+    int hitEventAt (float x, float y) const;
     int voiceIndex (int voice) const;
     juce::Rectangle<float> eventRect (const guerrero::MusicalEvent& event) const;
     juce::Colour eventColour (const guerrero::MusicalEvent& event,
@@ -100,6 +124,15 @@ private:
     int pitchHi = 127;
     std::vector<int> voices;
     std::vector<double> measureStarts;
+
+    // M41: view window and selection.
+    double viewTimeZoom = 1.0, viewTimeOffset = 0.0;
+    double viewPitchZoom = 1.0, viewPitchOffset = 0.0;
+    guerrero::EventId selectedEventId = 0;
+    bool selectionSecondLayer = false;
+    bool panning = false;
+    juce::Point<float> panStart;
+    double panTimeStart = 0.0, panPitchStart = 0.0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ScoreView)
 };

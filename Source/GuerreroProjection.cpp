@@ -314,7 +314,7 @@ GuerreroProjectionResult projectCompositionEvents (
         result.error = "the current page has no valid duration";
         return result;
     }
-    if (composition.events.empty())
+    if (composition.events.empty() && composition.secondLayer.empty())
     {
         result.error = "the composition has no events";
         return result;
@@ -323,12 +323,12 @@ GuerreroProjectionResult projectCompositionEvents (
     double furthest = 0.0;
     std::string conversionError;
 
-    for (const auto& event : composition.events)
+    auto projectEvent = [&] (const guerrero::MusicalEvent& event)
     {
         if (! event.pitch.has_value())
         {
             ++result.rests;
-            continue;
+            return;
         }
 
         if (! event.startTime.isValid()
@@ -336,14 +336,14 @@ GuerreroProjectionResult projectCompositionEvents (
             || ! (event.duration > guerrero::RationalBeatTime (0, 1)))
         {
             ++result.skipped;
-            continue;
+            return;
         }
 
         const auto end = event.startTime + event.duration;
         if (! end.isValid() || ! (end > event.startTime))
         {
             ++result.skipped;
-            continue;
+            return;
         }
 
         double startSeconds = 0.0;
@@ -354,7 +354,7 @@ GuerreroProjectionResult projectCompositionEvents (
                                  fallbackBpm, endSeconds, conversionError))
         {
             ++result.skipped;
-            continue;
+            return;
         }
 
         const double frequency = event.pitch->toHz (440.0);
@@ -366,7 +366,7 @@ GuerreroProjectionResult projectCompositionEvents (
             || frequency < kMinFreq || frequency > kMaxFreq)
         {
             ++result.skipped;
-            continue;
+            return;
         }
 
         const float pressure = (float) std::clamp (event.dynamics, 0.0, 1.0);
@@ -376,7 +376,14 @@ GuerreroProjectionResult projectCompositionEvents (
         arc.intensity = pressure;
         result.arcs.push_back (std::move (arc));
         ++result.projectedNotes;
-    }
+    };
+
+    // M42: the lab's second layer is part of the document, so it is projected
+    // alongside the main events (same page, same identities/undo transaction).
+    for (const auto& event : composition.events)
+        projectEvent (event);
+    for (const auto& event : composition.secondLayer)
+        projectEvent (event);
 
     if (result.arcs.empty())
     {

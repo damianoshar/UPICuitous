@@ -153,26 +153,27 @@ GuerreroScheduleResult buildGuerreroSchedule (
     }
 
     std::vector<GuerreroCommand> commands;
-    commands.reserve (std::min (composition.events.size(),
+    commands.reserve (std::min (composition.events.size()
+                                    + composition.secondLayer.size(),
                                 options.maxCommands / 2) * 2);
 
     std::size_t rests = 0;
 
-    for (const auto& event : composition.events)
+    auto addEvent = [&] (const guerrero::MusicalEvent& event) -> bool
     {
         if (! event.startTime.isValid()
             || ! event.duration.isValid()
             || ! (event.duration > guerrero::RationalBeatTime (0, 1)))
         {
             result.error = "an event has an invalid start or duration";
-            return result;
+            return false;
         }
 
         const auto end = event.startTime + event.duration;
         if (! end.isValid() || ! (end > event.startTime))
         {
             result.error = "an event end is not representable";
-            return result;
+            return false;
         }
 
         long double startSeconds = 0.0L;
@@ -181,17 +182,13 @@ GuerreroScheduleResult buildGuerreroSchedule (
                              startSeconds, result.error)
             || ! beatToSeconds (end, composition, options,
                                 endSeconds, result.error))
-        {
-            return result;
-        }
+            return false;
 
         std::uint64_t on = 0;
         std::uint64_t off = 0;
         if (! toSample (startSeconds, options.sampleRate, on, result.error)
             || ! toSample (endSeconds, options.sampleRate, off, result.error))
-        {
-            return result;
-        }
+            return false;
 
         // A duration shorter than one sample still needs a release after its
         // attack; do not emit a zero-length note.
@@ -200,7 +197,7 @@ GuerreroScheduleResult buildGuerreroSchedule (
             if (on == std::numeric_limits<std::uint64_t>::max())
             {
                 result.error = "an event cannot be placed at the last sample";
-                return result;
+                return false;
             }
             off = on + 1;
         }
@@ -208,20 +205,20 @@ GuerreroScheduleResult buildGuerreroSchedule (
         if (! event.pitch.has_value())
         {
             ++rests;
-            continue;
+            return true;
         }
 
         const double frequency = event.pitch->toHz (options.a4Hz);
         if (! (frequency > 0.0) || ! std::isfinite (frequency))
         {
             result.error = "an event has an invalid pitch";
-            return result;
+            return false;
         }
 
         if (commands.size() + 2 > options.maxCommands)
         {
             result.error = "the schedule exceeds the command limit";
-            return result;
+            return false;
         }
 
         const float velocity = (float) std::clamp (event.dynamics, 0.0, 1.0);
@@ -234,7 +231,14 @@ GuerreroScheduleResult buildGuerreroSchedule (
                               (std::int64_t) event.voiceId,
                               (std::int64_t) event.id,
                               frequency, velocity });
-    }
+        return true;
+    };
+
+    // M42: the second layer sounds with the main layer.
+    for (const auto& event : composition.events)
+        if (! addEvent (event)) return result;
+    for (const auto& event : composition.secondLayer)
+        if (! addEvent (event)) return result;
 
     std::sort (commands.begin(), commands.end(),
                [] (const GuerreroCommand& a, const GuerreroCommand& b)

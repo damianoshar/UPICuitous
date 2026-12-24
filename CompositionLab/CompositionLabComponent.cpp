@@ -242,6 +242,7 @@ CompositionLabComponent::CompositionLabComponent()
     addLab (undoPouredButton);
     addLab (previewButton);
     addLab (removeSegmentButton);
+    addLab (deleteEventButton);
     addLab (startMeasureBox);
     addLab (endMeasureBox);
     addLab (slotBox);
@@ -315,7 +316,7 @@ CompositionLabComponent::CompositionLabComponent()
                            &exportButton, &saveButton, &playButton,
                            &undoButton, &redoButton, &takeSampleButton,
                            &dumpButton, &undoPouredButton, &previewButton,
-                           &removeSegmentButton, &tabsViewButton })
+                           &removeSegmentButton, &deleteEventButton, &tabsViewButton })
         button->setColour (juce::TextButton::buttonColourId,
                             juce::Colour (upic::control_theme::look().buttonFace));
 
@@ -629,6 +630,23 @@ CompositionLabComponent::CompositionLabComponent()
     undoPouredButton.onClick = [this] { undoPoured(); };
     previewButton.onClick = [this] { previewSample(); };
     removeSegmentButton.onClick = [this] { removeSelectedSegment(); };
+
+    deleteEventButton.setEnabled (false);
+    deleteEventButton.setTooltip ("Delete the selected event from the document (Del)");
+    deleteEventButton.onClick = [this]
+    {
+        if (scoreView.hasSelection())
+            deleteSelectedEvent (scoreView.selectedIsSecondLayer(),
+                                 scoreView.selectedEvent());
+    };
+    scoreView.onSelectionChanged = [this]
+    {
+        deleteEventButton.setEnabled (scoreView.hasSelection());
+    };
+    scoreView.onDeleteEvent = [this] (bool secondLayer, guerrero::EventId id)
+    {
+        deleteSelectedEvent (secondLayer, id);
+    };
 }
 
 void CompositionLabComponent::setDocument (upic::GuerreroDocument* newDocument)
@@ -1789,6 +1807,38 @@ void CompositionLabComponent::removeSelectedSegment()
                     juce::dontSendNotification);
 }
 
+void CompositionLabComponent::deleteSelectedEvent (bool secondLayer,
+                                                   guerrero::EventId id)
+{
+    if (! hasComposition() || id == 0)
+        return;
+    auto& composition = document->composition();
+    const auto saved = composition;
+    auto& list = secondLayer ? composition.secondLayer : composition.events;
+    const auto it = std::find_if (list.begin(), list.end(),
+                                  [id] (const guerrero::MusicalEvent& event)
+                                  { return event.id == id; });
+    if (it == list.end())
+    {
+        scoreView.clearSelection();
+        return;
+    }
+    list.erase (it);
+    if (! recordDocumentChange ("Delete event"))
+    {
+        composition = saved;
+        return;
+    }
+    scoreView.clearSelection();
+    refreshVoiceFilter();
+    refreshMeasureBoxes();
+    refreshSegments();
+    syncHistoryButtons();
+    status.setText (juce::String (secondLayer ? "Deleted a second-layer event"
+                                              : "Deleted an event"), 
+                    juce::dontSendNotification);
+}
+
 void CompositionLabComponent::paint (juce::Graphics& g)
 {
     g.fillAll (juce::Colour (0xff16161a));
@@ -1927,6 +1977,7 @@ void CompositionLabComponent::resized()
                 actionWidth (srf::labPreviewWidth)));
             removeSegmentButton.setBounds (row.take (
                 actionWidth (srf::labRemoveSegmentWidth)));
+            deleteEventButton.setBounds (row.take (110));
             segmentsBox.setBounds (row.take (200, false));
             y += row.finish();
         }

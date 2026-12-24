@@ -80,10 +80,99 @@ Diatonic diatonicOf (int quarterTone)
 
 void ScoreView::setComposition (const guerrero::Composition* newComposition)
 {
+    const bool changed = newComposition != composition;
     composition = newComposition;
     hoveredEvent = -1;
+    if (changed)
+    {
+        selectedEventId = 0;
+        selectionSecondLayer = false;
+        resetView();
+    }
     computeExtents();
     repaint();
+}
+
+void ScoreView::resetView()
+{
+    viewTimeZoom = 1.0;
+    viewTimeOffset = 0.0;
+    viewPitchZoom = 1.0;
+    viewPitchOffset = 0.0;
+    repaint();
+}
+
+void ScoreView::clampView()
+{
+    viewTimeZoom = juce::jlimit (1.0, 32.0, viewTimeZoom);
+    viewPitchZoom = juce::jlimit (1.0, 16.0, viewPitchZoom);
+    viewTimeOffset = juce::jlimit (0.0, juce::jmax (0.0, 1.0 - 1.0 / viewTimeZoom),
+                                   viewTimeOffset);
+    viewPitchOffset = juce::jlimit (0.0, juce::jmax (0.0, 1.0 - 1.0 / viewPitchZoom),
+                                    viewPitchOffset);
+}
+
+void ScoreView::zoomTime (double factor)
+{
+    if (! std::isfinite (factor) || factor <= 0.0) return;
+    viewTimeZoom = juce::jlimit (1.0, 32.0, viewTimeZoom / factor);
+    clampView();
+    repaint();
+}
+
+void ScoreView::zoomPitch (double factor)
+{
+    if (! std::isfinite (factor) || factor <= 0.0) return;
+    viewPitchZoom = juce::jlimit (1.0, 16.0, viewPitchZoom / factor);
+    clampView();
+    repaint();
+}
+
+void ScoreView::panTime (double fraction)
+{
+    if (! std::isfinite (fraction)) return;
+    viewTimeOffset += fraction / juce::jmax (1.0, viewTimeZoom);
+    clampView();
+    repaint();
+}
+
+void ScoreView::panPitch (double fraction)
+{
+    if (! std::isfinite (fraction)) return;
+    viewPitchOffset += fraction / juce::jmax (1.0, viewPitchZoom);
+    clampView();
+    repaint();
+}
+
+void ScoreView::clearSelection()
+{
+    if (selectedEventId == 0 && ! selectionSecondLayer) return;
+    selectedEventId = 0;
+    selectionSecondLayer = false;
+    if (onSelectionChanged) onSelectionChanged();
+    repaint();
+}
+
+int ScoreView::hitEventAt (float x, float y) const
+{
+    if (composition == nullptr) return -1;
+    const juce::Point<float> pos (x, y);
+    if (showSecondLayer)
+    {
+        for (int i = (int) composition->secondLayer.size() - 1; i >= 0; --i)
+        {
+            const auto& event = composition->secondLayer[(size_t) i];
+            if (voiceFilter >= 0 && (int) event.voiceId != voiceFilter) continue;
+            if (eventRect (event).expanded (2.0f).contains (pos)) return i;
+        }
+    }
+    for (int i = (int) composition->events.size() - 1; i >= 0; --i)
+    {
+        const auto& event = composition->events[(size_t) i];
+        if (voiceFilter >= 0 && (int) event.voiceId != voiceFilter) continue;
+        if (eventRect (event).expanded (2.0f).contains (pos)) return i;
+    }
+    return -1;
 }
 
 void ScoreView::setPreviewEvents (
@@ -232,6 +321,24 @@ void ScoreView::computeExtents()
         if (measureStarts.size() > 2000)
             break;
     }
+
+    // Drop a selection whose event disappeared after an edit.
+    if (selectedEventId != 0)
+    {
+        const auto& list = selectionSecondLayer ? composition->secondLayer
+                                                 : composition->events;
+        const bool stillThere = std::any_of (
+            list.begin(), list.end(),
+            [this] (const guerrero::MusicalEvent& event)
+            { return event.id == selectedEventId; });
+        if (! stillThere)
+        {
+            selectedEventId = 0;
+            selectionSecondLayer = false;
+            if (onSelectionChanged) onSelectionChanged();
+        }
+    }
+    clampView();
 }
 
 juce::Rectangle<float> ScoreView::plotArea() const
@@ -244,15 +351,20 @@ juce::Rectangle<float> ScoreView::plotArea() const
 float ScoreView::xForTime (double beats) const
 {
     const auto plot = plotArea();
-    return plot.getX() + static_cast<float> (beats / timeEnd) * plot.getWidth();
+    const double fraction = beats / juce::jmax (1.0e-9, timeEnd);
+    return plot.getX()
+           + static_cast<float> ((fraction - viewTimeOffset) * viewTimeZoom)
+                 * plot.getWidth();
 }
 
 float ScoreView::yForPitch (int quarterTone) const
 {
     const auto plot = plotArea();
-    const float range = static_cast<float> (pitchHi - pitchLo);
+    const float range = static_cast<float> (juce::jmax (1, pitchHi - pitchLo));
+    const float base = static_cast<float> (quarterTone - pitchLo) / range;
     return plot.getBottom()
-           - static_cast<float> (quarterTone - pitchLo) / range * plot.getHeight();
+           - ((base - (float) viewPitchOffset) * (float) viewPitchZoom)
+                 * plot.getHeight();
 }
 
 int ScoreView::voiceIndex (int voice) const
@@ -562,6 +674,11 @@ void ScoreView::paint (juce::Graphics& g)
     g.setColour (juce::Colour (0xff2a2b35));
     g.drawRect (plot, 1.0f);
 
+    // M41: keep zoomed/panned drawing inside the plot rectangle.
+    {
+    juce::Graphics::ScopedSaveState clipState (g);
+    g.reduceClipRegion (plot.toNearestInt());
+
     if (showMeasures)
     {
         for (size_t i = 0; i < measureStarts.size(); ++i)
@@ -820,6 +937,12 @@ void ScoreView::paint (juce::Graphics& g)
                 g.setColour (juce::Colours::white);
                 g.drawRect (r.expanded (2.0f), 1.5f);
             }
+            if (! selectionSecondLayer && selectedEventId != 0
+                && event.id == selectedEventId)
+            {
+                g.setColour (juce::Colour (0xffffd060));
+                g.drawRect (r.expanded (3.0f), 2.0f);
+            }
         }
     }
 
@@ -867,6 +990,12 @@ void ScoreView::paint (juce::Graphics& g)
                 continue;
             g.setColour (layerColour);
             g.drawRect (r, 1.5f);
+            if (selectionSecondLayer && selectedEventId != 0
+                && event.id == selectedEventId)
+            {
+                g.setColour (juce::Colour (0xffffd060));
+                g.drawRect (r.expanded (3.0f), 2.0f);
+            }
             if (event.pitch.has_value())
                 for (const auto& chordPitch : event.chord)
                     g.drawRect (juce::Rectangle<float> (
@@ -913,6 +1042,8 @@ void ScoreView::paint (juce::Graphics& g)
         }
     }
 
+    } // M41 view clip
+
     auto readout = getLocalBounds().removeFromBottom (34).reduced (8, 3).toFloat();
     g.setColour (juce::Colour (0xff101014));
     g.fillRect (readout);
@@ -922,8 +1053,21 @@ void ScoreView::paint (juce::Graphics& g)
     juce::String text;
     if (hoveredEvent >= 0 && hoveredEvent < (int) composition->events.size())
         text = eventText (composition->events[(size_t) hoveredEvent]);
-    else
-        text = "Move over a note.  "
+    else if (selectedEventId != 0)
+    {
+        const auto& list = selectionSecondLayer ? composition->secondLayer
+                                                 : composition->events;
+        for (const auto& event : list)
+        {
+            if (event.id != selectedEventId) continue;
+            text = (selectionSecondLayer ? "2nd layer  " : juce::String())
+                   + eventText (event) + "   [Del: delete, drag: pan, wheel: zoom]";
+            break;
+        }
+    }
+    if (text.isEmpty())
+        text = "Click a note to select.  Drag: pan, Ctrl+wheel: zoom time, "
+               "Alt+wheel: zoom pitch, Home: reset.  "
                + juce::String ((int) composition->events.size()) + " events, "
                + juce::String ((int) composition->secondLayer.size()) + " in the 2nd layer, "
                + (previewEvents != nullptr
@@ -961,4 +1105,119 @@ void ScoreView::mouseExit (const juce::MouseEvent&)
 {
     hoveredEvent = -1;
     repaint();
+}
+
+void ScoreView::mouseDown (const juce::MouseEvent& e)
+{
+    if (composition == nullptr) return;
+    const auto plot = plotArea();
+    const auto pos = e.getPosition().toFloat();
+    if (! plot.contains (pos)) return;
+
+    // M41: selecting an event (main or second layer) or starting a pan drag.
+    const int secondIndex = [&]() -> int
+    {
+        if (! showSecondLayer) return -1;
+        for (int i = (int) composition->secondLayer.size() - 1; i >= 0; --i)
+        {
+            const auto& event = composition->secondLayer[(size_t) i];
+            if (voiceFilter >= 0 && (int) event.voiceId != voiceFilter) continue;
+            if (eventRect (event).expanded (2.0f).contains (pos)) return i;
+        }
+        return -1;
+    }();
+    if (secondIndex >= 0)
+    {
+        selectedEventId = composition->secondLayer[(size_t) secondIndex].id;
+        selectionSecondLayer = true;
+        if (onSelectionChanged) onSelectionChanged();
+        grabKeyboardFocus();
+        repaint();
+        return;
+    }
+    const int mainIndex = hitEventAt (pos.x, pos.y);
+    if (mainIndex >= 0)
+    {
+        selectedEventId = composition->events[(size_t) mainIndex].id;
+        selectionSecondLayer = false;
+        if (onSelectionChanged) onSelectionChanged();
+        grabKeyboardFocus();
+        repaint();
+        return;
+    }
+
+    clearSelection();
+    panning = true;
+    panStart = pos;
+    panTimeStart = viewTimeOffset;
+    panPitchStart = viewPitchOffset;
+    grabKeyboardFocus();
+}
+
+void ScoreView::mouseDrag (const juce::MouseEvent& e)
+{
+    if (! panning || composition == nullptr) return;
+    const auto plot = plotArea();
+    const auto pos = e.getPosition().toFloat();
+    const float dx = pos.x - panStart.x;
+    const float dy = pos.y - panStart.y;
+    if (plot.getWidth() > 1.0f)
+        viewTimeOffset = panTimeStart - (double) dx / (double) plot.getWidth() / viewTimeZoom;
+    if (plot.getHeight() > 1.0f)
+        viewPitchOffset = panPitchStart + (double) dy / (double) plot.getHeight() / viewPitchZoom;
+    clampView();
+    repaint();
+}
+
+void ScoreView::mouseUp (const juce::MouseEvent&)
+{
+    panning = false;
+}
+
+void ScoreView::mouseDoubleClick (const juce::MouseEvent&)
+{
+    resetView();
+}
+
+void ScoreView::mouseWheelMove (const juce::MouseEvent& e,
+                                const juce::MouseWheelDetails& wheel)
+{
+    if (composition == nullptr) return;
+    const auto pos = e.getPosition().toFloat();
+    if (! plotArea().contains (pos)) return;
+    const double amount = (double) wheel.deltaY + (double) wheel.deltaX;
+    if (std::abs (amount) < 1.0e-6) return;
+
+    // Ctrl/Cmd + wheel = zoom time, Alt + wheel = zoom pitch,
+    // Shift + wheel = pan time, plain wheel = pan pitch.
+    if (e.mods.isCommandDown() || e.mods.isCtrlDown())
+        zoomTime (amount > 0.0 ? 1.25 : 0.8);
+    else if (e.mods.isAltDown())
+        zoomPitch (amount > 0.0 ? 1.25 : 0.8);
+    else if (e.mods.isShiftDown())
+        panTime (amount > 0.0 ? -0.15 : 0.15);
+    else
+        panPitch (amount > 0.0 ? -0.10 : 0.10);
+}
+
+bool ScoreView::keyPressed (const juce::KeyPress& key)
+{
+    const int code = key.getKeyCode();
+    if (code == juce::KeyPress::escapeKey && hasSelection())
+    {
+        clearSelection();
+        return true;
+    }
+    if ((code == juce::KeyPress::deleteKey || code == juce::KeyPress::backspaceKey)
+        && hasSelection() && onDeleteEvent != nullptr)
+    {
+        onDeleteEvent (selectionSecondLayer, selectedEventId);
+        return true;
+    }
+    if (code == juce::KeyPress::homeKey)
+    {
+        resetView();
+        return true;
+    }
+    return false;
 }
