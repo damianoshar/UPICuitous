@@ -185,14 +185,19 @@ void ModulationPanel::apply()
         return;
     }
 
-    if (! amountField.commit() || ! centreField.commit() || ! materialField.commit())
+    if (amountField.isEnabled() && ! amountField.commit())
     {
-        status.setText (amountField.hasValidationError()
-                            ? amountField.getValidationError()
-                            : centreField.hasValidationError()
-                                  ? centreField.getValidationError()
-                                  : materialField.getValidationError(),
-                        juce::dontSendNotification);
+        status.setText (amountField.getValidationError(), juce::dontSendNotification);
+        return;
+    }
+    if (centreField.isEnabled() && ! centreField.commit())
+    {
+        status.setText (centreField.getValidationError(), juce::dontSendNotification);
+        return;
+    }
+    if (materialField.isEnabled() && ! materialField.commit())
+    {
+        status.setText (materialField.getValidationError(), juce::dontSendNotification);
         return;
     }
 

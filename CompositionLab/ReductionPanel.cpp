@@ -185,6 +185,8 @@ bool ReductionPanel::commitFields (std::string& error)
         &attractionSemitonesField, &attractionForceField};
     for (auto* field : fields)
     {
+        if (! field->isEnabled())
+            continue;
         if (! field->commit())
         {
             error = field->getValidationError().toStdString();
