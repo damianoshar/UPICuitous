@@ -279,6 +279,7 @@ void upic::runCurvePlotChecks (upic::SelfTest& t)
         };
         sample (down);
         for (const auto& p : path) sample (p);
+        expected = upic::fullDomainTableCurve (expected);
 
         check (sameCurve (committed, expected),
                "R5.13 the amplitude tables sample the drag one point per three pixels",

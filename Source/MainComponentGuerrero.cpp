@@ -861,8 +861,10 @@ void MainComponent::showGuerreroWorkbench()
 
     refreshGuerreroWorkbench();
     guerreroWorkbench.onClose = [this] { closeGuerreroWorkbench(); };
-    guerreroWorkbench.setBounds (getLocalBounds());
     guerreroWorkbench.setVisible (true);
+    // M40: the workbench docks on the right; the shell reflows into the
+    // remaining left area. resized() places both and puts the sidebar on top.
+    resized();
     guerreroWorkbench.toFront (true);
     guerreroWorkbench.grabKeyboardFocus();
     raiseCollapseControls();
@@ -877,6 +879,8 @@ void MainComponent::refreshGuerreroWorkbench()
 void MainComponent::closeGuerreroWorkbench()
 {
     guerreroWorkbench.setVisible (false);
+    // Restore the shell (and the lab, if it is active) to the full window.
+    resized();
 #if UPIC_LAB_WORKSPACE
     // The workbench is opened above the lab workspace; closing it reveals
     // the lab again and gives it the keyboard focus back.
@@ -1010,7 +1014,7 @@ void MainComponent::showLabWorkspace()
     activeWorkspace = Workspace::lab;
     hideHostOverflowForLab();
     refreshWorkspaceButtons();
-    labWorkspace->setBounds (getLocalBounds());
+    labWorkspace->setBounds (shellContentBounds());
     labWorkspace->setVisible (true);
     labWorkspace->setActiveWorkspace (true);
     // Above every host surface, including the hints drawer; the workbench

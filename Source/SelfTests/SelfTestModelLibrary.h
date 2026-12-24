@@ -755,6 +755,21 @@ void upic::runAmpTableChecks (upic::SelfTest& t)
                "amp tables: compress lifts the middle");
         check (makePreset (upic::ampExpand).points[2].y < 0.4f,
                "amp tables: expand pushes the middle down");
+
+        // M39: a partial stroke is extended to the full 0..1 domain with
+        // flat plateaus at the edges, and backward/unsorted points are sorted.
+        const auto full = upic::fullDomainTableCurve (
+            { { 0.6f, 0.2f }, { 0.3f, 0.8f }, { 0.45f, 0.5f } });
+        check (full.size() == 5 && std::abs (full.front().x) < 1e-6f
+               && std::abs (full.front().y - 0.8f) < 1e-6f
+               && std::abs (full.back().x - 1.0f) < 1e-6f
+               && std::abs (full.back().y - 0.2f) < 1e-6f,
+               "amp tables: a partial stroke becomes a full-domain curve",
+               juce::String ((int) full.size()) + " points");
+        check (std::abs (full[1].x - 0.3f) < 1e-6f
+               && std::abs (full[2].x - 0.45f) < 1e-6f
+               && std::abs (full[3].x - 0.6f) < 1e-6f,
+               "amp tables: the drawn points are sorted by x");
     }
 
     // WP2-c: the engine applies the table in the oscillator and the PM paths.

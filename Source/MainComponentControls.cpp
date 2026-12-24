@@ -381,6 +381,27 @@ void MainComponent::buildSieveControls()
 // global magnets only.
 void MainComponent::buildToolsControls()
 {
+    // M37: the drawing tools are their own card in the first toolbar band,
+    // as direct buttons (the old Tool dropdown is removed from the UI).
+    {
+        static const char* const names[12] = {
+            "Draw", "Line", "Sine", "Select", "Erase", "Zone",
+            "Polyline", "Shape", "Cut/Join", "Stamp", "Measure", "Points"
+        };
+        for (int i = 0; i < 12; ++i)
+        {
+            auto& b = drawToolBtns[(size_t) i];
+            b.setName ("drawToolBtn" + juce::String (i));
+            b.setButtonText (names[i]);
+            b.setTooltip (juce::String ("Drawing tool: ") + names[i]);
+            b.setClickingTogglesState (true);
+            b.setRadioGroupId (0x4450);
+            b.onClick = [this, i] { setDrawingTool (i); };
+            addAndMakeVisible (b);
+        }
+        updateToolButtons();
+    }
+
     addAndMakeVisible(genBox);
     genBox.setName("genBox");
     genBox.setTooltip ("Procedural arc generators.");
@@ -3099,6 +3120,13 @@ void MainComponent::raiseCollapseControls()
     if (guerreroOverlay != nullptr && guerreroOverlay->isVisible())
         return;
 #endif
+    // The amplitude-table and arc-group overlays cover the whole window and
+    // have their own Close/backdrop dismissal. Lifting the strip's collapse
+    // controls above them made the disabled-looking background buttons
+    // highlight on hover while the overlay was open (M38), so keep them below
+    // the overlay.
+    if (ampTableEd.isVisible() || groupPanel.isVisible())
+        return;
     for (auto* b : { &closePanelsBtn, &collapseToolsBtn, &hideLayersBtn, &closeAllToolsBtn })
         b->toFront (false);
 }

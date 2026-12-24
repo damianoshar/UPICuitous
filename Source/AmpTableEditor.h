@@ -403,8 +403,11 @@ public:
     {
         if (! dragging) return;
         const auto pt = pointAt (e.position);
-        if (dragPts.empty()
-            || upic::curve_plot::shouldAppend (curvePlot(), dragPts.back().x, pt.x))
+        // A transfer curve is drawn left to right: ignore a backward sweep
+        // instead of appending an unsorted point (the table lookup assumes
+        // x is ordered).
+        if (pt.x > dragPts.back().x
+            && upic::curve_plot::shouldAppend (curvePlot(), dragPts.back().x, pt.x))
             dragPts.push_back (pt);
         repaint();
     }
@@ -466,8 +469,10 @@ private:
     void commitCurve (const std::vector<upic::EnvPoint>& pts)
     {
         if (sel < 0 || sel >= (int) bank.size()) return;
-        if (onCurve) onCurve (sel, pts);
-        bank[(size_t) sel].points = pts;
+        const auto full = upic::fullDomainTableCurve (pts);
+        if (full.size() < 2) return;
+        if (onCurve) onCurve (sel, full);
+        bank[(size_t) sel].points = full;
         repaint();
     }
 

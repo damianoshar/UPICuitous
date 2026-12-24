@@ -787,6 +787,12 @@ public:
 
     void paint(juce::Graphics& g) override;
     void resized() override;
+
+    // M40: the Guerrero workbench docks as a right-hand sidebar. The shell
+    // lays out in the remaining left area and the workbench is given the
+    // right column; both return to the full window when it is closed.
+    int workbenchSidebarWidth() const;
+    juce::Rectangle<int> shellContentBounds() const;
     // The two keyboard doors: Space is the transport's play/stop, and P1's
     // Escape leaves a focus view when no overlay or value editor owns it.
     // One override serves both, so the two rules never disagree about which
@@ -1468,6 +1474,14 @@ private:
     juce::TextButton stemsBtn{ "Stems" };
     juce::TextButton clearBtn{ "Clear" };
     juce::TextButton menuBtn{ "File" };
+    // M37: Undo/Redo, arc clipboard and the moved Settings/Clear buttons
+    // live on the permanent main button row.
+    juce::TextButton undoBtn{ "Undo" }, redoBtn{ "Redo" };
+    juce::TextButton cutBtn{ "Cut" }, copyBtn{ "Copy" }, pasteBtn{ "Paste" };
+    // M37: the drawing tools are direct buttons in their own toolbar card;
+    // the old Tool dropdown is kept only as a hidden compatibility child.
+    std::array<juce::TextButton, 12> drawToolBtns;
+    std::vector<upic::Arc> arcClipboard;
 #if GUERRERO_INTEGRATION && UPIC_LAB_WORKSPACE
     // Phase 3: the Performance | Lab workspace switch in the permanent strip.
     juce::TextButton workspacePerfBtn{ "Performance" };
@@ -2046,6 +2060,15 @@ private:
     void pushSieve();                 // sieve UI -> state + ScoreEditor
     void applyStepToSelection();      // v1.32: the discrete frequency space
     void applySpaceToSelection();     // v1.33: the arc's frequency space
+    // M37: the drawing-tool buttons select the tool in every canvas, and
+    // the arc clipboard cuts/copies/pastes the selected arcs on the current
+    // page (shared across the Osc, Sample, Live and PM material editors).
+    void setDrawingTool (int index);
+    void updateToolButtons();
+    void copySelectedArcs();
+    void cutSelectedArcs();
+    void pasteArcs();
+    void updateUndoRedoButtons();
     void pushSpaceDefs();             // v1.33: the page's four spaces
     void refreshSpaceBox();           // v1.33: the arc's space combo
     void showFreqTableEditor (int space);   // WP1: the drawn conversion table

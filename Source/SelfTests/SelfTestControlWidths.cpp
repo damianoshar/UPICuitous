@@ -489,6 +489,7 @@ void upic::runControlWidthChecks (upic::SelfTest& t)
                 { "seq", "Sequences" },
                 { "scrub", "Scrub settings" },
                 { "file", "File" },
+                { "drawing", "Drawing tools" },
                 { "sieve", "Sieve" }
             };
 
@@ -516,7 +517,7 @@ void upic::runControlWidthChecks (upic::SelfTest& t)
                 { "modFoldBtn",  "Modulation" },
                 { "chFoldBtn",   "Channels" },
                 { "seqFoldBtn",  "Sequences" },
-                { "fileFoldBtn", "File" },
+                { "drawingFoldBtn", "Drawing tools" },
                 { "sieveFoldBtn", "Sieve" },
                 { "scrubFoldBtn", "Scrub settings" }
             };
@@ -559,7 +560,7 @@ void upic::runControlWidthChecks (upic::SelfTest& t)
         {
             // The File and the Sieve headers match the icon table by their
             // captions - and they are still disclosures, with no plate.
-            auto* fileHeader = dynamic_cast<juce::Button*> (findNamed (all, "fileFoldBtn"));
+            auto* fileHeader = dynamic_cast<juce::Button*> (findNamed (all, "drawingFoldBtn"));
             auto* sieveHeader = dynamic_cast<juce::Button*> (findNamed (all, "sieveFoldBtn"));
             auto* sieveSwitch = dynamic_cast<juce::Button*> (findNamed (all, "sieveBtn"));
 

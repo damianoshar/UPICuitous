@@ -163,20 +163,20 @@ void upic::runSnapshotChecks (upic::SelfTest& t)
                 // v1.35: the cards are split into four bands, so the first
                 // band's File and Transport are the pair that share a row.
                 auto* loop = find ("loopBtn");
-                const auto fileCard = SelfTestAccess::toolbarCardBoundsForGroup (mc, "file");
                 const auto transportCard = SelfTestAccess::toolbarCardBoundsForGroup (mc, "transport");
                 const auto pagesCard = SelfTestAccess::toolbarCardBoundsForGroup (mc, "pages");
+                const auto drawingCard = SelfTestAccess::toolbarCardBoundsForGroup (mc, "drawing");
                 check (play != nullptr && loop != nullptr && page != nullptr
                        && play->getBounds().getBottom() <= transportCard.getY()
-                       && ! fileCard.isEmpty() && ! transportCard.isEmpty()
-                       && fileCard.getY() == transportCard.getY()
+                       && ! transportCard.isEmpty() && ! pagesCard.isEmpty()
+                       && ! drawingCard.isEmpty()
                        && transportCard.contains (loop->getBounds())
                        && pagesCard.contains (page->getBounds()),
                        "F5 the permanent strip sits above the first band's cards",
                        play != nullptr && loop != nullptr && page != nullptr
-                         ? play->getBounds().toString() + " / file "
-                           + fileCard.toString() + " vs transport "
-                           + transportCard.toString()
+                         ? play->getBounds().toString() + " / transport "
+                           + transportCard.toString() + " / drawing "
+                           + drawingCard.toString()
                          : juce::String());
 
                 // no button may be narrower than its own text
@@ -308,8 +308,8 @@ void upic::runSnapshotChecks (upic::SelfTest& t)
                     // joins the first band before Transport, the status
                     // card stays last.
                     {
-                        const char* order[] = { "file", "transport", "seq",
-                                                "pages", "voice", "amp", "mod",
+                        const char* order[] = { "transport", "seq", "pages",
+                                                "drawing", "voice", "amp", "mod",
                                                 "ch", "sieve", "tools", "tempo",
                                                 "accel", "levels", "material",
                                                 "magnets", "scrub", "drag",

@@ -148,6 +148,185 @@ void MainComponent::redo()
     }
 }
 
+void MainComponent::updateUndoRedoButtons()
+{
+    bool canU = false, canR = false;
+#if GUERRERO_INTEGRATION && UPIC_LAB_WORKSPACE
+    if (isLabWorkspaceActive())
+    {
+        canU = guerreroDocument.canUndo();
+        canR = guerreroDocument.canRedo();
+    }
+    else
+#endif
+    {
+        canU = canUndo();
+        canR = canRedo();
+    }
+    undoBtn.setEnabled (canU);
+    redoBtn.setEnabled (canR);
+    const bool hasSelection = ! score.getSelectedArcs().empty();
+    cutBtn.setEnabled (hasSelection);
+    copyBtn.setEnabled (hasSelection);
+    pasteBtn.setEnabled (! arcClipboard.empty());
+}
+
+void MainComponent::setDrawingTool (int index)
+{
+    index = juce::jlimit (0, 11, index);
+    score.setTool ((ScoreEditor::Tool) index);
+    for (auto& c : workspaceScores)
+        if (c != nullptr) c->setTool ((ScoreEditor::Tool) index);
+    if (toolBox.getSelectedId() != index + 1)
+        toolBox.setSelectedId (index + 1, juce::dontSendNotification);
+    updateToolButtons();
+}
+
+void MainComponent::updateToolButtons()
+{
+    const int current = (int) score.getTool();
+    for (int i = 0; i < (int) drawToolBtns.size(); ++i)
+        drawToolBtns[(size_t) i].setToggleState (i == current, juce::dontSendNotification);
+}
+
+void MainComponent::copySelectedArcs()
+{
+    const auto ids = score.getSelectedArcs();
+    if (ids.empty())
+    {
+        flash ("Select arcs to copy");
+        updateUndoRedoButtons();
+        return;
+    }
+    std::vector<upic::Arc> clips;
+    {
+        const juce::ScopedLock l (dataLock);
+        for (const auto& a : curPage().arcs)
+            if (std::find (ids.begin(), ids.end(), a.id) != ids.end())
+                clips.push_back (a);
+    }
+    if (clips.empty())
+    {
+        flash ("Select arcs to copy");
+        updateUndoRedoButtons();
+        return;
+    }
+    arcClipboard = clips;
+    flash ("Copied " + juce::String ((int) arcClipboard.size()) + " arc(s)");
+    updateUndoRedoButtons();
+}
+
+void MainComponent::cutSelectedArcs()
+{
+    const auto ids = score.getSelectedArcs();
+    if (ids.empty())
+    {
+        flash ("Select arcs to cut");
+        updateUndoRedoButtons();
+        return;
+    }
+    std::vector<upic::Arc> clips;
+    bool changed = false;
+    beginEdit ("Cut arcs");
+    {
+        const juce::ScopedLock l (dataLock);
+        auto& page = curPage();
+        for (const auto& a : page.arcs)
+            if (std::find (ids.begin(), ids.end(), a.id) != ids.end())
+                clips.push_back (a);
+        page.arcs.erase (std::remove_if (page.arcs.begin(), page.arcs.end(),
+            [&] (const upic::Arc& a)
+            {
+                return std::find (ids.begin(), ids.end(), a.id) != ids.end();
+            }), page.arcs.end());
+        changed = true;
+    }
+    if (! changed || clips.empty())
+    {
+        cancelEdit();
+        flash ("Select arcs to cut");
+        updateUndoRedoButtons();
+        return;
+    }
+    arcClipboard = clips;
+    markModelChanged();
+    endEdit();
+    score.setSelectedArcs ({});
+    refreshBoxes();
+    publishModelSnapshot();
+    score.repaint();
+    flash ("Cut " + juce::String ((int) arcClipboard.size()) + " arc(s)");
+    updateUndoRedoButtons();
+}
+
+void MainComponent::pasteArcs()
+{
+    if (arcClipboard.empty())
+    {
+        flash ("The arc clipboard is empty - copy or cut arcs first");
+        updateUndoRedoButtons();
+        return;
+    }
+    std::vector<int> created;
+    bool changed = false;
+    beginEdit ("Paste arcs");
+    {
+        const juce::ScopedLock l (dataLock);
+        auto& page = curPage();
+        const double off = juce::jlimit (0.1, 1.0, page.durationSec * 0.05);
+        int nextId = juce::jmax (1, page.nextArcId);
+        for (const auto& src : arcClipboard)
+        {
+            if ((int) page.arcs.size() >= upic::limits::kMaxArcsPerPage
+                || nextId > upic::limits::kMaxItemId)
+                break;
+            upic::Arc c = src;
+            c.id = nextId++;
+            // Pasting in another material editor (Osc, Sample, Live, PM)
+            // puts the copies on that editor's layer and voice.
+            if (c.mode != drawMatMode)
+            {
+                c.mode = drawMatMode;
+                if (drawMatMode == 1)
+                {
+                    c.sampleId = drawSampleId;
+                    c.refFreq = drawRef;
+                }
+                else if (drawMatMode == 2)
+                    c.refFreq = drawRef;
+                else if (drawMatMode == 3)
+                {
+                    c.pmRatio = pmRatioSlider.getValue();
+                    c.pmIndex = pmIndexSlider.getValue();
+                    c.pmFeedback = pmFeedbackSlider.getValue();
+                    c.pmOps = upic::phase_modulation::opsCountForItemId (pmOpsBox.getSelectedId());
+                }
+            }
+            for (auto& pt : c.points)
+                pt.t = juce::jlimit (0.0, page.durationSec, pt.t + off);
+            created.push_back (c.id);
+            page.arcs.push_back (std::move (c));
+            changed = true;
+        }
+        page.nextArcId = nextId;
+    }
+    if (! changed)
+    {
+        cancelEdit();
+        flash ("This page is full - no arcs pasted");
+        updateUndoRedoButtons();
+        return;
+    }
+    markModelChanged();
+    endEdit();
+    score.setSelectedArcs (created);
+    refreshBoxes();
+    publishModelSnapshot();
+    score.repaint();
+    flash ("Pasted " + juce::String ((int) created.size()) + " arc(s)");
+    updateUndoRedoButtons();
+}
+
 // R3.2: the document session's restore door: the shell's half of the undo.
 // The piece is replaced through the normal loader, so the same checks and
 // the same limits apply as to a loaded piece.

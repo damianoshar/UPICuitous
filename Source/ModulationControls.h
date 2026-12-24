@@ -65,7 +65,7 @@ namespace upic::modulation_controls
             {
                 // the modulator, its target and the depth
                 { Control::Modulator, Kind::Inline, 30, 100 },
-                { Control::Target,    Kind::Inline, 26,  66 },
+                { Control::Target,    Kind::Inline, 26,  84 },
                 { Control::Depth,     Kind::Inline, 36, 110 }
             }
         };

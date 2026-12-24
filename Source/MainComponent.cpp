@@ -217,6 +217,40 @@ void MainComponent::buildTransportControls()
     addAndMakeVisible(audioBtn); addAndMakeVisible(clearBtn);
     addAndMakeVisible(settingsBtn);
     settingsBtn.setName("settingsBtn");
+    clearBtn.setName("clearBtn");
+    // M37: Undo/Redo, Cut/Copy/Paste and the moved Settings/Clear buttons
+    // live on the main button row.
+    for (auto* b : { &undoBtn, &redoBtn, &cutBtn, &copyBtn, &pasteBtn })
+        addAndMakeVisible (*b);
+    undoBtn.setName ("undoBtn"); redoBtn.setName ("redoBtn");
+    cutBtn.setName ("cutBtn"); copyBtn.setName ("copyBtn"); pasteBtn.setName ("pasteBtn");
+    undoBtn.setTooltip ("Undo the last edit");
+    redoBtn.setTooltip ("Redo the last undone edit");
+    cutBtn.setTooltip ("Cut the selected arcs to the arc clipboard");
+    copyBtn.setTooltip ("Copy the selected arcs to the arc clipboard");
+    pasteBtn.setTooltip ("Paste the arc clipboard onto the current page");
+    undoBtn.onClick = [this]
+    {
+#if GUERRERO_INTEGRATION && UPIC_LAB_WORKSPACE
+        if (isLabWorkspaceActive()) undoGuerreroDocument();
+        else
+#endif
+            undo();
+        updateUndoRedoButtons();
+    };
+    redoBtn.onClick = [this]
+    {
+#if GUERRERO_INTEGRATION && UPIC_LAB_WORKSPACE
+        if (isLabWorkspaceActive()) redoGuerreroDocument();
+        else
+#endif
+            redo();
+        updateUndoRedoButtons();
+    };
+    cutBtn.onClick   = [this] { cutSelectedArcs(); };
+    copyBtn.onClick  = [this] { copySelectedArcs(); };
+    pasteBtn.onClick = [this] { pasteArcs(); };
+    updateUndoRedoButtons();
 
 #if GUERRERO_INTEGRATION && UPIC_LAB_WORKSPACE
     // Phase 3: the Performance | Lab workspace switch. The lab workspace is
@@ -1164,13 +1198,18 @@ void MainComponent::showFileMenu (juce::Component* target)
 void MainComponent::buildCombos()
 {
     // --- combos ---
-    addAndMakeVisible(pageBox); addAndMakeVisible(toolBox);
+    addAndMakeVisible(pageBox);
+    // M37: the Tool dropdown is gone from the UI; the drawing tools are
+    // direct buttons in their own toolbar card. Keep toolBox as a hidden
+    // compatibility child (the self-test still drives its legacy IDs).
+    addChildComponent(toolBox);
+    toolBox.setVisible(false);
     addAndMakeVisible(waveBox); addAndMakeVisible(envBox);
     // F2/F3: the editor selectors live in the LibraryManager rows (see
     // buildEditors), which places them; they are not added here.
     addAndMakeVisible(pageAddBtn); addAndMakeVisible(pageDupBtn); addAndMakeVisible(pageDelBtn);
 
-    toolBox.setName ("toolBox"); // the tool selector displays its SVG beside the selected tool
+    toolBox.setName ("toolBox"); // hidden legacy tool selector
     toolBox.addItem("Draw", 1); toolBox.addItem("Line", 2); toolBox.addItem("Sine", 3);
     toolBox.addItem("Select/Move", 4); toolBox.addItem("Erase", 5);
     toolBox.addItem("Sieve zone", 6);
@@ -1182,7 +1221,7 @@ void MainComponent::buildCombos()
     toolBox.addItem("Points", 12);
     toolBox.setSelectedId(1, juce::dontSendNotification);
     toolBox.onChange = [this]{
-        score.setTool((ScoreEditor::Tool)(toolBox.getSelectedId() - 1));
+        setDrawingTool (toolBox.getSelectedId() - 1);
     };
 
     pageAddBtn.onClick = [this]{
@@ -1457,6 +1496,7 @@ int MainComponent::liveLatencySamples() const
 void MainComponent::timerCallback()
 {
     ++timerTicks;
+    updateUndoRedoButtons();
     if (timerTicks % 30 == 0)
     {
         score.refreshUnderlayImage();

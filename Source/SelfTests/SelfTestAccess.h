@@ -1379,6 +1379,7 @@ struct SelfTestAccess
     // --- the panels and the editors ---------------------------------------
     static void openFreqTable (MainComponent& mc, int s)          { mc.showFreqTableEditor (s); }
     static void openAmpTableEditor (MainComponent& mc)            { mc.showAmpTableEditor(); }
+static void closeAmpTableEditor (MainComponent& mc)           { mc.closeAmpTableEditor(); }
     static void openChannelPanel (MainComponent& mc)              { mc.showChannelPanel(); }
     static void closeChannelPanel (MainComponent& mc)             { mc.closeChannelPanel(); }
     static void openGroupPanel (MainComponent& mc)                { mc.showGroupPanel(); }

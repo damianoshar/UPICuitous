@@ -82,4 +82,43 @@ namespace upic
         v.push_back (makeAmplitudeTable (1, "Linear", juce::Colour (0xff5aa0c8), ampLinear));
         return v;
     }
+
+    // Keep a drawn table a valid transfer function over the whole 0..1 range:
+    // the points are clamped and sorted by x, duplicate x values collapse to
+    // one, and a partial stroke is extended with flat plateaus to x = 0 and
+    // x = 1 (the same endpoints the renderer clamps to). The graph and the
+    // sound therefore agree even when the user draws only a small middle arc.
+    inline std::vector<EnvPoint> fullDomainTableCurve (std::vector<EnvPoint> pts)
+    {
+        for (auto& p : pts)
+        {
+            p.x = juce::jlimit (0.0f, 1.0f, p.x);
+            p.y = juce::jlimit (0.0f, 1.0f, p.y);
+        }
+        std::stable_sort (pts.begin(), pts.end(),
+                          [] (const EnvPoint& a, const EnvPoint& b) { return a.x < b.x; });
+        std::vector<EnvPoint> out;
+        out.reserve (pts.size() + 2);
+        for (const auto& p : pts)
+        {
+            if (! out.empty() && p.x <= out.back().x + 1.0e-6f)
+            {
+                out.back().y = p.y;
+                continue;
+            }
+            out.push_back (p);
+        }
+        if (out.empty()) return out;
+        if (out.size() == 1)
+        {
+            const float y = out.front().y;
+            out = { { 0.0f, y }, { 1.0f, y } };
+            return out;
+        }
+        if (out.front().x > 0.0f)
+            out.insert (out.begin(), { 0.0f, out.front().y });
+        if (out.back().x < 1.0f)
+            out.push_back ({ 1.0f, out.back().y });
+        return out;
+    }
 }

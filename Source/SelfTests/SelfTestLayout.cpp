@@ -27,7 +27,7 @@ namespace
     // this suite repeats it at every size, and only for the cards that are
     // actually there.
     const char* const kCardOrder[] = {
-        "file", "transport", "seq", "pages", "voice", "amp", "mod", "ch",
+        "transport", "seq", "pages", "drawing", "voice", "amp", "mod", "ch",
         "sieve", "tools", "tempo", "accel", "levels", "material", "magnets",
         "scrub", "drag", "pitch", "page", "clock", "status"
     };
@@ -37,7 +37,7 @@ namespace
     // previous band's last card (a new row).
     struct BandEdges { const char* first; const char* last; };
     const BandEdges kBandEdges[] = {
-        { "file",  "voice" },
+        { "transport", "voice" },
         { "amp",   "tools" },
         { "tempo", "pitch" },
         { "page",  "status" }
@@ -337,7 +337,8 @@ void upic::runLayoutCharacterizationChecks (upic::SelfTest& t)
                 detail << vp.label << ": no strip  ";
                 continue;
             }
-            for (const char* name : { "File", "Play", "Stop", "toolBox", "restoreGroupsBtn" })
+            for (const char* name : { "File", "Play", "Stop", "undoBtn", "cutBtn",
+                                      "settingsBtn", "clearBtn", "restoreGroupsBtn" })
             {
                 auto* c = findByName (mc, name);
                 if (c == nullptr || ! c->isVisible() || ! strip.contains (c->getBounds()))

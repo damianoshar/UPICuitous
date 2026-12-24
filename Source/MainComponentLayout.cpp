@@ -595,6 +595,7 @@ juce::String MainComponent::groupCaption (const juce::String& group)
     if (group == "transport") return "Transport";
     if (group == "pages")  return "Pages";
     if (group == "file")   return "File";
+    if (group == "drawing") return "Drawing tools";
     if (group == "tempo")  return "Tempo";
     if (group == "clock")  return "Clock";
     if (group == "voice")  return "Voice";
@@ -828,7 +829,8 @@ void MainComponent::buildEditors()
     selectAllBtn.setName ("selectAllBtn");
     dupArcBtn.setTooltip ("Duplicate the selected arc(s) (Ctrl+D)");
     selectAllBtn.setTooltip ("Select every arc on this page (Ctrl+A)");
-    addAndMakeVisible(voiceLab); addAndMakeVisible(waveLab); addAndMakeVisible(envLab); addAndMakeVisible(toolLab);
+    addAndMakeVisible(voiceLab); addAndMakeVisible(waveLab); addAndMakeVisible(envLab);
+    toolLab.setVisible (false);
 
     // --- F4 (2026-11-17): the focus views -------------------------------
     // One button per panel: it maximises the panel (the permanent strip
@@ -1223,6 +1225,30 @@ void MainComponent::paint(juce::Graphics& g)
     }
 }
 
+int MainComponent::workbenchSidebarWidth() const
+{
+#if GUERRERO_INTEGRATION
+    if (! guerreroWorkbench.isVisible()) return 0;
+    const int w = getWidth();
+    if (w <= 0) return 0;
+    int side = juce::jlimit (220, 480, (int) std::lround ((double) w * 0.36));
+    const int leaveShell = juce::jmax (160, w - 200);
+    side = juce::jmin (side, leaveShell);
+    return juce::jmax (0, side);
+#else
+    return 0;
+#endif
+}
+
+juce::Rectangle<int> MainComponent::shellContentBounds() const
+{
+    auto r = getLocalBounds();
+    const int side = workbenchSidebarWidth();
+    if (side > 0)
+        r.removeFromRight (side + upic::ui_metrics::inlineGap);
+    return r;
+}
+
 void MainComponent::resized()
 {
     // F5: a previous fold pass hid some controls. Put them back before the
@@ -1440,13 +1466,20 @@ void MainComponent::resized()
                                         F(&seqBtn, 60), F(&revPlayBtn, 64), F(&pressBtn, 96),
                                         F(&scrubBtn, 72), F(&perfBtn, 60) } });
 
-    // the pages and the files
+    // the pages and the drawing tools (M37: the File card is gone; Settings
+    // and Clear moved to the main button row and the Tool dropdown became
+    // this card's direct buttons)
     // v1.34.2: the page selector's caption went; the group header already
     // says "Pages", so the box is the card's first cell.
     groups.push_back ({ "pages", { F(&pageBox, 150),
                                    F(&pageAddBtn, 30), F(&pageDupBtn, 46), F(&pageDelBtn, 30) } });
-    // F5: Menu is in the permanent strip; the file group keeps the rest.
-    groups.push_back ({ "file", { F(&settingsBtn, 78), F(&clearBtn, 64) } });
+    {
+        FlowGroup drawing { "drawing", {} };
+        static const int toolWidths[12] = { 58, 54, 54, 74, 60, 54, 70, 58, 72, 62, 68, 62 };
+        for (int i = 0; i < 12; ++i)
+            drawing.items.push_back (F (&drawToolBtns[(size_t) i], toolWidths[i]));
+        groups.push_back (drawing);
+    }
 
     // the tempo and the clock
     groups.push_back ({ "tempo", { FK(&tempoLab, 40, &tempoSlider) } });
@@ -1640,7 +1673,7 @@ void MainComponent::resized()
     // Every card needs a place: a card without one sorts AFTER the bands
     // (the rank of an unknown name is the table's length).
     static const char* const band0[] = {
-        "file", "transport", "seq", "pages", "voice"
+        "transport", "seq", "pages", "drawing", "voice"
     };
     static const char* const band1[] = {
         "amp", "mod", "ch", "sieve", "tools"
@@ -1708,7 +1741,13 @@ void MainComponent::resized()
 #endif
                                        F(&playBtn, 90),
                                        F(&stopBtn, 70),
-                                       FL(&toolLab, 36, &toolBox, 120) };
+                                       F(&undoBtn, 70),
+                                       F(&redoBtn, 70),
+                                       F(&cutBtn, 72),
+                                       F(&copyBtn, 72),
+                                       F(&pasteBtn, 76),
+                                       F(&settingsBtn, 78),
+                                       F(&clearBtn, 64) };
     if (! anyFocus)
         stripItems.push_back (F(&restoreGroupsBtn, 84));
     // The collapse controls: Panels, Collapse, Layers and Close all. They
@@ -1796,7 +1835,7 @@ void MainComponent::resized()
         shownGroups.push_back (std::move (shown));
     }
 
-    auto b = getLocalBounds().reduced (upic::ui_metrics::shellMargin);
+    auto b = shellContentBounds().reduced (upic::ui_metrics::shellMargin);
     const int rowH36 = upic::ui_metrics::permanentStrip;
     const int minScoreH = upic::ui_metrics::responsive::scoreMinHeight;
     const int minEdH = upic::ui_metrics::responsive::editorMinHeight;
@@ -3098,27 +3137,32 @@ void MainComponent::updateWorkspaceMarker()
 
 void MainComponent::layoutOverlays (float s)
 {
-    freqTableEd.setBounds (getLocalBounds());
-    ampTableEd.setBounds (getLocalBounds());
-    groupPanel.setBounds (getLocalBounds());
-    seqPanel.setBounds (getLocalBounds());
-    perfView.setBounds (getLocalBounds());   // WP8
-    if (channelPanel != nullptr) channelPanel->setBounds (getLocalBounds()); // WP6.4
+    // M40: the workbench is a right sidebar, not a full-window cover. When it
+    // is visible the shell surfaces take the left area and the workbench gets
+    // the right column; when it is closed everything uses the full window.
+    const int sidebarW = workbenchSidebarWidth();
+    auto shellArea = shellContentBounds();
+    freqTableEd.setBounds (shellArea);
+    ampTableEd.setBounds (shellArea);
+    groupPanel.setBounds (shellArea);
+    seqPanel.setBounds (shellArea);
+    perfView.setBounds (shellArea);   // WP8
+    if (channelPanel != nullptr) channelPanel->setBounds (shellArea); // WP6.4
     // WP7: the sample extraction panel is lazy, so it has no bounds until
     // it has been built once.
-    if (sampleExtractPanel) sampleExtractPanel->setBounds (getLocalBounds());
+    if (sampleExtractPanel) sampleExtractPanel->setBounds (shellArea);
 
     // D2: the drawing tools' options card (full-window backdrop + card).
-    toolOptionsPopup.setBounds (getLocalBounds());
+    toolOptionsPopup.setBounds (shellArea);
 
     // D16: the waveform editor's tools card (the same full-window shell).
-    waveToolsPopup.setBounds (getLocalBounds());
+    waveToolsPopup.setBounds (shellArea);
 
     // D17: the envelope editor's tools card (the same full-window shell).
-    envToolsPopup.setBounds (getLocalBounds());
+    envToolsPopup.setBounds (shellArea);
 
     // v1.7 audio settings overlay: full-window backdrop + centred card
-    audioOverlay.setBounds(getLocalBounds());
+    audioOverlay.setBounds (shellArea);
     if (audioSelector != nullptr && audioOverlay.isVisible())
     {
         // R1.3: the card's contents are the overlay engine's.
@@ -3130,17 +3174,33 @@ void MainComponent::layoutOverlays (float s)
     }
 
     // v1.30 (UPIC-54): MIDI + OSC settings overlay.
-    settingsOverlay.setBounds(getLocalBounds());
+    settingsOverlay.setBounds (shellArea);
 
-    // P2/H9 M1: the Guerrero workbench overlay (a full-window shell).
+    // P2/H9 M1: the Guerrero workbench sidebar.
 #if GUERRERO_INTEGRATION
-    guerreroWorkbench.setBounds (getLocalBounds());
+    if (sidebarW > 0)
+    {
+        auto side = getLocalBounds().removeFromRight (sidebarW);
+        guerreroWorkbench.setBounds (side);
+        guerreroWorkbench.toFront (false);
+    }
+    else
+    {
+        guerreroWorkbench.setBounds (getLocalBounds());
+    }
 #if UPIC_LAB_WORKSPACE
-    // Phase 3: the lab workspace is a full-window child of the shell.
+    // Phase 3: the lab workspace is a full-window child of the shell; while
+    // the workbench sidebar is open it takes the left area beside it.
     if (labWorkspace != nullptr)
-        labWorkspace->setBounds (getLocalBounds());
+        labWorkspace->setBounds (shellArea);
 #endif
 #endif
+
+    // M38: a layout pass while the amplitude-table or arc-group overlay is
+    // open can lift the toolbar's overflow 3-dot buttons above it; put the
+    // open overlay back on top so no background control receives hover.
+    if (ampTableEd.isVisible()) ampTableEd.toFront (true);
+    if (groupPanel.isVisible()) groupPanel.toFront (true);
 
     if (settingsOverlay.isVisible())
     {
@@ -3180,7 +3240,7 @@ void MainComponent::layoutOverlays (float s)
     }
 
     // v1.27: the clear warning overlay (full-window backdrop + card)
-    clearOverlay.setBounds(getLocalBounds());
+    clearOverlay.setBounds (shellArea);
     if (clearOverlay.isVisible())
     {
         // R1.3: the card's contents are the overlay engine's.
@@ -3194,7 +3254,7 @@ void MainComponent::layoutOverlays (float s)
 #if GUERRERO_INTEGRATION
     // Keep the Guerrero dialog fitted to the app when the window is resized.
     if (guerreroOverlay != nullptr)
-        guerreroOverlay->setBounds (getLocalBounds());
+        guerreroOverlay->setBounds (shellArea);
 #endif
 
 #if GUERRERO_INTEGRATION && UPIC_LAB_WORKSPACE

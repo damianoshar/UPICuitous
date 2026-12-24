@@ -702,7 +702,7 @@ void upic::runWidgetChecks (upic::SelfTest& t)
         auto* sc = dynamic_cast<ScoreEditor*>(findByName(mc, "score"));
         auto* stop = dynamic_cast<juce::Button*>(findByName(mc, "Stop"));
         auto* time = dynamic_cast<juce::Label*>(findByName(mc, "timeLab"));
-        auto* clear = dynamic_cast<juce::Button*>(findByName(mc, "Clear"));
+        auto* clear = dynamic_cast<juce::Button*>(findByName(mc, "clearBtn"));
         auto* overlay = dynamic_cast<juce::Component*>(findByName(mc, "clearOverlay"));
         auto* confirm = dynamic_cast<juce::Button*>(findByName(mc, "clearConfirmBtn"));
         auto* cancel = dynamic_cast<juce::Button*>(findByName(mc, "clearCancelBtn"));
@@ -1884,7 +1884,7 @@ void upic::runInterfaceChecks (upic::SelfTest& t)
 
     // --- the permanent strip survives every level and the minimum size ---
     {
-        const char* names[] = { "transport", "pages", "file", "tempo", "clock", "voice",
+        const char* names[] = { "transport", "pages", "drawing", "tempo", "clock", "voice",
                                 "levels", "pitch", "material", "sieve", "magnets", "page",
                                 "tools", "scrub", "drag", "status" };
         for (auto* n : names)
@@ -1894,7 +1894,8 @@ void upic::runInterfaceChecks (upic::SelfTest& t)
         {
             const auto strip = SelfTestAccess::permanentStripBounds (mc);
             bool ok = ! strip.isEmpty();
-            for (auto* n : { "File", "Play", "Stop", "toolBox", "restoreGroupsBtn" })
+            for (auto* n : { "File", "Play", "Stop", "undoBtn", "cutBtn",
+                             "settingsBtn", "clearBtn", "restoreGroupsBtn" })
             {
                 auto* c = find (n);
                 if (c == nullptr || ! c->isVisible() || ! strip.contains (c->getBounds()))
@@ -2033,7 +2034,7 @@ void upic::runInterfaceChecks (upic::SelfTest& t)
     // card out of its place.
     {
         static const char* const expected[] = {
-            "file", "transport", "seq", "pages", "voice", "amp", "mod", "ch",
+            "transport", "seq", "pages", "drawing", "voice", "amp", "mod", "ch",
             "sieve", "tools", "tempo", "accel", "levels", "material", "magnets",
             "scrub", "drag", "pitch", "page", "clock", "status"
         };
@@ -2245,7 +2246,7 @@ void upic::runFocusChecks (upic::SelfTest& t)
         const auto strip = SelfTestAccess::permanentStripBounds (mc);
         bool ok = ! strip.isEmpty();
         juce::String detail;
-        for (auto* n : { "File", "Play", "Stop", "toolBox" })
+        for (auto* n : { "File", "Play", "Stop", "undoBtn", "cutBtn" })
         {
             auto* c = find (n);
             if (c == nullptr || ! c->isVisible() || ! strip.contains (c->getBounds()))
@@ -2831,8 +2832,6 @@ void upic::runCollapseChecks (upic::SelfTest& t)
 
         SelfTestAccess::setShowHints (mc, true);
         SelfTestAccess::openFreqTable (mc, 0);
-        SelfTestAccess::openAmpTableEditor (mc);
-        SelfTestAccess::openGroupPanel (mc);
         SelfTestAccess::openSeqPanel (mc);
         SelfTestAccess::openPerfView (mc);
         SelfTestAccess::openChannelPanel (mc);
@@ -2846,6 +2845,27 @@ void upic::runCollapseChecks (upic::SelfTest& t)
                && hitAtCentre (*layersBtn) == layersBtn
                && hitAtCentre (*allBtn) == allBtn,
                "collapse: the four controls sit above every open tool surface");
+
+        // M38: the amplitude-table and arc-group overlays are modal: their
+        // full-window shell owns the click and the disabled background
+        // controls stay beneath it (no hover highlight, no click-through).
+        SelfTestAccess::openAmpTableEditor (mc);
+        check (hitAtCentre (*panelsBtn) != panelsBtn
+               && hitAtCentre (*collapseBtn) != collapseBtn,
+               "collapse: the amplitude-table overlay owns the background buttons");
+        SelfTestAccess::closeAmpTableEditor (mc);
+        SelfTestAccess::openGroupPanel (mc);
+        check (hitAtCentre (*panelsBtn) != panelsBtn
+               && hitAtCentre (*collapseBtn) != collapseBtn,
+               "collapse: the arc-group overlay owns the background buttons");
+        SelfTestAccess::closeGroupPanel (mc);
+        SelfTestAccess::setShowHints (mc, true);
+        SelfTestAccess::openFreqTable (mc, 0);
+        SelfTestAccess::openSeqPanel (mc);
+        SelfTestAccess::openPerfView (mc);
+        SelfTestAccess::openChannelPanel (mc);
+        SelfTestAccess::openSampleExtract (mc);
+        SelfTestAccess::showAudioOverlay (mc);
 
         // A narrow window wraps the strip onto more rows; the controls still
         // own their centres above the full-window surfaces.
@@ -2864,8 +2884,6 @@ void upic::runCollapseChecks (upic::SelfTest& t)
                "collapse: a real click at Panels lands on the Panels button",
                hit != nullptr ? hit->getName() : juce::String ("none"));
         check (! SelfTestAccess::freqTableOpen (mc)
-               && ! SelfTestAccess::ampTableEditorOpen (mc)
-               && ! SelfTestAccess::groupPanelOpen (mc)
                && ! SelfTestAccess::seqPanelOpen (mc)
                && ! SelfTestAccess::perfViewOpen (mc)
                && ! SelfTestAccess::channelPanelOpen (mc)
@@ -2884,7 +2902,7 @@ void upic::runCollapseChecks (upic::SelfTest& t)
 
         // Collapse is a real toggle click too: the first real click folds
         // every toolbar card to its header, the second brings them back.
-        auto* fileControls = find ("settingsBtn");
+        auto* fileControls = find ("drawToolBtn0");
         auto* collapseHit = clickCentre (*collapseBtn);
         check (collapseHit == collapseBtn
                && SelfTestAccess::toolsCollapsed (mc)
@@ -2966,8 +2984,8 @@ void upic::runCollapseChecks (upic::SelfTest& t)
         check (panelsBtn->getToggleState(),
                "collapse: the Panels face lights up once the panels are closed");
         {
-            auto* fileFoldAfterPanels = dynamic_cast<juce::Button*> (find ("fileFoldBtn"));
-            auto* settingsAfterPanels = find ("settingsBtn");
+            auto* fileFoldAfterPanels = dynamic_cast<juce::Button*> (find ("drawingFoldBtn"));
+            auto* settingsAfterPanels = find ("drawToolBtn0");
             check (fileFoldAfterPanels != nullptr && fileFoldAfterPanels->getToggleState()
                    && settingsAfterPanels != nullptr && settingsAfterPanels->isVisible(),
                    "collapse: Panels leaves the toolbar cards to Collapse");
@@ -3133,12 +3151,12 @@ void upic::runCollapseChecks (upic::SelfTest& t)
         // Collapse folds every toolbar card (File, Transport, Sequences, ...)
         // to its header; the user's own fold levels must come back on the
         // second press. The editors, open panels and layers are separate.
-        auto* fileFold = dynamic_cast<juce::Button*> (find ("fileFoldBtn"));
+        auto* fileFold = dynamic_cast<juce::Button*> (find ("drawingFoldBtn"));
         auto* transportFold = dynamic_cast<juce::Button*> (find ("transportFoldBtn"));
         auto* seqFold = dynamic_cast<juce::Button*> (find ("seqFoldBtn"));
         auto* levelsFold = dynamic_cast<juce::Button*> (find ("levelsFoldBtn"));
         auto* restoreBtn = dynamic_cast<juce::Button*> (find ("restoreGroupsBtn"));
-        auto* settingsC = find ("settingsBtn");
+        auto* settingsC = find ("drawToolBtn0");
         auto* seqBtnC = find ("seqBtn");
         auto* seqRecC = find ("seqRecBtn");
         auto* intenC = find ("intenSlider");
@@ -3192,7 +3210,7 @@ void upic::runCollapseChecks (upic::SelfTest& t)
                && ! settingsC->isVisible() && ! seqBtnC->isVisible()
                && ! seqRecC->isVisible() && ! intenC->isVisible(),
                "collapse: Collapse folds every toolbar card to its header");
-        check (mc.groupLevelFor ("file") == MainComponent::GroupLevel::expanded
+        check (mc.groupLevelFor ("drawing") == MainComponent::GroupLevel::expanded
                && mc.groupLevelFor ("transport") == MainComponent::GroupLevel::expanded
                && mc.groupLevelFor ("seq") == MainComponent::GroupLevel::expanded
                && mc.groupLevelFor ("levels") == MainComponent::GroupLevel::collapsed,
@@ -3214,7 +3232,7 @@ void upic::runCollapseChecks (upic::SelfTest& t)
                && seqFold->getToggleState() && ! levelsFold->getToggleState()
                && settingsC->isVisible() && seqBtnC->isVisible()
                && seqRecC->isVisible() && ! intenC->isVisible()
-               && mc.groupLevelFor ("file") == MainComponent::GroupLevel::expanded
+               && mc.groupLevelFor ("drawing") == MainComponent::GroupLevel::expanded
                && mc.groupLevelFor ("levels") == MainComponent::GroupLevel::collapsed,
                "collapse: a second press restores the toolbar cards exactly");
         check (SelfTestAccess::groupPanelOpen (mc)
@@ -3239,7 +3257,7 @@ void upic::runCollapseChecks (upic::SelfTest& t)
                && ! transportFold->getToggleState()
                && ! seqFold->getToggleState()
                && ! seqBtnC->isVisible() && ! seqRecC->isVisible()
-               && mc.groupLevelFor ("file") == MainComponent::GroupLevel::expanded
+               && mc.groupLevelFor ("drawing") == MainComponent::GroupLevel::expanded
                && mc.groupLevelFor ("levels") == MainComponent::GroupLevel::collapsed
                && SelfTestAccess::waveEditorVisible (mc)
                && SelfTestAccess::envelopeEditorVisible (mc),
@@ -3343,15 +3361,15 @@ void upic::runCollapseChecks (upic::SelfTest& t)
 
         // Collapse, then open one card from its header before Close all:
         // Close all must leave no card open behind the collapsed state.
-        if (auto* fileFoldAll = dynamic_cast<juce::Button*> (find ("fileFoldBtn")))
+        if (auto* fileFoldAll = dynamic_cast<juce::Button*> (find ("drawingFoldBtn")))
         {
             collapseBtn->setToggleState (true, juce::dontSendNotification);
             collapseBtn->onClick();
             fileFoldAll->onClick();
             check (SelfTestAccess::toolsCollapsed (mc)
                    && fileFoldAll->getToggleState()
-                   && find ("settingsBtn") != nullptr
-                   && find ("settingsBtn")->isVisible(),
+                   && find ("drawToolBtn0") != nullptr
+                   && find ("drawToolBtn0")->isVisible(),
                    "collapse: one card is open from its header before Close all");
         }
 
@@ -3375,8 +3393,8 @@ void upic::runCollapseChecks (upic::SelfTest& t)
                && collapseBtn->getToggleState() && layersBtn->getToggleState(),
                "collapse: Close all closes the panels, collapses the tools and hides the layers at once");
         {
-            auto* fileFoldAfterAll = dynamic_cast<juce::Button*> (find ("fileFoldBtn"));
-            auto* settingsAfterAll = find ("settingsBtn");
+            auto* fileFoldAfterAll = dynamic_cast<juce::Button*> (find ("drawingFoldBtn"));
+            auto* settingsAfterAll = find ("drawToolBtn0");
             auto* seqBtnAfterAll = find ("seqBtn");
             check (fileFoldAfterAll != nullptr && ! fileFoldAfterAll->getToggleState()
                    && settingsAfterAll != nullptr && ! settingsAfterAll->isVisible()
@@ -3442,9 +3460,9 @@ void upic::runCollapseChecks (upic::SelfTest& t)
                && geoRoundTip != nullptr && geoRoundTip->getSnapToGeometry(),
                "collapse: a session round trip restores the collapsed state, layers and toggles");
         {
-            auto* fileFoldRound = dynamic_cast<juce::Button*> (find ("fileFoldBtn"));
+            auto* fileFoldRound = dynamic_cast<juce::Button*> (find ("drawingFoldBtn"));
             auto* transportFoldRound = dynamic_cast<juce::Button*> (find ("transportFoldBtn"));
-            auto* settingsRound = find ("settingsBtn");
+            auto* settingsRound = find ("drawToolBtn0");
             auto* seqBtnRound = find ("seqBtn");
             check (fileFoldRound != nullptr && transportFoldRound != nullptr
                    && settingsRound != nullptr && seqBtnRound != nullptr
@@ -3463,9 +3481,9 @@ void upic::runCollapseChecks (upic::SelfTest& t)
                && score->getSnapToGeometry(),
                "collapse: expanding after the round trip restores the cards and leaves the closed editors closed");
         {
-            auto* fileFoldRound = dynamic_cast<juce::Button*> (find ("fileFoldBtn"));
+            auto* fileFoldRound = dynamic_cast<juce::Button*> (find ("drawingFoldBtn"));
             auto* transportFoldRound = dynamic_cast<juce::Button*> (find ("transportFoldBtn"));
-            auto* settingsRound = find ("settingsBtn");
+            auto* settingsRound = find ("drawToolBtn0");
             auto* seqBtnRound = find ("seqBtn");
             check (fileFoldRound != nullptr && transportFoldRound != nullptr
                    && settingsRound != nullptr && seqBtnRound != nullptr
@@ -3506,8 +3524,8 @@ void upic::runCollapseChecks (upic::SelfTest& t)
                && ! SelfTestAccess::envelopeEditorVisible (mc),
                "collapse: an old session without the collapse fields loads uncollapsed");
         {
-            auto* fileFoldOld = dynamic_cast<juce::Button*> (find ("fileFoldBtn"));
-            auto* settingsOld = find ("settingsBtn");
+            auto* fileFoldOld = dynamic_cast<juce::Button*> (find ("drawingFoldBtn"));
+            auto* settingsOld = find ("drawToolBtn0");
             check (fileFoldOld != nullptr && fileFoldOld->getToggleState()
                    && settingsOld != nullptr && settingsOld->isVisible(),
                    "collapse: an old session loads with the toolbar cards expanded");
@@ -3670,7 +3688,7 @@ void upic::runUiSnapChecks (upic::SelfTest& t)
         mc.setSize (1200, 600);
 
         const std::vector<std::vector<juce::String>> bands = {
-            { "file", "transport", "seq", "pages", "voice" },
+            { "transport", "seq", "pages", "drawing", "voice" },
             { "amp", "mod", "ch", "sieve", "tools" },
             { "tempo", "accel", "levels", "material", "magnets",
               "scrub", "drag", "pitch" },

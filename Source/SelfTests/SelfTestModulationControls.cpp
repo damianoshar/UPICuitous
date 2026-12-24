@@ -199,7 +199,8 @@ void upic::runModulationControlsChecks (upic::SelfTest& t)
            && tooltipOf (tgtBox) == "What the modulator drives: pitch or amplitude"
            && tooltipOf (depSl) == "The modulation depth "
                                    "(1 = +/- one octave at the contour extremes)",
-           "R5.9 the modulation's controls say what they do", tooltipOf (modBox));
+           "R5.9 the modulation's controls say what they do",
+           tooltipOf (modBox) + " | " + tooltipOf (tgtBox) + " | " + tooltipOf (depSl));
 
     // --- the edge and the app's widgets are the same card -------------------
     bool allBound = SelfTestAccess::modulationControlCount (mc) == (int) moc::Control::count;
