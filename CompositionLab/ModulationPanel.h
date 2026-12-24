@@ -7,6 +7,7 @@
 
 #include <JuceHeader.h>
 
+#include "LabControls.h"
 #include "guerrero/core/Modulation.h"
 #include "guerrero/core/Types.h"
 
@@ -32,23 +33,21 @@ private:
     bool readSelection (guerrero::EventSelection& selection);
 
     juce::Label title;
-    juce::ComboBox operationBox;
-    juce::Label amountLabel;
-    juce::TextEditor amountEditor;
-    juce::Label centreLabel;
-    juce::TextEditor centreEditor;
-    juce::Label materialLabel;
-    juce::TextEditor materialEditor;
+    compositionlab::ui::LabChoiceField operationField {"Operation"};
+    compositionlab::ui::LabNumberField amountField {"Amount", -100000.0, 100000.0,
+                                                    1.0, 2, "q.t."};
+    compositionlab::ui::LabNumberField centreField {"Invert centre", 0.0, 240.0,
+                                                    1.0, 0, "q.t."};
+    compositionlab::ui::LabNumberField materialField {"Material", 0.0, 1000000.0,
+                                                      1.0, 0};
 
     juce::Label selectionTitle;
-    juce::Label voicesLabel;
-    juce::TextEditor voicesEditor;
-    juce::Label materialsLabel;
-    juce::TextEditor materialsEditor;
-    juce::Label fromLabel;
-    juce::TextEditor fromEditor;
-    juce::Label toLabel;
-    juce::TextEditor toEditor;
+    compositionlab::ui::LabListField voicesField {"Voices (empty = all)"};
+    compositionlab::ui::LabListField materialsField {"Materials (empty = all)"};
+    compositionlab::ui::LabNumberField fromField {"From beat", -100000.0, 100000.0,
+                                                  1.0, 2, "beats"};
+    compositionlab::ui::LabNumberField toField {"To beat", -100000.0, 100000.0,
+                                                1.0, 2, "beats"};
 
     juce::TextButton applyButton {"Apply to document"};
     juce::TextButton undoButton {"Undo last"};

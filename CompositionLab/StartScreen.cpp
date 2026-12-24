@@ -1,5 +1,6 @@
 #include "StartScreen.h"
 
+#include <cmath>
 #include <string>
 
 namespace {
@@ -39,19 +40,24 @@ StartScreen::StartScreen()
 
     makeLabel (nameLabel, "Name");
     makeEditor (nameEditor, "Untitled", "");
-    makeLabel (tempoLabel, "Tempo (bpm)");
-    makeEditor (tempoEditor, "120", "0123456789.");
+    tempoField.setCaptionWidth (110);
+    tempoField.setValue (120.0);
+    addAndMakeVisible (tempoField);
     makeLabel (meterLabel, "Meter (numerator / denominator)");
-    makeEditor (numeratorEditor, "4", "0123456789");
-    makeEditor (denominatorEditor, "4", "0123456789");
+    numeratorField.setCaptionWidth (0);
+    numeratorField.setValue (4.0);
+    denominatorField.setCaptionWidth (0);
+    denominatorField.setValue (4.0);
+    addAndMakeVisible (numeratorField);
+    addAndMakeVisible (denominatorField);
     makeLabel (templateLabel, "Template");
-    templateBox.addItem ("Empty", 1);
-    templateBox.addItem ("Two-voice study", 2);
-    templateBox.addItem ("Slow 3/4", 3);
-    templateBox.addItem ("Fast 5/16", 4);
-    templateBox.setSelectedId (1, juce::dontSendNotification);
-    templateBox.onChange = [this] { applyTemplate(); };
-    addAndMakeVisible (templateBox);
+    templateField.addOption ("Empty", 1);
+    templateField.addOption ("Two-voice study", 2);
+    templateField.addOption ("Slow 3/4", 3);
+    templateField.addOption ("Fast 5/16", 4);
+    templateField.setSelectedId (1);
+    templateField.onChange = [this] { applyTemplate(); };
+    addAndMakeVisible (templateField);
 
     createButton.onClick = [this] { create(); };
     openButton.onClick = [this] { if (onOpen) onOpen(); };
@@ -151,31 +157,41 @@ void StartScreen::setCanCancel (bool can)
 
 void StartScreen::applyTemplate()
 {
-    studyTemplate = templateBox.getSelectedId() == 2;
+    studyTemplate = templateField.getSelectedId() == 2;
     int numerator = 4, denominator = 4;
     double bpm = 120.0;
-    switch (templateBox.getSelectedId())
+    switch (templateField.getSelectedId())
     {
         case 3: numerator = 3; denominator = 4; bpm = 60.0; break;
         case 4: numerator = 5; denominator = 16; bpm = 160.0; break;
         default: break;
     }
-    tempoEditor.setText (juce::String (bpm, 0), juce::dontSendNotification);
-    numeratorEditor.setText (juce::String (numerator),
-                             juce::dontSendNotification);
-    denominatorEditor.setText (juce::String (denominator),
-                               juce::dontSendNotification);
+    tempoField.setValue (bpm);
+    numeratorField.setValue ((double) numerator);
+    denominatorField.setValue ((double) denominator);
     error.setText ({}, juce::dontSendNotification);
 }
 
 void StartScreen::create()
 {
+    if (! tempoField.commit() || ! numeratorField.commit()
+        || ! denominatorField.commit())
+    {
+        error.setText (tempoField.hasValidationError()
+                           ? tempoField.getValidationError()
+                           : numeratorField.hasValidationError()
+                                 ? numeratorField.getValidationError()
+                                 : denominatorField.getValidationError(),
+                       juce::dontSendNotification);
+        return;
+    }
+
     compositionlab::StarterOptions options;
     const auto name = nameEditor.getText().trim();
     options.name = name.isEmpty() ? "Untitled" : name.toStdString();
-    options.bpm = tempoEditor.getText().trim().getDoubleValue();
-    options.numerator = numeratorEditor.getText().trim().getIntValue();
-    options.denominator = denominatorEditor.getText().trim().getIntValue();
+    options.bpm = tempoField.getValue();
+    options.numerator = (int) std::llround (numeratorField.getValue());
+    options.denominator = (int) std::llround (denominatorField.getValue());
     options.twoVoiceStudy = studyTemplate;
 
     std::string failure;
@@ -231,16 +247,17 @@ void StartScreen::resized()
     nameLabel.setBounds (nameRow.removeFromLeft (110));
     nameEditor.setBounds (nameRow.removeFromLeft (300).reduced (0, 2));
     auto tempoRow = row();
-    tempoLabel.setBounds (tempoRow.removeFromLeft (110));
-    tempoEditor.setBounds (tempoRow.removeFromLeft (100).reduced (0, 2));
+    tempoField.setBounds (tempoRow.removeFromLeft (240).reduced (0, 1));
     auto meterRow = row();
     meterLabel.setBounds (meterRow.removeFromLeft (110));
-    numeratorEditor.setBounds (meterRow.removeFromLeft (60).reduced (0, 2));
+    numeratorField.setBounds (meterRow.removeFromLeft (96).reduced (0, 1));
     meterRow.removeFromLeft (6);
-    denominatorEditor.setBounds (meterRow.removeFromLeft (60).reduced (0, 2));
+    denominatorField.setBounds (meterRow.removeFromLeft (96).reduced (0, 1));
     auto templateRow = row();
     templateLabel.setBounds (templateRow.removeFromLeft (110));
-    templateBox.setBounds (templateRow.removeFromLeft (220).reduced (0, 2));
+    templateField.setBounds (templateRow.removeFromLeft (
+        juce::jmin (templateRow.getWidth(), templateField.getPreferredWidth()))
+                                 .reduced (0, 1));
 
     left.removeFromTop (10);
     auto actions = left.removeFromTop (28);

@@ -5,6 +5,7 @@
 
 #include <JuceHeader.h>
 
+#include "LabControls.h"
 #include "StarterComposition.h"
 
 #include <functional>
@@ -33,10 +34,13 @@ private:
     void create();
 
     juce::Label title, subtitle;
-    juce::Label nameLabel, tempoLabel, meterLabel, templateLabel;
-    juce::TextEditor nameEditor, tempoEditor;
-    juce::TextEditor numeratorEditor, denominatorEditor;
-    juce::ComboBox templateBox;
+    juce::Label nameLabel, meterLabel, templateLabel;
+    juce::TextEditor nameEditor;
+    compositionlab::ui::LabNumberField tempoField {"Tempo", 20.0, 400.0, 1.0,
+                                                   2, "bpm"};
+    compositionlab::ui::LabNumberField numeratorField {"", 1.0, 64.0, 1.0, 0};
+    compositionlab::ui::LabNumberField denominatorField {"", 1.0, 64.0, 1.0, 0};
+    compositionlab::ui::LabChoiceField templateField;
     juce::TextButton createButton {"Create"}, openButton {"Open document..."};
     juce::TextButton cancelButton {"Cancel"};
     juce::Label recentTitle, recentEmpty;

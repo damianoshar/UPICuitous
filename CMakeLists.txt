@@ -288,6 +288,7 @@ if (UPIC_BUILD_COMPOSITION_LAB AND GUERRERO_AVAILABLE)
         "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/GeneratorLabPanel.h"
         "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/ImageDecode.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/ImageDecode.h"
+        "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/LabControls.h"
         "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/LabJuce.h"
         "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/LabWorkspace.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/LabWorkspace.h"

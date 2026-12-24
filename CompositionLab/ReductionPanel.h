@@ -7,6 +7,7 @@
 
 #include <JuceHeader.h>
 
+#include "LabControls.h"
 #include "guerrero/core/Modulation.h"
 #include "guerrero/core/Types.h"
 #include "guerrero/reduction/Reduction.h"
@@ -38,47 +39,48 @@ private:
 
     guerrero::ReductionKind selectedKind() const;
     void updateFields();
+    bool commitFields (std::string& error);
     bool readSelection (guerrero::EventSelection& selection, bool requireRange,
-                        std::string& error) const;
+                        std::string& error);
     guerrero::reduction::ReductionResult compute();
     guerrero::ReductionRecord makeRecord (
-        const guerrero::reduction::ReductionResult& result) const;
+        const guerrero::reduction::ReductionResult& result);
     void preview();
     void apply();
     void undo();
     void clearPreview();
 
     juce::Label title;
-    juce::ComboBox operationBox;
-    juce::Label targetVoicesLabel;
-    juce::TextEditor targetVoicesEditor;
-    juce::Label maxPolyphonyLabel;
-    juce::TextEditor maxPolyphonyEditor;
-    juce::Label destinationStartLabel;
-    juce::TextEditor destinationStartEditor;
-    juce::Label destinationDurationLabel;
-    juce::TextEditor destinationDurationEditor;
-    juce::Label factorLabel;
-    juce::TextEditor factorEditor;
-    juce::Label attractionBeatsLabel;
-    juce::TextEditor attractionBeatsEditor;
-    juce::Label attractionSemitonesLabel;
-    juce::TextEditor attractionSemitonesEditor;
-    juce::Label attractionForceLabel;
-    juce::TextEditor attractionForceEditor;
+    compositionlab::ui::LabChoiceField operationField {"Operation"};
+    compositionlab::ui::LabNumberField targetVoicesField {"Target voices", 1.0,
+                                                          128.0, 1.0, 0};
+    compositionlab::ui::LabNumberField maxPolyphonyField {"Max polyphony",
+                                                          0.0, 128.0, 1.0, 0};
+    compositionlab::ui::LabNumberField destinationStartField {
+        "Destination start", -100000.0, 100000.0, 0.25, 2, "beats"};
+    compositionlab::ui::LabNumberField destinationDurationField {
+        "Destination duration", 0.0, 100000.0, 0.25, 2, "beats"};
+    compositionlab::ui::LabNumberField factorField {"Basins factor", 0.0, 1.0,
+                                                    0.01, 2};
+    compositionlab::ui::LabNumberField attractionBeatsField {
+        "Attraction beats", 0.0, 100000.0, 0.25, 2, "beats"};
+    compositionlab::ui::LabNumberField attractionSemitonesField {
+        "Attraction semitones", 0.0, 100000.0, 0.5, 2, "st"};
+    compositionlab::ui::LabNumberField attractionForceField {
+        "Attraction force", 0.0, 1.0, 0.05, 2};
     juce::ToggleButton preserveVoicesToggle {"Keep source voices"};
     juce::ToggleButton removeSourceToggle {"Remove the source"};
     juce::ToggleButton remapVoicesToggle {"Remap voices 1..N"};
 
     juce::Label selectionTitle;
-    juce::Label voicesLabel;
-    juce::TextEditor voicesEditor;
-    juce::Label materialsLabel;
-    juce::TextEditor materialsEditor;
-    juce::Label fromLabel;
-    juce::TextEditor fromEditor;
-    juce::Label toLabel;
-    juce::TextEditor toEditor;
+    compositionlab::ui::LabListField voicesField {"Voices (empty = all)"};
+    compositionlab::ui::LabListField materialsField {"Materials (empty = all)"};
+    compositionlab::ui::LabNumberField fromField {"Source from beat",
+                                                  -100000.0, 100000.0, 0.25, 2,
+                                                  "beats"};
+    compositionlab::ui::LabNumberField toField {"Source to beat",
+                                                -100000.0, 100000.0, 0.25, 2,
+                                                "beats"};
 
     juce::TextButton previewButton {"Preview"};
     juce::TextButton applyButton {"Apply"};

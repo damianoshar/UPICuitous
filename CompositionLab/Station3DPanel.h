@@ -6,6 +6,7 @@
 
 #include <JuceHeader.h>
 
+#include "LabControls.h"
 #include "Station3DView.h"
 #include "guerrero/core/Types.h"
 #include "guerrero/geometry/Station3D.h"
@@ -47,54 +48,55 @@ private:
     void undo();
     void updateInfo();
     bool buildSelection (guerrero::station::StationSelection& selection,
-                         std::string& error) const;
+                         std::string& error);
+    bool commitProjectionFields (std::string& error);
     guerrero::station::ProjectionOptions projectionOptions() const;
-    double number (const juce::TextEditor& editor, double fallback) const;
 
     juce::Label title;
     Station3DView view;
     juce::Label info;
 
     juce::Label selectionTitle;
-    juce::Label voicesLabel;
-    juce::TextEditor voicesEditor;
-    juce::Label materialsLabel;
-    juce::TextEditor materialsEditor;
-    juce::Label fromLabel;
-    juce::TextEditor fromEditor;
-    juce::Label toLabel;
-    juce::TextEditor toEditor;
+    compositionlab::ui::LabListField voicesField {"Voices (empty = all)"};
+    compositionlab::ui::LabListField materialsField {"Materials (empty = all)"};
+    compositionlab::ui::LabNumberField fromField {"From beat", -100000.0, 100000.0,
+                                                  0.25, 2, "beats"};
+    compositionlab::ui::LabNumberField toField {"To beat", -100000.0, 100000.0,
+                                                0.25, 2, "beats"};
 
     juce::Label transformTitle;
-    juce::Label rotXLabel;
-    juce::TextEditor rotXEditor;
-    juce::Label rotYLabel;
-    juce::TextEditor rotYEditor;
-    juce::Label rotZLabel;
-    juce::TextEditor rotZEditor;
-    juce::Label scaleLabel;
-    juce::TextEditor scaleEditor;
-    juce::Label moveXLabel;
-    juce::TextEditor moveXEditor;
-    juce::Label moveYLabel;
-    juce::TextEditor moveYEditor;
-    juce::Label moveZLabel;
-    juce::TextEditor moveZEditor;
+    compositionlab::ui::LabNumberField rotXField {"Rot X", -360.0, 360.0, 5.0,
+                                                  2, "deg"};
+    compositionlab::ui::LabNumberField rotYField {"Rot Y", -360.0, 360.0, 5.0,
+                                                  2, "deg"};
+    compositionlab::ui::LabNumberField rotZField {"Rot Z", -360.0, 360.0, 5.0,
+                                                  2, "deg"};
+    compositionlab::ui::LabNumberField scaleField {"Scale", 0.01, 1000.0, 0.1,
+                                                   3};
+    compositionlab::ui::LabNumberField moveXField {"Move X", -100000.0, 100000.0,
+                                                   0.5, 2};
+    compositionlab::ui::LabNumberField moveYField {"Move Y", -100000.0, 100000.0,
+                                                   0.5, 2};
+    compositionlab::ui::LabNumberField moveZField {"Move Z", -100000.0, 100000.0,
+                                                   0.5, 2};
 
     juce::Label extrasTitle;
     juce::TextButton goldenButton {"Golden"};
     juce::TextButton plasticButton {"Plastic"};
     juce::TextButton toroidalButton {"Toroidal"};
     juce::TextButton perspectiveButton {"Perspective"};
-    juce::TextEditor perspectiveEditor;
+    compositionlab::ui::LabNumberField perspectiveField {"Perspective", 0.0, 1.0,
+                                                         0.05, 2};
 
     juce::Label projectionTitle;
-    juce::Label beatsLabel;
-    juce::TextEditor beatMinEditor;
-    juce::TextEditor beatMaxEditor;
-    juce::Label pitchLabel;
-    juce::TextEditor pitchMinEditor;
-    juce::TextEditor pitchMaxEditor;
+    compositionlab::ui::LabNumberField beatMinField {"Beat min", -100000.0,
+                                                     100000.0, 0.25, 2, "beats"};
+    compositionlab::ui::LabNumberField beatMaxField {"Beat max", -100000.0,
+                                                     100000.0, 0.25, 2, "beats"};
+    compositionlab::ui::LabNumberField pitchMinField {"Pitch min", 0.0, 240.0,
+                                                      1.0, 0, "q.t."};
+    compositionlab::ui::LabNumberField pitchMaxField {"Pitch max", 0.0, 240.0,
+                                                      1.0, 0, "q.t."};
     juce::ToggleButton compressToggle {"Compress out of range"};
     juce::ToggleButton scaleDurationsToggle {"Scale durations"};
     juce::ToggleButton axesToggle {"Axes"};
@@ -117,6 +119,7 @@ private:
     bool hasModel = false;
     guerrero::station::ProjectionResult previewResult;
     bool hasPreview = false;
+    bool suppressCallbacks = false;
     std::vector<std::vector<guerrero::MusicalEvent>> undoStack;
     std::unique_ptr<juce::FileChooser> chooser;
 

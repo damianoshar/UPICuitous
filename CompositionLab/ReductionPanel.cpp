@@ -7,44 +7,12 @@ namespace {
 
 constexpr int kTicksPerBeat = 960;
 
-bool parseBeat (const juce::String& text, guerrero::RationalBeatTime& out)
+guerrero::RationalBeatTime beatFromDouble (double value)
 {
-    const auto trimmed = text.trim();
-    if (trimmed.isEmpty())
-        return false;
-    const double value = trimmed.getDoubleValue();
-    if (! std::isfinite (value))
-        return false;
-    out = guerrero::RationalBeatTime (
-              static_cast<std::int64_t> (std::llround (value * kTicksPerBeat)),
-              kTicksPerBeat)
-              .canonical();
-    return out.isValid();
-}
-
-bool parseList (const juce::String& text, std::vector<int>& out,
-                std::string& error)
-{
-    out.clear();
-    const auto trimmed = text.trim();
-    if (trimmed.isEmpty() || trimmed.equalsIgnoreCase ("all"))
-        return true;
-
-    juce::StringArray parts;
-    parts.addTokens (trimmed, ",", "");
-    for (const auto& part : parts)
-    {
-        const auto value = part.trim();
-        if (value.isEmpty())
-            continue;
-        if (! value.containsOnly ("0123456789"))
-        {
-            error = "voices and materials must be 'all' or a comma list";
-            return false;
-        }
-        out.push_back (value.getIntValue());
-    }
-    return true;
+    return guerrero::RationalBeatTime (
+               static_cast<std::int64_t> (std::llround (value * kTicksPerBeat)),
+               kTicksPerBeat)
+        .canonical();
 }
 
 juce::String kindName (guerrero::ReductionKind kind)
@@ -72,50 +40,51 @@ ReductionPanel::ReductionPanel()
     title.setColour (juce::Label::textColourId, juce::Colours::white);
     addAndMakeVisible (title);
 
-    operationBox.addItem ("Condense voices", 1);
-    operationBox.addItem ("Compress to region", 2);
-    operationBox.addItem ("Basins reduction", 3);
-    operationBox.addItem ("Migrate material", 4);
-    operationBox.setSelectedId (1, juce::dontSendNotification);
-    operationBox.onChange = [this] { updateFields(); };
-    addAndMakeVisible (operationBox);
+    operationField.addOption ("Condense voices", 1);
+    operationField.addOption ("Compress to region", 2);
+    operationField.addOption ("Basins reduction", 3);
+    operationField.addOption ("Migrate material", 4);
+    operationField.setSelectedId (1);
+    operationField.onChange = [this] { updateFields(); };
+    operationField.setCaptionWidth (170);
+    addAndMakeVisible (operationField);
 
-    auto makeLabel = [this] (juce::Label& label, const char* text)
-    {
-        label.setText (text, juce::dontSendNotification);
-        label.setFont (juce::Font (juce::FontOptions (12.0f)));
-        label.setColour (juce::Label::textColourId, juce::Colour (0xffb8bdc8));
-        addAndMakeVisible (label);
-    };
-    auto makeEditor = [this] (juce::TextEditor& editor, const char* text,
-                              const char* restriction)
-    {
-        editor.setText (text, juce::dontSendNotification);
-        editor.setInputRestrictions (32, restriction);
-        editor.setFont (juce::Font (juce::FontOptions (12.0f)));
-        addAndMakeVisible (editor);
-    };
+    targetVoicesField.setCaptionWidth (170);
+    targetVoicesField.setValue (3.0);
+    addAndMakeVisible (targetVoicesField);
 
-    makeLabel (targetVoicesLabel, "Target voices");
-    makeEditor (targetVoicesEditor, "3", "0123456789");
-    makeLabel (maxPolyphonyLabel, "Max polyphony (0 = off)");
-    makeEditor (maxPolyphonyEditor, "0", "0123456789");
-    maxPolyphonyEditor.setTooltip ("Refuse a condensation whose simultaneous events exceed this");
+    maxPolyphonyField.setCaptionWidth (170);
+    maxPolyphonyField.setValue (0.0);
+    maxPolyphonyField.setTooltip (
+        "Refuse a condensation whose simultaneous events exceed this");
+    addAndMakeVisible (maxPolyphonyField);
+
+    destinationStartField.setCaptionWidth (170);
+    destinationStartField.setValue (8.0);
+    addAndMakeVisible (destinationStartField);
+
+    destinationDurationField.setCaptionWidth (170);
+    destinationDurationField.setValue (2.0);
+    addAndMakeVisible (destinationDurationField);
+
+    factorField.setCaptionWidth (170);
+    factorField.setValue (0.1);
+    addAndMakeVisible (factorField);
+
+    attractionBeatsField.setCaptionWidth (170);
+    attractionBeatsField.setValue (0.0);
+    addAndMakeVisible (attractionBeatsField);
+
+    attractionSemitonesField.setCaptionWidth (170);
+    attractionSemitonesField.setValue (0.0);
+    addAndMakeVisible (attractionSemitonesField);
+
+    attractionForceField.setCaptionWidth (170);
+    attractionForceField.setValue (1.0);
+    addAndMakeVisible (attractionForceField);
+
     preserveVoicesToggle.setTooltip (
         "Give each source voice its own consecutive block of output voices");
-    makeLabel (destinationStartLabel, "Destination start (beats)");
-    makeEditor (destinationStartEditor, "8", "-0123456789.");
-    makeLabel (destinationDurationLabel, "Destination duration (beats)");
-    makeEditor (destinationDurationEditor, "2", "0123456789.");
-    makeLabel (factorLabel, "Basins factor (0..1)");
-    makeEditor (factorEditor, "0.1", "0123456789.");
-    makeLabel (attractionBeatsLabel, "Attraction beats");
-    makeEditor (attractionBeatsEditor, "0", "0123456789.");
-    makeLabel (attractionSemitonesLabel, "Attraction semitones");
-    makeEditor (attractionSemitonesEditor, "0", "0123456789.");
-    makeLabel (attractionForceLabel, "Attraction force (0..1)");
-    makeEditor (attractionForceEditor, "1", "0123456789.");
-
     addAndMakeVisible (preserveVoicesToggle);
     addAndMakeVisible (removeSourceToggle);
     addAndMakeVisible (remapVoicesToggle);
@@ -126,14 +95,23 @@ ReductionPanel::ReductionPanel()
     selectionTitle.setColour (juce::Label::textColourId, juce::Colours::white);
     addAndMakeVisible (selectionTitle);
 
-    makeLabel (voicesLabel, "Voices (all, or 1, 3)");
-    makeEditor (voicesEditor, "all", "0123456789, ");
-    makeLabel (materialsLabel, "Materials (all, or 0, 2)");
-    makeEditor (materialsEditor, "all", "0123456789, ");
-    makeLabel (fromLabel, "Source from beat");
-    makeEditor (fromEditor, "", "-0123456789.");
-    makeLabel (toLabel, "Source to beat");
-    makeEditor (toEditor, "", "-0123456789.");
+    voicesField.setInputRestrictions (32, "0123456789");
+    voicesField.setTooltip ("Add voice numbers; leave the list empty for all voices.");
+    addAndMakeVisible (voicesField);
+
+    materialsField.setInputRestrictions (32, "0123456789");
+    materialsField.setTooltip ("Add material numbers; leave the list empty for all materials.");
+    addAndMakeVisible (materialsField);
+
+    fromField.setCaptionWidth (170);
+    fromField.setOptional (true);
+    fromField.setTooltip ("Leave empty to start at the beginning of the document.");
+    addAndMakeVisible (fromField);
+
+    toField.setCaptionWidth (170);
+    toField.setOptional (true);
+    toField.setTooltip ("Leave empty to select to the end of the document.");
+    addAndMakeVisible (toField);
 
     previewButton.onClick = [this] { preview(); };
     applyButton.onClick = [this] { apply(); };
@@ -169,7 +147,7 @@ const std::vector<guerrero::MusicalEvent>* ReductionPanel::previewEvents() const
 
 guerrero::ReductionKind ReductionPanel::selectedKind() const
 {
-    switch (operationBox.getSelectedId())
+    switch (operationField.getSelectedId())
     {
         case 2: return guerrero::ReductionKind::TimeCompression;
         case 3: return guerrero::ReductionKind::Basins;
@@ -186,49 +164,61 @@ void ReductionPanel::updateFields()
     const bool basins = kind == guerrero::ReductionKind::Basins;
     const bool migrate = kind == guerrero::ReductionKind::Migration;
 
-    targetVoicesLabel.setEnabled (condense);
-    targetVoicesEditor.setEnabled (condense);
-    maxPolyphonyLabel.setEnabled (condense);
-    maxPolyphonyEditor.setEnabled (condense);
+    targetVoicesField.setFieldEnabled (condense);
+    maxPolyphonyField.setFieldEnabled (condense);
     preserveVoicesToggle.setEnabled (condense);
-    destinationStartLabel.setEnabled (compress || migrate);
-    destinationStartEditor.setEnabled (compress || migrate);
-    destinationDurationLabel.setEnabled (compress);
-    destinationDurationEditor.setEnabled (compress);
-    factorLabel.setEnabled (basins);
-    factorEditor.setEnabled (basins);
-    attractionBeatsLabel.setEnabled (basins);
-    attractionBeatsEditor.setEnabled (basins);
-    attractionSemitonesLabel.setEnabled (basins);
-    attractionSemitonesEditor.setEnabled (basins);
-    attractionForceLabel.setEnabled (basins);
-    attractionForceEditor.setEnabled (basins);
+    destinationStartField.setFieldEnabled (compress || migrate);
+    destinationDurationField.setFieldEnabled (compress);
+    factorField.setFieldEnabled (basins);
+    attractionBeatsField.setFieldEnabled (basins);
+    attractionSemitonesField.setFieldEnabled (basins);
+    attractionForceField.setFieldEnabled (basins);
     removeSourceToggle.setEnabled (migrate);
     remapVoicesToggle.setEnabled (migrate);
 }
 
+bool ReductionPanel::commitFields (std::string& error)
+{
+    compositionlab::ui::LabNumberField* fields[] = {
+        &targetVoicesField, &maxPolyphonyField, &destinationStartField,
+        &destinationDurationField, &factorField, &attractionBeatsField,
+        &attractionSemitonesField, &attractionForceField};
+    for (auto* field : fields)
+    {
+        if (! field->commit())
+        {
+            error = field->getValidationError().toStdString();
+            return false;
+        }
+    }
+    return true;
+}
+
 bool ReductionPanel::readSelection (guerrero::EventSelection& selection,
-                                    bool requireRange, std::string& error) const
+                                    bool requireRange, std::string& error)
 {
     std::vector<int> voices;
     std::vector<int> materials;
-    if (! parseList (voicesEditor.getText(), voices, error)
-        || ! parseList (materialsEditor.getText(), materials, error))
+    if (! voicesField.getIntItems (voices)
+        || ! materialsField.getIntItems (materials))
+    {
+        error = "voices and materials must be whole numbers";
         return false;
+    }
 
     for (const int voice : voices)
         selection.voices.push_back ((guerrero::VoiceId) voice);
     for (const int material : materials)
         selection.materials.push_back ((guerrero::MaterialId) material);
 
-    const auto from = fromEditor.getText().trim();
-    const auto to = toEditor.getText().trim();
-    if (from.isEmpty() != to.isEmpty())
+    const bool hasFrom = fromField.hasValue();
+    const bool hasTo = toField.hasValue();
+    if (hasFrom != hasTo)
     {
         error = "give both source beats or neither";
         return false;
     }
-    if (from.isEmpty())
+    if (! hasFrom)
     {
         if (requireRange)
         {
@@ -238,12 +228,15 @@ bool ReductionPanel::readSelection (guerrero::EventSelection& selection,
         return true;
     }
 
-    guerrero::RationalBeatTime start, end;
-    if (! parseBeat (from, start) || ! parseBeat (to, end))
+    if (! fromField.commit() || ! toField.commit())
     {
-        error = "the source region is not a number";
+        error = (fromField.hasValidationError() ? fromField.getValidationError()
+                                                : toField.getValidationError())
+                    .toStdString();
         return false;
     }
+    const auto start = beatFromDouble (fromField.getValue());
+    const auto end = beatFromDouble (toField.getValue());
     if (! (start < end))
     {
         error = "the source region is empty";
@@ -266,6 +259,9 @@ guerrero::reduction::ReductionResult ReductionPanel::compute()
     }
 
     const auto kind = selectedKind();
+    if (! commitFields (result.error))
+        return result;
+
     guerrero::EventSelection selection;
     if (! readSelection (selection,
                          kind == guerrero::ReductionKind::TimeCompression,
@@ -276,9 +272,9 @@ guerrero::reduction::ReductionResult ReductionPanel::compute()
     {
         CondenseVoicesOptions options;
         options.targetVoices = (std::uint32_t) juce::jlimit (
-            1, 128, targetVoicesEditor.getText().trim().getIntValue());
+            1, 128, (int) std::llround (targetVoicesField.getValue()));
         options.maxPolyphony = (std::uint32_t) juce::jlimit (
-            0, 128, maxPolyphonyEditor.getText().trim().getIntValue());
+            0, 128, (int) std::llround (maxPolyphonyField.getValue()));
         options.preserveSourceVoices = preserveVoicesToggle.getToggleState();
         return reduceVoices (composition->events, options);
     }
@@ -286,13 +282,10 @@ guerrero::reduction::ReductionResult ReductionPanel::compute()
     if (kind == guerrero::ReductionKind::Basins)
     {
         BasinsOptions options;
-        options.factor = factorEditor.getText().trim().getDoubleValue();
-        options.attractionBeats =
-            attractionBeatsEditor.getText().trim().getDoubleValue();
-        options.attractionSemitones =
-            attractionSemitonesEditor.getText().trim().getDoubleValue();
-        options.attractionForce =
-            attractionForceEditor.getText().trim().getDoubleValue();
+        options.factor = factorField.getValue();
+        options.attractionBeats = attractionBeatsField.getValue();
+        options.attractionSemitones = attractionSemitonesField.getValue();
+        options.attractionForce = attractionForceField.getValue();
         return reduceBasins (composition->events, options);
     }
 
@@ -301,14 +294,9 @@ guerrero::reduction::ReductionResult ReductionPanel::compute()
         CompressRegionOptions options;
         options.sourceStart = *selection.startBeat;
         options.sourceEnd = *selection.endBeat;
-        if (! parseBeat (destinationStartEditor.getText(),
-                         options.destinationStart)
-            || ! parseBeat (destinationDurationEditor.getText(),
-                            options.destinationDuration))
-        {
-            result.error = "the destination region is not a number";
-            return result;
-        }
+        options.destinationStart = beatFromDouble (destinationStartField.getValue());
+        options.destinationDuration =
+            beatFromDouble (destinationDurationField.getValue());
         options.voices = selection.voices;
         options.materials = selection.materials;
         return compressToRegion (composition->events, options);
@@ -322,19 +310,14 @@ guerrero::reduction::ReductionResult ReductionPanel::compute()
     if (selection.startBeat.has_value())
         options.sourceDuration =
             (*selection.endBeat - *selection.startBeat).canonical();
-    if (! parseBeat (destinationStartEditor.getText(),
-                     options.destinationStart))
-    {
-        result.error = "the destination start is not a number";
-        return result;
-    }
+    options.destinationStart = beatFromDouble (destinationStartField.getValue());
     options.removeFromSource = removeSourceToggle.getToggleState();
     options.remapVoices = remapVoicesToggle.getToggleState();
     return migrateEvents (composition->events, options);
 }
 
 guerrero::ReductionRecord ReductionPanel::makeRecord (
-    const guerrero::reduction::ReductionResult& result) const
+    const guerrero::reduction::ReductionResult& result)
 {
     guerrero::ReductionRecord record;
     record.id = 1;
@@ -360,10 +343,10 @@ guerrero::ReductionRecord ReductionPanel::makeRecord (
     if (kind == guerrero::ReductionKind::TimeCompression
         || kind == guerrero::ReductionKind::Migration)
     {
-        parseBeat (destinationStartEditor.getText(), record.destinationStart);
+        record.destinationStart = beatFromDouble (destinationStartField.getValue());
         if (kind == guerrero::ReductionKind::TimeCompression)
-            parseBeat (destinationDurationEditor.getText(),
-                       record.destinationDuration);
+            record.destinationDuration =
+                beatFromDouble (destinationDurationField.getValue());
     }
     record.outputHash = result.provenance.outputHash;
 
@@ -417,7 +400,7 @@ void ReductionPanel::apply()
     composition->events = previewResult.events;
     composition->reductions.push_back (makeRecord (previewResult));
     hasPreview = false;
-    status.setText ("Applied: " + juce::String (kindName (selectedKind()))
+    status.setText ("Applied: " + kindName (selectedKind())
                         + ", " + juce::String ((int) composition->events.size())
                         + " events, record "
                         + juce::String ((int) composition->reductions.back().id),
@@ -462,63 +445,40 @@ void ReductionPanel::resized()
     auto area = getLocalBounds().reduced (8);
     title.setBounds (area.removeFromTop (22));
     area.removeFromTop (4);
-    operationBox.setBounds (area.removeFromTop (26));
+    operationField.setBounds (area.removeFromTop (26)
+                                  .removeFromLeft (juce::jmin (
+                                      area.getWidth(),
+                                      operationField.getPreferredWidth())));
     area.removeFromTop (6);
 
-    auto row = area.removeFromTop (22);
-    targetVoicesLabel.setBounds (row.removeFromLeft (170));
-    targetVoicesEditor.setBounds (row.removeFromLeft (100));
+    auto numberRow = [&area] (juce::Component& field)
+    {
+        field.setBounds (area.removeFromTop (24));
+        area.removeFromTop (2);
+    };
+    numberRow (targetVoicesField);
+    numberRow (maxPolyphonyField);
+    numberRow (destinationStartField);
+    numberRow (destinationDurationField);
+    numberRow (factorField);
+    numberRow (attractionBeatsField);
+    numberRow (attractionSemitonesField);
+    attractionForceField.setBounds (area.removeFromTop (24));
     area.removeFromTop (2);
-    row = area.removeFromTop (22);
-    maxPolyphonyLabel.setBounds (row.removeFromLeft (170));
-    maxPolyphonyEditor.setBounds (row.removeFromLeft (100));
-    area.removeFromTop (2);
-    row = area.removeFromTop (22);
-    destinationStartLabel.setBounds (row.removeFromLeft (170));
-    destinationStartEditor.setBounds (row.removeFromLeft (100));
-    area.removeFromTop (2);
-    row = area.removeFromTop (22);
-    destinationDurationLabel.setBounds (row.removeFromLeft (170));
-    destinationDurationEditor.setBounds (row.removeFromLeft (100));
-    area.removeFromTop (2);
-    row = area.removeFromTop (22);
-    factorLabel.setBounds (row.removeFromLeft (170));
-    factorEditor.setBounds (row.removeFromLeft (100));
-    area.removeFromTop (2);
-    row = area.removeFromTop (22);
-    attractionBeatsLabel.setBounds (row.removeFromLeft (170));
-    attractionBeatsEditor.setBounds (row.removeFromLeft (100));
-    area.removeFromTop (2);
-    row = area.removeFromTop (22);
-    attractionSemitonesLabel.setBounds (row.removeFromLeft (170));
-    attractionSemitonesEditor.setBounds (row.removeFromLeft (100));
-    area.removeFromTop (2);
-    row = area.removeFromTop (22);
-    attractionForceLabel.setBounds (row.removeFromLeft (170));
-    attractionForceEditor.setBounds (row.removeFromLeft (100));
-    area.removeFromTop (2);
-    preserveVoicesToggle.setBounds (area.removeFromTop (22).removeFromLeft (170));
-    removeSourceToggle.setBounds (area.removeFromTop (22).removeFromLeft (170));
-    remapVoicesToggle.setBounds (area.removeFromTop (22).removeFromLeft (170));
+
+    preserveVoicesToggle.setBounds (area.removeFromTop (22).removeFromLeft (200));
+    removeSourceToggle.setBounds (area.removeFromTop (22).removeFromLeft (200));
+    remapVoicesToggle.setBounds (area.removeFromTop (22).removeFromLeft (200));
 
     area.removeFromTop (8);
     selectionTitle.setBounds (area.removeFromTop (20));
     area.removeFromTop (4);
-    row = area.removeFromTop (22);
-    voicesLabel.setBounds (row.removeFromLeft (170));
-    voicesEditor.setBounds (row.removeFromLeft (100));
+    voicesField.setBounds (area.removeFromTop (84));
     area.removeFromTop (2);
-    row = area.removeFromTop (22);
-    materialsLabel.setBounds (row.removeFromLeft (170));
-    materialsEditor.setBounds (row.removeFromLeft (100));
+    materialsField.setBounds (area.removeFromTop (84));
     area.removeFromTop (2);
-    row = area.removeFromTop (22);
-    fromLabel.setBounds (row.removeFromLeft (170));
-    fromEditor.setBounds (row.removeFromLeft (100));
-    area.removeFromTop (2);
-    row = area.removeFromTop (22);
-    toLabel.setBounds (row.removeFromLeft (170));
-    toEditor.setBounds (row.removeFromLeft (100));
+    numberRow (fromField);
+    toField.setBounds (area.removeFromTop (24));
 
     status.setBounds (area.removeFromBottom (44));
     auto buttons = area.removeFromBottom (28);

@@ -9,39 +9,12 @@ namespace {
 
 constexpr int kTicksPerBeat = 960;
 
-bool parseBeat (const juce::String& text, guerrero::RationalBeatTime& out)
+guerrero::RationalBeatTime beatFromDouble (double value)
 {
-    const auto trimmed = text.trim();
-    if (trimmed.isEmpty())
-        return false;
-    const double value = trimmed.getDoubleValue();
-    if (! std::isfinite (value))
-        return false;
-    out = guerrero::RationalBeatTime (
-              static_cast<std::int64_t> (std::llround (value * kTicksPerBeat)),
-              kTicksPerBeat)
-              .canonical();
-    return out.isValid();
-}
-
-bool parseList (const juce::String& text, std::vector<int>& out)
-{
-    out.clear();
-    const auto trimmed = text.trim();
-    if (trimmed.isEmpty() || trimmed.equalsIgnoreCase ("all"))
-        return true;
-    juce::StringArray parts;
-    parts.addTokens (trimmed, ",", "");
-    for (const auto& part : parts)
-    {
-        const auto value = part.trim();
-        if (value.isEmpty())
-            continue;
-        if (! value.containsOnly ("0123456789"))
-            return false;
-        out.push_back (value.getIntValue());
-    }
-    return true;
+    return guerrero::RationalBeatTime (
+               static_cast<std::int64_t> (std::llround (value * kTicksPerBeat)),
+               kTicksPerBeat)
+        .canonical();
 }
 
 } // anonymous namespace
@@ -56,12 +29,10 @@ Station3DPanel::Station3DPanel()
     addAndMakeVisible (view);
     view.onRotate = [this] (double deltaYaw, double deltaPitch)
     {
-        const double yaw =
-            rotYEditor.getText().getDoubleValue() + deltaYaw;
-        const double pitch =
-            rotXEditor.getText().getDoubleValue() + deltaPitch;
-        rotYEditor.setText (juce::String (yaw, 2), juce::dontSendNotification);
-        rotXEditor.setText (juce::String (pitch, 2), juce::dontSendNotification);
+        suppressCallbacks = true;
+        rotYField.setValue (rotYField.getValue() + deltaYaw);
+        rotXField.setValue (rotXField.getValue() + deltaPitch);
+        suppressCallbacks = false;
         applyTransform();
     };
 
@@ -71,60 +42,57 @@ Station3DPanel::Station3DPanel()
     info.setText ("No station model.", juce::dontSendNotification);
     addAndMakeVisible (info);
 
-    auto makeLabel = [this] (juce::Label& label, const char* text)
-    {
-        label.setText (text, juce::dontSendNotification);
-        label.setFont (juce::Font (juce::FontOptions (11.5f)));
-        label.setColour (juce::Label::textColourId, juce::Colour (0xffb8bdc8));
-        addAndMakeVisible (label);
-    };
-    auto makeEditor = [this] (juce::TextEditor& editor, const char* text,
-                              const char* restriction)
-    {
-        editor.setText (text, juce::dontSendNotification);
-        editor.setInputRestrictions (24, restriction);
-        editor.setFont (juce::Font (juce::FontOptions (11.5f)));
-        addAndMakeVisible (editor);
-    };
-
     selectionTitle.setText ("Import selection", juce::dontSendNotification);
     selectionTitle.setFont (juce::Font (juce::FontOptions (13.0f)));
     selectionTitle.setColour (juce::Label::textColourId, juce::Colours::white);
     addAndMakeVisible (selectionTitle);
-    makeLabel (voicesLabel, "Voices");
-    makeEditor (voicesEditor, "all", "0123456789, ");
-    makeLabel (materialsLabel, "Materials");
-    makeEditor (materialsEditor, "all", "0123456789, ");
-    makeLabel (fromLabel, "From beat");
-    makeEditor (fromEditor, "", "-0123456789.");
-    makeLabel (toLabel, "To beat");
-    makeEditor (toEditor, "", "-0123456789.");
+
+    voicesField.setInputRestrictions (32, "0123456789");
+    voicesField.setTooltip ("Add voice numbers; leave the list empty for all voices.");
+    addAndMakeVisible (voicesField);
+
+    materialsField.setInputRestrictions (32, "0123456789");
+    materialsField.setTooltip ("Add material numbers; leave the list empty for all materials.");
+    addAndMakeVisible (materialsField);
+
+    fromField.setCaptionWidth (150);
+    fromField.setOptional (true);
+    fromField.setTooltip ("Leave empty to start at the beginning of the document.");
+    addAndMakeVisible (fromField);
+
+    toField.setCaptionWidth (150);
+    toField.setOptional (true);
+    toField.setTooltip ("Leave empty to select to the end of the document.");
+    addAndMakeVisible (toField);
 
     transformTitle.setText ("Transform", juce::dontSendNotification);
     transformTitle.setFont (juce::Font (juce::FontOptions (13.0f)));
     transformTitle.setColour (juce::Label::textColourId, juce::Colours::white);
     addAndMakeVisible (transformTitle);
-    makeLabel (rotXLabel, "Rot X (deg)");
-    makeEditor (rotXEditor, "0", "-0123456789.");
-    makeLabel (rotYLabel, "Rot Y (deg)");
-    makeEditor (rotYEditor, "0", "-0123456789.");
-    makeLabel (rotZLabel, "Rot Z (deg)");
-    makeEditor (rotZEditor, "0", "-0123456789.");
-    makeLabel (scaleLabel, "Scale");
-    makeEditor (scaleEditor, "1", "-0123456789.");
-    makeLabel (moveXLabel, "Move X");
-    makeEditor (moveXEditor, "0", "-0123456789.");
-    makeLabel (moveYLabel, "Move Y");
-    makeEditor (moveYEditor, "0", "-0123456789.");
-    makeLabel (moveZLabel, "Move Z");
-    makeEditor (moveZEditor, "0", "-0123456789.");
+
+    for (auto* field : { &rotXField, &rotYField, &rotZField, &scaleField,
+                         &moveXField, &moveYField, &moveZField })
+    {
+        field->setCaptionWidth (150);
+        field->onValueChanged = [this]
+        {
+            if (! suppressCallbacks)
+                applyTransform();
+        };
+        addAndMakeVisible (*field);
+    }
+    scaleField.setValue (1.0);
 
     extrasTitle.setText ("Mathematical extras", juce::dontSendNotification);
     extrasTitle.setFont (juce::Font (juce::FontOptions (13.0f)));
     extrasTitle.setColour (juce::Label::textColourId, juce::Colours::white);
     addAndMakeVisible (extrasTitle);
-    makeEditor (perspectiveEditor, "0.5", "-0123456789.");
-    perspectiveEditor.setTooltip ("Perspective strength 0..1; Z is depth");
+
+    perspectiveField.setCaptionWidth (150);
+    perspectiveField.setValue (0.5);
+    perspectiveField.setTooltip ("Perspective strength 0..1; Z is depth");
+    addAndMakeVisible (perspectiveField);
+
     goldenButton.setTooltip ("Scale by the golden ratio and rotate XY by the golden angle");
     plasticButton.setTooltip ("Scale by the plastic number and apply a cyclic shear");
     toroidalButton.setTooltip ("Fold the model into the projection region (torus wrap)");
@@ -141,12 +109,25 @@ Station3DPanel::Station3DPanel()
     projectionTitle.setFont (juce::Font (juce::FontOptions (13.0f)));
     projectionTitle.setColour (juce::Label::textColourId, juce::Colours::white);
     addAndMakeVisible (projectionTitle);
-    makeLabel (beatsLabel, "Beats");
-    makeEditor (beatMinEditor, "0", "-0123456789.");
-    makeEditor (beatMaxEditor, "16", "-0123456789.");
-    makeLabel (pitchLabel, "Pitch");
-    makeEditor (pitchMinEditor, "0", "0123456789");
-    makeEditor (pitchMaxEditor, "127", "0123456789");
+
+    beatMinField.setCaptionWidth (150);
+    beatMinField.setValue (0.0);
+    beatMaxField.setCaptionWidth (150);
+    beatMaxField.setValue (16.0);
+    pitchMinField.setCaptionWidth (150);
+    pitchMinField.setValue (0.0);
+    pitchMaxField.setCaptionWidth (150);
+    pitchMaxField.setValue (127.0);
+    for (auto* field : { &beatMinField, &beatMaxField, &pitchMinField,
+                         &pitchMaxField })
+    {
+        field->onValueChanged = [this]
+        {
+            if (! suppressCallbacks && hasModel)
+                previewBack();
+        };
+        addAndMakeVisible (*field);
+    }
 
     addAndMakeVisible (compressToggle);
     addAndMakeVisible (scaleDurationsToggle);
@@ -216,24 +197,14 @@ const std::vector<guerrero::MusicalEvent>* Station3DPanel::previewEvents() const
     return hasPreview ? &previewResult.events : nullptr;
 }
 
-double Station3DPanel::number (const juce::TextEditor& editor,
-                               double fallback) const
-{
-    const auto text = editor.getText().trim();
-    if (text.isEmpty())
-        return fallback;
-    const double value = text.getDoubleValue();
-    return std::isfinite (value) ? value : fallback;
-}
-
 bool Station3DPanel::buildSelection (
-    guerrero::station::StationSelection& selection, std::string& error) const
+    guerrero::station::StationSelection& selection, std::string& error)
 {
     std::vector<int> voices, materials;
-    if (! parseList (voicesEditor.getText(), voices)
-        || ! parseList (materialsEditor.getText(), materials))
+    if (! voicesField.getIntItems (voices)
+        || ! materialsField.getIntItems (materials))
     {
-        error = "voices and materials must be 'all' or a comma list";
+        error = "voices and materials must be whole numbers";
         return false;
     }
     for (const int voice : voices)
@@ -241,19 +212,28 @@ bool Station3DPanel::buildSelection (
     for (const int material : materials)
         selection.materials.push_back ((guerrero::MaterialId) material);
 
-    const auto from = fromEditor.getText().trim();
-    const auto to = toEditor.getText().trim();
-    if (from.isEmpty() != to.isEmpty())
+    const bool hasFrom = fromField.hasValue();
+    const bool hasTo = toField.hasValue();
+    if (hasFrom != hasTo)
     {
         error = "give both source beats or neither";
         return false;
     }
-    if (! from.isEmpty())
+    if (hasFrom)
     {
-        guerrero::RationalBeatTime start, end;
-        if (! parseBeat (from, start) || ! parseBeat (to, end))
+        if (! fromField.commit() || ! toField.commit())
         {
-            error = "the source region is not a number";
+            error = (fromField.hasValidationError()
+                         ? fromField.getValidationError()
+                         : toField.getValidationError())
+                        .toStdString();
+            return false;
+        }
+        const auto start = beatFromDouble (fromField.getValue());
+        const auto end = beatFromDouble (toField.getValue());
+        if (! (start < end))
+        {
+            error = "the source region is empty";
             return false;
         }
         selection.startBeat = start;
@@ -305,13 +285,12 @@ void Station3DPanel::applyTransform()
         return;
 
     guerrero::geometry::Transform3D transform;
-    transform.scale = number (scaleEditor, 1.0);
-    transform.rotateX = number (rotXEditor, 0.0) * 3.14159265358979323846 / 180.0;
-    transform.rotateY = number (rotYEditor, 0.0) * 3.14159265358979323846 / 180.0;
-    transform.rotateZ = number (rotZEditor, 0.0) * 3.14159265358979323846 / 180.0;
-    transform.translate = { number (moveXEditor, 0.0),
-                            number (moveYEditor, 0.0),
-                            number (moveZEditor, 0.0) };
+    transform.scale = scaleField.getValue();
+    transform.rotateX = rotXField.getValue() * 3.14159265358979323846 / 180.0;
+    transform.rotateY = rotYField.getValue() * 3.14159265358979323846 / 180.0;
+    transform.rotateZ = rotZField.getValue() * 3.14159265358979323846 / 180.0;
+    transform.translate = { moveXField.getValue(), moveYField.getValue(),
+                            moveZField.getValue() };
 
     model = baseModel;
     guerrero::station::transformModel (model, transform);
@@ -371,10 +350,16 @@ void Station3DPanel::applyToroidal()
 {
     if (! hasModel)
         return;
-    const double minBeat = number (beatMinEditor, 0.0);
-    const double maxBeat = number (beatMaxEditor, 16.0);
-    const double minPitch = number (pitchMinEditor, 0.0);
-    const double maxPitch = number (pitchMaxEditor, 127.0);
+    std::string error;
+    if (! commitProjectionFields (error))
+    {
+        status.setText (juce::String (error), juce::dontSendNotification);
+        return;
+    }
+    const double minBeat = beatMinField.getValue();
+    const double maxBeat = beatMaxField.getValue();
+    const double minPitch = pitchMinField.getValue();
+    const double maxPitch = pitchMaxField.getValue();
     if (! (maxBeat > minBeat) || ! (maxPitch > minPitch))
     {
         status.setText ("The projection region needs max > min.",
@@ -398,8 +383,13 @@ void Station3DPanel::applyPerspectiveExtra()
 {
     if (! hasModel)
         return;
-    const double amount = juce::jlimit (
-        0.0, 1.0, number (perspectiveEditor, 0.5));
+    if (! perspectiveField.commit())
+    {
+        status.setText (perspectiveField.getValidationError(),
+                        juce::dontSendNotification);
+        return;
+    }
+    const double amount = juce::jlimit (0.0, 1.0, perspectiveField.getValue());
     guerrero::station::applyPerspective (baseModel, amount);
     applyTransform();
     status.setText (extraStatus ("Perspective " + juce::String (amount, 2),
@@ -409,13 +399,15 @@ void Station3DPanel::applyPerspectiveExtra()
 
 void Station3DPanel::resetTransform()
 {
-    rotXEditor.setText ("0", juce::dontSendNotification);
-    rotYEditor.setText ("0", juce::dontSendNotification);
-    rotZEditor.setText ("0", juce::dontSendNotification);
-    scaleEditor.setText ("1", juce::dontSendNotification);
-    moveXEditor.setText ("0", juce::dontSendNotification);
-    moveYEditor.setText ("0", juce::dontSendNotification);
-    moveZEditor.setText ("0", juce::dontSendNotification);
+    suppressCallbacks = true;
+    rotXField.setValue (0.0);
+    rotYField.setValue (0.0);
+    rotZField.setValue (0.0);
+    scaleField.setValue (1.0);
+    moveXField.setValue (0.0);
+    moveYField.setValue (0.0);
+    moveZField.setValue (0.0);
+    suppressCallbacks = false;
     model = baseModel;
 }
 
@@ -438,14 +430,29 @@ void Station3DPanel::updateInfo()
                   juce::dontSendNotification);
 }
 
+bool Station3DPanel::commitProjectionFields (std::string& error)
+{
+    compositionlab::ui::LabNumberField* fields[] = {
+        &beatMinField, &beatMaxField, &pitchMinField, &pitchMaxField};
+    for (auto* field : fields)
+    {
+        if (! field->commit())
+        {
+            error = field->getValidationError().toStdString();
+            return false;
+        }
+    }
+    return true;
+}
+
 guerrero::station::ProjectionOptions
 Station3DPanel::projectionOptions() const
 {
     guerrero::station::ProjectionOptions options;
-    options.minBeat = number (beatMinEditor, 0.0);
-    options.maxBeat = number (beatMaxEditor, 16.0);
-    options.minPitch = pitchMinEditor.getText().getIntValue();
-    options.maxPitch = pitchMaxEditor.getText().getIntValue();
+    options.minBeat = beatMinField.getValue();
+    options.maxBeat = beatMaxField.getValue();
+    options.minPitch = (int) std::llround (pitchMinField.getValue());
+    options.maxPitch = (int) std::llround (pitchMaxField.getValue());
     options.compressOutOfRange = compressToggle.getToggleState();
     options.scaleDurations = scaleDurationsToggle.getToggleState();
     return options;
@@ -457,6 +464,12 @@ void Station3DPanel::previewBack()
     {
         status.setText ("Import or load a station model first.",
                         juce::dontSendNotification);
+        return;
+    }
+    std::string error;
+    if (! commitProjectionFields (error))
+    {
+        status.setText (juce::String (error), juce::dontSendNotification);
         return;
     }
 
@@ -674,44 +687,32 @@ void Station3DPanel::resized()
     area.removeFromTop (4);
 
     selectionTitle.setBounds (area.removeFromTop (16));
-    auto row = area.removeFromTop (22);
-    voicesLabel.setBounds (row.removeFromLeft (70));
-    voicesEditor.setBounds (row.removeFromLeft (70));
-    row.removeFromLeft (8);
-    materialsLabel.setBounds (row.removeFromLeft (70));
-    materialsEditor.setBounds (row.removeFromLeft (70));
-    row = area.removeFromTop (22);
-    fromLabel.setBounds (row.removeFromLeft (70));
-    fromEditor.setBounds (row.removeFromLeft (70));
-    row.removeFromLeft (8);
-    toLabel.setBounds (row.removeFromLeft (70));
-    toEditor.setBounds (row.removeFromLeft (70));
+    voicesField.setBounds (area.removeFromTop (84));
+    area.removeFromTop (2);
+    materialsField.setBounds (area.removeFromTop (84));
+    area.removeFromTop (2);
+    fromField.setBounds (area.removeFromTop (24));
+    area.removeFromTop (2);
+    toField.setBounds (area.removeFromTop (24));
 
     area.removeFromTop (4);
     transformTitle.setBounds (area.removeFromTop (16));
-    auto two = [this, &area] (juce::Label& labelA, juce::TextEditor& editorA,
-                              juce::Label& labelB, juce::TextEditor* editorB)
+    auto fieldRow = [&area] (compositionlab::ui::LabNumberField& field)
     {
-        auto row = area.removeFromTop (22);
-        labelA.setBounds (row.removeFromLeft (70));
-        editorA.setBounds (row.removeFromLeft (70));
-        if (editorB != nullptr)
-        {
-            row.removeFromLeft (8);
-            labelB.setBounds (row.removeFromLeft (70));
-            editorB->setBounds (row.removeFromLeft (70));
-        }
+        field.setBounds (area.removeFromTop (24));
+        area.removeFromTop (2);
     };
-    two (rotXLabel, rotXEditor, rotYLabel, &rotYEditor);
-    two (rotZLabel, rotZEditor, scaleLabel, &scaleEditor);
-    two (moveXLabel, moveXEditor, moveYLabel, &moveYEditor);
-    auto moveZRow = area.removeFromTop (22);
-    moveZLabel.setBounds (moveZRow.removeFromLeft (70));
-    moveZEditor.setBounds (moveZRow.removeFromLeft (70));
+    fieldRow (rotXField);
+    fieldRow (rotYField);
+    fieldRow (rotZField);
+    fieldRow (scaleField);
+    fieldRow (moveXField);
+    fieldRow (moveYField);
+    moveZField.setBounds (area.removeFromTop (24));
 
     area.removeFromTop (4);
     extrasTitle.setBounds (area.removeFromTop (16));
-    auto extras = area.removeFromTop (22);
+    auto extras = area.removeFromTop (24);
     goldenButton.setBounds (extras.removeFromLeft (60).reduced (0, 1));
     extras.removeFromLeft (4);
     plasticButton.setBounds (extras.removeFromLeft (60).reduced (0, 1));
@@ -719,21 +720,16 @@ void Station3DPanel::resized()
     toroidalButton.setBounds (extras.removeFromLeft (72).reduced (0, 1));
     extras.removeFromLeft (4);
     perspectiveButton.setBounds (extras.removeFromLeft (92).reduced (0, 1));
-    extras.removeFromLeft (4);
-    perspectiveEditor.setBounds (extras.removeFromLeft (46).reduced (0, 1));
+    area.removeFromTop (2);
+    perspectiveField.setBounds (area.removeFromTop (24));
 
     area.removeFromTop (4);
     projectionTitle.setBounds (area.removeFromTop (16));
-    row = area.removeFromTop (22);
-    beatsLabel.setBounds (row.removeFromLeft (70));
-    beatMinEditor.setBounds (row.removeFromLeft (60));
-    row.removeFromLeft (6);
-    beatMaxEditor.setBounds (row.removeFromLeft (60));
-    row = area.removeFromTop (22);
-    pitchLabel.setBounds (row.removeFromLeft (70));
-    pitchMinEditor.setBounds (row.removeFromLeft (60));
-    row.removeFromLeft (6);
-    pitchMaxEditor.setBounds (row.removeFromLeft (60));
+    fieldRow (beatMinField);
+    fieldRow (beatMaxField);
+    fieldRow (pitchMinField);
+    pitchMaxField.setBounds (area.removeFromTop (24));
+    area.removeFromTop (2);
 
     auto toggles = area.removeFromTop (22);
     compressToggle.setBounds (toggles.removeFromLeft (150));

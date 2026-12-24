@@ -175,6 +175,78 @@ int ScoreView::hitEventAt (float x, float y) const
     return -1;
 }
 
+bool ScoreView::findEventAt (juce::Point<float> pos, bool& secondLayer,
+                             int& index) const
+{
+    secondLayer = false;
+    index = -1;
+    if (composition == nullptr)
+        return false;
+    if (showSecondLayer)
+    {
+        for (int i = (int) composition->secondLayer.size() - 1; i >= 0; --i)
+        {
+            const auto& event = composition->secondLayer[(size_t) i];
+            if (voiceFilter >= 0 && (int) event.voiceId != voiceFilter)
+                continue;
+            if (eventRect (event).expanded (4.0f).contains (pos))
+            {
+                secondLayer = true;
+                index = i;
+                return true;
+            }
+        }
+    }
+    for (int i = (int) composition->events.size() - 1; i >= 0; --i)
+    {
+        const auto& event = composition->events[(size_t) i];
+        if (voiceFilter >= 0 && (int) event.voiceId != voiceFilter)
+            continue;
+        if (eventRect (event).expanded (4.0f).contains (pos))
+        {
+            secondLayer = false;
+            index = i;
+            return true;
+        }
+    }
+    return false;
+}
+
+juce::Rectangle<float> ScoreView::eventBounds (int index, bool secondLayer) const
+{
+    if (composition == nullptr)
+        return {};
+    const auto& events = secondLayer ? composition->secondLayer
+                                     : composition->events;
+    if (index < 0 || index >= (int) events.size())
+        return {};
+    return eventRect (events[(size_t) index]);
+}
+
+void ScoreView::selectEvent (bool secondLayer, int index)
+{
+    if (composition == nullptr)
+        return;
+    if (secondLayer)
+    {
+        if (index < 0 || index >= (int) composition->secondLayer.size())
+            return;
+        selectedEventId = composition->secondLayer[(size_t) index].id;
+        selectionSecondLayer = true;
+    }
+    else
+    {
+        if (index < 0 || index >= (int) composition->events.size())
+            return;
+        selectedEventId = composition->events[(size_t) index].id;
+        selectionSecondLayer = false;
+    }
+    if (onSelectionChanged)
+        onSelectionChanged();
+    grabKeyboardFocus();
+    repaint();
+}
+
 void ScoreView::setPreviewEvents (
     const std::vector<guerrero::MusicalEvent>* events)
 {
@@ -1109,74 +1181,253 @@ void ScoreView::mouseExit (const juce::MouseEvent&)
 
 void ScoreView::mouseDown (const juce::MouseEvent& e)
 {
-    if (composition == nullptr) return;
-    const auto plot = plotArea();
-    const auto pos = e.getPosition().toFloat();
-    if (! plot.contains (pos)) return;
-
-    // M41: selecting an event (main or second layer) or starting a pan drag.
-    const int secondIndex = [&]() -> int
-    {
-        if (! showSecondLayer) return -1;
-        for (int i = (int) composition->secondLayer.size() - 1; i >= 0; --i)
-        {
-            const auto& event = composition->secondLayer[(size_t) i];
-            if (voiceFilter >= 0 && (int) event.voiceId != voiceFilter) continue;
-            if (eventRect (event).expanded (2.0f).contains (pos)) return i;
-        }
-        return -1;
-    }();
-    if (secondIndex >= 0)
-    {
-        selectedEventId = composition->secondLayer[(size_t) secondIndex].id;
-        selectionSecondLayer = true;
-        if (onSelectionChanged) onSelectionChanged();
-        grabKeyboardFocus();
-        repaint();
-        return;
-    }
-    const int mainIndex = hitEventAt (pos.x, pos.y);
-    if (mainIndex >= 0)
-    {
-        selectedEventId = composition->events[(size_t) mainIndex].id;
-        selectionSecondLayer = false;
-        if (onSelectionChanged) onSelectionChanged();
-        grabKeyboardFocus();
-        repaint();
-        return;
-    }
-
-    clearSelection();
-    panning = true;
-    panStart = pos;
-    panTimeStart = viewTimeOffset;
-    panPitchStart = viewPitchOffset;
-    grabKeyboardFocus();
+    pointerDown (e.source.getIndex(), e.getPosition().toFloat());
 }
 
 void ScoreView::mouseDrag (const juce::MouseEvent& e)
 {
-    if (! panning || composition == nullptr) return;
-    const auto plot = plotArea();
-    const auto pos = e.getPosition().toFloat();
-    const float dx = pos.x - panStart.x;
-    const float dy = pos.y - panStart.y;
-    if (plot.getWidth() > 1.0f)
-        viewTimeOffset = panTimeStart - (double) dx / (double) plot.getWidth() / viewTimeZoom;
-    if (plot.getHeight() > 1.0f)
-        viewPitchOffset = panPitchStart + (double) dy / (double) plot.getHeight() / viewPitchZoom;
-    clampView();
-    repaint();
+    pointerMove (e.source.getIndex(), e.getPosition().toFloat());
 }
 
-void ScoreView::mouseUp (const juce::MouseEvent&)
+void ScoreView::mouseUp (const juce::MouseEvent& e)
 {
-    panning = false;
+    pointerUp (e.source.getIndex(), e.getPosition().toFloat());
 }
 
 void ScoreView::mouseDoubleClick (const juce::MouseEvent&)
 {
     resetView();
+}
+
+void ScoreView::pointerDown (int pointerIndex, juce::Point<float> pos)
+{
+    if (composition == nullptr)
+        return;
+    const auto plot = plotArea();
+    if (! plot.contains (pos))
+        return;
+
+    activePointers[pointerIndex] = pos;
+    if (activePointers.size() == 1)
+    {
+        gestureMoved = false;
+        longPressFired = false;
+        longPressEventValid = false;
+        pressStart = pos;
+        pressTimeStart = viewTimeOffset;
+        pressPitchStart = viewPitchOffset;
+
+        bool second = false;
+        int hit = -1;
+        if (findEventAt (pos, second, hit))
+        {
+            selectEvent (second, hit);
+            longPressEventValid = true;
+            longPressEventSecond = second;
+            longPressEventId = second
+                                   ? composition->secondLayer[(size_t) hit].id
+                                   : composition->events[(size_t) hit].id;
+            longPressPos = pos;
+            startTimer (500);
+        }
+        else
+        {
+            clearSelection();
+        }
+        grabKeyboardFocus();
+    }
+    else if (activePointers.size() == 2)
+    {
+        stopTimer();
+        longPressEventValid = false;
+        gestureMoved = true;
+        beginPinch();
+    }
+}
+
+void ScoreView::beginPinch()
+{
+    if (activePointers.size() < 2)
+        return;
+    auto it = activePointers.begin();
+    const auto p1 = it->second;
+    ++it;
+    const auto p2 = it->second;
+    pinchStartCentroid = (p1 + p2) * 0.5f;
+    pinchStartDx = juce::jmax (1.0f, std::abs (p1.x - p2.x));
+    pinchStartDy = juce::jmax (1.0f, std::abs (p1.y - p2.y));
+    pinchStartTimeZoom = viewTimeZoom;
+    pinchStartPitchZoom = viewPitchZoom;
+    pinchStartTimeOffset = viewTimeOffset;
+    pinchStartPitchOffset = viewPitchOffset;
+}
+
+void ScoreView::updatePinch()
+{
+    if (activePointers.size() < 2)
+        return;
+    auto it = activePointers.begin();
+    const auto p1 = it->second;
+    ++it;
+    const auto p2 = it->second;
+    const auto centroid = (p1 + p2) * 0.5f;
+    const float dx = std::abs (p1.x - p2.x);
+    const float dy = std::abs (p1.y - p2.y);
+    const auto plot = plotArea();
+    const double ratioX = (double) dx / (double) juce::jmax (1.0f, pinchStartDx);
+    const double ratioY = (double) dy / (double) juce::jmax (1.0f, pinchStartDy);
+    const double newTimeZoom = juce::jlimit (1.0, 32.0,
+                                             pinchStartTimeZoom * ratioX);
+    const double newPitchZoom = juce::jlimit (1.0, 16.0,
+                                              pinchStartPitchZoom * ratioY);
+    if (plot.getWidth() > 1.0f)
+    {
+        const double startF = pinchStartTimeOffset
+            + (double) (pinchStartCentroid.x - plot.getX())
+                  / (double) plot.getWidth() / pinchStartTimeZoom;
+        viewTimeZoom = newTimeZoom;
+        viewTimeOffset = startF
+            - (double) (centroid.x - plot.getX())
+                  / (double) plot.getWidth() / viewTimeZoom;
+    }
+    else
+    {
+        viewTimeZoom = newTimeZoom;
+    }
+    if (plot.getHeight() > 1.0f)
+    {
+        const double startBase = pinchStartPitchOffset
+            + (double) (plot.getBottom() - pinchStartCentroid.y)
+                  / (double) plot.getHeight() / pinchStartPitchZoom;
+        viewPitchZoom = newPitchZoom;
+        viewPitchOffset = startBase
+            - (double) (plot.getBottom() - centroid.y)
+                  / (double) plot.getHeight() / viewPitchZoom;
+    }
+    else
+    {
+        viewPitchZoom = newPitchZoom;
+    }
+    clampView();
+    repaint();
+}
+
+void ScoreView::pointerMove (int pointerIndex, juce::Point<float> pos)
+{
+    auto it = activePointers.find (pointerIndex);
+    if (it == activePointers.end())
+        return;
+    it->second = pos;
+    if (composition == nullptr)
+        return;
+
+    if (activePointers.size() == 1)
+    {
+        const auto plot = plotArea();
+        if (! gestureMoved)
+        {
+            if (pos.getDistanceFrom (pressStart) < 6.0f)
+                return;
+            gestureMoved = true;
+            stopTimer();
+            longPressEventValid = false;
+        }
+        if (plot.getWidth() > 1.0f)
+            viewTimeOffset = pressTimeStart
+                - (double) (pos.x - pressStart.x)
+                      / (double) plot.getWidth() / viewTimeZoom;
+        if (plot.getHeight() > 1.0f)
+            viewPitchOffset = pressPitchStart
+                + (double) (pos.y - pressStart.y)
+                      / (double) plot.getHeight() / viewPitchZoom;
+        clampView();
+        repaint();
+    }
+    else if (activePointers.size() >= 2)
+    {
+        gestureMoved = true;
+        updatePinch();
+    }
+}
+
+void ScoreView::pointerUp (int pointerIndex, juce::Point<float> pos)
+{
+    auto it = activePointers.find (pointerIndex);
+    if (it == activePointers.end())
+        return;
+    it->second = pos;
+    const bool wasSingle = activePointers.size() == 1;
+    const bool moved = gestureMoved;
+    const bool fired = longPressFired;
+    const bool wasEvent = longPressEventValid;
+    activePointers.erase (it);
+    stopTimer();
+
+    if (wasSingle)
+    {
+        if (! moved && ! fired && ! wasEvent)
+        {
+            const double now = juce::Time::getMillisecondCounterHiRes() * 0.001;
+            if (lastTapTime > 0.0 && now - lastTapTime < 0.35
+                && pos.getDistanceFrom (lastTapPos) < 30.0f)
+            {
+                resetView();
+                lastTapTime = 0.0;
+            }
+            else
+            {
+                lastTapTime = now;
+                lastTapPos = pos;
+            }
+        }
+        gestureMoved = false;
+        longPressEventValid = false;
+        longPressFired = false;
+    }
+    else if (activePointers.size() == 1)
+    {
+        auto rest = activePointers.begin();
+        pressStart = rest->second;
+        pressTimeStart = viewTimeOffset;
+        pressPitchStart = viewPitchOffset;
+        gestureMoved = true;
+        longPressEventValid = false;
+        longPressFired = false;
+    }
+    else if (activePointers.empty())
+    {
+        gestureMoved = false;
+        longPressEventValid = false;
+        longPressFired = false;
+    }
+}
+
+void ScoreView::timerCallback()
+{
+    stopTimer();
+    if (! longPressEventValid || gestureMoved || activePointers.size() != 1)
+        return;
+    longPressFired = true;
+    const bool second = longPressEventSecond;
+    const auto id = longPressEventId;
+    if (onLongPressEvent)
+        onLongPressEvent (second, id);
+
+    juce::Component::SafePointer<ScoreView> safeThis (this);
+    juce::PopupMenu menu;
+    menu.addItem (1, "Delete event");
+    menu.addItem (2, "Show info");
+    const auto screenPos = localPointToGlobal (longPressPos.toInt());
+    menu.showMenuAsync (
+        juce::PopupMenu::Options().withTargetScreenArea (
+            juce::Rectangle<int> (screenPos.x, screenPos.y, 1, 1)),
+        [safeThis, second, id] (int result)
+        {
+            if (safeThis == nullptr)
+                return;
+            if (result == 1 && safeThis->onDeleteEvent != nullptr)
+                safeThis->onDeleteEvent (second, id);
+        });
 }
 
 void ScoreView::mouseWheelMove (const juce::MouseEvent& e,

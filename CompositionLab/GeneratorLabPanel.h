@@ -7,6 +7,7 @@
 
 #include <JuceHeader.h>
 
+#include "LabControls.h"
 #include "guerrero/core/Types.h"
 #include "guerrero/generator/Generator.h"
 
@@ -22,9 +23,10 @@ public:
 
     void setComposition (guerrero::Composition* composition);
     void selectGenerator (const juce::String& id);
+    bool setParameterNumber (const std::string& key, double value);
 
-    // Regression check: every numeric parameter slider must have a positive
-    // IncDec step, otherwise its +/- buttons move by zero.
+    // Regression check: every numeric parameter control must have a positive
+    // step, otherwise its +/- buttons move by zero.
     std::vector<std::string> sliderStepProblems();
 
     const guerrero::generator::GeneratedMaterial* preview() const;
@@ -45,7 +47,7 @@ private:
         bool isText = false;
         bool isBoolean = false;
         std::unique_ptr<juce::Label> label;
-        std::unique_ptr<juce::Slider> slider;
+        std::unique_ptr<compositionlab::ui::LabNumberField> number;
         std::unique_ptr<juce::TextEditor> text;
         std::unique_ptr<juce::TextButton> browse;
         std::unique_ptr<juce::ToggleButton> toggle;
@@ -63,16 +65,18 @@ private:
     guerrero::Composition* composition = nullptr;
     guerrero::generator::GeneratorResult previewResult;
     bool hasPreview = false;
+    bool autoPreview = true;
+    bool suppressPreview = false;
 
     juce::Label title;
-    juce::ComboBox generatorBox;
+    compositionlab::ui::LabChoiceField generatorField;
     juce::Label summary;
-    juce::Label seedLabel;
-    juce::TextEditor seedEditor;
+    compositionlab::ui::LabNumberField seedField {"Seed", 0.0,
+                                                   9007199254740991.0, 1.0, 0};
     juce::Viewport viewport;
     juce::Component content;
     std::vector<ParamRow> rows;
-    juce::TextButton runButton {"Run preview"};
+    juce::TextButton runButton {"Refresh preview"};
     juce::TextButton sendButton {"Send to document"};
     juce::TextButton clearButton {"Clear preview"};
     juce::Label status;

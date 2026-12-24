@@ -243,6 +243,11 @@ CompositionLabComponent::CompositionLabComponent()
     addLab (previewButton);
     addLab (removeSegmentButton);
     addLab (deleteEventButton);
+    addLab (zoomTimeOutButton);
+    addLab (zoomTimeInButton);
+    addLab (zoomPitchOutButton);
+    addLab (zoomPitchInButton);
+    addLab (resetViewButton);
     addLab (startMeasureBox);
     addLab (endMeasureBox);
     addLab (slotBox);
@@ -647,6 +652,17 @@ CompositionLabComponent::CompositionLabComponent()
     {
         deleteSelectedEvent (secondLayer, id);
     };
+
+    zoomTimeOutButton.setTooltip ("Zoom out in time");
+    zoomTimeInButton.setTooltip ("Zoom in in time");
+    zoomPitchOutButton.setTooltip ("Zoom out in pitch");
+    zoomPitchInButton.setTooltip ("Zoom in in pitch");
+    resetViewButton.setTooltip ("Reset the score view (Home)");
+    zoomTimeOutButton.onClick = [this] { scoreView.zoomTime (1.25); };
+    zoomTimeInButton.onClick = [this] { scoreView.zoomTime (0.8); };
+    zoomPitchOutButton.onClick = [this] { scoreView.zoomPitch (1.25); };
+    zoomPitchInButton.onClick = [this] { scoreView.zoomPitch (0.8); };
+    resetViewButton.onClick = [this] { scoreView.resetView(); };
 }
 
 void CompositionLabComponent::setDocument (upic::GuerreroDocument* newDocument)
@@ -1032,9 +1048,9 @@ void CompositionLabComponent::layoutTabPages()
     };
     const PageSize pages[] = {
         { &generatorPanel,  srf::labTabMinContentWidth, 420 },
-        { &modulationPanel, srf::labTabMinContentWidth, 380 },
-        { &reductionPanel,  srf::labTabMinContentWidth, 560 },
-        { &stationPanel,    srf::labTabMinContentWidth, 660 },
+        { &modulationPanel, srf::labTabMinContentWidth, 480 },
+        { &reductionPanel,  srf::labTabMinContentWidth, 700 },
+        { &stationPanel,    srf::labTabMinContentWidth, 1000 },
         { &exportPanel,     srf::labTabMinContentWidth, 420 },
         { &voicePanel,      srf::labTabMinContentWidth, 340 },
     };
@@ -1941,6 +1957,18 @@ void CompositionLabComponent::resized()
             tupletsBtn.setBounds (row.take (72, false));
             staffBtn.setBounds (row.take (60, false));
             secondLayerBtn.setBounds (row.take (80, false));
+            y += row.finish();
+        }
+
+        y += met::hairlineGap;
+        {
+            FlowRow row (juce::Rectangle<int> (left, y, usableWidth, 0),
+                         srf::labLayerRow, met::rowGap, met::hairlineGap);
+            zoomTimeOutButton.setBounds (row.take (58));
+            zoomTimeInButton.setBounds (row.take (58));
+            zoomPitchOutButton.setBounds (row.take (58));
+            zoomPitchInButton.setBounds (row.take (58));
+            resetViewButton.setBounds (row.take (90));
             y += row.finish();
         }
 

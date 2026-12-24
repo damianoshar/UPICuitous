@@ -11,9 +11,11 @@
 #include <JuceHeader.h>
 
 #include <functional>
+#include <map>
 #include <vector>
 
-class ScoreView : public juce::Component
+class ScoreView : public juce::Component,
+                  private juce::Timer
 {
 public:
     ScoreView() { setWantsKeyboardFocus (true); }
@@ -62,8 +64,23 @@ public:
     guerrero::EventId selectedEvent() const noexcept { return selectedEventId; }
     void clearSelection();
 
+    // Touch/mouse gesture entry points: shared by the desktop mouse handlers
+    // and by the synthetic gesture checks.
+    void pointerDown (int pointerIndex, juce::Point<float> pos);
+    void pointerMove (int pointerIndex, juce::Point<float> pos);
+    void pointerUp (int pointerIndex, juce::Point<float> pos);
+
+    double timeZoom() const noexcept { return viewTimeZoom; }
+    double pitchZoom() const noexcept { return viewPitchZoom; }
+    double timeOffset() const noexcept { return viewTimeOffset; }
+    double pitchOffset() const noexcept { return viewPitchOffset; }
+    int activePointerCount() const noexcept { return (int) activePointers.size(); }
+    bool longPressPending() const noexcept { return isTimerRunning(); }
+    juce::Rectangle<float> eventBounds (int index, bool secondLayer = false) const;
+
     std::function<void()> onSelectionChanged;
     std::function<void (bool secondLayer, guerrero::EventId id)> onDeleteEvent;
+    std::function<void (bool secondLayer, guerrero::EventId id)> onLongPressEvent;
 
     void paint (juce::Graphics& g) override;
     void mouseMove (const juce::MouseEvent& e) override;
@@ -88,6 +105,11 @@ private:
                              juce::Colour fallback) const;
     juce::String eventText (const guerrero::MusicalEvent& event) const;
     void computeExtents();
+    void timerCallback() override;
+    bool findEventAt (juce::Point<float> pos, bool& secondLayer, int& index) const;
+    void selectEvent (bool secondLayer, int index);
+    void beginPinch();
+    void updatePinch();
 
     float staffBandHeight() const;
     float staffLineGap() const;
@@ -130,9 +152,23 @@ private:
     double viewPitchZoom = 1.0, viewPitchOffset = 0.0;
     guerrero::EventId selectedEventId = 0;
     bool selectionSecondLayer = false;
-    bool panning = false;
-    juce::Point<float> panStart;
-    double panTimeStart = 0.0, panPitchStart = 0.0;
+
+    // Gesture state: one-finger pan/tap/long-press and two-finger pan/pinch.
+    std::map<int, juce::Point<float>> activePointers;
+    juce::Point<float> pressStart;
+    bool gestureMoved = false;
+    bool longPressFired = false;
+    double pressTimeStart = 0.0, pressPitchStart = 0.0;
+    juce::Point<float> pinchStartCentroid;
+    float pinchStartDx = 1.0f, pinchStartDy = 1.0f;
+    double pinchStartTimeZoom = 1.0, pinchStartPitchZoom = 1.0;
+    double pinchStartTimeOffset = 0.0, pinchStartPitchOffset = 0.0;
+    bool longPressEventValid = false;
+    bool longPressEventSecond = false;
+    guerrero::EventId longPressEventId = 0;
+    juce::Point<float> longPressPos;
+    double lastTapTime = 0.0;
+    juce::Point<float> lastTapPos;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ScoreView)
 };

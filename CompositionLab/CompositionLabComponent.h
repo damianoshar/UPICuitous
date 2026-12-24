@@ -173,6 +173,11 @@ private:
     juce::TextButton previewButton {"Preview"};
     juce::TextButton removeSegmentButton {"Remove"};
     juce::TextButton deleteEventButton {"Delete event"};
+    juce::TextButton zoomTimeOutButton {"T -"};
+    juce::TextButton zoomTimeInButton {"T +"};
+    juce::TextButton zoomPitchOutButton {"P -"};
+    juce::TextButton zoomPitchInButton {"P +"};
+    juce::TextButton resetViewButton {"Reset view"};
     juce::ComboBox startMeasureBox;
     juce::ComboBox endMeasureBox;
     juce::ComboBox slotBox;

@@ -1470,23 +1470,220 @@ public:
         const int controlCheck = args.indexOf ("--control-check");
     if (controlCheck >= 0)
     {
+        bool ok = true;
+        auto check = [&ok] (bool condition, const char* what)
+        {
+            if (! condition)
+            {
+                ok = false;
+                std::cout << "FAIL " << what << '\n';
+            }
+        };
+
+        // Control kit: number field commit/step/validation/optional.
+        compositionlab::ui::LabNumberField numberField {"Amount", 0.0, 10.0,
+                                                        2.0, 0, "q.t."};
+        numberField.setValue (4.0);
+        check (numberField.getValue() == 4.0, "number field setValue");
+        check (! numberField.commitText ("11")
+                   && numberField.hasValidationError()
+                   && numberField.getValue() == 4.0,
+               "number field refuses out-of-range values");
+        check (! numberField.commitText ("abc")
+                   && numberField.hasValidationError()
+                   && numberField.getValue() == 4.0,
+               "number field refuses non-numeric values");
+        check (numberField.commitText ("6") && numberField.getValue() == 6.0,
+               "number field commits valid text");
+        numberField.increment();
+        check (numberField.getValue() == 8.0, "number field increment steps");
+        numberField.decrement();
+        check (numberField.getValue() == 6.0, "number field decrement steps");
+        numberField.setValue (10.0);
+        numberField.increment();
+        check (numberField.getValue() == 10.0, "number field clamps at maximum");
+
+        compositionlab::ui::LabNumberField optionalField {"From beat", 0.0,
+                                                          10.0, 1.0, 0};
+        optionalField.setOptional (true);
+        check (optionalField.commitText (""), "optional number field accepts empty");
+        check (! optionalField.hasValue(), "optional number field reports empty");
+        optionalField.increment();
+        check (optionalField.hasValue() && optionalField.getValue() == 1.0,
+               "optional number field steps from empty");
+
+        // Choice field: fixed measured width across selections.
+        compositionlab::ui::LabChoiceField choiceField {"Operation"};
+        choiceField.addOption ("Short", 1);
+        choiceField.addOption ("A much longer operation name", 2);
+        choiceField.setSelectedId (1);
+        const int widthA = choiceField.getPreferredWidth();
+        choiceField.setSelectedId (2);
+        const int widthB = choiceField.getPreferredWidth();
+        check (widthA == widthB && widthA > 80,
+               "choice field keeps a fixed measured width");
+
+        // List field: add, duplicate refusal, numeric extraction, remove.
+        compositionlab::ui::LabListField listField {"Voices"};
+        listField.setSize (200, 140);
+        check (listField.addItem ("2"), "list field adds an item");
+        check (! listField.addItem ("2"), "list field refuses a duplicate");
+        check (listField.addItem ("3"), "list field adds a second item");
+        std::vector<int> ints;
+        check (listField.getIntItems (ints) && ints.size() == 2
+                   && ints[0] == 2 && ints[1] == 3,
+               "list field extracts integer items");
+        check (listField.removeItemAt (0) && listField.getItems().size() == 1,
+               "list field removes an item");
+        listField.setItemsFromText ("all");
+        check (listField.getItems().isEmpty(), "list field 'all' clears the list");
+
+        // Generator: every numeric control has a positive step and changing a
+        // value refreshes the preview without touching a document.
         GeneratorLabPanel panel;
         const auto problems = panel.sliderStepProblems();
         if (! problems.empty())
         {
-            std::cout << "FAIL zero or invalid slider steps:" << std::flush;
+            ok = false;
+            std::cout << "FAIL zero or invalid control steps:" << std::flush;
             for (const auto& problem : problems)
                 std::cout << ' ' << problem;
             std::cout << '\n' << std::flush;
-            setApplicationReturnValue (1);
         }
+        panel.selectGenerator ("cantor-set");
+        const auto* before = panel.previewEvents();
+        const std::size_t beforeCount = before != nullptr ? before->size() : 0;
+        check (before != nullptr && beforeCount > 0,
+               "generator shows a live preview after selection");
+        check (panel.setParameterNumber ("iterations", 1.0),
+               "generator accepts a numeric parameter edit");
+        const auto* after = panel.previewEvents();
+        check (after != nullptr && after->size() != beforeCount,
+               "generator parameter edit refreshes the preview");
+
+        if (ok)
+            std::cout << "control kit, generator steps and live preview: ok"
+                      << std::endl;
         else
-        {
-            std::cout << "all generator sliders have positive steps" << std::endl;
-        }
+            setApplicationReturnValue (1);
         quit();
         return;
     }
+
+        // Synthetic touch gestures on the lab score: tap selection, drag pan,
+        // pinch zoom, two-finger pan, double-tap reset and long-press arming.
+        const int gestureCheck = args.indexOf ("--gesture-check");
+        if (gestureCheck >= 0)
+        {
+            bool ok = true;
+            auto check = [&ok] (bool condition, const char* what)
+            {
+                if (! condition)
+                {
+                    ok = false;
+                    std::cout << "FAIL " << what << '\n';
+                }
+            };
+
+            guerrero::Composition composition;
+            guerrero::MusicalEvent event;
+            event.id = 7;
+            event.voiceId = 1;
+            event.materialId = 0;
+            event.startTime = guerrero::RationalBeatTime (0, 1);
+            event.duration = guerrero::RationalBeatTime (1, 1);
+            event.pitch = guerrero::QuarterTonePitch{72};
+            composition.events.push_back (event);
+
+            ScoreView view;
+            view.setSize (800, 500);
+            view.setComposition (&composition);
+            const auto eventRect = view.eventBounds (0);
+            const auto eventCentre = eventRect.getCentre();
+            const auto plot = juce::Rectangle<float> (8.0f, 8.0f, 784.0f, 454.0f);
+            const auto empty = plot.getCentre() + juce::Point<float> (0.0f, 200.0f);
+
+            // Tap an event: select. Tap empty: clear.
+            view.pointerDown (0, eventCentre);
+            view.pointerUp (0, eventCentre);
+            check (view.hasSelection() && view.selectedEvent() == 7,
+                   "tap selects an event");
+            bool deleted = false;
+            view.onDeleteEvent = [&deleted] (bool, guerrero::EventId id)
+            { deleted = id == 7; };
+            view.keyPressed (juce::KeyPress (juce::KeyPress::deleteKey));
+            check (deleted, "Delete key deletes the selected event");
+            view.pointerDown (0, empty);
+            view.pointerUp (0, empty);
+            check (! view.hasSelection(), "tap on empty space clears selection");
+
+            // One-finger drag pans the zoomed view.
+            view.resetView();
+            view.zoomTime (0.5);
+            check (view.timeZoom() > 1.0, "zoom time in increases the time zoom");
+            const float startZoom = (float) view.timeZoom();
+            view.pointerDown (0, empty);
+            view.pointerMove (0, empty + juce::Point<float> (-120.0f, 0.0f));
+            view.pointerUp (0, empty + juce::Point<float> (-120.0f, 0.0f));
+            check (view.timeOffset() > 0.0, "one-finger drag pans time");
+            check (std::abs ((float) view.timeZoom() - startZoom) < 1e-4f,
+                   "one-finger drag does not zoom");
+
+            // Pinch zooms time around the midpoint.
+            view.resetView();
+            view.zoomTime (0.5);
+            const float zoomBeforePinch = (float) view.timeZoom();
+            const auto mid = plot.getCentre();
+            view.pointerDown (0, mid + juce::Point<float> (-40.0f, 0.0f));
+            view.pointerDown (1, mid + juce::Point<float> (40.0f, 0.0f));
+            view.pointerMove (0, mid + juce::Point<float> (-80.0f, 0.0f));
+            view.pointerMove (1, mid + juce::Point<float> (80.0f, 0.0f));
+            check ((float) view.timeZoom() > zoomBeforePinch * 1.5f,
+                   "pinch out zooms time in");
+            view.pointerUp (0, mid + juce::Point<float> (-80.0f, 0.0f));
+            view.pointerUp (1, mid + juce::Point<float> (80.0f, 0.0f));
+
+            // Two-finger drag pans.
+            view.resetView();
+            view.zoomTime (0.5);
+            const auto p1 = mid + juce::Point<float> (-60.0f, 0.0f);
+            const auto p2 = mid + juce::Point<float> (60.0f, 0.0f);
+            view.pointerDown (0, p1);
+            view.pointerDown (1, p2);
+            view.pointerMove (0, p1 + juce::Point<float> (-100.0f, 0.0f));
+            view.pointerMove (1, p2 + juce::Point<float> (-100.0f, 0.0f));
+            check (view.timeOffset() > 0.0, "two-finger drag pans time");
+            view.pointerUp (0, p1 + juce::Point<float> (-100.0f, 0.0f));
+            view.pointerUp (1, p2 + juce::Point<float> (-100.0f, 0.0f));
+
+            // Double tap on empty resets the view.
+            view.pointerDown (0, empty);
+            view.pointerUp (0, empty);
+            view.pointerDown (0, empty);
+            view.pointerUp (0, empty);
+            check (std::abs (view.timeZoom() - 1.0) < 1e-6
+                       && view.timeOffset() == 0.0
+                       && view.pitchZoom() == 1.0
+                       && view.pitchOffset() == 0.0,
+                   "double tap resets the view");
+
+            // Long press arms on an event and cancels on drag.
+            view.pointerDown (0, eventCentre);
+            check (view.longPressPending(), "long press arms on an event");
+            view.pointerMove (0, eventCentre + juce::Point<float> (0.0f, 30.0f));
+            check (! view.longPressPending(), "drag cancels the long press");
+            view.pointerUp (0, eventCentre + juce::Point<float> (0.0f, 30.0f));
+            check (view.activePointerCount() == 0, "pointers are released");
+
+            if (ok)
+                std::cout << "gestures: tap, drag pan, pinch, two-finger pan, "
+                             "double-tap reset, long press"
+                          << std::endl;
+            else
+                setApplicationReturnValue (1);
+            quit();
+            return;
+        }
 
         // Lab layout: the Tabs/Grid switch, wrapped header rows, the score grid
         // kept at a narrow width and the vertical scrolling of the short

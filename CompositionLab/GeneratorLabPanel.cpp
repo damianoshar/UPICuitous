@@ -5,6 +5,45 @@
 #include <algorithm>
 #include <cmath>
 
+namespace {
+
+struct ParamMeta
+{
+    juce::String label;
+    juce::String unit;
+};
+
+ParamMeta paramMeta (const std::string& key)
+{
+    if (key == "lowPitch") return {"Low pitch", "q.t."};
+    if (key == "highPitch") return {"High pitch", "q.t."};
+    if (key == "startBeat") return {"Start beat", "beats"};
+    if (key == "durationBeats") return {"Duration", "beats"};
+    if (key == "iterations") return {"Iterations", ""};
+    if (key == "count") return {"Count", ""};
+    if (key == "vertices") return {"Vertices", ""};
+    if (key == "contractor") return {"Contractor", ""};
+    if (key == "rotationDegrees") return {"Rotation", "deg"};
+    if (key == "angleDegrees") return {"Angle", "deg"};
+    if (key == "stepLength") return {"Step length", ""};
+    if (key == "threshold") return {"Threshold", ""};
+    if (key == "columns") return {"Columns", ""};
+    if (key == "rows") return {"Rows", ""};
+    if (key == "voice") return {"Voice", ""};
+    if (key == "material") return {"Material", ""};
+    if (key == "dynamics") return {"Dynamics", "0..1"};
+    if (key == "steps") return {"Steps", ""};
+    if (key == "levels") return {"Levels", ""};
+    if (key == "minPoints") return {"Min points", ""};
+    if (key == "m00") return {"Matrix m00", ""};
+    if (key == "m01") return {"Matrix m01", ""};
+    if (key == "m10") return {"Matrix m10", ""};
+    if (key == "m11") return {"Matrix m11", ""};
+    return {juce::String (key), ""};
+}
+
+} // anonymous namespace
+
 GeneratorLabPanel::GeneratorLabPanel()
 {
     registry = guerrero::generator::GeneratorRegistry::builtins();
@@ -15,26 +54,21 @@ GeneratorLabPanel::GeneratorLabPanel()
     addAndMakeVisible (title);
 
     for (const auto& id : registry.ids())
-        generatorBox.addItem (id, (int) generatorBox.getNumItems() + 1);
-    if (generatorBox.getNumItems() > 0)
-        generatorBox.setSelectedId (1, juce::dontSendNotification);
-    generatorBox.onChange = [this] { rebuildForGenerator(); };
-    addAndMakeVisible (generatorBox);
+        generatorField.addOption (id, (int) generatorField.getComboBox().getNumItems() + 1);
+    if (generatorField.getComboBox().getNumItems() > 0)
+        generatorField.setSelectedId (1);
+    generatorField.onChange = [this] { rebuildForGenerator(); };
+    addAndMakeVisible (generatorField);
 
     summary.setFont (juce::Font (juce::FontOptions (11.5f)));
     summary.setColour (juce::Label::textColourId, juce::Colour (0xffb8bdc8));
     summary.setJustificationType (juce::Justification::topLeft);
     addAndMakeVisible (summary);
 
-    seedLabel.setText ("Seed", juce::dontSendNotification);
-    seedLabel.setFont (juce::Font (juce::FontOptions (12.0f)));
-    seedLabel.setColour (juce::Label::textColourId, juce::Colour (0xffb8bdc8));
-    addAndMakeVisible (seedLabel);
-
-    seedEditor.setText ("12345", juce::dontSendNotification);
-    seedEditor.setInputRestrictions (20, "0123456789");
-    seedEditor.setFont (juce::Font (juce::FontOptions (12.0f)));
-    addAndMakeVisible (seedEditor);
+    seedField.setCaptionWidth (40);
+    seedField.setValue (12345.0);
+    seedField.onValueChanged = [this] { if (autoPreview) runPreview(); };
+    addAndMakeVisible (seedField);
 
     addAndMakeVisible (viewport);
     viewport.setViewedComponent (&content, false);
@@ -50,7 +84,7 @@ GeneratorLabPanel::GeneratorLabPanel()
     status.setFont (juce::Font (juce::FontOptions (11.5f)));
     status.setColour (juce::Label::textColourId, juce::Colour (0xffc8ccd6));
     status.setJustificationType (juce::Justification::topLeft);
-    status.setText ("Run a preview, then send it to the document.",
+    status.setText ("Changing a value refreshes the preview; send it to the document when ready.",
                     juce::dontSendNotification);
     status.setMinimumHorizontalScale (0.7f);
     addAndMakeVisible (status);
@@ -65,35 +99,51 @@ void GeneratorLabPanel::setComposition (guerrero::Composition* newComposition)
 
 void GeneratorLabPanel::selectGenerator (const juce::String& id)
 {
-    for (int i = 1; i <= generatorBox.getNumItems(); ++i)
+    for (int i = 0; i < generatorField.getComboBox().getNumItems(); ++i)
     {
-        if (generatorBox.getItemText (i - 1) == id)
+        if (generatorField.getComboBox().getItemText (i) == id)
         {
-            generatorBox.setSelectedId (i, juce::dontSendNotification);
+            generatorField.setSelectedId (i + 1);
             rebuildForGenerator();
             return;
         }
     }
 }
 
+bool GeneratorLabPanel::setParameterNumber (const std::string& key, double value)
+{
+    for (auto& row : rows)
+        if (row.key == key && row.number != nullptr)
+        {
+            row.number->setValue (value, true);
+            return true;
+        }
+    return false;
+}
+
 std::vector<std::string> GeneratorLabPanel::sliderStepProblems()
 {
     std::vector<std::string> problems;
-    const int previous = generatorBox.getSelectedId();
-    for (int i = 1; i <= generatorBox.getNumItems(); ++i)
+    const bool previousAuto = autoPreview;
+    autoPreview = false;
+    suppressPreview = true;
+    const int previous = generatorField.getSelectedId();
+    for (int i = 1; i <= generatorField.getComboBox().getNumItems(); ++i)
     {
-        generatorBox.setSelectedId (i, juce::dontSendNotification);
+        generatorField.setSelectedId (i);
         rebuildForGenerator();
         for (const auto& row : rows)
-            if (row.slider != nullptr)
+            if (row.number != nullptr)
             {
-                const double interval = row.slider->getInterval();
+                const double interval = row.number->getStep();
                 if (! (interval > 0.0) || ! std::isfinite (interval))
-                    problems.push_back (generatorBox.getText().toStdString()
+                    problems.push_back (generatorField.getText().toStdString()
                                         + "/" + row.key);
             }
     }
-    generatorBox.setSelectedId (previous, juce::dontSendNotification);
+    generatorField.setSelectedId (previous);
+    suppressPreview = false;
+    autoPreview = previousAuto;
     rebuildForGenerator();
     return problems;
 }
@@ -110,7 +160,7 @@ const std::vector<guerrero::MusicalEvent>* GeneratorLabPanel::previewEvents() co
 
 std::string GeneratorLabPanel::selectedId() const
 {
-    return generatorBox.getText().toStdString();
+    return generatorField.getText().toStdString();
 }
 
 void GeneratorLabPanel::rebuildForGenerator()
@@ -142,8 +192,9 @@ void GeneratorLabPanel::rebuildForGenerator()
         row.isInteger =
             spec.kind == guerrero::generator::GeneratorParam::Kind::Integer;
 
+        const auto meta = paramMeta (spec.key);
         row.label = std::make_unique<juce::Label>();
-        row.label->setText (juce::String (spec.key), juce::dontSendNotification);
+        row.label->setText (meta.label, juce::dontSendNotification);
         row.label->setTooltip (juce::String (spec.description));
         row.label->setFont (juce::Font (juce::FontOptions (11.5f)));
         row.label->setColour (juce::Label::textColourId,
@@ -158,6 +209,11 @@ void GeneratorLabPanel::rebuildForGenerator()
             row.text->setMultiLine (true, true);
             row.text->setReturnKeyStartsNewLine (true);
             row.text->setFont (juce::Font (juce::FontOptions (12.0f)));
+            row.text->onFocusLost = [this]
+            {
+                if (autoPreview && ! suppressPreview)
+                    runPreview();
+            };
             content.addAndMakeVisible (*row.text);
 
             if (spec.key == "path")
@@ -182,6 +238,8 @@ void GeneratorLabPanel::rebuildForGenerator()
                             {
                                 target->setText (file.getFullPathName(),
                                                  juce::dontSendNotification);
+                                if (autoPreview && ! suppressPreview)
+                                    runPreview();
                                 return;
                             }
                             const auto pgm = juce::File::getSpecialLocation (
@@ -201,6 +259,8 @@ void GeneratorLabPanel::rebuildForGenerator()
                             status.setText ("Decoded " + file.getFileName()
                                                 + " to a PGM.",
                                             juce::dontSendNotification);
+                            if (autoPreview && ! suppressPreview)
+                                runPreview();
                         });
                 };
                 content.addAndMakeVisible (*row.browse);
@@ -211,17 +271,17 @@ void GeneratorLabPanel::rebuildForGenerator()
             row.toggle = std::make_unique<juce::ToggleButton>();
             row.toggle->setToggleState (spec.defaultBoolean,
                                         juce::dontSendNotification);
+            row.toggle->onClick = [this]
+            {
+                if (autoPreview && ! suppressPreview)
+                    runPreview();
+            };
             content.addAndMakeVisible (*row.toggle);
         }
         else
         {
-            row.slider = std::make_unique<juce::Slider>();
-            row.slider->setSliderStyle (juce::Slider::IncDecButtons);
-            row.slider->setTextBoxStyle (juce::Slider::TextBoxLeft, false,
-                                         72, 20);
-            // A zero interval makes the IncDec buttons move by zero; choose a
-            // step from the parameter's magnitude and range instead.
             double interval = 1.0;
+            int decimals = 0;
             if (! row.isInteger)
             {
                 const double magnitude =
@@ -235,11 +295,23 @@ void GeneratorLabPanel::rebuildForGenerator()
                 if (span > 0.0)
                     interval = std::min (interval,
                                          std::max (0.001, span / 10.0));
+                decimals = interval >= 1.0 ? 0
+                           : interval >= 0.1 ? 1
+                           : interval >= 0.01 ? 2
+                           : 3;
             }
-            row.slider->setRange (spec.minimum, spec.maximum, interval);
-            row.slider->setValue (spec.defaultValue, juce::dontSendNotification);
-            row.slider->setTooltip (juce::String (spec.description));
-            content.addAndMakeVisible (*row.slider);
+            row.number = std::make_unique<compositionlab::ui::LabNumberField> (
+                meta.label, spec.minimum, spec.maximum, interval, decimals,
+                meta.unit);
+            row.number->setCaptionWidth (122);
+            row.number->setValue (spec.defaultValue);
+            row.number->setTooltip (juce::String (spec.description));
+            row.number->onValueChanged = [this]
+            {
+                if (autoPreview && ! suppressPreview)
+                    runPreview();
+            };
+            content.addAndMakeVisible (*row.number);
         }
 
         rows.push_back (std::move (row));
@@ -252,6 +324,8 @@ void GeneratorLabPanel::rebuildForGenerator()
     status.setText ("Parameters restored to their defaults.",
                     juce::dontSendNotification);
     resized();
+    if (autoPreview && ! suppressPreview)
+        runPreview();
 }
 
 void GeneratorLabPanel::layoutRows()
@@ -260,7 +334,7 @@ void GeneratorLabPanel::layoutRows()
     int y = 2;
     for (auto& row : rows)
     {
-        const int height = row.isText ? 48 : 24;
+        const int height = row.isText ? 48 : 26;
         row.bounds = juce::Rectangle<int> (2, y, width - 4, height);
         if (row.label != nullptr)
             row.label->setBounds (row.bounds.getX(), row.bounds.getY(),
@@ -269,8 +343,8 @@ void GeneratorLabPanel::layoutRows()
                                                    row.bounds.getY(),
                                                    juce::jmax (40, width - 128),
                                                    height);
-        if (row.slider != nullptr)
-            row.slider->setBounds (control.withHeight (22));
+        if (row.number != nullptr)
+            row.number->setBounds (control.withHeight (24));
         if (row.text != nullptr)
         {
             auto textArea = control;
@@ -291,19 +365,21 @@ void GeneratorLabPanel::resized()
     auto area = getLocalBounds().reduced (8);
     title.setBounds (area.removeFromTop (22));
     area.removeFromTop (4);
-    generatorBox.setBounds (area.removeFromTop (26));
+    generatorField.setBounds (area.removeFromTop (26)
+                                  .removeFromLeft (juce::jmin (
+                                      area.getWidth(),
+                                      generatorField.getPreferredWidth())));
     area.removeFromTop (4);
     summary.setBounds (area.removeFromTop (38));
 
     auto seedRow = area.removeFromTop (24);
-    seedLabel.setBounds (seedRow.removeFromLeft (40));
-    seedEditor.setBounds (seedRow.removeFromLeft (90).reduced (0, 2));
+    seedField.setBounds (seedRow.removeFromLeft (170));
     area.removeFromTop (4);
 
     status.setBounds (area.removeFromBottom (44));
     area.removeFromBottom (2);
     auto buttons = area.removeFromBottom (28);
-    runButton.setBounds (buttons.removeFromLeft (96).reduced (0, 1));
+    runButton.setBounds (buttons.removeFromLeft (116).reduced (0, 1));
     buttons.removeFromLeft (4);
     sendButton.setBounds (buttons.removeFromLeft (124).reduced (0, 1));
     buttons.removeFromLeft (4);
@@ -332,13 +408,13 @@ guerrero::generator::GeneratorParams GeneratorLabPanel::collectParams() const
 
     for (const auto& row : rows)
     {
-        if (row.slider != nullptr)
+        if (row.number != nullptr)
         {
             if (row.isInteger)
                 params[row.key] = Param::makeInteger (
-                    static_cast<std::int64_t> (std::llround (row.slider->getValue())));
+                    static_cast<std::int64_t> (std::llround (row.number->getValue())));
             else
-                params[row.key] = Param::makeNumber (row.slider->getValue());
+                params[row.key] = Param::makeNumber (row.number->getValue());
         }
         else if (row.text != nullptr)
         {
@@ -359,27 +435,37 @@ void GeneratorLabPanel::runPreview()
     if (id.empty())
         return;
 
-    std::int64_t seed = seedEditor.getText().trim().getLargeIntValue();
+    if (! seedField.commit())
+    {
+        status.setText ("Preview failed: " + seedField.getValidationError(),
+                        juce::dontSendNotification);
+        return;
+    }
+
+    std::int64_t seed = static_cast<std::int64_t> (
+        std::llround (seedField.getValue()));
     if (seed < 0)
         seed = 0;
-    previewResult = registry.run (id, collectParams(),
-                                  static_cast<std::uint64_t> (seed));
-    hasPreview = previewResult.success;
+    auto result = registry.run (id, collectParams(),
+                                static_cast<std::uint64_t> (seed));
 
-    if (! hasPreview)
+    if (! result.success)
     {
-        status.setText ("Preview failed: " + juce::String (previewResult.error),
+        // Keep the last valid preview visible while the edited parameters are
+        // invalid; only the status reports the failure.
+        status.setText ("Preview failed: " + juce::String (result.error),
                         juce::dontSendNotification);
+        return;
     }
-    else
-    {
-        status.setText ("Preview: "
-                            + juce::String ((int) previewResult.material.events.size())
-                            + " events, hash "
-                            + juce::String (static_cast<juce::int64> (
-                                  previewResult.provenance.outputHash)),
-                        juce::dontSendNotification);
-    }
+
+    previewResult = std::move (result);
+    hasPreview = true;
+    status.setText ("Preview: "
+                        + juce::String ((int) previewResult.material.events.size())
+                        + " events, hash "
+                        + juce::String (static_cast<juce::int64> (
+                              previewResult.provenance.outputHash)),
+                    juce::dontSendNotification);
     if (onPreviewChanged)
         onPreviewChanged();
 }
@@ -425,5 +511,5 @@ void GeneratorLabPanel::sendToDocument()
     if (onPreviewChanged)
         onPreviewChanged();
     if (onDocumentChanged)
-        onDocumentChanged ("Generate " + generatorBox.getText());
+        onDocumentChanged ("Generate " + generatorField.getText());
 }
