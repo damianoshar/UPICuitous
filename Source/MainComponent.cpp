@@ -227,6 +227,9 @@ MainComponent::MainComponent(bool pluginMode)
     loadSessionSettings();
     setSize(1280, 800);
 #if GUERRERO_INTEGRATION
+    // W6: restore the guarded working-document snapshot before the workbench's
+    // remembered open state is applied, so a reopen lands on the same piece.
+    restoreGuerreroDocumentAutosave();
     // W6: restore the workbench sidebar's open state after the initial size
     // is known, so the narrow-window sheet policy applies on the first frame.
     if (workbenchSidebarOpen)

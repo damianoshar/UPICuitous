@@ -38,6 +38,8 @@ namespace upic
         {
             juce::String document;
             juce::String projection;
+            // W6: the working document's autosave state and timestamp.
+            juce::String autosave;
 
             // The action row reads these: whether the document can be saved or
             // undone, and whether there is anything to re-bake.
@@ -48,10 +50,11 @@ namespace upic
             bool canRedo = false;
         };
 
-        // The two status lines, built from the document and the page's stale
+        // The three status lines, built from the document and the page's stale
         // arc count. Pure, so the self-test checks the text without a window.
         static Status statusFor (const GuerreroDocument& document, int staleArcs,
-                                 bool frozen = false);
+                                 bool frozen = false,
+                                 const juce::String& autosaveText = {});
 
         // The read-only Layers tab summary: chords, second layer, meters,
         // phrases, rhythm grids, segments and reduction records.
@@ -256,7 +259,7 @@ namespace upic
         juce::Label title;
         juce::TextButton tabs[kTabCount];
         juce::Label placeholder;
-        juce::Label documentLine, projectionLine;
+        juce::Label documentLine, projectionLine, autosaveLine;
         juce::TextButton openInLabButton {"Open in Lab"};
         juce::TextButton closeButton;
 

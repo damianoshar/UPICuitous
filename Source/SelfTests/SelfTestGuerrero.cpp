@@ -4337,6 +4337,107 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
         t.check (! workbench.isVisible(), "Guerrero workbench: it closes");
     }
 
+    // --- W6: guarded autosave and restore ----------------------------------
+    {
+        const auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                             .getChildFile ("upic_autosave_"
+                                            + juce::String (juce::Random::getSystemRandom()
+                                                                .nextInt (1000000)));
+        dir.createDirectory();
+        const auto autosaveFile = dir.getChildFile ("guerrero-autosave.json");
+        autosaveFile.deleteFile();
+
+        auto firstOwner = std::make_unique<MainComponent> (true);
+        auto& first = *firstOwner;
+        first.setSize (1280, 800);
+        first.setGuerreroAutosaveFileForTest (autosaveFile);
+        first.setGuerreroCompositionForTest (c);
+        first.showGuerreroWorkbench();
+        auto& workbench = first.guerreroWorkbenchForTest();
+        auto& document = first.guerreroDocumentForTest();
+
+        t.check (workbench.statusText().contains ("Autosave: unsaved"),
+                 "Workbench autosave: a new working document starts unsaved",
+                 workbench.statusText());
+
+        const auto revisionBefore = document.revision();
+        const auto undoBefore = document.undoCount();
+        juce::String editError;
+        t.check (! workbench.applyKnots (0, "x y z", editError)
+                     && ! autosaveFile.existsAsFile()
+                     && document.revision() == revisionBefore
+                     && document.undoCount() == undoBefore
+                     && workbench.statusText().contains ("Autosave: unsaved"),
+                 "Workbench autosave: a refused edit writes nothing",
+                 editError);
+
+        const bool applied = workbench.applyKnots (0, "0 7.5 1\n2 8.5 1", editError);
+        t.check (applied && autosaveFile.existsAsFile()
+                     && autosaveFile.getSize() > 0
+                     && document.revision() == revisionBefore + 1
+                     && document.undoCount() == undoBefore + 1
+                     && std::abs (document.composition().envelopes[0].knots[0].log2Hz
+                                  - 7.5) < 1.0e-9
+                     && workbench.statusText().contains ("Autosave: saved"),
+                 "Workbench autosave: a committed edit saves one undo step and reports saved",
+                 editError + " / " + workbench.statusText());
+
+        const auto savedIdentity = document.identity();
+
+        // Reopen: a fresh shell restores the same content from the snapshot.
+        auto reopenedOwner = std::make_unique<MainComponent> (true);
+        auto& reopened = *reopenedOwner;
+        reopened.setSize (1280, 800);
+        reopened.setGuerreroAutosaveFileForTest (autosaveFile);
+        const bool restored = reopened.restoreGuerreroDocumentAutosaveForTest();
+        t.check (restored
+                     && reopened.guerreroDocumentForTest().hasDocument()
+                     && reopened.guerreroDocumentForTest().identity() == savedIdentity
+                     && std::abs (reopened.guerreroDocumentForTest()
+                                      .composition().envelopes[0].knots[0].log2Hz
+                                  - 7.5) < 1.0e-9
+                     && ! reopened.guerreroDocumentForTest().canUndo()
+                     && reopened.guerreroWorkbenchForTest().statusText().contains (
+                            "Autosave: saved"),
+                 "Workbench autosave: reopen restores the working document",
+                 reopened.guerreroAutosaveStatusForTest());
+
+        // A failed write is reported and leaves the blocked destination alone;
+        // the edit itself still commits and autosave adds no undo step.
+        autosaveFile.deleteFile();
+        autosaveFile.createDirectory();
+        const auto keep = autosaveFile.getChildFile ("keep.txt");
+        keep.replaceWithText ("not empty");
+        const auto revisionBeforeFail = document.revision();
+        const auto undoBeforeFail = document.undoCount();
+        t.check (workbench.addCurve (0, editError)
+                     && document.revision() == revisionBeforeFail + 1
+                     && document.undoCount() == undoBeforeFail + 1
+                     && first.guerreroAutosaveFailedForTest()
+                     && workbench.statusText().contains ("Autosave: failed")
+                     && workbench.statusText().contains ("last saved")
+                     && autosaveFile.isDirectory() && keep.existsAsFile(),
+                 "Workbench autosave: a failed write is reported and leaves the destination alone",
+                 editError + " / " + workbench.statusText());
+        autosaveFile.deleteRecursively();
+
+        // A malformed snapshot is refused and leaves a fresh shell empty.
+        const auto corruptFile = dir.getChildFile ("corrupt-autosave.json");
+        corruptFile.replaceWithText ("{ not a composition");
+        auto corruptOwner = std::make_unique<MainComponent> (true);
+        auto& corrupt = *corruptOwner;
+        corrupt.setSize (1280, 800);
+        corrupt.setGuerreroAutosaveFileForTest (corruptFile);
+        const bool corruptRestored = corrupt.restoreGuerreroDocumentAutosaveForTest();
+        t.check (! corruptRestored
+                     && ! corrupt.guerreroDocumentForTest().hasDocument()
+                     && corrupt.guerreroAutosaveStatusForTest().contains ("failed"),
+                 "Workbench autosave: a malformed snapshot is refused safely",
+                 corrupt.guerreroAutosaveStatusForTest());
+
+        dir.deleteRecursively();
+    }
+
     // --- Phase 3: the unified workspace shell -------------------------------
 #if UPIC_LAB_WORKSPACE
     {

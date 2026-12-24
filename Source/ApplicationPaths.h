@@ -30,6 +30,13 @@ namespace upic::paths
         return applicationDataDirectory().getChildFile ("recovery");
     }
 
+    // W6: the workbench's automatic snapshot of the working document. It is
+    // written through the atomic picked-file path and restored on reopen.
+    inline juce::File guerreroAutosaveFile()
+    {
+        return applicationDataDirectory().getChildFile ("guerrero-autosave.json");
+    }
+
     // The user library's assets (R4.4).
     inline juce::File libraryDirectory()
     {

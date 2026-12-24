@@ -2249,6 +2249,16 @@ public:
     // untouched. Projection into the piece is a later P0 step.
     void loadGuerreroDocumentWithDialog();
     void saveGuerreroDocumentWithDialog();
+
+    // W6: the working document's autosave. Every successful commit, undo/redo
+    // and load writes the canonical document to one guarded local file through
+    // the atomic picked-file writer; failures are reported in the workbench's
+    // status line and never touch a previous snapshot. A reopen restores it.
+    juce::File guerreroAutosaveFile() const;
+    bool guerreroAutosaveEnabled() const;
+    void saveGuerreroDocumentAutosave();
+    bool restoreGuerreroDocumentAutosave();
+    juce::String guerreroAutosaveStatusText() const;
 #if UPIC_LAB_WORKSPACE
     // Phase 5: the shared recent-document list. The shell loads from a known
     // file (the File menu's recent entries and the Open dialog) and records
@@ -2399,6 +2409,12 @@ public:
     // saved through the File menu; not yet projected into arcs/events.
     upic::GuerreroDocument guerreroDocument;
 
+    // W6: the autosave override (empty = the application-data file), the time
+    // of the last successful snapshot, and the last write/restore failure.
+    juce::File guerreroAutosaveFileOverride;
+    juce::int64 guerreroAutosaveTimeMs = 0;
+    juce::String guerreroAutosaveError;
+
     // P2/H9 M1: the workbench shell over the canonical document.
     upic::GuerreroWorkbench guerreroWorkbench;
     // M40/W6: the sidebar's splitter and its remembered width (0 = default),
@@ -2441,6 +2457,24 @@ public:
     int guerreroOverlayGenerationForTest() const { return guerreroOverlayGeneration; }
     upic::GuerreroWorkbench& guerreroWorkbenchForTest() { return guerreroWorkbench; }
     upic::GuerreroDocument& guerreroDocumentForTest() { return guerreroDocument; }
+    void setGuerreroAutosaveFileForTest (const juce::File& file)
+    {
+        guerreroAutosaveFileOverride = file;
+    }
+    juce::File guerreroAutosaveFileForTest() const { return guerreroAutosaveFile(); }
+    bool restoreGuerreroDocumentAutosaveForTest()
+    {
+        return restoreGuerreroDocumentAutosave();
+    }
+    void saveGuerreroDocumentAutosaveForTest() { saveGuerreroDocumentAutosave(); }
+    juce::String guerreroAutosaveStatusForTest() const
+    {
+        return guerreroAutosaveStatusText();
+    }
+    bool guerreroAutosaveFailedForTest() const
+    {
+        return guerreroAutosaveError.isNotEmpty();
+    }
     int freezeGuerreroProjectionForTest (bool frozen) { return freezeGuerreroProjection (frozen); }
     int rebindGuerreroProjectionForTest() { return rebindGuerreroProjection(); }
     int adoptUnboundGuerreroArcsForTest() { return adoptUnboundGuerreroArcs(); }

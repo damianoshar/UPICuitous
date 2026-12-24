@@ -623,6 +623,7 @@ void MainComponent::undoGuerreroDocument()
     }
 
     publishGuerreroSchedule();
+    saveGuerreroDocumentAutosave();
     // Both editor surfaces read the same document: the workbench status and
     // (when it exists) the laboratory views follow the history step.
     refreshGuerreroWorkbench();
@@ -641,11 +642,108 @@ void MainComponent::redoGuerreroDocument()
     }
 
     publishGuerreroSchedule();
+    saveGuerreroDocumentAutosave();
     refreshGuerreroWorkbench();
     refreshLabWorkspaceFromDocument();
     updateStatus();
     flash ("Guerrero document revision "
            + juce::String ((int) guerreroDocument.revision()));
+}
+
+//==============================================================================
+// W6: the guarded autosave of the working composition document.
+//
+// The document is written after every successful edit/undo/redo/load through
+// the same atomic picked-file writer as Save, so a failed write leaves the
+// previous snapshot untouched and is reported in the workbench's status line.
+// It never adds an undo step or touches the document.
+//==============================================================================
+
+juce::File MainComponent::guerreroAutosaveFile() const
+{
+    if (guerreroAutosaveFileOverride.getFullPathName().isNotEmpty())
+        return guerreroAutosaveFileOverride;
+    return upic::paths::guerreroAutosaveFile();
+}
+
+bool MainComponent::guerreroAutosaveEnabled() const
+{
+    // The app enables session persistence; the selftest never touches the
+    // user's application-data files unless it supplies its own path.
+    return sessionSettingsArePersistent()
+           || guerreroAutosaveFileOverride.getFullPathName().isNotEmpty();
+}
+
+void MainComponent::saveGuerreroDocumentAutosave()
+{
+    if (! guerreroDocument.hasDocument() || ! guerreroAutosaveEnabled())
+        return;
+
+    const auto file = guerreroAutosaveFile();
+    const auto parent = file.getParentDirectory();
+    juce::String error;
+    if (! parent.exists() && ! parent.createDirectory())
+        error = "could not create " + parent.getFullPathName();
+    else
+        guerreroDocument.saveToURL (juce::URL (file), error);
+
+    if (error.isNotEmpty())
+        guerreroAutosaveError = error;
+    else
+    {
+        guerreroAutosaveTimeMs = juce::Time::currentTimeMillis();
+        guerreroAutosaveError.clear();
+    }
+}
+
+bool MainComponent::restoreGuerreroDocumentAutosave()
+{
+    if (! guerreroAutosaveEnabled())
+        return false;
+
+    const auto file = guerreroAutosaveFile();
+    if (! file.existsAsFile())
+        return false;
+
+    juce::String error;
+    if (! guerreroDocument.loadFromURL (juce::URL (file), error, "Restore autosave"))
+    {
+        guerreroAutosaveError = "restore: " + error;
+        publishGuerreroSchedule();
+        refreshGuerreroWorkbench();
+        updateStatus();
+        return false;
+    }
+
+    guerreroAutosaveTimeMs = file.getLastModificationTime().toMilliseconds();
+    if (guerreroAutosaveTimeMs <= 0)
+        guerreroAutosaveTimeMs = juce::Time::currentTimeMillis();
+    guerreroAutosaveError.clear();
+    publishGuerreroSchedule();
+    refreshGuerreroWorkbench();
+    refreshLabWorkspaceFromDocument();
+    updateStatus();
+    return true;
+}
+
+juce::String MainComponent::guerreroAutosaveStatusText() const
+{
+    if (guerreroAutosaveError.isNotEmpty())
+    {
+        juce::String text = "Autosave: failed - " + guerreroAutosaveError;
+        if (guerreroAutosaveTimeMs > 0)
+            text << " (last saved "
+                 << juce::Time (guerreroAutosaveTimeMs).formatted ("%H:%M:%S")
+                 << ")";
+        return text;
+    }
+
+    if (! guerreroDocument.hasDocument())
+        return "Autosave: no document";
+    if (guerreroAutosaveTimeMs > 0)
+        return "Autosave: saved "
+               + juce::Time (guerreroAutosaveTimeMs).formatted ("%H:%M:%S");
+    return "Autosave: unsaved";
 }
 
 //==============================================================================
@@ -686,6 +784,7 @@ void MainComponent::loadGuerreroDocumentWithDialog()
 
             const auto& c = sp->guerreroDocument.composition();
             sp->publishGuerreroSchedule();
+            sp->saveGuerreroDocumentAutosave();
             // The workbench (when it is the one that asked) reloads its lists
             // and its status from the document that just arrived; the lab
             // workspace, when it exists, resyncs to the same document.
@@ -743,6 +842,7 @@ void MainComponent::loadGuerreroDocumentFromFile (const juce::File& file)
 
     const auto& c = guerreroDocument.composition();
     publishGuerreroSchedule();
+    saveGuerreroDocumentAutosave();
     // The workbench (when it is the one that asked) reloads its lists
     // and its status from the document that just arrived; the lab
     // workspace, when it exists, resyncs to the same document.
@@ -817,6 +917,7 @@ void MainComponent::showGuerreroWorkbench()
         // schedule and refresh the shell's status (the stale count is ours).
         // The laboratory, when it exists, reads the same document and resyncs.
         publishGuerreroSchedule();
+        saveGuerreroDocumentAutosave();
         refresh();
         refreshLabWorkspaceFromDocument();
         updateStatus();
@@ -878,7 +979,8 @@ void MainComponent::showGuerreroWorkbench()
 void MainComponent::refreshGuerreroWorkbench()
 {
     guerreroWorkbench.setStatus (upic::GuerreroWorkbench::statusFor (
-        guerreroDocument, staleGuerreroArcCount(), hasFrozenGuerreroArcs()));
+        guerreroDocument, staleGuerreroArcCount(), hasFrozenGuerreroArcs(),
+        guerreroAutosaveStatusText()));
 }
 
 void MainComponent::closeGuerreroWorkbench()
@@ -1039,6 +1141,7 @@ void MainComponent::showLabWorkspace()
             // The lab already updated its own views; the host republishes
             // the schedule and refreshes the workbench and status.
             publishGuerreroSchedule();
+            saveGuerreroDocumentAutosave();
             refreshGuerreroWorkbench();
             updateStatus();
         };

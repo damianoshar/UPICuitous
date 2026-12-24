@@ -351,7 +351,8 @@ namespace upic
 
     GuerreroWorkbench::Status GuerreroWorkbench::statusFor (const GuerreroDocument& document,
                                                            int staleArcs,
-                                                           bool frozen)
+                                                           bool frozen,
+                                                           const juce::String& autosaveText)
     {
         Status s;
 
@@ -378,6 +379,7 @@ namespace upic
               + " stale arc(s) - press Re-bake to replace them"
             : "Projection: no stale arcs on this page";
 
+        s.autosave = autosaveText;
         s.staleArcs = staleArcs;
         s.frozen = frozen;
         s.hasDocument = document.hasDocument();
@@ -523,6 +525,10 @@ namespace upic
         projectionLine.setFont (upic::type_theme::font (upic::type_theme::look().warningCaption));
         projectionLine.setColour (juce::Label::textColourId, juce::Colour (wb::look().body));
         addAndMakeVisible (projectionLine);
+
+        autosaveLine.setFont (upic::type_theme::font (upic::type_theme::look().warningCaption));
+        autosaveLine.setColour (juce::Label::textColourId, juce::Colour (wb::look().body));
+        addAndMakeVisible (autosaveLine);
 
         openInLabButton.setName ("workbenchOpenInLabButton");
         openInLabButton.setTooltip (
@@ -2889,12 +2895,14 @@ namespace upic
         status = std::move (newStatus);
         documentLine.setText (status.document, juce::dontSendNotification);
         projectionLine.setText (status.projection, juce::dontSendNotification);
+        autosaveLine.setText (status.autosave, juce::dontSendNotification);
         updateActionStates();
     }
 
     juce::String GuerreroWorkbench::statusText() const
     {
-        return status.document + "\n" + status.projection;
+        return status.document + "\n" + status.projection
+               + (status.autosave.isNotEmpty() ? "\n" + status.autosave : juce::String());
     }
 
     void GuerreroWorkbench::updatePlaceholder()
@@ -3385,7 +3393,8 @@ namespace upic
 
         auto statusArea = panel.removeFromBottom (srf::workbenchStatusBlock);
         documentLine.setBounds (statusArea.removeFromTop (srf::workbenchStatusLine));
-        projectionLine.setBounds (statusArea);
+        projectionLine.setBounds (statusArea.removeFromTop (srf::workbenchStatusLine));
+        autosaveLine.setBounds (statusArea);
 
         // The action bars: the projection row, then the document row beneath it
         // (nearest the status lines). Two rows, not one: eleven buttons on a

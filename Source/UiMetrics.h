@@ -424,8 +424,9 @@ namespace upic::ui_metrics
         constexpr int workbenchHeaderRow = 34;
         // The tab row.
         constexpr int workbenchTabRow = 32;
-        // The status block: the document line and the projection line.
-        constexpr int workbenchStatusBlock = 50;
+        // The status block: the document line, the projection line and the
+        // autosave line.
+        constexpr int workbenchStatusBlock = 74;
         constexpr int workbenchStatusLine = 24;
         // The two action rows: the document row and the projection row.
         constexpr int workbenchActionRow = 30;
