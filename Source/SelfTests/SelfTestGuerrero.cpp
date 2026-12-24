@@ -3777,9 +3777,17 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
         t.check (! workbench.isVisible(), "Guerrero workbench: it starts hidden");
         t.check (wb.workbenchSidebarWidth() == 0,
                  "Guerrero workbench: a hidden sidebar has no width");
+        t.check (! wb.workbenchSidebarOpenForTest()
+                     && ! (bool) wb.sessionSettingsToVar()
+                                     .getProperty ("workbenchSidebarOpen", true),
+                 "Guerrero workbench: the open state starts off");
 
         wb.showGuerreroWorkbench();
         t.check (workbench.isVisible(), "Guerrero workbench: it opens");
+        t.check (wb.workbenchSidebarOpenForTest()
+                     && (bool) wb.sessionSettingsToVar()
+                                     .getProperty ("workbenchSidebarOpen", false),
+                 "Guerrero workbench: opening remembers the sidebar open state");
         t.check (wb.workbenchSidebarWidth() >= 220
                      && wb.workbenchSidebarWidth() <= 640,
                  "Guerrero workbench: the sidebar width is in its band",
@@ -3791,9 +3799,11 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
                      + juce::String (wb.getWidth() - wb.workbenchSidebarWidth()));
         wb.setSize (500, 800);
         wb.resized();
-        t.check (wb.workbenchSidebarWidth() <= 300,
-                 "Guerrero workbench: a narrow window shrinks the sidebar",
-                 juce::String (wb.workbenchSidebarWidth()));
+        t.check (wb.workbenchInSheetMode() && wb.workbenchSidebarWidth() == 0
+                     && workbench.getBounds() == wb.getLocalBounds(),
+                 "Guerrero workbench: a narrow window makes it a full-window sheet",
+                 juce::String (wb.workbenchSidebarWidth()) + " / "
+                     + workbench.getBounds().toString());
         wb.setSize (1280, 800);
         wb.resized();
         t.check (workbench.getParentComponent() == &wb,
@@ -4399,15 +4409,21 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
         ws.showGuerreroWorkbench();
         t.check (workbench.isVisible()
                      && ws.getIndexOfChildComponent (&workbench)
-                            > ws.getIndexOfChildComponent (labWs),
-                 "Lab workspace: the workbench opens above the lab");
+                            > ws.getIndexOfChildComponent (labWs)
+                     && ws.workbenchSidebarOpenForTest()
+                     && (bool) ws.sessionSettingsToVar()
+                                     .getProperty ("workbenchSidebarOpen", false),
+                 "Lab workspace: the workbench opens above the lab and remembers it is open");
         t.check (workbench.statusText().contains ("revision "
                      + juce::String ((juce::int64) revision0)),
                  "Lab workspace: the workbench reports the shared document and revision",
                  workbench.statusText());
         ws.closeGuerreroWorkbench();
-        t.check (! workbench.isVisible(),
-                 "Lab workspace: the workbench closes back to the lab");
+        t.check (! workbench.isVisible()
+                     && ! ws.workbenchSidebarOpenForTest()
+                     && ! (bool) ws.sessionSettingsToVar()
+                                      .getProperty ("workbenchSidebarOpen", true),
+                 "Lab workspace: the workbench closes back to the lab and remembers it is closed");
 
         // A workbench edit through the shared document marks the host
         // projection stale; undoing it from the lab clears the staleness.
@@ -4470,6 +4486,37 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
         t.check (sharedDoc.revision() == revision0 + 1
                      && ws.staleGuerreroArcCount() == 1,
                  "Lab workspace: redoing the lab edit marks the projection stale again");
+
+        // W6: the Lab <-> Workbench handoff keeps one document and history.
+        // Bring Lab to workbench opens the sidebar over the live lab, and
+        // Open in Lab returns to the same lab instance without a file load.
+        const auto handoffRevision = sharedDoc.revision();
+        const auto handoffIdentity = sharedDoc.identity();
+        ws.showLabWorkspace();
+        ws.bringLabToWorkbench();
+        t.check (workbench.isVisible()
+                     && ws.isLabWorkspaceActiveForTest()
+                     && ws.labWorkspaceForTest() == labWs
+                     && sharedDoc.revision() == handoffRevision
+                     && sharedDoc.identity() == handoffIdentity,
+                 "Lab workspace: Bring Lab to workbench keeps the same document and history");
+        ws.showPerformanceWorkspace();
+        t.check (! ws.isLabWorkspaceActiveForTest() && workbench.isVisible()
+                     && sharedDoc.revision() == handoffRevision
+                     && sharedDoc.identity() == handoffIdentity,
+                 "Lab workspace: switching to Performance keeps the workbench open on the same document");
+        ws.showLabWorkspace();
+        t.check (ws.isLabWorkspaceActiveForTest() && workbench.isVisible()
+                     && ws.labWorkspaceForTest() == labWs
+                     && sharedDoc.revision() == handoffRevision,
+                 "Lab workspace: returning to the lab keeps the workbench open");
+        ws.openLabFromWorkbench();
+        t.check (! workbench.isVisible()
+                     && ws.isLabWorkspaceActiveForTest()
+                     && ws.labWorkspaceForTest() == labWs
+                     && sharedDoc.revision() == handoffRevision
+                     && sharedDoc.identity() == handoffIdentity,
+                 "Lab workspace: Open in Lab returns to the same document without a file round-trip");
 
         ws.showPerformanceWorkspace();
         t.check (! ws.isLabWorkspaceActiveForTest() && ! labWs->isVisible()

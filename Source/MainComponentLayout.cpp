@@ -223,6 +223,7 @@ juce::var MainComponent::sessionSettingsToVar() const
     o->setProperty ("showEnvEd", showEnvEd);
     o->setProperty ("showHints", showHints);
     o->setProperty ("workbenchSidebarWidth", workbenchSidebarWidthSetting);
+    o->setProperty ("workbenchSidebarOpen", workbenchSidebarOpen);
     // The collapse controls' state: the toolbar cards' collapsed flag and
     // the canvas layers. The editors are the showWaveEd/showEnvEd toggles'
     // own state above.
@@ -275,7 +276,9 @@ void MainComponent::sessionSettingsFromVar (const juce::var& v)
     showEnvEd  = (bool) v.getProperty ("showEnvEd", true);
     showHints  = (bool) v.getProperty ("showHints", true);
     workbenchSidebarWidthSetting = juce::jlimit (
-        0, 640, (int) v.getProperty ("workbenchSidebarWidth", 0));
+        0, upic::ui_metrics::surfaces::workbenchSidebarMaxWidth,
+        (int) v.getProperty ("workbenchSidebarWidth", 0));
+    workbenchSidebarOpen = (bool) v.getProperty ("workbenchSidebarOpen", false);
     toolsCollapsed = (bool) v.getProperty ("toolsCollapsed", false);
     collapsedExpandedGroups.clear();
     canvasLayersHidden = (bool) v.getProperty ("canvasLayersHidden", false);
@@ -1228,17 +1231,33 @@ void MainComponent::paint(juce::Graphics& g)
     }
 }
 
+bool MainComponent::workbenchInSheetMode() const
+{
+#if GUERRERO_INTEGRATION
+    return getWidth() > 0
+           && getWidth() < upic::ui_metrics::surfaces::workbenchSidebarMinWidth
+                               + upic::ui_metrics::surfaces::workbenchShellMinWidth;
+#else
+    return false;
+#endif
+}
+
 int MainComponent::workbenchSidebarWidth() const
 {
 #if GUERRERO_INTEGRATION
     if (! guerreroWorkbench.isVisible()) return 0;
     const int w = getWidth();
     if (w <= 0) return 0;
+    // W6 narrow policy: not enough room for the shell minimum plus the
+    // sidebar minimum - the workbench becomes a full-window sheet.
+    if (workbenchInSheetMode()) return 0;
     int side = workbenchSidebarWidthSetting > 0
                    ? workbenchSidebarWidthSetting
                    : (int) std::lround ((double) w * 0.36);
-    side = juce::jlimit (220, 640, side);
-    const int leaveShell = juce::jmax (160, w - 200);
+    side = juce::jlimit (upic::ui_metrics::surfaces::workbenchSidebarMinWidth,
+                         upic::ui_metrics::surfaces::workbenchSidebarMaxWidth, side);
+    const int leaveShell =
+        juce::jmax (0, w - upic::ui_metrics::surfaces::workbenchShellMinWidth);
     side = juce::jmin (side, leaveShell);
     return juce::jmax (0, side);
 #else
@@ -3202,6 +3221,10 @@ void MainComponent::layoutOverlays (float s)
     // the workbench sidebar is open it takes the left area beside it.
     if (labWorkspace != nullptr)
         labWorkspace->setBounds (shellArea);
+    // W6: in sheet mode the workbench covers the whole window; keep it above
+    // the lab when the layout runs again.
+    if (sidebarW <= 0 && guerreroWorkbench.isVisible())
+        guerreroWorkbench.toFront (false);
 #endif
 #endif
 

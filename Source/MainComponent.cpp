@@ -132,7 +132,9 @@ MainComponent::MainComponent(bool pluginMode)
         if (workbenchDragStartWidth <= 0)
             return;
         workbenchSidebarWidthSetting = juce::jlimit (
-            220, 640, workbenchDragStartWidth - deltaX);
+            upic::ui_metrics::surfaces::workbenchSidebarMinWidth,
+            upic::ui_metrics::surfaces::workbenchSidebarMaxWidth,
+            workbenchDragStartWidth - deltaX);
         resized();
     };
     workbenchSplitter.onReset = [this]
@@ -224,6 +226,12 @@ MainComponent::MainComponent(bool pluginMode)
     // layout pass (the app persists them; the selftest does not).
     loadSessionSettings();
     setSize(1280, 800);
+#if GUERRERO_INTEGRATION
+    // W6: restore the workbench sidebar's open state after the initial size
+    // is known, so the narrow-window sheet policy applies on the first frame.
+    if (workbenchSidebarOpen)
+        showGuerreroWorkbench();
+#endif
 }
 
 void MainComponent::buildTransportControls()

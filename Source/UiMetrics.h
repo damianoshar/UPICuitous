@@ -441,6 +441,12 @@ namespace upic::ui_metrics
         // The tab buttons and the close button.
         constexpr int workbenchTabWidth = 130;
         constexpr int workbenchCloseButtonWidth = 88;
+        // The sidebar's width band and the shell room it must leave. A window
+        // too narrow to hold both uses the workbench as a full-window sheet.
+        constexpr int workbenchOpenInLabButtonWidth = 120;
+        constexpr int workbenchSidebarMinWidth = 220;
+        constexpr int workbenchSidebarMaxWidth = 640;
+        constexpr int workbenchShellMinWidth = 420;
         // The action buttons' floor and cap. A button in an action row
         // never falls below the floor and never grows past the cap, so a
         // row of them lines up and a narrow window says so instead of

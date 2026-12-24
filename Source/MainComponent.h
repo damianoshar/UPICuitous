@@ -830,6 +830,9 @@ public:
     // lays out in the remaining left area and the workbench is given the
     // right column; both return to the full window when it is closed.
     int workbenchSidebarWidth() const;
+    // W6: a window too narrow to hold the shell minimum plus the sidebar
+    // minimum uses the workbench as a full-window sheet instead.
+    bool workbenchInSheetMode() const;
     juce::Rectangle<int> shellContentBounds() const;
     // The two keyboard doors: Space is the transport's play/stop, and P1's
     // Escape leaves a focus view when no overlay or value editor owns it.
@@ -2312,6 +2315,11 @@ public:
     // Guerrero document, so every change is one validated, undoable revision.
     void showGuerreroWorkbench();
     void closeGuerreroWorkbench();
+    // W6: Bring Lab to workbench and Open in Lab are the two directions of
+    // one handoff. Both read the same shared document/history; the lab stays
+    // alive behind the workbench, so no file round-trip happens.
+    void bringLabToWorkbench();
+    void openLabFromWorkbench();
 
     // Rebuild the workbench's status and its action row from the current
     // document and page. Called when it opens, after its edits, and when a
@@ -2393,10 +2401,12 @@ public:
 
     // P2/H9 M1: the workbench shell over the canonical document.
     upic::GuerreroWorkbench guerreroWorkbench;
-    // M40/W6: the sidebar's splitter and its remembered width (0 = default).
+    // M40/W6: the sidebar's splitter and its remembered width (0 = default),
+    // plus whether the sidebar was open when the session was last saved.
     WorkbenchSidebarSplitter workbenchSplitter;
     int workbenchSidebarWidthSetting = 0;
     int workbenchDragStartWidth = 0;
+    bool workbenchSidebarOpen = false;
 
     // P0.2b: the audio-thread renderer and the immutable schedule handover.
     // `guerreroScheduleLive` is audio-thread owned; the publisher is message
@@ -2435,6 +2445,7 @@ public:
     int rebindGuerreroProjectionForTest() { return rebindGuerreroProjection(); }
     int adoptUnboundGuerreroArcsForTest() { return adoptUnboundGuerreroArcs(); }
     int clearGuerreroBindingsForTest();
+    bool workbenchSidebarOpenForTest() const { return workbenchSidebarOpen; }
 #endif
 #endif
 

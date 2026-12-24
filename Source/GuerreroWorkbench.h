@@ -96,6 +96,8 @@ namespace upic
         std::function<void()> onUndoDocument, onRedoDocument;
         std::function<void()> onFreezeProjection;   // toggles, the label follows Status::frozen
         std::function<void()> onAdoptArcs;
+        // W6: return to the Composition Lab on the same shared document.
+        std::function<void()> onOpenInLab;
 
         // Trigger one action: 0 threads, 1 form, 2 events, 3 re-bake,
         // 4 export, 5 load, 6 save, 7 undo, 8 redo, 9 freeze/unfreeze,
@@ -255,6 +257,7 @@ namespace upic
         juce::TextButton tabs[kTabCount];
         juce::Label placeholder;
         juce::Label documentLine, projectionLine;
+        juce::TextButton openInLabButton {"Open in Lab"};
         juce::TextButton closeButton;
 
         // Layers (V8 metadata inspector and editors)

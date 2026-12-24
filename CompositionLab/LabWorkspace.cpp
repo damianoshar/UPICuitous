@@ -39,7 +39,7 @@ LabWorkspace::LabWorkspace()
     performanceButton.setTooltip ("Return to the Performance workspace");
     labButton.setTooltip ("The composition laboratory is the active workspace");
     fileButton.setTooltip ("Save, Open, Render, Undo/Redo and the Guerrero workbench");
-    workbenchButton.setTooltip ("Open the Guerrero workbench over the laboratory");
+    workbenchButton.setTooltip ("Bring this Lab document to the workbench (same document and history)");
 
     performanceButton.onClick = [this]
     {

@@ -524,6 +524,16 @@ namespace upic
         projectionLine.setColour (juce::Label::textColourId, juce::Colour (wb::look().body));
         addAndMakeVisible (projectionLine);
 
+        openInLabButton.setName ("workbenchOpenInLabButton");
+        openInLabButton.setTooltip (
+            "Open in Lab: return to the Composition Lab with this document and history");
+        openInLabButton.onClick = [this]
+        {
+            if (onOpenInLab != nullptr)
+                onOpenInLab();
+        };
+        addAndMakeVisible (openInLabButton);
+
         closeButton.setButtonText ("Hide");
         closeButton.setTooltip ("Hide the workbench; the shell returns to the full window");
         closeButton.onClick = [this] { if (onClose != nullptr) onClose(); };
@@ -3358,6 +3368,11 @@ namespace upic
         auto header = panel.removeFromTop (srf::workbenchHeaderRow);
         closeButton.setBounds (header.removeFromRight (srf::workbenchCloseButtonWidth)
                                    .reduced (0, srf::workbenchCloseInsetY));
+        openInLabButton.setVisible (onOpenInLab != nullptr);
+        if (onOpenInLab != nullptr)
+            openInLabButton.setBounds (
+                header.removeFromRight (srf::workbenchOpenInLabButtonWidth)
+                    .reduced (0, srf::workbenchCloseInsetY));
         title.setBounds (header);
 
         auto row = panel.removeFromTop (srf::workbenchTabRow);

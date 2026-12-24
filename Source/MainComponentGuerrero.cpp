@@ -858,9 +858,14 @@ void MainComponent::showGuerreroWorkbench()
         refresh();
     };
     guerreroWorkbench.onAdoptArcs = [this, refresh] { adoptUnboundGuerreroArcs(); refresh(); };
+#if UPIC_LAB_WORKSPACE
+    guerreroWorkbench.onOpenInLab = [this] { openLabFromWorkbench(); };
+#endif
 
     refreshGuerreroWorkbench();
     guerreroWorkbench.onClose = [this] { closeGuerreroWorkbench(); };
+    workbenchSidebarOpen = true;
+    saveSessionSettings();
     guerreroWorkbench.setVisible (true);
     // M40: the workbench docks on the right; the shell reflows into the
     // remaining left area. resized() places both and puts the sidebar on top.
@@ -880,6 +885,7 @@ void MainComponent::closeGuerreroWorkbench()
 {
     guerreroWorkbench.setVisible (false);
     workbenchSplitter.setVisible (false);
+    workbenchSidebarOpen = false;
     saveSessionSettings();
     // Restore the shell (and the lab, if it is active) to the full window.
     resized();
@@ -889,6 +895,32 @@ void MainComponent::closeGuerreroWorkbench()
     if (activeWorkspace == Workspace::lab && labWorkspace != nullptr)
     {
         labWorkspace->toFront (false);
+        labWorkspace->labComponent().grabKeyboardFocus();
+    }
+#endif
+}
+
+void MainComponent::bringLabToWorkbench()
+{
+#if UPIC_LAB_WORKSPACE
+    // W6: the lab document is already the shared canonical document, so the
+    // handoff only opens (or raises) the workbench on the same history.
+    showGuerreroWorkbench();
+#endif
+}
+
+void MainComponent::openLabFromWorkbench()
+{
+#if UPIC_LAB_WORKSPACE
+    // W6: the other direction of the handoff. Closing the workbench returns to
+    // the lab instance behind it; if the performance workspace was active, the
+    // lab is created/reused over the same document without a file round-trip.
+    if (guerreroWorkbench.isVisible())
+        closeGuerreroWorkbench();
+    showLabWorkspace();
+    if (labWorkspace != nullptr)
+    {
+        labWorkspace->labComponent().refreshFromDocument();
         labWorkspace->labComponent().grabKeyboardFocus();
     }
 #endif
@@ -984,7 +1016,7 @@ void MainComponent::showLabWorkspace()
             showFileMenu (target);
         };
         labWorkspace->onShowPerformance = [this] { showPerformanceWorkspace(); };
-        labWorkspace->onShowWorkbench = [this] { showGuerreroWorkbench(); };
+        labWorkspace->onShowWorkbench = [this] { bringLabToWorkbench(); };
         // Phase 4: lab Play/Stop is served by the host's own audio callback;
         // the lab never constructs a second audio device here.
         auto& labUi = labWorkspace->labComponent();
@@ -1022,6 +1054,10 @@ void MainComponent::showLabWorkspace()
     // Above every host surface, including the hints drawer; the workbench
     // opens above the lab when asked from the File menu.
     labWorkspace->toFront (true);
+    // W6: the workbench stays above the lab (in sheet mode it covers the whole
+    // window) when the lab is raised again.
+    if (guerreroWorkbench.isVisible())
+        guerreroWorkbench.toFront (false);
     labWorkspace->labComponent().refreshFromDocument();
     labWorkspace->labComponent().grabKeyboardFocus();
     repaint();
