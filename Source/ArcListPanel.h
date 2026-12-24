@@ -66,6 +66,7 @@ public:
                 { keep.push_back (id); break; }
         selectedArcs = std::move (keep);
         selectedArc = selectedArcs.empty() ? -1 : selectedArcs.front();
+        clampScroll();
         repaint();
     }
 
@@ -91,6 +92,17 @@ public:
                       != selectedArcs.end();
     }
     const std::vector<Row>& getRows() const { return rows; }
+
+    // Scrolling: the panel scrolls its rows below the fixed column header.
+    void scrollBy (int delta)
+    {
+        if (delta == 0) return;
+        scrollOffset += delta;
+        clampScroll();
+        repaint();
+    }
+    int scrollPosition() const noexcept { return scrollOffset; }
+    int scrollRange() const noexcept { return maxScroll(); }
 
     //--- the callbacks ---------------------------------------------------
     // additive = Ctrl/Cmd/Shift-click: toggle this arc in the selection
@@ -122,6 +134,7 @@ public:
         // and the frequency space it is played in.
         const auto cols = columns();
         const int headerH = (int) std::lround (14.0f * s);
+        const int listTop = pad + headerH;
 
         g.setFont (tiny);
         g.setColour (juce::Colour (upic::arc_list_theme::look().header));
@@ -137,11 +150,14 @@ public:
             }
         }
 
-        int y = pad + headerH;
-        for (const auto& r : rows)
+        // The rows scroll below the fixed column header.
         {
-            if (y + rowH > getHeight() - pad) break;
-
+            juce::Graphics::ScopedSaveState clip (g);
+            g.reduceClipRegion (0, listTop, getWidth(),
+                                juce::jmax (0, getHeight() - listTop));
+            int y = listTop - scrollOffset;
+            for (const auto& r : rows)
+            {
             if (r.kind == Row::group)
             {
                 g.setFont (bold);
@@ -156,7 +172,7 @@ public:
             {
                 g.setColour (juce::Colour (upic::arc_list_theme::look().selectedRow));
                 g.fillRoundedRectangle (juce::Rectangle<float> ((float) (pad - 2), (float) y,
-                                                               (float) (getWidth() - 2 * pad + 4), (float) rowH), 3.0f);
+                                                               (float) (viewWidth() - 2 * pad + 4), (float) rowH), 3.0f);
             }
 
             g.setFont (body);
@@ -180,7 +196,7 @@ public:
             }
 
             // the per-arc controls (right aligned)
-            int x = getWidth() - pad;
+            int x = viewWidth() - pad;
             if (r.showMode)
             {
                 const int w = (int) std::lround (96.0f * s);
@@ -197,37 +213,116 @@ public:
             }
 
             y += rowH;
+            }
         }
+        drawScrollBar (g);
     }
 
     //--- mouse -----------------------------------------------------------
+    void mouseWheelMove (const juce::MouseEvent&,
+                         const juce::MouseWheelDetails& wheel) override
+    {
+        if (maxScroll() <= 0) return;
+        const auto m = metrics();
+        scrollOffset -= (int) std::lround ((double) (wheel.deltaY + wheel.deltaX)
+                                           * (double) m.rowH * 3.0);
+        clampScroll();
+        repaint();
+    }
+
+    void mouseDrag (const juce::MouseEvent& e) override
+    {
+        if (maxScroll() <= 0) return;
+        if (! draggingScroll)
+        {
+            // Touch/background drag: start scrolling once the press moves.
+            if (! pressedInList) return;
+            const float dy = e.position.y - scrollDragStartY;
+            const float dx = e.position.x - scrollDragStartX;
+            if (std::abs (dy) < 4.0f || std::abs (dy) < std::abs (dx)) return;
+            draggingScroll = true;
+            dragContent = true;
+        }
+        const float dy = e.position.y - scrollDragStartY;
+        if (dragContent)
+        {
+            scrollOffset = scrollDragStartOffset - (int) std::lround ((double) dy);
+        }
+        else
+        {
+            const auto track = scrollTrack();
+            const auto thumb = scrollThumb();
+            const auto travel = juce::jmax (1.0f, track.getHeight() - thumb.getHeight());
+            scrollOffset = scrollDragStartOffset
+                           + (int) std::lround ((double) dy * (double) maxScroll() / (double) travel);
+        }
+        clampScroll();
+        repaint();
+    }
+
+    void mouseUp (const juce::MouseEvent&) override
+    {
+        draggingScroll = false;
+        dragContent = false;
+        pressedInList = false;
+    }
+
+    void resized() override { clampScroll(); }
+
     void mouseDown (const juce::MouseEvent& e) override
     {
-        const float s = uiScale();
-        const int rowH = (int) std::lround (20.0f * s);
-        const int headH = (int) std::lround (22.0f * s);
-        const int pad   = (int) std::lround (6.0f * s);
-        const int top   = pad + (int) std::lround (14.0f * s); // below the column header
+        const auto m = metrics();
+        const auto pos = e.position;
 
-        int y = top;
+        // Scrollbar first: track / thumb drag. The thumb is usable on touch.
+        if (maxScroll() > 0 && scrollTrack().expanded (3.0f).contains (pos))
+        {
+            if (! scrollThumb().expanded (3.0f).contains (pos))
+            {
+                const auto track = scrollTrack();
+                const auto thumb = scrollThumb();
+                const float rel = juce::jlimit (0.0f, 1.0f,
+                    (pos.y - track.getY() - thumb.getHeight() * 0.5f)
+                    / juce::jmax (1.0f, track.getHeight() - thumb.getHeight()));
+                scrollOffset = (int) std::lround ((double) rel * (double) maxScroll());
+                clampScroll();
+                repaint();
+            }
+            draggingScroll = true;
+            dragContent = false;
+            scrollDragStartY = pos.y;
+            scrollDragStartX = pos.x;
+            scrollDragStartOffset = scrollOffset;
+            return;
+        }
+
+        if (e.position.y < m.listTop) return;
+        pressedInList = true;
+        dragContent = false;
+        scrollDragStartY = pos.y;
+        scrollDragStartX = pos.x;
+        scrollDragStartOffset = scrollOffset;
+        const float localY = e.position.y + (float) scrollOffset;
+
+        int y = m.listTop;
         for (const auto& r : rows)
         {
-            if (r.kind == Row::group) { y += headH; continue; }
+            if (r.kind == Row::group) { y += m.headH; continue; }
 
-            if (y <= e.position.y && e.position.y < y + rowH)
+            if (y <= localY && localY < y + m.rowH)
             {
                 // the controls first (they are on the right)
-                int x = getWidth() - pad;
+                int x = viewWidth() - m.pad;
                 if (r.showMode)
                 {
-                    const int w = (int) std::lround (96.0f * s);
+                    const int w = (int) std::lround (96.0f * m.s);
                     x -= w;
                     if (e.position.x >= x) { chooseMode (r); return; }
-                    x -= (int) std::lround (6.0f * s);
+                    x -= (int) std::lround (6.0f * m.s);
                 }
                 if (r.showReverse)
                 {
-                    const int w = (int) std::lround (18.0f * s);
+                    const int w = (int) std::lround (18.0f * m.s);
                     x -= w;
                     if (e.position.x >= x)
                     {
@@ -242,28 +337,26 @@ public:
                                       || e.mods.isCtrlDown());
                 return;
             }
-            y += rowH;
+            y += m.rowH;
         }
     }
 
     void mouseDoubleClick (const juce::MouseEvent& e) override
     {
         // a double click on the page chip jumps to that page
-        const float s = uiScale();
-        const int rowH = (int) std::lround (20.0f * s);
-        const int headH = (int) std::lround (22.0f * s);
-        const int pad   = (int) std::lround (6.0f * s);
-        const int top   = pad + (int) std::lround (14.0f * s); // below the column header
-        int y = top;
+        const auto m = metrics();
+        if (e.position.y < m.listTop) return;
+        const float localY = e.position.y + (float) scrollOffset;
+        int y = m.listTop;
         for (const auto& r : rows)
         {
-            if (r.kind == Row::group) { y += headH; continue; }
-            if (y <= e.position.y && e.position.y < y + rowH)
+            if (r.kind == Row::group) { y += m.headH; continue; }
+            if (y <= localY && localY < y + m.rowH)
             {
                 if (onPageClicked) onPageClicked (r.page);
                 return;
             }
-            y += rowH;
+            y += m.rowH;
         }
     }
 
@@ -281,6 +374,86 @@ private:
     std::vector<int> selectedArcs;
     int selectionPage = -1;
     int selectedArc = -1;
+
+    int scrollOffset = 0;
+    bool draggingScroll = false;
+    bool dragContent = false;
+    bool pressedInList = false;
+    float scrollDragStartY = 0.0f;
+    float scrollDragStartX = 0.0f;
+    int scrollDragStartOffset = 0;
+
+    struct Metrics { float s; int pad, headH, rowH, headerH, listTop; };
+    Metrics metrics() const
+    {
+        const float s = uiScale();
+        const int pad = (int) std::lround (6.0f * s);
+        const int headerH = (int) std::lround (14.0f * s);
+        return { s, pad, (int) std::lround (22.0f * s),
+                 (int) std::lround (20.0f * s), headerH, pad + headerH };
+    }
+
+    int scrollBarWidth() const
+    {
+        return juce::jmax (8, (int) std::lround (10.0f * uiScale()));
+    }
+
+    int contentHeight() const
+    {
+        const auto m = metrics();
+        int h = m.listTop;
+        for (const auto& r : rows)
+            h += (r.kind == Row::group ? m.headH : m.rowH);
+        return h + m.pad;
+    }
+
+    int maxScroll() const
+    {
+        return juce::jmax (0, contentHeight() - getHeight());
+    }
+
+    void clampScroll()
+    {
+        scrollOffset = juce::jlimit (0, maxScroll(), scrollOffset);
+    }
+
+    int viewWidth() const
+    {
+        return juce::jmax (0, getWidth() - (maxScroll() > 0 ? scrollBarWidth() : 0));
+    }
+
+    juce::Rectangle<float> scrollTrack() const
+    {
+        const auto m = metrics();
+        const float w = (float) scrollBarWidth();
+        return { (float) (getWidth() - (int) std::lround (w)), (float) m.listTop,
+                 w, (float) juce::jmax (0, getHeight() - m.listTop - m.pad) };
+    }
+
+    juce::Rectangle<float> scrollThumb() const
+    {
+        const auto track = scrollTrack();
+        const int maxS = maxScroll();
+        if (maxS <= 0 || track.getHeight() <= 0.0f) return {};
+        const float h = juce::jmax ((float) std::lround (24.0f * uiScale()),
+                                    track.getHeight() * (float) getHeight()
+                                        / (float) juce::jmax (1, contentHeight()));
+        const float hh = juce::jmin (track.getHeight(), h);
+        const float travel = juce::jmax (1.0f, track.getHeight() - hh);
+        const float t = (float) scrollOffset / (float) maxS;
+        return { track.getX(), track.getY() + travel * juce::jlimit (0.0f, 1.0f, t),
+                 track.getWidth(), hh };
+    }
+
+    void drawScrollBar (juce::Graphics& g) const
+    {
+        if (maxScroll() <= 0) return;
+        const auto& look = upic::arc_list_theme::look();
+        g.setColour (juce::Colour (look.frame).withAlpha (0.5f));
+        g.fillRoundedRectangle (scrollTrack(), 3.0f);
+        g.setColour (juce::Colour (look.header).withAlpha (0.85f));
+        g.fillRoundedRectangle (scrollThumb(), 3.0f);
+    }
 
     bool isSelected (const Row& r) const
     {
@@ -319,7 +492,7 @@ private:
     {
         const float s = uiScale();
         const int pad = (int) std::lround (6.0f * s);
-        const int avail = juce::jmax (120, getWidth() - 2 * pad - controlWidth (s));
+        const int avail = juce::jmax (120, viewWidth() - 2 * pad - controlWidth (s));
         const int id    = 30;
         const int pageC = 24;
         const int spc   = 30;

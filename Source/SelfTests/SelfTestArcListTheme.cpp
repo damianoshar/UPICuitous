@@ -374,6 +374,45 @@ void upic::runArcListThemeChecks (upic::SelfTest& t)
                juce::String (pixels) + " pixels of " + expected.toDisplayString (true));
     }
 
+    // --- scrolling -----------------------------------------------------------
+    // The list is taller than the panel here, so the rows must scroll below
+    // the fixed column header instead of being clipped away.
+    {
+        ArcListPanel many;
+        std::vector<ArcListPanel::Row> rows;
+        for (int i = 0; i < 40; ++i)
+        {
+            ArcListPanel::Row r;
+            r.kind = ArcListPanel::Row::arc;
+            r.arcId = i;
+            r.page = 0;
+            r.title = "#" + juce::String (i);
+            r.hz = "220-440";
+            r.time = "1.0-2.0";
+            r.pageText = "p1";
+            r.spaceText = "S1";
+            rows.push_back (r);
+        }
+        many.setRows (rows);
+        many.setBounds (0, 0, panelW, 160);
+        check (many.scrollRange() > 0,
+               "the arc list scrolls when the rows do not fit",
+               juce::String (many.scrollRange()) + " px");
+
+        const int before = many.scrollPosition();
+        many.scrollBy (many.scrollRange() / 2);
+        check (many.scrollPosition() > before,
+               "the arc list's scroll position moves",
+               juce::String (before) + " -> "
+                   + juce::String (many.scrollPosition()));
+        many.scrollBy (many.scrollRange() * 2);
+        check (many.scrollPosition() == many.scrollRange(),
+               "the arc list clamps at the end");
+        many.scrollBy (-many.scrollRange() * 2);
+        check (many.scrollPosition() == 0,
+               "the arc list clamps at the start");
+    }
+
     // --- the palette's own relationships -------------------------------------
     // The rows' two levels are apart, the selected row's fill is a wash over
     // the background rather than a colour of its own, and the two boxes wear
