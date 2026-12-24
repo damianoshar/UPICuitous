@@ -222,6 +222,7 @@ juce::var MainComponent::sessionSettingsToVar() const
     o->setProperty ("showWaveEd", showWaveEd);
     o->setProperty ("showEnvEd", showEnvEd);
     o->setProperty ("showHints", showHints);
+    o->setProperty ("workbenchSidebarWidth", workbenchSidebarWidthSetting);
     // The collapse controls' state: the toolbar cards' collapsed flag and
     // the canvas layers. The editors are the showWaveEd/showEnvEd toggles'
     // own state above.
@@ -273,6 +274,8 @@ void MainComponent::sessionSettingsFromVar (const juce::var& v)
     showWaveEd = (bool) v.getProperty ("showWaveEd", true);
     showEnvEd  = (bool) v.getProperty ("showEnvEd", true);
     showHints  = (bool) v.getProperty ("showHints", true);
+    workbenchSidebarWidthSetting = juce::jlimit (
+        0, 640, (int) v.getProperty ("workbenchSidebarWidth", 0));
     toolsCollapsed = (bool) v.getProperty ("toolsCollapsed", false);
     collapsedExpandedGroups.clear();
     canvasLayersHidden = (bool) v.getProperty ("canvasLayersHidden", false);
@@ -1231,7 +1234,10 @@ int MainComponent::workbenchSidebarWidth() const
     if (! guerreroWorkbench.isVisible()) return 0;
     const int w = getWidth();
     if (w <= 0) return 0;
-    int side = juce::jlimit (220, 480, (int) std::lround ((double) w * 0.36));
+    int side = workbenchSidebarWidthSetting > 0
+                   ? workbenchSidebarWidthSetting
+                   : (int) std::lround ((double) w * 0.36);
+    side = juce::jlimit (220, 640, side);
     const int leaveShell = juce::jmax (160, w - 200);
     side = juce::jmin (side, leaveShell);
     return juce::jmax (0, side);
@@ -3178,11 +3184,14 @@ void MainComponent::layoutOverlays (float s)
 
     // P2/H9 M1: the Guerrero workbench sidebar.
 #if GUERRERO_INTEGRATION
+    workbenchSplitter.setVisible (sidebarW > 0);
     if (sidebarW > 0)
     {
         auto side = getLocalBounds().removeFromRight (sidebarW);
         guerreroWorkbench.setBounds (side);
         guerreroWorkbench.toFront (false);
+        workbenchSplitter.setBounds (side.getX() - 3, 0, 6, getHeight());
+        workbenchSplitter.toFront (false);
     }
     else
     {

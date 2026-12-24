@@ -879,6 +879,8 @@ void MainComponent::refreshGuerreroWorkbench()
 void MainComponent::closeGuerreroWorkbench()
 {
     guerreroWorkbench.setVisible (false);
+    workbenchSplitter.setVisible (false);
+    saveSessionSettings();
     // Restore the shell (and the lab, if it is active) to the full window.
     resized();
 #if UPIC_LAB_WORKSPACE

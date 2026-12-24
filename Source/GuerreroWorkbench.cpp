@@ -524,7 +524,8 @@ namespace upic
         projectionLine.setColour (juce::Label::textColourId, juce::Colour (wb::look().body));
         addAndMakeVisible (projectionLine);
 
-        closeButton.setButtonText ("Close");
+        closeButton.setButtonText ("Hide");
+        closeButton.setTooltip ("Hide the workbench; the shell returns to the full window");
         closeButton.onClick = [this] { if (onClose != nullptr) onClose(); };
         addAndMakeVisible (closeButton);
 

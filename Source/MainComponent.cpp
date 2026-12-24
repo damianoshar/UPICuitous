@@ -122,6 +122,25 @@ MainComponent::MainComponent(bool pluginMode)
     // it must be a child before setVisible can show it.
 #if GUERRERO_INTEGRATION
     addChildComponent (guerreroWorkbench);
+    addChildComponent (workbenchSplitter);
+    workbenchSplitter.onDragStart = [this]
+    {
+        workbenchDragStartWidth = workbenchSidebarWidth();
+    };
+    workbenchSplitter.onDragDelta = [this] (int deltaX)
+    {
+        if (workbenchDragStartWidth <= 0)
+            return;
+        workbenchSidebarWidthSetting = juce::jlimit (
+            220, 640, workbenchDragStartWidth - deltaX);
+        resized();
+    };
+    workbenchSplitter.onReset = [this]
+    {
+        workbenchSidebarWidthSetting = 0;
+        resized();
+        saveSessionSettings();
+    };
 #endif
     buildLiveControls();
     buildCombos();

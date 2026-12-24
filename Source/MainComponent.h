@@ -109,6 +109,44 @@ struct LabPlaybackSnapshot : SnapshotBase
 // (`Source/StandaloneAudioHost.h`), which is the device's callback; the
 // plugin drives this same source itself, through its own session.
 //==============================================================================
+// M40/W6: the workbench sidebar's splitter. A narrow strip on the sidebar's
+// left edge: drag it to resize, double-click it to return to the default width.
+//==============================================================================
+class WorkbenchSidebarSplitter : public juce::Component
+{
+public:
+    WorkbenchSidebarSplitter()
+    {
+        setMouseCursor (juce::MouseCursor::LeftRightResizeCursor);
+    }
+
+    std::function<void()> onDragStart;
+    std::function<void (int)> onDragDelta;
+    std::function<void()> onReset;
+
+    void mouseDown (const juce::MouseEvent&) override
+    {
+        if (onDragStart != nullptr)
+            onDragStart();
+    }
+
+    void mouseDrag (const juce::MouseEvent& e) override
+    {
+        if (onDragDelta != nullptr)
+            onDragDelta (e.getDistanceFromDragStartX());
+    }
+
+    void mouseDoubleClick (const juce::MouseEvent&) override
+    {
+        if (onReset != nullptr)
+            onReset();
+    }
+
+private:
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (WorkbenchSidebarSplitter)
+};
+
+//==============================================================================
 // Main UPIC window: transport + score page + wavetable/envelope editors.
 // X=time, Y=pitch(log). Each arc = wavetable osc * envelope * intensity.
 //==============================================================================
@@ -2355,6 +2393,10 @@ public:
 
     // P2/H9 M1: the workbench shell over the canonical document.
     upic::GuerreroWorkbench guerreroWorkbench;
+    // M40/W6: the sidebar's splitter and its remembered width (0 = default).
+    WorkbenchSidebarSplitter workbenchSplitter;
+    int workbenchSidebarWidthSetting = 0;
+    int workbenchDragStartWidth = 0;
 
     // P0.2b: the audio-thread renderer and the immutable schedule handover.
     // `guerreroScheduleLive` is audio-thread owned; the publisher is message

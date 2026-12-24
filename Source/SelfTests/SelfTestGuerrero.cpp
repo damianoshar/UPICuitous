@@ -3754,9 +3754,27 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
 
         auto& workbench = wb.guerreroWorkbenchForTest();
         t.check (! workbench.isVisible(), "Guerrero workbench: it starts hidden");
+        t.check (wb.workbenchSidebarWidth() == 0,
+                 "Guerrero workbench: a hidden sidebar has no width");
 
         wb.showGuerreroWorkbench();
         t.check (workbench.isVisible(), "Guerrero workbench: it opens");
+        t.check (wb.workbenchSidebarWidth() >= 220
+                     && wb.workbenchSidebarWidth() <= 640,
+                 "Guerrero workbench: the sidebar width is in its band",
+                 juce::String (wb.workbenchSidebarWidth()));
+        t.check (wb.shellContentBounds().getRight()
+                     <= wb.getWidth() - wb.workbenchSidebarWidth(),
+                 "Guerrero workbench: the shell keeps the area left of the sidebar",
+                 juce::String (wb.shellContentBounds().getRight()) + "/"
+                     + juce::String (wb.getWidth() - wb.workbenchSidebarWidth()));
+        wb.setSize (500, 800);
+        wb.resized();
+        t.check (wb.workbenchSidebarWidth() <= 300,
+                 "Guerrero workbench: a narrow window shrinks the sidebar",
+                 juce::String (wb.workbenchSidebarWidth()));
+        wb.setSize (1280, 800);
+        wb.resized();
         t.check (workbench.getParentComponent() == &wb,
                  "Guerrero workbench: it is a child of the window",
                  workbench.getParentComponent() == nullptr ? juce::String ("no parent")
