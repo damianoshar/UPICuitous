@@ -1501,6 +1501,10 @@ void CompositionLabComponent::dumpSample()
     for (auto mapped : embedded.events)
     {
         mapped.id = nextId++;
+        // Associate the poured event with its segment record so removing the
+        // segment can always remove its second-layer events, even after a
+        // reload or a history refresh (the in-memory batch list is gone then).
+        mapped.sourceCurveId = static_cast<guerrero::CurveId> (pendingSample.id);
         composition.secondLayer.push_back (mapped);
         ids.push_back (mapped.id);
     }
@@ -1522,36 +1526,63 @@ void CompositionLabComponent::dumpSample()
 
 void CompositionLabComponent::undoPoured()
 {
-    if (! hasComposition() || pouredBatches.empty())
+    if (! hasComposition())
+        return;
+    auto& composition = document->composition();
+
+    // The in-memory batches are cleared by history/reload refreshes. Fall
+    // back to the segment record itself (the last poured segment) so Undo
+    // poured still removes the second-layer events, not just the dropdown row.
+    uint32_t segmentId = 0;
+    std::vector<guerrero::EventId> batchIds;
+    if (! pouredBatches.empty())
+    {
+        segmentId = pouredBatches.back().first;
+        batchIds = pouredBatches.back().second;
+    }
+    else if (! composition.segmentations.empty())
+    {
+        segmentId = composition.segmentations.back().id;
+    }
+    else
     {
         status.setText ("There is no pour to undo.", juce::dontSendNotification);
         return;
     }
 
-    auto batch = std::move (pouredBatches.back());
-    pouredBatches.pop_back();
+    const auto savedSecond = composition.secondLayer;
+    const auto savedSegments = composition.segmentations;
+    const auto savedBatches = pouredBatches;
+    if (! pouredBatches.empty())
+        pouredBatches.pop_back();
 
-    auto& composition = document->composition();
     composition.secondLayer.erase (
         std::remove_if (composition.secondLayer.begin(),
                         composition.secondLayer.end(),
-                        [&batch] (const guerrero::MusicalEvent& event)
+                        [&batchIds, segmentId] (const guerrero::MusicalEvent& event)
                         {
-                            return std::find (batch.second.begin(),
-                                              batch.second.end(), event.id)
-                                   != batch.second.end();
+                            return event.sourceCurveId
+                                       == static_cast<guerrero::CurveId> (segmentId)
+                                || std::find (batchIds.begin(), batchIds.end(),
+                                              event.id) != batchIds.end();
                         }),
         composition.secondLayer.end());
     composition.segmentations.erase (
         std::remove_if (composition.segmentations.begin(),
                         composition.segmentations.end(),
-                        [&batch] (const guerrero::Segmentation& segment)
-                        { return segment.id == batch.first; }),
+                        [segmentId] (const guerrero::Segmentation& segment)
+                        { return segment.id == segmentId; }),
         composition.segmentations.end());
+    // Documents written before the event marker existed: once no segments
+    // remain, no second-layer event can belong to one either.
+    if (composition.segmentations.empty())
+        composition.secondLayer.clear();
 
     if (! recordDocumentChange ("Undo poured"))
     {
-        pouredBatches.push_back (std::move (batch));
+        composition.secondLayer = savedSecond;
+        composition.segmentations = savedSegments;
+        pouredBatches = savedBatches;
         return;
     }
     refreshSegments();
@@ -1627,27 +1658,39 @@ void CompositionLabComponent::removeSelectedSegment()
     }
 
     auto& composition = document->composition();
-    const auto id = composition.segmentations[(size_t) index].id;
+    const auto segment = composition.segmentations[(size_t) index];
+    const auto id = segment.id;
+    const auto savedSecond = composition.secondLayer;
+    const auto savedSegments = composition.segmentations;
     const auto savedBatches = pouredBatches;
+    std::vector<guerrero::EventId> batchIds;
     for (auto it = pouredBatches.begin(); it != pouredBatches.end(); ++it)
     {
         if (it->first != id)
             continue;
-        const auto ids = it->second;
-        composition.secondLayer.erase (
-            std::remove_if (composition.secondLayer.begin(),
-                            composition.secondLayer.end(),
-                            [&ids] (const guerrero::MusicalEvent& event)
-                            { return std::find (ids.begin(), ids.end(), event.id)
-                                     != ids.end(); }),
-            composition.secondLayer.end());
+        batchIds = it->second;
         pouredBatches.erase (it);
         break;
     }
 
+    composition.secondLayer.erase (
+        std::remove_if (composition.secondLayer.begin(),
+                        composition.secondLayer.end(),
+                        [&batchIds, id] (const guerrero::MusicalEvent& event)
+                        {
+                            return event.sourceCurveId
+                                       == static_cast<guerrero::CurveId> (id)
+                                || std::find (batchIds.begin(), batchIds.end(),
+                                              event.id) != batchIds.end();
+                        }),
+        composition.secondLayer.end());
     composition.segmentations.erase (composition.segmentations.begin() + index);
+    if (composition.segmentations.empty())
+        composition.secondLayer.clear();
     if (! recordDocumentChange ("Remove segment"))
     {
+        composition.secondLayer = savedSecond;
+        composition.segmentations = savedSegments;
         pouredBatches = savedBatches;
         return;
     }
