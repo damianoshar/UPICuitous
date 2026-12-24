@@ -410,7 +410,26 @@ void ScoreView::computeExtents()
             if (onSelectionChanged) onSelectionChanged();
         }
     }
+    if (selectedSegmentId != 0)
+    {
+        const bool stillThere = std::any_of (
+            composition->segmentations.begin(), composition->segmentations.end(),
+            [this] (const guerrero::Segmentation& segment)
+            { return segment.id == selectedSegmentId; });
+        if (! stillThere)
+            selectedSegmentId = 0;
+    }
     clampView();
+}
+
+const guerrero::Segmentation* ScoreView::findSelectedSegment() const
+{
+    if (composition == nullptr || selectedSegmentId == 0)
+        return nullptr;
+    for (const auto& segment : composition->segmentations)
+        if (segment.id == selectedSegmentId)
+            return &segment;
+    return nullptr;
 }
 
 juce::Rectangle<float> ScoreView::plotArea() const
@@ -877,21 +896,36 @@ void ScoreView::paint (juce::Graphics& g)
             const float destX1 = xForTime (
                 segment.destinationStart.toDouble()
                 + guerrero::resolvedDestinationDuration (segment).toDouble());
+            const bool selected = selectedSegmentId != 0
+                                  && segment.id == selectedSegmentId;
 
-            g.setColour (juce::Colour (0x99ff9060));
+            g.setColour (juce::Colour (selected ? 0xffffc060 : 0x99ff9060));
             g.fillRect (sourceX0, plot.getY() + 2.0f,
                         juce::jmax (1.0f, sourceX1 - sourceX0), 4.0f);
 
-            g.setColour (juce::Colour (0x9980b0ff));
+            g.setColour (juce::Colour (selected ? 0xff9cc8ff : 0x9980b0ff));
             g.fillRect (destX0, plot.getY() + 8.0f,
                         juce::jmax (1.0f, destX1 - destX0), 4.0f);
+
+            if (selected)
+            {
+                g.setColour (juce::Colour (0xffffd060));
+                g.drawRect (juce::Rectangle<float> (
+                                sourceX0 - 1.0f, plot.getY() + 1.0f,
+                                juce::jmax (2.0f, sourceX1 - sourceX0) + 2.0f, 6.0f),
+                            1.0f);
+                g.drawRect (juce::Rectangle<float> (
+                                destX0 - 1.0f, plot.getY() + 7.0f,
+                                juce::jmax (2.0f, destX1 - destX0) + 2.0f, 6.0f),
+                            1.0f);
+            }
 
             const double slot = (destX1 - destX0)
                                 / (double) juce::jmax (1u, segment.slotCount);
             for (uint32_t s = 0; s < segment.slotCount; ++s)
             {
                 const float x = destX0 + (float) s * (float) slot;
-                g.setColour (juce::Colour (0x6680b0ff));
+                g.setColour (juce::Colour (selected ? 0xcc9cc8ff : 0x6680b0ff));
                 g.drawVerticalLine ((int) x, plot.getY() + 12.0f,
                                     plot.getY() + 20.0f);
             }
@@ -1020,21 +1054,30 @@ void ScoreView::paint (juce::Graphics& g)
 
     if (playhead >= 0.0)
     {
-        const auto plot = plotArea();
-        const float x = plot.getX()
-            + (float) juce::jlimit (0.0, 1.0, playhead) * plot.getWidth();
+        const auto playheadArea = plotArea();
+        const float x = playheadArea.getX()
+            + (float) juce::jlimit (0.0, 1.0, playhead) * playheadArea.getWidth();
         g.setColour (juce::Colour (0xffffa040));
-        g.drawVerticalLine ((int) x, plot.getY(), plot.getBottom());
-        g.fillRect (x - 3.0f, plot.getY(), 6.0f, 5.0f);
+        g.drawVerticalLine ((int) x, playheadArea.getY(), playheadArea.getBottom());
+        g.fillRect (x - 3.0f, playheadArea.getY(), 6.0f, 5.0f);
     }
 
     if (showSecondLayer)
     {
         const juce::Colour layerColour (0xff7fd8e8);
+        const auto* highlightedSegment = findSelectedSegment();
+        auto ownedBySelected = [highlightedSegment] (guerrero::EventId id)
+        {
+            return highlightedSegment != nullptr
+                && std::find (highlightedSegment->pouredEventIds.begin(),
+                              highlightedSegment->pouredEventIds.end(), id)
+                       != highlightedSegment->pouredEventIds.end();
+        };
         for (const auto& event : composition->secondLayer)
         {
             if (voiceFilter >= 0 && (int) event.voiceId != voiceFilter)
                 continue;
+            const bool owned = ownedBySelected (event.id);
 
             if (showStaff)
             {
@@ -1045,14 +1088,16 @@ void ScoreView::paint (juce::Graphics& g)
                 if (event.pitch.has_value())
                 {
                     const float y = staffY (event.pitch->value, voice);
-                    g.setColour (layerColour);
-                    g.drawEllipse (x - 4.5f, y - 3.0f, 10.0f, 6.0f, 1.4f);
+                    g.setColour (owned ? juce::Colour (0xffffc060) : layerColour);
+                    g.drawEllipse (x - 4.5f, y - 3.0f, 10.0f, 6.0f,
+                                   owned ? 2.0f : 1.4f);
                 }
                 else
                 {
                     const float middle = staffBottomLine (voice) - 2.0f * staffLineGap();
-                    g.setColour (layerColour);
-                    g.drawRect (x - 4.0f, middle - 2.0f, 8.0f, 4.0f, 1.2f);
+                    g.setColour (owned ? juce::Colour (0xffffc060) : layerColour);
+                    g.drawRect (x - 4.0f, middle - 2.0f, 8.0f, 4.0f,
+                                owned ? 1.8f : 1.2f);
                 }
                 continue;
             }
@@ -1060,8 +1105,8 @@ void ScoreView::paint (juce::Graphics& g)
             const auto r = eventRect (event);
             if (r.isEmpty())
                 continue;
-            g.setColour (layerColour);
-            g.drawRect (r, 1.5f);
+            g.setColour (owned ? juce::Colour (0xffffc060) : layerColour);
+            g.drawRect (r, owned ? 2.5f : 1.5f);
             if (selectionSecondLayer && selectedEventId != 0
                 && event.id == selectedEventId)
             {
@@ -1136,6 +1181,20 @@ void ScoreView::paint (juce::Graphics& g)
                    + eventText (event) + "   [Del: delete, drag: pan, wheel: zoom]";
             break;
         }
+    }
+    else if (const auto* segment = findSelectedSegment())
+    {
+        text = "Segment " + juce::String (segment->name) + ": src "
+               + juce::String (segment->sourceStart.toDouble(), 2) + "-"
+               + juce::String ((segment->sourceStart + segment->sourceDuration)
+                                   .toDouble(), 2)
+               + " -> "
+               + juce::String (segment->destinationStart.toDouble(), 2) + "-"
+               + juce::String ((segment->destinationStart
+                                + guerrero::resolvedDestinationDuration (*segment))
+                                   .toDouble(), 2)
+               + ", " + juce::String ((int) segment->pouredEventIds.size())
+               + " poured   [Del: delete segment]";
     }
     if (text.isEmpty())
         text = "Click a note to select.  Drag: pan, Ctrl+wheel: zoom time, "

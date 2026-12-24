@@ -220,11 +220,16 @@ public:
                         nextId = std::max (nextId, event.id + 1);
                     for (const auto& event : composition.secondLayer)
                         nextId = std::max (nextId, event.id + 1);
+                    std::vector<guerrero::EventId> pouredIds;
                     for (auto mapped : embedded.events)
                     {
                         mapped.id = nextId++;
                         composition.secondLayer.push_back (mapped);
+                        pouredIds.push_back (mapped.id);
                     }
+                    if (! composition.segmentations.empty())
+                        composition.segmentations.front().pouredEventIds =
+                            pouredIds;
 
                     const auto saved = guerrero::saveComposition (composition);
                     const auto reloaded = saved.success
@@ -234,8 +239,18 @@ public:
                         || reloaded.composition.secondLayer.size()
                                != composition.secondLayer.size()
                         || reloaded.composition.segmentations.size()
-                               != composition.segmentations.size())
+                               != composition.segmentations.size()
+                        || reloaded.composition.segmentations.front()
+                                   .pouredEventIds
+                               != pouredIds)
                     {
+                        const auto owned = reloaded.success
+                                                && ! reloaded.composition
+                                                        .segmentations.empty()
+                                            ? (int) reloaded.composition
+                                                  .segmentations.front()
+                                                  .pouredEventIds.size()
+                                            : 0;
                         std::cout << "FAIL the pour did not round-trip: saved="
                                   << (int) saved.success << " loaded="
                                   << (int) reloaded.success << " layer "
@@ -244,6 +259,8 @@ public:
                                   << " segs "
                                   << (int) composition.segmentations.size() << "->"
                                   << (int) reloaded.composition.segmentations.size()
+                                  << " owned " << owned
+                                  << " expected " << (int) pouredIds.size()
                                   << " '" << saved.error << "' '"
                                   << reloaded.error << "'\n";
                         setApplicationReturnValue (1);
@@ -258,6 +275,9 @@ public:
                                           ? "equal mesh" : "proportional")
                                   << "), reloaded "
                                   << reloaded.composition.secondLayer.size()
+                                  << ", owned "
+                                  << reloaded.composition.segmentations
+                                         .front().pouredEventIds.size()
                                   << '\n';
                     }
                 }

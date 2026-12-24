@@ -15,6 +15,7 @@
 #include "../GuerreroEventRenderer.h"
 #include "../GuerreroProjection.h"
 #include "guerrero/core/Curves.h"
+#include "guerrero/core/CompositionIO.h"
 #include "guerrero/core/GenerationProvenance.h"
 #include "guerrero/upic/GuerreroUpicPlan.h"
 #if UPIC_LAB_WORKSPACE
@@ -3540,8 +3541,28 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
         record.resultEvents = 1;
         withLayers.reductions = {record};
         doc.setComposition (withLayers);
+        {
+            // An unchanged segment definition keeps its poured-event ownership;
+            // a redefined one starts without it; clearing the layer clears it.
+            auto owned = withLayers;
+            owned.segmentations[0].pouredEventIds = {owned.secondLayer[0].id};
+            doc.setComposition (owned);
+            t.check (wb.applySegments ("1 fold proportional 16 0 2 4 2 1", error)
+                         && doc.composition().segmentations.size() == 1
+                         && doc.composition().segmentations[0].pouredEventIds.size()
+                                == 1,
+                     "Guerrero layers: an unchanged segment keeps its poured ownership",
+                     error);
+            t.check (wb.applySegments ("1 fold proportional 8 0 2 4 2 1", error)
+                         && doc.composition().segmentations.size() == 1
+                         && doc.composition().segmentations[0].pouredEventIds.empty(),
+                     "Guerrero layers: a redefined segment drops its poured ownership",
+                     error);
+            doc.setComposition (owned);
+        }
         t.check (wb.clearSecondLayer (error)
-                     && doc.composition().secondLayer.empty(),
+                     && doc.composition().secondLayer.empty()
+                     && doc.composition().segmentations[0].pouredEventIds.empty(),
                  "Guerrero layers: the second layer clears", error);
         t.check (wb.clearReductions (error)
                      && doc.composition().reductions.empty(),
@@ -4560,6 +4581,203 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
         t.check (! ws.isLabWorkspaceActiveForTest()
                      && ws.hostOverflowVisibleForTest(),
                  "Lab layout: returning to Performance restores the host's 3-dot overflow");
+    }
+
+    // --- Lab: segment list, poured ownership and exact removal ---------------
+    {
+        auto note = [] (guerrero::EventId id, int halfBeatIndex)
+        {
+            guerrero::MusicalEvent event;
+            event.id = id;
+            event.voiceId = 1;
+            event.startTime =
+                guerrero::RationalBeatTime ((int64_t) halfBeatIndex, 2);
+            event.duration = guerrero::RationalBeatTime (1, 2);
+            event.pitch = guerrero::QuarterTonePitch{60 + halfBeatIndex};
+            event.dynamics = 0.8;
+            return event;
+        };
+        guerrero::Composition seed;
+        seed.name = "lab pour";
+        for (int i = 0; i < 16; ++i)
+            seed.events.push_back (note ((guerrero::EventId) (i + 1), i));
+
+        upic::GuerreroDocument doc;
+        doc.setComposition (seed);
+        auto lab = std::make_unique<CompositionLabComponent>();
+        lab->setSize (1280, 800);
+        lab->setDocument (&doc);
+        t.check (lab->hasComposition(),
+                 "Lab pour: the shared document reaches the laboratory");
+
+        t.check (lab->takeSampleForTest(),
+                 "Lab pour: a sample is taken from the measure range",
+                 lab->statusTextForTest());
+        lab->dumpSampleForTest();
+        const auto afterPour = doc.composition();
+        const auto pouredCount = (int) afterPour.secondLayer.size();
+        const auto segmentId =
+            afterPour.segmentations.empty() ? 0u
+                                            : afterPour.segmentations[0].id;
+        t.check (afterPour.segmentations.size() == 1 && pouredCount > 0
+                     && (int) afterPour.segmentations[0].pouredEventIds.size()
+                            == pouredCount,
+                 "Lab pour: the segment records the second-layer events it poured",
+                 lab->statusTextForTest());
+        t.check (lab->segmentListRowCountForTest() == 1
+                     && lab->selectedSegmentRowForTest() == 0
+                     && lab->segmentPouredCountForTest (0) == pouredCount
+                     && lab->selectedSegmentInScoreForTest() == segmentId,
+                 "Lab segments: the list shows the new pour and highlights it in the score",
+                 lab->statusTextForTest());
+
+        // Save and reload: the ownership link is part of the document.
+        const auto savedPour = guerrero::saveComposition (afterPour);
+        const auto loadedPour =
+            savedPour.success ? guerrero::loadComposition (savedPour.text)
+                              : guerrero::CompositionLoadResult{};
+        t.check (loadedPour.success
+                     && loadedPour.composition.segmentations.size() == 1
+                     && loadedPour.composition.segmentations[0].pouredEventIds
+                            == afterPour.segmentations[0].pouredEventIds,
+                 "Lab pour: the poured-event ownership survives save/load",
+                 savedPour.error + loadedPour.error);
+
+        // Two reloaded segments, each owning its own second-layer events.
+        guerrero::Composition two = seed;
+        auto layerEvent = [&note] (guerrero::EventId id, int beat)
+        {
+            auto event = note (id, 0);
+            event.startTime = guerrero::RationalBeatTime ((int64_t) beat, 1);
+            return event;
+        };
+        two.secondLayer = {layerEvent (101, 8), layerEvent (102, 9),
+                           layerEvent (201, 10), layerEvent (202, 11)};
+        guerrero::Segmentation first;
+        first.id = 1;
+        first.name = "first";
+        first.sourceStart = guerrero::RationalBeatTime (0, 1);
+        first.sourceDuration = guerrero::RationalBeatTime (4, 1);
+        first.destinationStart = guerrero::RationalBeatTime (8, 1);
+        first.destinationDuration = guerrero::RationalBeatTime (2, 1);
+        first.slotCount = 8;
+        first.pouredEventIds = {101, 102};
+        guerrero::Segmentation second = first;
+        second.id = 2;
+        second.name = "second";
+        second.destinationStart = guerrero::RationalBeatTime (12, 1);
+        second.pouredEventIds = {201, 202};
+        two.segmentations = {first, second};
+        const auto twoSaved = guerrero::saveComposition (two);
+        const auto twoLoaded =
+            twoSaved.success ? guerrero::loadComposition (twoSaved.text)
+                             : guerrero::CompositionLoadResult{};
+        t.check (two.validate() && twoSaved.success && twoLoaded.success
+                     && twoLoaded.composition.segmentations.size() == 2,
+                 "Lab segments: the two-segment fixture round-trips",
+                 twoSaved.error + twoLoaded.error);
+
+        upic::GuerreroDocument doc2;
+        doc2.setComposition (twoLoaded.success ? twoLoaded.composition : two);
+        auto lab2 = std::make_unique<CompositionLabComponent>();
+        lab2->setSize (1280, 800);
+        lab2->setDocument (&doc2);
+        t.check (lab2->segmentListRowCountForTest() == 2
+                     && lab2->segmentPouredCountForTest (0) == 2
+                     && lab2->segmentPouredCountForTest (1) == 2
+                     && lab2->selectedSegmentRowForTest() == 1,
+                 "Lab segments: reloaded ownership gives the right poured counts");
+        t.check (lab2->selectSegmentRowForTest (0)
+                     && lab2->selectedSegmentInScoreForTest() == 1,
+                 "Lab segments: choosing a row highlights that segment in the score");
+        t.check (lab2->selectSecondLayerEventInScoreForTest (2)
+                     && lab2->selectedSegmentRowForTest() == 1
+                     && lab2->selectedSegmentInScoreForTest() == 2,
+                 "Lab segments: selecting a poured event in the score selects its row");
+        t.check (lab2->selectSegmentRowForTest (0)
+                     && lab2->removeSelectedSegmentForTest(),
+                 "Lab segments: Remove deletes the selected segment",
+                 lab2->statusTextForTest());
+        {
+            const auto remaining = doc2.composition();
+            t.check (remaining.segmentations.size() == 1
+                         && remaining.segmentations[0].id == 2
+                         && remaining.secondLayer.size() == 2
+                         && remaining.secondLayer[0].id == 201
+                         && remaining.secondLayer[1].id == 202
+                         && remaining.validate(),
+                     "Lab segments: removing a segment removes exactly its poured events",
+                     remaining.getValidationErrors().empty()
+                         ? juce::String() : juce::String (remaining.getValidationErrors().front()));
+        }
+
+        lab2->undoDocument();
+        t.check (doc2.composition().segmentations.size() == 2
+                     && doc2.composition().secondLayer.size() == 4
+                     && lab2->segmentListRowCountForTest() == 2,
+                 "Lab segments: undo restores the removed segment and its poured events");
+
+        lab2->deleteEventForTest (true, 201);
+        {
+            const auto afterDelete = doc2.composition();
+            t.check (afterDelete.secondLayer.size() == 3
+                         && afterDelete.segmentations.size() == 2
+                         && afterDelete.segmentations[1].pouredEventIds.size() == 1
+                         && afterDelete.segmentations[1].pouredEventIds[0] == 202
+                         && lab2->segmentPouredCountForTest (1) == 1
+                         && afterDelete.validate(),
+                     "Lab segments: deleting a poured event prunes its ownership",
+                     lab2->statusTextForTest());
+        }
+        lab2.reset();
+
+        // Two pours in a row: Undo poured removes only the newest segment and
+        // its own second-layer events.
+        upic::GuerreroDocument doc3;
+        doc3.setComposition (seed);
+        auto lab3 = std::make_unique<CompositionLabComponent>();
+        lab3->setSize (1280, 800);
+        lab3->setDocument (&doc3);
+        const bool firstSample = lab3->takeSampleForTest();
+        lab3->dumpSampleForTest();
+        t.check (firstSample && lab3->segmentCountForTest() == 1,
+                 "Lab pour: the first pour commits", lab3->statusTextForTest());
+        const auto firstIds =
+            doc3.composition().segmentations[0].pouredEventIds;
+        const bool secondSample = lab3->takeSampleForTest();
+        lab3->dumpSampleForTest();
+        t.check (secondSample && lab3->segmentCountForTest() == 2
+                     && lab3->selectedSegmentRowForTest() == 1,
+                 "Lab pour: the second pour commits and is selected",
+                 lab3->statusTextForTest());
+        const auto secondIds =
+            doc3.composition().segmentations[1].pouredEventIds;
+        t.check (! firstIds.empty() && ! secondIds.empty()
+                     && firstIds != secondIds
+                     && doc3.composition().secondLayer.size()
+                            == firstIds.size() + secondIds.size(),
+                 "Lab pour: each pour owns distinct second-layer events");
+        lab3->undoPouredForTest();
+        {
+            const auto afterUndo = doc3.composition();
+            t.check (afterUndo.segmentations.size() == 1
+                         && afterUndo.segmentations[0].pouredEventIds == firstIds
+                         && afterUndo.secondLayer.size() == firstIds.size()
+                         && lab3->segmentPouredCountForTest (0)
+                                == (int) firstIds.size()
+                         && afterUndo.validate(),
+                     "Lab pour: Undo poured removes only the last pour's events",
+                     lab3->statusTextForTest());
+        }
+        lab3->undoDocument();
+        t.check (doc3.composition().segmentations.size() == 2
+                     && doc3.composition().secondLayer.size()
+                            == firstIds.size() + secondIds.size()
+                     && lab3->segmentCountForTest() == 2
+                     && lab3->segmentPouredCountForTest (1)
+                            == (int) secondIds.size(),
+                 "Lab pour: document undo restores the poured segment and its events");
+        lab3.reset();
     }
 
     // --- Phase 4: one audio owner for the lab's audition --------------------

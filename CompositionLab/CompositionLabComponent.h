@@ -34,7 +34,8 @@
 // The composition laboratory shell: load a document, show the multi-layer
 // score, and run the second-layer workstation and the lab tabs.
 class CompositionLabComponent : public juce::Component,
-                                private juce::Timer
+                                private juce::Timer,
+                                private juce::ListBoxModel
 {
 public:
     CompositionLabComponent();
@@ -124,6 +125,58 @@ public:
     void undoDocument();
     void redoDocument();
 
+    // Headless checks for the second-layer pour flow and the segment list:
+    // the same code paths the buttons run, without a real window.
+    bool takeSampleForTest() { takeSample(); return hasSample; }
+    void dumpSampleForTest() { dumpSample(); }
+    void undoPouredForTest() { undoPoured(); }
+    bool removeSelectedSegmentForTest()
+    {
+        const int before = segmentCountForTest();
+        removeSelectedSegment();
+        return segmentCountForTest() == before - 1;
+    }
+    int segmentCountForTest() const
+    {
+        return hasComposition()
+                   ? (int) document->composition().segmentations.size() : 0;
+    }
+    int segmentListRowCountForTest() const
+    {
+        return hasComposition()
+                   ? (int) document->composition().segmentations.size() : 0;
+    }
+    int selectedSegmentRowForTest() const { return segmentsList.getSelectedRow(); }
+    bool selectSegmentRowForTest (int row)
+    {
+        if (row < 0 || row >= segmentListRowCountForTest())
+            return false;
+        segmentsList.selectRow (row);
+        return segmentsList.getSelectedRow() == row;
+    }
+    int segmentPouredCountForTest (int row) const
+    {
+        return row >= 0 && row < (int) segmentEventCounts.size()
+                   ? segmentEventCounts[(size_t) row] : -1;
+    }
+    guerrero::EventId selectedSegmentInScoreForTest() const
+    {
+        return scoreView.selectedSegment();
+    }
+    bool selectSecondLayerEventInScoreForTest (int index)
+    {
+        if (! hasComposition() || index < 0
+            || index >= (int) document->composition().secondLayer.size())
+            return false;
+        scoreView.selectSecondLayerEventForTest (index);
+        return scoreView.hasSelection() && scoreView.selectedIsSecondLayer();
+    }
+    void deleteEventForTest (bool secondLayer, guerrero::EventId id)
+    {
+        deleteSelectedEvent (secondLayer, id);
+    }
+    juce::String statusTextForTest() const { return status.getText(); }
+
     bool keyPressed (const juce::KeyPress& key) override;
 
     void resized() override;
@@ -135,6 +188,12 @@ private:
     void refreshMeasureBoxes();
     void refreshSegments();
     int selectedSegmentIndex() const;
+    int getNumRows() override;
+    void paintListBoxItem (int row, juce::Graphics& g, int width, int height,
+                           bool rowIsSelected) override;
+    void selectedRowsChanged (int lastRowSelected) override;
+    void syncSelectedSegmentHighlight();
+    void syncSegmentSelectionFromScore();
     void takeSample();
     void dumpSample();
     void undoPoured();
@@ -183,7 +242,9 @@ private:
     juce::ComboBox slotBox;
     juce::ComboBox relationshipBox;
     juce::TextEditor sampleVoicesEditor;
-    juce::ComboBox segmentsBox;
+    juce::Label segmentsTitle;
+    juce::ListBox segmentsList;
+    std::vector<int> segmentEventCounts;
     juce::ToggleButton pitchBtn {"Pitch"};
     juce::ToggleButton dynamicsBtn {"Dynamics"};
     juce::ToggleButton materialsBtn {"Materials"};
@@ -221,9 +282,6 @@ private:
     juce::StringArray recentFiles;
     guerrero::Segmentation pendingSample;
     bool hasSample = false;
-    // The ids added by each dump, newest last, so "Undo poured" can remove the
-    // last batch and its segmentation record together.
-    std::vector<std::pair<uint32_t, std::vector<guerrero::EventId>>> pouredBatches;
     std::unique_ptr<juce::FileChooser> fileChooser;
     std::unique_ptr<juce::FileChooser> exportChooser;
     std::unique_ptr<juce::FileChooser> saveChooser;

@@ -473,6 +473,9 @@ namespace upic::ui_metrics
         // action row (the sample commands).
         constexpr int labSourceRow = 24;
         constexpr int labActionRow = 24;
+        // The segment list: its caption and the scrollable rows.
+        constexpr int labSegmentHeaderRow = 20;
+        constexpr int labSegmentListHeight = 96;
 
         // --- its widths ---
         // The action buttons' floor and cap.

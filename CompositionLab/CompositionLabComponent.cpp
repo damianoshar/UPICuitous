@@ -17,8 +17,8 @@
 
 namespace {
 
-// A poured second-layer event is a visual copy of a main event; when the
-// in-memory batch list was lost (a reload or history refresh), fall back to
+// A poured second-layer event is a visual copy of a main event; for documents
+// written before a segment recorded its poured-event ids, fall back to
 // matching the segment's embedded events by their shape in the second layer.
 bool samePouredShape (const guerrero::MusicalEvent& a,
                       const guerrero::MusicalEvent& b)
@@ -34,87 +34,107 @@ bool samePouredShape (const guerrero::MusicalEvent& a,
         && a.flags == b.flags;
 }
 
-void erasePouredEventsForSegment (guerrero::Composition& composition,
-                                  const guerrero::Segmentation& segment,
-                                  const std::vector<guerrero::EventId>& batchIds)
+bool ownsPouredId (const guerrero::Segmentation& segment,
+                   guerrero::EventId id)
 {
-    auto matches = [batchIds] (const guerrero::MusicalEvent& event)
-    {
-        return std::find (batchIds.begin(), batchIds.end(), event.id)
-               != batchIds.end();
-    };
-
-    if (batchIds.empty())
-    {
-        // No batch (reload/history): recompute the mapped events from the
-        // segment's source span and remove matching second-layer copies.
-        const auto embedded = guerrero::embedSegmentation (composition, segment);
-        if (embedded.success)
-        {
-            for (const auto& expected : embedded.events)
-            {
-                auto it = std::find_if (composition.secondLayer.begin(),
-                                        composition.secondLayer.end(),
-                                        [&expected] (const guerrero::MusicalEvent& e)
-                                        {
-                                            return samePouredShape (expected, e);
-                                        });
-                if (it == composition.secondLayer.end())
-                {
-                    // The main events may have been transposed after the pour:
-                    // match the timing/voice/material shape.
-                    it = std::find_if (composition.secondLayer.begin(),
-                                       composition.secondLayer.end(),
-                                       [&expected] (const guerrero::MusicalEvent& e)
-                                       {
-                                           return e.startTime == expected.startTime
-                                               && e.duration == expected.duration
-                                               && e.voiceId == expected.voiceId
-                                               && e.materialId == expected.materialId
-                                               && e.dynamics == expected.dynamics;
-                                       });
-                }
-                if (it != composition.secondLayer.end())
-                    composition.secondLayer.erase (it);
-            }
-            return;
-        }
-    }
-
-    composition.secondLayer.erase (
-        std::remove_if (composition.secondLayer.begin(),
-                        composition.secondLayer.end(),
-                        matches),
-        composition.secondLayer.end());
+    return std::find (segment.pouredEventIds.begin(),
+                      segment.pouredEventIds.end(), id)
+           != segment.pouredEventIds.end();
 }
 
-void prunePouredBatches (
-    std::vector<std::pair<std::uint32_t, std::vector<guerrero::EventId>>>& batches,
-    const guerrero::Composition& composition)
+void erasePouredEventsForSegment (guerrero::Composition& composition,
+                                  const guerrero::Segmentation& segment)
 {
-    batches.erase (
-        std::remove_if (batches.begin(), batches.end(),
-                        [&composition] (const std::pair<std::uint32_t,
-                                                        std::vector<guerrero::EventId>>& batch)
-                        {
-                            const bool segmentExists = std::any_of (
-                                composition.segmentations.begin(),
-                                composition.segmentations.end(),
-                                [&batch] (const guerrero::Segmentation& segment)
-                                { return segment.id == batch.first; });
-                            if (! segmentExists) return true;
-                            return std::none_of (
-                                composition.secondLayer.begin(),
+    if (! segment.pouredEventIds.empty())
+    {
+        composition.secondLayer.erase (
+            std::remove_if (composition.secondLayer.begin(),
+                            composition.secondLayer.end(),
+                            [&segment] (const guerrero::MusicalEvent& event)
+                            { return ownsPouredId (segment, event.id); }),
+            composition.secondLayer.end());
+        return;
+    }
+
+    // Legacy segment without an ownership list (a document written before
+    // the ids were persisted, or a segment edited by the workbench): recompute
+    // the mapped events and remove the matching second-layer copies.
+    const auto embedded = guerrero::embedSegmentation (composition, segment);
+    if (! embedded.success)
+        return;
+    for (const auto& expected : embedded.events)
+    {
+        auto it = std::find_if (composition.secondLayer.begin(),
                                 composition.secondLayer.end(),
-                                [&batch] (const guerrero::MusicalEvent& event)
+                                [&expected] (const guerrero::MusicalEvent& e)
                                 {
-                                    return std::find (batch.second.begin(),
-                                                      batch.second.end(),
-                                                      event.id)
-                                           != batch.second.end();
+                                    return samePouredShape (expected, e);
                                 });
-                        }),
-        batches.end());
+        if (it == composition.secondLayer.end())
+        {
+            // The main events may have been transposed after the pour:
+            // match the timing/voice/material shape.
+            it = std::find_if (composition.secondLayer.begin(),
+                               composition.secondLayer.end(),
+                               [&expected] (const guerrero::MusicalEvent& e)
+                               {
+                                   return e.startTime == expected.startTime
+                                       && e.duration == expected.duration
+                                       && e.voiceId == expected.voiceId
+                                       && e.materialId == expected.materialId
+                                       && e.dynamics == expected.dynamics;
+                               });
+        }
+        if (it != composition.secondLayer.end())
+            composition.secondLayer.erase (it);
+    }
+}
+
+int countPouredEventsForSegment (const guerrero::Composition& composition,
+                                 const guerrero::Segmentation& segment)
+{
+    if (! segment.pouredEventIds.empty())
+        return (int) std::count_if (
+            composition.secondLayer.begin(), composition.secondLayer.end(),
+            [&segment] (const guerrero::MusicalEvent& event)
+            { return ownsPouredId (segment, event.id); });
+
+    const auto embedded = guerrero::embedSegmentation (composition, segment);
+    if (! embedded.success)
+        return 0;
+
+    int count = 0;
+    for (const auto& expected : embedded.events)
+    {
+        auto it = std::find_if (composition.secondLayer.begin(),
+                                composition.secondLayer.end(),
+                                [&expected] (const guerrero::MusicalEvent& e)
+                                { return samePouredShape (expected, e); });
+        if (it == composition.secondLayer.end())
+            it = std::find_if (composition.secondLayer.begin(),
+                               composition.secondLayer.end(),
+                               [&expected] (const guerrero::MusicalEvent& e)
+                               {
+                                   return e.startTime == expected.startTime
+                                       && e.duration == expected.duration
+                                       && e.voiceId == expected.voiceId
+                                       && e.materialId == expected.materialId
+                                       && e.dynamics == expected.dynamics;
+                               });
+        if (it != composition.secondLayer.end())
+            ++count;
+    }
+    return count;
+}
+
+void forgetPouredEvent (guerrero::Composition& composition,
+                        guerrero::EventId id)
+{
+    for (auto& segment : composition.segmentations)
+        segment.pouredEventIds.erase (
+            std::remove (segment.pouredEventIds.begin(),
+                         segment.pouredEventIds.end(), id),
+            segment.pouredEventIds.end());
 }
 
 } // anonymous namespace
@@ -253,7 +273,8 @@ CompositionLabComponent::CompositionLabComponent()
     addLab (slotBox);
     addLab (relationshipBox);
     addLab (sampleVoicesEditor);
-    addLab (segmentsBox);
+    addLab (segmentsTitle);
+    addLab (segmentsList);
 
     for (auto* button : { &pitchBtn, &dynamicsBtn, &materialsBtn, &measuresBtn,
                           &massesBtn, &sectionsBtn, &densityBtn, &phrasesBtn,
@@ -630,6 +651,19 @@ CompositionLabComponent::CompositionLabComponent()
     sampleVoicesEditor.setInputRestrictions (48, "0123456789, ");
     sampleVoicesEditor.setFont (juce::Font (juce::FontOptions (13.0f)));
 
+    segmentsTitle.setText ("Segments (second-layer pours)", juce::dontSendNotification);
+    segmentsTitle.setFont (juce::Font (juce::FontOptions (12.0f)));
+    segmentsTitle.setColour (juce::Label::textColourId, juce::Colour (0xffb8bdc8));
+    segmentsList.setModel (this);
+    segmentsList.setRowHeight (20);
+    segmentsList.setOutlineThickness (1);
+    segmentsList.setColour (juce::ListBox::backgroundColourId,
+                            juce::Colour (0xff14161c));
+    segmentsList.setColour (juce::ListBox::outlineColourId,
+                            juce::Colour (0xff2a2c36));
+    segmentsList.setColour (juce::ListBox::textColourId,
+                            juce::Colour (0xffd8dbe4));
+
     takeSampleButton.onClick = [this] { takeSample(); };
     dumpButton.onClick = [this] { dumpSample(); };
     undoPouredButton.onClick = [this] { undoPoured(); };
@@ -647,6 +681,7 @@ CompositionLabComponent::CompositionLabComponent()
     scoreView.onSelectionChanged = [this]
     {
         deleteEventButton.setEnabled (scoreView.hasSelection());
+        syncSegmentSelectionFromScore();
     };
     scoreView.onDeleteEvent = [this] (bool secondLayer, guerrero::EventId id)
     {
@@ -670,7 +705,6 @@ void CompositionLabComponent::setDocument (upic::GuerreroDocument* newDocument)
     stopPlayback();
     document = newDocument;
     hasSample = false;
-    pouredBatches.clear();
 
     if (! hasComposition())
     {
@@ -718,10 +752,6 @@ void CompositionLabComponent::refreshFromDocument()
     if (isPlaybackActive())
         stopPlayback();
     hasSample = false;
-    if (hasComposition())
-        prunePouredBatches (pouredBatches, document->composition());
-    else
-        pouredBatches.clear();
 
     syncDocumentViews (true);
     playButton.setEnabled (true);
@@ -804,7 +834,6 @@ void CompositionLabComponent::createStarter (
 
     document->setComposition (std::move (fresh), "New composition");
     hasSample = false;
-    pouredBatches.clear();
     stopPlayback();
     syncDocumentViews (true);
     playButton.setEnabled (true);
@@ -875,7 +904,6 @@ void CompositionLabComponent::importMidi()
             document->setComposition (std::move (imported.composition),
                                       "Import MIDI");
             hasSample = false;
-            pouredBatches.clear();
             syncDocumentViews (true);
             exportButton.setEnabled (true);
             saveButton.setEnabled (true);
@@ -1095,7 +1123,6 @@ void CompositionLabComponent::loadDocument (const juce::File& file)
 
     const auto& composition = document->composition();
     hasSample = false;
-    pouredBatches.clear();
     syncDocumentViews (true);
     rememberRecent (file);
     stopPlayback();
@@ -1193,29 +1220,121 @@ void CompositionLabComponent::refreshMeasureBoxes()
 
 void CompositionLabComponent::refreshSegments()
 {
-    segmentsBox.clear (juce::dontSendNotification);
+    segmentEventCounts.clear();
     if (! hasComposition())
     {
+        segmentsList.updateContent();
+        segmentsList.deselectAllRows();
+        scoreView.setSelectedSegment (0);
         scoreView.repaint();
         return;
     }
 
     const auto& composition = document->composition();
+    const int previousRow = segmentsList.getSelectedRow();
+    const uint32_t previousId =
+        previousRow >= 0 && previousRow < (int) composition.segmentations.size()
+            ? composition.segmentations[(size_t) previousRow].id
+            : 0;
+
+    segmentEventCounts.reserve (composition.segmentations.size());
+    for (const auto& segment : composition.segmentations)
+        segmentEventCounts.push_back (
+            countPouredEventsForSegment (composition, segment));
+
+    segmentsList.updateContent();
+    int rowToSelect = -1;
+    if (previousId != 0)
+        for (size_t i = 0; i < composition.segmentations.size(); ++i)
+            if (composition.segmentations[i].id == previousId)
+            {
+                rowToSelect = (int) i;
+                break;
+            }
+    if (rowToSelect < 0 && ! composition.segmentations.empty())
+        rowToSelect = (int) composition.segmentations.size() - 1;
+    if (rowToSelect >= 0)
+        segmentsList.selectRow (rowToSelect, true, true);
+    else
+        segmentsList.deselectAllRows();
+    selectedRowsChanged (rowToSelect);
+    scoreView.repaint();
+}
+
+void CompositionLabComponent::syncSelectedSegmentHighlight()
+{
+    const int index = selectedSegmentIndex();
+    const uint32_t id =
+        index >= 0 && hasComposition()
+            ? document->composition().segmentations[(size_t) index].id
+            : 0;
+    scoreView.setSelectedSegment (id);
+}
+
+void CompositionLabComponent::syncSegmentSelectionFromScore()
+{
+    if (! hasComposition() || ! scoreView.hasSelection()
+        || ! scoreView.selectedIsSecondLayer())
+        return;
+    const auto& composition = document->composition();
+    const auto id = scoreView.selectedEvent();
     for (size_t i = 0; i < composition.segmentations.size(); ++i)
+        if (ownsPouredId (composition.segmentations[i], id))
+        {
+            if (segmentsList.getSelectedRow() != (int) i)
+                segmentsList.selectRow ((int) i);
+            return;
+        }
+}
+
+int CompositionLabComponent::getNumRows()
+{
+    return hasComposition() ? (int) document->composition().segmentations.size() : 0;
+}
+
+void CompositionLabComponent::paintListBoxItem (int row, juce::Graphics& g,
+                                                int width, int height,
+                                                bool rowIsSelected)
+{
+    if (! hasComposition() || row < 0)
+        return;
+    const auto& composition = document->composition();
+    if (row >= (int) composition.segmentations.size())
+        return;
+
+    const auto& segment = composition.segmentations[(size_t) row];
+    const bool equalMesh =
+        segment.relationship == guerrero::SegmentationRelationship::EqualMesh;
+    const double srcStart = segment.sourceStart.toDouble();
+    const double srcEnd = (segment.sourceStart + segment.sourceDuration).toDouble();
+    const double dstStart = segment.destinationStart.toDouble();
+    const double dstEnd =
+        (segment.destinationStart + guerrero::resolvedDestinationDuration (segment))
+            .toDouble();
+    const int poured = row < (int) segmentEventCounts.size()
+                           ? segmentEventCounts[(size_t) row] : 0;
+
+    if (rowIsSelected)
     {
-        const auto& segment = composition.segmentations[i];
-        const bool equalMesh =
-            segment.relationship == guerrero::SegmentationRelationship::EqualMesh;
-        segmentsBox.addItem (juce::String ((int) i + 1) + ". "
-                                 + juce::String (segment.name) + " ("
-                                 + juce::String (segment.slotCount) + " slots, "
-                                 + (equalMesh ? "equal mesh" : "proportional")
-                                 + ")",
-                             1 + (int) i);
+        g.setColour (juce::Colour (0xff3a3f52));
+        g.fillRect (0, 0, width, height);
     }
-    if (! composition.segmentations.empty())
-        segmentsBox.setSelectedId ((int) composition.segmentations.size(),
-                                   juce::dontSendNotification);
+    g.setColour (juce::Colour (rowIsSelected ? 0xffffffff : 0xffd8dbe4));
+    g.setFont (juce::Font (juce::FontOptions (12.0f)));
+    const juce::String text =
+        juce::String (row + 1) + ". " + juce::String (segment.name)
+        + "   src " + juce::String (srcStart, 2) + "-" + juce::String (srcEnd, 2)
+        + "  -> " + juce::String (dstStart, 2) + "-" + juce::String (dstEnd, 2)
+        + "   " + juce::String (segment.slotCount) + " slots, "
+        + (equalMesh ? "equal mesh" : "proportional")
+        + "   " + juce::String (poured) + " poured";
+    g.drawText (text, 6, 0, width - 10, height,
+                juce::Justification::centredLeft, true);
+}
+
+void CompositionLabComponent::selectedRowsChanged (int)
+{
+    syncSelectedSegmentHighlight();
     scoreView.repaint();
 }
 
@@ -1224,10 +1343,10 @@ int CompositionLabComponent::selectedSegmentIndex() const
     if (! hasComposition())
         return -1;
     const auto& composition = document->composition();
-    const int id = segmentsBox.getSelectedId();
-    if (id < 1 || id - 1 >= (int) composition.segmentations.size())
+    const int row = segmentsList.getSelectedRow();
+    if (row < 0 || row >= (int) composition.segmentations.size())
         return -1;
-    return id - 1;
+    return row;
 }
 
 bool CompositionLabComponent::makeSample (guerrero::Segmentation& sample)
@@ -1318,10 +1437,6 @@ bool CompositionLabComponent::recordDocumentChange (const juce::String& label)
 void CompositionLabComponent::refreshAfterHistory (const juce::String& message)
 {
     stopPlayback();
-    if (hasComposition())
-        prunePouredBatches (pouredBatches, document->composition());
-    else
-        pouredBatches.clear();
     hasSample = false;
 
     syncDocumentViews (true);
@@ -1650,15 +1765,17 @@ void CompositionLabComponent::dumpSample()
     }
 
     const auto pouredCount = ids.size();
+    // The segment records exactly which second-layer events it poured, so a
+    // later removal is exact after a reload or an undo/redo restore.
+    pendingSample.pouredEventIds = std::move (ids);
     composition.segmentations.push_back (pendingSample);
-    pouredBatches.emplace_back (pendingSample.id, std::move (ids));
     if (! recordDocumentChange ("Dump to second layer"))
-    {
-        pouredBatches.pop_back();
         return;
-    }
     hasSample = false;
     refreshSegments();
+    // The newest pour is the one just added: keep it selected and highlighted.
+    if (! composition.segmentations.empty())
+        segmentsList.selectRow ((int) composition.segmentations.size() - 1);
     status.setText ("Poured " + juce::String ((int) pouredCount)
                         + " events into the second layer.",
                     juce::dontSendNotification);
@@ -1669,22 +1786,7 @@ void CompositionLabComponent::undoPoured()
     if (! hasComposition())
         return;
     auto& composition = document->composition();
-
-    // The in-memory batches are cleared by history/reload refreshes. Fall
-    // back to the segment record itself (the last poured segment) so Undo
-    // poured still removes the second-layer events, not just the dropdown row.
-    uint32_t segmentId = 0;
-    std::vector<guerrero::EventId> batchIds;
-    if (! pouredBatches.empty())
-    {
-        segmentId = pouredBatches.back().first;
-        batchIds = pouredBatches.back().second;
-    }
-    else if (! composition.segmentations.empty())
-    {
-        segmentId = composition.segmentations.back().id;
-    }
-    else
+    if (composition.segmentations.empty())
     {
         status.setText ("There is no pour to undo.", juce::dontSendNotification);
         return;
@@ -1692,22 +1794,14 @@ void CompositionLabComponent::undoPoured()
 
     const auto savedSecond = composition.secondLayer;
     const auto savedSegments = composition.segmentations;
-    const auto savedBatches = pouredBatches;
-    if (! pouredBatches.empty())
-        pouredBatches.pop_back();
 
-    const guerrero::Segmentation* segment = nullptr;
-    for (const auto& candidate : composition.segmentations)
-        if (candidate.id == segmentId) { segment = &candidate; break; }
-    if (segment != nullptr)
-        erasePouredEventsForSegment (composition, *segment, batchIds);
-    composition.segmentations.erase (
-        std::remove_if (composition.segmentations.begin(),
-                        composition.segmentations.end(),
-                        [segmentId] (const guerrero::Segmentation& candidate)
-                        { return candidate.id == segmentId; }),
-        composition.segmentations.end());
-    // Documents written before a batch could be recovered: once no segments
+    // The last segment is the last pour; it owns the second-layer events it
+    // poured (older documents without the ownership link fall back to matching
+    // the embedded shape).
+    const auto segment = composition.segmentations.back();
+    erasePouredEventsForSegment (composition, segment);
+    composition.segmentations.pop_back();
+    // Documents written before the ownership link existed: once no segments
     // remain, no second-layer event can belong to one either.
     if (composition.segmentations.empty())
         composition.secondLayer.clear();
@@ -1716,7 +1810,6 @@ void CompositionLabComponent::undoPoured()
     {
         composition.secondLayer = savedSecond;
         composition.segmentations = savedSegments;
-        pouredBatches = savedBatches;
         return;
     }
     refreshSegments();
@@ -1792,22 +1885,10 @@ void CompositionLabComponent::removeSelectedSegment()
     }
 
     auto& composition = document->composition();
-    const auto segment = composition.segmentations[(size_t) index];
-    const auto id = segment.id;
     const auto savedSecond = composition.secondLayer;
     const auto savedSegments = composition.segmentations;
-    const auto savedBatches = pouredBatches;
-    std::vector<guerrero::EventId> batchIds;
-    for (auto it = pouredBatches.begin(); it != pouredBatches.end(); ++it)
-    {
-        if (it->first != id)
-            continue;
-        batchIds = it->second;
-        pouredBatches.erase (it);
-        break;
-    }
 
-    erasePouredEventsForSegment (composition, segment, batchIds);
+    erasePouredEventsForSegment (composition, composition.segmentations[(size_t) index]);
     composition.segmentations.erase (composition.segmentations.begin() + index);
     if (composition.segmentations.empty())
         composition.secondLayer.clear();
@@ -1815,7 +1896,6 @@ void CompositionLabComponent::removeSelectedSegment()
     {
         composition.secondLayer = savedSecond;
         composition.segmentations = savedSegments;
-        pouredBatches = savedBatches;
         return;
     }
     refreshSegments();
@@ -1840,6 +1920,8 @@ void CompositionLabComponent::deleteSelectedEvent (bool secondLayer,
         return;
     }
     list.erase (it);
+    if (secondLayer)
+        forgetPouredEvent (composition, id);
     if (! recordDocumentChange ("Delete event"))
     {
         composition = saved;
@@ -2006,9 +2088,14 @@ void CompositionLabComponent::resized()
             removeSegmentButton.setBounds (row.take (
                 actionWidth (srf::labRemoveSegmentWidth)));
             deleteEventButton.setBounds (row.take (110));
-            segmentsBox.setBounds (row.take (200, false));
             y += row.finish();
         }
+
+        y += met::hairlineGap;
+        segmentsTitle.setBounds (left, y, usableWidth, srf::labSegmentHeaderRow);
+        y += srf::labSegmentHeaderRow + met::hairlineGap;
+        segmentsList.setBounds (left, y, usableWidth, srf::labSegmentListHeight);
+        y += srf::labSegmentListHeight;
 
         y += met::sectionGap;
         const int bodyTop = y;

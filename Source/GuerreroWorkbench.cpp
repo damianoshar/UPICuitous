@@ -1304,9 +1304,28 @@ namespace upic
 
         std::string failure;
         if (! document->editComposition (
-                [segments] (guerrero::Composition& c, std::string& why)
+                [segments] (guerrero::Composition& c, std::string& why) mutable
                 {
                     (void) why;
+                    // An unchanged segment definition keeps its poured-event
+                    // ownership; a redefined one starts without it.
+                    for (auto& segment : segments)
+                    {
+                        const auto it = std::find_if (
+                            c.segmentations.begin(), c.segmentations.end(),
+                            [&segment] (const guerrero::Segmentation& old)
+                            { return old.id == segment.id; });
+                        if (it == c.segmentations.end())
+                            continue;
+                        if (it->sourceStart == segment.sourceStart
+                            && it->sourceDuration == segment.sourceDuration
+                            && it->destinationStart == segment.destinationStart
+                            && it->destinationDuration == segment.destinationDuration
+                            && it->slotCount == segment.slotCount
+                            && it->relationship == segment.relationship
+                            && it->sourceVoices == segment.sourceVoices)
+                            segment.pouredEventIds = it->pouredEventIds;
+                    }
                     c.segmentations = segments;
                     return true;
                 }, failure))
@@ -1331,6 +1350,8 @@ namespace upic
                 {
                     (void) why;
                     c.secondLayer.clear();
+                    for (auto& segment : c.segmentations)
+                        segment.pouredEventIds.clear();
                     return true;
                 }, failure))
         {

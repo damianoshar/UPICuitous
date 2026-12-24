@@ -64,6 +64,23 @@ public:
     guerrero::EventId selectedEvent() const noexcept { return selectedEventId; }
     void clearSelection();
 
+    // The segment chosen in the Lab's segment list: its source/destination
+    // bands and the second-layer events it poured are highlighted. 0 = none.
+    void setSelectedSegment (guerrero::EventId segmentId)
+    {
+        if (selectedSegmentId != segmentId)
+        {
+            selectedSegmentId = segmentId;
+            repaint();
+        }
+    }
+    guerrero::EventId selectedSegment() const noexcept { return selectedSegmentId; }
+    // Headless checks select a poured event through the same path as a click.
+    void selectSecondLayerEventForTest (int index)
+    {
+        selectEvent (true, index);
+    }
+
     // Touch/mouse gesture entry points: shared by the desktop mouse handlers
     // and by the synthetic gesture checks.
     void pointerDown (int pointerIndex, juce::Point<float> pos);
@@ -108,6 +125,7 @@ private:
     void timerCallback() override;
     bool findEventAt (juce::Point<float> pos, bool& secondLayer, int& index) const;
     void selectEvent (bool secondLayer, int index);
+    const guerrero::Segmentation* findSelectedSegment() const;
     void beginPinch();
     void updatePinch();
 
@@ -152,6 +170,7 @@ private:
     double viewPitchZoom = 1.0, viewPitchOffset = 0.0;
     guerrero::EventId selectedEventId = 0;
     bool selectionSecondLayer = false;
+    guerrero::EventId selectedSegmentId = 0;
 
     // Gesture state: one-finger pan/tap/long-press and two-finger pan/pinch.
     std::map<int, juce::Point<float>> activePointers;
