@@ -85,8 +85,7 @@ void ScoreView::setComposition (const guerrero::Composition* newComposition)
     hoveredEvent = -1;
     if (changed)
     {
-        selectedEventId = 0;
-        selectionSecondLayer = false;
+        selection.clear();
         resetView();
     }
     computeExtents();
@@ -146,11 +145,20 @@ void ScoreView::panPitch (double fraction)
 
 void ScoreView::clearSelection()
 {
-    if (selectedEventId == 0 && ! selectionSecondLayer) return;
-    selectedEventId = 0;
-    selectionSecondLayer = false;
+    if (selection.empty()) return;
+    selection.clear();
     if (onSelectionChanged) onSelectionChanged();
     repaint();
+}
+
+bool ScoreView::isSelected (bool secondLayer, guerrero::EventId id) const
+{
+    return std::any_of (selection.begin(), selection.end(),
+                        [secondLayer, id] (const EventRef& ref)
+                        {
+                            return ref.secondLayer == secondLayer
+                                   && ref.id == id;
+                        });
 }
 
 int ScoreView::hitEventAt (float x, float y) const
@@ -223,23 +231,27 @@ juce::Rectangle<float> ScoreView::eventBounds (int index, bool secondLayer) cons
     return eventRect (events[(size_t) index]);
 }
 
-void ScoreView::selectEvent (bool secondLayer, int index)
+void ScoreView::selectEvent (bool secondLayer, int index, bool toggle)
 {
     if (composition == nullptr)
         return;
-    if (secondLayer)
+    const auto& list = secondLayer ? composition->secondLayer
+                                   : composition->events;
+    if (index < 0 || index >= (int) list.size())
+        return;
+    const EventRef ref{secondLayer, list[(size_t) index].id};
+    if (toggle)
     {
-        if (index < 0 || index >= (int) composition->secondLayer.size())
-            return;
-        selectedEventId = composition->secondLayer[(size_t) index].id;
-        selectionSecondLayer = true;
+        const auto it = std::find (selection.begin(), selection.end(), ref);
+        if (it != selection.end())
+            selection.erase (it);
+        else
+            selection.push_back (ref);
     }
     else
     {
-        if (index < 0 || index >= (int) composition->events.size())
-            return;
-        selectedEventId = composition->events[(size_t) index].id;
-        selectionSecondLayer = false;
+        selection.clear();
+        selection.push_back (ref);
     }
     if (onSelectionChanged)
         onSelectionChanged();
@@ -394,21 +406,26 @@ void ScoreView::computeExtents()
             break;
     }
 
-    // Drop a selection whose event disappeared after an edit.
-    if (selectedEventId != 0)
+    // Drop selected events that disappeared after an edit.
+    if (! selection.empty())
     {
-        const auto& list = selectionSecondLayer ? composition->secondLayer
-                                                 : composition->events;
-        const bool stillThere = std::any_of (
-            list.begin(), list.end(),
-            [this] (const guerrero::MusicalEvent& event)
-            { return event.id == selectedEventId; });
-        if (! stillThere)
+        auto stillThere = [this] (const EventRef& ref)
         {
-            selectedEventId = 0;
-            selectionSecondLayer = false;
-            if (onSelectionChanged) onSelectionChanged();
-        }
+            const auto& list = ref.secondLayer ? composition->secondLayer
+                                               : composition->events;
+            return std::any_of (
+                list.begin(), list.end(),
+                [&ref] (const guerrero::MusicalEvent& event)
+                { return event.id == ref.id; });
+        };
+        const auto before = selection.size();
+        selection.erase (
+            std::remove_if (selection.begin(), selection.end(),
+                            [&stillThere] (const EventRef& ref)
+                            { return ! stillThere (ref); }),
+            selection.end());
+        if (selection.size() != before && onSelectionChanged)
+            onSelectionChanged();
     }
     if (selectedSegmentId != 0)
     {
@@ -1043,8 +1060,7 @@ void ScoreView::paint (juce::Graphics& g)
                 g.setColour (juce::Colours::white);
                 g.drawRect (r.expanded (2.0f), 1.5f);
             }
-            if (! selectionSecondLayer && selectedEventId != 0
-                && event.id == selectedEventId)
+            if (isSelected (false, event.id))
             {
                 g.setColour (juce::Colour (0xffffd060));
                 g.drawRect (r.expanded (3.0f), 2.0f);
@@ -1107,8 +1123,7 @@ void ScoreView::paint (juce::Graphics& g)
                 continue;
             g.setColour (owned ? juce::Colour (0xffffc060) : layerColour);
             g.drawRect (r, owned ? 2.5f : 1.5f);
-            if (selectionSecondLayer && selectedEventId != 0
-                && event.id == selectedEventId)
+            if (isSelected (true, event.id))
             {
                 g.setColour (juce::Colour (0xffffd060));
                 g.drawRect (r.expanded (3.0f), 2.0f);
@@ -1170,16 +1185,30 @@ void ScoreView::paint (juce::Graphics& g)
     juce::String text;
     if (hoveredEvent >= 0 && hoveredEvent < (int) composition->events.size())
         text = eventText (composition->events[(size_t) hoveredEvent]);
-    else if (selectedEventId != 0)
+    else if (! selection.empty())
     {
-        const auto& list = selectionSecondLayer ? composition->secondLayer
-                                                 : composition->events;
-        for (const auto& event : list)
+        if (selection.size() == 1)
         {
-            if (event.id != selectedEventId) continue;
-            text = (selectionSecondLayer ? "2nd layer  " : juce::String())
-                   + eventText (event) + "   [Del: delete, drag: pan, wheel: zoom]";
-            break;
+            const auto& ref = selection.back();
+            const auto& list = ref.secondLayer ? composition->secondLayer
+                                               : composition->events;
+            for (const auto& event : list)
+            {
+                if (event.id != ref.id) continue;
+                text = (ref.secondLayer ? "2nd layer  " : juce::String())
+                       + eventText (event)
+                       + "   [Del: delete, Shift/Ctrl+tap: add, drag: pan, wheel: zoom]";
+                break;
+            }
+        }
+        else
+        {
+            int secondCount = 0;
+            for (const auto& ref : selection)
+                if (ref.secondLayer) ++secondCount;
+            text = juce::String ((int) selection.size())
+                   + " events selected (" + juce::String (secondCount)
+                   + " in the 2nd layer)   [Del: delete selection, Esc: clear]";
         }
     }
     else if (const auto* segment = findSelectedSegment())
@@ -1240,7 +1269,7 @@ void ScoreView::mouseExit (const juce::MouseEvent&)
 
 void ScoreView::mouseDown (const juce::MouseEvent& e)
 {
-    pointerDown (e.source.getIndex(), e.getPosition().toFloat());
+    pointerDown (e.source.getIndex(), e.getPosition().toFloat(), e.mods);
 }
 
 void ScoreView::mouseDrag (const juce::MouseEvent& e)
@@ -1258,7 +1287,8 @@ void ScoreView::mouseDoubleClick (const juce::MouseEvent&)
     resetView();
 }
 
-void ScoreView::pointerDown (int pointerIndex, juce::Point<float> pos)
+void ScoreView::pointerDown (int pointerIndex, juce::Point<float> pos,
+                             juce::ModifierKeys mods)
 {
     if (composition == nullptr)
         return;
@@ -1275,21 +1305,26 @@ void ScoreView::pointerDown (int pointerIndex, juce::Point<float> pos)
         pressStart = pos;
         pressTimeStart = viewTimeOffset;
         pressPitchStart = viewPitchOffset;
+        const bool toggle = mods.isShiftDown() || mods.isCtrlDown()
+                            || mods.isCommandDown();
 
         bool second = false;
         int hit = -1;
         if (findEventAt (pos, second, hit))
         {
-            selectEvent (second, hit);
-            longPressEventValid = true;
-            longPressEventSecond = second;
-            longPressEventId = second
-                                   ? composition->secondLayer[(size_t) hit].id
-                                   : composition->events[(size_t) hit].id;
-            longPressPos = pos;
-            startTimer (500);
+            selectEvent (second, hit, toggle);
+            if (! toggle)
+            {
+                longPressEventValid = true;
+                longPressEventSecond = second;
+                longPressEventId =
+                    second ? composition->secondLayer[(size_t) hit].id
+                           : composition->events[(size_t) hit].id;
+                longPressPos = pos;
+                startTimer (500);
+            }
         }
-        else
+        else if (! toggle)
         {
             clearSelection();
         }
@@ -1519,10 +1554,19 @@ bool ScoreView::keyPressed (const juce::KeyPress& key)
         return true;
     }
     if ((code == juce::KeyPress::deleteKey || code == juce::KeyPress::backspaceKey)
-        && hasSelection() && onDeleteEvent != nullptr)
+        && hasSelection())
     {
-        onDeleteEvent (selectionSecondLayer, selectedEventId);
-        return true;
+        if (selection.size() > 1 && onDeleteSelection != nullptr)
+        {
+            onDeleteSelection();
+            return true;
+        }
+        if (onDeleteEvent != nullptr)
+        {
+            const auto ref = selection.back();
+            onDeleteEvent (ref.secondLayer, ref.id);
+            return true;
+        }
     }
     if (code == juce::KeyPress::homeKey)
     {

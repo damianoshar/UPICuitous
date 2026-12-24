@@ -1614,6 +1614,9 @@ public:
             event.duration = guerrero::RationalBeatTime (1, 1);
             event.pitch = guerrero::QuarterTonePitch{72};
             composition.events.push_back (event);
+            event.id = 8;
+            event.startTime = guerrero::RationalBeatTime (2, 1);
+            composition.events.push_back (event);
 
             ScoreView view;
             view.setSize (800, 500);
@@ -1695,9 +1698,29 @@ public:
             view.pointerUp (0, eventCentre + juce::Point<float> (0.0f, 30.0f));
             check (view.activePointerCount() == 0, "pointers are released");
 
+            // Shift/Ctrl+tap toggles events into a multi-selection; Delete
+            // removes the selected set through onDeleteSelection.
+            const auto secondCentre = view.eventBounds (1).getCentre();
+            view.pointerDown (
+                0, secondCentre,
+                juce::ModifierKeys (juce::ModifierKeys::shiftModifier));
+            view.pointerUp (0, secondCentre);
+            check (view.selectedEventCount() == 2 && view.selectedEvent() == 8,
+                   "shift tap adds an event to the selection");
+            bool deletedSet = false;
+            view.onDeleteSelection = [&deletedSet] { deletedSet = true; };
+            view.keyPressed (juce::KeyPress (juce::KeyPress::deleteKey));
+            check (deletedSet, "Delete key deletes the selected set");
+            view.pointerDown (
+                0, secondCentre,
+                juce::ModifierKeys (juce::ModifierKeys::shiftModifier));
+            view.pointerUp (0, secondCentre);
+            check (view.selectedEventCount() == 1 && view.selectedEvent() == 7,
+                   "shift tap toggles an event out of the selection");
+
             if (ok)
                 std::cout << "gestures: tap, drag pan, pinch, two-finger pan, "
-                             "double-tap reset, long press"
+                             "double-tap reset, long press, multi-select"
                           << std::endl;
             else
                 setApplicationReturnValue (1);

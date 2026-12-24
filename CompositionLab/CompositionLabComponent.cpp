@@ -361,6 +361,8 @@ CompositionLabComponent::CompositionLabComponent()
     secondLayerBtn.onClick = [this]
     {
         scoreView.setShowSecondLayer (secondLayerBtn.getToggleState());
+        if (secondLayerBtn.getToggleState())
+            syncSegmentSelectionFromScore();
     };
 
     voiceFilterBox.addItem ("All voices", 1);
@@ -671,13 +673,9 @@ CompositionLabComponent::CompositionLabComponent()
     removeSegmentButton.onClick = [this] { removeSelectedSegment(); };
 
     deleteEventButton.setEnabled (false);
-    deleteEventButton.setTooltip ("Delete the selected event from the document (Del)");
-    deleteEventButton.onClick = [this]
-    {
-        if (scoreView.hasSelection())
-            deleteSelectedEvent (scoreView.selectedIsSecondLayer(),
-                                 scoreView.selectedEvent());
-    };
+    deleteEventButton.setTooltip (
+        "Delete the selected event(s) from the document (Del)");
+    deleteEventButton.onClick = [this] { deleteSelectedEvents(); };
     scoreView.onSelectionChanged = [this]
     {
         deleteEventButton.setEnabled (scoreView.hasSelection());
@@ -687,6 +685,7 @@ CompositionLabComponent::CompositionLabComponent()
     {
         deleteSelectedEvent (secondLayer, id);
     };
+    scoreView.onDeleteSelection = [this] { deleteSelectedEvents(); };
 
     zoomTimeOutButton.setTooltip ("Zoom out in time");
     zoomTimeInButton.setTooltip ("Zoom in in time");
@@ -1901,6 +1900,63 @@ void CompositionLabComponent::removeSelectedSegment()
     refreshSegments();
     status.setText ("Removed segment " + juce::String (index + 1),
                     juce::dontSendNotification);
+}
+
+void CompositionLabComponent::deleteSelectedEvents()
+{
+    if (! hasComposition() || ! scoreView.hasSelection())
+        return;
+    const auto selected = scoreView.selectedEvents();
+    auto& composition = document->composition();
+    const auto saved = composition;
+    int deleted = 0;
+    int deletedSecond = 0;
+    for (const auto& ref : selected)
+    {
+        auto& list = ref.secondLayer ? composition.secondLayer
+                                     : composition.events;
+        const auto it = std::find_if (
+            list.begin(), list.end(),
+            [&ref] (const guerrero::MusicalEvent& event)
+            { return event.id == ref.id; });
+        if (it == list.end())
+            continue;
+        list.erase (it);
+        if (ref.secondLayer)
+        {
+            forgetPouredEvent (composition, ref.id);
+            ++deletedSecond;
+        }
+        ++deleted;
+    }
+    if (deleted == 0)
+    {
+        scoreView.clearSelection();
+        return;
+    }
+    const juce::String label = deleted == 1 ? "Delete event" : "Delete events";
+    if (! recordDocumentChange (label))
+    {
+        composition = saved;
+        return;
+    }
+    scoreView.clearSelection();
+    refreshVoiceFilter();
+    refreshMeasureBoxes();
+    refreshSegments();
+    syncHistoryButtons();
+
+    juce::String message;
+    if (deleted == 1)
+        message = deletedSecond ? "Deleted a second-layer event"
+                                : "Deleted an event";
+    else
+        message = "Deleted " + juce::String (deleted) + " events"
+                  + (deletedSecond > 0
+                         ? " (" + juce::String (deletedSecond)
+                               + " in the 2nd layer)"
+                         : juce::String());
+    status.setText (message, juce::dontSendNotification);
 }
 
 void CompositionLabComponent::deleteSelectedEvent (bool secondLayer,

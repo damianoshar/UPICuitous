@@ -53,15 +53,35 @@ public:
     // 0..1 across the score's time range; negative hides the playhead.
     void setPlayhead (double fraction) { playhead = fraction; repaint(); }
 
-    // M41: navigation (zoom/pan) and event selection/delete.
+    // M41/W2: navigation (zoom/pan) and multi-event selection/delete.
+    struct EventRef
+    {
+        bool secondLayer = false;
+        guerrero::EventId id = 0;
+        bool operator== (const EventRef& other) const noexcept
+        {
+            return secondLayer == other.secondLayer && id == other.id;
+        }
+    };
     void resetView();
     void zoomTime (double factor);
     void zoomPitch (double factor);
     void panTime (double fraction);
     void panPitch (double fraction);
-    bool hasSelection() const noexcept { return selectedEventId != 0; }
-    bool selectedIsSecondLayer() const noexcept { return selectionSecondLayer; }
-    guerrero::EventId selectedEvent() const noexcept { return selectedEventId; }
+    bool hasSelection() const noexcept { return ! selection.empty(); }
+    bool selectedIsSecondLayer() const noexcept
+    {
+        return ! selection.empty() && selection.back().secondLayer;
+    }
+    guerrero::EventId selectedEvent() const noexcept
+    {
+        return selection.empty() ? 0 : selection.back().id;
+    }
+    int selectedEventCount() const noexcept { return (int) selection.size(); }
+    const std::vector<EventRef>& selectedEvents() const noexcept
+    {
+        return selection;
+    }
     void clearSelection();
 
     // The segment chosen in the Lab's segment list: its source/destination
@@ -80,10 +100,16 @@ public:
     {
         selectEvent (true, index);
     }
+    void selectEventForTest (bool secondLayer, int index, bool toggle = false)
+    {
+        selectEvent (secondLayer, index, toggle);
+    }
 
     // Touch/mouse gesture entry points: shared by the desktop mouse handlers
-    // and by the synthetic gesture checks.
-    void pointerDown (int pointerIndex, juce::Point<float> pos);
+    // and by the synthetic gesture checks. `mods` carries Shift/Ctrl for a
+    // modifier tap that toggles an event in the multi-selection.
+    void pointerDown (int pointerIndex, juce::Point<float> pos,
+                      juce::ModifierKeys mods = juce::ModifierKeys());
     void pointerMove (int pointerIndex, juce::Point<float> pos);
     void pointerUp (int pointerIndex, juce::Point<float> pos);
 
@@ -97,6 +123,7 @@ public:
 
     std::function<void()> onSelectionChanged;
     std::function<void (bool secondLayer, guerrero::EventId id)> onDeleteEvent;
+    std::function<void()> onDeleteSelection;
     std::function<void (bool secondLayer, guerrero::EventId id)> onLongPressEvent;
 
     void paint (juce::Graphics& g) override;
@@ -124,7 +151,8 @@ private:
     void computeExtents();
     void timerCallback() override;
     bool findEventAt (juce::Point<float> pos, bool& secondLayer, int& index) const;
-    void selectEvent (bool secondLayer, int index);
+    void selectEvent (bool secondLayer, int index, bool toggle = false);
+    bool isSelected (bool secondLayer, guerrero::EventId id) const;
     const guerrero::Segmentation* findSelectedSegment() const;
     void beginPinch();
     void updatePinch();
@@ -168,8 +196,7 @@ private:
     // M41: view window and selection.
     double viewTimeZoom = 1.0, viewTimeOffset = 0.0;
     double viewPitchZoom = 1.0, viewPitchOffset = 0.0;
-    guerrero::EventId selectedEventId = 0;
-    bool selectionSecondLayer = false;
+    std::vector<EventRef> selection;
     guerrero::EventId selectedSegmentId = 0;
 
     // Gesture state: one-finger pan/tap/long-press and two-finger pan/pinch.

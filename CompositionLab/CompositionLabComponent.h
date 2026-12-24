@@ -163,6 +163,34 @@ public:
     {
         return scoreView.selectedSegment();
     }
+    bool selectEventInScoreForTest (bool secondLayer, int index,
+                                    bool toggle = false)
+    {
+        if (! hasComposition())
+            return false;
+        const auto& composition = document->composition();
+        const int count = secondLayer ? (int) composition.secondLayer.size()
+                                      : (int) composition.events.size();
+        if (index < 0 || index >= count)
+            return false;
+        scoreView.selectEventForTest (secondLayer, index, toggle);
+        return true;
+    }
+    int scoreSelectionCountForTest() const
+    {
+        return scoreView.selectedEventCount();
+    }
+    guerrero::EventId selectedEventInScoreForTest() const
+    {
+        return scoreView.selectedEvent();
+    }
+    bool deleteSelectedEventsForTest()
+    {
+        if (! scoreView.hasSelection())
+            return false;
+        deleteSelectedEvents();
+        return ! scoreView.hasSelection();
+    }
     bool selectSecondLayerEventInScoreForTest (int index)
     {
         if (! hasComposition() || index < 0
@@ -198,6 +226,7 @@ private:
     void dumpSample();
     void undoPoured();
     void deleteSelectedEvent (bool secondLayer, guerrero::EventId id);
+    void deleteSelectedEvents();
     void previewSample();
     void removeSelectedSegment();
     bool makeSample (guerrero::Segmentation& sample);

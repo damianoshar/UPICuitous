@@ -4778,6 +4778,94 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
                             == (int) secondIds.size(),
                  "Lab pour: document undo restores the poured segment and its events");
         lab3.reset();
+
+        // Multi-selection: Shift/Ctrl tap builds a set, Delete removes the whole
+        // set in one undo revision.
+        upic::GuerreroDocument doc4;
+        doc4.setComposition (seed);
+        auto lab4 = std::make_unique<CompositionLabComponent>();
+        lab4->setSize (1280, 800);
+        lab4->setDocument (&doc4);
+        t.check (lab4->selectEventInScoreForTest (false, 0)
+                     && lab4->selectEventInScoreForTest (false, 1, true)
+                     && lab4->selectEventInScoreForTest (false, 2, true)
+                     && lab4->scoreSelectionCountForTest() == 3,
+                 "Lab multi-select: toggling adds events to the selection");
+        t.check (lab4->selectEventInScoreForTest (false, 2, true)
+                     && lab4->scoreSelectionCountForTest() == 2
+                     && lab4->selectedEventInScoreForTest() == 2,
+                 "Lab multi-select: toggling an event again removes it");
+        const auto revBeforeMulti = doc4.revision();
+        const auto undoBeforeMulti = doc4.undoCount();
+        t.check (lab4->deleteSelectedEventsForTest(),
+                 "Lab multi-select: delete removes the selected set",
+                 lab4->statusTextForTest());
+        {
+            const auto afterMulti = doc4.composition();
+            const bool keptOthers = std::all_of (
+                afterMulti.events.begin(), afterMulti.events.end(),
+                [] (const guerrero::MusicalEvent& event)
+                { return event.id != 1 && event.id != 2; });
+            t.check (afterMulti.events.size() == 14 && keptOthers
+                         && doc4.revision() == revBeforeMulti + 1
+                         && doc4.undoCount() == undoBeforeMulti + 1,
+                     "Lab multi-select: the delete is one undo revision",
+                     "events " + juce::String ((int) afterMulti.events.size())
+                         + " rev " + juce::String ((int) doc4.revision()));
+        }
+        lab4->undoDocument();
+        t.check (doc4.composition().events.size() == 16
+                     && doc4.composition().events[0].id == 1
+                     && doc4.composition().events[1].id == 2,
+                 "Lab multi-select: undo restores the whole deleted set");
+        lab4.reset();
+
+        // Multi-selection across second-layer segments prunes both owners and
+        // is undone as one revision.
+        upic::GuerreroDocument doc5;
+        doc5.setComposition (two);
+        auto lab5 = std::make_unique<CompositionLabComponent>();
+        lab5->setSize (1280, 800);
+        lab5->setDocument (&doc5);
+        t.check (lab5->selectEventInScoreForTest (true, 0)
+                     && lab5->selectEventInScoreForTest (true, 2, true)
+                     && lab5->scoreSelectionCountForTest() == 2
+                     && lab5->selectedSegmentRowForTest() == 1
+                     && lab5->selectedSegmentInScoreForTest() == 2,
+                 "Lab multi-select: a second-layer set syncs the owning segment row");
+        const auto revBeforeLayerMulti = doc5.revision();
+        const auto undoBeforeLayerMulti = doc5.undoCount();
+        t.check (lab5->deleteSelectedEventsForTest(),
+                 "Lab multi-select: delete removes the second-layer set",
+                 lab5->statusTextForTest());
+        {
+            const auto afterLayer = doc5.composition();
+            t.check (afterLayer.secondLayer.size() == 2
+                         && afterLayer.secondLayer[0].id == 102
+                         && afterLayer.secondLayer[1].id == 202
+                         && afterLayer.segmentations[0].pouredEventIds
+                                == std::vector<guerrero::EventId>{102}
+                         && afterLayer.segmentations[1].pouredEventIds
+                                == std::vector<guerrero::EventId>{202}
+                         && lab5->segmentPouredCountForTest (0) == 1
+                         && lab5->segmentPouredCountForTest (1) == 1
+                         && doc5.revision() == revBeforeLayerMulti + 1
+                         && doc5.undoCount() == undoBeforeLayerMulti + 1
+                         && afterLayer.validate(),
+                     "Lab multi-select: the delete prunes every owner in one revision",
+                     afterLayer.getValidationErrors().empty()
+                         ? juce::String() : juce::String (afterLayer.getValidationErrors().front()));
+        }
+        lab5->undoDocument();
+        t.check (doc5.composition().secondLayer.size() == 4
+                     && doc5.composition().segmentations[0].pouredEventIds
+                            == std::vector<guerrero::EventId>{101, 102}
+                     && doc5.composition().segmentations[1].pouredEventIds
+                            == std::vector<guerrero::EventId>{201, 202}
+                     && lab5->segmentPouredCountForTest (0) == 2
+                     && lab5->segmentPouredCountForTest (1) == 2,
+                 "Lab multi-select: undo restores the second-layer set and ownership");
+        lab5.reset();
     }
 
     // --- Phase 4: one audio owner for the lab's audition --------------------
