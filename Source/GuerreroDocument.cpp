@@ -322,6 +322,13 @@ namespace upic
                 h.integer ((std::uint64_t) r.materials.size());
                 for (const auto material : r.materials)
                     h.integer (material);
+                h.integer (r.selectionStart.has_value() ? 1 : 0);
+                if (r.selectionStart.has_value()
+                    && r.selectionEnd.has_value())
+                {
+                    h.rational (*r.selectionStart);
+                    h.rational (*r.selectionEnd);
+                }
                 h.integer (r.outputHash);
             }
 

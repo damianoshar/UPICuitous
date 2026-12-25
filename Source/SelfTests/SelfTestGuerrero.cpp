@@ -3451,6 +3451,20 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
         record.outputHash = 1;
         reductions.reductions = {record};
         differs (reductions, "Guerrero identity: a reduction changes the identity");
+        auto selectedReductions = reductions;
+        selectedReductions.reductions[0].selectionStart =
+            guerrero::RationalBeatTime (1, 1);
+        selectedReductions.reductions[0].selectionEnd =
+            guerrero::RationalBeatTime (3, 1);
+        doc.setComposition (reductions);
+        const auto plainReductionIdentity = doc.identity();
+        doc.setComposition (selectedReductions);
+        t.check (doc.identity() != plainReductionIdentity,
+                 "Guerrero identity: a reduction selection range changes the identity");
+        const auto reductionSummary =
+            upic::GuerreroWorkbench::layersSummary (selectedReductions);
+        t.check (reductionSummary.contains ("selection 1.00..3.00"),
+                 "Guerrero layers: the summary shows the reduction selection range");
 
         auto modulations = base;
         guerrero::ModulationRecord modulation;
@@ -6501,6 +6515,10 @@ void upic::runLabLivePreviewChecks (SelfTest& t)
                             == guerrero::RationalBeatTime (8, 1)
                      && doc.composition().reductions[0].destinationDuration
                             == guerrero::RationalBeatTime (1, 1)
+                     && doc.composition().reductions[0].selectionStart
+                            == guerrero::RationalBeatTime (0, 1)
+                     && doc.composition().reductions[0].selectionEnd
+                            == guerrero::RationalBeatTime (4, 1)
                      && ! red.hasPreview()
                      && lab->scoreViewForTest().previewEventCountForTest() == 0,
                  "W3 Reduce: Apply commits the preview and its record as one shared-history step",
@@ -6522,6 +6540,10 @@ void upic::runLabLivePreviewChecks (SelfTest& t)
                                 == record.destinationStart
                          && loaded.composition.reductions[0].destinationDuration
                                 == record.destinationDuration
+                         && loaded.composition.reductions[0].selectionStart
+                                == record.selectionStart
+                         && loaded.composition.reductions[0].selectionEnd
+                                == record.selectionEnd
                          && loaded.composition.reductions[0].outputHash
                                 == record.outputHash,
                      "W3 Reduce: the reduction record round-trips through the V8 composition codec",

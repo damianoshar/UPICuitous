@@ -428,6 +428,8 @@ guerrero::ReductionRecord ReductionPanel::makeRecord (
     readSelection (selection, false, ignored);
     record.voices = selection.voices;
     record.materials = selection.materials;
+    record.selectionStart = selection.startBeat;
+    record.selectionEnd = selection.endBeat;
     return record;
 }
 

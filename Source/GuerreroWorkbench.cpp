@@ -1851,11 +1851,18 @@ namespace upic
                     case guerrero::ReductionKind::Migration:
                         kind = "migration"; break;
                 }
-                line ("  " + juce::String ((int) r.id) + " " + juce::String (r.name)
+                juce::String row = "  " + juce::String ((int) r.id) + " "
+                      + juce::String (r.name)
                       + " (" + kind + ") "
                       + juce::String ((int) r.sourceEvents) + "->"
                       + juce::String ((int) r.resultEvents) + " events, "
-                      + juce::String ((int) r.targetVoices) + " target voices");
+                      + juce::String ((int) r.targetVoices) + " target voices";
+                if (r.selectionStart.has_value()
+                    && r.selectionEnd.has_value())
+                    row << " selection "
+                        << juce::String (r.selectionStart->toDouble(), 2)
+                        << ".." << juce::String (r.selectionEnd->toDouble(), 2);
+                line (row);
             }
 
         line ("Modulations");
