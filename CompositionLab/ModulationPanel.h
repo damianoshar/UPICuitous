@@ -1,9 +1,10 @@
 #pragma once
 
-// The modulation panel: apply an A3-family operation (transpose, invert,
-// retrograde, scale, offset, dynamics, material) to a selection of the
-// document's events. Applies immediately and keeps a session undo of the
-// previous event list.
+// The modulation panel: preview and apply an A3-family operation (transpose,
+// invert, retrograde, scale, offset, dynamics, material, fractal) to a
+// selection of the document's events. Changing a value refreshes the preview
+// overlay without editing the document; Apply commits one document-history
+// step and the panel's Undo button uses that shared history.
 
 #include <JuceHeader.h>
 
@@ -11,7 +12,9 @@
 #include "guerrero/core/Modulation.h"
 #include "guerrero/core/Types.h"
 
+#include <cstddef>
 #include <functional>
+#include <string>
 #include <vector>
 
 class ModulationPanel : public juce::Component
@@ -21,16 +24,50 @@ public:
 
     void setComposition (guerrero::Composition* composition);
 
+    const std::vector<guerrero::MusicalEvent>* previewEvents() const;
+    std::size_t previewAffectedCount() const noexcept;
+    bool hasPreview() const noexcept { return previewActive; }
+
+    // A document change from another panel or the history clears the overlay
+    // without touching this panel's status line.
+    void discardPreview();
+
+    std::function<void()> onPreviewChanged;
     std::function<void (const juce::String&)> onDocumentChanged;
+    std::function<void()> onUndoRequested;
+
+    // Headless checks drive the same controls the UI uses.
+    bool setOperationForTest (int kindIndex);
+    bool setAmountForTest (double value, bool flush = true);
+    bool setCentreForTest (double value, bool flush = true);
+    bool setMaterialForTest (double value, bool flush = true);
+    bool setVoicesForTest (const juce::StringArray& items, bool flush = true);
+    bool setMaterialsForTest (const juce::StringArray& items, bool flush = true);
+    bool setBeatRangeForTest (double fromBeat, double toBeat, bool flush = true);
+    bool clearBeatRangeForTest (bool flush = true);
+    void flushPreviewForTest() { previewScheduler.flush(); }
+    bool isPreviewPendingForTest() const { return previewScheduler.isPending(); }
+    void applyForTest() { apply(); }
+    void cancelPreviewForTest() { cancelPreview(); }
+    void pressUndoForTest() { undo(); }
+    juce::String statusTextForTest() const { return status.getText(); }
 
     void resized() override;
     void paint (juce::Graphics& g) override;
 
 private:
     void updateFields();
+    void requestPreview();
+    void refreshPreviewNow();
+    void notifyPreviewChanged();
+    bool prepareOperation (guerrero::ModulationSpec& spec,
+                           guerrero::EventSelection& selection,
+                           juce::String& error);
+    bool readSelection (guerrero::EventSelection& selection,
+                        juce::String& error);
     void apply();
+    void cancelPreview();
     void undo();
-    bool readSelection (guerrero::EventSelection& selection);
 
     juce::Label title;
     compositionlab::ui::LabChoiceField operationField {"Operation"};
@@ -50,16 +87,14 @@ private:
                                                 1.0, 2, "beats"};
 
     juce::TextButton applyButton {"Apply to document"};
-    juce::TextButton undoButton {"Undo last"};
+    juce::TextButton cancelButton {"Cancel"};
+    juce::TextButton undoButton {"Undo"};
     juce::Label status;
 
     guerrero::Composition* composition = nullptr;
-    struct UndoEntry
-    {
-        std::vector<guerrero::MusicalEvent> events;
-        std::size_t modulationCount = 0;
-    };
-    std::vector<UndoEntry> undoStack;
+    guerrero::ModulationResult previewResult;
+    bool previewActive = false;
+    compositionlab::ui::LabPreviewScheduler previewScheduler;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ModulationPanel)
 };

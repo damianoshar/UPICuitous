@@ -326,6 +326,7 @@ int upic::runSelfTest()
     upic::runGuerreroScheduleChecks (t); // the event scheduler's timing core
     upic::runGuerreroProjectionChecks (t); // threads -> host arcs
     upic::runGeneratorSidebarChecks (t);   // W7 Performance generator sidebar
+    upic::runLabLivePreviewChecks (t);     // W3 live previews and shared undo
 #endif
     // R1.3 last: the overlay suite opens the audio device selector and
     // refreshes the MIDI device list, and nothing after it should see that.

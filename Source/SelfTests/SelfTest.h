@@ -175,6 +175,7 @@ namespace upic
     void runGuerreroScheduleChecks (SelfTest& t); // the event scheduler's timing core
     void runGuerreroProjectionChecks (SelfTest& t); // threads -> host arcs
     void runGeneratorSidebarChecks (SelfTest& t);    // W7 generator sidebar
+    void runLabLivePreviewChecks (SelfTest& t);      // W3 live previews and shared undo
 
     // Runs every check and returns the number of failures (0 = all passed).
     // The log of the run is written to <temp>/upic_selftest.txt.

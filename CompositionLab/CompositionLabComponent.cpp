@@ -469,6 +469,10 @@ CompositionLabComponent::CompositionLabComponent()
     {
         scoreView.setPreviewEvents (generatorPanel.previewEvents());
     };
+    modulationPanel.onPreviewChanged = [this]
+    {
+        scoreView.setPreviewEvents (modulationPanel.previewEvents());
+    };
     auto refreshDocument = [this] (const juce::String& label)
     {
         if (! recordDocumentChange (label))
@@ -478,6 +482,10 @@ CompositionLabComponent::CompositionLabComponent()
         scoreView.setComposition (&composition);
         // A document change clears any preview: the stale pink outline must
         // not look like a second copy of the events that were just edited.
+        generatorPanel.discardPreview();
+        modulationPanel.discardPreview();
+        reductionPanel.discardPreview();
+        stationPanel.discardPreview();
         scoreView.setPreviewEvents (nullptr);
         refreshVoiceFilter();
         refreshMeasureBoxes();
@@ -499,6 +507,9 @@ CompositionLabComponent::CompositionLabComponent()
     };
     reductionPanel.onDocumentChanged = refreshDocument;
     stationPanel.onDocumentChanged = refreshDocument;
+    modulationPanel.onUndoRequested = [this] { undoDocument(); };
+    reductionPanel.onUndoRequested = [this] { undoDocument(); };
+    stationPanel.onUndoRequested = [this] { undoDocument(); };
 
     setWantsKeyboardFocus (true);
     undoButton.setTooltip ("Undo the last document change (Ctrl+Z)");
@@ -775,13 +786,13 @@ void CompositionLabComponent::syncDocumentViews (bool clearPreview)
 
     // Every panel and view reads the shared document's composition in place.
     auto& composition = document->composition();
+    scoreView.setComposition (&composition);
     generatorPanel.setComposition (&composition);
     modulationPanel.setComposition (&composition);
     reductionPanel.setComposition (&composition);
     stationPanel.setComposition (&composition);
     exportPanel.setComposition (&composition);
     voicePanel.setComposition (&composition);
-    scoreView.setComposition (&composition);
     if (clearPreview)
         scoreView.setPreviewEvents (nullptr);
     refreshVoiceFilter();

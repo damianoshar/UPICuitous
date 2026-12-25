@@ -1,9 +1,9 @@
 #pragma once
 
 // The reduction panel: voice condensation, region compression, basins and
-// material migration over a selection. A preview is drawn over the score; Apply
-// replaces the document's events and appends a provenance record. Undo restores
-// both the events and the record list.
+// material migration over a selection. Changing a value refreshes the preview
+// overlay automatically; Apply replaces the document's events and appends a
+// provenance record as one shared-history step. Undo uses that history.
 
 #include <JuceHeader.h>
 
@@ -13,6 +13,7 @@
 #include "guerrero/reduction/Reduction.h"
 
 #include <functional>
+#include <string>
 #include <vector>
 
 class ReductionPanel : public juce::Component
@@ -23,20 +24,37 @@ public:
     void setComposition (guerrero::Composition* composition);
 
     const std::vector<guerrero::MusicalEvent>* previewEvents() const;
+    std::size_t previewAffectedCount() const noexcept;
+    bool hasPreview() const noexcept { return previewActive; }
+
+    // A document change from another panel or the history clears the overlay
+    // without touching this panel's status line.
+    void discardPreview();
 
     std::function<void()> onPreviewChanged;
     std::function<void (const juce::String&)> onDocumentChanged;
+    std::function<void()> onUndoRequested;
+
+    // Headless checks drive the same controls the UI uses.
+    bool setOperationForTest (int operationId, bool flush = true);
+    bool setNumberForTest (const juce::String& key, double value,
+                           bool flush = true);
+    bool setToggleForTest (const juce::String& key, bool value,
+                           bool flush = true);
+    bool setVoicesForTest (const juce::StringArray& items, bool flush = true);
+    bool setMaterialsForTest (const juce::StringArray& items, bool flush = true);
+    bool clearBeatRangeForTest (bool flush = true);
+    void flushPreviewForTest() { previewScheduler.flush(); }
+    bool isPreviewPendingForTest() const { return previewScheduler.isPending(); }
+    void applyForTest() { apply(); }
+    void cancelPreviewForTest() { clearPreview(); }
+    void pressUndoForTest() { undo(); }
+    juce::String statusTextForTest() const { return status.getText(); }
 
     void resized() override;
     void paint (juce::Graphics& g) override;
 
 private:
-    struct UndoEntry
-    {
-        std::vector<guerrero::MusicalEvent> events;
-        std::size_t reductionCount = 0;
-    };
-
     guerrero::ReductionKind selectedKind() const;
     void updateFields();
     bool commitFields (std::string& error);
@@ -45,6 +63,9 @@ private:
     guerrero::reduction::ReductionResult compute();
     guerrero::ReductionRecord makeRecord (
         const guerrero::reduction::ReductionResult& result);
+    void requestPreview();
+    void refreshPreviewNow();
+    void notifyPreviewChanged();
     void preview();
     void apply();
     void undo();
@@ -84,14 +105,14 @@ private:
 
     juce::TextButton previewButton {"Preview"};
     juce::TextButton applyButton {"Apply"};
-    juce::TextButton undoButton {"Undo last"};
-    juce::TextButton clearButton {"Clear"};
+    juce::TextButton undoButton {"Undo"};
+    juce::TextButton clearButton {"Cancel"};
     juce::Label status;
 
     guerrero::Composition* composition = nullptr;
     guerrero::reduction::ReductionResult previewResult;
-    bool hasPreview = false;
-    std::vector<UndoEntry> undoStack;
+    bool previewActive = false;
+    compositionlab::ui::LabPreviewScheduler previewScheduler;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ReductionPanel)
 };

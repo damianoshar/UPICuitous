@@ -48,9 +48,16 @@ GeneratorLabPanel::GeneratorLabPanel()
 {
     registry = guerrero::generator::GeneratorRegistry::builtins();
 
+    previewScheduler.onUpdating = [this]
+    {
+        status.setText ("Preview updating...", juce::dontSendNotification);
+    };
+    previewScheduler.onPreview = [this] { refreshPreviewNow(); };
+
     title.setText ("Generator lab", juce::dontSendNotification);
     title.setFont (juce::Font (juce::FontOptions (16.0f)));
-    title.setColour (juce::Label::textColourId, juce::Colours::white);
+    title.setColour (juce::Label::textColourId,
+                     compositionlab::ui::labTextColour());
     addAndMakeVisible (title);
 
     for (const auto& id : registry.ids())
@@ -61,28 +68,36 @@ GeneratorLabPanel::GeneratorLabPanel()
     addAndMakeVisible (generatorField);
 
     summary.setFont (juce::Font (juce::FontOptions (11.5f)));
-    summary.setColour (juce::Label::textColourId, juce::Colour (0xffb8bdc8));
+    summary.setColour (juce::Label::textColourId,
+                       compositionlab::ui::labDimTextColour());
     summary.setJustificationType (juce::Justification::topLeft);
     addAndMakeVisible (summary);
 
     seedField.setCaptionWidth (40);
     seedField.setValue (12345.0);
-    seedField.onValueChanged = [this] { if (autoPreview) runPreview(); };
+    seedField.onValueChanged = [this]
+    {
+        if (autoPreview && ! suppressPreview)
+            requestPreview();
+    };
     addAndMakeVisible (seedField);
 
     addAndMakeVisible (viewport);
     viewport.setViewedComponent (&content, false);
     viewport.setScrollBarsShown (true, false);
 
-    runButton.onClick = [this] { runPreview(); };
+    runButton.onClick = [this] { previewScheduler.flush(); };
     sendButton.onClick = [this] { sendToDocument(); };
     clearButton.onClick = [this] { clearPreview(); };
+    cancelButton.onClick = [this] { cancelPreview(); };
     addAndMakeVisible (runButton);
     addAndMakeVisible (sendButton);
     addAndMakeVisible (clearButton);
+    addAndMakeVisible (cancelButton);
 
     status.setFont (juce::Font (juce::FontOptions (11.5f)));
-    status.setColour (juce::Label::textColourId, juce::Colour (0xffc8ccd6));
+    status.setColour (juce::Label::textColourId,
+                      compositionlab::ui::labDimTextColour());
     status.setJustificationType (juce::Justification::topLeft);
     status.setText ("Changing a value refreshes the preview; send it to the document when ready.",
                     juce::dontSendNotification);
@@ -90,32 +105,65 @@ GeneratorLabPanel::GeneratorLabPanel()
     addAndMakeVisible (status);
 
     rebuildForGenerator();
+    previewScheduler.flush();
 }
 
 void GeneratorLabPanel::setComposition (guerrero::Composition* newComposition)
 {
     composition = newComposition;
+    discardPreview();
 }
 
-void GeneratorLabPanel::selectGenerator (const juce::String& id)
+void GeneratorLabPanel::discardPreview()
+{
+    const bool pending = previewScheduler.isPending();
+    const bool hadPreview = previewActive;
+    previewScheduler.cancel();
+    previewActive = false;
+    previewValid = false;
+    previewResult = {};
+    if (pending && status.getText().startsWith ("Preview updating"))
+        status.setText ("Preview cancelled.", juce::dontSendNotification);
+    if (hadPreview)
+        notifyPreviewChanged();
+}
+
+void GeneratorLabPanel::notifyPreviewChanged()
+{
+    if (onPreviewChanged)
+        onPreviewChanged();
+}
+
+void GeneratorLabPanel::requestPreview()
+{
+    previewValid = false;
+    previewScheduler.request();
+}
+
+void GeneratorLabPanel::selectGenerator (const juce::String& id, bool flush)
 {
     for (int i = 0; i < generatorField.getComboBox().getNumItems(); ++i)
     {
         if (generatorField.getComboBox().getItemText (i) == id)
         {
-            generatorField.setSelectedId (i + 1);
+            generatorField.setSelectedId (i + 1, juce::dontSendNotification);
             rebuildForGenerator();
+            if (flush)
+                previewScheduler.flush();
             return;
         }
     }
 }
 
-bool GeneratorLabPanel::setParameterNumber (const std::string& key, double value)
+bool GeneratorLabPanel::setParameterNumber (const std::string& key, double value,
+                                            bool flush)
 {
     for (auto& row : rows)
         if (row.key == key && row.number != nullptr)
         {
             row.number->setValue (value, true);
+            if (flush)
+                previewScheduler.flush();
             return true;
         }
     return false;
@@ -130,7 +178,7 @@ std::vector<std::string> GeneratorLabPanel::sliderStepProblems()
     const int previous = generatorField.getSelectedId();
     for (int i = 1; i <= generatorField.getComboBox().getNumItems(); ++i)
     {
-        generatorField.setSelectedId (i);
+        generatorField.setSelectedId (i, juce::dontSendNotification);
         rebuildForGenerator();
         for (const auto& row : rows)
             if (row.number != nullptr)
@@ -141,21 +189,23 @@ std::vector<std::string> GeneratorLabPanel::sliderStepProblems()
                                         + "/" + row.key);
             }
     }
-    generatorField.setSelectedId (previous);
+    generatorField.setSelectedId (previous, juce::dontSendNotification);
     suppressPreview = false;
     autoPreview = previousAuto;
     rebuildForGenerator();
+    if (autoPreview && ! suppressPreview)
+        previewScheduler.flush();
     return problems;
 }
 
 const guerrero::generator::GeneratedMaterial* GeneratorLabPanel::preview() const
 {
-    return hasPreview ? &previewResult.material : nullptr;
+    return previewActive ? &previewResult.material : nullptr;
 }
 
 const std::vector<guerrero::MusicalEvent>* GeneratorLabPanel::previewEvents() const
 {
-    return hasPreview ? &previewResult.material.events : nullptr;
+    return previewActive ? &previewResult.material.events : nullptr;
 }
 
 std::string GeneratorLabPanel::selectedId() const
@@ -198,7 +248,7 @@ void GeneratorLabPanel::rebuildForGenerator()
         row.label->setTooltip (juce::String (spec.description));
         row.label->setFont (juce::Font (juce::FontOptions (11.5f)));
         row.label->setColour (juce::Label::textColourId,
-                              juce::Colour (0xffb8bdc8));
+                              compositionlab::ui::labDimTextColour());
         content.addAndMakeVisible (*row.label);
 
         if (row.isText)
@@ -212,7 +262,7 @@ void GeneratorLabPanel::rebuildForGenerator()
             row.text->onFocusLost = [this]
             {
                 if (autoPreview && ! suppressPreview)
-                    runPreview();
+                    requestPreview();
             };
             content.addAndMakeVisible (*row.text);
 
@@ -239,7 +289,7 @@ void GeneratorLabPanel::rebuildForGenerator()
                                 target->setText (file.getFullPathName(),
                                                  juce::dontSendNotification);
                                 if (autoPreview && ! suppressPreview)
-                                    runPreview();
+                                    requestPreview();
                                 return;
                             }
                             const auto pgm = juce::File::getSpecialLocation (
@@ -260,7 +310,7 @@ void GeneratorLabPanel::rebuildForGenerator()
                                                 + " to a PGM.",
                                             juce::dontSendNotification);
                             if (autoPreview && ! suppressPreview)
-                                runPreview();
+                                requestPreview();
                         });
                 };
                 content.addAndMakeVisible (*row.browse);
@@ -274,7 +324,7 @@ void GeneratorLabPanel::rebuildForGenerator()
             row.toggle->onClick = [this]
             {
                 if (autoPreview && ! suppressPreview)
-                    runPreview();
+                    requestPreview();
             };
             content.addAndMakeVisible (*row.toggle);
         }
@@ -309,7 +359,7 @@ void GeneratorLabPanel::rebuildForGenerator()
             row.number->onValueChanged = [this]
             {
                 if (autoPreview && ! suppressPreview)
-                    runPreview();
+                    requestPreview();
             };
             content.addAndMakeVisible (*row.number);
         }
@@ -317,15 +367,16 @@ void GeneratorLabPanel::rebuildForGenerator()
         rows.push_back (std::move (row));
     }
 
-    hasPreview = false;
+    previewScheduler.cancel();
+    previewActive = false;
+    previewValid = false;
     previewResult = {};
-    if (onPreviewChanged)
-        onPreviewChanged();
+    notifyPreviewChanged();
     status.setText ("Parameters restored to their defaults.",
                     juce::dontSendNotification);
     resized();
     if (autoPreview && ! suppressPreview)
-        runPreview();
+        requestPreview();
 }
 
 void GeneratorLabPanel::layoutRows()
@@ -384,6 +435,8 @@ void GeneratorLabPanel::resized()
     sendButton.setBounds (buttons.removeFromLeft (124).reduced (0, 1));
     buttons.removeFromLeft (4);
     clearButton.setBounds (buttons.removeFromLeft (96).reduced (0, 1));
+    buttons.removeFromLeft (4);
+    cancelButton.setBounds (buttons.removeFromLeft (80).reduced (0, 1));
     area.removeFromBottom (4);
 
     viewport.setBounds (area);
@@ -394,9 +447,9 @@ void GeneratorLabPanel::resized()
 
 void GeneratorLabPanel::paint (juce::Graphics& g)
 {
-    g.setColour (juce::Colour (0xff1b1d24));
+    g.setColour (compositionlab::ui::labPanelColour());
     g.fillRoundedRectangle (getLocalBounds().toFloat(), 4.0f);
-    g.setColour (juce::Colour (0xff2a2c36));
+    g.setColour (compositionlab::ui::labOutlineColour());
     g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (0.5f), 4.0f,
                             1.0f);
 }
@@ -429,14 +482,16 @@ guerrero::generator::GeneratorParams GeneratorLabPanel::collectParams() const
     return params;
 }
 
-void GeneratorLabPanel::runPreview()
+void GeneratorLabPanel::refreshPreviewNow()
 {
+    previewScheduler.cancel();
     const auto id = selectedId();
     if (id.empty())
         return;
 
     if (! seedField.commit())
     {
+        previewValid = false;
         status.setText ("Preview failed: " + seedField.getValidationError(),
                         juce::dontSendNotification);
         return;
@@ -453,37 +508,53 @@ void GeneratorLabPanel::runPreview()
     {
         // Keep the last valid preview visible while the edited parameters are
         // invalid; only the status reports the failure.
+        previewValid = false;
         status.setText ("Preview failed: " + juce::String (result.error),
                         juce::dontSendNotification);
         return;
     }
 
     previewResult = std::move (result);
-    hasPreview = true;
+    previewActive = true;
+    previewValid = true;
     status.setText ("Preview: "
                         + juce::String ((int) previewResult.material.events.size())
                         + " events, hash "
                         + juce::String (static_cast<juce::int64> (
                               previewResult.provenance.outputHash)),
                     juce::dontSendNotification);
-    if (onPreviewChanged)
-        onPreviewChanged();
+    notifyPreviewChanged();
+}
+
+void GeneratorLabPanel::cancelPreview()
+{
+    previewScheduler.cancel();
+    previewActive = false;
+    previewValid = false;
+    previewResult = {};
+    status.setText ("Preview cancelled.", juce::dontSendNotification);
+    notifyPreviewChanged();
 }
 
 void GeneratorLabPanel::clearPreview()
 {
-    hasPreview = false;
+    previewScheduler.cancel();
+    previewActive = false;
+    previewValid = false;
     previewResult = {};
     status.setText ("Preview cleared.", juce::dontSendNotification);
-    if (onPreviewChanged)
-        onPreviewChanged();
+    notifyPreviewChanged();
 }
 
 void GeneratorLabPanel::sendToDocument()
 {
-    if (! hasPreview || composition == nullptr)
+    if (previewScheduler.isPending())
+        refreshPreviewNow();
+    if (! previewActive || ! previewValid || composition == nullptr)
     {
-        status.setText ("Run a preview with a document loaded first.",
+        status.setText (composition == nullptr
+                            ? juce::String ("Run a preview with a document loaded first.")
+                            : juce::String ("Preview refused: fix the parameters before sending."),
                         juce::dontSendNotification);
         return;
     }
@@ -504,12 +575,12 @@ void GeneratorLabPanel::sendToDocument()
 
     // The preview has been applied: clear it so the pink outline does not
     // stay on the score as a misleading duplicate of the document events.
-    hasPreview = false;
+    previewActive = false;
+    previewValid = false;
     previewResult = {};
     status.setText ("Added " + juce::String (added) + " events to the document.",
                     juce::dontSendNotification);
-    if (onPreviewChanged)
-        onPreviewChanged();
+    notifyPreviewChanged();
     if (onDocumentChanged)
         onDocumentChanged ("Generate " + generatorField.getText());
 }

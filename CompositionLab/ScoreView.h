@@ -25,6 +25,10 @@ public:
     // A preview (generator or reduction) drawn over the score in a distinct
     // colour. Ownership stays with the caller; nullptr clears it.
     void setPreviewEvents (const std::vector<guerrero::MusicalEvent>* events);
+    int previewEventCountForTest() const noexcept
+    {
+        return previewEvents != nullptr ? (int) previewEvents->size() : 0;
+    }
 
     void setShowPitch (bool on)       { showPitch = on; repaint(); }
     void setShowDynamics (bool on)    { showDynamics = on; repaint(); }

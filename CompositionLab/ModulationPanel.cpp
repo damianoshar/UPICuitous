@@ -1,5 +1,6 @@
 #include "ModulationPanel.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace {
@@ -18,6 +19,12 @@ guerrero::RationalBeatTime beatFromDouble (double value)
 
 ModulationPanel::ModulationPanel()
 {
+    previewScheduler.onUpdating = [this]
+    {
+        status.setText ("Preview updating...", juce::dontSendNotification);
+    };
+    previewScheduler.onPreview = [this] { refreshPreviewNow(); };
+
     title.setText ("Modulate the document", juce::dontSendNotification);
     title.setFont (juce::Font (juce::FontOptions (16.0f)));
     title.setColour (juce::Label::textColourId, juce::Colours::white);
@@ -42,7 +49,11 @@ ModulationPanel::ModulationPanel()
     operationField.addOption ("Fractalize (Cantor)",
                               (int) guerrero::ModulationKind::Fractalize + 1);
     operationField.setSelectedId (1);
-    operationField.onChange = [this] { updateFields(); };
+    operationField.onChange = [this]
+    {
+        updateFields();
+        requestPreview();
+    };
     operationField.setCaptionWidth (170);
     addAndMakeVisible (operationField);
 
@@ -60,6 +71,16 @@ ModulationPanel::ModulationPanel()
     materialField.setValue (0.0);
     addAndMakeVisible (materialField);
 
+    for (auto* field : { &amountField, &centreField, &materialField })
+    {
+        field->onValueChanged = [this] { requestPreview(); };
+        field->onValidationError = [this] (const juce::String& message)
+        {
+            status.setText ("Preview refused: " + message,
+                            juce::dontSendNotification);
+        };
+    }
+
     selectionTitle.setText ("Selection", juce::dontSendNotification);
     selectionTitle.setFont (juce::Font (juce::FontOptions (14.0f)));
     selectionTitle.setColour (juce::Label::textColourId, juce::Colours::white);
@@ -67,31 +88,50 @@ ModulationPanel::ModulationPanel()
 
     voicesField.setInputRestrictions (32, "0123456789");
     voicesField.setTooltip ("Add voice numbers; leave the list empty for all voices.");
+    voicesField.onItemsChanged = [this] { requestPreview(); };
     addAndMakeVisible (voicesField);
 
     materialsField.setInputRestrictions (32, "0123456789");
     materialsField.setTooltip ("Add material numbers; leave the list empty for all materials.");
+    materialsField.onItemsChanged = [this] { requestPreview(); };
     addAndMakeVisible (materialsField);
 
     fromField.setCaptionWidth (170);
     fromField.setOptional (true);
+    fromField.clearValue();
     fromField.setTooltip ("Leave empty to start at the beginning of the document.");
     addAndMakeVisible (fromField);
 
     toField.setCaptionWidth (170);
     toField.setOptional (true);
+    toField.clearValue();
     toField.setTooltip ("Leave empty to select to the end of the document.");
     addAndMakeVisible (toField);
 
+    for (auto* field : { &fromField, &toField })
+    {
+        field->onValueChanged = [this] { requestPreview(); };
+        field->onValidationError = [this] (const juce::String& message)
+        {
+            status.setText ("Preview refused: " + message,
+                            juce::dontSendNotification);
+        };
+    }
+
+    applyButton.setTooltip ("Apply the previewed modulation as one undo step");
     applyButton.onClick = [this] { apply(); };
+    cancelButton.setTooltip ("Cancel a pending preview and clear the preview overlay");
+    cancelButton.onClick = [this] { cancelPreview(); };
+    undoButton.setTooltip ("Undo the last document change (shared history)");
     undoButton.onClick = [this] { undo(); };
     addAndMakeVisible (applyButton);
+    addAndMakeVisible (cancelButton);
     addAndMakeVisible (undoButton);
 
     status.setFont (juce::Font (juce::FontOptions (11.5f)));
     status.setColour (juce::Label::textColourId, juce::Colour (0xffc8ccd6));
     status.setJustificationType (juce::Justification::topLeft);
-    status.setText ("Apply; Undo restores the previous events.",
+    status.setText ("Change a value to preview; Apply commits one undo step.",
                     juce::dontSendNotification);
     status.setMinimumHorizontalScale (0.7f);
     addAndMakeVisible (status);
@@ -102,7 +142,48 @@ ModulationPanel::ModulationPanel()
 void ModulationPanel::setComposition (guerrero::Composition* newComposition)
 {
     composition = newComposition;
-    undoStack.clear();
+    const bool hadPreview = previewActive || previewScheduler.isPending();
+    previewScheduler.cancel();
+    previewActive = false;
+    previewResult = {};
+    if (hadPreview)
+        notifyPreviewChanged();
+    status.setText ("Change a value to preview; Apply commits one undo step.",
+                    juce::dontSendNotification);
+}
+
+const std::vector<guerrero::MusicalEvent>* ModulationPanel::previewEvents() const
+{
+    return previewActive ? &previewResult.events : nullptr;
+}
+
+std::size_t ModulationPanel::previewAffectedCount() const noexcept
+{
+    return previewActive ? previewResult.provenance.changedEvents : 0;
+}
+
+void ModulationPanel::discardPreview()
+{
+    const bool pending = previewScheduler.isPending();
+    const bool hadPreview = previewActive;
+    previewScheduler.cancel();
+    previewActive = false;
+    previewResult = {};
+    if (pending && status.getText().startsWith ("Preview updating"))
+        status.setText ("Preview cancelled.", juce::dontSendNotification);
+    if (hadPreview)
+        notifyPreviewChanged();
+}
+
+void ModulationPanel::notifyPreviewChanged()
+{
+    if (onPreviewChanged)
+        onPreviewChanged();
+}
+
+void ModulationPanel::requestPreview()
+{
+    previewScheduler.request();
 }
 
 void ModulationPanel::updateFields()
@@ -128,6 +209,18 @@ void ModulationPanel::updateFields()
         amountField.setStep (0.1);
         amountField.setDecimals (2);
     }
+    else if (kind == guerrero::ModulationKind::DynamicTranspose)
+    {
+        amountField.setUnit ("delta");
+        amountField.setStep (0.05);
+        amountField.setDecimals (2);
+    }
+    else if (kind == guerrero::ModulationKind::Fractalize)
+    {
+        amountField.setUnit ("levels");
+        amountField.setStep (1.0);
+        amountField.setDecimals (0);
+    }
     else
     {
         amountField.setUnit ("q.t.");
@@ -138,15 +231,15 @@ void ModulationPanel::updateFields()
     materialField.setFieldEnabled (kind == guerrero::ModulationKind::ReassignMaterial);
 }
 
-bool ModulationPanel::readSelection (guerrero::EventSelection& selection)
+bool ModulationPanel::readSelection (guerrero::EventSelection& selection,
+                                     juce::String& error)
 {
     std::vector<int> voices;
     std::vector<int> materials;
     if (! voicesField.getIntItems (voices)
         || ! materialsField.getIntItems (materials))
     {
-        status.setText ("Voices and materials must be whole numbers.",
-                        juce::dontSendNotification);
+        error = "Voices and materials must be whole numbers.";
         return false;
     }
     for (const int voice : voices)
@@ -158,60 +251,127 @@ bool ModulationPanel::readSelection (guerrero::EventSelection& selection)
     const bool hasTo = toField.hasValue();
     if (hasFrom != hasTo)
     {
-        status.setText ("Give both beats or neither.", juce::dontSendNotification);
+        error = "Give both beats or neither.";
         return false;
     }
     if (hasFrom)
     {
         if (! fromField.commit() || ! toField.commit())
         {
-            const auto message = fromField.hasValidationError()
-                                     ? fromField.getValidationError()
-                                     : toField.getValidationError();
-            status.setText (message, juce::dontSendNotification);
+            error = fromField.hasValidationError()
+                        ? fromField.getValidationError()
+                        : toField.getValidationError();
             return false;
         }
-        selection.startBeat = beatFromDouble (fromField.getValue());
-        selection.endBeat = beatFromDouble (toField.getValue());
+        const auto start = beatFromDouble (fromField.getValue());
+        const auto end = beatFromDouble (toField.getValue());
+        if (! (start < end))
+        {
+            error = "The beat range is empty.";
+            return false;
+        }
+        selection.startBeat = start;
+        selection.endBeat = end;
     }
     return true;
 }
 
-void ModulationPanel::apply()
+bool ModulationPanel::prepareOperation (guerrero::ModulationSpec& spec,
+                                        guerrero::EventSelection& selection,
+                                        juce::String& error)
 {
     if (composition == nullptr)
     {
-        status.setText ("Load a document first.", juce::dontSendNotification);
-        return;
+        error = "Load a document first.";
+        return false;
     }
-
     if (amountField.isEnabled() && ! amountField.commit())
     {
-        status.setText (amountField.getValidationError(), juce::dontSendNotification);
-        return;
+        error = amountField.getValidationError();
+        return false;
     }
     if (centreField.isEnabled() && ! centreField.commit())
     {
-        status.setText (centreField.getValidationError(), juce::dontSendNotification);
-        return;
+        error = centreField.getValidationError();
+        return false;
     }
     if (materialField.isEnabled() && ! materialField.commit())
     {
-        status.setText (materialField.getValidationError(), juce::dontSendNotification);
-        return;
+        error = materialField.getValidationError();
+        return false;
     }
+    if (! readSelection (selection, error))
+        return false;
 
-    guerrero::EventSelection selection;
-    if (! readSelection (selection))
-        return;
-
-    guerrero::ModulationSpec spec;
     spec.kind = (guerrero::ModulationKind) (operationField.getSelectedId() - 1);
     spec.amount = (int) std::llround (amountField.getValue());
     spec.scale = amountField.getValue();
     spec.material = (guerrero::MaterialId) std::llround (materialField.getValue());
     if (spec.kind == guerrero::ModulationKind::InvertPitch)
         spec.amount = (int) std::llround (centreField.getValue());
+    return true;
+}
+
+void ModulationPanel::refreshPreviewNow()
+{
+    previewScheduler.cancel();
+    if (composition == nullptr)
+    {
+        status.setText ("Load a document first.", juce::dontSendNotification);
+        return;
+    }
+
+    guerrero::ModulationSpec spec;
+    guerrero::EventSelection selection;
+    juce::String error;
+    if (! prepareOperation (spec, selection, error))
+    {
+        // Keep the last valid preview visible while the inputs are invalid.
+        status.setText ("Preview refused: " + error, juce::dontSendNotification);
+        return;
+    }
+
+    auto result = guerrero::modulateEvents (composition->events, selection, spec);
+    if (! result.success)
+    {
+        status.setText ("Preview refused: " + juce::String (result.error),
+                        juce::dontSendNotification);
+        return;
+    }
+
+    previewResult = std::move (result);
+    previewActive = true;
+    status.setText ("Preview: would change "
+                        + juce::String ((int) previewResult.provenance.changedEvents)
+                        + " of "
+                        + juce::String ((int) previewResult.provenance.sourceEvents)
+                        + " events (" + juce::String (previewResult.provenance.operation)
+                        + "), hash "
+                        + juce::String (static_cast<juce::int64> (
+                              previewResult.provenance.outputHash))
+                        + " - not applied",
+                    juce::dontSendNotification);
+    notifyPreviewChanged();
+}
+
+void ModulationPanel::apply()
+{
+    previewScheduler.cancel();
+    if (composition == nullptr)
+    {
+        status.setText ("Load a document first.", juce::dontSendNotification);
+        return;
+    }
+
+    guerrero::ModulationSpec spec;
+    guerrero::EventSelection selection;
+    juce::String error;
+    if (! prepareOperation (spec, selection, error))
+    {
+        status.setText ("Modulation refused: " + error,
+                        juce::dontSendNotification);
+        return;
+    }
 
     const auto result =
         guerrero::modulateEvents (composition->events, selection, spec);
@@ -222,10 +382,6 @@ void ModulationPanel::apply()
         return;
     }
 
-    undoStack.push_back ({ composition->events,
-                           composition->modulations.size() });
-    if (undoStack.size() > 20)
-        undoStack.erase (undoStack.begin());
     composition->events = result.events;
 
     guerrero::ModulationRecord record;
@@ -245,34 +401,115 @@ void ModulationPanel::apply()
     record.outputHash = result.provenance.outputHash;
     composition->modulations.push_back (record);
 
-    status.setText ("Changed " + juce::String ((int) result.provenance.changedEvents)
+    previewActive = false;
+    previewResult = {};
+    status.setText ("Applied: changed "
+                        + juce::String ((int) result.provenance.changedEvents)
                         + " events (" + juce::String (result.provenance.operation)
                         + "), " + juce::String ((int) result.provenance.resultEvents)
                         + " total, hash "
                         + juce::String (static_cast<juce::int64> (
                               result.provenance.outputHash)),
                     juce::dontSendNotification);
+    notifyPreviewChanged();
     if (onDocumentChanged)
         onDocumentChanged ("Modulate");
 }
 
+void ModulationPanel::cancelPreview()
+{
+    previewScheduler.cancel();
+    previewActive = false;
+    previewResult = {};
+    status.setText ("Preview cancelled.", juce::dontSendNotification);
+    notifyPreviewChanged();
+}
+
 void ModulationPanel::undo()
 {
-    if (undoStack.empty())
+    if (onUndoRequested)
     {
-        status.setText ("There is no modulation to undo.", juce::dontSendNotification);
+        onUndoRequested();
         return;
     }
-    if (composition == nullptr)
-        return;
-    auto entry = std::move (undoStack.back());
-    undoStack.pop_back();
-    composition->events = std::move (entry.events);
-    if (composition->modulations.size() > entry.modulationCount)
-        composition->modulations.resize (entry.modulationCount);
-    status.setText ("Restored the previous events.", juce::dontSendNotification);
-    if (onDocumentChanged)
-        onDocumentChanged ("Undo modulation");
+    status.setText ("Undo uses the document history.", juce::dontSendNotification);
+}
+
+//==============================================================================
+// Headless test hooks: drive the same fields/callbacks the UI uses.
+
+bool ModulationPanel::setOperationForTest (int kindIndex)
+{
+    const int operationCount = operationField.getComboBox().getNumItems();
+    if (kindIndex < 0 || kindIndex >= operationCount)
+        return false;
+    operationField.setSelectedId (kindIndex + 1, false);
+    updateFields();
+    requestPreview();
+    previewScheduler.flush();
+    return true;
+}
+
+bool ModulationPanel::setAmountForTest (double value, bool flush)
+{
+    amountField.setValue (value, true);
+    if (flush)
+        previewScheduler.flush();
+    return true;
+}
+
+bool ModulationPanel::setCentreForTest (double value, bool flush)
+{
+    centreField.setValue (value, true);
+    if (flush)
+        previewScheduler.flush();
+    return true;
+}
+
+bool ModulationPanel::setMaterialForTest (double value, bool flush)
+{
+    materialField.setValue (value, true);
+    if (flush)
+        previewScheduler.flush();
+    return true;
+}
+
+bool ModulationPanel::setVoicesForTest (const juce::StringArray& items, bool flush)
+{
+    voicesField.setItems (items);
+    if (voicesField.onItemsChanged)
+        voicesField.onItemsChanged();
+    if (flush)
+        previewScheduler.flush();
+    return true;
+}
+
+bool ModulationPanel::setMaterialsForTest (const juce::StringArray& items, bool flush)
+{
+    materialsField.setItems (items);
+    if (materialsField.onItemsChanged)
+        materialsField.onItemsChanged();
+    if (flush)
+        previewScheduler.flush();
+    return true;
+}
+
+bool ModulationPanel::setBeatRangeForTest (double fromBeat, double toBeat, bool flush)
+{
+    fromField.setValue (fromBeat, true);
+    toField.setValue (toBeat, true);
+    if (flush)
+        previewScheduler.flush();
+    return true;
+}
+
+bool ModulationPanel::clearBeatRangeForTest (bool flush)
+{
+    fromField.clearValue (true);
+    toField.clearValue (true);
+    if (flush)
+        previewScheduler.flush();
+    return true;
 }
 
 void ModulationPanel::resized()
@@ -308,14 +545,16 @@ void ModulationPanel::resized()
     auto buttons = area.removeFromBottom (28);
     applyButton.setBounds (buttons.removeFromLeft (150).reduced (0, 1));
     buttons.removeFromLeft (6);
-    undoButton.setBounds (buttons.removeFromLeft (100).reduced (0, 1));
+    cancelButton.setBounds (buttons.removeFromLeft (80).reduced (0, 1));
+    buttons.removeFromLeft (6);
+    undoButton.setBounds (buttons.removeFromLeft (80).reduced (0, 1));
 }
 
 void ModulationPanel::paint (juce::Graphics& g)
 {
-    g.setColour (juce::Colour (0xff1b1d24));
+    g.setColour (compositionlab::ui::labPanelColour());
     g.fillRoundedRectangle (getLocalBounds().toFloat(), 4.0f);
-    g.setColour (juce::Colour (0xff2a2c36));
+    g.setColour (compositionlab::ui::labOutlineColour());
     g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (0.5f), 4.0f,
                             1.0f);
 }

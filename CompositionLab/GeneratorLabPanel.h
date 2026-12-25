@@ -22,8 +22,10 @@ public:
     GeneratorLabPanel();
 
     void setComposition (guerrero::Composition* composition);
-    void selectGenerator (const juce::String& id);
-    bool setParameterNumber (const std::string& key, double value);
+    void selectGenerator (const juce::String& id, bool flush = true);
+    void discardPreview();
+    bool setParameterNumber (const std::string& key, double value,
+                             bool flush = true);
 
     // Regression check: every numeric parameter control must have a positive
     // step, otherwise its +/- buttons move by zero.
@@ -31,6 +33,12 @@ public:
 
     const guerrero::generator::GeneratedMaterial* preview() const;
     const std::vector<guerrero::MusicalEvent>* previewEvents() const;
+    bool hasPreview() const noexcept { return previewActive; }
+    bool isPreviewPendingForTest() const { return previewScheduler.isPending(); }
+    void flushPreviewForTest() { previewScheduler.flush(); }
+    void cancelPreviewForTest() { cancelPreview(); }
+    void sendToDocumentForTest() { sendToDocument(); }
+    juce::String statusTextForTest() const { return status.getText(); }
 
     std::function<void()> onPreviewChanged;
     std::function<void (const juce::String&)> onDocumentChanged;
@@ -55,7 +63,10 @@ private:
 
     void rebuildForGenerator();
     void layoutRows();
-    void runPreview();
+    void requestPreview();
+    void refreshPreviewNow();
+    void cancelPreview();
+    void notifyPreviewChanged();
     void sendToDocument();
     void clearPreview();
     guerrero::generator::GeneratorParams collectParams() const;
@@ -64,9 +75,11 @@ private:
     guerrero::generator::GeneratorRegistry registry;
     guerrero::Composition* composition = nullptr;
     guerrero::generator::GeneratorResult previewResult;
-    bool hasPreview = false;
+    bool previewActive = false;
+    bool previewValid = false;
     bool autoPreview = true;
     bool suppressPreview = false;
+    compositionlab::ui::LabPreviewScheduler previewScheduler;
 
     juce::Label title;
     compositionlab::ui::LabChoiceField generatorField;
@@ -79,6 +92,7 @@ private:
     juce::TextButton runButton {"Refresh preview"};
     juce::TextButton sendButton {"Send to document"};
     juce::TextButton clearButton {"Clear preview"};
+    juce::TextButton cancelButton {"Cancel"};
     juce::Label status;
     std::unique_ptr<juce::FileChooser> fileChooser;
 

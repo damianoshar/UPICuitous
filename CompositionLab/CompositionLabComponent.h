@@ -205,6 +205,13 @@ public:
     }
     juce::String statusTextForTest() const { return status.getText(); }
 
+    // W3 headless checks drive the real panels and the preview overlay.
+    GeneratorLabPanel& generatorPanelForTest() noexcept { return generatorPanel; }
+    ModulationPanel& modulationPanelForTest() noexcept { return modulationPanel; }
+    ReductionPanel& reductionPanelForTest() noexcept { return reductionPanel; }
+    Station3DPanel& stationPanelForTest() noexcept { return stationPanel; }
+    ScoreView& scoreViewForTest() noexcept { return scoreView; }
+
     bool keyPressed (const juce::KeyPress& key) override;
 
     void resized() override;

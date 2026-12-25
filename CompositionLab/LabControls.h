@@ -35,6 +35,59 @@ inline juce::Colour labFocusColour() { return juce::Colour (0xff5a6a9a); }
 inline juce::Colour labHeaderColour() { return juce::Colour (0xff232633); }
 
 //==============================================================================
+// W3: coalesces rapid control changes into one preview refresh. While a
+// refresh is pending `onUpdating` lets the panel show "Preview updating...";
+// the timer callback (or flush(), used by Apply and by the headless checks)
+// runs `onPreview` once. cancel() drops a pending refresh without computing.
+class LabPreviewScheduler : private juce::Timer
+{
+public:
+    LabPreviewScheduler() = default;
+
+    std::function<void()> onUpdating;
+    std::function<void()> onPreview;
+
+    void setDelayMs (int ms) { delayMs = juce::jmax (0, ms); }
+    int getDelayMs() const { return delayMs; }
+
+    void request()
+    {
+        if (onUpdating != nullptr)
+            onUpdating();
+        stopTimer();
+        if (delayMs <= 0)
+        {
+            if (onPreview != nullptr)
+                onPreview();
+            return;
+        }
+        startTimer (delayMs);
+    }
+
+    void flush()
+    {
+        stopTimer();
+        if (onPreview != nullptr)
+            onPreview();
+    }
+
+    void cancel() { stopTimer(); }
+    bool isPending() const { return isTimerRunning(); }
+
+private:
+    void timerCallback() override
+    {
+        stopTimer();
+        if (onPreview != nullptr)
+            onPreview();
+    }
+
+    int delayMs = 120;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (LabPreviewScheduler)
+};
+
+//==============================================================================
 // A numeric text field with -/+ step buttons, bounds, decimals and an
 // optional unit suffix. Enter or focus loss commits; Escape reverts; an
 // invalid or out-of-range value is refused and flagged inline.

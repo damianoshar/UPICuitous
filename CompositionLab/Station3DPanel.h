@@ -1,8 +1,11 @@
 #pragma once
 
 // The 3D station panel: import a passage, transform it in 3D, inspect the
-// coordinates and project it back into a valid score region. The station file
-// is saved/loaded through the engine's versioned format.
+// coordinates and project it back into a valid score region. Changing the
+// transform, a mathematical extra or a projection setting refreshes the
+// preview overlay without editing the document; Send to document commits one
+// shared-history step and Undo uses that history. The station file is
+// saved/loaded through the engine's versioned format.
 
 #include <JuceHeader.h>
 
@@ -11,8 +14,10 @@
 #include "guerrero/core/Types.h"
 #include "guerrero/geometry/Station3D.h"
 
+#include <cstddef>
 #include <functional>
 #include <memory>
+#include <string>
 #include <vector>
 
 class Station3DPanel : public juce::Component
@@ -23,6 +28,21 @@ public:
     void setComposition (guerrero::Composition* composition);
     void importCurrentSelection();
     const std::vector<guerrero::MusicalEvent>* previewEvents() const;
+    bool hasPreview() const noexcept { return previewActive; }
+    std::size_t previewEventCount() const noexcept
+    {
+        return previewActive ? previewResult.events.size() : 0;
+    }
+    int previewDroppedCount() const noexcept
+    {
+        return previewActive ? previewResult.dropped : 0;
+    }
+    bool isPreviewPending() const noexcept { return previewScheduler.isPending(); }
+
+    // A document change from another panel or the history clears the overlay
+    // without touching this panel's status line.
+    void discardPreview();
+
     void applyGolden();
     void applyPlastic();
     void applyToroidal();
@@ -32,6 +52,24 @@ public:
 
     std::function<void()> onPreviewChanged;
     std::function<void (const juce::String&)> onDocumentChanged;
+    std::function<void()> onUndoRequested;
+
+    // Headless checks drive the same controls the UI uses.
+    bool setNumberForTest (const juce::String& key, double value,
+                           bool flush = true);
+    bool setToggleForTest (const juce::String& key, bool value,
+                           bool flush = true);
+    bool setSelectionListsForTest (const juce::StringArray& voices,
+                                   const juce::StringArray& materials);
+    bool setSelectionRangeForTest (double fromBeat, double toBeat);
+    bool clearSelectionRangeForTest();
+    bool importSelectionForTest() { importPassage(); return hasModel; }
+    void previewBackForTest() { previewBack(); }
+    void flushPreviewForTest() { previewScheduler.flush(); }
+    void sendToDocumentForTest() { sendToDocument(); }
+    void pressUndoForTest() { undo(); }
+    void cancelPreviewForTest() { cancelPreview(); }
+    juce::String statusTextForTest() const { return status.getText(); }
 
     void resized() override;
     void paint (juce::Graphics& g) override;
@@ -43,8 +81,12 @@ private:
     void applyTransform();
     void centre();
     void resetTransform();
+    void requestPreview();
+    void refreshPreviewNow();
+    void notifyPreviewChanged();
     void previewBack();
     void sendToDocument();
+    void cancelPreview();
     void undo();
     void updateInfo();
     bool buildSelection (guerrero::station::StationSelection& selection,
@@ -111,6 +153,7 @@ private:
     juce::TextButton previewButton {"Preview back"};
     juce::TextButton sendButton {"Send to document"};
     juce::TextButton undoButton {"Undo"};
+    juce::TextButton cancelButton {"Cancel"};
     juce::Label status;
 
     guerrero::Composition* composition = nullptr;
@@ -118,9 +161,10 @@ private:
     guerrero::station::StationModel model;
     bool hasModel = false;
     guerrero::station::ProjectionResult previewResult;
-    bool hasPreview = false;
+    bool previewActive = false;
+    bool previewValid = false;
     bool suppressCallbacks = false;
-    std::vector<std::vector<guerrero::MusicalEvent>> undoStack;
+    compositionlab::ui::LabPreviewScheduler previewScheduler;
     std::unique_ptr<juce::FileChooser> chooser;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Station3DPanel)

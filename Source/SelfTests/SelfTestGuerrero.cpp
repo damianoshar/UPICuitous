@@ -6076,3 +6076,686 @@ void upic::runGeneratorSidebarChecks (SelfTest& t)
     juce::ignoreUnused (t);
 #endif
 }
+
+//==============================================================================
+// W3: live previews, inline refusals and shared undo for Modulate, Reduce and
+// the 3D station. A parameter or selection change refreshes a preview overlay
+// without editing the document; Apply/Send commits one shared-history step and
+// each panel's Undo button drives that same history.
+//==============================================================================
+void upic::runLabLivePreviewChecks (SelfTest& t)
+{
+#if GUERRERO_INTEGRATION
+    auto makeFixture = []
+    {
+        guerrero::Composition seed;
+        seed.name = "w3 live preview";
+        seed.tempoMap.push_back ({ guerrero::RationalBeatTime (0, 1), 120.0 });
+        for (int i = 0; i < 8; ++i)
+        {
+            guerrero::MusicalEvent event;
+            event.id = (guerrero::EventId) (i + 1);
+            event.voiceId = (guerrero::VoiceId) (1 + (i % 2));
+            event.startTime = guerrero::RationalBeatTime (i, 2);
+            event.duration = guerrero::RationalBeatTime (1, 2);
+            event.pitch = guerrero::QuarterTonePitch{60 + (i % 2 ? 2 : 0)};
+            event.dynamics = 0.5;
+            event.materialId = (guerrero::MaterialId) (10 + (i % 2));
+            seed.events.push_back (event);
+        }
+        return seed;
+    };
+
+    auto sameEvents = [] (const std::vector<guerrero::MusicalEvent>& a,
+                          const std::vector<guerrero::MusicalEvent>& b)
+    {
+        if (a.size() != b.size())
+            return false;
+        for (size_t i = 0; i < a.size(); ++i)
+        {
+            const auto& x = a[i];
+            const auto& y = b[i];
+            if (x.id != y.id || x.voiceId != y.voiceId
+                || x.startTime != y.startTime || x.duration != y.duration
+                || x.dynamics != y.dynamics || x.materialId != y.materialId)
+                return false;
+            if (x.pitch.has_value() != y.pitch.has_value())
+                return false;
+            if (x.pitch.has_value() && x.pitch->value != y.pitch->value)
+                return false;
+        }
+        return true;
+    };
+
+    // --- Generate: debounced preview, last valid keeps, Send, no edit -------
+    {
+        upic::GuerreroDocument doc;
+        doc.setComposition (makeFixture());
+        const auto revision0 = doc.revision();
+        const auto undo0 = doc.undoCount();
+        const auto baseEvents = doc.composition().events;
+
+        auto lab = std::make_unique<CompositionLabComponent>();
+        lab->setSize (1280, 800);
+        lab->setDocument (&doc);
+        auto& gen = lab->generatorPanelForTest();
+
+        gen.selectGenerator ("cantor-set", false);
+        t.check (gen.isPreviewPendingForTest()
+                     && gen.statusTextForTest().contains ("Preview updating")
+                     && ! gen.hasPreview()
+                     && lab->scoreViewForTest().previewEventCountForTest() == 0
+                     && doc.revision() == revision0 && doc.undoCount() == undo0
+                     && sameEvents (doc.composition().events, baseEvents),
+                 "W3 Generate: selecting a generator schedules a debounced preview without editing the document",
+                 gen.statusTextForTest());
+
+        gen.flushPreviewForTest();
+        const auto* first = gen.previewEvents();
+        t.check (gen.hasPreview() && first != nullptr && ! first->empty()
+                     && lab->scoreViewForTest().previewEventCountForTest()
+                            == (int) first->size()
+                     && doc.revision() == revision0 && doc.undoCount() == undo0
+                     && sameEvents (doc.composition().events, baseEvents),
+                 "W3 Generate: flushing builds the preview overlay and leaves the document revision untouched",
+                 gen.statusTextForTest());
+        const size_t firstCount = first != nullptr ? first->size() : 0;
+
+        gen.setParameterNumber ("iterations", 1.0, false);
+        t.check (gen.isPreviewPendingForTest()
+                     && gen.statusTextForTest().contains ("Preview updating")
+                     && doc.revision() == revision0 && doc.undoCount() == undo0
+                     && sameEvents (doc.composition().events, baseEvents),
+                 "W3 Generate: a parameter change schedules a debounced preview without editing the document",
+                 gen.statusTextForTest());
+        gen.flushPreviewForTest();
+        t.check (gen.hasPreview() && gen.previewEvents() != nullptr
+                     && gen.previewEvents()->size() != firstCount
+                     && lab->scoreViewForTest().previewEventCountForTest()
+                            == (int) gen.previewEvents()->size()
+                     && doc.revision() == revision0 && doc.undoCount() == undo0
+                     && sameEvents (doc.composition().events, baseEvents),
+                 "W3 Generate: the parameter change rebuilds the preview without editing the document",
+                 gen.statusTextForTest());
+
+        gen.selectGenerator ("image-pgm", false);
+        gen.flushPreviewForTest();
+        const auto validPgm =
+            gen.previewEvents() != nullptr
+                ? *gen.previewEvents()
+                : std::vector<guerrero::MusicalEvent>{};
+        t.check (gen.hasPreview() && ! validPgm.empty(),
+                 "W3 Generate: selecting another generator previews its material",
+                 gen.statusTextForTest());
+
+        gen.setParameterNumber ("durationBeats", 0.001, true);
+        t.check (gen.hasPreview() && gen.previewEvents() != nullptr
+                     && gen.statusTextForTest().startsWith ("Preview failed")
+                     && sameEvents (*gen.previewEvents(), validPgm)
+                     && lab->scoreViewForTest().previewEventCountForTest()
+                            == (int) validPgm.size()
+                     && doc.revision() == revision0 && doc.undoCount() == undo0,
+                 "W3 Generate: a failed preview keeps the last valid preview and reports inline",
+                 gen.statusTextForTest());
+
+        gen.sendToDocumentForTest();
+        t.check (doc.revision() == revision0 && doc.undoCount() == undo0
+                     && sameEvents (doc.composition().events, baseEvents)
+                     && gen.hasPreview()
+                     && gen.statusTextForTest().startsWith ("Preview refused"),
+                 "W3 Generate: Send refuses while the current parameters are invalid",
+                 gen.statusTextForTest());
+
+        gen.setParameterNumber ("durationBeats", 4.0, true);
+        t.check (gen.hasPreview() && gen.previewEvents() != nullptr
+                     && ! gen.statusTextForTest().startsWith ("Preview failed"),
+                 "W3 Generate: fixing the parameters restores the preview",
+                 gen.statusTextForTest());
+
+        gen.setParameterNumber ("columns", 12.0, false);
+        t.check (gen.isPreviewPendingForTest()
+                     && gen.statusTextForTest().contains ("Preview updating"),
+                 "W3 Generate: another change shows the updating status again",
+                 gen.statusTextForTest());
+        gen.cancelPreviewForTest();
+        t.check (! gen.isPreviewPendingForTest() && ! gen.hasPreview()
+                     && gen.statusTextForTest().contains ("cancelled")
+                     && lab->scoreViewForTest().previewEventCountForTest() == 0
+                     && doc.revision() == revision0 && doc.undoCount() == undo0,
+                 "W3 Generate: Cancel drops the pending preview and clears the overlay",
+                 gen.statusTextForTest());
+
+        gen.selectGenerator ("cantor-set", true);
+        const int previewCount = gen.previewEvents() != nullptr
+                                     ? (int) gen.previewEvents()->size()
+                                     : 0;
+        t.check (gen.hasPreview() && previewCount > 0
+                     && doc.revision() == revision0 && doc.undoCount() == undo0,
+                 "W3 Generate: choosing a generator previews again",
+                 gen.statusTextForTest());
+        gen.sendToDocumentForTest();
+        t.check (doc.revision() == revision0 + 1
+                     && doc.undoCount() == undo0 + 1
+                     && doc.composition().events.size()
+                            == baseEvents.size() + (size_t) previewCount
+                     && ! gen.hasPreview()
+                     && lab->scoreViewForTest().previewEventCountForTest() == 0
+                     && lab->statusTextForTest().contains ("Generate"),
+                 "W3 Generate: Send commits the preview as one shared-history step",
+                 lab->statusTextForTest());
+        lab->undoDocument();
+        t.check (doc.revision() == revision0 && doc.undoCount() == undo0
+                     && sameEvents (doc.composition().events, baseEvents),
+                 "W3 Generate: document undo restores the pre-generator events",
+                 lab->statusTextForTest());
+    }
+
+    // --- Modulate: debounced preview, last valid keeps, Apply, undo, V8 -----
+    {
+        upic::GuerreroDocument doc;
+        doc.setComposition (makeFixture());
+        const auto revision0 = doc.revision();
+        const auto undo0 = doc.undoCount();
+        const auto baseEvents = doc.composition().events;
+
+        auto lab = std::make_unique<CompositionLabComponent>();
+        lab->setSize (1280, 800);
+        lab->setDocument (&doc);
+        auto& mod = lab->modulationPanelForTest();
+
+        mod.setAmountForTest (4.0, false);
+        t.check (mod.isPreviewPendingForTest()
+                     && mod.statusTextForTest().contains ("Preview updating")
+                     && ! mod.hasPreview()
+                     && lab->scoreViewForTest().previewEventCountForTest() == 0
+                     && doc.revision() == revision0 && doc.undoCount() == undo0
+                     && sameEvents (doc.composition().events, baseEvents),
+                 "W3 Modulate: a parameter change schedules a debounced preview without editing the document",
+                 mod.statusTextForTest());
+
+        mod.flushPreviewForTest();
+        const auto* firstPreview = mod.previewEvents();
+        t.check (mod.hasPreview() && firstPreview != nullptr
+                     && firstPreview->size() == baseEvents.size()
+                     && mod.previewAffectedCount() == baseEvents.size()
+                     && lab->scoreViewForTest().previewEventCountForTest()
+                            == (int) firstPreview->size()
+                     && firstPreview->front().pitch.has_value()
+                     && firstPreview->front().pitch->value
+                            == baseEvents.front().pitch->value + 4
+                     && doc.revision() == revision0 && doc.undoCount() == undo0
+                     && sameEvents (doc.composition().events, baseEvents),
+                 "W3 Modulate: flushing builds the preview overlay and leaves the document revision untouched",
+                 mod.statusTextForTest());
+
+        mod.setVoicesForTest ({"2"}, true);
+        t.check (mod.hasPreview() && mod.previewAffectedCount() == 4,
+                 "W3 Modulate: a selection change rebuilds the preview and reports the affected count",
+                 mod.statusTextForTest());
+
+        mod.setAmountForTest (2.0, true);
+        {
+            bool voice2MovedByTwo = true;
+            bool voice1Untouched = true;
+            const auto& preview = *mod.previewEvents();
+            for (size_t i = 0; i < baseEvents.size() && i < preview.size(); ++i)
+            {
+                if (baseEvents[i].voiceId == 2)
+                {
+                    if (! preview[i].pitch.has_value()
+                        || preview[i].pitch->value
+                               != baseEvents[i].pitch->value + 2)
+                        voice2MovedByTwo = false;
+                }
+                else if (baseEvents[i].pitch.has_value()
+                         && (! preview[i].pitch.has_value()
+                             || preview[i].pitch->value
+                                    != baseEvents[i].pitch->value))
+                    voice1Untouched = false;
+            }
+            t.check (voice2MovedByTwo && voice1Untouched,
+                     "W3 Modulate: the preview follows the selected voices and the new amount",
+                     mod.statusTextForTest());
+        }
+
+        const auto validPreview = *mod.previewEvents();
+        mod.setBeatRangeForTest (4.0, 2.0, true);
+        t.check (mod.hasPreview() && mod.previewEvents() != nullptr
+                     && mod.statusTextForTest().startsWith ("Preview refused")
+                     && sameEvents (*mod.previewEvents(), validPreview)
+                     && lab->scoreViewForTest().previewEventCountForTest()
+                            == (int) validPreview.size()
+                     && doc.revision() == revision0 && doc.undoCount() == undo0
+                     && sameEvents (doc.composition().events, baseEvents),
+                 "W3 Modulate: an invalid beat range shows an inline refusal and keeps the last valid preview",
+                 mod.statusTextForTest());
+
+        mod.clearBeatRangeForTest (true);
+        t.check (mod.hasPreview()
+                     && ! mod.statusTextForTest().startsWith ("Preview refused"),
+                 "W3 Modulate: fixing the selection restores the preview",
+                 mod.statusTextForTest());
+
+        mod.setAmountForTest (6.0, false);
+        t.check (mod.isPreviewPendingForTest()
+                     && mod.statusTextForTest().contains ("Preview updating"),
+                 "W3 Modulate: another change shows the updating status again",
+                 mod.statusTextForTest());
+        mod.cancelPreviewForTest();
+        t.check (! mod.isPreviewPendingForTest() && ! mod.hasPreview()
+                     && mod.statusTextForTest().contains ("cancelled")
+                     && lab->scoreViewForTest().previewEventCountForTest() == 0
+                     && doc.revision() == revision0 && doc.undoCount() == undo0,
+                 "W3 Modulate: Cancel drops a pending preview and clears the overlay",
+                 mod.statusTextForTest());
+
+        mod.setAmountForTest (2.0, true);
+        mod.applyForTest();
+        const auto appliedRevision = doc.revision();
+        t.check (appliedRevision == revision0 + 1
+                     && doc.undoCount() == undo0 + 1
+                     && doc.composition().modulations.size() == 1
+                     && ! mod.hasPreview()
+                     && lab->scoreViewForTest().previewEventCountForTest() == 0
+                     && doc.composition().modulations[0].voices
+                            == std::vector<guerrero::VoiceId>{2}
+                     && doc.composition().modulations[0].changedEvents == 4,
+                 "W3 Modulate: Apply commits the preview as one shared-history step",
+                 lab->statusTextForTest());
+
+        {
+            const auto saved = guerrero::saveComposition (doc.composition());
+            const auto loaded =
+                saved.success ? guerrero::loadComposition (saved.text)
+                              : guerrero::CompositionLoadResult{};
+            const auto& record = doc.composition().modulations[0];
+            t.check (saved.success && loaded.success
+                         && loaded.composition.modulations.size() == 1
+                         && loaded.composition.modulations[0].operation
+                                == record.operation
+                         && loaded.composition.modulations[0].changedEvents
+                                == record.changedEvents
+                         && loaded.composition.modulations[0].amount
+                                == record.amount
+                         && loaded.composition.modulations[0].voices
+                                == record.voices
+                         && loaded.composition.modulations[0].outputHash
+                                == record.outputHash,
+                     "W3 Modulate: the modulation record round-trips through the V8 composition codec",
+                     saved.error + loaded.error);
+        }
+
+        mod.pressUndoForTest();
+        t.check (doc.revision() == revision0 && doc.undoCount() == undo0
+                     && doc.composition().modulations.empty()
+                     && sameEvents (doc.composition().events, baseEvents),
+                 "W3 Modulate: panel Undo uses the shared document history",
+                 lab->statusTextForTest());
+        lab->redoDocument();
+        t.check (doc.revision() == appliedRevision
+                     && doc.composition().modulations.size() == 1,
+                 "W3 Modulate: redo restores the applied modulation",
+                 lab->statusTextForTest());
+    }
+
+    // --- Reduce: debounced preview, last valid keeps, Apply, undo, V8 -------
+    {
+        upic::GuerreroDocument doc;
+        doc.setComposition (makeFixture());
+        const auto revision0 = doc.revision();
+        const auto undo0 = doc.undoCount();
+        const auto baseEvents = doc.composition().events;
+
+        auto lab = std::make_unique<CompositionLabComponent>();
+        lab->setSize (1280, 800);
+        lab->setDocument (&doc);
+        auto& red = lab->reductionPanelForTest();
+
+        red.setNumberForTest ("targetVoices", 1.0, false);
+        t.check (red.isPreviewPendingForTest()
+                     && red.statusTextForTest().contains ("Preview updating")
+                     && ! red.hasPreview()
+                     && lab->scoreViewForTest().previewEventCountForTest() == 0
+                     && doc.revision() == revision0 && doc.undoCount() == undo0
+                     && sameEvents (doc.composition().events, baseEvents),
+                 "W3 Reduce: a parameter change schedules a debounced preview without editing the document",
+                 red.statusTextForTest());
+
+        red.flushPreviewForTest();
+        t.check (red.hasPreview() && red.previewEvents() != nullptr
+                     && ! red.previewEvents()->empty()
+                     && lab->scoreViewForTest().previewEventCountForTest()
+                            == (int) red.previewEvents()->size()
+                     && doc.revision() == revision0 && doc.undoCount() == undo0
+                     && sameEvents (doc.composition().events, baseEvents),
+                 "W3 Reduce: flushing builds the preview overlay and leaves the document revision untouched",
+                 red.statusTextForTest());
+
+        const auto validPreview = *red.previewEvents();
+        red.setNumberForTest ("fromBeat", 2.0, true);
+        t.check (red.hasPreview() && red.previewEvents() != nullptr
+                     && red.statusTextForTest().startsWith ("Preview refused")
+                     && sameEvents (*red.previewEvents(), validPreview)
+                     && lab->scoreViewForTest().previewEventCountForTest()
+                            == (int) validPreview.size()
+                     && doc.revision() == revision0 && doc.undoCount() == undo0
+                     && sameEvents (doc.composition().events, baseEvents),
+                 "W3 Reduce: a selection validation failure keeps the last valid preview",
+                 red.statusTextForTest());
+
+        red.clearBeatRangeForTest (true);
+        t.check (red.hasPreview() && red.previewEvents() != nullptr
+                     && ! red.statusTextForTest().startsWith ("Preview refused"),
+                 "W3 Reduce: clearing the invalid range restores the preview",
+                 red.statusTextForTest());
+
+        red.setNumberForTest ("targetVoices", 2.0, false);
+        t.check (red.isPreviewPendingForTest()
+                     && red.statusTextForTest().contains ("Preview updating"),
+                 "W3 Reduce: another change shows the updating status again",
+                 red.statusTextForTest());
+        red.cancelPreviewForTest();
+        t.check (! red.isPreviewPendingForTest() && ! red.hasPreview()
+                     && red.statusTextForTest().contains ("cancelled")
+                     && lab->scoreViewForTest().previewEventCountForTest() == 0
+                     && doc.revision() == revision0 && doc.undoCount() == undo0,
+                 "W3 Reduce: Cancel drops the pending preview and clears the overlay",
+                 red.statusTextForTest());
+
+        red.setOperationForTest (2, true);
+        t.check (red.statusTextForTest().startsWith ("Preview refused")
+                     && red.statusTextForTest().contains ("source region")
+                     && doc.revision() == revision0 && doc.undoCount() == undo0,
+                 "W3 Reduce: TimeCompression without a source region is refused inline",
+                 red.statusTextForTest());
+
+        red.setNumberForTest ("fromBeat", 0.0, false);
+        t.check (red.isPreviewPendingForTest()
+                     && red.statusTextForTest().contains ("Preview updating"),
+                 "W3 Reduce: changing the source range schedules a preview",
+                 red.statusTextForTest());
+        red.setNumberForTest ("toBeat", 4.0, true);
+        t.check (red.hasPreview() && red.previewEvents() != nullptr,
+                 "W3 Reduce: a complete source range previews the compression",
+                 red.statusTextForTest());
+        const auto compressedPreview =
+            red.previewEvents() != nullptr ? *red.previewEvents()
+                                           : std::vector<guerrero::MusicalEvent>{};
+        red.setNumberForTest ("destinationDuration", 1.0, true);
+        t.check (red.hasPreview() && red.previewEvents() != nullptr
+                     && ! sameEvents (*red.previewEvents(), compressedPreview),
+                 "W3 Reduce: changing a reduction parameter rebuilds the preview",
+                 red.statusTextForTest());
+
+        red.setVoicesForTest ({"1"}, true);
+        red.applyForTest();
+        const auto appliedRevision = doc.revision();
+        t.check (appliedRevision == revision0 + 1
+                     && doc.undoCount() == undo0 + 1
+                     && doc.composition().reductions.size() == 1
+                     && doc.composition().reductions[0].kind
+                            == guerrero::ReductionKind::TimeCompression
+                     && doc.composition().reductions[0].voices
+                            == std::vector<guerrero::VoiceId>{1}
+                     && doc.composition().reductions[0].destinationStart
+                            == guerrero::RationalBeatTime (8, 1)
+                     && doc.composition().reductions[0].destinationDuration
+                            == guerrero::RationalBeatTime (1, 1)
+                     && ! red.hasPreview()
+                     && lab->scoreViewForTest().previewEventCountForTest() == 0,
+                 "W3 Reduce: Apply commits the preview and its record as one shared-history step",
+                 lab->statusTextForTest());
+
+        {
+            const auto saved = guerrero::saveComposition (doc.composition());
+            const auto loaded =
+                saved.success ? guerrero::loadComposition (saved.text)
+                              : guerrero::CompositionLoadResult{};
+            const auto& record = doc.composition().reductions[0];
+            t.check (saved.success && loaded.success
+                         && loaded.composition.reductions.size() == 1
+                         && loaded.composition.reductions[0].kind
+                                == record.kind
+                         && loaded.composition.reductions[0].voices
+                                == record.voices
+                         && loaded.composition.reductions[0].destinationStart
+                                == record.destinationStart
+                         && loaded.composition.reductions[0].destinationDuration
+                                == record.destinationDuration
+                         && loaded.composition.reductions[0].outputHash
+                                == record.outputHash,
+                     "W3 Reduce: the reduction record round-trips through the V8 composition codec",
+                     saved.error + loaded.error);
+        }
+
+        red.pressUndoForTest();
+        t.check (doc.revision() == revision0 && doc.undoCount() == undo0
+                     && doc.composition().reductions.empty()
+                     && sameEvents (doc.composition().events, baseEvents),
+                 "W3 Reduce: panel Undo uses the shared document history",
+                 lab->statusTextForTest());
+        lab->redoDocument();
+        t.check (doc.revision() == appliedRevision
+                     && doc.composition().reductions.size() == 1,
+                 "W3 Reduce: redo restores the applied reduction",
+                 lab->statusTextForTest());
+    }
+
+    // --- 3D station: debounced preview, refusals, Send, shared undo ---------
+    {
+        upic::GuerreroDocument doc;
+        doc.setComposition (makeFixture());
+        const auto revision0 = doc.revision();
+        const auto undo0 = doc.undoCount();
+        const auto baseEvents = doc.composition().events;
+
+        auto lab = std::make_unique<CompositionLabComponent>();
+        lab->setSize (1280, 800);
+        lab->setDocument (&doc);
+        auto& station = lab->stationPanelForTest();
+
+        station.setSelectionListsForTest ({"1"}, {});
+        station.setSelectionRangeForTest (0.0, 2.0);
+        const bool imported = station.importSelectionForTest();
+        t.check (imported && station.isPreviewPending()
+                     && station.statusTextForTest().contains ("Preview updating")
+                     && ! station.hasPreview()
+                     && lab->scoreViewForTest().previewEventCountForTest() == 0
+                     && doc.revision() == revision0 && doc.undoCount() == undo0
+                     && sameEvents (doc.composition().events, baseEvents),
+                 "W3 3D station: importing a selection schedules a preview without editing the document",
+                 station.statusTextForTest());
+
+        station.flushPreviewForTest();
+        const auto* firstPreview = station.previewEvents();
+        t.check (station.hasPreview() && firstPreview != nullptr
+                     && station.previewEventCount() > 0
+                     && lab->scoreViewForTest().previewEventCountForTest()
+                            == (int) station.previewEventCount()
+                     && doc.revision() == revision0 && doc.undoCount() == undo0
+                     && sameEvents (doc.composition().events, baseEvents),
+                 "W3 3D station: flushing projects the preview overlay and leaves the document untouched",
+                 station.statusTextForTest());
+
+        station.setToggleForTest ("compress", false, false);
+        t.check (station.isPreviewPending()
+                     && station.statusTextForTest().contains ("Preview updating"),
+                 "W3 3D station: a projection toggle schedules a preview",
+                 station.statusTextForTest());
+        station.flushPreviewForTest();
+        t.check (station.hasPreview() && station.previewEventCount() > 0
+                     && ! station.statusTextForTest().startsWith ("Preview refused"),
+                 "W3 3D station: the projection toggle refreshes the preview",
+                 station.statusTextForTest());
+
+        const auto beforeMove = *station.previewEvents();
+        station.setNumberForTest ("moveX", 2.0, false);
+        t.check (station.isPreviewPending()
+                     && station.statusTextForTest().contains ("Preview updating")
+                     && doc.revision() == revision0 && doc.undoCount() == undo0,
+                 "W3 3D station: a transform change schedules a debounced preview",
+                 station.statusTextForTest());
+        station.flushPreviewForTest();
+        t.check (station.hasPreview() && station.previewEvents() != nullptr
+                     && ! sameEvents (*station.previewEvents(), beforeMove)
+                     && lab->scoreViewForTest().previewEventCountForTest()
+                            == (int) station.previewEventCount()
+                     && doc.revision() == revision0 && doc.undoCount() == undo0,
+                 "W3 3D station: the transform rebuilds the preview without editing the document",
+                 station.statusTextForTest());
+
+        const auto validPreview = *station.previewEvents();
+        station.setNumberForTest ("beatMax", 0.0, true);
+        t.check (station.hasPreview() && station.previewEvents() != nullptr
+                     && station.statusTextForTest().startsWith ("Preview refused")
+                     && station.statusTextForTest().contains ("beat region")
+                     && sameEvents (*station.previewEvents(), validPreview)
+                     && lab->scoreViewForTest().previewEventCountForTest()
+                            == (int) validPreview.size()
+                     && doc.revision() == revision0 && doc.undoCount() == undo0,
+                 "W3 3D station: a failed projection keeps the last valid preview and reports inline",
+                 station.statusTextForTest());
+
+        station.sendToDocumentForTest();
+        t.check (doc.revision() == revision0 && doc.undoCount() == undo0
+                     && sameEvents (doc.composition().events, baseEvents)
+                     && station.hasPreview()
+                     && station.statusTextForTest().contains ("Preview refused"),
+                 "W3 3D station: Send refuses while the current projection is invalid",
+                 station.statusTextForTest());
+
+        station.setNumberForTest ("beatMax", 16.0, true);
+        t.check (station.hasPreview()
+                     && ! station.statusTextForTest().startsWith ("Preview refused"),
+                 "W3 3D station: fixing the projection restores the preview",
+                 station.statusTextForTest());
+
+        station.setNumberForTest ("scale", 1.5, false);
+        t.check (station.isPreviewPending()
+                     && station.statusTextForTest().contains ("Preview updating"),
+                 "W3 3D station: another change shows the updating status again",
+                 station.statusTextForTest());
+        station.cancelPreviewForTest();
+        t.check (! station.isPreviewPending() && ! station.hasPreview()
+                     && station.statusTextForTest().contains ("cancelled")
+                     && lab->scoreViewForTest().previewEventCountForTest() == 0
+                     && doc.revision() == revision0 && doc.undoCount() == undo0,
+                 "W3 3D station: Cancel drops the pending preview and clears the overlay",
+                 station.statusTextForTest());
+
+        station.setNumberForTest ("scale", 1.2, true);
+        t.check (station.hasPreview() && station.previewEventCount() > 0,
+                 "W3 3D station: changing the scale previews again",
+                 station.statusTextForTest());
+        const int stationEvents = (int) station.previewEventCount();
+        station.sendToDocumentForTest();
+        t.check (doc.revision() == revision0 + 1
+                     && doc.undoCount() == undo0 + 1
+                     && doc.composition().events.size()
+                            == baseEvents.size() + (size_t) stationEvents
+                     && ! station.hasPreview()
+                     && lab->scoreViewForTest().previewEventCountForTest() == 0
+                     && lab->statusTextForTest().contains ("Station import"),
+                 "W3 3D station: Send commits the preview as one shared-history step",
+                 lab->statusTextForTest());
+        station.pressUndoForTest();
+        t.check (doc.revision() == revision0 && doc.undoCount() == undo0
+                     && sameEvents (doc.composition().events, baseEvents),
+                 "W3 3D station: panel Undo uses the shared document history",
+                 lab->statusTextForTest());
+        lab->redoDocument();
+        t.check (doc.composition().events.size()
+                     == baseEvents.size() + (size_t) stationEvents,
+                 "W3 3D station: redo restores the sent events",
+                 lab->statusTextForTest());
+    }
+
+    // --- One shared history: one panel's Undo reverts another's change ------
+    {
+        upic::GuerreroDocument doc;
+        doc.setComposition (makeFixture());
+        const auto undo0 = doc.undoCount();
+        const auto baseEvents = doc.composition().events;
+
+        auto lab = std::make_unique<CompositionLabComponent>();
+        lab->setSize (1280, 800);
+        lab->setDocument (&doc);
+        auto& mod = lab->modulationPanelForTest();
+        auto& red = lab->reductionPanelForTest();
+        auto& station = lab->stationPanelForTest();
+
+        mod.setAmountForTest (2.0, true);
+        t.check (mod.hasPreview()
+                     && lab->scoreViewForTest().previewEventCountForTest()
+                            == (int) mod.previewEvents()->size(),
+                 "W3 shared preview: Modulate shows its overlay on the score");
+        red.setNumberForTest ("targetVoices", 1.0, true);
+        t.check (red.hasPreview()
+                     && lab->scoreViewForTest().previewEventCountForTest()
+                            == (int) red.previewEvents()->size(),
+                 "W3 shared preview: a second panel replaces the score overlay");
+        station.setSelectionListsForTest ({}, {});
+        station.importSelectionForTest();
+        station.flushPreviewForTest();
+        t.check (station.hasPreview()
+                     && station.previewEventCount() > 0
+                     && lab->scoreViewForTest().previewEventCountForTest()
+                            == (int) station.previewEventCount(),
+                 "W3 shared preview: the station replaces the overlay too",
+                 station.statusTextForTest());
+
+        red.applyForTest();
+        t.check (doc.undoCount() == undo0 + 1
+                     && doc.composition().reductions.size() == 1
+                     && doc.composition().modulations.empty()
+                     && ! mod.hasPreview() && ! red.hasPreview()
+                     && ! station.hasPreview()
+                     && lab->scoreViewForTest().previewEventCountForTest() == 0,
+                 "W3 shared preview: applying one panel clears the other panels' stale previews",
+                 lab->statusTextForTest());
+
+        mod.setAmountForTest (4.0, true);
+        mod.applyForTest();
+        t.check (doc.undoCount() == undo0 + 2
+                     && doc.composition().modulations.size() == 1
+                     && doc.composition().reductions.size() == 1
+                     && lab->scoreViewForTest().previewEventCountForTest() == 0,
+                 "W3 shared history: a second panel commits on top of the first",
+                 lab->statusTextForTest());
+
+        station.importSelectionForTest();
+        station.flushPreviewForTest();
+        const int stationCount = (int) station.previewEventCount();
+        station.sendToDocumentForTest();
+        t.check (doc.undoCount() == undo0 + 3
+                     && doc.composition().events.size()
+                            == baseEvents.size() + (size_t) stationCount
+                     && lab->scoreViewForTest().previewEventCountForTest() == 0,
+                 "W3 shared history: the station commits on top of both panels",
+                 lab->statusTextForTest());
+
+        mod.pressUndoForTest();
+        t.check (doc.undoCount() == undo0 + 2
+                     && doc.composition().events.size() == baseEvents.size()
+                     && doc.composition().modulations.size() == 1
+                     && doc.composition().reductions.size() == 1,
+                 "W3 shared history: a panel's Undo reverts the latest change from another panel",
+                 lab->statusTextForTest());
+        mod.pressUndoForTest();
+        t.check (doc.undoCount() == undo0 + 1
+                     && doc.composition().modulations.empty()
+                     && doc.composition().reductions.size() == 1,
+                 "W3 shared history: repeated Undo walks the common history",
+                 lab->statusTextForTest());
+        red.pressUndoForTest();
+        t.check (doc.undoCount() == undo0
+                     && doc.composition().reductions.empty()
+                     && doc.composition().modulations.empty()
+                     && sameEvents (doc.composition().events, baseEvents),
+                 "W3 shared history: Reduce Undo restores the original document",
+                 lab->statusTextForTest());
+    }
+#else
+    juce::ignoreUnused (t);
+#endif
+}

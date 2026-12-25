@@ -35,6 +35,12 @@ juce::String kindName (guerrero::ReductionKind kind)
 
 ReductionPanel::ReductionPanel()
 {
+    previewScheduler.onUpdating = [this]
+    {
+        status.setText ("Preview updating...", juce::dontSendNotification);
+    };
+    previewScheduler.onPreview = [this] { refreshPreviewNow(); };
+
     title.setText ("Reduce the document", juce::dontSendNotification);
     title.setFont (juce::Font (juce::FontOptions (16.0f)));
     title.setColour (juce::Label::textColourId, juce::Colours::white);
@@ -45,7 +51,11 @@ ReductionPanel::ReductionPanel()
     operationField.addOption ("Basins reduction", 3);
     operationField.addOption ("Migrate material", 4);
     operationField.setSelectedId (1);
-    operationField.onChange = [this] { updateFields(); };
+    operationField.onChange = [this]
+    {
+        updateFields();
+        requestPreview();
+    };
     operationField.setCaptionWidth (170);
     addAndMakeVisible (operationField);
 
@@ -97,25 +107,51 @@ ReductionPanel::ReductionPanel()
 
     voicesField.setInputRestrictions (32, "0123456789");
     voicesField.setTooltip ("Add voice numbers; leave the list empty for all voices.");
+    voicesField.onItemsChanged = [this] { requestPreview(); };
     addAndMakeVisible (voicesField);
 
     materialsField.setInputRestrictions (32, "0123456789");
     materialsField.setTooltip ("Add material numbers; leave the list empty for all materials.");
+    materialsField.onItemsChanged = [this] { requestPreview(); };
     addAndMakeVisible (materialsField);
 
     fromField.setCaptionWidth (170);
     fromField.setOptional (true);
+    fromField.clearValue();
     fromField.setTooltip ("Leave empty to start at the beginning of the document.");
     addAndMakeVisible (fromField);
 
     toField.setCaptionWidth (170);
     toField.setOptional (true);
+    toField.clearValue();
     toField.setTooltip ("Leave empty to select to the end of the document.");
     addAndMakeVisible (toField);
 
+    for (auto* field : { &targetVoicesField, &maxPolyphonyField,
+                         &destinationStartField, &destinationDurationField,
+                         &factorField, &attractionBeatsField,
+                         &attractionSemitonesField, &attractionForceField,
+                         &fromField, &toField })
+    {
+        field->onValueChanged = [this] { requestPreview(); };
+        field->onValidationError = [this] (const juce::String& message)
+        {
+            status.setText ("Preview refused: " + message,
+                            juce::dontSendNotification);
+        };
+    }
+
+    for (auto* toggle : { &preserveVoicesToggle, &removeSourceToggle,
+                          &remapVoicesToggle })
+        toggle->onClick = [this] { requestPreview(); };
+
+    previewButton.setTooltip ("Refresh the preview now");
     previewButton.onClick = [this] { preview(); };
+    applyButton.setTooltip ("Apply the previewed reduction as one undo step");
     applyButton.onClick = [this] { apply(); };
+    undoButton.setTooltip ("Undo the last document change (shared history)");
     undoButton.onClick = [this] { undo(); };
+    clearButton.setTooltip ("Cancel a pending preview and clear the preview overlay");
     clearButton.onClick = [this] { clearPreview(); };
     addAndMakeVisible (previewButton);
     addAndMakeVisible (applyButton);
@@ -125,7 +161,7 @@ ReductionPanel::ReductionPanel()
     status.setFont (juce::Font (juce::FontOptions (11.5f)));
     status.setColour (juce::Label::textColourId, juce::Colour (0xffc8ccd6));
     status.setJustificationType (juce::Justification::topLeft);
-    status.setText ("Preview, then apply; Undo restores the document.",
+    status.setText ("Change a value to preview; Apply commits one undo step.",
                     juce::dontSendNotification);
     status.setMinimumHorizontalScale (0.7f);
     addAndMakeVisible (status);
@@ -136,13 +172,48 @@ ReductionPanel::ReductionPanel()
 void ReductionPanel::setComposition (guerrero::Composition* newComposition)
 {
     composition = newComposition;
-    undoStack.clear();
-    hasPreview = false;
+    const bool hadPreview = previewActive || previewScheduler.isPending();
+    previewScheduler.cancel();
+    previewActive = false;
+    previewResult = {};
+    if (hadPreview)
+        notifyPreviewChanged();
+    status.setText ("Change a value to preview; Apply commits one undo step.",
+                    juce::dontSendNotification);
 }
 
 const std::vector<guerrero::MusicalEvent>* ReductionPanel::previewEvents() const
 {
-    return hasPreview ? &previewResult.events : nullptr;
+    return previewActive ? &previewResult.events : nullptr;
+}
+
+std::size_t ReductionPanel::previewAffectedCount() const noexcept
+{
+    return previewActive ? previewResult.provenance.resultEvents : 0;
+}
+
+void ReductionPanel::discardPreview()
+{
+    const bool pending = previewScheduler.isPending();
+    const bool hadPreview = previewActive;
+    previewScheduler.cancel();
+    previewActive = false;
+    previewResult = {};
+    if (pending && status.getText().startsWith ("Preview updating"))
+        status.setText ("Preview cancelled.", juce::dontSendNotification);
+    if (hadPreview)
+        notifyPreviewChanged();
+}
+
+void ReductionPanel::notifyPreviewChanged()
+{
+    if (onPreviewChanged)
+        onPreviewChanged();
+}
+
+void ReductionPanel::requestPreview()
+{
+    previewScheduler.request();
 }
 
 guerrero::ReductionKind ReductionPanel::selectedKind() const
@@ -362,84 +433,159 @@ guerrero::ReductionRecord ReductionPanel::makeRecord (
 
 void ReductionPanel::preview()
 {
-    previewResult = compute();
-    hasPreview = previewResult.success;
-    if (! hasPreview)
-        status.setText ("Preview failed: " + juce::String (previewResult.error),
+    previewScheduler.flush();
+}
+
+void ReductionPanel::refreshPreviewNow()
+{
+    previewScheduler.cancel();
+    auto result = compute();
+    if (! result.success)
+    {
+        // Keep the last valid preview on screen; report the refusal inline.
+        status.setText ("Preview refused: " + juce::String (result.error),
                         juce::dontSendNotification);
-    else
-        status.setText ("Preview: "
-                            + juce::String ((int) previewResult.provenance.sourceEvents)
-                            + " -> "
-                            + juce::String ((int) previewResult.provenance.resultEvents)
-                            + " events, "
-                            + juce::String ((int) previewResult.provenance.usedVoices)
-                            + " voices",
-                        juce::dontSendNotification);
-    if (onPreviewChanged)
-        onPreviewChanged();
+        return;
+    }
+    previewResult = std::move (result);
+    previewActive = true;
+    status.setText ("Preview: "
+                        + juce::String ((int) previewResult.provenance.sourceEvents)
+                        + " -> "
+                        + juce::String ((int) previewResult.provenance.resultEvents)
+                        + " events, "
+                        + juce::String ((int) previewResult.provenance.usedVoices)
+                        + " voices - not applied",
+                    juce::dontSendNotification);
+    notifyPreviewChanged();
 }
 
 void ReductionPanel::apply()
 {
-    previewResult = compute();
-    if (! previewResult.success)
+    previewScheduler.cancel();
+    auto result = compute();
+    if (! result.success)
     {
-        hasPreview = false;
-        status.setText ("Reduction failed: " + juce::String (previewResult.error),
+        status.setText ("Reduction refused: " + juce::String (result.error),
                         juce::dontSendNotification);
-        if (onPreviewChanged)
-            onPreviewChanged();
         return;
     }
     if (composition == nullptr)
         return;
 
-    undoStack.push_back ({ composition->events, composition->reductions.size() });
-    if (undoStack.size() > 20)
-        undoStack.erase (undoStack.begin());
-
-    composition->events = previewResult.events;
-    composition->reductions.push_back (makeRecord (previewResult));
-    hasPreview = false;
+    previewResult = result;
+    composition->events = result.events;
+    composition->reductions.push_back (makeRecord (result));
+    previewActive = false;
+    previewResult = {};
     status.setText ("Applied: " + kindName (selectedKind())
                         + ", " + juce::String ((int) composition->events.size())
                         + " events, record "
                         + juce::String ((int) composition->reductions.back().id),
                     juce::dontSendNotification);
-    if (onPreviewChanged)
-        onPreviewChanged();
+    notifyPreviewChanged();
     if (onDocumentChanged)
         onDocumentChanged ("Reduce");
 }
 
 void ReductionPanel::undo()
 {
-    if (undoStack.empty() || composition == nullptr)
+    if (onUndoRequested)
     {
-        status.setText ("There is no reduction to undo.", juce::dontSendNotification);
+        onUndoRequested();
         return;
     }
-    auto entry = std::move (undoStack.back());
-    undoStack.pop_back();
-    composition->events = std::move (entry.events);
-    if (composition->reductions.size() > entry.reductionCount)
-        composition->reductions.resize (entry.reductionCount);
-    hasPreview = false;
-    status.setText ("Restored the previous document.", juce::dontSendNotification);
-    if (onPreviewChanged)
-        onPreviewChanged();
-    if (onDocumentChanged)
-        onDocumentChanged ("Undo reduction");
+    status.setText ("Undo uses the document history.", juce::dontSendNotification);
 }
 
 void ReductionPanel::clearPreview()
 {
-    hasPreview = false;
+    previewScheduler.cancel();
+    previewActive = false;
     previewResult = {};
-    status.setText ("Preview cleared.", juce::dontSendNotification);
-    if (onPreviewChanged)
-        onPreviewChanged();
+    status.setText ("Preview cancelled.", juce::dontSendNotification);
+    notifyPreviewChanged();
+}
+
+//==============================================================================
+// Headless test hooks: drive the same fields/callbacks the UI uses.
+
+bool ReductionPanel::setOperationForTest (int operationId, bool flush)
+{
+    operationField.setSelectedId (operationId, false);
+    updateFields();
+    requestPreview();
+    if (flush)
+        previewScheduler.flush();
+    return true;
+}
+
+bool ReductionPanel::setNumberForTest (const juce::String& key, double value,
+                                       bool flush)
+{
+    compositionlab::ui::LabNumberField* field = nullptr;
+    if (key == "targetVoices") field = &targetVoicesField;
+    else if (key == "maxPolyphony") field = &maxPolyphonyField;
+    else if (key == "destinationStart") field = &destinationStartField;
+    else if (key == "destinationDuration") field = &destinationDurationField;
+    else if (key == "factor") field = &factorField;
+    else if (key == "attractionBeats") field = &attractionBeatsField;
+    else if (key == "attractionSemitones") field = &attractionSemitonesField;
+    else if (key == "attractionForce") field = &attractionForceField;
+    else if (key == "fromBeat") field = &fromField;
+    else if (key == "toBeat") field = &toField;
+    if (field == nullptr)
+        return false;
+    field->setValue (value, true);
+    if (flush)
+        previewScheduler.flush();
+    return true;
+}
+
+bool ReductionPanel::setToggleForTest (const juce::String& key, bool value,
+                                       bool flush)
+{
+    juce::ToggleButton* toggle = nullptr;
+    if (key == "preserveVoices") toggle = &preserveVoicesToggle;
+    else if (key == "removeSource") toggle = &removeSourceToggle;
+    else if (key == "remapVoices") toggle = &remapVoicesToggle;
+    if (toggle == nullptr)
+        return false;
+    toggle->setToggleState (value, juce::dontSendNotification);
+    if (toggle->onClick)
+        toggle->onClick();
+    if (flush)
+        previewScheduler.flush();
+    return true;
+}
+
+bool ReductionPanel::setVoicesForTest (const juce::StringArray& items, bool flush)
+{
+    voicesField.setItems (items);
+    if (voicesField.onItemsChanged)
+        voicesField.onItemsChanged();
+    if (flush)
+        previewScheduler.flush();
+    return true;
+}
+
+bool ReductionPanel::setMaterialsForTest (const juce::StringArray& items, bool flush)
+{
+    materialsField.setItems (items);
+    if (materialsField.onItemsChanged)
+        materialsField.onItemsChanged();
+    if (flush)
+        previewScheduler.flush();
+    return true;
+}
+
+bool ReductionPanel::clearBeatRangeForTest (bool flush)
+{
+    fromField.clearValue (true);
+    toField.clearValue (true);
+    if (flush)
+        previewScheduler.flush();
+    return true;
 }
 
 void ReductionPanel::resized()
@@ -495,9 +641,9 @@ void ReductionPanel::resized()
 
 void ReductionPanel::paint (juce::Graphics& g)
 {
-    g.setColour (juce::Colour (0xff1b1d24));
+    g.setColour (compositionlab::ui::labPanelColour());
     g.fillRoundedRectangle (getLocalBounds().toFloat(), 4.0f);
-    g.setColour (juce::Colour (0xff2a2c36));
+    g.setColour (compositionlab::ui::labOutlineColour());
     g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (0.5f), 4.0f,
                             1.0f);
 }
