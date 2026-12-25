@@ -934,6 +934,53 @@ public:
                 && reloaded.composition.events.size()
                        == composition.events.size();
 
+            // W5: the loss diff table must mirror the engine's structured
+            // loss lists for every format, and the handoff column is lossless.
+            const auto diff =
+                compositionlab::buildExportLossDiff (composition);
+            auto hasCell = [&diff] (guerrero::EventId eventId,
+                                    bool secondLayer, int column,
+                                    const std::string& detail)
+            {
+                for (const auto& row : diff.rows)
+                    if (row.eventId == eventId
+                        && row.secondLayer == secondLayer
+                        && row.cells[(size_t) column].contains (
+                               juce::String (detail)))
+                        return true;
+                return false;
+            };
+            bool diffOk = diff.valid && diff.handoffLossless
+                && diff.midiLossItems == (int) midi.lossItems.size()
+                && diff.midiQuarterToneLossItems
+                       == (int) bentMidi.lossItems.size()
+                && diff.musicXmlLossItems == (int) xml.lossItems.size()
+                && diff.summary.contains ("format 0")
+                && diff.summary.contains ("format 2")
+                && diff.summary.contains ("not offered");
+            for (const auto& item : midi.lossItems)
+                diffOk = diffOk
+                    && hasCell (item.eventId, item.secondLayer,
+                                (int) compositionlab::ExportLossColumn::Midi,
+                                item.detail);
+            for (const auto& item : bentMidi.lossItems)
+                diffOk = diffOk
+                    && hasCell (item.eventId, item.secondLayer,
+                                (int) compositionlab::ExportLossColumn::
+                                    MidiQuarterTone,
+                                item.detail);
+            for (const auto& item : xml.lossItems)
+                diffOk = diffOk
+                    && hasCell (item.eventId, item.secondLayer,
+                                (int) compositionlab::ExportLossColumn::MusicXml,
+                                item.detail);
+            for (const auto& row : diff.rows)
+                diffOk = diffOk
+                    && row.cells[(size_t) compositionlab::ExportLossColumn::
+                                     Handoff]
+                           == "lossless";
+            ok = ok && diffOk;
+
             if (! ok)
             {
                 std::cout << "FAIL the export check failed: " << rendered.error
@@ -950,7 +997,171 @@ public:
                           << " quarter-tone); musicxml "
                           << xml.text.size() << " chars ("
                           << xml.losses.size() << " losses); handoff "
-                          << reloaded.composition.events.size() << " events\n";
+                          << reloaded.composition.events.size() << " events; "
+                          << "loss diff ok (" << diff.rows.size()
+                          << " rows: MIDI " << diff.midiLossItems
+                          << ", q.t. " << diff.midiQuarterToneLossItems
+                          << ", MusicXML " << diff.musicXmlLossItems
+                          << "; handoff lossless)\n";
+            }
+            quit();
+            return;
+        }
+
+        const int longSessionCheck = args.indexOf ("--long-session-check");
+        if (longSessionCheck >= 0)
+        {
+            auto now = [] { return juce::Time::getMillisecondCounterHiRes(); };
+#if JUCE_WINDOWS
+            const auto peakBefore = processPeakWorkingSet();
+#else
+            const auto peakBefore = (juce::int64) 0;
+#endif
+            const double t0 = now();
+
+            guerrero::Composition composition;
+            composition.version = guerrero::kCompositionFormatVersion;
+            composition.name = "long-session";
+            composition.tempoMap.push_back (
+                { guerrero::RationalBeatTime (0, 1), 120.0 });
+            composition.meters.push_back ({ 0, 4, 4 });
+
+            const int eventCount = 16000;
+            composition.events.reserve ((size_t) eventCount);
+            for (int i = 0; i < eventCount; ++i)
+            {
+                guerrero::MusicalEvent event;
+                event.id = (guerrero::EventId) (i + 1);
+                event.voiceId = (guerrero::VoiceId) (1 + (i % 4));
+                event.materialId = (guerrero::MaterialId) (i % 3);
+                event.startTime =
+                    guerrero::RationalBeatTime ((int64_t) i * 3, 40);
+                event.duration = guerrero::RationalBeatTime (3, 40);
+                event.pitch =
+                    guerrero::QuarterTonePitch{ 48 + (i % 36) };
+                event.dynamics = 0.4 + 0.3 * (double) (i % 4) / 3.0;
+                composition.events.push_back (event);
+            }
+            const double t1 = now();
+            const bool built = composition.validate()
+                && composition.events.size() == (size_t) eventCount;
+
+            // 1200 quarter-note beats at 120 bpm = 10 minutes.
+            guerrero::OfflineRenderOptions renderOptions;
+            renderOptions.sampleRate = 8000.0;
+            renderOptions.channels = 1;
+            renderOptions.tailSeconds = 0.05;
+            renderOptions.maxFrames = 8000ull * 605ull;
+            const double t2 = now();
+            const auto rendered =
+                guerrero::renderComposition (composition, renderOptions);
+            const double t3 = now();
+
+            bool exportsOk = rendered.success;
+            std::size_t midiBytes = 0, xmlChars = 0;
+            int notes = 0;
+            const int exportRounds = 3;
+            const double t4 = now();
+            for (int round = 0; round < exportRounds; ++round)
+            {
+                const auto midi = guerrero::exportCompositionMidi (composition);
+                const auto xml = guerrero::exportCompositionMusicXml (composition);
+                const auto saved = guerrero::saveComposition (composition);
+                const auto loaded = saved.success
+                    ? guerrero::loadComposition (saved.text)
+                    : guerrero::CompositionLoadResult{};
+                exportsOk = exportsOk && midi.success && ! midi.bytes.empty()
+                    && xml.success && xml.text.size() > 1000
+                    && saved.success && loaded.success
+                    && loaded.composition.events.size()
+                           == composition.events.size();
+                midiBytes = midi.bytes.size();
+                xmlChars = xml.text.size();
+                notes = (int) midi.notes;
+            }
+            guerrero::MidiExportOptions quarterOptions;
+            quarterOptions.quarterTones = true;
+            const auto bent = guerrero::exportCompositionMidi (composition,
+                                                               quarterOptions);
+            exportsOk = exportsOk && bent.success
+                && bent.quarterToneNotes > 0;
+            const double t5 = now();
+
+            const double t6 = now();
+            const auto diff =
+                compositionlab::buildExportLossDiff (composition);
+            const double t7 = now();
+
+            compositionlab::DocumentHistory history;
+            history.setLimit (40);
+            guerrero::Composition state = composition;
+            const double t8 = now();
+            for (int edit = 0; edit < 60; ++edit)
+            {
+                const auto before = state;
+                state.name = "long-session-edit-" + std::to_string (edit);
+                state.events[0].dynamics = 0.3 + 0.001 * (double) (edit + 1);
+                history.record (before, "edit " + juce::String (edit));
+            }
+            const auto finalName = state.name;
+            const auto finalDynamics = state.events[0].dynamics;
+            const bool limitKept = history.undoCount() == 40;
+            int undoSteps = 0;
+            juce::String label;
+            while (history.canUndo())
+                if (history.undo (state, label))
+                    ++undoSteps;
+                else
+                    break;
+            int redoSteps = 0;
+            while (history.canRedo())
+                if (history.redo (state, label))
+                    ++redoSteps;
+                else
+                    break;
+            const bool historyOk = limitKept && undoSteps == 40
+                && redoSteps == 40 && state.name == finalName
+                && state.events[0].dynamics == finalDynamics
+                && state.events.size() == (size_t) eventCount;
+            const double t9 = now();
+
+#if JUCE_WINDOWS
+            const auto peakAfter = processPeakWorkingSet();
+#else
+            const auto peakAfter = (juce::int64) 0;
+#endif
+            const bool ok = built && exportsOk && diff.valid && historyOk;
+            std::cout << "long session: " << eventCount
+                      << " events over 1200 beats (600 s); build "
+                      << juce::String (t1 - t0, 1) << " ms, render "
+                      << juce::String (t3 - t2, 1) << " ms ("
+                      << (int) rendered.frames << " frames, "
+                      << renderOptions.channels << " ch "
+                      << juce::String ((int) renderOptions.sampleRate) << " Hz), "
+                      << "exports x" << exportRounds << " "
+                      << juce::String (t5 - t4, 1) << " ms (midi "
+                      << notes << " notes, " << midiBytes
+                      << " bytes; musicxml " << xmlChars
+                      << " chars; q.t. " << (int) bent.quarterToneNotes
+                      << " notes), loss diff "
+                      << juce::String (t7 - t6, 1) << " ms ("
+                      << diff.rows.size() << " rows), history 60 edits / "
+                      << undoSteps << " undo + " << redoSteps << " redo "
+                      << juce::String (t9 - t8, 1) << " ms (limit "
+                      << history.limit() << "), peak working set "
+                      << juce::String ((double) peakAfter / (1024.0 * 1024.0), 0)
+                      << " MB (start "
+                      << juce::String ((double) peakBefore / (1024.0 * 1024.0), 0)
+                      << " MB)\n";
+            if (! ok)
+            {
+                std::cout << "FAIL the long-session check: build=" << built
+                          << " exports=" << exportsOk
+                          << " diff=" << diff.valid
+                          << " history=" << historyOk << " "
+                          << rendered.error << bent.error << diff.error
+                          << '\n';
+                setApplicationReturnValue (1);
             }
             quit();
             return;

@@ -1089,7 +1089,7 @@ void CompositionLabComponent::layoutTabPages()
         { &modulationPanel, srf::labTabMinContentWidth, 780 },
         { &reductionPanel,  srf::labTabMinContentWidth, 700 },
         { &stationPanel,    srf::labTabMinContentWidth, 1400 },
-        { &exportPanel,     srf::labTabMinContentWidth, 420 },
+        { &exportPanel,     srf::labTabMinContentWidth, 680 },
         { &voicePanel,      srf::labTabMinContentWidth, 340 },
     };
     const int count = juce::jmin ((int) tabViewports.size(),

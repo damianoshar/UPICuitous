@@ -178,6 +178,106 @@ static int checkHandoffDocument (const juce::String&)
 }
 #endif // GUERRERO_INTEGRATION
 
+// W5 headless host round-trip: load a V8 handoff, project it into the page,
+// then write the host's own WAV, MIDI and MusicXML exports to the output
+// folder. This is the host's side of the CompositionLab -> host export path.
+#if GUERRERO_INTEGRATION
+static int checkHostExport (const juce::String& commandLine)
+{
+    const auto args = juce::StringArray::fromTokens (commandLine, true);
+    const int i = args.indexOf ("--export-check");
+    if (i < 0 || i + 2 >= args.size())
+    {
+        std::cout << "FAIL usage: --export-check <handoff.json> <out-dir>\n";
+        return 1;
+    }
+
+    const juce::File file (args[i + 1].unquoted());
+    const juce::File outDir (args[i + 2].unquoted());
+    if (! file.existsAsFile())
+    {
+        std::cout << "FAIL the file does not exist: "
+                  << file.getFullPathName() << '\n';
+        return 1;
+    }
+    if (! outDir.exists() && ! outDir.createDirectory())
+    {
+        std::cout << "FAIL the output folder could not be created: "
+                  << outDir.getFullPathName() << '\n';
+        return 1;
+    }
+
+    const auto loaded = guerrero::loadComposition (
+        file.loadFileAsString().toStdString());
+    if (! loaded.success)
+    {
+        std::cout << "FAIL " << loaded.error << '\n';
+        return 1;
+    }
+
+    MainComponent component (true);
+    component.setSize (1280, 800);
+    component.setGuerreroCompositionForTest (loaded.composition);
+    const int projected = component.projectGuerreroCompositionForTest();
+    const int stale = component.staleGuerreroArcCount();
+    const auto model = component.captureExportModel();
+
+    const auto wavFile = outDir.getChildFile ("host-export.wav");
+    const bool wavOk = MainComponent::exportPageToFile (wavFile, model);
+
+    juce::MidiFile midi;
+    MainComponent::ExportReport midiReport;
+    const bool midiBuilt =
+        MainComponent::buildMidiFile (model.page, 0.125, midi, midiReport);
+    juce::MemoryOutputStream midiBytes;
+    const bool midiWritten = midiBuilt && midi.writeTo (midiBytes);
+    const auto midiFile = outDir.getChildFile ("host-export.mid");
+    const bool midiSaved = midiWritten
+        && midiFile.replaceWithData (midiBytes.getData(),
+                                     midiBytes.getDataSize());
+
+    juce::XmlElement score ("score-partwise");
+    MainComponent::ExportReport xmlReport;
+    const bool xmlBuilt =
+        MainComponent::buildMusicXmlFile (model.page, 0.125, score, xmlReport);
+    const auto xmlText = xmlBuilt ? MainComponent::musicXmlText (score)
+                                  : juce::String();
+    const auto xmlFile = outDir.getChildFile ("host-export.musicxml");
+    const bool xmlSaved = xmlBuilt && xmlFile.replaceWithText (xmlText);
+
+    const auto wavSize = wavFile.getSize();
+    const auto midiSize = midiFile.getSize();
+    const auto xmlSize = xmlFile.getSize();
+    const bool ok = projected > 0 && stale == 0 && wavOk && wavSize > 44
+        && midiSaved && midiSize > 22 && xmlSaved && xmlSize > 64
+        && xmlText.contains ("score-partwise");
+
+    if (! ok)
+    {
+        std::cout << "FAIL the host export check: projected=" << projected
+                  << " stale=" << stale << " wav=" << wavOk
+                  << " midi=" << midiBuilt << "/" << midiSaved
+                  << " xml=" << xmlBuilt << "/" << xmlSaved << '\n';
+        return 1;
+    }
+
+    std::cout << "round-trip: " << projected << " arc(s) projected, "
+              << stale << " stale; wav " << (juce::int64) wavSize
+              << " bytes; midi " << (juce::int64) midiSize << " bytes ("
+              << midiReport.summary().toStdString() << "); musicxml "
+              << (juce::int64) xmlSize << " bytes ("
+              << xmlReport.summary().toStdString() << "); files in "
+              << outDir.getFullPathName() << '\n';
+    return 0;
+}
+#else
+static int checkHostExport (const juce::String&)
+{
+    std::cout << "FAIL the Guerrero engine is not compiled into this build\n";
+    return 1;
+}
+#endif // GUERRERO_INTEGRATION
+
 // Headless workspace check: the unified application's laboratory workspace
 // shares one Guerrero document, one history and one audio owner with the
 // Performance workspace and the workbench. It creates the lab once, switches
@@ -384,6 +484,13 @@ public:
         if (commandLine.contains("--lab-workspace-check"))
         {
             if (checkLabWorkspace (commandLine) != 0)
+                std::exit (1);
+            quit();
+            return;
+        }
+        if (commandLine.contains("--export-check"))
+        {
+            if (checkHostExport (commandLine) != 0)
                 std::exit (1);
             quit();
             return;

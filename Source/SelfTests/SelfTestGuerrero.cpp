@@ -18,6 +18,8 @@
 #include "guerrero/core/CompositionIO.h"
 #include "guerrero/core/GenerationProvenance.h"
 #include "guerrero/upic/GuerreroUpicPlan.h"
+#include "guerrero/upic/CompositionMusicXml.h"
+#include "guerrero/upic/MidiExport.h"
 #if UPIC_LAB_WORKSPACE
 #include "LabWorkspace.h"
 #include "RecentDocuments.h"
@@ -7446,6 +7448,228 @@ void upic::runLabLivePreviewChecks (SelfTest& t)
                      && station.statusTextForTest().startsWith ("Sent"),
                  "W4 3D station: non-overlapping voices send in one step without an allocation warning",
                  station.statusTextForTest());
+    }
+
+    // --- Export loss diff W5: the table mirrors the engine loss lists -------
+    {
+        auto makeRichLossFixture = []
+        {
+            guerrero::Composition c;
+            c.name = "w5 loss diff";
+            c.tempoMap.push_back ({ guerrero::RationalBeatTime (0, 1), 120.0 });
+
+            guerrero::MusicalEvent note;
+            note.id = 1;
+            note.voiceId = 1;
+            note.startTime = guerrero::RationalBeatTime (0, 1);
+            note.duration = guerrero::RationalBeatTime (1, 1);
+            note.pitch = guerrero::QuarterTonePitch{91};
+            note.dynamics = 0.8;
+            note.articulation = 2;
+            c.events = { note };
+
+            guerrero::MusicalEvent layer = note;
+            layer.id = 10;
+            layer.voiceId = 2;
+            layer.startTime = guerrero::RationalBeatTime (4, 1);
+            layer.articulation = 0;
+            c.secondLayer = { layer };
+            c.phrases = {
+                { 1, guerrero::PhraseKind::Architectural, "A", 0, 1 }
+            };
+
+            guerrero::Segmentation segment;
+            segment.id = 1;
+            segment.name = "mesh";
+            segment.sourceStart = guerrero::RationalBeatTime (0, 1);
+            segment.sourceDuration = guerrero::RationalBeatTime (1, 1);
+            segment.destinationStart = guerrero::RationalBeatTime (0, 1);
+            segment.destinationDuration = guerrero::RationalBeatTime (1, 1);
+            segment.slotCount = 16;
+            segment.relationship =
+                guerrero::SegmentationRelationship::Proportional;
+            segment.sourceVoices = { 1 };
+            segment.pouredEventIds = { 10 };
+            c.segmentations = { segment };
+
+            guerrero::ReductionRecord reduction;
+            reduction.id = 1;
+            reduction.name = "condense";
+            reduction.kind = guerrero::ReductionKind::VoiceCondensation;
+            reduction.sourceEvents = 1;
+            reduction.resultEvents = 1;
+            reduction.targetVoices = 1;
+            reduction.factor = 1.0;
+            reduction.destinationStart = guerrero::RationalBeatTime (0, 1);
+            reduction.destinationDuration = guerrero::RationalBeatTime (1, 1);
+            reduction.voices = { 1 };
+            c.reductions = { reduction };
+            return c;
+        };
+        auto makeSimpleLossFixture = []
+        {
+            guerrero::Composition c;
+            c.name = "w5 simple";
+            c.tempoMap.push_back ({ guerrero::RationalBeatTime (0, 1), 120.0 });
+            guerrero::MusicalEvent note;
+            note.id = 1;
+            note.voiceId = 1;
+            note.startTime = guerrero::RationalBeatTime (0, 1);
+            note.duration = guerrero::RationalBeatTime (1, 1);
+            note.pitch = guerrero::QuarterTonePitch{60};
+            note.dynamics = 0.5;
+            c.events = { note };
+            return c;
+        };
+
+        const auto rich = makeRichLossFixture();
+        t.check (rich.validate(),
+                 "W5 loss diff: the rich fixture validates",
+                 rich.getValidationErrors().empty() ? juce::String()
+                                                    : juce::String (rich.getValidationErrors().front()));
+
+        const auto midi = guerrero::exportCompositionMidi (rich);
+        guerrero::MidiExportOptions quarterOptions;
+        quarterOptions.quarterTones = true;
+        const auto midiQuarterTone =
+            guerrero::exportCompositionMidi (rich, quarterOptions);
+        const auto xml = guerrero::exportCompositionMusicXml (rich);
+        const auto diff = compositionlab::buildExportLossDiff (rich);
+
+        auto cellFor = [&diff] (guerrero::EventId id, bool secondLayer,
+                                int column)
+        {
+            for (const auto& row : diff.rows)
+                if (row.eventId == id && row.secondLayer == secondLayer)
+                    return row.cells[(size_t) column];
+            return juce::String();
+        };
+        auto itemsMatch = [&] (const std::vector<guerrero::ExportLossItem>& items,
+                               int column)
+        {
+            for (const auto& item : items)
+                if (! cellFor (item.eventId, item.secondLayer, column)
+                           .contains (juce::String (item.detail)))
+                    return false;
+            return true;
+        };
+        bool handoffOk = ! diff.rows.empty();
+        for (const auto& row : diff.rows)
+            handoffOk = handoffOk
+                && row.cells[(size_t) compositionlab::ExportLossColumn::Handoff]
+                       == "lossless";
+
+        t.check (diff.valid && diff.handoffLossless
+                     && diff.midiLossItems == (int) midi.lossItems.size()
+                     && diff.midiQuarterToneLossItems
+                            == (int) midiQuarterTone.lossItems.size()
+                     && diff.musicXmlLossItems == (int) xml.lossItems.size()
+                     && diff.midiLossItems == 5
+                     && diff.midiQuarterToneLossItems == 4
+                     && diff.musicXmlLossItems == 4
+                     && diff.rows.size() == 3
+                     && itemsMatch (midi.lossItems,
+                                    (int) compositionlab::ExportLossColumn::Midi)
+                     && itemsMatch (midiQuarterTone.lossItems,
+                                    (int) compositionlab::ExportLossColumn::MidiQuarterTone)
+                     && itemsMatch (xml.lossItems,
+                                    (int) compositionlab::ExportLossColumn::MusicXml)
+                     && handoffOk,
+                 "W5 loss diff: rows and cells match the engine's structured loss lists",
+                 juce::String ((int) diff.rows.size()) + " rows, MIDI "
+                     + juce::String (diff.midiLossItems) + ", q.t. "
+                     + juce::String (diff.midiQuarterToneLossItems)
+                     + ", MusicXML " + juce::String (diff.musicXmlLossItems));
+
+        t.check (diff.summary.contains ("format 0")
+                     && diff.summary.contains ("format 2")
+                     && diff.summary.contains ("not offered")
+                     && diff.summary.contains ("lossless"),
+                 "W5 loss diff: the summary records MIDI format 0, format-2 not offered and the lossless handoff",
+                 diff.summary);
+
+        t.check (cellFor (1, false,
+                          (int) compositionlab::ExportLossColumn::Midi) != "ok"
+                     && cellFor (1, false,
+                                 (int) compositionlab::ExportLossColumn::MidiQuarterTone)
+                            == "ok"
+                     && cellFor (1, false,
+                                 (int) compositionlab::ExportLossColumn::MusicXml)
+                            != "ok"
+                     && cellFor (10, true,
+                                 (int) compositionlab::ExportLossColumn::Midi) != "ok"
+                     && cellFor (0, false,
+                                 (int) compositionlab::ExportLossColumn::MusicXml)
+                            != "ok",
+                 "W5 loss diff: per-event, second-layer and document-level rows carry the right formats' losses");
+
+        const auto simple = makeSimpleLossFixture();
+        const auto simpleDiff = compositionlab::buildExportLossDiff (simple);
+        t.check (simpleDiff.valid && simpleDiff.rows.empty()
+                     && simpleDiff.handoffLossless
+                     && simpleDiff.midiLossItems == 0
+                     && simpleDiff.midiQuarterToneLossItems == 0
+                     && simpleDiff.musicXmlLossItems == 0
+                     && simpleDiff.summary.contains ("format 0")
+                     && simpleDiff.summary.contains ("format 2"),
+                 "W5 loss diff: a simple composition has no loss rows");
+
+        guerrero::Composition invalid = simple;
+        invalid.events[0].dynamics = 1.5;
+        const auto invalidDiff = compositionlab::buildExportLossDiff (invalid);
+        t.check (! invalidDiff.valid && invalidDiff.error.isNotEmpty()
+                     && invalidDiff.rows.empty()
+                     && invalidDiff.summary.contains ("unavailable"),
+                 "W5 loss diff: an invalid composition is refused with an error",
+                 invalidDiff.error);
+
+        // The ExportPanel owns the painted table and its viewport.
+        upic::GuerreroDocument doc;
+        doc.setComposition (rich);
+        auto lab = std::make_unique<CompositionLabComponent>();
+        lab->setSize (1280, 900);
+        lab->setDocument (&doc);
+        auto& panel = lab->exportPanelForTest();
+        const auto& panelDiff = panel.lossDiffForTest();
+        const bool headersOk =
+            panel.lossTableHeaderForTest (0) == "Event"
+            && panel.lossTableHeaderForTest (1) == "MIDI"
+            && panel.lossTableHeaderForTest (2) == "MIDI q.t."
+            && panel.lossTableHeaderForTest (3) == "MusicXML"
+            && panel.lossTableHeaderForTest (4) == "Handoff"
+            && panel.lossTableHeaderForTest (5).isEmpty();
+        const int tableRows = panel.lossTableRowCountForTest();
+        bool cellsOk = tableRows == (int) panelDiff.rows.size()
+                       && tableRows == 3;
+        for (int r = 0; cellsOk && r < tableRows; ++r)
+        {
+            const auto& row = panelDiff.rows[(size_t) r];
+            cellsOk = cellsOk
+                && panel.lossTableCellForTest (r, 0) == row.cells[0]
+                && panel.lossTableCellForTest (r, 1) == row.cells[1]
+                && panel.lossTableCellForTest (r, 2) == row.cells[2]
+                && panel.lossTableCellForTest (r, 3) == row.cells[3]
+                && panel.lossTableCellForTest (r, 4) == "lossless";
+        }
+        t.check (headersOk && cellsOk && panel.lossTableViewportShownForTest()
+                     && panelDiff.valid && panelDiff.midiLossItems == 5,
+                 "W5 loss table: ExportPanel shows the five-column diff in its viewport",
+                 juce::String (tableRows) + " rows; header "
+                     + panel.lossTableHeaderForTest (2));
+
+        doc.setComposition (simple);
+        panel.refreshLossDiff();
+        t.check (panel.lossTableRowCountForTest() == 0
+                     && panel.lossDiffForTest().valid
+                     && panel.lossTableViewportShownForTest(),
+                 "W5 loss table: refreshing after a document change clears the rows and keeps the viewport");
+
+        doc.clear();
+        lab->setDocument (&doc);
+        t.check (panel.lossTableRowCountForTest() == 0
+                     && ! panel.lossDiffForTest().valid
+                     && panel.lossDiffForTest().summary.contains ("Load a document"),
+                 "W5 loss table: no document shows the load prompt, not stale rows");
     }
 
     // --- One shared history: one panel's Undo reverts another's change ------

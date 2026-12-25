@@ -210,6 +210,7 @@ public:
     ModulationPanel& modulationPanelForTest() noexcept { return modulationPanel; }
     ReductionPanel& reductionPanelForTest() noexcept { return reductionPanel; }
     Station3DPanel& stationPanelForTest() noexcept { return stationPanel; }
+    ExportPanel& exportPanelForTest() noexcept { return exportPanel; }
     ScoreView& scoreViewForTest() noexcept { return scoreView; }
 
     bool keyPressed (const juce::KeyPress& key) override;

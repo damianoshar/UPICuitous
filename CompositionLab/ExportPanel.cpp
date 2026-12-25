@@ -1,18 +1,333 @@
 #include "ExportPanel.h"
 
 #include "ApplicationPaths.h"
+#include "LabControls.h"
 #include "guerrero/core/CompositionIO.h"
 #include "guerrero/core/OfflineRender.h"
 #include "guerrero/upic/CompositionMusicXml.h"
 #include "guerrero/upic/MidiExport.h"
 
+#include <algorithm>
 #include <string>
+
+namespace compositionlab
+{
+
+juce::String exportLossColumnName (int column)
+{
+    switch ((ExportLossColumn) column)
+    {
+        case ExportLossColumn::Event:            return "Event";
+        case ExportLossColumn::Midi:             return "MIDI";
+        case ExportLossColumn::MidiQuarterTone:  return "MIDI q.t.";
+        case ExportLossColumn::MusicXml:         return "MusicXML";
+        case ExportLossColumn::Handoff:          return "Handoff";
+        case ExportLossColumn::Count:            break;
+    }
+    return {};
+}
+
+namespace
+{
+
+struct RowKey
+{
+    guerrero::EventId eventId = 0;
+    bool secondLayer = false;
+
+    bool operator== (const RowKey& other) const noexcept
+    {
+        return eventId == other.eventId && secondLayer == other.secondLayer;
+    }
+};
+
+juce::String joinDetails (const std::vector<guerrero::ExportLossItem>& items)
+{
+    juce::StringArray parts;
+    for (const auto& item : items)
+        if (! item.detail.empty())
+            parts.add (juce::String (item.detail));
+    return parts.joinIntoString ("; ");
+}
+
+} // namespace
+
+} // namespace compositionlab
+
+// ---------------------------------------------------------------------------
+// The painted table: one header row and one row per event/document-level
+// loss, five columns (Event / MIDI / MIDI q.t. / MusicXML / Handoff).
+// ---------------------------------------------------------------------------
+class ExportPanel::LossTable : public juce::Component
+{
+public:
+    LossTable() = default;
+
+    void setDiff (const compositionlab::ExportLossDiff* newDiff)
+    {
+        diff = newDiff;
+        repaint();
+    }
+
+    int rowCount() const
+    {
+        return diff == nullptr ? 0 : (int) diff->rows.size();
+    }
+
+    juce::String headerFor (int column) const
+    {
+        if (column < 0 || column >= compositionlab::kExportLossColumnCount)
+            return {};
+        return compositionlab::exportLossColumnName (column);
+    }
+
+    juce::String cellFor (int row, int column) const
+    {
+        if (diff == nullptr || row < 0 || row >= (int) diff->rows.size()
+            || column < 0 || column >= compositionlab::kExportLossColumnCount)
+            return {};
+        return diff->rows[(size_t) row].cells[(size_t) column];
+    }
+
+    static constexpr int headerHeight = 22;
+    static constexpr int rowHeight = 20;
+
+    static int contentHeight (int rows)
+    {
+        return headerHeight + juce::jmax (1, rows) * rowHeight + 4;
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        using namespace compositionlab::ui;
+        g.fillAll (labFieldColour());
+
+        if (diff != nullptr && ! diff->valid && diff->error.isNotEmpty())
+        {
+            g.setColour (labErrorColour());
+            g.setFont (labFont (11.5f));
+            g.drawText ("Loss diff unavailable: " + diff->error,
+                        getLocalBounds().reduced (6, 2),
+                        juce::Justification::centredLeft, true);
+            return;
+        }
+
+        if (diff == nullptr || diff->rows.empty())
+        {
+            g.setColour (labDimTextColour());
+            g.setFont (labFont (11.5f));
+            g.drawText ("No losses: every format carries this document.",
+                        getLocalBounds().reduced (6, 2),
+                        juce::Justification::centredLeft, true);
+            return;
+        }
+
+        auto header = getLocalBounds().removeFromTop (headerHeight);
+        g.setColour (labHeaderColour());
+        g.fillRect (header);
+        g.setColour (labOutlineColour());
+        g.drawHorizontalLine (headerHeight - 1, 0.0f,
+                              (float) getWidth());
+
+        const float weights[] = { 2.2f, 2.6f, 1.8f, 2.6f, 1.4f };
+
+        auto columnBounds = [this, &weights] (int column)
+        {
+            float total = 0.0f;
+            for (float w : weights)
+                total += w;
+            const float usable = (float) juce::jmax (1, getWidth());
+            float x = 0.0f;
+            for (int i = 0; i < column; ++i)
+                x += usable * weights[i] / total;
+            const float width = usable * weights[(size_t) column] / total;
+            return juce::Rectangle<float> (x, 0.0f, width, 0.0f);
+        };
+
+        g.setFont (labFont (11.5f, true));
+        for (int c = 0; c < compositionlab::kExportLossColumnCount; ++c)
+        {
+            auto bounds = columnBounds (c).withHeight ((float) headerHeight)
+                              .reduced (5.0f, 0.0f);
+            g.setColour (labTextColour());
+            g.drawText (headerFor (c), bounds,
+                        juce::Justification::centredLeft, true);
+            if (c > 0)
+            {
+                g.setColour (labOutlineColour());
+                g.drawVerticalLine ((int) bounds.getX() - 5,
+                                    0.0f, (float) headerHeight);
+            }
+        }
+
+        g.setFont (labFont (11.5f));
+        for (int r = 0; r < (int) diff->rows.size(); ++r)
+        {
+            const auto& row = diff->rows[(size_t) r];
+            const int y = headerHeight + r * rowHeight;
+            auto rowBounds = juce::Rectangle<int> (0, y, getWidth(), rowHeight);
+
+            g.setColour ((r % 2) == 0 ? labPanelColour() : labFieldColour());
+            g.fillRect (rowBounds);
+
+            for (int c = 0; c < compositionlab::kExportLossColumnCount; ++c)
+            {
+                auto bounds = columnBounds (c)
+                                  .withY ((float) y)
+                                  .withHeight ((float) rowHeight)
+                                  .reduced (5.0f, 0.0f);
+                const auto text = row.cells[(size_t) c];
+                const bool isLoss = c != (int) compositionlab::ExportLossColumn::Event
+                    && c != (int) compositionlab::ExportLossColumn::Handoff
+                    && text != "ok";
+                g.setColour (c == (int) compositionlab::ExportLossColumn::Event
+                                 ? labTextColour()
+                                 : (isLoss ? labErrorColour()
+                                           : labDimTextColour()));
+                g.drawText (text, bounds,
+                            juce::Justification::centredLeft, true);
+                if (c > 0)
+                {
+                    g.setColour (labOutlineColour());
+                    g.drawVerticalLine ((int) bounds.getX() - 5,
+                                        (float) y, (float) (y + rowHeight));
+                }
+            }
+
+            g.setColour (labOutlineColour());
+            g.drawHorizontalLine (y + rowHeight - 1, 0.0f,
+                                  (float) getWidth());
+        }
+    }
+
+private:
+    const compositionlab::ExportLossDiff* diff = nullptr;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (LossTable)
+};
+
+namespace compositionlab
+{
+
+ExportLossDiff buildExportLossDiff (const guerrero::Composition& composition)
+{
+    ExportLossDiff diff;
+    diff.handoffLossless = true;
+
+    const auto midi = guerrero::exportCompositionMidi (composition);
+    guerrero::MidiExportOptions quarterOptions;
+    quarterOptions.quarterTones = true;
+    const auto midiQuarterTone =
+        guerrero::exportCompositionMidi (composition, quarterOptions);
+    const auto musicXml = guerrero::exportCompositionMusicXml (composition);
+
+    if (! midi.success || ! midiQuarterTone.success || ! musicXml.success)
+    {
+        diff.valid = false;
+        juce::StringArray errors;
+        if (! midi.success)
+            errors.add ("MIDI: " + juce::String (midi.error));
+        if (! midiQuarterTone.success)
+            errors.add ("MIDI q.t.: " + juce::String (midiQuarterTone.error));
+        if (! musicXml.success)
+            errors.add ("MusicXML: " + juce::String (musicXml.error));
+        diff.error = errors.joinIntoString ("; ");
+        diff.summary = "Loss diff unavailable: " + diff.error;
+        return diff;
+    }
+
+    diff.valid = true;
+    diff.midiLossItems = (int) midi.lossItems.size();
+    diff.midiQuarterToneLossItems = (int) midiQuarterTone.lossItems.size();
+    diff.musicXmlLossItems = (int) musicXml.lossItems.size();
+
+    // Build rows in document order: primary events, then the second layer,
+    // with the single document-level row appended last when any format
+    // carries a whole-document loss.
+    auto eventLabel = [&composition] (const RowKey& key)
+    {
+        if (key.eventId == 0)
+            return juce::String ("Document");
+
+        const auto& list = key.secondLayer ? composition.secondLayer
+                                           : composition.events;
+        for (const auto& event : list)
+            if (event.id == key.eventId)
+            {
+                return juce::String (key.secondLayer ? "Second-layer "
+                                                     : "Event ")
+                    + juce::String ((int) event.id) + " (voice "
+                    + juce::String ((int) event.voiceId) + ")";
+            }
+        return juce::String (key.secondLayer ? "Second-layer " : "Event ")
+            + juce::String ((int) key.eventId);
+    };
+
+    std::vector<RowKey> order;
+    auto noteOrder = [&order] (const RowKey& key)
+    {
+        if (std::find (order.begin(), order.end(), key) == order.end())
+            order.push_back (key);
+    };
+    for (const auto& event : composition.events)
+        noteOrder ({ event.id, false });
+    for (const auto& event : composition.secondLayer)
+        noteOrder ({ event.id, true });
+    noteOrder ({ 0, false });
+
+    for (const auto& key : order)
+    {
+        std::vector<guerrero::ExportLossItem> m, q, x;
+        for (const auto& item : midi.lossItems)
+            if (item.eventId == key.eventId
+                && item.secondLayer == key.secondLayer)
+                m.push_back (item);
+        for (const auto& item : midiQuarterTone.lossItems)
+            if (item.eventId == key.eventId
+                && item.secondLayer == key.secondLayer)
+                q.push_back (item);
+        for (const auto& item : musicXml.lossItems)
+            if (item.eventId == key.eventId
+                && item.secondLayer == key.secondLayer)
+                x.push_back (item);
+        if (m.empty() && q.empty() && x.empty())
+            continue;
+
+        ExportLossRow row;
+        row.eventId = key.eventId;
+        row.secondLayer = key.secondLayer;
+        row.documentLevel = key.eventId == 0;
+        row.event = eventLabel (key);
+        row.cells[(size_t) ExportLossColumn::Event] = row.event;
+        row.cells[(size_t) ExportLossColumn::Midi] =
+            m.empty() ? juce::String ("ok") : joinDetails (m);
+        row.cells[(size_t) ExportLossColumn::MidiQuarterTone] =
+            q.empty() ? juce::String ("ok") : joinDetails (q);
+        row.cells[(size_t) ExportLossColumn::MusicXml] =
+            x.empty() ? juce::String ("ok") : joinDetails (x);
+        row.cells[(size_t) ExportLossColumn::Handoff] = "lossless";
+        diff.rows.push_back (std::move (row));
+    }
+
+    diff.summary = "MIDI format 0 (single track); format 2 is not offered "
+                   "(one shared timeline). MIDI q.t. bends each note; handoff "
+                   "V8 is lossless. Losses: MIDI "
+                   + juce::String (diff.midiLossItems) + ", MIDI q.t. "
+                   + juce::String (diff.midiQuarterToneLossItems)
+                   + ", MusicXML " + juce::String (diff.musicXmlLossItems)
+                   + ".";
+    return diff;
+}
+
+} // namespace compositionlab
 
 ExportPanel::ExportPanel()
 {
+    using namespace compositionlab::ui;
+
     title.setText ("Export and handoff", juce::dontSendNotification);
-    title.setFont (juce::Font (juce::FontOptions (16.0f)));
-    title.setColour (juce::Label::textColourId, juce::Colours::white);
+    title.setFont (labFont (16.0f));
+    title.setColour (juce::Label::textColourId, labTextColour());
     addAndMakeVisible (title);
 
     renderButton.onClick = [this] { renderWav(); };
@@ -31,21 +346,95 @@ ExportPanel::ExportPanel()
                           &handoffButton, &revealButton, &copyButton })
         addAndMakeVisible (*button);
 
+    lossTitle.setText ("Export loss diff (what each format cannot carry)",
+                       juce::dontSendNotification);
+    lossTitle.setFont (labFont (13.0f, true));
+    lossTitle.setColour (juce::Label::textColourId, labTextColour());
+    addAndMakeVisible (lossTitle);
+
+    lossTable = std::make_unique<LossTable>();
+    lossViewport.setViewedComponent (lossTable.get(), false);
+    lossViewport.setScrollBarsShown (true, true);
+    addAndMakeVisible (lossViewport);
+
     report.setMultiLine (true, true);
     report.setReadOnly (true);
     report.setScrollbarsShown (true);
-    report.setFont (juce::Font (juce::FontOptions (11.5f)));
+    report.setFont (labFont (11.5f));
+    report.setColour (juce::TextEditor::backgroundColourId, labFieldColour());
+    report.setColour (juce::TextEditor::outlineColourId, labOutlineColour());
+    report.setColour (juce::TextEditor::textColourId, labTextColour());
     report.setText ("Run an export to see its loss report.",
                     juce::dontSendNotification);
     addAndMakeVisible (report);
 
-    status.setFont (juce::Font (juce::FontOptions (11.5f)));
-    status.setColour (juce::Label::textColourId, juce::Colour (0xffc8ccd6));
+    status.setFont (labFont (11.5f));
+    status.setColour (juce::Label::textColourId, labDimTextColour());
     status.setJustificationType (juce::Justification::topLeft);
     status.setText ("The document is shared with the host; handoff is an explicit export.",
                     juce::dontSendNotification);
     status.setMinimumHorizontalScale (0.7f);
     addAndMakeVisible (status);
+
+    refreshLossDiff();
+}
+
+ExportPanel::~ExportPanel() = default;
+
+void ExportPanel::refreshLossDiff()
+{
+    if (composition == nullptr)
+    {
+        lossDiff = compositionlab::ExportLossDiff{};
+        lossDiff.handoffLossless = true;
+        lossDiff.summary = "Load a document to compare export losses.";
+    }
+    else
+    {
+        lossDiff = compositionlab::buildExportLossDiff (*composition);
+    }
+
+    if (lossTable != nullptr)
+        lossTable->setDiff (&lossDiff);
+    updateLossTableSize();
+    repaint();
+}
+
+void ExportPanel::updateLossTableSize()
+{
+    if (lossTable == nullptr)
+        return;
+    const int width = juce::jmax (620,
+                                  lossViewport.getMaximumVisibleWidth());
+    const int rows = lossTable->rowCount();
+    const int height = LossTable::contentHeight (rows);
+    lossTable->setSize (width, height);
+}
+
+int ExportPanel::lossTableRowCountForTest() const noexcept
+{
+    return lossTable == nullptr ? 0 : lossTable->rowCount();
+}
+
+juce::String ExportPanel::lossTableHeaderForTest (int column) const
+{
+    if (column < 0 || column >= compositionlab::kExportLossColumnCount)
+        return {};
+    if (lossTable != nullptr)
+        return lossTable->headerFor (column);
+    return compositionlab::exportLossColumnName (column);
+}
+
+juce::String ExportPanel::lossTableCellForTest (int row, int column) const
+{
+    return lossTable == nullptr ? juce::String()
+                                : lossTable->cellFor (row, column);
+}
+
+bool ExportPanel::lossTableViewportShownForTest() const noexcept
+{
+    return lossViewport.isVisible() && lossViewport.getWidth() > 0
+        && lossViewport.getHeight() > 0;
 }
 
 void ExportPanel::setComposition (guerrero::Composition* newComposition)
@@ -53,6 +442,7 @@ void ExportPanel::setComposition (guerrero::Composition* newComposition)
     composition = newComposition;
     report.setText ("Run an export to see its loss report.",
                     juce::dontSendNotification);
+    refreshLossDiff();
 }
 
 juce::File ExportPanel::defaultHandoffFile() const
@@ -334,6 +724,11 @@ void ExportPanel::resized()
     quarterToneToggle.setBounds (area.removeFromTop (24).removeFromLeft (180));
 
     area.removeFromTop (6);
+    lossTitle.setBounds (area.removeFromTop (20));
+    area.removeFromTop (4);
+    lossViewport.setBounds (area.removeFromTop (220));
+    updateLossTableSize();
+    area.removeFromTop (6);
     status.setBounds (area.removeFromBottom (46));
     area.removeFromBottom (4);
     report.setBounds (area);
@@ -341,9 +736,10 @@ void ExportPanel::resized()
 
 void ExportPanel::paint (juce::Graphics& g)
 {
-    g.setColour (juce::Colour (0xff1b1d24));
+    using namespace compositionlab::ui;
+    g.setColour (labPanelColour());
     g.fillRoundedRectangle (getLocalBounds().toFloat(), 4.0f);
-    g.setColour (juce::Colour (0xff2a2c36));
+    g.setColour (labOutlineColour());
     g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (0.5f), 4.0f,
                             1.0f);
 }
