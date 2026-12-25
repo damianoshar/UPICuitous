@@ -34,6 +34,23 @@ inline juce::Colour labErrorColour() { return juce::Colour (0xffff9a8a); }
 inline juce::Colour labFocusColour() { return juce::Colour (0xff5a6a9a); }
 inline juce::Colour labHeaderColour() { return juce::Colour (0xff232633); }
 
+// The same quarter-tone note name the score and voice dashboard show:
+// 72 -> "C4", 48 -> "C3", 84 -> "F#4"; quarter tones get a trailing "+".
+inline juce::String quarterToneNoteName (int quarterTone)
+{
+    static const char* const chromatic[] = {"C", "C#", "D", "D#", "E", "F",
+                                            "F#", "G", "G#", "A", "A#", "B"};
+    const double midi = 60.0 + (quarterTone - 72) / 2.0;
+    const int note = static_cast<int> (std::floor (midi));
+    const double fraction = midi - static_cast<double> (note);
+    const int pitchClass = ((note % 12) + 12) % 12;
+    juce::String name = chromatic[pitchClass];
+    if (fraction >= 0.25)
+        name << "+";
+    name << juce::String (note / 12 - 1);
+    return name;
+}
+
 //==============================================================================
 // W3: coalesces rapid control changes into one preview refresh. While a
 // refresh is pending `onUpdating` lets the panel show "Preview updating...";
@@ -172,6 +189,15 @@ public:
         updateUnitVisibility();
         resized();
     }
+
+    void setUnitWidth (int width)
+    {
+        unitWidth = std::max (0, width);
+        resized();
+    }
+
+    juce::String getUnit() const { return unit; }
+    juce::String getCaption() const { return caption; }
 
     void setRange (double minimum, double maximum)
     {

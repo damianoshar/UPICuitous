@@ -1581,6 +1581,63 @@ public:
         check (after != nullptr && after->size() != beforeCount,
                "generator parameter edit refreshes the preview");
 
+        // Generator completion: note helper and descriptor-driven controls.
+        check (compositionlab::ui::quarterToneNoteName (72) == "C4"
+                   && compositionlab::ui::quarterToneNoteName (48) == "C3"
+                   && compositionlab::ui::quarterToneNoteName (84) == "F#4"
+                   && compositionlab::ui::quarterToneNoteName (73) == "C+4",
+               "quarter-tone note name helper");
+
+        panel.selectGenerator ("cantor-set");
+        check (panel.parameterControlKindForTest ("voice") == "number"
+                   && panel.parameterControlKindForTest ("material") == "number"
+                   && panel.parameterControlKindForTest ("dynamics") == "number"
+                   && panel.getParameterUnitForTest ("lowHz") == "Hz",
+               "cantor exposes voice/material/dynamics controls");
+
+        panel.selectGenerator ("chaos-game");
+        check (panel.parameterControlKindForTest ("mode") == "choice"
+                   && panel.parameterControlKindForTest ("vertices") == "choice",
+               "chaos exposes choice controls");
+        const auto chaosHash = panel.previewHashForTest();
+        check (panel.setParameterChoice ("mode", "voices")
+                   && panel.getParameterChoiceTextForTest ("mode") == "Voices"
+                   && panel.previewHashForTest() != chaosHash,
+               "chaos voices choice refreshes the preview");
+
+        panel.selectGenerator ("l-system");
+        check (panel.parameterControlKindForTest ("rules") == "list"
+                   && panel.parameterControlKindForTest ("graftA") == "list"
+                   && panel.parameterControlKindForTest ("iterationColour") == "boolean",
+               "l-system exposes list and boolean controls");
+        check (panel.getParameterUnitForTest ("lowPitch") == "q.t. (C3)"
+                   && panel.setParameterNumber ("lowPitch", 72.0)
+                   && panel.getParameterUnitForTest ("lowPitch") == "q.t. (C4)",
+               "pitch unit follows the value");
+        const auto lHash = panel.previewHashForTest();
+        check (panel.setParameterText ("axiom", "FX")
+                   && panel.setParameterList ("rules", juce::StringArray {"X=FX"})
+                   && panel.setParameterNumber ("iterations", 3.0)
+                   && panel.setParameterBoolean ("iterationColour", true),
+               "l-system list/text/boolean edits apply");
+        check (panel.previewEvents() != nullptr && panel.previewEvents()->size() == 4
+                   && panel.previewHashForTest() != lHash,
+               "l-system edits refresh the preview");
+
+        panel.selectGenerator ("bezier-contour");
+        const auto bezierHash = panel.previewHashForTest();
+        check (panel.getMatrixPresetCountForTest() == 6
+                   && panel.getMatrixPresetTextForTest() == "Identity",
+               "bezier offers six matrix presets");
+        check (panel.applyMatrixPresetForTest ("Shrink 0.5")
+                   && panel.getParameterNumberForTest ("m00") == 0.5
+                   && panel.getParameterNumberForTest ("m11") == 0.5
+                   && panel.previewHashForTest() != bezierHash,
+               "bezier matrix preset refreshes the preview");
+        check (panel.applyMatrixPresetForTest ("Identity")
+                   && panel.previewHashForTest() == bezierHash,
+               "bezier identity restores the preview");
+
         if (ok)
             std::cout << "control kit, generator steps and live preview: ok"
                       << std::endl;

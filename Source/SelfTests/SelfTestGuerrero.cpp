@@ -6289,6 +6289,237 @@ void upic::runLabLivePreviewChecks (SelfTest& t)
                  lab->statusTextForTest());
     }
 
+    // --- Generate completion: descriptor controls, Cantor, chaos, L-system, Bezier
+    {
+        t.check (compositionlab::ui::quarterToneNoteName (72) == "C4"
+                     && compositionlab::ui::quarterToneNoteName (48) == "C3"
+                     && compositionlab::ui::quarterToneNoteName (84) == "F#4"
+                     && compositionlab::ui::quarterToneNoteName (73) == "C+4",
+                 "W3 Generate: the quarter-tone note-name helper matches the score/voice names",
+                 compositionlab::ui::quarterToneNoteName (73));
+
+        upic::GuerreroDocument doc;
+        doc.setComposition (makeFixture());
+        const auto revision0 = doc.revision();
+        const auto undo0 = doc.undoCount();
+        const auto baseEvents = doc.composition().events;
+
+        auto lab = std::make_unique<CompositionLabComponent>();
+        lab->setSize (1280, 800);
+        lab->setDocument (&doc);
+        auto& gen = lab->generatorPanelForTest();
+        const auto registry = guerrero::generator::GeneratorRegistry::builtins();
+
+        bool allKinds = true;
+        std::string missingKind;
+        for (const auto& id : registry.ids())
+        {
+            gen.selectGenerator (id, false);
+            const auto* generator = registry.find (id);
+            const auto descriptor = generator->describe();
+            const auto keys = gen.parameterKeysForTest();
+            if (keys.size() != descriptor.params.size())
+            {
+                allKinds = false;
+                missingKind = id + " row count";
+            }
+            for (const auto& spec : descriptor.params)
+                if (gen.parameterControlKindForTest (spec.key).empty())
+                {
+                    allKinds = false;
+                    missingKind = id + "/" + spec.key;
+                }
+        }
+        t.check (allKinds,
+                 "W3 Generate: every descriptor parameter builds a control",
+                 juce::String (missingKind));
+
+        // Cantor: voice/material/dynamics controls and pitch note-name units.
+        gen.selectGenerator ("cantor-set", true);
+        t.check (gen.parameterControlKindForTest ("voice") == "number"
+                     && gen.parameterControlKindForTest ("material") == "number"
+                     && gen.parameterControlKindForTest ("dynamics") == "number"
+                     && gen.getParameterUnitForTest ("lowHz") == "Hz"
+                     && gen.getParameterUnitForTest ("highHz") == "Hz",
+                 "W3 Generate: Cantor exposes voice/material/dynamics controls",
+                 gen.getParameterUnitForTest ("lowHz"));
+        const auto cantorHash0 = gen.previewHashForTest();
+        gen.setParameterNumber ("voice", 7.0, false);
+        gen.setParameterNumber ("material", 42.0, false);
+        gen.setParameterNumber ("dynamics", 0.25, true);
+        const auto* cantorEvents = gen.previewEvents();
+        bool cantorApplied = cantorEvents != nullptr && ! cantorEvents->empty();
+        if (cantorApplied)
+            for (const auto& event : *cantorEvents)
+                if (static_cast<int> (event.voiceId) != 7
+                    || static_cast<int> (event.materialId) != 42
+                    || std::abs (event.dynamics - 0.25) > 1e-6)
+                {
+                    cantorApplied = false;
+                    break;
+                }
+        t.check (cantorApplied && gen.previewHashForTest() != cantorHash0
+                     && doc.revision() == revision0 && doc.undoCount() == undo0
+                     && sameEvents (doc.composition().events, baseEvents),
+                 "W3 Generate: Cantor controls apply to the preview without editing the document",
+                 gen.statusTextForTest());
+
+        // Chaos: mode and vertices are choices; voices mode distributes and
+        // refuses voice + vertices - 1 above 128.
+        gen.selectGenerator ("chaos-game", true);
+        t.check (gen.parameterControlKindForTest ("mode") == "choice"
+                     && gen.parameterControlKindForTest ("vertices") == "choice"
+                     && gen.getParameterChoiceTextForTest ("mode") == "Points"
+                     && gen.getParameterChoiceTextForTest ("vertices") == "3",
+                 "W3 Generate: chaos exposes mode and vertices as choices",
+                 gen.getParameterChoiceTextForTest ("mode"));
+        const auto chaosPointsHash = gen.previewHashForTest();
+        gen.setParameterChoice ("mode", "voices", true);
+        const auto* chaosEvents = gen.previewEvents();
+        bool chaosRange = chaosEvents != nullptr && ! chaosEvents->empty();
+        int voicesSeen = 0;
+        bool seen[128] = {};
+        if (chaosRange)
+            for (const auto& event : *chaosEvents)
+            {
+                const int voice = static_cast<int> (event.voiceId);
+                if (voice < 1 || voice > 3)
+                {
+                    chaosRange = false;
+                    break;
+                }
+                if (! seen[voice - 1])
+                {
+                    seen[voice - 1] = true;
+                    ++voicesSeen;
+                }
+            }
+        t.check (chaosRange && voicesSeen >= 2
+                     && gen.getParameterChoiceTextForTest ("mode") == "Voices"
+                     && gen.previewHashForTest() != chaosPointsHash
+                     && doc.revision() == revision0 && doc.undoCount() == undo0
+                     && sameEvents (doc.composition().events, baseEvents),
+                 "W3 Generate: chaos voices mode distributes events over the vertex voices",
+                 gen.statusTextForTest());
+        const auto voicesHash = gen.previewHashForTest();
+        gen.setParameterNumber ("voice", 127.0, true);
+        t.check (gen.statusTextForTest().startsWith ("Preview failed")
+                     && gen.previewHashForTest() == voicesHash
+                     && gen.hasPreview()
+                     && doc.revision() == revision0 && doc.undoCount() == undo0
+                     && sameEvents (doc.composition().events, baseEvents),
+                 "W3 Generate: chaos voices mode refuses a range above voice 128",
+                 gen.statusTextForTest());
+        gen.setParameterNumber ("voice", 1.0, true);
+        t.check (! gen.statusTextForTest().startsWith ("Preview failed")
+                     && gen.previewHashForTest() == voicesHash,
+                 "W3 Generate: restoring the chaos voice restores the preview",
+                 gen.statusTextForTest());
+
+        // L-system: rules/graft lists, iteration-colour toggle and materials.
+        gen.selectGenerator ("l-system", true);
+        t.check (gen.parameterControlKindForTest ("rules") == "list"
+                     && gen.parameterControlKindForTest ("graftA") == "list"
+                     && gen.parameterControlKindForTest ("iterationColour") == "boolean"
+                     && gen.getParameterListForTest ("rules").size() == 1
+                     && gen.getParameterListForTest ("rules")[0] == "F=F[+F]F[-F]F"
+                     && gen.getParameterListForTest ("graftA").isEmpty(),
+                 "W3 Generate: L-system exposes rules/grafts as lists and iteration colour as a toggle",
+                 gen.getParameterListForTest ("rules").joinIntoString ("|"));
+        t.check (gen.getParameterUnitForTest ("lowPitch") == "q.t. (C3)"
+                     && gen.getParameterUnitForTest ("highPitch") == "q.t. (F#4)",
+                 "W3 Generate: pitch controls show quarter-tone note-name units",
+                 gen.getParameterUnitForTest ("lowPitch"));
+        gen.setParameterNumber ("lowPitch", 72.0, false);
+        t.check (gen.getParameterUnitForTest ("lowPitch") == "q.t. (C4)",
+                 "W3 Generate: a pitch control updates its note-name unit on change",
+                 gen.getParameterUnitForTest ("lowPitch"));
+        gen.setParameterText ("axiom", "FX", false);
+        gen.setParameterList ("rules", juce::StringArray {"X=FX"}, false);
+        gen.setParameterNumber ("iterations", 3.0, false);
+        gen.setParameterBoolean ("iterationColour", true, true);
+        const auto* lEvents = gen.previewEvents();
+        bool colours[4] = {false, false, false, false};
+        bool lOk = lEvents != nullptr && lEvents->size() == 4;
+        if (lOk)
+            for (const auto& event : *lEvents)
+            {
+                const int material = static_cast<int> (event.materialId);
+                if (material < 0 || material > 3)
+                {
+                    lOk = false;
+                    break;
+                }
+                colours[material] = true;
+            }
+        t.check (lOk && colours[0] && colours[1] && colours[2] && colours[3]
+                     && doc.revision() == revision0 && doc.undoCount() == undo0
+                     && sameEvents (doc.composition().events, baseEvents),
+                 "W3 Generate: L-system iteration colour paints generations 0..3 in the preview",
+                 gen.statusTextForTest());
+        gen.setParameterNumber ("material", 254.0, true);
+        bool wrapSeen[4] = {false, false, false, false};
+        const auto* wrappedEvents = gen.previewEvents();
+        bool wrapOk = wrappedEvents != nullptr && wrappedEvents->size() == 4;
+        if (wrapOk)
+            for (const auto& event : *wrappedEvents)
+            {
+                const int material = static_cast<int> (event.materialId);
+                if (material == 254) wrapSeen[0] = true;
+                else if (material == 255) wrapSeen[1] = true;
+                else if (material == 0) wrapSeen[2] = true;
+                else if (material == 1) wrapSeen[3] = true;
+                else wrapOk = false;
+            }
+        t.check (wrapOk && wrapSeen[0] && wrapSeen[1] && wrapSeen[2] && wrapSeen[3]
+                     && doc.revision() == revision0 && doc.undoCount() == undo0
+                     && sameEvents (doc.composition().events, baseEvents),
+                 "W3 Generate: L-system iteration colour wraps materials at 256",
+                 gen.statusTextForTest());
+
+        // Bezier: 2x2 matrix entries with six presets and manual sync.
+        gen.selectGenerator ("bezier-contour", true);
+        t.check (gen.getMatrixPresetCountForTest() == 6
+                     && gen.getMatrixPresetTextForTest() == "Identity"
+                     && gen.parameterControlKindForTest ("m00") == "number"
+                     && gen.parameterControlKindForTest ("m01") == "number"
+                     && gen.parameterControlKindForTest ("m10") == "number"
+                     && gen.parameterControlKindForTest ("m11") == "number",
+                 "W3 Generate: Bezier exposes a 2x2 matrix grid with six presets",
+                 gen.getMatrixPresetTextForTest());
+        const auto bezierHash0 = gen.previewHashForTest();
+        t.check (gen.applyMatrixPresetForTest ("Shrink 0.5")
+                     && gen.getParameterNumberForTest ("m00") == 0.5
+                     && gen.getParameterNumberForTest ("m11") == 0.5
+                     && gen.getParameterNumberForTest ("m01") == 0.0
+                     && gen.getParameterNumberForTest ("m10") == 0.0
+                     && gen.getMatrixPresetTextForTest() == "Shrink 0.5"
+                     && gen.previewHashForTest() != bezierHash0
+                     && doc.revision() == revision0 && doc.undoCount() == undo0
+                     && sameEvents (doc.composition().events, baseEvents),
+                 "W3 Generate: applying the Bezier shrink preset changes the preview without editing the document",
+                 gen.statusTextForTest());
+        t.check (gen.applyMatrixPresetForTest ("Identity")
+                     && gen.getMatrixPresetTextForTest() == "Identity"
+                     && gen.getParameterNumberForTest ("m00") == 1.0
+                     && gen.getParameterNumberForTest ("m11") == 1.0
+                     && gen.previewHashForTest() == bezierHash0,
+                 "W3 Generate: applying the Bezier identity preset restores the preview",
+                 gen.statusTextForTest());
+        gen.setParameterNumber ("m00", 0.5, false);
+        gen.setParameterNumber ("m11", 0.5, true);
+        t.check (gen.getMatrixPresetTextForTest() == "Shrink 0.5"
+                     && gen.previewHashForTest() != bezierHash0,
+                 "W3 Generate: manual matrix edits sync the Bezier preset selection",
+                 gen.getMatrixPresetTextForTest());
+        gen.setParameterNumber ("m00", 2.0, true);
+        t.check (gen.getMatrixPresetTextForTest().isEmpty()
+                     && doc.revision() == revision0 && doc.undoCount() == undo0
+                     && sameEvents (doc.composition().events, baseEvents),
+                 "W3 Generate: a manual matrix outside the presets clears the preset selection",
+                 gen.getMatrixPresetTextForTest());
+    }
+
     // --- Modulate: debounced preview, last valid keeps, Apply, undo, V8 -----
     {
         upic::GuerreroDocument doc;

@@ -4,6 +4,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
+#include <limits>
 
 namespace {
 
@@ -17,6 +19,8 @@ ParamMeta paramMeta (const std::string& key)
 {
     if (key == "lowPitch") return {"Low pitch", "q.t."};
     if (key == "highPitch") return {"High pitch", "q.t."};
+    if (key == "lowHz") return {"Low pitch", "Hz"};
+    if (key == "highHz") return {"High pitch", "Hz"};
     if (key == "startBeat") return {"Start beat", "beats"};
     if (key == "durationBeats") return {"Duration", "beats"};
     if (key == "iterations") return {"Iterations", ""};
@@ -39,7 +43,69 @@ ParamMeta paramMeta (const std::string& key)
     if (key == "m01") return {"Matrix m01", ""};
     if (key == "m10") return {"Matrix m10", ""};
     if (key == "m11") return {"Matrix m11", ""};
+    if (key == "mode") return {"Mode", ""};
+    if (key == "axiom") return {"Axiom", ""};
+    if (key == "rules") return {"Rules", ""};
+    if (key == "graftA") return {"Graft A", ""};
+    if (key == "graftB") return {"Graft B", ""};
+    if (key == "graftC") return {"Graft C", ""};
+    if (key == "graftD") return {"Graft D", ""};
+    if (key == "iterationColour") return {"Iteration colour", ""};
     return {juce::String (key), ""};
+}
+
+struct MatrixPreset
+{
+    const char* name;
+    double m00;
+    double m01;
+    double m10;
+    double m11;
+};
+
+const std::vector<MatrixPreset>& matrixPresets()
+{
+    static const std::vector<MatrixPreset> presets = {
+        {"Identity", 1.0, 0.0, 0.0, 1.0},
+        {"Mirror horizontally", -1.0, 0.0, 0.0, 1.0},
+        {"Mirror vertically", 1.0, 0.0, 0.0, -1.0},
+        {"Rotate 180\xC2\xB0", -1.0, 0.0, 0.0, -1.0},
+        {"Swap axes", 0.0, 1.0, 1.0, 0.0},
+        {"Shrink 0.5", 0.5, 0.0, 0.0, 0.5}
+    };
+    return presets;
+}
+
+juce::StringArray splitListItems (const juce::String& text, char separator)
+{
+    juce::StringArray items;
+    if (separator == '\0')
+    {
+        const auto trimmed = text.trim();
+        if (trimmed.isNotEmpty())
+            items.add (trimmed);
+        return items;
+    }
+    const juce::String sep = juce::String::charToString (
+        static_cast<juce::juce_wchar> (static_cast<unsigned char> (separator)));
+    juce::StringArray tokens;
+    tokens.addTokens (text, sep, "");
+    for (const auto& token : tokens)
+    {
+        const auto trimmed = token.trim();
+        if (trimmed.isNotEmpty())
+            items.add (trimmed);
+    }
+    return items;
+}
+
+juce::String joinListItems (const juce::StringArray& items, char separator)
+{
+    if (separator == '\0')
+        return items.joinIntoString ("");
+    const juce::String sep = juce::String::charToString (
+        static_cast<juce::juce_wchar> (static_cast<unsigned char> (separator)));
+    return items.joinIntoString (sep);
 }
 
 } // anonymous namespace
@@ -85,6 +151,17 @@ GeneratorLabPanel::GeneratorLabPanel()
     addAndMakeVisible (viewport);
     viewport.setViewedComponent (&content, false);
     viewport.setScrollBarsShown (true, false);
+
+    const auto& presets = matrixPresets();
+    for (size_t i = 0; i < presets.size(); ++i)
+        matrixPresetField.addOption (juce::String (presets[i].name), (int) i + 1);
+    matrixPresetField.setCaptionWidth (118);
+    matrixPresetField.onChange = [this]
+    {
+        const int id = matrixPresetField.getSelectedId();
+        if (id > 0)
+            applyMatrixPresetIndex (id - 1, false);
+    };
 
     runButton.onClick = [this] { previewScheduler.flush(); };
     sendButton.onClick = [this] { sendToDocument(); };
@@ -159,11 +236,192 @@ bool GeneratorLabPanel::setParameterNumber (const std::string& key, double value
                                             bool flush)
 {
     for (auto& row : rows)
-        if (row.key == key && row.number != nullptr)
+        if (row.key == key)
         {
-            row.number->setValue (value, true);
+            if (row.number != nullptr)
+            {
+                row.number->setValue (value, true);
+                if (flush)
+                    previewScheduler.flush();
+                return true;
+            }
+            if (row.isChoice && row.isInteger && row.choice != nullptr)
+            {
+                const auto target =
+                    juce::String (static_cast<juce::int64> (std::llround (value)));
+                for (size_t i = 0; i < row.choiceValues.size(); ++i)
+                    if (juce::String (row.choiceValues[i]) == target)
+                    {
+                        row.choice->setSelectedId ((int) i + 1, true);
+                        if (flush)
+                            previewScheduler.flush();
+                        return true;
+                    }
+                return false;
+            }
+        }
+    return false;
+}
+
+bool GeneratorLabPanel::setParameterChoice (const std::string& key,
+                                            const juce::String& valueOrLabel,
+                                            bool flush)
+{
+    for (auto& row : rows)
+        if (row.key == key && row.choice != nullptr)
+        {
+            for (size_t i = 0; i < row.choiceValues.size(); ++i)
+            {
+                const juce::String value (row.choiceValues[i]);
+                const juce::String label =
+                    row.choice->getComboBox().getItemText ((int) i);
+                if (value == valueOrLabel || label == valueOrLabel)
+                {
+                    row.choice->setSelectedId ((int) i + 1);
+                    if (autoPreview && ! suppressPreview)
+                        requestPreview();
+                    if (flush)
+                        previewScheduler.flush();
+                    return true;
+                }
+            }
+            return false;
+        }
+    return false;
+}
+
+bool GeneratorLabPanel::setParameterList (const std::string& key,
+                                          const juce::StringArray& items,
+                                          bool flush)
+{
+    for (auto& row : rows)
+        if (row.key == key && row.list != nullptr)
+        {
+            row.list->setItems (items);
+            if (autoPreview && ! suppressPreview)
+                requestPreview();
             if (flush)
                 previewScheduler.flush();
+            return true;
+        }
+    return false;
+}
+
+bool GeneratorLabPanel::setParameterText (const std::string& key,
+                                          const juce::String& value,
+                                          bool flush)
+{
+    for (auto& row : rows)
+        if (row.key == key && row.text != nullptr)
+        {
+            row.text->setText (value, juce::dontSendNotification);
+            if (autoPreview && ! suppressPreview)
+                requestPreview();
+            if (flush)
+                previewScheduler.flush();
+            return true;
+        }
+    return false;
+}
+
+bool GeneratorLabPanel::setParameterBoolean (const std::string& key, bool value,
+                                             bool flush)
+{
+    for (auto& row : rows)
+        if (row.key == key && row.toggle != nullptr)
+        {
+            row.toggle->setToggleState (value, juce::dontSendNotification);
+            if (autoPreview && ! suppressPreview)
+                requestPreview();
+            if (flush)
+                previewScheduler.flush();
+            return true;
+        }
+    return false;
+}
+
+std::vector<std::string> GeneratorLabPanel::parameterKeysForTest() const
+{
+    std::vector<std::string> keys;
+    keys.reserve (rows.size());
+    for (const auto& row : rows)
+        keys.push_back (row.key);
+    return keys;
+}
+
+std::string GeneratorLabPanel::parameterControlKindForTest (
+    const std::string& key) const
+{
+    for (const auto& row : rows)
+        if (row.key == key)
+        {
+            if (row.number != nullptr) return "number";
+            if (row.choice != nullptr) return "choice";
+            if (row.list != nullptr) return "list";
+            if (row.toggle != nullptr) return "boolean";
+            if (row.text != nullptr) return "text";
+        }
+    return {};
+}
+
+double GeneratorLabPanel::getParameterNumberForTest (const std::string& key) const
+{
+    for (const auto& row : rows)
+        if (row.key == key && row.number != nullptr)
+            return row.number->getValue();
+    return std::numeric_limits<double>::quiet_NaN();
+}
+
+juce::StringArray GeneratorLabPanel::getParameterListForTest (
+    const std::string& key) const
+{
+    for (const auto& row : rows)
+        if (row.key == key && row.list != nullptr)
+            return row.list->getItems();
+    return {};
+}
+
+juce::String GeneratorLabPanel::getParameterUnitForTest (
+    const std::string& key) const
+{
+    for (const auto& row : rows)
+        if (row.key == key)
+            return row.number != nullptr ? row.number->getUnit() : row.unit;
+    return {};
+}
+
+juce::String GeneratorLabPanel::getParameterChoiceTextForTest (
+    const std::string& key) const
+{
+    for (const auto& row : rows)
+        if (row.key == key && row.choice != nullptr)
+            return row.choice->getText();
+    return {};
+}
+
+int GeneratorLabPanel::getMatrixPresetCountForTest() const
+{
+    if (selectedId() != "bezier-contour")
+        return 0;
+    return (int) matrixPresets().size();
+}
+
+juce::String GeneratorLabPanel::getMatrixPresetTextForTest() const
+{
+    if (selectedId() != "bezier-contour")
+        return {};
+    return matrixPresetField.getText();
+}
+
+bool GeneratorLabPanel::applyMatrixPresetForTest (const juce::String& presetText)
+{
+    if (selectedId() != "bezier-contour")
+        return false;
+    const auto& presets = matrixPresets();
+    for (size_t i = 0; i < presets.size(); ++i)
+        if (presetText == juce::String (presets[i].name))
+        {
+            applyMatrixPresetIndex ((int) i, true);
             return true;
         }
     return false;
@@ -217,6 +475,7 @@ void GeneratorLabPanel::rebuildForGenerator()
 {
     rows.clear();
     content.removeAllChildren();
+    matrixPresetField.setVisible (false);
 
     const auto* generator = registry.find (selectedId());
     if (generator == nullptr)
@@ -231,18 +490,32 @@ void GeneratorLabPanel::rebuildForGenerator()
                          + juce::String ((int) descriptor.version)
                          + ": " + juce::String (descriptor.summary),
                      juce::dontSendNotification);
+    const bool bezier = descriptor.id == "bezier-contour";
 
     for (const auto& spec : descriptor.params)
     {
+        using Kind = guerrero::generator::GeneratorParam::Kind;
         ParamRow row;
         row.key = spec.key;
-        row.isText = spec.kind == guerrero::generator::GeneratorParam::Kind::Text;
-        row.isBoolean =
-            spec.kind == guerrero::generator::GeneratorParam::Kind::Boolean;
-        row.isInteger =
-            spec.kind == guerrero::generator::GeneratorParam::Kind::Integer;
+        row.isText = spec.kind == Kind::Text;
+        row.isBoolean = spec.kind == Kind::Boolean;
+        row.isInteger = spec.kind == Kind::Integer;
+        row.isChoice = ! spec.choices.empty();
+        row.isList = spec.isList && ! row.isChoice && spec.kind == Kind::Text;
+        row.isPitch = spec.pitch;
+        row.isMatrix = bezier
+                       && (spec.key == "m00" || spec.key == "m01"
+                           || spec.key == "m10" || spec.key == "m11");
+        row.listSeparator = spec.listSeparator;
 
-        const auto meta = paramMeta (spec.key);
+        const auto fallback = paramMeta (spec.key);
+        ParamMeta meta;
+        meta.label = spec.label.empty() ? fallback.label
+                                        : juce::String (spec.label);
+        meta.unit = spec.unit.empty() ? fallback.unit
+                                      : juce::String (spec.unit);
+        row.unit = meta.unit;
+
         row.label = std::make_unique<juce::Label>();
         row.label->setText (meta.label, juce::dontSendNotification);
         row.label->setTooltip (juce::String (spec.description));
@@ -250,8 +523,78 @@ void GeneratorLabPanel::rebuildForGenerator()
         row.label->setColour (juce::Label::textColourId,
                               compositionlab::ui::labDimTextColour());
         content.addAndMakeVisible (*row.label);
+        row.label->setVisible (! row.isMatrix);
 
-        if (row.isText)
+        if (row.isChoice)
+        {
+            row.choice = std::make_unique<compositionlab::ui::LabChoiceField>();
+            for (const auto& choice : spec.choices)
+            {
+                const juce::String label =
+                    choice.label.empty() ? juce::String (choice.value)
+                                         : juce::String (choice.label);
+                row.choiceValues.push_back (choice.value);
+                row.choice->addOption (label, (int) row.choiceValues.size());
+            }
+            const juce::String defaultChoice =
+                spec.kind == Kind::Integer
+                    ? juce::String (static_cast<juce::int64> (
+                          std::llround (spec.defaultValue)))
+                    : juce::String (spec.defaultText);
+            int selected = 0;
+            for (size_t i = 0; i < row.choiceValues.size(); ++i)
+            {
+                if (juce::String (row.choiceValues[i]) == defaultChoice
+                    || row.choice->getComboBox().getItemText ((int) i)
+                           == defaultChoice)
+                {
+                    selected = (int) i;
+                    break;
+                }
+            }
+            if (! row.choiceValues.empty())
+                row.choice->setSelectedId (selected + 1);
+            row.choice->setTooltip (juce::String (spec.description));
+            row.choice->onChange = [this]
+            {
+                if (autoPreview && ! suppressPreview)
+                    requestPreview();
+            };
+            content.addAndMakeVisible (*row.choice);
+        }
+        else if (row.isList)
+        {
+            row.list = std::make_unique<compositionlab::ui::LabListField>();
+            row.list->setInputRestrictions (200, "");
+            row.list->setTooltip (juce::String (spec.description));
+            if (spec.key == "rules")
+            {
+                row.list->setValidator (
+                    [] (const juce::String& item) -> juce::String
+                    {
+                        const auto trimmed = item.trim();
+                        const juce::juce_wchar first =
+                            trimmed.isNotEmpty() ? trimmed[0] : 0;
+                        const bool letter =
+                            (first >= 'A' && first <= 'Z')
+                            || (first >= 'a' && first <= 'z');
+                        if (trimmed.length() < 3 || trimmed[1] != '='
+                            || ! letter)
+                            return "A rule must be L=production.";
+                        return {};
+                    });
+            }
+            row.list->setItems (
+                splitListItems (juce::String (spec.defaultText),
+                                row.listSeparator));
+            row.list->onItemsChanged = [this]
+            {
+                if (autoPreview && ! suppressPreview)
+                    requestPreview();
+            };
+            content.addAndMakeVisible (*row.list);
+        }
+        else if (row.isText)
         {
             row.text = std::make_unique<juce::TextEditor>();
             row.text->setText (juce::String (spec.defaultText),
@@ -350,14 +693,37 @@ void GeneratorLabPanel::rebuildForGenerator()
                            : interval >= 0.01 ? 2
                            : 3;
             }
+            const juce::String caption =
+                row.isMatrix ? juce::String (spec.key) : juce::String();
             row.number = std::make_unique<compositionlab::ui::LabNumberField> (
-                meta.label, spec.minimum, spec.maximum, interval, decimals,
+                caption, spec.minimum, spec.maximum, interval, decimals,
                 meta.unit);
-            row.number->setCaptionWidth (122);
+            row.number->setCaptionWidth (row.isMatrix ? 42 : 0);
             row.number->setValue (spec.defaultValue);
             row.number->setTooltip (juce::String (spec.description));
-            row.number->onValueChanged = [this]
+            const juce::String baseUnit =
+                meta.unit.isNotEmpty() ? meta.unit : juce::String ("q.t.");
+            if (row.isPitch)
             {
+                row.number->setUnit (
+                    baseUnit + " ("
+                    + compositionlab::ui::quarterToneNoteName (
+                        (int) std::llround (row.number->getValue()))
+                    + ")");
+                row.number->setUnitWidth (90);
+            }
+            auto* field = row.number.get();
+            const bool pitch = row.isPitch;
+            const bool matrix = row.isMatrix;
+            row.number->onValueChanged = [this, field, pitch, matrix, baseUnit]
+            {
+                if (pitch)
+                    field->setUnit (baseUnit + " ("
+                        + compositionlab::ui::quarterToneNoteName (
+                            (int) std::llround (field->getValue()))
+                        + ")");
+                if (matrix)
+                    syncMatrixPreset();
                 if (autoPreview && ! suppressPreview)
                     requestPreview();
             };
@@ -366,6 +732,13 @@ void GeneratorLabPanel::rebuildForGenerator()
 
         rows.push_back (std::move (row));
     }
+
+    if (bezier)
+    {
+        content.addAndMakeVisible (matrixPresetField);
+        matrixPresetField.setVisible (true);
+    }
+    syncMatrixPreset();
 
     previewScheduler.cancel();
     previewActive = false;
@@ -379,23 +752,122 @@ void GeneratorLabPanel::rebuildForGenerator()
         requestPreview();
 }
 
+void GeneratorLabPanel::syncMatrixPreset()
+{
+    double values[4] = {0.0, 0.0, 0.0, 0.0};
+    const char* keys[4] = {"m00", "m01", "m10", "m11"};
+    bool haveAll = true;
+    for (int i = 0; i < 4; ++i)
+    {
+        bool found = false;
+        for (const auto& row : rows)
+            if (row.key == keys[i] && row.number != nullptr)
+            {
+                values[i] = row.number->getValue();
+                found = true;
+                break;
+            }
+        if (! found)
+            haveAll = false;
+    }
+    int selected = 0;
+    if (haveAll)
+    {
+        const auto& presets = matrixPresets();
+        for (size_t i = 0; i < presets.size(); ++i)
+        {
+            const auto& p = presets[i];
+            if (std::abs (values[0] - p.m00) < 1e-9
+                && std::abs (values[1] - p.m01) < 1e-9
+                && std::abs (values[2] - p.m10) < 1e-9
+                && std::abs (values[3] - p.m11) < 1e-9)
+            {
+                selected = (int) i + 1;
+                break;
+            }
+        }
+    }
+    matrixPresetField.setSelectedId (selected);
+}
+
+void GeneratorLabPanel::applyMatrixPresetIndex (int index, bool flush)
+{
+    const auto& presets = matrixPresets();
+    if (index < 0 || index >= (int) presets.size())
+        return;
+    const auto& preset = presets[(size_t) index];
+    const double values[4] = {preset.m00, preset.m01, preset.m10, preset.m11};
+    const char* keys[4] = {"m00", "m01", "m10", "m11"};
+    for (int i = 0; i < 4; ++i)
+        for (auto& row : rows)
+            if (row.key == keys[i] && row.number != nullptr)
+            {
+                row.number->setValue (values[i]);
+                break;
+            }
+    syncMatrixPreset();
+    if (autoPreview && ! suppressPreview)
+        previewScheduler.request();
+    if (flush)
+        previewScheduler.flush();
+}
+
 void GeneratorLabPanel::layoutRows()
 {
     const int width = juce::jmax (120, content.getWidth());
     int y = 2;
+    int matrixPlaced = 0;
     for (auto& row : rows)
     {
-        const int height = row.isText ? 48 : 26;
+        if (row.isMatrix)
+        {
+            if (matrixPlaced == 0)
+            {
+                matrixPresetField.setBounds (2, y, width - 4, 24);
+                y += 26;
+            }
+            const int gap = 4;
+            const int cellWidth =
+                juce::jmax (60, (width - 8 - gap) / 2);
+            const int col = matrixPlaced % 2;
+            const int gridRow = matrixPlaced / 2;
+            const int cellX = 2 + col * (cellWidth + gap);
+            const int cellY = y + gridRow * 28;
+            row.bounds = juce::Rectangle<int> (cellX, cellY, cellWidth, 26);
+            if (row.number != nullptr)
+                row.number->setBounds (row.bounds);
+            if (row.label != nullptr)
+                row.label->setBounds ({});
+            ++matrixPlaced;
+            if (matrixPlaced == 4)
+                y += 2 * 28 + 2;
+            continue;
+        }
+
+        const int height = row.list != nullptr
+                               ? 132
+                               : (row.text != nullptr ? 48 : 26);
         row.bounds = juce::Rectangle<int> (2, y, width - 4, height);
+        if (row.list != nullptr)
+        {
+            if (row.label != nullptr)
+                row.label->setBounds (row.bounds.getX(), row.bounds.getY(),
+                                      row.bounds.getWidth(), 16);
+            row.list->setBounds (row.bounds.getX(), row.bounds.getY() + 18,
+                                 row.bounds.getWidth(), height - 18);
+            y += height + 4;
+            continue;
+        }
         if (row.label != nullptr)
             row.label->setBounds (row.bounds.getX(), row.bounds.getY(),
                                   118, juce::jmin (22, height));
-        const auto control = juce::Rectangle<int> (row.bounds.getX() + 122,
-                                                   row.bounds.getY(),
-                                                   juce::jmax (40, width - 128),
-                                                   height);
+        const auto control = juce::Rectangle<int> (
+            row.bounds.getX() + 122, row.bounds.getY(),
+            juce::jmax (40, width - 128), height);
         if (row.number != nullptr)
             row.number->setBounds (control.withHeight (24));
+        if (row.choice != nullptr)
+            row.choice->setBounds (control.withHeight (24));
         if (row.text != nullptr)
         {
             auto textArea = control;
@@ -468,6 +940,25 @@ guerrero::generator::GeneratorParams GeneratorLabPanel::collectParams() const
                     static_cast<std::int64_t> (std::llround (row.number->getValue())));
             else
                 params[row.key] = Param::makeNumber (row.number->getValue());
+        }
+        else if (row.choice != nullptr)
+        {
+            const int id = row.choice->getSelectedId();
+            const size_t index = id > 0 ? (size_t) (id - 1) : 0;
+            const std::string value =
+                index < row.choiceValues.size() ? row.choiceValues[index]
+                                                : std::string();
+            if (row.isInteger)
+                params[row.key] = Param::makeInteger (
+                    std::strtoll (value.c_str(), nullptr, 10));
+            else
+                params[row.key] = Param::makeText (value);
+        }
+        else if (row.list != nullptr)
+        {
+            params[row.key] = Param::makeText (
+                joinListItems (row.list->getItems(), row.listSeparator)
+                    .toStdString());
         }
         else if (row.text != nullptr)
         {
