@@ -1,35 +1,114 @@
 #pragma once
 
-// The 3D station viewport: an orthographic XY view of the station points with
-// the Z axis shown by point size/alpha. Dragging rotates the model; the panel
-// applies the transformation and refreshes the model.
+// The 3D station viewport: an orthographic view of the station points in the
+// chosen axis view (XY time/pitch, XZ time/dynamics, YZ pitch/dynamics or an
+// arbitrary yaw/pitch), with zoom/pan, colour modes and voice/material tracers.
+// Dragging rotates the model; Shift-drag or middle/right-drag pans; two touch
+// pointers pinch-zoom and pan. The panel applies rotations and refreshes the
+// model.
 
 #include <JuceHeader.h>
 
 #include "guerrero/geometry/Station3D.h"
 
 #include <functional>
+#include <map>
 
 class Station3DView : public juce::Component
 {
 public:
+    enum class AxisView { XY = 0, XZ, YZ, Arbitrary };
+    enum class ColourMode { Voice = 0, Material, Dynamics };
+    enum class TracerMode { None = 0, Voice, Material };
+
     Station3DView() = default;
 
     void setModel (const guerrero::station::StationModel* newModel);
     void setShowAxes (bool on) { showAxes = on; repaint(); }
     void setShowGrid (bool on) { showGrid = on; repaint(); }
 
+    void setAxisView (AxisView view);
+    AxisView getAxisView() const noexcept { return axisView; }
+    void setViewAngles (double yawDegrees, double pitchDegrees);
+    double getViewYawDegrees() const noexcept { return viewYaw; }
+    double getViewPitchDegrees() const noexcept { return viewPitch; }
+    void setColourMode (ColourMode mode);
+    ColourMode getColourMode() const noexcept { return colourMode; }
+    void setTracerMode (TracerMode mode);
+    TracerMode getTracerMode() const noexcept { return tracerMode; }
+
+    void setZoom (double newZoom);
+    double getZoom() const noexcept { return viewZoom; }
+    void setPan (juce::Point<float> newPan);
+    juce::Point<float> getPan() const noexcept { return viewPan; }
+    void resetView();
+
     std::function<void (double deltaYawDegrees, double deltaPitchDegrees)> onRotate;
 
     void paint (juce::Graphics& g) override;
     void mouseDown (const juce::MouseEvent& e) override;
     void mouseDrag (const juce::MouseEvent& e) override;
+    void mouseUp (const juce::MouseEvent& e) override;
+    void mouseDoubleClick (const juce::MouseEvent& e) override;
+    void mouseWheelMove (const juce::MouseEvent& e,
+                         const juce::MouseWheelDetails& wheel) override;
+
+    // Touch/mouse gesture entry points shared by the mouse handlers and the
+    // synthetic gesture checks.
+    void pointerDown (int pointerIndex, juce::Point<float> pos,
+                      juce::ModifierKeys mods = juce::ModifierKeys(),
+                      bool pan = false);
+    void pointerMove (int pointerIndex, juce::Point<float> pos);
+    void pointerUp (int pointerIndex, juce::Point<float> pos);
+
+    int activePointerCountForTest() const noexcept
+    {
+        return (int) activePointers.size();
+    }
+    juce::Point<float> projectPointForTest (
+        const guerrero::geometry::Point3& point) const;
+    int tracerPathCountForTest() const;
+    AxisView axisViewForTest() const noexcept { return axisView; }
+    ColourMode colourModeForTest() const noexcept { return colourMode; }
+    TracerMode tracerModeForTest() const noexcept { return tracerMode; }
+    double zoomForTest() const noexcept { return viewZoom; }
+    juce::Point<float> panForTest() const noexcept { return viewPan; }
 
 private:
+    struct ProjectionFrame
+    {
+        juce::Rectangle<float> plot;
+        double minH = 0.0, maxH = 1.0;
+        double minV = 0.0, maxV = 1.0;
+    };
+
+    juce::Rectangle<float> plotArea() const;
+    juce::Point<float> projectedPoint (const ProjectionFrame& frame,
+                                       const guerrero::geometry::Point3& point) const;
+    ProjectionFrame projectionFrame() const;
+    void beginPinch();
+    void updatePinch();
+
     const guerrero::station::StationModel* model = nullptr;
     bool showAxes = true;
     bool showGrid = true;
-    juce::Point<int> lastDrag;
+
+    AxisView axisView = AxisView::XY;
+    double viewYaw = 0.0;
+    double viewPitch = 0.0;
+    ColourMode colourMode = ColourMode::Voice;
+    TracerMode tracerMode = TracerMode::None;
+
+    double viewZoom = 1.0;
+    juce::Point<float> viewPan { 0.0f, 0.0f };
+
+    std::map<int, juce::Point<float>> activePointers;
+    bool singlePan = false;
+    juce::Point<float> lastSingle;
+    juce::Point<float> pinchStartCentroid;
+    float pinchStartDistance = 1.0f;
+    double pinchStartZoom = 1.0;
+    juce::Point<float> pinchStartPan;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Station3DView)
 };

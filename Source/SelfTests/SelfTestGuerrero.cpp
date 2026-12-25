@@ -7139,6 +7139,315 @@ void upic::runLabLivePreviewChecks (SelfTest& t)
                  lab->statusTextForTest());
     }
 
+    // --- 3D station W4: filters, viewport controls and allocation warning ----
+    {
+        upic::GuerreroDocument doc;
+        guerrero::Composition seed;
+        seed.name = "w4 station";
+        seed.tempoMap.push_back ({ guerrero::RationalBeatTime (0, 1), 120.0 });
+        auto addEvent = [&seed] (guerrero::EventId id, guerrero::VoiceId voice,
+                                 std::int64_t startN, std::int64_t startD,
+                                 std::int64_t durN, std::int64_t durD,
+                                 int pitch, guerrero::MaterialId material,
+                                 double dynamics)
+        {
+            guerrero::MusicalEvent event;
+            event.id = id;
+            event.voiceId = voice;
+            event.materialId = material;
+            event.startTime = guerrero::RationalBeatTime (startN, startD);
+            event.duration = guerrero::RationalBeatTime (durN, durD);
+            event.pitch = guerrero::QuarterTonePitch{pitch};
+            event.dynamics = dynamics;
+            seed.events.push_back (event);
+        };
+        addEvent (1, 1, 0, 1, 1, 1, 60, 10, 0.4);
+        addEvent (2, 1, 1, 2, 1, 1, 64, 10, 0.7);
+        addEvent (3, 2, 0, 1, 2, 1, 72, 20, 0.9);
+        addEvent (4, 2, 2, 1, 1, 1, 76, 20, 0.2);
+        doc.setComposition (seed);
+        const auto revision0 = doc.revision();
+        const auto undo0 = doc.undoCount();
+        const auto baseEvents = doc.composition().events;
+
+        auto lab = std::make_unique<CompositionLabComponent>();
+        lab->setSize (1280, 800);
+        lab->setDocument (&doc);
+        auto& station = lab->stationPanelForTest();
+        station.setSize (520, 1400);
+        station.setSelectionListsForTest ({}, {});
+        station.clearSelectionRangeForTest();
+        station.setToggleForTest ("compress", false, false);
+        const bool imported = station.importSelectionForTest();
+        station.flushPreviewForTest();
+        t.check (imported && station.basePointCountForTest() == 4
+                     && station.displayedPointCountForTest() == 4
+                     && station.directTextEditorCountForTest() == 0
+                     && station.hasPreview() && station.previewEventCount() == 4
+                     && station.polyphonyReportForTest().needsAllocationWarning
+                     && station.polyphonyReportForTest().peakVoicePolyphony == 2
+                     && station.polyphonyReportForTest().overlappingVoiceCount == 1
+                     && station.polyphonyReportForTest().voicesUsed == 2
+                     && station.statusTextForTest().contains ("allocation warning")
+                     && doc.revision() == revision0 && doc.undoCount() == undo0
+                     && sameEvents (doc.composition().events, baseEvents),
+                 "W4 3D station: import reports overlapping voice allocation and has no raw parser field",
+                 station.statusTextForTest());
+
+        station.setFilterListsForTest ({"1"}, {}, true);
+        t.check (station.displayedPointCountForTest() == 2
+                     && station.basePointCountForTest() == 4
+                     && station.hasPreview() && station.previewEventCount() == 2
+                     && ! station.statusTextForTest().startsWith ("Preview refused")
+                     && doc.revision() == revision0 && doc.undoCount() == undo0
+                     && sameEvents (doc.composition().events, baseEvents),
+                 "W4 3D station: a voice filter narrows the displayed model and preview",
+                 station.statusTextForTest());
+
+        const auto filteredPreview = *station.previewEvents();
+        station.setFilterListsForTest ({"1"}, {"20"}, true);
+        t.check (station.displayedPointCountForTest() == 2
+                     && station.statusTextForTest().startsWith ("Preview refused")
+                     && station.statusTextForTest().contains ("no station points match")
+                     && station.hasPreview()
+                     && sameEvents (*station.previewEvents(), filteredPreview)
+                     && station.previewEventCount() == 2
+                     && doc.revision() == revision0 && doc.undoCount() == undo0,
+                 "W4 3D station: an empty combined filter is refused and keeps the last valid preview",
+                 station.statusTextForTest());
+
+        station.setFilterListsForTest ({"1"}, {"10"}, true);
+        t.check (station.displayedPointCountForTest() == 2
+                     && ! station.statusTextForTest().startsWith ("Preview refused")
+                     && station.hasPreview() && station.previewEventCount() == 2,
+                 "W4 3D station: correcting the material filter restores the preview",
+                 station.statusTextForTest());
+
+        station.setFilterListsForTest ({}, {}, true);
+        station.setOptionalNumberForTest ("colour", 20.0, true);
+        t.check (station.displayedPointCountForTest() == 2
+                     && station.getNumberForTest ("colour") == 20.0
+                     && ! station.statusTextForTest().startsWith ("Preview refused")
+                     && station.hasPreview() && station.previewEventCount() == 2,
+                 "W4 3D station: the colour filter keeps only matching material ids",
+                 station.statusTextForTest());
+
+        station.setOptionalNumberForTest ("colour", std::nullopt, true);
+        station.setOptionalNumberForTest ("zoneMaxX", 0.25, true);
+        t.check (station.displayedPointCountForTest() == 2
+                     && station.getNumberForTest ("zoneMaxX") == 0.25
+                     && ! station.statusTextForTest().startsWith ("Preview refused"),
+                 "W4 3D station: the zone maximum filters points inclusively",
+                 station.statusTextForTest());
+
+        station.setOptionalNumberForTest ("zoneMaxY", 70.0, true);
+        t.check (station.displayedPointCountForTest() == 1
+                     && ! station.statusTextForTest().startsWith ("Preview refused"),
+                 "W4 3D station: combined X/Y zone bounds select a single point",
+                 station.statusTextForTest());
+
+        station.setOptionalNumberForTest ("zoneMinZ", 0.5, true);
+        t.check (station.displayedPointCountForTest() == 1
+                     && station.statusTextForTest().startsWith ("Preview refused")
+                     && station.hasPreview(),
+                 "W4 3D station: a zone with no matching points is refused",
+                 station.statusTextForTest());
+
+        station.setOptionalNumberForTest ("zoneMinZ", std::nullopt, true);
+        station.setOptionalNumberForTest ("zoneMinX", 3.0, true);
+        t.check (station.displayedPointCountForTest() == 1
+                     && station.statusTextForTest().startsWith ("Preview refused")
+                     && station.statusTextForTest().contains ("zone is invalid"),
+                 "W4 3D station: an inverted zone is refused inline",
+                 station.statusTextForTest());
+
+        station.setOptionalNumberForTest ("zoneMinX", std::nullopt, true);
+        station.setOptionalNumberForTest ("zoneMaxX", std::nullopt, true);
+        station.setOptionalNumberForTest ("zoneMaxY", std::nullopt, true);
+        t.check (station.displayedPointCountForTest() == 4
+                     && ! station.statusTextForTest().startsWith ("Preview refused")
+                     && station.hasPreview() && station.previewEventCount() == 4
+                     && station.polyphonyReportForTest().needsAllocationWarning
+                     && ! station.setOptionalNumberForTest ("noSuchFilter", 1.0, true),
+                 "W4 3D station: clearing the filters restores all points and the allocation report",
+                 station.statusTextForTest());
+
+        auto& view = station.viewForTest();
+        t.check (view.getWidth() > 100 && view.getHeight() > 100
+                     && view.axisViewForTest() == Station3DView::AxisView::XY
+                     && view.colourModeForTest() == Station3DView::ColourMode::Voice
+                     && view.tracerModeForTest() == Station3DView::TracerMode::None
+                     && view.tracerPathCountForTest() == 0,
+                 "W4 3D station: the viewport defaults to XY voice colour with no tracers");
+
+        const guerrero::geometry::Point3 sample {0.0, 72.0, 0.2};
+        const auto xyPoint = view.projectPointForTest (sample);
+        const bool xzChosen = station.setViewChoiceForTest ("axis", "XZ");
+        const auto xzPoint = view.projectPointForTest (sample);
+        const bool yzChosen = station.setViewChoiceForTest ("axis", "YZ");
+        const auto yzPoint = view.projectPointForTest (sample);
+        t.check (xzChosen && yzChosen
+                     && view.axisViewForTest() == Station3DView::AxisView::YZ
+                     && std::abs (xyPoint.x - xzPoint.x) < 0.01f
+                     && std::abs (xyPoint.y - xzPoint.y) > 1.0f
+                     && std::abs (xzPoint.x - yzPoint.x) > 1.0f,
+                 "W4 3D station: XY, XZ and YZ axis views project the model differently");
+
+        const bool arbitraryChosen =
+            station.setViewChoiceForTest ("axis", "Arbitrary");
+        const bool yawSet = station.setViewAngleForTest ("yaw", 45.0);
+        const bool pitchSet = station.setViewAngleForTest ("pitch", 30.0);
+        const auto arbitraryPoint = view.projectPointForTest (sample);
+        t.check (arbitraryChosen && yawSet && pitchSet
+                     && view.axisViewForTest() == Station3DView::AxisView::Arbitrary
+                     && view.getViewYawDegrees() == 45.0
+                     && view.getViewPitchDegrees() == 30.0
+                     && station.getNumberForTest ("yaw") == 45.0
+                     && (std::abs (arbitraryPoint.x - xyPoint.x) > 1.0f
+                         || std::abs (arbitraryPoint.y - xyPoint.y) > 1.0f)
+                     && ! station.setViewChoiceForTest ("axis", "bad"),
+                 "W4 3D station: arbitrary view angles change the projection and reject unknown choices");
+
+        station.resetViewForTest();
+        t.check (view.getViewYawDegrees() == 0.0
+                     && view.getViewPitchDegrees() == 0.0
+                     && view.zoomForTest() == 1.0
+                     && view.panForTest().x == 0.0f
+                     && view.panForTest().y == 0.0f,
+                 "W4 3D station: Reset view clears zoom, pan and angles");
+
+        const bool materialChosen =
+            station.setViewChoiceForTest ("colourMode", "Material");
+        const bool dynamicsChosen =
+            station.setViewChoiceForTest ("colourMode", "Dynamics");
+        const bool voiceTracer = station.setViewChoiceForTest ("tracer", "Voice");
+        const int voicePaths = view.tracerPathCountForTest();
+        const bool materialTracer =
+            station.setViewChoiceForTest ("tracer", "Material");
+        const int materialPaths = view.tracerPathCountForTest();
+        const bool noneTracer = station.setViewChoiceForTest ("tracer", "None");
+        t.check (materialChosen && dynamicsChosen && voiceTracer && materialTracer
+                     && noneTracer
+                     && view.colourModeForTest()
+                            == Station3DView::ColourMode::Dynamics
+                     && view.tracerModeForTest() == Station3DView::TracerMode::None
+                     && voicePaths == 2 && materialPaths == 2
+                     && view.tracerPathCountForTest() == 0,
+                 "W4 3D station: colour and tracer choices reach the viewport");
+        station.setViewChoiceForTest ("colourMode", "Voice");
+        station.setViewChoiceForTest ("axis", "XY");
+
+        const auto revisionBeforeSend = doc.revision();
+        const auto undoBeforeSend = doc.undoCount();
+        station.sendToDocumentForTest();
+        t.check (doc.revision() == revisionBeforeSend
+                     && doc.undoCount() == undoBeforeSend
+                     && sameEvents (doc.composition().events, baseEvents)
+                     && station.isPolyphonyWarningArmedForTest()
+                     && station.hasPreview() && station.previewEventCount() == 4
+                     && station.statusTextForTest().contains ("Allocation warning")
+                     && station.statusTextForTest().contains ("Send again to confirm"),
+                 "W4 3D station: the first Send warns about overlapping voice allocation without editing the document",
+                 station.statusTextForTest());
+
+        station.sendToDocumentForTest();
+        t.check (doc.revision() == revisionBeforeSend + 1
+                     && doc.undoCount() == undoBeforeSend + 1
+                     && doc.composition().events.size() == baseEvents.size() + 4
+                     && ! station.isPolyphonyWarningArmedForTest()
+                     && ! station.hasPreview()
+                     && station.statusTextForTest().startsWith ("Sent 4 events"),
+                 "W4 3D station: the second Send confirms and commits the allocation",
+                 station.statusTextForTest());
+
+        station.pressUndoForTest();
+        t.check (doc.revision() == revisionBeforeSend
+                     && sameEvents (doc.composition().events, baseEvents),
+                 "W4 3D station: Undo reverts the confirmed allocation send",
+                 lab->statusTextForTest());
+        lab->redoDocument();
+        t.check (doc.composition().events.size() == baseEvents.size() + 4,
+                 "W4 3D station: Redo restores the confirmed allocation send",
+                 lab->statusTextForTest());
+
+        const auto revisionBeforeGestures = doc.revision();
+        const auto eventsBeforeGestures = doc.composition().events;
+        view.pointerDown (0, {100.0f, 100.0f});
+        const bool onePointer = view.activePointerCountForTest() == 1;
+        view.pointerMove (0, {140.0f, 110.0f});
+        view.pointerUp (0, {140.0f, 110.0f});
+        t.check (onePointer && view.activePointerCountForTest() == 0
+                     && station.getNumberForTest ("rotY") == 20.0
+                     && station.getNumberForTest ("rotX") == 5.0
+                     && station.isPreviewPending()
+                     && doc.revision() == revisionBeforeGestures
+                     && sameEvents (doc.composition().events, eventsBeforeGestures),
+                 "W4 3D station: a single-pointer drag rotates the model without editing the document",
+                 station.statusTextForTest());
+        station.flushPreviewForTest();
+
+        view.pointerDown (1, {120.0f, 90.0f},
+                          juce::ModifierKeys (juce::ModifierKeys::shiftModifier));
+        view.pointerMove (1, {145.0f, 80.0f});
+        const bool shiftPan = std::abs (view.panForTest().x - 25.0f) < 0.01f
+                              && std::abs (view.panForTest().y + 10.0f) < 0.01f;
+        view.pointerUp (1, {145.0f, 80.0f});
+        t.check (shiftPan && view.activePointerCountForTest() == 0
+                     && ! station.isPreviewPending()
+                     && doc.revision() == revisionBeforeGestures,
+                 "W4 3D station: Shift-drag pans the viewport without re-previewing or editing");
+
+        view.resetView();
+        view.pointerDown (0, {100.0f, 100.0f});
+        view.pointerDown (1, {200.0f, 100.0f});
+        const bool twoPointers = view.activePointerCountForTest() == 2;
+        view.pointerMove (1, {300.0f, 100.0f});
+        const double pinchZoom = view.zoomForTest();
+        const auto pinchPan = view.panForTest();
+        view.pointerUp (0, {100.0f, 100.0f});
+        view.pointerUp (1, {300.0f, 100.0f});
+        t.check (twoPointers && view.activePointerCountForTest() == 0
+                     && std::abs (pinchZoom - 2.0) < 0.05
+                     && std::abs (pinchPan.x) > 10.0f
+                     && doc.revision() == revisionBeforeGestures,
+                 "W4 3D station: a two-pointer pinch zooms and pans the viewport");
+        station.resetViewForTest();
+        t.check (view.zoomForTest() == 1.0
+                     && view.panForTest().x == 0.0f
+                     && view.panForTest().y == 0.0f,
+                 "W4 3D station: Reset view restores zoom and pan after gestures");
+    }
+
+    // --- 3D station W4: non-overlapping voices send once ---------------------
+    {
+        upic::GuerreroDocument doc;
+        doc.setComposition (makeFixture());
+        const auto revision0 = doc.revision();
+        const auto undo0 = doc.undoCount();
+        const auto baseSize = doc.composition().events.size();
+
+        auto lab = std::make_unique<CompositionLabComponent>();
+        lab->setSize (1280, 800);
+        lab->setDocument (&doc);
+        auto& station = lab->stationPanelForTest();
+        station.setSelectionListsForTest ({}, {});
+        station.clearSelectionRangeForTest();
+        station.setToggleForTest ("compress", false, false);
+        station.importSelectionForTest();
+        station.flushPreviewForTest();
+        const int count = (int) station.previewEventCount();
+        const bool noWarning = station.hasPreview() && count == 8
+                               && ! station.polyphonyReportForTest()
+                                       .needsAllocationWarning;
+        station.sendToDocumentForTest();
+        t.check (noWarning && doc.revision() == revision0 + 1
+                     && doc.undoCount() == undo0 + 1
+                     && doc.composition().events.size() == baseSize + (size_t) count
+                     && station.statusTextForTest().startsWith ("Sent"),
+                 "W4 3D station: non-overlapping voices send in one step without an allocation warning",
+                 station.statusTextForTest());
+    }
+
     // --- One shared history: one panel's Undo reverts another's change ------
     {
         upic::GuerreroDocument doc;
@@ -7196,6 +7505,8 @@ void upic::runLabLivePreviewChecks (SelfTest& t)
         station.flushPreviewForTest();
         const int stationCount = (int) station.previewEventCount();
         station.sendToDocumentForTest();
+        if (station.isPolyphonyWarningArmedForTest())
+            station.sendToDocumentForTest();
         t.check (doc.undoCount() == undo0 + 3
                      && doc.composition().events.size()
                             == baseEvents.size() + (size_t) stationCount

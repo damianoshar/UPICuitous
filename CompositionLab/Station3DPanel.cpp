@@ -17,6 +17,29 @@ guerrero::RationalBeatTime beatFromDouble (double value)
         .canonical();
 }
 
+juce::String polyphonyWarningSummary (
+    const guerrero::station::PolyphonyReport& report)
+{
+    juce::StringArray parts;
+    int shown = 0;
+    for (const auto& voice : report.voices)
+    {
+        if (voice.peakPolyphony <= 1)
+            continue;
+        if (shown < 4)
+        {
+            parts.add ("voice " + juce::String ((int) voice.voiceId) + " peak "
+                       + juce::String ((int) voice.peakPolyphony));
+            ++shown;
+        }
+    }
+    juce::String text = parts.joinIntoString (", ");
+    const int total = (int) report.overlappingVoiceCount;
+    if (total > shown)
+        text << " (+" << juce::String (total - shown) << " more)";
+    return text;
+}
+
 } // anonymous namespace
 
 Station3DPanel::Station3DPanel()
@@ -75,6 +98,122 @@ Station3DPanel::Station3DPanel()
     toField.clearValue();
     toField.setTooltip ("Leave empty to select to the end of the document.");
     addAndMakeVisible (toField);
+
+    filterTitle.setText ("Model filters", juce::dontSendNotification);
+    filterTitle.setFont (juce::Font (juce::FontOptions (13.0f)));
+    filterTitle.setColour (juce::Label::textColourId,
+                           compositionlab::ui::labTextColour());
+    addAndMakeVisible (filterTitle);
+
+    filterVoicesField.setInputRestrictions (32, "0123456789");
+    filterVoicesField.setTooltip ("Keep only these voices; leave the list empty for all voices.");
+    filterVoicesField.onItemsChanged = [this] { onFilterChanged(); };
+    addAndMakeVisible (filterVoicesField);
+
+    filterMaterialsField.setInputRestrictions (32, "0123456789");
+    filterMaterialsField.setTooltip ("Keep only these materials; leave the list empty for all materials.");
+    filterMaterialsField.onItemsChanged = [this] { onFilterChanged(); };
+    addAndMakeVisible (filterMaterialsField);
+
+    auto configureOptionalFilter = [this] (compositionlab::ui::LabNumberField& field,
+                                           const juce::String& caption,
+                                           const juce::String& tooltip)
+    {
+        field.setCaption (caption);
+        field.setCaptionWidth (70);
+        field.setUnitWidth (34);
+        field.setOptional (true);
+        field.clearValue();
+        field.setTooltip (tooltip);
+        field.onValueChanged = [this] { onFilterChanged(); };
+        field.onValidationError = [this] (const juce::String& message)
+        {
+            status.setText ("Preview refused: " + message,
+                            juce::dontSendNotification);
+        };
+        addAndMakeVisible (field);
+    };
+    colourField.setCaptionWidth (150);
+    colourField.setOptional (true);
+    colourField.clearValue();
+    colourField.setTooltip ("Keep only this material colour id (0..255); leave empty for all.");
+    colourField.onValueChanged = [this] { onFilterChanged(); };
+    colourField.onValidationError = [this] (const juce::String& message)
+    {
+        status.setText ("Preview refused: " + message,
+                        juce::dontSendNotification);
+    };
+    addAndMakeVisible (colourField);
+    configureOptionalFilter (zoneMinXField, "X min", "Minimum X (beats), inclusive.");
+    configureOptionalFilter (zoneMaxXField, "X max", "Maximum X (beats), inclusive.");
+    configureOptionalFilter (zoneMinYField, "Y min", "Minimum Y (quarter tones), inclusive.");
+    configureOptionalFilter (zoneMaxYField, "Y max", "Maximum Y (quarter tones), inclusive.");
+    configureOptionalFilter (zoneMinZField, "Z min", "Minimum Z (dynamics), inclusive.");
+    configureOptionalFilter (zoneMaxZField, "Z max", "Maximum Z (dynamics), inclusive.");
+
+    viewTitle.setText ("View", juce::dontSendNotification);
+    viewTitle.setFont (juce::Font (juce::FontOptions (13.0f)));
+    viewTitle.setColour (juce::Label::textColourId,
+                         compositionlab::ui::labTextColour());
+    addAndMakeVisible (viewTitle);
+
+    axisViewChoice.setCaptionWidth (150);
+    axisViewChoice.setOptions ({ "XY", "XZ", "YZ", "Arbitrary" }, 1);
+    axisViewChoice.setTooltip ("Orthographic axis view; Arbitrary uses yaw and pitch.");
+    axisViewChoice.onChange = [this] { applyAxisViewChoice(); };
+    addAndMakeVisible (axisViewChoice);
+
+    viewYawField.setCaption ("View yaw");
+    viewYawField.setCaptionWidth (70);
+    viewYawField.setUnitWidth (30);
+    viewYawField.setValue (0.0);
+    viewYawField.setTooltip ("Arbitrary-view yaw in degrees (also updated when dragging the viewport).");
+    viewYawField.onValueChanged = [this]
+    {
+        if (! suppressCallbacks)
+            view.setViewAngles (viewYawField.getValue(),
+                                viewPitchField.getValue());
+    };
+    viewYawField.onValidationError = [this] (const juce::String& message)
+    {
+        status.setText ("Preview refused: " + message,
+                        juce::dontSendNotification);
+    };
+    addAndMakeVisible (viewYawField);
+
+    viewPitchField.setCaption ("View pitch");
+    viewPitchField.setCaptionWidth (70);
+    viewPitchField.setUnitWidth (30);
+    viewPitchField.setValue (0.0);
+    viewPitchField.setTooltip ("Arbitrary-view pitch in degrees, -90..90.");
+    viewPitchField.onValueChanged = [this]
+    {
+        if (! suppressCallbacks)
+            view.setViewAngles (viewYawField.getValue(),
+                                viewPitchField.getValue());
+    };
+    viewPitchField.onValidationError = [this] (const juce::String& message)
+    {
+        status.setText ("Preview refused: " + message,
+                        juce::dontSendNotification);
+    };
+    addAndMakeVisible (viewPitchField);
+
+    colourModeChoice.setCaptionWidth (70);
+    colourModeChoice.setOptions ({ "Voice", "Material", "Dynamics" }, 1);
+    colourModeChoice.setTooltip ("Colour station points by voice, material or dynamics.");
+    colourModeChoice.onChange = [this] { applyColourModeChoice(); };
+    addAndMakeVisible (colourModeChoice);
+
+    tracerChoice.setCaptionWidth (70);
+    tracerChoice.setOptions ({ "None", "Voice", "Material" }, 1);
+    tracerChoice.setTooltip ("Draw tracer paths connecting each voice or material.");
+    tracerChoice.onChange = [this] { applyTracerChoice(); };
+    addAndMakeVisible (tracerChoice);
+
+    resetViewButton.setTooltip ("Reset zoom, pan and the arbitrary view angles.");
+    resetViewButton.onClick = [this] { resetView(); };
+    addAndMakeVisible (resetViewButton);
 
     transformTitle.setText ("Transform", juce::dontSendNotification);
     transformTitle.setFont (juce::Font (juce::FontOptions (13.0f)));
@@ -212,8 +351,15 @@ Station3DPanel::Station3DPanel()
         if (! hasModel)
             return;
         resetTransform();
-        view.setModel (&model);
-        updateInfo();
+        std::string error;
+        if (! refreshModelFromTransform (error))
+        {
+            previewScheduler.cancel();
+            if (! error.empty())
+                status.setText ("Preview refused: " + juce::String (error),
+                                juce::dontSendNotification);
+            return;
+        }
         requestPreview();
     };
     previewButton.onClick = [this] { previewBack(); };
@@ -243,6 +389,8 @@ void Station3DPanel::setComposition (guerrero::Composition* newComposition)
     previewActive = false;
     previewValid = false;
     previewResult = {};
+    polyphonyOverrideArmed = false;
+    polyphonyReport = {};
     if (hadPreview)
         notifyPreviewChanged();
     status.setText ("Import, transform, then project it back.",
@@ -267,6 +415,7 @@ void Station3DPanel::discardPreview()
     previewActive = false;
     previewValid = false;
     previewResult = {};
+    polyphonyOverrideArmed = false;
     if (pending && status.getText().startsWith ("Preview updating"))
         status.setText ("Preview cancelled.", juce::dontSendNotification);
     if (hadPreview)
@@ -363,6 +512,9 @@ void Station3DPanel::importPassage()
     previewActive = false;
     previewValid = false;
     previewResult = {};
+    polyphonyOverrideArmed = false;
+    polyphonyReport = {};
+    resetFilters();
     resetTransform();
     view.setModel (&model);
     updateInfo();
@@ -371,11 +523,83 @@ void Station3DPanel::importPassage()
     requestPreview();
 }
 
-void Station3DPanel::applyTransform()
+void Station3DPanel::resetFilters()
 {
-    if (! hasModel)
-        return;
+    suppressCallbacks = true;
+    filterVoicesField.setItems ({});
+    filterMaterialsField.setItems ({});
+    colourField.clearValue();
+    zoneMinXField.clearValue();
+    zoneMaxXField.clearValue();
+    zoneMinYField.clearValue();
+    zoneMaxYField.clearValue();
+    zoneMinZField.clearValue();
+    zoneMaxZField.clearValue();
+    suppressCallbacks = false;
+}
 
+bool Station3DPanel::buildFilter (guerrero::station::StationFilter& filter,
+                                  std::string& error)
+{
+    error.clear();
+    const bool previousSuppress = suppressCallbacks;
+    suppressCallbacks = true;
+    compositionlab::ui::LabNumberField* numberFields[] = {
+        &colourField, &zoneMinXField, &zoneMaxXField, &zoneMinYField,
+        &zoneMaxYField, &zoneMinZField, &zoneMaxZField};
+    bool committed = true;
+    for (auto* field : numberFields)
+    {
+        if (! field->commit())
+        {
+            if (committed)
+                error = field->getValidationError().toStdString();
+            committed = false;
+        }
+    }
+    suppressCallbacks = previousSuppress;
+    if (! committed)
+        return false;
+
+    std::vector<int> voices, materials;
+    if (! filterVoicesField.getIntItems (voices)
+        || ! filterMaterialsField.getIntItems (materials))
+    {
+        error = "filter voices and materials must be whole numbers";
+        return false;
+    }
+    for (const int voice : voices)
+        filter.voices.push_back ((guerrero::VoiceId) voice);
+    for (const int material : materials)
+        filter.materials.push_back ((guerrero::MaterialId) material);
+
+    if (colourField.hasValue())
+        filter.colour = (guerrero::MaterialId) std::llround (
+            colourField.getValue());
+    auto optionalValue = [] (const compositionlab::ui::LabNumberField& field)
+        -> std::optional<double>
+    {
+        if (! field.hasValue())
+            return std::nullopt;
+        return field.getValue();
+    };
+    filter.zone.minX = optionalValue (zoneMinXField);
+    filter.zone.maxX = optionalValue (zoneMaxXField);
+    filter.zone.minY = optionalValue (zoneMinYField);
+    filter.zone.maxY = optionalValue (zoneMaxYField);
+    filter.zone.minZ = optionalValue (zoneMinZField);
+    filter.zone.maxZ = optionalValue (zoneMaxZField);
+    return true;
+}
+
+bool Station3DPanel::refreshModelFromTransform (std::string& error)
+{
+    error.clear();
+    if (! hasModel)
+    {
+        error = "Import or load a station model first.";
+        return false;
+    }
     guerrero::geometry::Transform3D transform;
     transform.scale = scaleField.getValue();
     transform.rotateX = rotXField.getValue() * 3.14159265358979323846 / 180.0;
@@ -384,11 +608,104 @@ void Station3DPanel::applyTransform()
     transform.translate = { moveXField.getValue(), moveYField.getValue(),
                             moveZField.getValue() };
 
-    model = baseModel;
-    guerrero::station::transformModel (model, transform);
+    guerrero::station::StationModel candidate = baseModel;
+    guerrero::station::transformModel (candidate, transform);
+
+    guerrero::station::StationFilter filter;
+    if (! buildFilter (filter, error))
+        return false;
+    guerrero::station::StationModel filtered;
+    if (! guerrero::station::filterModel (candidate, filter, filtered, error))
+        return false;
+
+    model = std::move (filtered);
+    polyphonyOverrideArmed = false;
+    polyphonyReport = {};
     view.setModel (&model);
     updateInfo();
+    return true;
+}
+
+void Station3DPanel::onFilterChanged()
+{
+    if (suppressCallbacks || ! hasModel)
+        return;
+    std::string error;
+    if (! refreshModelFromTransform (error))
+    {
+        previewScheduler.cancel();
+        if (! error.empty())
+            status.setText ("Preview refused: " + juce::String (error),
+                            juce::dontSendNotification);
+        return;
+    }
     requestPreview();
+}
+
+void Station3DPanel::applyAxisViewChoice()
+{
+    Station3DView::AxisView axis = Station3DView::AxisView::XY;
+    switch (axisViewChoice.getSelectedId())
+    {
+        case 2: axis = Station3DView::AxisView::XZ; break;
+        case 3: axis = Station3DView::AxisView::YZ; break;
+        case 4: axis = Station3DView::AxisView::Arbitrary; break;
+        default: break;
+    }
+    view.setAxisView (axis);
+    view.setViewAngles (viewYawField.getValue(), viewPitchField.getValue());
+}
+
+void Station3DPanel::applyColourModeChoice()
+{
+    Station3DView::ColourMode mode = Station3DView::ColourMode::Voice;
+    switch (colourModeChoice.getSelectedId())
+    {
+        case 2: mode = Station3DView::ColourMode::Material; break;
+        case 3: mode = Station3DView::ColourMode::Dynamics; break;
+        default: break;
+    }
+    view.setColourMode (mode);
+}
+
+void Station3DPanel::applyTracerChoice()
+{
+    Station3DView::TracerMode mode = Station3DView::TracerMode::None;
+    switch (tracerChoice.getSelectedId())
+    {
+        case 2: mode = Station3DView::TracerMode::Voice; break;
+        case 3: mode = Station3DView::TracerMode::Material; break;
+        default: break;
+    }
+    view.setTracerMode (mode);
+}
+
+void Station3DPanel::resetView()
+{
+    view.resetView();
+    suppressCallbacks = true;
+    viewYawField.setValue (0.0);
+    viewPitchField.setValue (0.0);
+    suppressCallbacks = false;
+    view.setViewAngles (0.0, 0.0);
+}
+
+bool Station3DPanel::applyTransform()
+{
+    if (! hasModel)
+        return false;
+
+    std::string error;
+    if (! refreshModelFromTransform (error))
+    {
+        previewScheduler.cancel();
+        if (! error.empty())
+            status.setText ("Preview refused: " + juce::String (error),
+                            juce::dontSendNotification);
+        return false;
+    }
+    requestPreview();
+    return true;
 }
 
 void Station3DPanel::centre()
@@ -397,8 +714,15 @@ void Station3DPanel::centre()
         return;
     guerrero::station::centreModel (baseModel);
     resetTransform();
-    view.setModel (&model);
-    updateInfo();
+    std::string error;
+    if (! refreshModelFromTransform (error))
+    {
+        previewScheduler.cancel();
+        if (! error.empty())
+            status.setText ("Preview refused: " + juce::String (error),
+                            juce::dontSendNotification);
+        return;
+    }
     requestPreview();
 }
 
@@ -422,8 +746,15 @@ void Station3DPanel::applyGolden()
         return;
     guerrero::station::applyGoldenNumber (baseModel);
     resetTransform();
-    view.setModel (&model);
-    updateInfo();
+    std::string error;
+    if (! refreshModelFromTransform (error))
+    {
+        previewScheduler.cancel();
+        if (! error.empty())
+            status.setText ("Preview refused: " + juce::String (error),
+                            juce::dontSendNotification);
+        return;
+    }
     status.setText (extraStatus ("Golden number", model),
                     juce::dontSendNotification);
     requestPreview();
@@ -435,8 +766,15 @@ void Station3DPanel::applyPlastic()
         return;
     guerrero::station::applyPlasticNumber (baseModel);
     resetTransform();
-    view.setModel (&model);
-    updateInfo();
+    std::string error;
+    if (! refreshModelFromTransform (error))
+    {
+        previewScheduler.cancel();
+        if (! error.empty())
+            status.setText ("Preview refused: " + juce::String (error),
+                            juce::dontSendNotification);
+        return;
+    }
     status.setText (extraStatus ("Plastic number", model),
                     juce::dontSendNotification);
     requestPreview();
@@ -470,8 +808,14 @@ void Station3DPanel::applyToroidal()
     frame.max = { maxBeat, maxPitch, 1.0 };
     guerrero::station::toroidalCompress (baseModel, frame);
     resetTransform();
-    view.setModel (&model);
-    updateInfo();
+    if (! refreshModelFromTransform (error))
+    {
+        previewScheduler.cancel();
+        if (! error.empty())
+            status.setText ("Preview refused: " + juce::String (error),
+                            juce::dontSendNotification);
+        return;
+    }
     status.setText (extraStatus ("Toroidal compress", model),
                     juce::dontSendNotification);
     requestPreview();
@@ -489,11 +833,11 @@ void Station3DPanel::applyPerspectiveExtra()
     }
     const double amount = juce::jlimit (0.0, 1.0, perspectiveField.getValue());
     guerrero::station::applyPerspective (baseModel, amount);
-    applyTransform();
+    if (! applyTransform())
+        return;
     status.setText (extraStatus ("Perspective " + juce::String (amount, 2),
                                  model),
                     juce::dontSendNotification);
-    requestPreview();
 }
 
 void Station3DPanel::resetTransform()
@@ -518,7 +862,12 @@ void Station3DPanel::updateInfo()
         return;
     }
     const auto ranges = guerrero::station::rangesOf (model);
-    info.setText ("points " + juce::String ((int) model.points.size())
+    juce::String pointsText = "points "
+                              + juce::String ((int) model.points.size());
+    if (model.points.size() != baseModel.points.size())
+        pointsText << " (of " << juce::String ((int) baseModel.points.size())
+                   << ")";
+    info.setText (pointsText
                       + "  voices " + juce::String ((int) ranges.voices)
                       + "\nx " + juce::String (ranges.minX, 2) + ".."
                       + juce::String (ranges.maxX, 2)
@@ -560,6 +909,7 @@ Station3DPanel::projectionOptions() const
 void Station3DPanel::refreshPreviewNow()
 {
     previewScheduler.cancel();
+    polyphonyOverrideArmed = false;
     if (! hasModel)
     {
         previewValid = false;
@@ -589,12 +939,16 @@ void Station3DPanel::refreshPreviewNow()
     previewResult = std::move (result);
     previewActive = true;
     previewValid = true;
-    status.setText ("Preview: projects "
-                        + juce::String ((int) previewResult.events.size())
-                        + " events, dropped "
-                        + juce::String ((int) previewResult.dropped)
-                        + " - not applied",
-                    juce::dontSendNotification);
+    polyphonyReport = guerrero::station::polyphonyOf (previewResult.events);
+    juce::String message = "Preview: projects "
+                               + juce::String ((int) previewResult.events.size())
+                               + " events, dropped "
+                               + juce::String ((int) previewResult.dropped)
+                               + " - not applied";
+    if (polyphonyReport.needsAllocationWarning)
+        message << "; allocation warning: "
+                << polyphonyWarningSummary (polyphonyReport);
+    status.setText (message, juce::dontSendNotification);
     notifyPreviewChanged();
 }
 
@@ -622,6 +976,7 @@ void Station3DPanel::sendToDocument()
     if (! commitProjectionFields (error))
     {
         previewValid = false;
+        polyphonyOverrideArmed = false;
         status.setText ("Preview refused: " + juce::String (error),
                         juce::dontSendNotification);
         return;
@@ -631,7 +986,20 @@ void Station3DPanel::sendToDocument()
     if (! result.success)
     {
         previewValid = false;
+        polyphonyOverrideArmed = false;
         status.setText ("Preview refused: " + juce::String (result.error),
+                        juce::dontSendNotification);
+        return;
+    }
+
+    const auto report = guerrero::station::polyphonyOf (result.events);
+    polyphonyReport = report;
+    if (report.needsAllocationWarning && ! polyphonyOverrideArmed)
+    {
+        polyphonyOverrideArmed = true;
+        status.setText ("Allocation warning: "
+                            + polyphonyWarningSummary (report)
+                            + " - Send again to confirm.",
                         juce::dontSendNotification);
         return;
     }
@@ -652,6 +1020,8 @@ void Station3DPanel::sendToDocument()
     previewResult = {};
     previewActive = false;
     previewValid = false;
+    polyphonyOverrideArmed = false;
+    polyphonyReport = {};
     status.setText ("Sent " + juce::String (sent)
                         + " events to the document.",
                     juce::dontSendNotification);
@@ -666,6 +1036,8 @@ void Station3DPanel::cancelPreview()
     previewActive = false;
     previewValid = false;
     previewResult = {};
+    polyphonyOverrideArmed = false;
+    polyphonyReport = {};
     status.setText ("Preview cancelled.", juce::dontSendNotification);
     notifyPreviewChanged();
 }
@@ -709,6 +1081,9 @@ void Station3DPanel::loadFile()
             previewActive = false;
             previewValid = false;
             previewResult = {};
+            polyphonyOverrideArmed = false;
+            polyphonyReport = {};
+            resetFilters();
             resetTransform();
             view.setModel (&model);
             updateInfo();
@@ -783,6 +1158,9 @@ void Station3DPanel::importGeometryFile()
             previewActive = false;
             previewValid = false;
             previewResult = {};
+            polyphonyOverrideArmed = false;
+            polyphonyReport = {};
+            resetFilters();
             resetTransform();
             view.setModel (&model);
             updateInfo();
@@ -900,11 +1278,127 @@ bool Station3DPanel::clearSelectionRangeForTest()
     return true;
 }
 
+bool Station3DPanel::setFilterListsForTest (const juce::StringArray& voices,
+                                            const juce::StringArray& materials,
+                                            bool flush)
+{
+    suppressCallbacks = true;
+    filterVoicesField.setItems (voices);
+    filterMaterialsField.setItems (materials);
+    suppressCallbacks = false;
+    onFilterChanged();
+    if (flush && previewScheduler.isPending())
+        previewScheduler.flush();
+    return true;
+}
+
+bool Station3DPanel::setOptionalNumberForTest (const juce::String& key,
+                                               std::optional<double> value,
+                                               bool flush)
+{
+    compositionlab::ui::LabNumberField* field = nullptr;
+    if (key == "colour") field = &colourField;
+    else if (key == "zoneMinX") field = &zoneMinXField;
+    else if (key == "zoneMaxX") field = &zoneMaxXField;
+    else if (key == "zoneMinY") field = &zoneMinYField;
+    else if (key == "zoneMaxY") field = &zoneMaxYField;
+    else if (key == "zoneMinZ") field = &zoneMinZField;
+    else if (key == "zoneMaxZ") field = &zoneMaxZField;
+    if (field == nullptr)
+        return false;
+    if (value.has_value())
+        field->setValue (*value, true);
+    else
+        field->clearValue (true);
+    if (flush && previewScheduler.isPending())
+        previewScheduler.flush();
+    return true;
+}
+
+bool Station3DPanel::setViewChoiceForTest (const juce::String& key,
+                                           const juce::String& text)
+{
+    compositionlab::ui::LabChoiceField* field = nullptr;
+    if (key == "axis" || key == "axisView") field = &axisViewChoice;
+    else if (key == "colourMode" || key == "colour") field = &colourModeChoice;
+    else if (key == "tracer") field = &tracerChoice;
+    if (field == nullptr)
+        return false;
+    const auto& combo = field->getComboBox();
+    int found = 0;
+    for (int i = 0; i < combo.getNumItems(); ++i)
+        if (combo.getItemText (i) == text)
+        {
+            found = i + 1;
+            break;
+        }
+    if (found == 0)
+        return false;
+    field->setSelectedId (found, false);
+    if (field == &axisViewChoice)
+        applyAxisViewChoice();
+    else if (field == &colourModeChoice)
+        applyColourModeChoice();
+    else
+        applyTracerChoice();
+    return true;
+}
+
+bool Station3DPanel::setViewAngleForTest (const juce::String& key, double value)
+{
+    compositionlab::ui::LabNumberField* field = nullptr;
+    if (key == "yaw" || key == "viewYaw") field = &viewYawField;
+    else if (key == "pitch" || key == "viewPitch") field = &viewPitchField;
+    if (field == nullptr)
+        return false;
+    field->setValue (value, true);
+    view.setViewAngles (viewYawField.getValue(), viewPitchField.getValue());
+    return true;
+}
+
+int Station3DPanel::directTextEditorCountForTest() const
+{
+    int count = 0;
+    for (int i = 0; i < getNumChildComponents(); ++i)
+        if (dynamic_cast<juce::TextEditor*> (getChildComponent (i)) != nullptr)
+            ++count;
+    return count;
+}
+
+double Station3DPanel::getNumberForTest (const juce::String& key) const
+{
+    const compositionlab::ui::LabNumberField* field = nullptr;
+    if (key == "rotX") field = &rotXField;
+    else if (key == "rotY") field = &rotYField;
+    else if (key == "rotZ") field = &rotZField;
+    else if (key == "scale") field = &scaleField;
+    else if (key == "moveX") field = &moveXField;
+    else if (key == "moveY") field = &moveYField;
+    else if (key == "moveZ") field = &moveZField;
+    else if (key == "beatMin") field = &beatMinField;
+    else if (key == "beatMax") field = &beatMaxField;
+    else if (key == "pitchMin") field = &pitchMinField;
+    else if (key == "pitchMax") field = &pitchMaxField;
+    else if (key == "perspective") field = &perspectiveField;
+    else if (key == "fromBeat") field = &fromField;
+    else if (key == "toBeat") field = &toField;
+    else if (key == "colour") field = &colourField;
+    else if (key == "zoneMinX") field = &zoneMinXField;
+    else if (key == "zoneMaxX") field = &zoneMaxXField;
+    else if (key == "zoneMinY") field = &zoneMinYField;
+    else if (key == "zoneMaxY") field = &zoneMaxYField;
+    else if (key == "zoneMinZ") field = &zoneMinZField;
+    else if (key == "zoneMaxZ") field = &zoneMaxZField;
+    else if (key == "yaw" || key == "viewYaw") field = &viewYawField;
+    else if (key == "pitch" || key == "viewPitch") field = &viewPitchField;
+    return field != nullptr ? field->getValue() : 0.0;
+}
+
 void Station3DPanel::resized()
 {
     auto area = getLocalBounds().reduced (8);
     title.setBounds (area.removeFromTop (20));
-    view.setBounds (area.removeFromTop (145));
+    view.setBounds (area.removeFromTop (200));
     area.removeFromTop (2);
     info.setBounds (area.removeFromTop (30));
     area.removeFromTop (4);
@@ -917,6 +1411,35 @@ void Station3DPanel::resized()
     fromField.setBounds (area.removeFromTop (24));
     area.removeFromTop (2);
     toField.setBounds (area.removeFromTop (24));
+
+    auto pairRow = [&area] (juce::Component& left, juce::Component& right,
+                            int height = 24)
+    {
+        auto row = area.removeFromTop (height);
+        const int gap = 6;
+        const int width = (row.getWidth() - gap) / 2;
+        left.setBounds (row.removeFromLeft (width));
+        row.removeFromLeft (gap);
+        right.setBounds (row);
+        area.removeFromTop (2);
+    };
+
+    area.removeFromTop (4);
+    filterTitle.setBounds (area.removeFromTop (16));
+    pairRow (filterVoicesField, filterMaterialsField, 76);
+    colourField.setBounds (area.removeFromTop (24));
+    area.removeFromTop (2);
+    pairRow (zoneMinXField, zoneMaxXField);
+    pairRow (zoneMinYField, zoneMaxYField);
+    pairRow (zoneMinZField, zoneMaxZField);
+
+    area.removeFromTop (4);
+    viewTitle.setBounds (area.removeFromTop (16));
+    axisViewChoice.setBounds (area.removeFromTop (24));
+    area.removeFromTop (2);
+    pairRow (viewYawField, viewPitchField);
+    pairRow (colourModeChoice, tracerChoice);
+    resetViewButton.setBounds (area.removeFromTop (24).removeFromLeft (130));
 
     area.removeFromTop (4);
     transformTitle.setBounds (area.removeFromTop (16));

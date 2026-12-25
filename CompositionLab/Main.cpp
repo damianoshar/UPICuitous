@@ -772,6 +772,85 @@ public:
                       && projected.events.size() == model.points.size()
                       && loaded.points.size() == model.points.size()
                       && objectEvents.events.size() == 3;
+
+            bool filterOk = exported && ! model.points.empty();
+            bool zoneOk = filterOk;
+            if (filterOk)
+            {
+                guerrero::station::StationFilter voiceFilter;
+                voiceFilter.voices = { model.points.front().voiceId };
+                guerrero::station::StationModel filtered;
+                filterOk = guerrero::station::filterModel (model, voiceFilter,
+                                                           filtered,
+                                                           stationError)
+                           && ! filtered.points.empty();
+                if (filterOk)
+                    for (const auto& point : filtered.points)
+                        if (point.voiceId != model.points.front().voiceId)
+                            filterOk = false;
+
+                const auto ranges = guerrero::station::rangesOf (model);
+                guerrero::station::StationFilter zoneFilter;
+                zoneFilter.zone.minX = ranges.minX;
+                zoneFilter.zone.maxX = ranges.maxX;
+                zoneFilter.zone.minY = ranges.minY;
+                zoneFilter.zone.maxY = ranges.maxY;
+                zoneFilter.zone.minZ = ranges.minZ;
+                zoneFilter.zone.maxZ = ranges.maxZ;
+                guerrero::station::StationModel zoneFiltered;
+                zoneOk = guerrero::station::filterModel (model, zoneFilter,
+                                                         zoneFiltered,
+                                                         stationError)
+                         && zoneFiltered.points.size() == model.points.size();
+            }
+            guerrero::station::StationFilter noMatchFilter;
+            noMatchFilter.voices = { 999 };
+            guerrero::station::StationModel staleOut;
+            staleOut.points = model.points;
+            const bool noMatchRefused =
+                ! guerrero::station::filterModel (model, noMatchFilter,
+                                                  staleOut, stationError)
+                && staleOut.points.empty();
+            guerrero::station::StationFilter badZoneFilter;
+            badZoneFilter.zone.minX = 2.0;
+            badZoneFilter.zone.maxX = 1.0;
+            guerrero::station::StationModel badZoneOut;
+            const bool badZoneRefused =
+                ! guerrero::station::filterModel (model, badZoneFilter,
+                                                  badZoneOut, stationError)
+                && badZoneOut.points.empty();
+
+            std::vector<guerrero::MusicalEvent> overlapEvents (2);
+            for (int i = 0; i < 2; ++i)
+            {
+                overlapEvents[(size_t) i].id = (guerrero::EventId) (i + 1);
+                overlapEvents[(size_t) i].voiceId = 1;
+                overlapEvents[(size_t) i].duration =
+                    guerrero::RationalBeatTime (1, 1);
+                overlapEvents[(size_t) i].pitch =
+                    guerrero::QuarterTonePitch{60 + 2 * i};
+                overlapEvents[(size_t) i].dynamics = 0.5;
+            }
+            overlapEvents[1].startTime = guerrero::RationalBeatTime (1, 2);
+            const auto overlapReport =
+                guerrero::station::polyphonyOf (overlapEvents);
+            const bool polyWarningOk =
+                overlapReport.valid && overlapReport.eventCount == 2
+                && overlapReport.peakVoicePolyphony == 2
+                && overlapReport.peakPolyphony == 2
+                && overlapReport.overlappingVoiceCount == 1
+                && overlapReport.needsAllocationWarning;
+            overlapEvents[1].startTime = guerrero::RationalBeatTime (1, 1);
+            const auto cleanReport =
+                guerrero::station::polyphonyOf (overlapEvents);
+            const bool polyCleanOk =
+                cleanReport.valid && cleanReport.peakVoicePolyphony == 1
+                && cleanReport.peakPolyphony == 1
+                && ! cleanReport.needsAllocationWarning;
+
+            ok = ok && filterOk && zoneOk && noMatchRefused && badZoneRefused
+                 && polyWarningOk && polyCleanOk;
+
             if (ok)
                 for (const auto& event : projected.events)
                     if (event.startTime < guerrero::RationalBeatTime (0, 1)
@@ -797,7 +876,8 @@ public:
                 std::cout << "station: " << model.points.size()
                           << " points, projected " << projected.events.size()
                           << ", dropped " << projected.dropped
-                          << ", extras ok"
+                          << ", extras ok, filters ok"
+                          << ", allocation warning ok"
                           << "; object " << objectEvents.events.size()
                           << " events; file reloaded\n";
             }

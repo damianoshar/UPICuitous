@@ -17,6 +17,7 @@
 #include <cstddef>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -63,6 +64,36 @@ public:
                                    const juce::StringArray& materials);
     bool setSelectionRangeForTest (double fromBeat, double toBeat);
     bool clearSelectionRangeForTest();
+    bool setFilterListsForTest (const juce::StringArray& voices,
+                                const juce::StringArray& materials,
+                                bool flush = true);
+    bool setOptionalNumberForTest (const juce::String& key,
+                                   std::optional<double> value,
+                                   bool flush = true);
+    bool setViewChoiceForTest (const juce::String& key,
+                               const juce::String& text);
+    bool setViewAngleForTest (const juce::String& key, double value);
+    void resetViewForTest() { resetView(); }
+    Station3DView& viewForTest() noexcept { return view; }
+    const Station3DView& viewForTest() const noexcept { return view; }
+    int displayedPointCountForTest() const noexcept
+    {
+        return (int) model.points.size();
+    }
+    int basePointCountForTest() const noexcept
+    {
+        return (int) baseModel.points.size();
+    }
+    int directTextEditorCountForTest() const;
+    const guerrero::station::PolyphonyReport& polyphonyReportForTest() const noexcept
+    {
+        return polyphonyReport;
+    }
+    bool isPolyphonyWarningArmedForTest() const noexcept
+    {
+        return polyphonyOverrideArmed;
+    }
+    double getNumberForTest (const juce::String& key) const;
     bool importSelectionForTest() { importPassage(); return hasModel; }
     void previewBackForTest() { previewBack(); }
     void flushPreviewForTest() { previewScheduler.flush(); }
@@ -78,7 +109,16 @@ private:
     void importPassage();
     void loadFile();
     void saveFile();
-    void applyTransform();
+    bool applyTransform();
+    bool refreshModelFromTransform (std::string& error);
+    void resetFilters();
+    bool buildFilter (guerrero::station::StationFilter& filter,
+                      std::string& error);
+    void onFilterChanged();
+    void applyAxisViewChoice();
+    void applyColourModeChoice();
+    void applyTracerChoice();
+    void resetView();
     void centre();
     void resetTransform();
     void requestPreview();
@@ -105,6 +145,33 @@ private:
                                                   0.25, 2, "beats"};
     compositionlab::ui::LabNumberField toField {"To beat", -100000.0, 100000.0,
                                                 0.25, 2, "beats"};
+
+    juce::Label filterTitle;
+    compositionlab::ui::LabListField filterVoicesField {"Filter voices (empty = all)"};
+    compositionlab::ui::LabListField filterMaterialsField {"Filter materials (empty = all)"};
+    compositionlab::ui::LabNumberField colourField {"Colour", 0.0, 255.0, 1.0, 0};
+    compositionlab::ui::LabNumberField zoneMinXField {"Zone X min", -100000.0,
+                                                      100000.0, 0.25, 2, "beats"};
+    compositionlab::ui::LabNumberField zoneMaxXField {"Zone X max", -100000.0,
+                                                      100000.0, 0.25, 2, "beats"};
+    compositionlab::ui::LabNumberField zoneMinYField {"Zone Y min", -100000.0,
+                                                      100000.0, 1.0, 1, "q.t."};
+    compositionlab::ui::LabNumberField zoneMaxYField {"Zone Y max", -100000.0,
+                                                      100000.0, 1.0, 1, "q.t."};
+    compositionlab::ui::LabNumberField zoneMinZField {"Zone Z min", -100000.0,
+                                                      100000.0, 0.05, 2};
+    compositionlab::ui::LabNumberField zoneMaxZField {"Zone Z max", -100000.0,
+                                                      100000.0, 0.05, 2};
+
+    juce::Label viewTitle;
+    compositionlab::ui::LabChoiceField axisViewChoice {"View axis"};
+    compositionlab::ui::LabNumberField viewYawField {"View yaw", -180.0, 180.0,
+                                                     5.0, 1, "deg"};
+    compositionlab::ui::LabNumberField viewPitchField {"View pitch", -90.0, 90.0,
+                                                       5.0, 1, "deg"};
+    compositionlab::ui::LabChoiceField colourModeChoice {"Colour by"};
+    compositionlab::ui::LabChoiceField tracerChoice {"Tracers"};
+    juce::TextButton resetViewButton {"Reset view"};
 
     juce::Label transformTitle;
     compositionlab::ui::LabNumberField rotXField {"Rot X", -360.0, 360.0, 5.0,
@@ -164,6 +231,8 @@ private:
     bool previewActive = false;
     bool previewValid = false;
     bool suppressCallbacks = false;
+    bool polyphonyOverrideArmed = false;
+    guerrero::station::PolyphonyReport polyphonyReport;
     compositionlab::ui::LabPreviewScheduler previewScheduler;
     std::unique_ptr<juce::FileChooser> chooser;
 

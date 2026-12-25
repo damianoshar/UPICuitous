@@ -1088,7 +1088,7 @@ void CompositionLabComponent::layoutTabPages()
         { &generatorPanel,  srf::labTabMinContentWidth, 420 },
         { &modulationPanel, srf::labTabMinContentWidth, 780 },
         { &reductionPanel,  srf::labTabMinContentWidth, 700 },
-        { &stationPanel,    srf::labTabMinContentWidth, 1000 },
+        { &stationPanel,    srf::labTabMinContentWidth, 1400 },
         { &exportPanel,     srf::labTabMinContentWidth, 420 },
         { &voicePanel,      srf::labTabMinContentWidth, 340 },
     };
