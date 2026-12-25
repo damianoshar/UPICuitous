@@ -5519,6 +5519,165 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
                      && lab5->segmentPouredCountForTest (1) == 2,
                  "Lab multi-select: undo restores the second-layer set and ownership");
         lab5.reset();
+
+        // First-layer event list deletion: Remove selected and Clear first
+        // layer are visible controls over composition.events, keep the
+        // second-layer pours, and undo as one revision.
+        {
+            auto gridFor = [] (guerrero::VoiceId voice)
+            {
+                guerrero::RhythmGrid grid;
+                grid.voiceId = voice;
+                grid.measures = {{0, {4, 4, 4, 4}}};
+                return grid;
+            };
+            guerrero::Composition multi = seed;
+            for (int i = 0; i < 4; ++i)
+            {
+                auto event = note ((guerrero::EventId) (17 + i), i);
+                event.voiceId = 2;
+                multi.events.push_back (event);
+            }
+            multi.secondLayer = {layerEvent (101, 8), layerEvent (102, 9),
+                                 layerEvent (201, 10), layerEvent (202, 11)};
+            for (auto& event : multi.secondLayer)
+                if (event.id >= 200)
+                    event.voiceId = 2;
+            multi.segmentations = {first, second};
+            for (auto& segment : multi.segmentations)
+                segment.sourceVoices = {1, 2};
+            multi.rhythmGrids = {gridFor (1), gridFor (2)};
+
+            upic::GuerreroDocument docList;
+            docList.setComposition (multi);
+            auto labList = std::make_unique<CompositionLabComponent>();
+            labList->setSize (1280, 800);
+            labList->setDocument (&docList);
+            t.check (multi.validate()
+                         && labList->firstLayerEventListRowCountForTest() == 20
+                         && labList->firstLayerEventCountForTest() == 20,
+                     "Lab first-layer list: the list mirrors composition.events",
+                     multi.getValidationErrors().empty()
+                         ? juce::String()
+                         : juce::String (multi.getValidationErrors().front()));
+
+            const auto revList = docList.revision();
+            const auto undoList = docList.undoCount();
+            t.check (labList->selectFirstLayerEventListRowForTest (0)
+                         && labList->selectFirstLayerEventListRowForTest (1, true)
+                         && labList->removeSelectedFirstLayerEventForTest(),
+                     "Lab first-layer list: Remove selected deletes the selected rows",
+                     labList->statusTextForTest());
+            {
+                const auto afterList = docList.composition();
+                const bool keptIds = std::none_of (
+                    afterList.events.begin(), afterList.events.end(),
+                    [] (const guerrero::MusicalEvent& event)
+                    { return event.id == 1 || event.id == 2; });
+                t.check (afterList.events.size() == 18 && keptIds
+                             && afterList.secondLayer.size() == 4
+                             && afterList.segmentations.size() == 2
+                             && docList.revision() == revList + 1
+                             && docList.undoCount() == undoList + 1
+                             && afterList.validate(),
+                         "Lab first-layer list: removing events keeps pours and is one revision",
+                         afterList.getValidationErrors().empty()
+                             ? juce::String()
+                             : juce::String (afterList.getValidationErrors().front()));
+            }
+            labList->undoDocument();
+            t.check (docList.composition().events.size() == 20
+                         && labList->firstLayerEventListRowCountForTest() == 20,
+                     "Lab first-layer list: undo restores the deleted events");
+
+            t.check (labList->clearFirstLayerEventsForTest(),
+                     "Lab first-layer list: Clear first layer removes every event",
+                     labList->statusTextForTest());
+            {
+                const auto afterClear = docList.composition();
+                t.check (afterClear.events.empty()
+                             && afterClear.secondLayer.size() == 4
+                             && afterClear.segmentations.size() == 2
+                             && afterClear.validate(),
+                         "Lab first-layer list: clearing keeps the second layer valid",
+                         afterClear.getValidationErrors().empty()
+                             ? juce::String()
+                             : juce::String (afterClear.getValidationErrors().front()));
+            }
+            labList->undoDocument();
+            t.check (docList.composition().events.size() == 20,
+                     "Lab first-layer list: undo restores a cleared first layer");
+
+            // Voice deletion through the Voices tab: every event of the voice,
+            // its poured copies, its rhythm grid and its source-voice entries
+            // are removed, and the edit is undoable as one revision.
+            upic::GuerreroDocument docVoice;
+            docVoice.setComposition (multi);
+            auto labVoice = std::make_unique<CompositionLabComponent>();
+            labVoice->setSize (1280, 800);
+            labVoice->setDocument (&docVoice);
+            const int voice2Row =
+                labVoice->voicePanelForTest().rowForVoiceForTest (2);
+            t.check (labVoice->voiceRowCountForTest() == 2 && voice2Row >= 0
+                         && labVoice->selectVoiceRowForTest (voice2Row)
+                         && labVoice->selectedVoiceForTest() == 2,
+                     "Lab voices: the dashboard selects the voice row to delete");
+            const auto revVoice = docVoice.revision();
+            const auto undoVoice = docVoice.undoCount();
+            t.check (labVoice->deleteSelectedVoiceForTest(),
+                     "Lab voices: Delete voice runs for the selected voice");
+            {
+                const auto afterVoice = docVoice.composition();
+                const bool noVoice2 = std::all_of (
+                    afterVoice.events.begin(), afterVoice.events.end(),
+                    [] (const guerrero::MusicalEvent& event)
+                    { return event.voiceId != 2; });
+                const bool keptLayer = afterVoice.secondLayer.size() == 2
+                    && afterVoice.secondLayer[0].id == 101
+                    && afterVoice.secondLayer[1].id == 102;
+                t.check (afterVoice.events.size() == 16 && noVoice2 && keptLayer
+                             && afterVoice.segmentations.size() == 2
+                             && afterVoice.segmentations[0].pouredEventIds
+                                    == std::vector<guerrero::EventId>{101, 102}
+                             && afterVoice.segmentations[1].pouredEventIds.empty()
+                             && afterVoice.segmentations[0].sourceVoices
+                                    == std::vector<guerrero::VoiceId>{1}
+                             && afterVoice.segmentations[1].sourceVoices
+                                    == std::vector<guerrero::VoiceId>{1}
+                             && afterVoice.rhythmGrids.size() == 1
+                             && afterVoice.rhythmGrids[0].voiceId == 1
+                             && labVoice->voiceRowCountForTest() == 1
+                             && labVoice->statusTextForTest().contains ("Deleted voice 2")
+                             && docVoice.revision() == revVoice + 1
+                             && docVoice.undoCount() == undoVoice + 1
+                             && afterVoice.validate(),
+                         "Lab voices: Delete voice removes its events, pours and grid cleanly",
+                         afterVoice.getValidationErrors().empty()
+                             ? labVoice->statusTextForTest()
+                             : juce::String (afterVoice.getValidationErrors().front()));
+            }
+            labVoice->undoDocument();
+            {
+                const auto restored = docVoice.composition();
+                t.check (restored.events.size() == 20
+                             && restored.secondLayer.size() == 4
+                             && restored.rhythmGrids.size() == 2
+                             && restored.segmentations[0].sourceVoices
+                                    == std::vector<guerrero::VoiceId>{1, 2}
+                             && restored.segmentations[1].sourceVoices
+                                    == std::vector<guerrero::VoiceId>{1, 2}
+                             && restored.segmentations[1].pouredEventIds
+                                    == std::vector<guerrero::EventId>{201, 202}
+                             && labVoice->voiceRowCountForTest() == 2
+                             && restored.validate(),
+                         "Lab voices: undo restores the deleted voice and its records",
+                         restored.getValidationErrors().empty()
+                             ? juce::String()
+                             : juce::String (restored.getValidationErrors().front()));
+            }
+            labVoice.reset();
+            labList.reset();
+        }
     }
 
     // --- Phase 4: one audio owner for the lab's audition --------------------

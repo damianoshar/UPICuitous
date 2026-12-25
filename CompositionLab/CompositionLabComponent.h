@@ -205,6 +205,42 @@ public:
     }
     juce::String statusTextForTest() const { return status.getText(); }
 
+    // First-layer event list hooks (the list mirrors composition.events).
+    int firstLayerEventCountForTest() const
+    {
+        return hasComposition() ? (int) document->composition().events.size() : 0;
+    }
+    int firstLayerEventListRowCountForTest() const
+    {
+        return hasComposition() ? (int) document->composition().events.size() : 0;
+    }
+    bool selectFirstLayerEventListRowForTest (int row, bool addToSelection = false)
+    {
+        if (row < 0 || row >= firstLayerEventListRowCountForTest())
+            return false;
+        eventsList.selectRow (row, true, ! addToSelection);
+        return eventsList.isRowSelected (row);
+    }
+    bool removeSelectedFirstLayerEventForTest()
+    {
+        const int before = firstLayerEventCountForTest();
+        removeSelectedFirstLayerEvents();
+        return firstLayerEventCountForTest() < before;
+    }
+    bool clearFirstLayerEventsForTest()
+    {
+        clearFirstLayerEvents();
+        return firstLayerEventCountForTest() == 0;
+    }
+
+    // Voice dashboard hooks: select a row and invoke its Delete voice action.
+    VoiceDashboardPanel& voicePanelForTest() noexcept { return voicePanel; }
+    int voiceRowCountForTest() const { return voicePanel.voiceCountForTest(); }
+    bool selectVoiceRowForTest (int row) { return voicePanel.selectVoiceRowForTest (row); }
+    int selectedVoiceForTest() const { return voicePanel.selectedVoiceForTest(); }
+    bool deleteSelectedVoiceForTest() { return voicePanel.deleteSelectedVoiceForTest(); }
+    void deleteVoiceForTest (int voice) { deleteVoice (voice); }
+
     // W3 headless checks drive the real panels and the preview overlay.
     GeneratorLabPanel& generatorPanelForTest() noexcept { return generatorPanel; }
     ModulationPanel& modulationPanelForTest() noexcept { return modulationPanel; }
@@ -220,9 +256,21 @@ public:
     void timerCallback() override;
 
 private:
+    struct FirstLayerListModel : public juce::ListBoxModel
+    {
+        CompositionLabComponent* owner = nullptr;
+        int getNumRows() override;
+        void paintListBoxItem (int row, juce::Graphics& g, int width, int height,
+                               bool rowIsSelected) override;
+        void selectedRowsChanged (int lastRowSelected) override;
+    };
+
     void refreshVoiceFilter();
     void refreshMeasureBoxes();
     void refreshSegments();
+    void refreshEvents();
+    void updateEventListButtons();
+    void refreshAfterEdit();
     int selectedSegmentIndex() const;
     int getNumRows() override;
     void paintListBoxItem (int row, juce::Graphics& g, int width, int height,
@@ -235,6 +283,9 @@ private:
     void undoPoured();
     void deleteSelectedEvent (bool secondLayer, guerrero::EventId id);
     void deleteSelectedEvents();
+    void removeSelectedFirstLayerEvents();
+    void clearFirstLayerEvents();
+    void deleteVoice (int voice);
     void previewSample();
     void removeSelectedSegment();
     bool makeSample (guerrero::Segmentation& sample);
@@ -279,6 +330,11 @@ private:
     juce::ComboBox slotBox;
     juce::ComboBox relationshipBox;
     juce::TextEditor sampleVoicesEditor;
+    juce::Label eventsTitle;
+    juce::ListBox eventsList;
+    juce::TextButton removeFirstLayerButton {"Remove selected"};
+    juce::TextButton clearFirstLayerButton {"Clear first layer"};
+    FirstLayerListModel firstLayerListModel;
     juce::Label segmentsTitle;
     juce::ListBox segmentsList;
     std::vector<int> segmentEventCounts;

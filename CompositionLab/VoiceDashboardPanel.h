@@ -19,13 +19,24 @@ public:
     void setComposition (const guerrero::Composition* composition);
     void setSelectedVoice (int voice);
 
+    // Delete the selected voice: every event of that voice, its second-layer
+    // copies and its rhythm grids are removed from the document.
+    bool selectVoiceRowForTest (int row);
+    int voiceCountForTest() const noexcept { return (int) stats.size(); }
+    int selectedVoiceForTest() const noexcept { return selectedVoice; }
+    int rowForVoiceForTest (int voice) const noexcept;
+    bool deleteSelectedVoiceForTest();
+    void deleteSelectedVoice();
+
     std::function<void (int)> onVoiceSelected;
+    std::function<void (int)> onDeleteVoice;
 
     void resized() override;
     void paint (juce::Graphics& g) override;
 
 private:
     void rebuild();
+    void updateDeleteButton();
 
     const guerrero::Composition* composition = nullptr;
     std::vector<compositionlab::VoiceStat> stats;
@@ -35,6 +46,7 @@ private:
     juce::Label detail;
     juce::Viewport viewport;
     juce::TextButton allButton {"Show all voices"};
+    juce::TextButton deleteButton {"Delete voice"};
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (VoiceDashboardPanel)
 };

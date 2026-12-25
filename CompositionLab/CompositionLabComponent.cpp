@@ -273,6 +273,10 @@ CompositionLabComponent::CompositionLabComponent()
     addLab (slotBox);
     addLab (relationshipBox);
     addLab (sampleVoicesEditor);
+    addLab (eventsTitle);
+    addLab (eventsList);
+    addLab (removeFirstLayerButton);
+    addLab (clearFirstLayerButton);
     addLab (segmentsTitle);
     addLab (segmentsList);
 
@@ -342,7 +346,9 @@ CompositionLabComponent::CompositionLabComponent()
                            &exportButton, &saveButton, &playButton,
                            &undoButton, &redoButton, &takeSampleButton,
                            &dumpButton, &undoPouredButton, &previewButton,
-                           &removeSegmentButton, &deleteEventButton, &tabsViewButton })
+                           &removeSegmentButton, &deleteEventButton,
+                           &removeFirstLayerButton, &clearFirstLayerButton,
+                           &tabsViewButton })
         button->setColour (juce::TextButton::buttonColourId,
                             juce::Colour (upic::control_theme::look().buttonFace));
 
@@ -410,6 +416,7 @@ CompositionLabComponent::CompositionLabComponent()
             voicePanel.setSelectedVoice (-1);
         voiceFilterBox.setSelectedId (id, juce::sendNotificationSync);
     };
+    voicePanel.onDeleteVoice = [this] (int voice) { deleteVoice (voice); };
 
     recentBox.setTextWhenNothingSelected ("Recent documents...");
     recentBox.setTooltip ("Open a recently loaded or saved composition");
@@ -477,21 +484,9 @@ CompositionLabComponent::CompositionLabComponent()
     {
         if (! recordDocumentChange (label))
             return;
-        auto& composition = document->composition();
-        voicePanel.setComposition (&composition);
-        scoreView.setComposition (&composition);
-        // A document change clears any preview: the stale pink outline must
-        // not look like a second copy of the events that were just edited.
-        generatorPanel.discardPreview();
-        modulationPanel.discardPreview();
-        reductionPanel.discardPreview();
-        stationPanel.discardPreview();
-        scoreView.setPreviewEvents (nullptr);
-        refreshVoiceFilter();
-        refreshMeasureBoxes();
-        refreshSegments();
+        refreshAfterEdit();
         status.setText (label + ": "
-                            + juce::String ((int) composition.events.size())
+                            + juce::String ((int) document->composition().events.size())
                             + " events.",
                         juce::dontSendNotification);
     };
@@ -664,6 +659,29 @@ CompositionLabComponent::CompositionLabComponent()
     sampleVoicesEditor.setInputRestrictions (48, "0123456789, ");
     sampleVoicesEditor.setFont (juce::Font (juce::FontOptions (13.0f)));
 
+    eventsTitle.setText ("Events (first layer)", juce::dontSendNotification);
+    eventsTitle.setFont (juce::Font (juce::FontOptions (12.0f)));
+    eventsTitle.setColour (juce::Label::textColourId, juce::Colour (0xffb8bdc8));
+    firstLayerListModel.owner = this;
+    eventsList.setModel (&firstLayerListModel);
+    eventsList.setMultipleSelectionEnabled (true);
+    eventsList.setRowHeight (20);
+    eventsList.setOutlineThickness (1);
+    eventsList.setColour (juce::ListBox::backgroundColourId,
+                          juce::Colour (0xff14161c));
+    eventsList.setColour (juce::ListBox::outlineColourId,
+                          juce::Colour (0xff2a2c36));
+    eventsList.setColour (juce::ListBox::textColourId,
+                          juce::Colour (0xffd8dbe4));
+    removeFirstLayerButton.setTooltip (
+        "Delete the selected first-layer event(s) (undoable)");
+    removeFirstLayerButton.setEnabled (false);
+    removeFirstLayerButton.onClick = [this] { removeSelectedFirstLayerEvents(); };
+    clearFirstLayerButton.setTooltip (
+        "Delete every first-layer event (second-layer pours are kept)");
+    clearFirstLayerButton.setEnabled (false);
+    clearFirstLayerButton.onClick = [this] { clearFirstLayerEvents(); };
+
     segmentsTitle.setText ("Segments (second-layer pours)", juce::dontSendNotification);
     segmentsTitle.setFont (juce::Font (juce::FontOptions (12.0f)));
     segmentsTitle.setColour (juce::Label::textColourId, juce::Colour (0xffb8bdc8));
@@ -730,6 +748,7 @@ void CompositionLabComponent::setDocument (upic::GuerreroDocument* newDocument)
         refreshVoiceFilter();
         refreshMeasureBoxes();
         refreshSegments();
+        refreshEvents();
         syncHistoryButtons();
         playButton.setEnabled (false);
         exportButton.setEnabled (false);
@@ -798,6 +817,7 @@ void CompositionLabComponent::syncDocumentViews (bool clearPreview)
     refreshVoiceFilter();
     refreshMeasureBoxes();
     refreshSegments();
+    refreshEvents();
     syncHistoryButtons();
 }
 
@@ -1226,6 +1246,85 @@ void CompositionLabComponent::refreshMeasureBoxes()
     }
     startMeasureBox.setSelectedId (1, juce::dontSendNotification);
     endMeasureBox.setSelectedId (count, juce::dontSendNotification);
+}
+
+int CompositionLabComponent::FirstLayerListModel::getNumRows()
+{
+    return owner != nullptr ? owner->firstLayerEventListRowCountForTest() : 0;
+}
+
+void CompositionLabComponent::FirstLayerListModel::paintListBoxItem (
+    int row, juce::Graphics& g, int width, int height, bool rowIsSelected)
+{
+    if (owner == nullptr || ! owner->hasComposition())
+        return;
+    const auto& events = owner->document->composition().events;
+    if (row < 0 || row >= (int) events.size())
+        return;
+    const auto& event = events[(size_t) row];
+
+    if (rowIsSelected)
+    {
+        g.setColour (juce::Colour (0xff3a3f52));
+        g.fillRect (0, 0, width, height);
+    }
+    g.setColour (juce::Colour (rowIsSelected ? 0xffffffff : 0xffd8dbe4));
+    g.setFont (juce::Font (juce::FontOptions (12.0f)));
+    juce::String text;
+    text << (row + 1) << ". event " << (juce::int64) event.id
+         << "   voice " << (int) event.voiceId
+         << "   @" << juce::String (event.startTime.toDouble(), 2)
+         << " +" << juce::String (event.duration.toDouble(), 2);
+    if (event.pitch.has_value())
+        text << "   pitch " << (int) event.pitch->value;
+    else
+        text << "   rest";
+    text << "   mat " << (int) event.materialId;
+    g.drawText (text, 6, 0, width - 10, height,
+                juce::Justification::centredLeft, true);
+}
+
+void CompositionLabComponent::FirstLayerListModel::selectedRowsChanged (int)
+{
+    if (owner != nullptr)
+        owner->updateEventListButtons();
+}
+
+void CompositionLabComponent::refreshEvents()
+{
+    eventsList.updateContent();
+    eventsList.deselectAllRows();
+    updateEventListButtons();
+    eventsList.repaint();
+}
+
+void CompositionLabComponent::updateEventListButtons()
+{
+    const bool hasDoc = hasComposition();
+    removeFirstLayerButton.setEnabled (hasDoc && ! eventsList.getSelectedRows().isEmpty());
+    clearFirstLayerButton.setEnabled (
+        hasDoc && ! document->composition().events.empty());
+}
+
+void CompositionLabComponent::refreshAfterEdit()
+{
+    if (! hasComposition())
+        return;
+    auto& composition = document->composition();
+    voicePanel.setComposition (&composition);
+    scoreView.setComposition (&composition);
+    // A document change clears any preview: the stale pink outline must not
+    // look like a second copy of the events that were just edited.
+    generatorPanel.discardPreview();
+    modulationPanel.discardPreview();
+    reductionPanel.discardPreview();
+    stationPanel.discardPreview();
+    scoreView.setPreviewEvents (nullptr);
+    refreshVoiceFilter();
+    refreshMeasureBoxes();
+    refreshSegments();
+    refreshEvents();
+    syncHistoryButtons();
 }
 
 void CompositionLabComponent::refreshSegments()
@@ -1782,7 +1881,7 @@ void CompositionLabComponent::dumpSample()
     if (! recordDocumentChange ("Dump to second layer"))
         return;
     hasSample = false;
-    refreshSegments();
+    refreshAfterEdit();
     // The newest pour is the one just added: keep it selected and highlighted.
     if (! composition.segmentations.empty())
         segmentsList.selectRow ((int) composition.segmentations.size() - 1);
@@ -1822,7 +1921,7 @@ void CompositionLabComponent::undoPoured()
         composition.segmentations = savedSegments;
         return;
     }
-    refreshSegments();
+    refreshAfterEdit();
     status.setText ("Undid the last pour.", juce::dontSendNotification);
 }
 
@@ -1908,8 +2007,154 @@ void CompositionLabComponent::removeSelectedSegment()
         composition.segmentations = savedSegments;
         return;
     }
-    refreshSegments();
+    refreshAfterEdit();
     status.setText ("Removed segment " + juce::String (index + 1),
+                    juce::dontSendNotification);
+}
+
+void CompositionLabComponent::removeSelectedFirstLayerEvents()
+{
+    if (! hasComposition())
+        return;
+    const auto rows = eventsList.getSelectedRows();
+    if (rows.isEmpty())
+    {
+        status.setText ("Select a first-layer event first.",
+                        juce::dontSendNotification);
+        return;
+    }
+
+    auto& composition = document->composition();
+    const auto saved = composition;
+    std::vector<guerrero::EventId> ids;
+    ids.reserve ((size_t) rows.size());
+    for (int i = 0; i < rows.size(); ++i)
+    {
+        const int row = rows[i];
+        if (row >= 0 && row < (int) composition.events.size())
+            ids.push_back (composition.events[(size_t) row].id);
+    }
+    if (ids.empty())
+        return;
+
+    const size_t before = composition.events.size();
+    composition.events.erase (
+        std::remove_if (composition.events.begin(), composition.events.end(),
+                        [&ids] (const guerrero::MusicalEvent& event)
+                        {
+                            return std::find (ids.begin(), ids.end(), event.id)
+                                   != ids.end();
+                        }),
+        composition.events.end());
+    const int deleted = (int) (before - composition.events.size());
+    if (deleted == 0)
+        return;
+
+    const juce::String label = deleted == 1 ? "Delete event" : "Delete events";
+    if (! recordDocumentChange (label))
+    {
+        composition = saved;
+        return;
+    }
+    refreshAfterEdit();
+    status.setText ("Deleted " + juce::String (deleted)
+                        + (deleted == 1 ? " first-layer event"
+                                        : " first-layer events"),
+                    juce::dontSendNotification);
+}
+
+void CompositionLabComponent::clearFirstLayerEvents()
+{
+    if (! hasComposition())
+        return;
+    auto& composition = document->composition();
+    if (composition.events.empty())
+    {
+        status.setText ("The first layer is already empty.",
+                        juce::dontSendNotification);
+        return;
+    }
+
+    const auto saved = composition;
+    const int removed = (int) composition.events.size();
+    composition.events.clear();
+    if (! recordDocumentChange ("Clear first layer"))
+    {
+        composition = saved;
+        return;
+    }
+    refreshAfterEdit();
+    status.setText ("Cleared " + juce::String (removed)
+                        + (removed == 1 ? " first-layer event."
+                                        : " first-layer events."),
+                    juce::dontSendNotification);
+}
+
+void CompositionLabComponent::deleteVoice (int voice)
+{
+    if (! hasComposition() || voice <= 0)
+        return;
+    auto& composition = document->composition();
+    const auto saved = composition;
+
+    const size_t firstBefore = composition.events.size();
+    composition.events.erase (
+        std::remove_if (composition.events.begin(), composition.events.end(),
+                        [voice] (const guerrero::MusicalEvent& event)
+                        { return (int) event.voiceId == voice; }),
+        composition.events.end());
+    const int removedFirst = (int) (firstBefore - composition.events.size());
+
+    std::vector<guerrero::EventId> removedSecond;
+    for (const auto& event : composition.secondLayer)
+        if ((int) event.voiceId == voice)
+            removedSecond.push_back (event.id);
+    composition.secondLayer.erase (
+        std::remove_if (composition.secondLayer.begin(),
+                        composition.secondLayer.end(),
+                        [voice] (const guerrero::MusicalEvent& event)
+                        { return (int) event.voiceId == voice; }),
+        composition.secondLayer.end());
+    for (const auto id : removedSecond)
+        forgetPouredEvent (composition, id);
+
+    const size_t gridsBefore = composition.rhythmGrids.size();
+    composition.rhythmGrids.erase (
+        std::remove_if (composition.rhythmGrids.begin(),
+                        composition.rhythmGrids.end(),
+                        [voice] (const guerrero::RhythmGrid& grid)
+                        { return (int) grid.voiceId == voice; }),
+        composition.rhythmGrids.end());
+    bool sourceVoiceChanged = false;
+    for (auto& segment : composition.segmentations)
+    {
+        const size_t before = segment.sourceVoices.size();
+        segment.sourceVoices.erase (
+            std::remove (segment.sourceVoices.begin(), segment.sourceVoices.end(),
+                         (guerrero::VoiceId) voice),
+            segment.sourceVoices.end());
+        sourceVoiceChanged = sourceVoiceChanged
+                             || segment.sourceVoices.size() != before;
+    }
+
+    const int removed = removedFirst + (int) removedSecond.size();
+    if (removed == 0 && composition.rhythmGrids.size() == gridsBefore
+        && ! sourceVoiceChanged)
+    {
+        status.setText ("Voice " + juce::String (voice)
+                            + " has no events to delete.",
+                        juce::dontSendNotification);
+        return;
+    }
+    if (! recordDocumentChange ("Delete voice"))
+    {
+        composition = saved;
+        return;
+    }
+    refreshAfterEdit();
+    status.setText ("Deleted voice " + juce::String (voice) + " ("
+                        + juce::String (removed)
+                        + (removed == 1 ? " event)." : " events)."),
                     juce::dontSendNotification);
 }
 
@@ -1952,10 +2197,7 @@ void CompositionLabComponent::deleteSelectedEvents()
         return;
     }
     scoreView.clearSelection();
-    refreshVoiceFilter();
-    refreshMeasureBoxes();
-    refreshSegments();
-    syncHistoryButtons();
+    refreshAfterEdit();
 
     juce::String message;
     if (deleted == 1)
@@ -1995,10 +2237,7 @@ void CompositionLabComponent::deleteSelectedEvent (bool secondLayer,
         return;
     }
     scoreView.clearSelection();
-    refreshVoiceFilter();
-    refreshMeasureBoxes();
-    refreshSegments();
-    syncHistoryButtons();
+    refreshAfterEdit();
     status.setText (juce::String (secondLayer ? "Deleted a second-layer event"
                                               : "Deleted an event"), 
                     juce::dontSendNotification);
@@ -2157,6 +2396,28 @@ void CompositionLabComponent::resized()
             deleteEventButton.setBounds (row.take (110));
             y += row.finish();
         }
+
+        // The first-layer event list mirrors composition.events and owns its
+        // own deletion controls, so generated events have a visible delete
+        // path as well as the score selection.
+        y += met::hairlineGap;
+        {
+            auto header = juce::Rectangle<int> (left, y, usableWidth,
+                                                srf::labActionRow);
+            removeFirstLayerButton.setBounds (
+                header.removeFromRight (juce::jmin (130, usableWidth / 3))
+                    .reduced (0, 1));
+            header.removeFromRight (met::hairlineGap);
+            clearFirstLayerButton.setBounds (
+                header.removeFromRight (juce::jmin (130, usableWidth / 3))
+                    .reduced (0, 1));
+            header.removeFromRight (met::hairlineGap);
+            eventsTitle.setBounds (header);
+            y += srf::labActionRow;
+        }
+        y += met::hairlineGap;
+        eventsList.setBounds (left, y, usableWidth, srf::labSegmentListHeight);
+        y += srf::labSegmentListHeight;
 
         y += met::hairlineGap;
         segmentsTitle.setBounds (left, y, usableWidth, srf::labSegmentHeaderRow);

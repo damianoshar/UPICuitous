@@ -141,15 +141,23 @@ VoiceDashboardPanel::VoiceDashboardPanel()
         selectedVoice = -1;
         if (auto* rows = dynamic_cast<VoiceRows*> (viewport.getViewedComponent()))
             rows->setStats (stats, selectedVoice);
+        updateDeleteButton();
         if (onVoiceSelected)
             onVoiceSelected (-1);
     };
     addAndMakeVisible (allButton);
 
+    deleteButton.setTooltip (
+        "Delete every event and rhythm grid of the selected voice");
+    deleteButton.setEnabled (false);
+    deleteButton.onClick = [this] { deleteSelectedVoice(); };
+    addAndMakeVisible (deleteButton);
+
     auto rows = std::make_unique<VoiceRows>();
     rows->onSelect = [this] (int voice)
     {
         selectedVoice = voice;
+        updateDeleteButton();
         if (onVoiceSelected)
             onVoiceSelected (voice);
     };
@@ -171,6 +179,49 @@ void VoiceDashboardPanel::setSelectedVoice (int voice)
     selectedVoice = voice;
     if (auto* rows = dynamic_cast<VoiceRows*> (viewport.getViewedComponent()))
         rows->setStats (stats, selectedVoice);
+    updateDeleteButton();
+}
+
+int VoiceDashboardPanel::rowForVoiceForTest (int voice) const noexcept
+{
+    for (size_t i = 0; i < stats.size(); ++i)
+        if (stats[i].voice == voice)
+            return (int) i;
+    return -1;
+}
+
+bool VoiceDashboardPanel::selectVoiceRowForTest (int row)
+{
+    if (row < 0 || row >= (int) stats.size())
+        return false;
+    const int voice = stats[(size_t) row].voice;
+    selectedVoice = voice;
+    if (auto* rows = dynamic_cast<VoiceRows*> (viewport.getViewedComponent()))
+        rows->setStats (stats, selectedVoice);
+    updateDeleteButton();
+    if (onVoiceSelected)
+        onVoiceSelected (voice);
+    return selectedVoice == voice;
+}
+
+void VoiceDashboardPanel::deleteSelectedVoice()
+{
+    if (selectedVoice < 0 || onDeleteVoice == nullptr)
+        return;
+    onDeleteVoice (selectedVoice);
+}
+
+bool VoiceDashboardPanel::deleteSelectedVoiceForTest()
+{
+    if (selectedVoice < 0 || onDeleteVoice == nullptr)
+        return false;
+    deleteSelectedVoice();
+    return true;
+}
+
+void VoiceDashboardPanel::updateDeleteButton()
+{
+    deleteButton.setEnabled (composition != nullptr && selectedVoice >= 0);
 }
 
 void VoiceDashboardPanel::rebuild()
@@ -209,6 +260,7 @@ void VoiceDashboardPanel::rebuild()
         rows->setSize (viewport.getMaximumVisibleWidth(),
                        juce::jmax (1, (int) stats.size()) * kRowHeight);
     }
+    updateDeleteButton();
     resized();
 }
 
@@ -219,6 +271,7 @@ void VoiceDashboardPanel::resized()
     detail.setBounds (area.removeFromTop (16));
     auto bottom = area.removeFromBottom (26);
     allButton.setBounds (bottom.removeFromLeft (150).reduced (0, 1));
+    deleteButton.setBounds (bottom.removeFromRight (120).reduced (0, 1));
     area.removeFromTop (6);
     viewport.setBounds (area);
     if (auto* rows = dynamic_cast<VoiceRows*> (viewport.getViewedComponent()))
