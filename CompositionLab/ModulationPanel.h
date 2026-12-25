@@ -1,10 +1,11 @@
 #pragma once
 
 // The modulation panel: preview and apply an A3-family operation (transpose,
-// invert, retrograde, scale, offset, dynamics, material, fractal) to a
-// selection of the document's events. Changing a value refreshes the preview
-// overlay without editing the document; Apply commits one document-history
-// step and the panel's Undo button uses that shared history.
+// invert, retrograde, scale, offset, dynamics, material, fractal) or the
+// palette/random-weighted/spline-resample operations to a selection of the
+// document's events. Changing a value refreshes the preview overlay without
+// editing the document; Apply commits one document-history step and the
+// panel's Undo button uses that shared history.
 
 #include <JuceHeader.h>
 
@@ -45,6 +46,14 @@ public:
     bool setMaterialsForTest (const juce::StringArray& items, bool flush = true);
     bool setBeatRangeForTest (double fromBeat, double toBeat, bool flush = true);
     bool clearBeatRangeForTest (bool flush = true);
+    bool setPaletteForTest (const juce::StringArray& items, bool flush = true);
+    bool setSwatchForTest (int material, bool flush = true);
+    bool setSeedForTest (double seed, bool flush = true);
+    bool setWeightForTest (double weight, bool flush = true);
+    bool setResampleStepsForTest (double steps, bool flush = true);
+    bool setSplineKindForTest (int index, bool flush = true);
+    bool setTensionForTest (double tension, bool flush = true);
+    double materialForTest() const { return materialField.getValue(); }
     void flushPreviewForTest() { previewScheduler.flush(); }
     bool isPreviewPendingForTest() const { return previewScheduler.isPending(); }
     void applyForTest() { apply(); }
@@ -57,6 +66,8 @@ public:
 
 private:
     void updateFields();
+    void refreshSwatches();
+    void selectSwatch (int material);
     void requestPreview();
     void refreshPreviewNow();
     void notifyPreviewChanged();
@@ -77,6 +88,18 @@ private:
                                                     1.0, 0, "q.t."};
     compositionlab::ui::LabNumberField materialField {"Material", 0.0, 1000000.0,
                                                       1.0, 0};
+
+    juce::Label paletteLabel;
+    juce::TextButton swatchButtons[6];
+    compositionlab::ui::LabListField paletteField {"Material palette (cycle)"};
+    compositionlab::ui::LabNumberField seedField {"Seed", 0.0, 9.0e15, 1.0, 0};
+    compositionlab::ui::LabNumberField weightField {"Weight", 0.0, 10.0, 0.1, 2};
+    compositionlab::ui::LabNumberField resampleStepsField {"Resample steps", 2.0,
+                                                           256.0, 1.0, 0,
+                                                           "steps"};
+    compositionlab::ui::LabChoiceField splineField {"Spline"};
+    compositionlab::ui::LabNumberField tensionField {"Tension", 0.0, 1.0, 0.05,
+                                                     2};
 
     juce::Label selectionTitle;
     compositionlab::ui::LabListField voicesField {"Voices (empty = all)"};

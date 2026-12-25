@@ -350,6 +350,13 @@ namespace upic
                 h.integer ((std::uint64_t) m.materials.size());
                 for (const auto material : m.materials)
                     h.integer (material);
+                h.integer ((std::uint64_t) m.palette.size());
+                for (const auto material : m.palette)
+                    h.integer (material);
+                h.integer (m.seed);
+                h.signedInteger (m.resampleSteps);
+                h.text (m.splineKind);
+                h.real (m.tension);
                 h.integer (m.outputHash);
             }
 

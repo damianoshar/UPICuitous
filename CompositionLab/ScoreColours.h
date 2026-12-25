@@ -18,6 +18,9 @@ enum class ScoreColourMode
 
 constexpr int kScoreColourModeCount = 5;
 
+// The six-colour material palette used by the score and the palette picker.
+juce::Colour materialColour (int material);
+
 juce::String scoreColourModeName (ScoreColourMode mode);
 
 // pitch < 0 means a rest. `fallback` is used by the material mode when the

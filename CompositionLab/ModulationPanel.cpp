@@ -1,5 +1,7 @@
 #include "ModulationPanel.h"
 
+#include "ScoreColours.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -48,6 +50,12 @@ ModulationPanel::ModulationPanel()
                               (int) guerrero::ModulationKind::ReassignMaterial + 1);
     operationField.addOption ("Fractalize (Cantor)",
                               (int) guerrero::ModulationKind::Fractalize + 1);
+    operationField.addOption ("Cycle material palette",
+                              (int) guerrero::ModulationKind::CycleMaterial + 1);
+    operationField.addOption ("Random weighted pitch",
+                              (int) guerrero::ModulationKind::RandomWeightedPitch + 1);
+    operationField.addOption ("Spline resample",
+                              (int) guerrero::ModulationKind::SplineResample + 1);
     operationField.setSelectedId (1);
     operationField.onChange = [this]
     {
@@ -72,6 +80,75 @@ ModulationPanel::ModulationPanel()
     addAndMakeVisible (materialField);
 
     for (auto* field : { &amountField, &centreField, &materialField })
+    {
+        field->onValueChanged = [this] { requestPreview(); };
+        field->onValidationError = [this] (const juce::String& message)
+        {
+            status.setText ("Preview refused: " + message,
+                            juce::dontSendNotification);
+        };
+    }
+
+    paletteLabel.setText ("Material palette (click a colour to target)",
+                          juce::dontSendNotification);
+    paletteLabel.setFont (juce::Font (juce::FontOptions (12.0f)));
+    paletteLabel.setColour (juce::Label::textColourId,
+                            compositionlab::ui::labDimTextColour());
+    addAndMakeVisible (paletteLabel);
+    for (int i = 0; i < 6; ++i)
+    {
+        auto& swatch = swatchButtons[i];
+        swatch.setButtonText (juce::String (i));
+        swatch.setTooltip ("Target material " + juce::String (i)
+                           + " (the score's material palette colour)");
+        swatch.onClick = [this, i] { selectSwatch (i); };
+        swatch.setColour (juce::TextButton::textColourOffId,
+                          juce::Colour (0xff14161c));
+        addAndMakeVisible (swatch);
+    }
+    paletteField.setInputRestrictions (32, "0123456789");
+    paletteField.setTooltip ("Materials rotated by Cycle material palette; "
+                             "leave empty to refuse the preview.");
+    paletteField.setItems ({"0", "1", "2", "3", "4", "5"});
+    paletteField.onItemsChanged = [this] { requestPreview(); };
+    addAndMakeVisible (paletteField);
+
+    seedField.setCaptionWidth (170);
+    seedField.setValue (12345.0);
+    seedField.setTooltip ("Seed for the weighted random pitch offsets; the same "
+                          "seed always gives the same result.");
+    addAndMakeVisible (seedField);
+
+    weightField.setCaptionWidth (170);
+    weightField.setValue (0.5);
+    weightField.setTooltip ("Weight 0 is uniform; higher weights favour small "
+                            "pitch offsets.");
+    addAndMakeVisible (weightField);
+
+    resampleStepsField.setCaptionWidth (170);
+    resampleStepsField.setValue (16.0);
+    resampleStepsField.setTooltip ("Number of evenly spaced events written "
+                                   "across the selection span (2..256).");
+    addAndMakeVisible (resampleStepsField);
+
+    splineField.addOption ("Natural cubic", 1);
+    splineField.addOption ("Catmull-Rom", 2);
+    splineField.setSelectedId (1);
+    splineField.setCaptionWidth (170);
+    splineField.onChange = [this]
+    {
+        updateFields();
+        requestPreview();
+    };
+    addAndMakeVisible (splineField);
+
+    tensionField.setCaptionWidth (170);
+    tensionField.setValue (0.5);
+    tensionField.setTooltip ("Catmull-Rom tension (0..1).");
+    addAndMakeVisible (tensionField);
+
+    for (auto* field : { &seedField, &weightField, &resampleStepsField,
+                         &tensionField })
     {
         field->onValueChanged = [this] { requestPreview(); };
         field->onValidationError = [this] (const juce::String& message)
@@ -194,7 +271,10 @@ void ModulationPanel::updateFields()
                             || kind == guerrero::ModulationKind::OffsetTime
                             || kind == guerrero::ModulationKind::DynamicTranspose
                             || kind == guerrero::ModulationKind::DynamicScale
-                            || kind == guerrero::ModulationKind::Fractalize;
+                            || kind == guerrero::ModulationKind::Fractalize
+                            || kind == guerrero::ModulationKind::CycleMaterial
+                            || kind
+                                   == guerrero::ModulationKind::RandomWeightedPitch;
     amountField.setFieldEnabled (usesAmount);
     if (kind == guerrero::ModulationKind::OffsetTime)
     {
@@ -221,6 +301,18 @@ void ModulationPanel::updateFields()
         amountField.setStep (1.0);
         amountField.setDecimals (0);
     }
+    else if (kind == guerrero::ModulationKind::CycleMaterial)
+    {
+        amountField.setUnit ("steps");
+        amountField.setStep (1.0);
+        amountField.setDecimals (0);
+    }
+    else if (kind == guerrero::ModulationKind::RandomWeightedPitch)
+    {
+        amountField.setUnit ("q.t.");
+        amountField.setStep (1.0);
+        amountField.setDecimals (0);
+    }
     else
     {
         amountField.setUnit ("q.t.");
@@ -229,6 +321,33 @@ void ModulationPanel::updateFields()
     }
     centreField.setFieldEnabled (kind == guerrero::ModulationKind::InvertPitch);
     materialField.setFieldEnabled (kind == guerrero::ModulationKind::ReassignMaterial);
+    paletteField.setFieldEnabled (kind == guerrero::ModulationKind::CycleMaterial);
+    const bool random = kind == guerrero::ModulationKind::RandomWeightedPitch;
+    seedField.setFieldEnabled (random);
+    weightField.setFieldEnabled (random);
+    const bool spline = kind == guerrero::ModulationKind::SplineResample;
+    resampleStepsField.setFieldEnabled (spline);
+    splineField.setFieldEnabled (spline);
+    tensionField.setFieldEnabled (spline);
+    refreshSwatches();
+}
+
+void ModulationPanel::refreshSwatches()
+{
+    const int target = (int) std::llround (materialField.getValue());
+    for (int i = 0; i < 6; ++i)
+    {
+        const auto colour = compositionlab::materialColour (i);
+        swatchButtons[i].setColour (
+            juce::TextButton::buttonColourId,
+            i == target ? colour.brighter (0.35f) : colour);
+    }
+}
+
+void ModulationPanel::selectSwatch (int material)
+{
+    materialField.setValue ((double) material, true);
+    refreshSwatches();
 }
 
 bool ModulationPanel::readSelection (guerrero::EventSelection& selection,
@@ -300,6 +419,26 @@ bool ModulationPanel::prepareOperation (guerrero::ModulationSpec& spec,
         error = materialField.getValidationError();
         return false;
     }
+    if (seedField.isEnabled() && ! seedField.commit())
+    {
+        error = seedField.getValidationError();
+        return false;
+    }
+    if (weightField.isEnabled() && ! weightField.commit())
+    {
+        error = weightField.getValidationError();
+        return false;
+    }
+    if (resampleStepsField.isEnabled() && ! resampleStepsField.commit())
+    {
+        error = resampleStepsField.getValidationError();
+        return false;
+    }
+    if (tensionField.isEnabled() && ! tensionField.commit())
+    {
+        error = tensionField.getValidationError();
+        return false;
+    }
     if (! readSelection (selection, error))
         return false;
 
@@ -309,6 +448,33 @@ bool ModulationPanel::prepareOperation (guerrero::ModulationSpec& spec,
     spec.material = (guerrero::MaterialId) std::llround (materialField.getValue());
     if (spec.kind == guerrero::ModulationKind::InvertPitch)
         spec.amount = (int) std::llround (centreField.getValue());
+    else if (spec.kind == guerrero::ModulationKind::RandomWeightedPitch)
+    {
+        spec.amount = (int) std::llround (amountField.getValue());
+        spec.scale = weightField.getValue();
+        spec.seed = (std::uint64_t) std::llround (seedField.getValue());
+    }
+    else if (spec.kind == guerrero::ModulationKind::SplineResample)
+    {
+        spec.amount = 0;
+        spec.scale = 1.0;
+        spec.resampleSteps = (int) std::llround (resampleStepsField.getValue());
+        spec.spline = splineField.getSelectedId() == 2
+                          ? guerrero::ModulationSplineKind::CatmullRom
+                          : guerrero::ModulationSplineKind::Natural;
+        spec.tension = tensionField.getValue();
+    }
+    else if (spec.kind == guerrero::ModulationKind::CycleMaterial)
+    {
+        std::vector<int> palette;
+        if (! paletteField.getIntItems (palette))
+        {
+            error = "Palette materials must be whole numbers.";
+            return false;
+        }
+        for (const int material : palette)
+            spec.palette.push_back ((guerrero::MaterialId) material);
+    }
     return true;
 }
 
@@ -399,6 +565,11 @@ void ModulationPanel::apply()
     record.voices = selection.voices;
     record.materials = selection.materials;
     record.outputHash = result.provenance.outputHash;
+    record.palette = result.provenance.palette;
+    record.seed = result.provenance.seed;
+    record.resampleSteps = result.provenance.resampleSteps;
+    record.splineKind = result.provenance.splineKind;
+    record.tension = result.provenance.tension;
     composition->modulations.push_back (record);
 
     previewActive = false;
@@ -512,6 +683,69 @@ bool ModulationPanel::clearBeatRangeForTest (bool flush)
     return true;
 }
 
+bool ModulationPanel::setPaletteForTest (const juce::StringArray& items,
+                                         bool flush)
+{
+    paletteField.setItems (items);
+    if (paletteField.onItemsChanged)
+        paletteField.onItemsChanged();
+    if (flush)
+        previewScheduler.flush();
+    return true;
+}
+
+bool ModulationPanel::setSwatchForTest (int material, bool flush)
+{
+    selectSwatch (material);
+    if (flush)
+        previewScheduler.flush();
+    return true;
+}
+
+bool ModulationPanel::setSeedForTest (double seed, bool flush)
+{
+    seedField.setValue (seed, true);
+    if (flush)
+        previewScheduler.flush();
+    return true;
+}
+
+bool ModulationPanel::setWeightForTest (double weight, bool flush)
+{
+    weightField.setValue (weight, true);
+    if (flush)
+        previewScheduler.flush();
+    return true;
+}
+
+bool ModulationPanel::setResampleStepsForTest (double steps, bool flush)
+{
+    resampleStepsField.setValue (steps, true);
+    if (flush)
+        previewScheduler.flush();
+    return true;
+}
+
+bool ModulationPanel::setSplineKindForTest (int index, bool flush)
+{
+    if (index < 0 || index > 1)
+        return false;
+    splineField.setSelectedId (index + 1, false);
+    updateFields();
+    requestPreview();
+    if (flush)
+        previewScheduler.flush();
+    return true;
+}
+
+bool ModulationPanel::setTensionForTest (double tension, bool flush)
+{
+    tensionField.setValue (tension, true);
+    if (flush)
+        previewScheduler.flush();
+    return true;
+}
+
 void ModulationPanel::resized()
 {
     auto area = getLocalBounds().reduced (8);
@@ -529,12 +763,40 @@ void ModulationPanel::resized()
     area.removeFromTop (2);
     materialField.setBounds (area.removeFromTop (24));
 
-    area.removeFromTop (10);
+    area.removeFromTop (4);
+    paletteLabel.setBounds (area.removeFromTop (16));
+    {
+        auto row = area.removeFromTop (26);
+        const int gap = 4;
+        const int width = juce::jmax (24, (row.getWidth() - gap * 5) / 6);
+        for (auto& swatch : swatchButtons)
+        {
+            swatch.setBounds (row.removeFromLeft (width).reduced (0, 1));
+            row.removeFromLeft (gap);
+        }
+    }
+    area.removeFromTop (2);
+    paletteField.setBounds (area.removeFromTop (64));
+    area.removeFromTop (2);
+    seedField.setBounds (area.removeFromTop (24));
+    area.removeFromTop (2);
+    weightField.setBounds (area.removeFromTop (24));
+    area.removeFromTop (2);
+    resampleStepsField.setBounds (area.removeFromTop (24));
+    area.removeFromTop (2);
+    splineField.setBounds (area.removeFromTop (26)
+                               .removeFromLeft (juce::jmin (
+                                   area.getWidth(),
+                                   splineField.getPreferredWidth())));
+    area.removeFromTop (2);
+    tensionField.setBounds (area.removeFromTop (24));
+
+    area.removeFromTop (6);
     selectionTitle.setBounds (area.removeFromTop (20));
     area.removeFromTop (4);
-    voicesField.setBounds (area.removeFromTop (84));
+    voicesField.setBounds (area.removeFromTop (72));
     area.removeFromTop (2);
-    materialsField.setBounds (area.removeFromTop (84));
+    materialsField.setBounds (area.removeFromTop (72));
     area.removeFromTop (2);
     fromField.setBounds (area.removeFromTop (24));
     area.removeFromTop (2);

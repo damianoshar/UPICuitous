@@ -1870,11 +1870,31 @@ namespace upic
             line ("  (none)");
         else
             for (const auto& m : c.modulations)
-                line ("  " + juce::String ((int) m.id) + " " + juce::String (m.name)
-                      + " (" + juce::String (m.operation) + ") "
-                      + juce::String ((int) m.sourceEvents) + "->"
-                      + juce::String ((int) m.resultEvents) + " events, "
-                      + juce::String ((int) m.changedEvents) + " changed");
+            {
+                juce::String row = "  " + juce::String ((int) m.id) + " "
+                                   + juce::String (m.name) + " ("
+                                   + juce::String (m.operation) + ") "
+                                   + juce::String ((int) m.sourceEvents) + "->"
+                                   + juce::String ((int) m.resultEvents)
+                                   + " events, "
+                                   + juce::String ((int) m.changedEvents)
+                                   + " changed";
+                if (! m.palette.empty())
+                {
+                    row << " palette";
+                    for (const auto material : m.palette)
+                        row << " " << juce::String ((int) material);
+                }
+                if (m.seed != 0)
+                    row << " seed " << juce::String (std::to_string (m.seed));
+                if (m.resampleSteps > 0)
+                    row << " steps " << juce::String ((int) m.resampleSteps);
+                if (! m.splineKind.empty())
+                    row << " " << juce::String (m.splineKind);
+                if (m.tension != 0.0)
+                    row << " tension " << juce::String (m.tension, 2);
+                line (row);
+            }
 
         return s;
     }

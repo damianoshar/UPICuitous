@@ -1086,7 +1086,7 @@ void CompositionLabComponent::layoutTabPages()
     };
     const PageSize pages[] = {
         { &generatorPanel,  srf::labTabMinContentWidth, 420 },
-        { &modulationPanel, srf::labTabMinContentWidth, 480 },
+        { &modulationPanel, srf::labTabMinContentWidth, 780 },
         { &reductionPanel,  srf::labTabMinContentWidth, 700 },
         { &stationPanel,    srf::labTabMinContentWidth, 1000 },
         { &exportPanel,     srf::labTabMinContentWidth, 420 },

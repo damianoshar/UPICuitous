@@ -4,7 +4,6 @@
 #include <cmath>
 
 namespace compositionlab {
-namespace {
 
 juce::Colour materialColour (int material)
 {
@@ -15,6 +14,8 @@ juce::Colour materialColour (int material)
     };
     return palette[((material % 6) + 6) % 6];
 }
+
+namespace {
 
 juce::Colour pitchColour (int quarterTone)
 {

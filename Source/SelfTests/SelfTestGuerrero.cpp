@@ -3478,6 +3478,31 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
         modulation.outputHash = 1;
         modulations.modulations = {modulation};
         differs (modulations, "Guerrero identity: a modulation changes the identity");
+        doc.setComposition (modulations);
+        const auto plainModulationIdentity = doc.identity();
+        auto richModulation = modulations;
+        richModulation.modulations[0].palette = {0, 3, 5};
+        doc.setComposition (richModulation);
+        t.check (doc.identity() != plainModulationIdentity,
+                 "Guerrero identity: a modulation palette changes the identity");
+        richModulation.modulations[0].seed = 42;
+        doc.setComposition (richModulation);
+        t.check (doc.identity() != plainModulationIdentity,
+                 "Guerrero identity: a modulation seed changes the identity");
+        richModulation.modulations[0].resampleSteps = 8;
+        richModulation.modulations[0].splineKind = "catmull-rom";
+        richModulation.modulations[0].tension = 0.25;
+        doc.setComposition (richModulation);
+        t.check (doc.identity() != plainModulationIdentity,
+                 "Guerrero identity: modulation spline fields change the identity");
+        const auto richModulationSummary =
+            upic::GuerreroWorkbench::layersSummary (richModulation);
+        t.check (richModulationSummary.contains (" palette 0 3 5")
+                     && richModulationSummary.contains (" seed 42")
+                     && richModulationSummary.contains (" steps 8")
+                     && richModulationSummary.contains (" catmull-rom")
+                     && richModulationSummary.contains (" tension 0.25"),
+                 "Guerrero layers: the summary shows the modulation palette, seed and spline fields");
 
         const auto meterSummary = upic::GuerreroWorkbench::layersSummary (meters);
         t.check (meterSummary.contains ("Meters") && meterSummary.contains ("3/4"),
@@ -6410,6 +6435,197 @@ void upic::runLabLivePreviewChecks (SelfTest& t)
                      && doc.composition().modulations.size() == 1,
                  "W3 Modulate: redo restores the applied modulation",
                  lab->statusTextForTest());
+    }
+
+    // --- Modulate: material palette, seeded random and spline resample ------
+    {
+        upic::GuerreroDocument doc;
+        doc.setComposition (makeFixture());
+        const auto revision0 = doc.revision();
+        const auto baseEvents = doc.composition().events;
+
+        auto lab = std::make_unique<CompositionLabComponent>();
+        lab->setSize (1280, 800);
+        lab->setDocument (&doc);
+        auto& mod = lab->modulationPanelForTest();
+
+        t.check (mod.setSwatchForTest (3, false)
+                     && mod.materialForTest() == 3.0,
+                 "W3 Modulate: a palette swatch selects the target material");
+
+        mod.setOperationForTest (9);
+        mod.setPaletteForTest ({"0", "3", "5"}, true);
+        mod.setAmountForTest (1.0, true);
+        t.check (mod.hasPreview() && mod.previewAffectedCount() == 8
+                     && mod.statusTextForTest().contains ("cycle-material")
+                     && mod.previewEvents() != nullptr
+                     && mod.previewEvents()->front().materialId == 3
+                     && doc.revision() == revision0
+                     && sameEvents (doc.composition().events, baseEvents),
+                 "W3 Modulate: a palette cycle previews without editing the document",
+                 mod.statusTextForTest());
+        const auto palettePreview = *mod.previewEvents();
+        mod.setPaletteForTest ({"0", "3"}, true);
+        mod.setAmountForTest (2.0, true);
+        t.check (mod.hasPreview()
+                     && mod.previewEvents() != nullptr
+                     && mod.previewEvents()->front().materialId == 0
+                     && ! sameEvents (*mod.previewEvents(), palettePreview),
+                 "W3 Modulate: changing the palette or steps rebuilds the preview",
+                 mod.statusTextForTest());
+        mod.setPaletteForTest ({"0", "3", "5"}, true);
+        mod.setAmountForTest (1.0, true);
+        mod.applyForTest();
+        t.check (doc.revision() == revision0 + 1
+                     && doc.composition().modulations.size() == 1
+                     && doc.composition().modulations[0].operation
+                            == "cycle-material"
+                     && doc.composition().modulations[0].palette
+                            == std::vector<guerrero::MaterialId>{0, 3, 5}
+                     && doc.composition().events.front().materialId == 3,
+                 "W3 Modulate: palette cycle Apply persists the palette and rewrites events",
+                 lab->statusTextForTest());
+        {
+            const auto saved = guerrero::saveComposition (doc.composition());
+            const auto loaded =
+                saved.success ? guerrero::loadComposition (saved.text)
+                              : guerrero::CompositionLoadResult{};
+            t.check (saved.success && loaded.success
+                         && loaded.composition.modulations.size() == 1
+                         && loaded.composition.modulations[0].palette
+                                == std::vector<guerrero::MaterialId>{0, 3, 5},
+                     "W3 Modulate: the palette record round-trips through V8",
+                     saved.error + loaded.error);
+        }
+    }
+    {
+        upic::GuerreroDocument doc;
+        doc.setComposition (makeFixture());
+        const auto revision0 = doc.revision();
+        const auto baseEvents = doc.composition().events;
+
+        auto lab = std::make_unique<CompositionLabComponent>();
+        lab->setSize (1280, 800);
+        lab->setDocument (&doc);
+        auto& mod = lab->modulationPanelForTest();
+
+        mod.setOperationForTest (10);
+        mod.setAmountForTest (4.0, true);
+        mod.setWeightForTest (0.5, true);
+        mod.setSeedForTest (12345.0, true);
+        t.check (mod.hasPreview() && mod.previewAffectedCount() > 0
+                     && mod.statusTextForTest().contains ("random-weighted-pitch")
+                     && doc.revision() == revision0
+                     && sameEvents (doc.composition().events, baseEvents),
+                 "W3 Modulate: seeded weighted random pitch previews without editing the document",
+                 mod.statusTextForTest());
+        std::vector<int> seededPitches;
+        if (mod.previewEvents() != nullptr)
+            for (const auto& event : *mod.previewEvents())
+                seededPitches.push_back (event.pitch.has_value()
+                                             ? event.pitch->value : -1);
+        mod.setSeedForTest (999.0, true);
+        std::vector<int> otherPitches;
+        if (mod.previewEvents() != nullptr)
+            for (const auto& event : *mod.previewEvents())
+                otherPitches.push_back (event.pitch.has_value()
+                                            ? event.pitch->value : -1);
+        t.check (! otherPitches.empty() && otherPitches != seededPitches,
+                 "W3 Modulate: changing the seed rebuilds the random preview");
+        mod.setSeedForTest (12345.0, true);
+        std::vector<int> restoredPitches;
+        if (mod.previewEvents() != nullptr)
+            for (const auto& event : *mod.previewEvents())
+                restoredPitches.push_back (event.pitch.has_value()
+                                               ? event.pitch->value : -1);
+        t.check (restoredPitches == seededPitches,
+                 "W3 Modulate: the same seed reproduces the random preview");
+        mod.setWeightForTest (2.0, true);
+        mod.setWeightForTest (0.5, true);
+        mod.applyForTest();
+        t.check (doc.revision() == revision0 + 1
+                     && doc.composition().modulations.size() == 1
+                     && doc.composition().modulations[0].operation
+                            == "random-weighted-pitch"
+                     && doc.composition().modulations[0].seed == 12345
+                     && doc.composition().modulations[0].scale == 0.5
+                     && doc.composition().modulations[0].amount == 4,
+                 "W3 Modulate: random pitch Apply persists the seed and weight",
+                 lab->statusTextForTest());
+        {
+            const auto saved = guerrero::saveComposition (doc.composition());
+            const auto loaded =
+                saved.success ? guerrero::loadComposition (saved.text)
+                              : guerrero::CompositionLoadResult{};
+            t.check (saved.success && loaded.success
+                         && loaded.composition.modulations.size() == 1
+                         && loaded.composition.modulations[0].seed == 12345
+                         && loaded.composition.modulations[0].scale == 0.5,
+                     "W3 Modulate: the random pitch record round-trips through V8",
+                     saved.error + loaded.error);
+        }
+    }
+    {
+        upic::GuerreroDocument doc;
+        doc.setComposition (makeFixture());
+        const auto revision0 = doc.revision();
+        const auto baseEvents = doc.composition().events;
+
+        auto lab = std::make_unique<CompositionLabComponent>();
+        lab->setSize (1280, 800);
+        lab->setDocument (&doc);
+        auto& mod = lab->modulationPanelForTest();
+
+        mod.setOperationForTest (11);
+        t.check (mod.hasPreview() && mod.previewAffectedCount() == 8
+                     && mod.previewEvents() != nullptr
+                     && mod.previewEvents()->size() == 16
+                     && mod.statusTextForTest().contains ("spline-resample")
+                     && doc.revision() == revision0
+                     && sameEvents (doc.composition().events, baseEvents),
+                 "W3 Modulate: spline resample previews without editing the document",
+                 mod.statusTextForTest());
+        mod.setResampleStepsForTest (8, true);
+        t.check (mod.hasPreview() && mod.previewEvents() != nullptr
+                     && mod.previewEvents()->size() == 8,
+                 "W3 Modulate: changing the resample steps rebuilds the preview",
+                 mod.statusTextForTest());
+        const auto naturalPreview = *mod.previewEvents();
+        mod.setSplineKindForTest (1, true);
+        mod.setTensionForTest (0.2, true);
+        t.check (mod.hasPreview() && mod.previewEvents() != nullptr
+                     && mod.previewEvents()->size() == 8
+                     && ! sameEvents (*mod.previewEvents(), naturalPreview)
+                     && doc.revision() == revision0
+                     && sameEvents (doc.composition().events, baseEvents),
+                 "W3 Modulate: spline kind and tension rebuild the preview",
+                 mod.statusTextForTest());
+        mod.applyForTest();
+        t.check (doc.revision() == revision0 + 1
+                     && doc.composition().modulations.size() == 1
+                     && doc.composition().modulations[0].operation
+                            == "spline-resample"
+                     && doc.composition().modulations[0].resampleSteps == 8
+                     && doc.composition().modulations[0].splineKind
+                            == "catmull-rom"
+                     && doc.composition().modulations[0].tension == 0.2
+                     && doc.composition().events.size() == 8,
+                 "W3 Modulate: spline resample Apply persists steps, kind and tension",
+                 lab->statusTextForTest());
+        {
+            const auto saved = guerrero::saveComposition (doc.composition());
+            const auto loaded =
+                saved.success ? guerrero::loadComposition (saved.text)
+                              : guerrero::CompositionLoadResult{};
+            t.check (saved.success && loaded.success
+                         && loaded.composition.modulations.size() == 1
+                         && loaded.composition.modulations[0].resampleSteps == 8
+                         && loaded.composition.modulations[0].splineKind
+                                == "catmull-rom"
+                         && loaded.composition.modulations[0].tension == 0.2,
+                     "W3 Modulate: the spline resample record round-trips through V8",
+                     saved.error + loaded.error);
+        }
     }
 
     // --- Reduce: debounced preview, last valid keeps, Apply, undo, V8 -------
