@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -67,9 +68,31 @@ public:
     void cancelPreviewForTest() { cancelPreview(); }
     void sendToDocumentForTest() { sendToDocument(); }
     juce::String statusTextForTest() const { return status.getText(); }
+    bool saveObjectForTest (const juce::File& file) { return saveObject (file); }
+    bool openObjectForTest() { return openObject(); }
+    bool pickElementForTest (int atomicNumber) { return pickElement (atomicNumber); }
+    bool addToMosaicForTest (std::optional<guerrero::MaterialId> colour = {}) { return addToMosaic (colour); }
+    bool seeMosaicForTest() { return seeMosaic(); }
+    void clearMosaicForTest() { clearMosaic(); }
+    bool growRulesForTest() { return growRules(); }
+    void reserveRulesForTest() { reserveRules(); }
+    void restoreRulesForTest() { restoreRules(); }
+    bool addGrammarModelForTest() { return addGrammarModel(); }
+    bool captureGraftForTest (size_t slot) { return captureGraft (slot); }
+    bool loadGrammarModelForTest (size_t index) { return loadGrammarModel (index); }
+    bool removeGrammarModelForTest (size_t index) { return removeGrammarModel (index); }
+    bool writeExpandedGrammarForTest (const juce::File& file);
+    juce::String validateGrammarForTest (bool rules)
+    {
+        validateGrammar (rules);
+        return grammarReport.getText();
+    }
 
     std::function<void()> onPreviewChanged;
+    std::function<std::vector<guerrero::MusicalEvent>()> getSelectedScoreEvents;
     std::function<void (const juce::String&)> onDocumentChanged;
+    std::function<void (const std::vector<guerrero::geometry::Point3>&,
+                        const juce::String&)> onObjectOpened;
 
     void resized() override;
     void paint (juce::Graphics& g) override;
@@ -101,19 +124,51 @@ private:
     void rebuildForGenerator();
     void layoutRows();
     void requestPreview();
-    void refreshPreviewNow();
+    void refreshPreviewNow (guerrero::generator::FractalWorkMatrix* matrix = nullptr);
     void cancelPreview();
     void notifyPreviewChanged();
     void sendToDocument();
     void clearPreview();
     void syncMatrixPreset();
     void applyMatrixPresetIndex (int index, bool flush);
+    void validateGrammar (bool rules);
+    void clearGrammarReport();
+    bool growRules();
+    void reserveRules();
+    void restoreRules();
+    void applyRules (const guerrero::generator::GeneratorParams& params, bool includeAxiom = false);
+    void showGrammarModels();
+    void showGraftSlots();
+    bool captureGraft (size_t slot);
+    bool addGrammarModel();
+    bool loadGrammarModel (size_t index);
+    bool removeGrammarModel (size_t index);
+    void chooseExpandedGrammarFile();
+    bool collectExpandedGrammar (std::string& text);
+    bool writeExpandedGrammar (const juce::File& file, const std::string& text);
+    void chooseObjectFile();
+    bool saveObject (const juce::File& file);
+    bool openObject();
+    void showElementPicker();
+    void showSpectrumChart();
+    bool pickElement (int atomicNumber);
+    void showFractalMatrix();
+    void showMosaicMenu();
+    void chooseMosaicColour();
+    bool addToMosaic (std::optional<guerrero::MaterialId> colour);
+    bool seeMosaic();
+    void clearMosaic();
+    void leaveMosaic();
     guerrero::generator::GeneratorParams collectParams() const;
     std::string selectedId() const;
 
     guerrero::generator::GeneratorRegistry registry;
     guerrero::Composition* composition = nullptr;
     guerrero::generator::GeneratorResult previewResult;
+    std::optional<guerrero::generator::GeneratorParams> reservedRules;
+    std::vector<guerrero::generator::GeneratorParams> grammarModels;
+    guerrero::generator::GeneratedMaterial mosaic;
+    bool showingMosaic = false;
     bool previewActive = false;
     bool previewValid = false;
     bool autoPreview = true;
@@ -125,6 +180,21 @@ private:
     juce::Label summary;
     compositionlab::ui::LabNumberField seedField {"Seed", 0.0,
                                                    9007199254740991.0, 1.0, 0};
+    juce::TextButton validateRulesButton {"Validate rules"};
+    juce::TextButton validateAxiomButton {"Validate axiom"};
+    juce::TextButton growRulesButton {"Grow"};
+    juce::TextButton reserveRulesButton {"Reserve rules"};
+    juce::TextButton restoreRulesButton {"Return to reserved"};
+    juce::TextButton grammarModelsButton {"Models..."};
+    juce::TextButton captureGraftButton {"From Campos..."};
+    juce::TextButton saveGrammarButton {"Save resulting text..."};
+    juce::Label grammarReport;
+    juce::TextButton saveObjectButton {"Save 3D object..."};
+    juce::TextButton openObjectButton {"Open in 3D Station"};
+    juce::TextButton elementsButton {"Periodic table..."};
+    juce::TextButton spectrumButton {"Spectrum..."};
+    juce::TextButton mosaicButton {"Mosaic..."};
+    juce::TextButton matrixButton {"Work matrix..."};
     juce::Viewport viewport;
     juce::Component content;
     std::vector<ParamRow> rows;

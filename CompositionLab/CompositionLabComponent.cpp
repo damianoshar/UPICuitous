@@ -13,7 +13,9 @@
 #include "guerrero/upic/CompositionMusicXml.h"
 
 #include <algorithm>
+#include <charconv>
 #include <set>
+#include <type_traits>
 
 namespace {
 
@@ -55,6 +57,8 @@ void erasePouredEventsForSegment (guerrero::Composition& composition,
             composition.secondLayer.end());
         return;
     }
+    if (segment.encapsulationSource)
+        return;
 
     // Legacy segment without an ownership list (a document written before
     // the ids were persisted, or a segment edited by the workbench): recompute
@@ -98,6 +102,8 @@ int countPouredEventsForSegment (const guerrero::Composition& composition,
             composition.secondLayer.begin(), composition.secondLayer.end(),
             [&segment] (const guerrero::MusicalEvent& event)
             { return ownsPouredId (segment, event.id); });
+    if (segment.encapsulationSource)
+        return 0;
 
     const auto embedded = guerrero::embedSegmentation (composition, segment);
     if (! embedded.success)
@@ -263,6 +269,9 @@ CompositionLabComponent::CompositionLabComponent()
     addLab (previewButton);
     addLab (removeSegmentButton);
     addLab (deleteEventButton);
+    addLab (makeGraceButton);
+    addLab (eraserButton);
+    addLab (enharmonyButton);
     addLab (zoomTimeOutButton);
     addLab (zoomTimeInButton);
     addLab (zoomPitchOutButton);
@@ -271,6 +280,9 @@ CompositionLabComponent::CompositionLabComponent()
     addLab (startMeasureBox);
     addLab (endMeasureBox);
     addLab (slotBox);
+    addLab (encapsulateAreaButton);
+    addLab (instantEncapsulateButton);
+    addLab (encapsulateSecondLayerButton);
     addLab (relationshipBox);
     addLab (sampleVoicesEditor);
     addLab (eventsTitle);
@@ -281,9 +293,10 @@ CompositionLabComponent::CompositionLabComponent()
     addLab (segmentsList);
 
     for (auto* button : { &pitchBtn, &dynamicsBtn, &materialsBtn, &measuresBtn,
-                          &massesBtn, &sectionsBtn, &densityBtn, &phrasesBtn,
-                          &noteNamesBtn, &techniquesBtn, &tupletsBtn, &staffBtn,
-                          &secondLayerBtn })
+                          &massesBtn, &sectionsBtn, &densityBtn, &architecturalPhrasesBtn,
+                          &noteNamesBtn, &techniquesBtn, &tupletsBtn, &staffBtn, &verticalStaffBtn,
+                          &secondLayerBtn, &articulationPhrasesBtn, &segmentsBtn,
+                          &tempiBtn, &tupletMeshBtn, &graceNotesBtn })
     {
         button->setClickingTogglesState (true);
         addLab (*button);
@@ -295,9 +308,12 @@ CompositionLabComponent::CompositionLabComponent()
     massesBtn.setToggleState (true, juce::dontSendNotification);
     sectionsBtn.setToggleState (true, juce::dontSendNotification);
     densityBtn.setToggleState (false, juce::dontSendNotification);
-    phrasesBtn.setToggleState (true, juce::dontSendNotification);
+    architecturalPhrasesBtn.setToggleState (true, juce::dontSendNotification);
+    articulationPhrasesBtn.setToggleState (true, juce::dontSendNotification);
+    segmentsBtn.setToggleState (true, juce::dontSendNotification);
     noteNamesBtn.setToggleState (true, juce::dontSendNotification);
     techniquesBtn.setToggleState (true, juce::dontSendNotification);
+    graceNotesBtn.setToggleState (true, juce::dontSendNotification);
     tupletsBtn.setToggleState (false, juce::dontSendNotification);
     staffBtn.setToggleState (false, juce::dontSendNotification);
     secondLayerBtn.setToggleState (true, juce::dontSendNotification);
@@ -327,16 +343,28 @@ CompositionLabComponent::CompositionLabComponent()
                                 "the score draws no section spans");
     declareLayer (densityBtn,    "the score draws the density curve",
                                 "the score draws no density curve");
-    declareLayer (phrasesBtn,    "the score draws the phrase spans",
-                                "the score draws no phrase spans");
+    declareLayer (architecturalPhrasesBtn, "the score draws architectural phrases",
+                                          "the score hides architectural phrases");
+    declareLayer (articulationPhrasesBtn, "the score draws articulation phrases",
+                                         "the score hides articulation phrases");
+    declareLayer (segmentsBtn, "the score draws segment spans",
+                               "the score hides segment spans");
+    declareLayer (tempiBtn, "the score shows tempo changes",
+                            "the score hides tempo changes");
     declareLayer (noteNamesBtn,  "the score names the notes",
                                 "the score names no notes");
     declareLayer (techniquesBtn, "the score names the techniques",
                                 "the score names no techniques");
-    declareLayer (tupletsBtn,    "the score marks the tuplets",
-                                "the score marks no tuplets");
-    declareLayer (staffBtn,      "the score draws the staff",
-                                "the score draws no staff");
+    declareLayer (graceNotesBtn, "the score shows grace notes",
+                                 "the score hides grace notes");
+    declareLayer (tupletsBtn,    "the score shows tuplet counts",
+                                "the score hides tuplet counts");
+    declareLayer (tupletMeshBtn, "the score shows the tuplet mesh",
+                                 "the score hides the tuplet mesh");
+    declareLayer (staffBtn, "notes are shown on a timeline staff for each voice",
+                            "show a timeline staff for each voice");
+    declareLayer (verticalStaffBtn, "the side staff shows pitches at the pointer or edit cursor",
+                                    "show a side staff for pitches at the pointer or edit cursor");
     declareLayer (secondLayerBtn, "the score draws the second layer",
                                  "the score draws no second layer");
 
@@ -359,11 +387,23 @@ CompositionLabComponent::CompositionLabComponent()
     massesBtn.onClick = [this] { scoreView.setShowMasses (massesBtn.getToggleState()); };
     sectionsBtn.onClick = [this] { scoreView.setShowSections (sectionsBtn.getToggleState()); };
     densityBtn.onClick = [this] { scoreView.setShowDensity (densityBtn.getToggleState()); };
-    phrasesBtn.onClick = [this] { scoreView.setShowPhrases (phrasesBtn.getToggleState()); };
+    architecturalPhrasesBtn.onClick = [this] {
+        scoreView.setShowArchitecturalPhrases (architecturalPhrasesBtn.getToggleState());
+    };
+    articulationPhrasesBtn.onClick = [this] {
+        scoreView.setShowArticulationPhrases (articulationPhrasesBtn.getToggleState());
+    };
+    segmentsBtn.onClick = [this] { scoreView.setShowSegments (segmentsBtn.getToggleState()); };
+    tempiBtn.onClick = [this] { scoreView.setShowTempi (tempiBtn.getToggleState()); };
     noteNamesBtn.onClick = [this] { scoreView.setShowNoteNames (noteNamesBtn.getToggleState()); };
     techniquesBtn.onClick = [this] { scoreView.setShowTechniques (techniquesBtn.getToggleState()); };
+    graceNotesBtn.onClick = [this] { scoreView.setShowGraceNotes (graceNotesBtn.getToggleState()); };
     tupletsBtn.onClick = [this] { scoreView.setShowTuplets (tupletsBtn.getToggleState()); };
+    tupletMeshBtn.onClick = [this] {
+        scoreView.setShowTupletMesh (tupletMeshBtn.getToggleState());
+    };
     staffBtn.onClick = [this] { scoreView.setShowStaff (staffBtn.getToggleState()); };
+    verticalStaffBtn.onClick = [this] { scoreView.setShowVerticalStaff (verticalStaffBtn.getToggleState()); };
     secondLayerBtn.onClick = [this]
     {
         scoreView.setShowSecondLayer (secondLayerBtn.getToggleState());
@@ -381,8 +421,43 @@ CompositionLabComponent::CompositionLabComponent()
             voice = filterVoices[(size_t) (id - 2)];
         scoreView.setVoiceFilter (voice);
         voicePanel.setSelectedVoice (voice);
+        if (voice > 0)
+            positionVoiceField.setValue (voice);
     };
     addLab (voiceFilterBox);
+    scoreSystemBox.setTitle ("Score system");
+    scoreSystemBox.setTooltip ("Show the full score or a named group of voices");
+    scoreSystemBox.onChange = [this]
+    {
+        const int row = scoreSystemBox.getSelectedId() - 2;
+        if (hasComposition() && row >= 0
+            && (size_t) row < document->composition().scoreSystems.size())
+            selectScoreSystem (document->composition().scoreSystems[(size_t) row].id);
+        else
+            selectScoreSystem (0);
+    };
+    editSystemsButton.onClick = [this]
+    {
+        juce::PopupMenu menu;
+        menu.addItem (1, "New system...");
+        menu.addItem (2, "Edit selected system...", selectedSystemId != 0);
+        menu.addItem (3, "Remove selected system", selectedSystemId != 0);
+        auto safe = juce::Component::SafePointer<CompositionLabComponent> (this);
+        menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&editSystemsButton),
+            [safe] (int item)
+            {
+                if (safe == nullptr || ! safe->hasComposition())
+                    return;
+                if (item == 1 || item == 2)
+                    safe->showSystemEditor (item == 1 ? 0 : safe->selectedSystemId);
+                else if (item == 3)
+                    safe->removeSelectedSystem();
+            });
+    };
+    seeDataButton.onClick = [this] { showCompositionData(); };
+    addLab (scoreSystemBox);
+    addLab (editSystemsButton);
+    addLab (seeDataButton);
 
     for (int mode = 0; mode < compositionlab::kScoreColourModeCount; ++mode)
         colourBox.addItem (
@@ -390,7 +465,8 @@ CompositionLabComponent::CompositionLabComponent()
                 (compositionlab::ScoreColourMode) mode),
             mode + 1);
     colourBox.setSelectedId (1, juce::dontSendNotification);
-    colourBox.setTooltip ("Colour events by material, pitch, voice, dynamics or duration");
+    colourBox.setTooltip ("Colour by material, pitch, voice, duration or dynamics. "
+                          "Poly uses each note's level. Mono uses the strongest visible note sounding at its onset.");
     colourBox.onChange = [this]
     {
         const int mode = juce::jlimit (
@@ -475,6 +551,12 @@ CompositionLabComponent::CompositionLabComponent()
     generatorPanel.onPreviewChanged = [this]
     {
         scoreView.setPreviewEvents (generatorPanel.previewEvents());
+    };
+    generatorPanel.getSelectedScoreEvents = [this] { return selectedScoreEvents(); };
+    generatorPanel.onObjectOpened = [this] (const auto& points, const auto& source)
+    {
+        stationPanel.loadGeometryPoints (points, source);
+        selectTab (3);
     };
     modulationPanel.onPreviewChanged = [this]
     {
@@ -643,9 +725,9 @@ CompositionLabComponent::CompositionLabComponent()
     };
 
     slotBox.addItem ("8 slots", 8);
-    slotBox.addItem ("16 slots (working)", 16);
-    slotBox.addItem ("32 slots (extension)", 32);
-    slotBox.setSelectedId (16, juce::dontSendNotification);
+    slotBox.addItem ("16 slots (working)", guerrero::limits::kEncapsulationSlotLimit);
+    slotBox.addItem ("32 slots (extension)", guerrero::limits::kMaxSegmentationSlots);
+    slotBox.setSelectedId (guerrero::limits::kEncapsulationSlotLimit, juce::dontSendNotification);
 
     relationshipBox.addItem ("Proportional", 1);
     relationshipBox.addItem ("Equal mesh", 2);
@@ -696,6 +778,26 @@ CompositionLabComponent::CompositionLabComponent()
                             juce::Colour (0xffd8dbe4));
 
     takeSampleButton.onClick = [this] { takeSample(); };
+    encapsulateAreaButton.setTooltip (
+        "Prepare the selected measure range for one score slot. Preview or Dump to second layer next.");
+    encapsulateAreaButton.onClick = [this] { encapsulateArea (false); };
+    instantEncapsulateButton.setTooltip (
+        "Pour the selected measure range into the chosen voice and slot in one step. "
+        "The chosen voice supplies both meshes, and the slot menu sets the source limit.");
+    instantEncapsulateButton.onClick = [this] { encapsulateArea (true); };
+    encapsulateSecondLayerButton.setTooltip (
+        "Use second-layer events as the source. The chosen voice's rhythmic grid stays the same.");
+    encapsulateSecondLayerButton.onClick = [this]
+    {
+        const auto start = startMeasureBox.getSelectedId();
+        const auto end = endMeasureBox.getSelectedId();
+        refreshMeasureBoxes();
+        if (start > 0 && end <= endMeasureBox.getNumItems())
+        {
+            startMeasureBox.setSelectedId (start, juce::dontSendNotification);
+            endMeasureBox.setSelectedId (end, juce::dontSendNotification);
+        }
+    };
     dumpButton.onClick = [this] { dumpSample(); };
     undoPouredButton.onClick = [this] { undoPoured(); };
     previewButton.onClick = [this] { previewSample(); };
@@ -705,9 +807,22 @@ CompositionLabComponent::CompositionLabComponent()
     deleteEventButton.setTooltip (
         "Delete the selected event(s) from the document (Del)");
     deleteEventButton.onClick = [this] { deleteSelectedEvents(); };
+    makeGraceButton.setEnabled (false);
+    makeGraceButton.setTooltip ("Turn the selected pitched events into unmetered grace notes");
+    makeGraceButton.onClick = [this] { makeSelectedGraceNotes(); };
+    eraserButton.setEnabled (false);
+    eraserButton.setTooltip ("Erase notes or attributes within the current score selection");
+    eraserButton.onClick = [this] { showEraser(); };
+    enharmonyButton.setEnabled (false);
+    enharmonyButton.setTooltip ("Choose sharp or flat spelling for selected pitches");
+    enharmonyButton.onClick = [this] { showEnharmony(); };
     scoreView.onSelectionChanged = [this]
     {
         deleteEventButton.setEnabled (scoreView.hasSelection());
+        makeGraceButton.setEnabled (scoreView.hasSelection());
+        eraserButton.setEnabled (scoreView.hasSelection());
+        enharmonyButton.setEnabled (scoreView.hasSelection());
+        copyScoreButton.setEnabled (scoreView.hasSelection());
         syncSegmentSelectionFromScore();
     };
     scoreView.onDeleteEvent = [this] (bool secondLayer, guerrero::EventId id)
@@ -726,11 +841,48 @@ CompositionLabComponent::CompositionLabComponent()
     zoomPitchOutButton.onClick = [this] { scoreView.zoomPitch (1.25); };
     zoomPitchInButton.onClick = [this] { scoreView.zoomPitch (0.8); };
     resetViewButton.onClick = [this] { scoreView.resetView(); };
+
+    positionVoiceField.setCaptionWidth (40);
+    positionVoiceField.setTooltip ("Voice whose rhythmic grid defines the slot");
+    positionSlotField.setCaptionWidth (32);
+    positionSlotField.setTooltip ("One-based general slot in the voice's rhythmic grid");
+    jumpSlotButton.onClick = [this]
+    {
+        if (commitScorePosition())
+            jumpToSlot ((guerrero::VoiceId) positionVoiceField.getValue(),
+                        (std::uint32_t) positionSlotField.getValue());
+    };
+    insertSlotButton.onClick = [this] { showInsertAtSlot(); };
+    copyScoreButton.setEnabled (false);
+    pasteScoreButton.setEnabled (false);
+    pasteModifyButton.setEnabled (false);
+    copyScoreButton.setTooltip ("Copy selected score events");
+    pasteScoreButton.setTooltip ("Paste at the chosen voice and slot");
+    pasteModifyButton.setTooltip ("Transpose the copied events to a new pitch as they are pasted");
+    copyScoreButton.onClick = [this] { copyScoreSelection(); };
+    pasteScoreButton.onClick = [this]
+    {
+        if (commitScorePosition())
+            pasteScoreAtSlot ((guerrero::VoiceId) positionVoiceField.getValue(),
+                              (std::uint32_t) positionSlotField.getValue(), std::nullopt);
+    };
+    pasteModifyButton.onClick = [this] { showPasteModify(); };
+    scoreView.onCopySelection = copyScoreButton.onClick;
+    scoreView.onPasteSelection = pasteScoreButton.onClick;
+    addLab (positionVoiceField);
+    addLab (positionSlotField);
+    addLab (jumpSlotButton);
+    addLab (insertSlotButton);
+    addLab (copyScoreButton);
+    addLab (pasteScoreButton);
+    addLab (pasteModifyButton);
 }
 
 void CompositionLabComponent::setDocument (upic::GuerreroDocument* newDocument)
 {
     stopPlayback();
+    if (newDocument != document)
+        selectedSystemId = 0;
     document = newDocument;
     hasSample = false;
 
@@ -745,7 +897,7 @@ void CompositionLabComponent::setDocument (upic::GuerreroDocument* newDocument)
         exportPanel.setComposition (nullptr);
         voicePanel.setComposition (nullptr);
         scoreView.setComposition (nullptr);
-        refreshVoiceFilter();
+        refreshScoreSystems();
         refreshMeasureBoxes();
         refreshSegments();
         refreshEvents();
@@ -814,7 +966,7 @@ void CompositionLabComponent::syncDocumentViews (bool clearPreview)
     voicePanel.setComposition (&composition);
     if (clearPreview)
         scoreView.setPreviewEvents (nullptr);
-    refreshVoiceFilter();
+    refreshScoreSystems();
     refreshMeasureBoxes();
     refreshSegments();
     refreshEvents();
@@ -1173,6 +1325,178 @@ void CompositionLabComponent::loadDocument (const juce::File& file)
                     juce::dontSendNotification);
 }
 
+void CompositionLabComponent::refreshScoreSystems()
+{
+    scoreSystemBox.clear (juce::dontSendNotification);
+    scoreSystemBox.addItem ("Full score", 1);
+    const bool enabled = hasComposition();
+    scoreSystemBox.setEnabled (enabled);
+    editSystemsButton.setEnabled (enabled);
+    seeDataButton.setEnabled (enabled);
+    if (enabled)
+    {
+        const auto& systems = document->composition().scoreSystems;
+        for (size_t i = 0; i < systems.size(); ++i)
+            scoreSystemBox.addItem (juce::String (systems[i].name), (int) i + 2);
+    }
+    selectScoreSystem (selectedSystemId);
+}
+
+void CompositionLabComponent::selectScoreSystem (std::uint32_t id)
+{
+    selectedSystemId = 0;
+    int item = 1;
+    std::optional<std::vector<guerrero::VoiceId>> voices;
+    if (id != 0 && hasComposition())
+    {
+        const auto& systems = document->composition().scoreSystems;
+        const auto found = std::find_if (systems.begin(), systems.end(),
+                                         [id] (const auto& system) { return system.id == id; });
+        if (found != systems.end())
+        {
+            selectedSystemId = id;
+            item = (int) (found - systems.begin()) + 2;
+            voices = found->voices;
+        }
+    }
+    scoreSystemBox.setSelectedId (item, juce::dontSendNotification);
+    scoreView.setSystemVoices (std::move (voices));
+    refreshVoiceFilter();
+}
+
+void CompositionLabComponent::showSystemEditor (std::uint32_t id)
+{
+    juce::String name;
+    juce::StringArray voices;
+    const auto& systems = document->composition().scoreSystems;
+    const auto found = std::find_if (systems.begin(), systems.end(),
+                                     [id] (const auto& system) { return system.id == id; });
+    if (found != systems.end())
+    {
+        name = juce::String (found->name);
+        for (const auto voice : found->voices)
+            voices.add (juce::String (voice));
+    }
+    auto* window = new juce::AlertWindow (id == 0 ? "New score system" : "Edit score system",
+        "Enter the voice IDs separated by commas or spaces. Leave the list blank for an empty view.",
+        juce::MessageBoxIconType::NoIcon, this);
+    window->addTextEditor ("name", name, "Name");
+    window->addTextEditor ("voices", voices.joinIntoString (", "), "Voice IDs");
+    window->addButton ("Save", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    window->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    auto safe = juce::Component::SafePointer<CompositionLabComponent> (this);
+    auto dialog = juce::Component::SafePointer<juce::AlertWindow> (window);
+    auto* openedDocument = document;
+    const auto revision = document->revision();
+    window->enterModalState (true, juce::ModalCallbackFunction::create (
+        [safe, dialog, openedDocument, revision, id] (int result)
+        {
+            if (result != 1 || safe == nullptr || dialog == nullptr || ! safe->hasComposition()
+                || safe->document != openedDocument || safe->document->revision() != revision)
+                return;
+            guerrero::ScoreSystem system { id, dialog->getTextEditorContents ("name").trim().toStdString(), {} };
+            const auto tokens = juce::StringArray::fromTokens (
+                dialog->getTextEditorContents ("voices"), ", \t\r\n", {});
+            for (const auto& token : tokens)
+            {
+                if (token.isEmpty())
+                    continue;
+                const auto number = token.toStdString();
+                guerrero::VoiceId voice = 0;
+                const auto* end = number.data() + number.size();
+                const auto converted = std::from_chars (number.data(), end, voice);
+                if (converted.ec != std::errc{} || converted.ptr != end || voice == 0)
+                {
+                    safe->status.setText ("Enter positive numeric voice IDs.", juce::dontSendNotification);
+                    return;
+                }
+                if (std::find (system.voices.begin(), system.voices.end(), voice) == system.voices.end())
+                    system.voices.push_back (voice);
+            }
+            safe->saveScoreSystem (std::move (system));
+        }), true);
+}
+
+bool CompositionLabComponent::saveScoreSystem (guerrero::ScoreSystem system)
+{
+    if (! hasComposition())
+        return false;
+    if (system.name.size() > guerrero::kMaxMetadataStringLength)
+    {
+        status.setText ("The system name exceeds the document's metadata limit.",
+                        juce::dontSendNotification);
+        return false;
+    }
+    auto& systems = document->composition().scoreSystems;
+    const auto hasId = [&systems] (std::uint32_t id)
+    {
+        return std::find_if (systems.begin(), systems.end(),
+                             [id] (const auto& candidate) { return candidate.id == id; });
+    };
+    if (system.id == 0)
+    {
+        system.id = 1;
+        while (hasId (system.id) != systems.end())
+            ++system.id;
+    }
+    const auto id = system.id;
+    const auto found = hasId (id);
+    if (found == systems.end())
+        systems.push_back (std::move (system));
+    else
+        *found = std::move (system);
+    if (! recordDocumentChange ("Save score system"))
+        return false;
+    selectedSystemId = id;
+    refreshAfterEdit();
+    return true;
+}
+
+void CompositionLabComponent::removeSelectedSystem()
+{
+    if (! hasComposition() || selectedSystemId == 0)
+        return;
+    auto& systems = document->composition().scoreSystems;
+    systems.erase (std::remove_if (systems.begin(), systems.end(),
+        [this] (const auto& system) { return system.id == selectedSystemId; }), systems.end());
+    if (recordDocumentChange ("Remove score system"))
+        refreshAfterEdit();
+}
+
+juce::String CompositionLabComponent::compositionData() const
+{
+    if (! hasComposition())
+        return {};
+    const auto saved = guerrero::saveComposition (document->composition());
+    return saved.success ? juce::String (saved.text) : juce::String();
+}
+
+void CompositionLabComponent::showCompositionData()
+{
+    const auto data = compositionData();
+    if (data.isEmpty())
+    {
+        status.setText ("Could not serialize the composition.", juce::dontSendNotification);
+        return;
+    }
+    auto editor = std::make_unique<juce::TextEditor> ("Composition JSON");
+    editor->setMultiLine (true, false);
+    editor->setReadOnly (true);
+    editor->setScrollbarsShown (true);
+    editor->setText (data, false);
+    editor->setCaretPosition (0);
+    editor->setSize (juce::jlimit (320, 900, getWidth() - 48),
+                     juce::jlimit (200, 640, getHeight() - 48));
+    juce::DialogWindow::LaunchOptions options;
+    options.content.setOwned (editor.release());
+    options.dialogTitle = "Composition data";
+    options.componentToCentreAround = this;
+    options.escapeKeyTriggersCloseButton = true;
+    options.useNativeTitleBar = true;
+    options.resizable = true;
+    options.launchAsync();
+}
+
 void CompositionLabComponent::refreshVoiceFilter()
 {
     filterVoices.clear();
@@ -1187,8 +1511,20 @@ void CompositionLabComponent::refreshVoiceFilter()
 
     const auto& composition = document->composition();
     std::set<int> voices;
-    for (const auto& event : composition.events)
-        voices.insert ((int) event.voiceId);
+    if (selectedSystemId == 0)
+    {
+        for (const auto& event : composition.events)
+            voices.insert ((int) event.voiceId);
+    }
+    else
+    {
+        const auto& systems = composition.scoreSystems;
+        const auto found = std::find_if (systems.begin(), systems.end(),
+            [this] (const auto& system) { return system.id == selectedSystemId; });
+        if (found != systems.end())
+            for (const auto voice : found->voices)
+                voices.insert ((int) voice);
+    }
     for (const int voice : voices)
     {
         filterVoices.push_back (voice);
@@ -1220,6 +1556,9 @@ void CompositionLabComponent::refreshMeasureBoxes()
     double end = 0.0;
     for (const auto& event : composition.events)
         end = std::max (end, event.startTime.toDouble() + event.duration.toDouble());
+    if (encapsulateSecondLayerButton.getToggleState())
+        for (const auto& event : composition.secondLayer)
+            end = std::max (end, event.startTime.toDouble() + event.duration.toDouble());
     for (const auto& mass : composition.masses)
         end = std::max (end, mass.startTime.toDouble() + mass.duration.toDouble());
     for (const auto& section : composition.sections)
@@ -1311,6 +1650,8 @@ void CompositionLabComponent::refreshAfterEdit()
     if (! hasComposition())
         return;
     auto& composition = document->composition();
+    if (hasSample && pendingSample.encapsulationSource)
+        hasSample = false;
     voicePanel.setComposition (&composition);
     scoreView.setComposition (&composition);
     // A document change clears any preview: the stale pink outline must not
@@ -1320,7 +1661,7 @@ void CompositionLabComponent::refreshAfterEdit()
     reductionPanel.discardPreview();
     stationPanel.discardPreview();
     scoreView.setPreviewEvents (nullptr);
-    refreshVoiceFilter();
+    refreshScoreSystems();
     refreshMeasureBoxes();
     refreshSegments();
     refreshEvents();
@@ -1434,7 +1775,8 @@ void CompositionLabComponent::paintListBoxItem (int row, juce::Graphics& g,
         juce::String (row + 1) + ". " + juce::String (segment.name)
         + "   src " + juce::String (srcStart, 2) + "-" + juce::String (srcEnd, 2)
         + "  -> " + juce::String (dstStart, 2) + "-" + juce::String (dstEnd, 2)
-        + "   " + juce::String (segment.slotCount) + " slots, "
+        + "   " + juce::String (segment.slotCount)
+        + (segment.encapsulationSource ? " source slots in one, " : " slots, ")
         + (equalMesh ? "equal mesh" : "proportional")
         + "   " + juce::String (poured) + " poured";
     g.drawText (text, 6, 0, width - 10, height,
@@ -1480,9 +1822,16 @@ bool CompositionLabComponent::makeSample (guerrero::Segmentation& sample)
     }
 
     sample = guerrero::Segmentation{};
-    sample.id = 1;
+    std::set<std::uint32_t> usedIds;
     for (const auto& existing : composition.segmentations)
-        sample.id = std::max (sample.id, existing.id + 1);
+        usedIds.insert (existing.id);
+    sample.id = usedIds.empty() ? 1 : *usedIds.rbegin() + 1;
+    if (sample.id == 0)
+    {
+        sample.id = 1;
+        while (usedIds.count (sample.id) != 0)
+            ++sample.id;
+    }
     sample.name = "segment " + std::to_string (sample.id);
     sample.sourceStart = measureBeatStarts[(size_t) (startId - 1)];
     sample.sourceDuration = measureBeatStarts[(size_t) endId] - sample.sourceStart;
@@ -1841,6 +2190,66 @@ void CompositionLabComponent::takeSample()
                     juce::dontSendNotification);
 }
 
+void CompositionLabComponent::encapsulateArea (bool instant)
+{
+    using guerrero::EncapsulationSource;
+    hasSample = false;
+    if (! makeSample (pendingSample))
+        return;
+
+    const auto voice = (guerrero::VoiceId) positionVoiceField.getValue();
+    const auto slot = (std::uint32_t) positionSlotField.getValue();
+    const auto sourceStart = scoreView.positionAtBeat (voice, pendingSample.sourceStart);
+    const auto endTime = pendingSample.sourceStart + pendingSample.sourceDuration;
+    const auto sourceEnd = scoreView.positionAtBeat (voice, endTime);
+    const auto destination = scoreView.positionForSlot (voice, slot);
+    if (! sourceStart || ! sourceEnd || ! destination)
+    {
+        status.setText ("The source or destination is outside the supported score mesh.",
+                        juce::dontSendNotification);
+        return;
+    }
+
+    const auto required = sourceEnd->slot - sourceStart->slot + (endTime == sourceEnd->start ? 0u : 1u);
+    const auto limit = pendingSample.slotCount;
+    if (required > limit)
+    {
+        status.setText ("Encapsulation needs " + juce::String (required)
+                            + " source slots. Limit " + juce::String (limit) + ".",
+                        juce::dontSendNotification);
+        return;
+    }
+
+    pendingSample.name = "encapsulation " + std::to_string (pendingSample.id);
+    pendingSample.destinationStart = destination->start;
+    pendingSample.destinationDuration = destination->duration;
+    pendingSample.slotCount = required;
+    pendingSample.relationship = guerrero::SegmentationRelationship::Proportional;
+    pendingSample.encapsulationSource = encapsulateSecondLayerButton.getToggleState()
+        ? EncapsulationSource::SecondLayer : EncapsulationSource::FirstLayer;
+    if (instant)
+    {
+        hasSample = true;
+        dumpSample();
+        hasSample = false;
+        return;
+    }
+
+    const auto embedded = guerrero::embedSegmentation (document->composition(), pendingSample);
+    if (! embedded.success)
+    {
+        status.setText ("Encapsulation: " + juce::String (embedded.error),
+                        juce::dontSendNotification);
+        return;
+    }
+    hasSample = true;
+    status.setText ("Prepared " + juce::String ((int) embedded.events.size())
+                        + " events in " + juce::String (required)
+                        + " source slots for destination slot " + juce::String (slot)
+                        + ". Preview or dump to the second layer.",
+                    juce::dontSendNotification);
+}
+
 void CompositionLabComponent::dumpSample()
 {
     if (! hasSample || ! hasComposition())
@@ -1858,17 +2267,25 @@ void CompositionLabComponent::dumpSample()
         return;
     }
 
-    guerrero::EventId nextId = 1;
+    guerrero::EventId lastId = 0;
     for (const auto& event : composition.events)
-        nextId = std::max (nextId, event.id + 1);
+        lastId = std::max (lastId, event.id);
     for (const auto& event : composition.secondLayer)
-        nextId = std::max (nextId, event.id + 1);
+        lastId = std::max (lastId, event.id);
+    if (embedded.events.size() > std::numeric_limits<guerrero::EventId>::max() - lastId
+        || embedded.events.size() > guerrero::limits::kMaxSecondLayerEvents - composition.secondLayer.size()
+        || composition.segmentations.size() >= guerrero::limits::kMaxSegmentationsPerComposition)
+    {
+        status.setText ("The pour exceeds the available event IDs or composition limits.",
+                        juce::dontSendNotification);
+        return;
+    }
 
     std::vector<guerrero::EventId> ids;
     ids.reserve (embedded.events.size());
     for (auto mapped : embedded.events)
     {
-        mapped.id = nextId++;
+        mapped.id = ++lastId;
         composition.secondLayer.push_back (mapped);
         ids.push_back (mapped.id);
     }
@@ -1878,15 +2295,24 @@ void CompositionLabComponent::dumpSample()
     // later removal is exact after a reload or an undo/redo restore.
     pendingSample.pouredEventIds = std::move (ids);
     composition.segmentations.push_back (pendingSample);
-    if (! recordDocumentChange ("Dump to second layer"))
+    const bool encapsulated = pendingSample.encapsulationSource.has_value();
+    if (! recordDocumentChange (encapsulated ? "Encapsulate area" : "Dump to second layer"))
         return;
     hasSample = false;
     refreshAfterEdit();
     // The newest pour is the one just added: keep it selected and highlighted.
     if (! composition.segmentations.empty())
         segmentsList.selectRow ((int) composition.segmentations.size() - 1);
-    status.setText ("Poured " + juce::String ((int) pouredCount)
-                        + " events into the second layer.",
+    if (encapsulated)
+    {
+        secondLayerBtn.setToggleState (true, juce::dontSendNotification);
+        scoreView.setShowSecondLayer (true);
+    }
+    status.setText (encapsulated
+                        ? "Encapsulated " + juce::String ((int) pouredCount)
+                              + " events into one second-layer slot."
+                        : "Poured " + juce::String ((int) pouredCount)
+                              + " events into the second layer.",
                     juce::dontSendNotification);
 }
 
@@ -1910,10 +2336,6 @@ void CompositionLabComponent::undoPoured()
     const auto segment = composition.segmentations.back();
     erasePouredEventsForSegment (composition, segment);
     composition.segmentations.pop_back();
-    // Documents written before the ownership link existed: once no segments
-    // remain, no second-layer event can belong to one either.
-    if (composition.segmentations.empty())
-        composition.secondLayer.clear();
 
     if (! recordDocumentChange ("Undo poured"))
     {
@@ -1962,13 +2384,15 @@ void CompositionLabComponent::previewSample()
     }
 
     int exact = 0;
+    const auto& source = sample.encapsulationSource == guerrero::EncapsulationSource::SecondLayer
+        ? composition.secondLayer : composition.events;
     for (const auto& mapped : expanded.events)
     {
         const auto it = std::find_if (
-            composition.events.begin(), composition.events.end(),
+            source.begin(), source.end(),
             [&mapped] (const guerrero::MusicalEvent& original)
             { return original.id == mapped.id; });
-        if (it != composition.events.end() && it->startTime == mapped.startTime
+        if (it != source.end() && it->startTime == mapped.startTime
             && it->duration == mapped.duration)
             ++exact;
     }
@@ -1999,8 +2423,6 @@ void CompositionLabComponent::removeSelectedSegment()
 
     erasePouredEventsForSegment (composition, composition.segmentations[(size_t) index]);
     composition.segmentations.erase (composition.segmentations.begin() + index);
-    if (composition.segmentations.empty())
-        composition.secondLayer.clear();
     if (! recordDocumentChange ("Remove segment"))
     {
         composition.secondLayer = savedSecond;
@@ -2158,6 +2580,668 @@ void CompositionLabComponent::deleteVoice (int voice)
                     juce::dontSendNotification);
 }
 
+bool CompositionLabComponent::commitScorePosition()
+{
+    if (! hasComposition())
+        return false;
+    for (auto* field : {&positionVoiceField, &positionSlotField})
+    {
+        if (field->commit())
+            continue;
+        status.setText (field->getValidationError(), juce::dontSendNotification);
+        return false;
+    }
+    return true;
+}
+
+bool CompositionLabComponent::jumpToSlot (guerrero::VoiceId voice, std::uint32_t slot)
+{
+    if (! hasComposition())
+        return false;
+    const auto position = scoreView.positionForSlot (voice, slot);
+    if (! position)
+    {
+        status.setText ("The slot is outside the supported score range.", juce::dontSendNotification);
+        return false;
+    }
+    positionVoiceField.setValue (voice);
+    positionSlotField.setValue (slot);
+    scoreView.moveEditCursor (*position);
+    status.setText ("Voice " + juce::String ((juce::int64) voice)
+                        + ", slot " + juce::String ((juce::int64) slot)
+                        + " · measure " + juce::String ((int) position->measure + 1)
+                        + ", beat " + juce::String ((int) position->beat + 1)
+                        + ", position " + juce::String ((int) position->subdivision + 1)
+                        + "/" + juce::String ((int) position->subdivisions),
+                    juce::dontSendNotification);
+    return true;
+}
+
+void CompositionLabComponent::showInsertAtSlot()
+{
+    if (! commitScorePosition())
+        return;
+    const auto voice = (guerrero::VoiceId) positionVoiceField.getValue();
+    const auto slot = (std::uint32_t) positionSlotField.getValue();
+    if (! jumpToSlot (voice, slot))
+        return;
+
+    auto* window = new juce::AlertWindow (
+        "Insert note", "Voice " + juce::String ((juce::int64) voice)
+                           + ", slot " + juce::String ((juce::int64) slot),
+        juce::MessageBoxIconType::NoIcon, this);
+    window->addTextEditor ("pitch", "72", "Pitch (quarter tones)");
+    window->addTextEditor ("length", "1", "Length (slots)");
+    window->addTextEditor ("material", "0", "Material ID");
+    window->addTextEditor ("dynamics", "0.8", "Dynamics (0–1)");
+    window->addButton ("Insert", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    window->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    auto safe = juce::Component::SafePointer<CompositionLabComponent> (this);
+    auto dialog = juce::Component::SafePointer<juce::AlertWindow> (window);
+    auto* openedDocument = document;
+    const auto revision = document->revision();
+    window->enterModalState (true, juce::ModalCallbackFunction::create (
+        [safe, dialog, openedDocument, revision, voice, slot] (int result)
+        {
+            if (result != 1 || safe == nullptr || dialog == nullptr || ! safe->hasComposition()
+                || safe->document != openedDocument || safe->document->revision() != revision)
+                return;
+            const auto readNumber = [&dialog] (const char* key, auto& value)
+            {
+                const auto text = dialog->getTextEditorContents (key).trim().toStdString();
+                const auto* end = text.data() + text.size();
+                const auto parsed = std::from_chars (text.data(), end, value);
+                return parsed.ec == std::errc{} && parsed.ptr == end;
+            };
+            int pitch = 0;
+            std::uint32_t length = 0;
+            guerrero::MaterialId material = 0;
+            double dynamics = 0.0;
+            if (! readNumber ("pitch", pitch) || ! readNumber ("length", length)
+                || ! readNumber ("material", material) || ! readNumber ("dynamics", dynamics))
+            {
+                safe->status.setText ("Enter a pitch, positive slot count, material ID and dynamics.",
+                                      juce::dontSendNotification);
+                return;
+            }
+            safe->insertAtSlot (voice, slot, length, pitch, material, dynamics);
+        }), true);
+}
+
+bool CompositionLabComponent::insertAtSlot (guerrero::VoiceId voice, std::uint32_t slot,
+                                            std::uint32_t length, int pitch,
+                                            guerrero::MaterialId material, double dynamics)
+{
+    if (! hasComposition())
+        return false;
+    if (slot == 0 || length == 0 || length - 1 > std::numeric_limits<std::uint32_t>::max() - slot
+        || pitch < 0 || voice == 0 || voice > (guerrero::VoiceId) std::numeric_limits<int>::max()
+        || ! std::isfinite (dynamics) || dynamics < 0.0 || dynamics > 1.0)
+    {
+        status.setText ("Enter a valid score position, duration, pitch and dynamics.",
+                        juce::dontSendNotification);
+        return false;
+    }
+
+    const auto first = scoreView.positionForSlot (voice, slot);
+    const auto last = length == 1 ? first : scoreView.positionForSlot (voice, slot + (length - 1));
+    if (! first || ! last)
+    {
+        status.setText ("The note would extend beyond the supported score range.",
+                        juce::dontSendNotification);
+        return false;
+    }
+    const auto end = last->start + last->duration;
+    auto& events = document->composition().events;
+    guerrero::EventId lastId = 0;
+    for (const auto& event : events)
+    {
+        lastId = std::max (lastId, event.id);
+        if (event.voiceId == voice && ! event.isGraceNote() && event.startTime < end
+            && first->start < event.startTime + event.duration)
+        {
+            status.setText ("That span overlaps an event in the destination voice.",
+                            juce::dontSendNotification);
+            return false;
+        }
+    }
+    if (events.size() >= guerrero::limits::kMaxEventsPerComposition
+        || lastId == std::numeric_limits<guerrero::EventId>::max())
+    {
+        status.setText ("The document has no capacity for another event.", juce::dontSendNotification);
+        return false;
+    }
+
+    guerrero::MusicalEvent event;
+    event.id = lastId + 1;
+    event.voiceId = voice;
+    event.materialId = material;
+    event.startTime = first->start;
+    event.duration = end - first->start;
+    event.pitch = guerrero::QuarterTonePitch {pitch};
+    event.dynamics = dynamics;
+    events.push_back (event);
+    std::stable_sort (events.begin(), events.end(), [] (const auto& a, const auto& b)
+    {
+        return a.startTime < b.startTime;
+    });
+    if (! recordDocumentChange ("Insert note at slot"))
+        return false;
+    refreshAfterEdit();
+    jumpToSlot (voice, slot);
+    status.setText ("Inserted a note at voice " + juce::String ((juce::int64) voice)
+                        + ", slot " + juce::String ((juce::int64) slot) + ".",
+                    juce::dontSendNotification);
+    return true;
+}
+
+std::vector<guerrero::MusicalEvent> CompositionLabComponent::selectedScoreEvents() const
+{
+    if (! hasComposition() || ! scoreView.hasSelection())
+        return {};
+    std::set<guerrero::EventId> firstIds, secondIds;
+    for (const auto& ref : scoreView.selectedEvents())
+        (ref.secondLayer ? secondIds : firstIds).insert (ref.id);
+
+    const auto& composition = document->composition();
+    std::vector<guerrero::MusicalEvent> copied;
+    const auto copyFrom = [&copied] (const auto& events, const auto& ids)
+    {
+        for (const auto& event : events)
+            if (ids.count (event.id) != 0)
+                copied.push_back (event);
+    };
+    copyFrom (composition.events, firstIds);
+    copyFrom (composition.secondLayer, secondIds);
+    std::stable_sort (copied.begin(), copied.end(), [] (const auto& a, const auto& b)
+    {
+        return std::tie (a.startTime, a.voiceId, a.id) < std::tie (b.startTime, b.voiceId, b.id);
+    });
+    return copied;
+}
+
+bool CompositionLabComponent::copyScoreSelection()
+{
+    auto copied = selectedScoreEvents();
+    if (copied.empty())
+        return false;
+    copiedScoreEvents = std::move (copied);
+    pasteScoreButton.setEnabled (true);
+    pasteModifyButton.setEnabled (std::any_of (copiedScoreEvents.begin(), copiedScoreEvents.end(),
+                                               [] (const auto& event) { return ! event.isRest(); }));
+    status.setText ("Copied " + juce::String ((int) copiedScoreEvents.size()) + " score events.",
+                    juce::dontSendNotification);
+    return true;
+}
+
+void CompositionLabComponent::showPasteModify()
+{
+    if (! commitScorePosition() || copiedScoreEvents.empty())
+        return;
+    const auto pitched = std::find_if (copiedScoreEvents.begin(), copiedScoreEvents.end(),
+                                       [] (const auto& event) { return ! event.isRest(); });
+    if (pitched == copiedScoreEvents.end())
+        return;
+    const auto voice = (guerrero::VoiceId) positionVoiceField.getValue();
+    const auto slot = (std::uint32_t) positionSlotField.getValue();
+    if (! jumpToSlot (voice, slot))
+        return;
+
+    auto* window = new juce::AlertWindow (
+        "Paste modify", "Set the pitch of the first copied pitched event at the destination.",
+        juce::MessageBoxIconType::NoIcon, this);
+    window->addTextEditor ("pitch", juce::String (pitched->pitch->value), "Pitch (quarter tones)");
+    window->addButton ("Paste", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    window->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    auto safe = juce::Component::SafePointer<CompositionLabComponent> (this);
+    auto dialog = juce::Component::SafePointer<juce::AlertWindow> (window);
+    auto* openedDocument = document;
+    const auto revision = document->revision();
+    window->enterModalState (true, juce::ModalCallbackFunction::create (
+        [safe, dialog, openedDocument, revision, voice, slot] (int result)
+        {
+            if (result != 1 || safe == nullptr || dialog == nullptr || ! safe->hasComposition()
+                || safe->document != openedDocument || safe->document->revision() != revision)
+                return;
+            const auto text = dialog->getTextEditorContents ("pitch").trim().toStdString();
+            const auto* end = text.data() + text.size();
+            int pitch = 0;
+            const auto parsed = std::from_chars (text.data(), end, pitch);
+            if (parsed.ec != std::errc{} || parsed.ptr != end || pitch < 0)
+            {
+                safe->status.setText ("Enter a non-negative quarter-tone pitch.",
+                                      juce::dontSendNotification);
+                return;
+            }
+            safe->pasteScoreAtSlot (voice, slot, pitch);
+        }), true);
+}
+
+bool CompositionLabComponent::pasteScoreAtSlot (guerrero::VoiceId voice, std::uint32_t slot,
+                                                std::optional<int> pitch)
+{
+    if (! hasComposition() || copiedScoreEvents.empty())
+        return false;
+    const auto destination = scoreView.positionForSlot (voice, slot);
+    if (! destination)
+    {
+        status.setText ("Choose a destination slot in the score.", juce::dontSendNotification);
+        return false;
+    }
+
+    std::int64_t transpose = 0;
+    if (pitch)
+    {
+        const auto firstNote = std::find_if (copiedScoreEvents.begin(), copiedScoreEvents.end(),
+                                             [] (const auto& event) { return ! event.isRest(); });
+        if (*pitch < 0 || firstNote == copiedScoreEvents.end())
+            return false;
+        transpose = (std::int64_t) *pitch - firstNote->pitch->value;
+    }
+
+    auto& events = document->composition().events;
+    auto lastId = guerrero::EventId {0};
+    for (const auto& event : events)
+        lastId = std::max (lastId, event.id);
+    if (copiedScoreEvents.size() > guerrero::limits::kMaxEventsPerComposition - events.size()
+        || copiedScoreEvents.size() > std::numeric_limits<guerrero::EventId>::max() - lastId)
+    {
+        status.setText ("The document has no capacity for the copied events.",
+                        juce::dontSendNotification);
+        return false;
+    }
+
+    const auto sourceStart = copiedScoreEvents.front().startTime;
+    const auto sourceVoice = std::min_element (copiedScoreEvents.begin(), copiedScoreEvents.end(),
+        [] (const auto& a, const auto& b) { return a.voiceId < b.voiceId; })->voiceId;
+    std::vector<guerrero::MusicalEvent> pasted;
+    pasted.reserve (copiedScoreEvents.size());
+    const auto shiftPitch = [transpose] (guerrero::QuarterTonePitch& value)
+    {
+        const auto shifted = value.value + transpose;
+        if (shifted < 0 || shifted > std::numeric_limits<std::int32_t>::max())
+            return false;
+        value.value = (std::int32_t) shifted;
+        return true;
+    };
+    for (auto event : copiedScoreEvents)
+    {
+        const auto mappedVoice = (std::uint64_t) voice + (event.voiceId - sourceVoice);
+        event.startTime = destination->start + (event.startTime - sourceStart);
+        if (mappedVoice > (std::uint64_t) std::numeric_limits<int>::max()
+            || ! event.startTime.isValid() || ! (event.startTime + event.duration).isValid()
+            || (event.pitch && ! shiftPitch (*event.pitch))
+            || ! std::all_of (event.chord.begin(), event.chord.end(), shiftPitch))
+        {
+            status.setText ("The pasted passage would exceed the score's pitch, voice or time limits.",
+                            juce::dontSendNotification);
+            return false;
+        }
+        event.id = ++lastId;
+        event.voiceId = (guerrero::VoiceId) mappedVoice;
+        event.sourceCurveId = guerrero::kInvalidId;
+        event.rhythmicProvenance.reset();
+        pasted.push_back (std::move (event));
+    }
+
+    const juce::String label = pitch ? "Paste modified score events" : "Paste score events";
+    events.insert (events.end(), pasted.begin(), pasted.end());
+    std::stable_sort (events.begin(), events.end(), [] (const auto& a, const auto& b)
+    {
+        return a.startTime < b.startTime;
+    });
+    if (! recordDocumentChange (label))
+        return false;
+    refreshAfterEdit();
+    jumpToSlot (voice, slot);
+    status.setText ("Pasted " + juce::String ((int) pasted.size()) + " score events.",
+                    juce::dontSendNotification);
+    return true;
+}
+
+void CompositionLabComponent::makeSelectedGraceNotes()
+{
+    if (! hasComposition() || ! scoreView.hasSelection())
+        return;
+
+    auto& composition = document->composition();
+    int changed = 0;
+    for (const auto& selection : scoreView.selectedEvents())
+    {
+        auto& events = selection.secondLayer ? composition.secondLayer : composition.events;
+        const auto event = std::find_if (events.begin(), events.end(), [&] (const auto& candidate) {
+            return candidate.id == selection.id;
+        });
+        if (event == events.end() || event->isRest() || event->isGraceNote())
+            continue;
+        event->notationFlags |= guerrero::MusicalEvent::kFlagGraceNote;
+        event->duration = guerrero::RationalBeatTime (0, 1);
+        event->rhythmicProvenance.reset();
+        ++changed;
+    }
+
+    if (changed == 0)
+    {
+        status.setText ("Select a pitched event to make a grace note.", juce::dontSendNotification);
+        return;
+    }
+    if (recordDocumentChange ("Make grace notes"))
+    {
+        refreshAfterEdit();
+        status.setText ("Grace notes created: " + juce::String (changed),
+                        juce::dontSendNotification);
+    }
+}
+
+void CompositionLabComponent::showEnharmony()
+{
+    if (! hasComposition() || ! scoreView.hasSelection())
+        return;
+
+    juce::PopupMenu menu;
+    menu.addItem (1, "Prefer sharps");
+    menu.addItem (2, "Prefer flats");
+    auto safe = juce::Component::SafePointer<CompositionLabComponent> (this);
+    auto* openedDocument = document;
+    const auto revision = document->revision();
+    const auto selection = scoreView.selectedEvents();
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&enharmonyButton),
+        [safe, openedDocument, revision, selection] (int choice)
+        {
+            if (choice == 0 || safe == nullptr || ! safe->hasComposition()
+                || safe->document != openedDocument || safe->document->revision() != revision
+                || safe->scoreView.selectedEvents() != selection)
+                return;
+            safe->setSelectedSpelling (choice == 2);
+        });
+}
+
+bool CompositionLabComponent::setSelectedSpelling (bool preferFlats)
+{
+    if (! hasComposition() || ! scoreView.hasSelection())
+        return false;
+    std::set<guerrero::EventId> firstIds, secondIds;
+    for (const auto& ref : scoreView.selectedEvents())
+        (ref.secondLayer ? secondIds : firstIds).insert (ref.id);
+
+    int changed = 0;
+    auto& composition = document->composition();
+    const auto apply = [&] (auto& events, const auto& ids)
+    {
+        for (auto& event : events)
+        {
+            if (event.isRest() || ids.count (event.id) == 0 || event.prefersFlats() == preferFlats)
+                continue;
+            if (preferFlats)
+                event.notationFlags |= guerrero::MusicalEvent::kFlagPreferFlats;
+            else
+                event.notationFlags &= ~guerrero::MusicalEvent::kFlagPreferFlats;
+            ++changed;
+        }
+    };
+    apply (composition.events, firstIds);
+    apply (composition.secondLayer, secondIds);
+
+    if (changed == 0)
+    {
+        status.setText ("No selected pitched events need that spelling.", juce::dontSendNotification);
+        return false;
+    }
+    if (! recordDocumentChange ("Change enharmonic spelling"))
+        return false;
+    refreshAfterEdit();
+    status.setText ("Changed the spelling of " + juce::String (changed) + " pitched events.",
+                    juce::dontSendNotification);
+    return true;
+}
+
+void CompositionLabComponent::showEraser()
+{
+    if (! hasComposition() || ! scoreView.hasSelection())
+        return;
+
+    juce::PopupMenu menu;
+    menu.addItem ((int) EraseMode::Dynamics, "Erase dynamics");
+    menu.addItem ((int) EraseMode::Articulations, "Erase articulations");
+    menu.addItem ((int) EraseMode::GraceNotes, "Erase grace notes");
+    menu.addSeparator();
+    menu.addItem ((int) EraseMode::ArticulationPhrases, "Erase articulation phrases in selected measures");
+    menu.addItem ((int) EraseMode::ArchitecturalPhrases, "Erase architectural phrases in selected measures");
+    menu.addItem ((int) EraseMode::Expression, "Erase dynamics, articulations and phrase spans");
+    menu.addItem ((int) EraseMode::WholePhrases, "Erase whole phrases touching selected measures");
+    menu.addSeparator();
+    menu.addItem ((int) EraseMode::Events, "Erase all selected events");
+    menu.addItem ((int) EraseMode::FilteredEvents, "Erase events by materials and voices...");
+    auto safe = juce::Component::SafePointer<CompositionLabComponent> (this);
+    auto* openedDocument = document;
+    const auto revision = document->revision();
+    const auto selection = scoreView.selectedEvents();
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&eraserButton),
+        [safe, openedDocument, revision, selection] (int choice)
+        {
+            if (choice == 0 || safe == nullptr || ! safe->hasComposition()
+                || safe->document != openedDocument || safe->document->revision() != revision
+                || safe->scoreView.selectedEvents() != selection)
+                return;
+            const auto mode = static_cast<EraseMode> (choice);
+            if (mode == EraseMode::FilteredEvents)
+                safe->showEraserFilter();
+            else
+                safe->eraseSelected (mode);
+        });
+}
+
+void CompositionLabComponent::showEraserFilter()
+{
+    auto* window = new juce::AlertWindow (
+        "Erase events by materials and voices",
+        "Enter numeric IDs separated by commas or spaces. Leave either list blank to ignore that filter.",
+        juce::MessageBoxIconType::NoIcon, this);
+    window->addTextEditor ("materials", {}, "Material IDs");
+    window->addTextEditor ("voices", {}, "Voice IDs");
+    window->addButton ("Erase matching events", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    window->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    auto safe = juce::Component::SafePointer<CompositionLabComponent> (this);
+    auto dialog = juce::Component::SafePointer<juce::AlertWindow> (window);
+    auto* openedDocument = document;
+    const auto revision = document->revision();
+    const auto selection = scoreView.selectedEvents();
+    window->enterModalState (true, juce::ModalCallbackFunction::create (
+        [safe, dialog, openedDocument, revision, selection] (int result)
+        {
+            if (result != 1 || safe == nullptr || dialog == nullptr || ! safe->hasComposition()
+                || safe->document != openedDocument || safe->document->revision() != revision
+                || safe->scoreView.selectedEvents() != selection)
+                return;
+            safe->eraseSelected (EraseMode::FilteredEvents,
+                                 dialog->getTextEditorContents ("voices"),
+                                 dialog->getTextEditorContents ("materials"));
+        }), true);
+}
+
+bool CompositionLabComponent::eraseSelected (EraseMode mode, const juce::String& voicesText,
+                                              const juce::String& materialsText)
+{
+    if (! hasComposition() || ! scoreView.hasSelection())
+        return false;
+    if (mode == EraseMode::Events)
+    {
+        const auto revision = document->revision();
+        deleteSelectedEvents();
+        return document->revision() != revision;
+    }
+
+    std::set<guerrero::VoiceId> voices;
+    std::set<guerrero::MaterialId> materials;
+    const auto parseIds = [] (const juce::String& text, auto& ids)
+    {
+        const auto tokens = juce::StringArray::fromTokens (text, ", \t\r\n", {});
+        for (const auto& token : tokens)
+        {
+            if (token.isEmpty())
+                continue;
+            typename std::decay_t<decltype (ids)>::value_type id = 0;
+            const auto number = token.toStdString();
+            const auto* end = number.data() + number.size();
+            const auto result = std::from_chars (number.data(), end, id);
+            if (result.ec != std::errc{} || result.ptr != end)
+                return false;
+            ids.insert (id);
+        }
+        return true;
+    };
+    if (mode == EraseMode::FilteredEvents
+        && (! parseIds (voicesText, voices) || ! parseIds (materialsText, materials)
+            || voices.count (0) != 0 || (voices.empty() && materials.empty())))
+    {
+        status.setText ("Enter at least one valid voice or material ID.",
+                        juce::dontSendNotification);
+        return false;
+    }
+
+    std::set<guerrero::EventId> firstIds, secondIds;
+    for (const auto& ref : scoreView.selectedEvents())
+        (ref.secondLayer ? secondIds : firstIds).insert (ref.id);
+
+    const bool clearDynamics = mode == EraseMode::Dynamics || mode == EraseMode::Expression;
+    const bool clearArticulations = mode == EraseMode::Articulations || mode == EraseMode::Expression;
+    const bool clearBothPhrases = mode == EraseMode::WholePhrases || mode == EraseMode::Expression;
+    const bool clearArticulationPhrases = clearBothPhrases || mode == EraseMode::ArticulationPhrases;
+    const bool clearArchitecturalPhrases = clearBothPhrases || mode == EraseMode::ArchitecturalPhrases;
+    const bool clearPhrases = clearArticulationPhrases || clearArchitecturalPhrases;
+    auto composition = document->composition();
+    bool changed = false;
+    std::set<guerrero::RationalBeatTime> onsets;
+
+    auto applyToLayer = [&] (auto& events, const auto& ids, bool secondLayer)
+    {
+        const bool removeEvents = mode == EraseMode::GraceNotes || mode == EraseMode::FilteredEvents;
+        if (removeEvents)
+        {
+            events.erase (std::remove_if (events.begin(), events.end(), [&] (const auto& event)
+            {
+                if (ids.count (event.id) == 0)
+                    return false;
+                const bool remove = mode == EraseMode::GraceNotes ? event.isGraceNote()
+                    : (voices.empty() || voices.count (event.voiceId) != 0)
+                      && (materials.empty() || materials.count (event.materialId) != 0);
+                if (remove)
+                {
+                    changed = true;
+                    if (secondLayer)
+                        forgetPouredEvent (composition, event.id);
+                }
+                return remove;
+            }), events.end());
+            return;
+        }
+
+        for (auto& event : events)
+        {
+            if (ids.count (event.id) == 0)
+                continue;
+
+            if (clearPhrases)
+                onsets.insert (event.startTime);
+            if (clearDynamics && event.hasDynamicMark() && ! event.isRest() && ! event.isGraceNote())
+            {
+                event.notationFlags |= guerrero::MusicalEvent::kFlagHideDynamicMark;
+                changed = true;
+            }
+            if (clearArticulations && event.articulation != 0)
+            {
+                event.articulation = 0;
+                changed = true;
+            }
+
+        }
+    };
+    applyToLayer (composition.events, firstIds, false);
+    applyToLayer (composition.secondLayer, secondIds, true);
+
+    if (clearPhrases && ! onsets.empty() && ! composition.phrases.empty())
+    {
+        std::set<std::uint32_t> touched;
+        std::uint32_t measure = 0;
+        guerrero::RationalBeatTime end (0, 1);
+        for (const auto& onset : onsets)
+        {
+            while (end <= onset && measure < guerrero::limits::kMaxRhythmMeasures)
+            {
+                const auto meter = composition.meterForMeasure (measure++);
+                end = end + guerrero::RationalBeatTime (4 * meter.numerator, meter.denominator);
+            }
+            if (measure > 0 && onset < end)
+                touched.insert (measure - 1);
+        }
+
+        std::set<std::uint32_t> usedIds;
+        for (const auto& phrase : composition.phrases)
+            usedIds.insert (phrase.id);
+        std::uint32_t nextId = 1;
+        std::vector<guerrero::Phrase> kept;
+        for (const auto& phrase : composition.phrases)
+        {
+            auto cut = touched.lower_bound (phrase.startMeasure);
+            const bool eraseKind = phrase.kind == guerrero::PhraseKind::Architectural
+                ? clearArchitecturalPhrases : clearArticulationPhrases;
+            if (! eraseKind || cut == touched.end() || *cut >= phrase.endMeasure)
+            {
+                kept.push_back (phrase);
+                continue;
+            }
+            changed = true;
+            if (mode == EraseMode::WholePhrases)
+                continue;
+
+            bool keptOriginalId = false;
+            const auto keep = [&] (std::uint32_t start, std::uint32_t finish)
+            {
+                if (start >= finish)
+                    return;
+                auto fragment = phrase;
+                if (keptOriginalId)
+                {
+                    while (usedIds.count (nextId) != 0)
+                        ++nextId;
+                    fragment.id = nextId++;
+                }
+                keptOriginalId = true;
+                fragment.startMeasure = start;
+                fragment.endMeasure = finish;
+                kept.push_back (std::move (fragment));
+            };
+            auto start = phrase.startMeasure;
+            for (; cut != touched.end() && *cut < phrase.endMeasure; ++cut)
+            {
+                keep (start, *cut);
+                start = *cut + 1;
+            }
+            keep (start, phrase.endMeasure);
+            if (kept.size() > guerrero::limits::kMaxPhrasesPerComposition)
+            {
+                status.setText ("Erasing would split the phrases beyond the document limit.",
+                                juce::dontSendNotification);
+                return false;
+            }
+        }
+        composition.phrases = std::move (kept);
+    }
+
+    if (! changed)
+    {
+        status.setText ("No matching attributes or events in the selection.",
+                        juce::dontSendNotification);
+        return false;
+    }
+    document->composition() = std::move (composition);
+    if (! recordDocumentChange ("Erase score selection"))
+        return false;
+    refreshAfterEdit();
+    status.setText ("Erased from the score selection.", juce::dontSendNotification);
+    return true;
+}
+
 void CompositionLabComponent::deleteSelectedEvents()
 {
     if (! hasComposition() || ! scoreView.hasSelection())
@@ -2290,6 +3374,9 @@ void CompositionLabComponent::resized()
             redoButton.setBounds (row.take (64));
             recentBox.setBounds (row.take (170));
             voiceFilterBox.setBounds (row.take (110));
+            scoreSystemBox.setBounds (row.take (150));
+            editSystemsButton.setBounds (row.take (90));
+            seeDataButton.setBounds (row.take (92));
             row.gapBefore (met::sectionGap - met::rowGap);
             status.setBounds (row.takeRest (140));
             y += row.finish();
@@ -2327,6 +3414,7 @@ void CompositionLabComponent::resized()
             dynamicsBtn.setBounds (row.take (82, false));
             materialsBtn.setBounds (row.take (82, false));
             measuresBtn.setBounds (row.take (82, false));
+            tempiBtn.setBounds (row.take (62, false));
             massesBtn.setBounds (row.take (72, false));
             sectionsBtn.setBounds (row.take (76, false));
             row.gapBefore (met::wideGap - met::rowGap);
@@ -2339,11 +3427,16 @@ void CompositionLabComponent::resized()
             FlowRow row (juce::Rectangle<int> (left, y, usableWidth, 0),
                          srf::labLayerRow, met::rowGap, met::hairlineGap);
             densityBtn.setBounds (row.take (72, false));
-            phrasesBtn.setBounds (row.take (72, false));
+            architecturalPhrasesBtn.setBounds (row.take (150, false));
+            articulationPhrasesBtn.setBounds (row.take (147, false));
             noteNamesBtn.setBounds (row.take (90, false));
             techniquesBtn.setBounds (row.take (90, false));
+            graceNotesBtn.setBounds (row.take (105, false));
             tupletsBtn.setBounds (row.take (72, false));
-            staffBtn.setBounds (row.take (60, false));
+            tupletMeshBtn.setBounds (row.take (102, false));
+            staffBtn.setBounds (row.take (98, false));
+            verticalStaffBtn.setBounds (row.take (107, false));
+            segmentsBtn.setBounds (row.take (82, false));
             secondLayerBtn.setBounds (row.take (80, false));
             y += row.finish();
         }
@@ -2357,6 +3450,13 @@ void CompositionLabComponent::resized()
             zoomPitchOutButton.setBounds (row.take (58));
             zoomPitchInButton.setBounds (row.take (58));
             resetViewButton.setBounds (row.take (90));
+            positionVoiceField.setBounds (row.take (136, false));
+            positionSlotField.setBounds (row.take (149, false));
+            jumpSlotButton.setBounds (row.take (90, false));
+            insertSlotButton.setBounds (row.take (104, false));
+            copyScoreButton.setBounds (row.take (58, false));
+            pasteScoreButton.setBounds (row.take (63, false));
+            pasteModifyButton.setBounds (row.take (115, false));
             y += row.finish();
         }
 
@@ -2369,6 +3469,7 @@ void CompositionLabComponent::resized()
             slotBox.setBounds (row.take (130));
             relationshipBox.setBounds (row.take (130));
             sampleVoicesEditor.setBounds (row.take (200));
+            encapsulateSecondLayerButton.setBounds (row.take (192));
             y += row.finish();
         }
 
@@ -2385,6 +3486,8 @@ void CompositionLabComponent::resized()
             };
             takeSampleButton.setBounds (row.take (
                 actionWidth (srf::labTakeSampleWidth)));
+            encapsulateAreaButton.setBounds (row.take (177));
+            instantEncapsulateButton.setBounds (row.take (140));
             dumpButton.setBounds (row.take (
                 actionWidth (srf::labDumpWidth)));
             undoPouredButton.setBounds (row.take (
@@ -2394,6 +3497,9 @@ void CompositionLabComponent::resized()
             removeSegmentButton.setBounds (row.take (
                 actionWidth (srf::labRemoveSegmentWidth)));
             deleteEventButton.setBounds (row.take (110));
+            makeGraceButton.setBounds (row.take (135));
+            eraserButton.setBounds (row.take (76));
+            enharmonyButton.setBounds (row.take (112));
             y += row.finish();
         }
 

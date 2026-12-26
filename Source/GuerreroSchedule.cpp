@@ -161,6 +161,8 @@ GuerreroScheduleResult buildGuerreroSchedule (
 
     auto addEvent = [&] (const guerrero::MusicalEvent& event) -> bool
     {
+        if (event.isGraceNote())
+            return true;
         if (! event.startTime.isValid()
             || ! event.duration.isValid()
             || ! (event.duration > guerrero::RationalBeatTime (0, 1)))

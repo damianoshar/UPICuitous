@@ -1,79 +1,25 @@
 #include "ScoreView.h"
+#include "guerrero/core/PieceLimits.h"
 
 #include <algorithm>
 #include <cmath>
+#include <queue>
 #include <set>
 #include <utility>
 
 namespace {
 
-const char* chromaticName (int pitchClass)
+const char* accidentalText (int quarters)
 {
-    static const char* names[12] = {"C", "C#", "D", "D#", "E", "F",
-                                    "F#", "G", "G#", "A", "A#", "B"};
-    return names[pitchClass];
+    static constexpr const char* signs[] = {"b-", "b", "-", "", "+", "#", "#+"};
+    return signs[quarters + 3];
 }
 
-int naturalSemitone (int pitchClass)
+juce::String noteName (int quarterTone, bool preferFlats)
 {
-    static const int natural[12] = {0, 0, 2, 2, 4, 5, 5, 7, 7, 9, 9, 11};
-    return natural[pitchClass];
-}
-
-int stepForNatural (int natural)
-{
-    switch (natural)
-    {
-        case 0:  return 0;   // C
-        case 2:  return 1;   // D
-        case 4:  return 2;   // E
-        case 5:  return 3;   // F
-        case 7:  return 4;   // G
-        case 9:  return 5;   // A
-        case 11: return 6;   // B
-    }
-    return 0;
-}
-
-int positiveMod (int value, int modulus)
-{
-    const int r = value % modulus;
-    return r < 0 ? r + modulus : r;
-}
-
-juce::String noteName (int quarterTone)
-{
-    const double midi = 60.0 + (quarterTone - 72) / 2.0;
-    const int note = static_cast<int> (std::floor (midi));
-    const double fraction = midi - static_cast<double> (note);
-    juce::String name = chromaticName (positiveMod (note, 12));
-    if (fraction >= 0.25)
-        name << "+";
-    name << juce::String (note / 12 - 1);
-    return name;
-}
-
-struct Diatonic
-{
-    int step = 0;
-    int octave = 4;
-    double alter = 0.0;
-};
-
-Diatonic diatonicOf (int quarterTone)
-{
-    const double midi = 60.0 + (quarterTone - 72) / 2.0;
-    const int note = static_cast<int> (std::floor (midi));
-    const double fraction = midi - static_cast<double> (note);
-    const int pitchClass = positiveMod (note, 12);
-    const int natural = naturalSemitone (pitchClass);
-    const int base = note - (pitchClass - natural);
-
-    Diatonic d;
-    d.step = stepForNatural (natural);
-    d.octave = base / 12 - 1;
-    d.alter = static_cast<double> (pitchClass - natural) + fraction;
-    return d;
+    const auto spelling = guerrero::spellQuarterTonePitch ({quarterTone}, preferFlats);
+    return juce::String::charToString (spelling.letter())
+         + accidentalText (spelling.accidentalQuarters) + juce::String (spelling.octave);
 }
 
 } // anonymous namespace
@@ -86,9 +32,190 @@ void ScoreView::setComposition (const guerrero::Composition* newComposition)
     if (changed)
     {
         selection.clear();
+        editCursor.reset();
+        staffHoverX.reset();
         resetView();
     }
+    cacheInferredMesh();
+    cacheMonoDynamics();
     computeExtents();
+    repaint();
+}
+
+void ScoreView::setSystemVoices (std::optional<std::vector<guerrero::VoiceId>> listedVoices)
+{
+    if (listedVoices)
+        std::sort (listedVoices->begin(), listedVoices->end());
+    if (systemVoices == listedVoices)
+        return;
+    systemVoices = std::move (listedVoices);
+    cacheMonoDynamics();
+    clearSelection();
+    computeExtents();
+    repaint();
+}
+
+bool ScoreView::inSystem (guerrero::VoiceId voice) const
+{
+    return ! systemVoices || std::binary_search (systemVoices->begin(), systemVoices->end(), voice);
+}
+
+bool ScoreView::voiceIsVisible (guerrero::VoiceId voice) const
+{
+    return inSystem (voice) && (voiceFilter < 0 || voice == (guerrero::VoiceId) voiceFilter);
+}
+
+void ScoreView::setColourMode (compositionlab::ScoreColourMode mode)
+{
+    if (colourMode == mode)
+        return;
+    colourMode = mode;
+    cacheMonoDynamics();
+    repaint();
+}
+
+void ScoreView::setVoiceFilter (int voice)
+{
+    if (voiceFilter == voice)
+        return;
+    voiceFilter = voice;
+    cacheMonoDynamics();
+    repaint();
+}
+
+void ScoreView::cacheMonoDynamics()
+{
+    monoDynamics.clear();
+    if (composition == nullptr || colourMode != compositionlab::ScoreColourMode::DynamicsMono)
+        return;
+
+    std::vector<const guerrero::MusicalEvent*> notes;
+    for (const auto& event : composition->events)
+        if (event.pitch && ! event.isGraceNote() && voiceIsVisible (event.voiceId)
+            && guerrero::RationalBeatTime (0, 1) < event.duration)
+            notes.push_back (&event);
+    std::sort (notes.begin(), notes.end(), [] (const auto* a, const auto* b)
+               { return a->startTime < b->startTime; });
+
+    // Include all notes starting together, as well as sustained notes that
+    // still sound at the onset. The end of a note is exclusive.
+    struct ActiveNote { double dynamics; guerrero::RationalBeatTime end; };
+    const auto quieter = [] (const auto& a, const auto& b) { return a.dynamics < b.dynamics; };
+    std::priority_queue<ActiveNote, std::vector<ActiveNote>, decltype (quieter)> active (quieter);
+    for (size_t first = 0; first < notes.size();)
+    {
+        const auto onset = notes[first]->startTime;
+        size_t end = first;
+        do
+        {
+            const auto& event = *notes[end++];
+            active.push ({event.dynamics, event.startTime + event.duration});
+        } while (end < notes.size() && notes[end]->startTime == onset);
+
+        while (! active.empty() && active.top().end <= onset)
+            active.pop();
+        if (! active.empty())
+            for (auto i = first; i < end; ++i)
+                monoDynamics.emplace (notes[i]->id, active.top().dynamics);
+        first = end;
+    }
+}
+
+void ScoreView::cacheInferredMesh()
+{
+    inferredMesh.clear();
+    if (composition == nullptr)
+        return;
+    for (const auto& event : composition->events)
+    {
+        if (! event.rhythmicProvenance)
+            continue;
+        for (const auto& component : event.rhythmicProvenance->components)
+        {
+            const auto key = std::make_tuple (event.voiceId, component.measure, component.beat);
+            const auto [count, inserted] = inferredMesh.try_emplace (key, component.subdivisionCount);
+            if (! inserted && count->second != component.subdivisionCount)
+                count->second = 0;
+        }
+    }
+}
+
+std::optional<ScoreView::RhythmAddress> ScoreView::positionForSlot (
+    guerrero::VoiceId voice, std::uint32_t slot) const
+{
+    return resolveRhythmAddress (voice, slot, std::nullopt);
+}
+
+std::optional<ScoreView::RhythmAddress> ScoreView::positionAtBeat (
+    guerrero::VoiceId voice, guerrero::RationalBeatTime time) const
+{
+    return resolveRhythmAddress (voice, 0, time);
+}
+
+std::optional<ScoreView::RhythmAddress> ScoreView::resolveRhythmAddress (
+    guerrero::VoiceId voice, std::uint32_t slot,
+    std::optional<guerrero::RationalBeatTime> time) const
+{
+    using guerrero::RationalBeatTime;
+    if (composition == nullptr || voice == 0
+        || (time ? (! time->isValid() || *time < RationalBeatTime (0, 1)) : slot == 0))
+        return std::nullopt;
+
+    const auto grid = std::find_if (composition->rhythmGrids.begin(),
+                                   composition->rhythmGrids.end(),
+                                   [voice] (const auto& candidate) { return candidate.voiceId == voice; });
+    const auto firstInferred = inferredMesh.lower_bound ({voice, 0, 0});
+    const bool inferVoice = firstInferred != inferredMesh.end()
+                            && std::get<0> (firstInferred->first) == voice;
+    RationalBeatTime measureStart (0, 1);
+    std::uint32_t firstSlot = 1;
+    for (std::uint32_t measure = 0; measure < guerrero::limits::kMaxRhythmMeasures; ++measure)
+    {
+        const auto meter = composition->meterForMeasure (measure);
+        const RationalBeatTime beatDuration (4, meter.denominator);
+        const auto measureEnd = measureStart + beatDuration * RationalBeatTime (meter.numerator, 1);
+        const bool timeInMeasure = time && *time < measureEnd;
+        for (std::uint32_t beat = 0; beat < meter.numerator; ++beat)
+        {
+            std::uint32_t count = 4;
+            if (grid != composition->rhythmGrids.end() && measure < grid->measures.size()
+                && beat < grid->measures[measure].subdivisions.size())
+                count = grid->measures[measure].subdivisions[beat];
+            else if (inferVoice)
+            {
+                const auto inferred = inferredMesh.find ({voice, measure, beat});
+                if (inferred != inferredMesh.end() && inferred->second != 0)
+                    count = inferred->second;
+            }
+
+            if (timeInMeasure || (! time && slot < firstSlot + count))
+            {
+                const auto beatStart = measureStart + beatDuration * RationalBeatTime (beat, 1);
+                if (! time || *time < beatStart + beatDuration)
+                {
+                    const auto step = beatDuration / RationalBeatTime (count, 1);
+                    auto offset = time ? 0u : slot - firstSlot;
+                    if (time)
+                        while (offset + 1 < count
+                               && beatStart + step * RationalBeatTime (offset + 1, 1) <= *time)
+                            ++offset;
+                    return RhythmAddress {firstSlot + offset, measure, beat, offset, count,
+                                          beatStart + step * RationalBeatTime (offset, 1), step};
+                }
+            }
+            firstSlot += count;
+        }
+        measureStart = measureEnd;
+    }
+    return std::nullopt;
+}
+
+void ScoreView::moveEditCursor (const RhythmAddress& position)
+{
+    editCursor = position;
+    computeExtents();
+    viewTimeOffset = position.start.toDouble() / timeEnd - 0.5 / viewTimeZoom;
+    clampView();
     repaint();
 }
 
@@ -170,15 +297,17 @@ int ScoreView::hitEventAt (float x, float y) const
         for (int i = (int) composition->secondLayer.size() - 1; i >= 0; --i)
         {
             const auto& event = composition->secondLayer[(size_t) i];
-            if (voiceFilter >= 0 && (int) event.voiceId != voiceFilter) continue;
-            if (eventRect (event).expanded (2.0f).contains (pos)) return i;
+            if (! voiceIsVisible (event.voiceId)) continue;
+            const auto bounds = eventRect (event);
+            if (! bounds.isEmpty() && bounds.expanded (2.0f).contains (pos)) return i;
         }
     }
     for (int i = (int) composition->events.size() - 1; i >= 0; --i)
     {
         const auto& event = composition->events[(size_t) i];
-        if (voiceFilter >= 0 && (int) event.voiceId != voiceFilter) continue;
-        if (eventRect (event).expanded (2.0f).contains (pos)) return i;
+        if (! voiceIsVisible (event.voiceId)) continue;
+        const auto bounds = eventRect (event);
+        if (! bounds.isEmpty() && bounds.expanded (2.0f).contains (pos)) return i;
     }
     return -1;
 }
@@ -195,9 +324,10 @@ bool ScoreView::findEventAt (juce::Point<float> pos, bool& secondLayer,
         for (int i = (int) composition->secondLayer.size() - 1; i >= 0; --i)
         {
             const auto& event = composition->secondLayer[(size_t) i];
-            if (voiceFilter >= 0 && (int) event.voiceId != voiceFilter)
+            if (! voiceIsVisible (event.voiceId))
                 continue;
-            if (eventRect (event).expanded (4.0f).contains (pos))
+            const auto bounds = eventRect (event);
+            if (! bounds.isEmpty() && bounds.expanded (4.0f).contains (pos))
             {
                 secondLayer = true;
                 index = i;
@@ -208,9 +338,10 @@ bool ScoreView::findEventAt (juce::Point<float> pos, bool& secondLayer,
     for (int i = (int) composition->events.size() - 1; i >= 0; --i)
     {
         const auto& event = composition->events[(size_t) i];
-        if (voiceFilter >= 0 && (int) event.voiceId != voiceFilter)
+        if (! voiceIsVisible (event.voiceId))
             continue;
-        if (eventRect (event).expanded (4.0f).contains (pos))
+        const auto bounds = eventRect (event);
+        if (! bounds.isEmpty() && bounds.expanded (4.0f).contains (pos))
         {
             secondLayer = false;
             index = i;
@@ -226,7 +357,7 @@ juce::Rectangle<float> ScoreView::eventBounds (int index, bool secondLayer) cons
         return {};
     const auto& events = secondLayer ? composition->secondLayer
                                      : composition->events;
-    if (index < 0 || index >= (int) events.size())
+    if (index < 0 || index >= (int) events.size() || ! inSystem (events[(size_t) index].voiceId))
         return {};
     return eventRect (events[(size_t) index]);
 }
@@ -237,7 +368,7 @@ void ScoreView::selectEvent (bool secondLayer, int index, bool toggle)
         return;
     const auto& list = secondLayer ? composition->secondLayer
                                    : composition->events;
-    if (index < 0 || index >= (int) list.size())
+    if (index < 0 || index >= (int) list.size() || ! inSystem (list[(size_t) index].voiceId))
         return;
     const EventRef ref{secondLayer, list[(size_t) index].id};
     if (toggle)
@@ -285,83 +416,42 @@ void ScoreView::computeExtents()
         if (std::isfinite (t) && t > timeEnd)
             timeEnd = t;
     };
+    if (editCursor)
+        addTime ((editCursor->start + editCursor->duration).toDouble());
 
-    for (const auto& event : composition->events)
+    std::vector<int> seen;
+    const auto includePitch = [&] (int value)
     {
-        addTime (event.startTime.toDouble() + event.duration.toDouble());
-        auto includePitch = [&] (int value)
+        if (! havePitch)
         {
-            if (! havePitch)
-            {
-                pitchLo = pitchHi = value;
-                havePitch = true;
-            }
-            else
-            {
-                pitchLo = std::min (pitchLo, value);
-                pitchHi = std::max (pitchHi, value);
-            }
-        };
-        if (event.pitch.has_value())
-            includePitch (event.pitch->value);
-        for (const auto& chordPitch : event.chord)
-            includePitch (chordPitch.value);
-    }
-    for (const auto& event : composition->secondLayer)
-    {
-        addTime (event.startTime.toDouble() + event.duration.toDouble());
-        if (event.pitch.has_value())
-        {
-            if (! havePitch)
-            {
-                pitchLo = pitchHi = event.pitch->value;
-                havePitch = true;
-            }
-            else
-            {
-                pitchLo = std::min (pitchLo, event.pitch->value);
-                pitchHi = std::max (pitchHi, event.pitch->value);
-            }
+            pitchLo = pitchHi = value;
+            havePitch = true;
         }
-        for (const auto& chordPitch : event.chord)
+        else
         {
-            if (! havePitch)
-            {
-                pitchLo = pitchHi = chordPitch.value;
-                havePitch = true;
-            }
-            else
-            {
-                pitchLo = std::min (pitchLo, chordPitch.value);
-                pitchHi = std::max (pitchHi, chordPitch.value);
-            }
+            pitchLo = std::min (pitchLo, value);
+            pitchHi = std::max (pitchHi, value);
         }
-    }
-    if (previewEvents != nullptr)
+    };
+    const auto includeEvents = [&] (const auto& events)
     {
-        for (const auto& event : *previewEvents)
+        for (const auto& event : events)
         {
             addTime (event.startTime.toDouble() + event.duration.toDouble());
-            if (event.pitch.has_value())
-            {
-                if (! havePitch)
-                {
-                    pitchLo = pitchHi = event.pitch->value;
-                    havePitch = true;
-                }
-                else
-                {
-                    pitchLo = std::min (pitchLo, event.pitch->value);
-                    pitchHi = std::max (pitchHi, event.pitch->value);
-                }
-            }
-            for (const auto& chordPitch : event.chord)
-            {
-                pitchLo = std::min (pitchLo, chordPitch.value);
-                pitchHi = std::max (pitchHi, chordPitch.value);
-            }
+            if (! inSystem (event.voiceId))
+                continue;
+            if (! systemVoices)
+                seen.push_back ((int) event.voiceId);
+            if (event.pitch)
+                includePitch (event.pitch->value);
+            for (const auto& pitch : event.chord)
+                includePitch (pitch.value);
         }
-    }
+    };
+    includeEvents (composition->events);
+    includeEvents (composition->secondLayer);
+    if (previewEvents != nullptr)
+        includeEvents (*previewEvents);
     for (const auto& mass : composition->masses)
         addTime (mass.startTime.toDouble() + mass.duration.toDouble());
     for (const auto& section : composition->sections)
@@ -383,27 +473,21 @@ void ScoreView::computeExtents()
     pitchLo -= 2;
     pitchHi += 2;
 
-    std::vector<int> seen;
-    for (const auto& event : composition->events)
-        seen.push_back (static_cast<int> (event.voiceId));
-    for (const auto& event : composition->secondLayer)
-        seen.push_back (static_cast<int> (event.voiceId));
-    if (previewEvents != nullptr)
-        for (const auto& event : *previewEvents)
-            seen.push_back (static_cast<int> (event.voiceId));
+    if (systemVoices)
+        for (const auto voice : *systemVoices)
+            seen.push_back ((int) voice);
     std::sort (seen.begin(), seen.end());
     seen.erase (std::unique (seen.begin(), seen.end()), seen.end());
     voices = std::move (seen);
 
     double t = 0.0;
-    for (uint32_t measure = 0; t < timeEnd + 1.0e-9 && measure < 100000; ++measure)
+    for (uint32_t measure = 0; t < timeEnd + 1.0e-9
+                              && measure < guerrero::limits::kMaxRhythmMeasures; ++measure)
     {
         measureStarts.push_back (t);
         const guerrero::ResolvedMeter meter = composition->meterForMeasure (measure);
         t += 4.0 * static_cast<double> (meter.numerator)
              / static_cast<double> (meter.denominator);
-        if (measureStarts.size() > 2000)
-            break;
     }
 
     // Drop selected events that disappeared after an edit.
@@ -453,7 +537,138 @@ juce::Rectangle<float> ScoreView::plotArea() const
 {
     auto r = getLocalBounds().toFloat().reduced (8.0f);
     r.removeFromBottom (38.0f);
+    if (showTempi)
+        r.removeFromTop (20.0f);
+    const auto staff = verticalStaffArea();
+    if (! staff.isEmpty())
+        r.removeFromRight (staff.getWidth() + 6.0f);
     return r;
+}
+
+juce::Rectangle<float> ScoreView::verticalStaffArea() const
+{
+    if (! showVerticalStaff)
+        return {};
+    auto area = getLocalBounds().toFloat().reduced (8.0f);
+    area.removeFromBottom (38.0f);
+    if (area.getWidth() < 224.0f || area.getHeight() < 85.0f)
+        return {};
+    return area.removeFromRight (juce::jlimit (88.0f, 132.0f, area.getWidth() * 0.24f));
+}
+
+guerrero::RationalBeatTime ScoreView::verticalStaffBeat() const
+{
+    if (staffHoverX)
+    {
+        const auto plot = plotArea();
+        if (*staffHoverX >= plot.getX() && *staffHoverX < plot.getRight())
+        {
+            const auto time = timeEnd * (viewTimeOffset
+                + (*staffHoverX - plot.getX()) / (plot.getWidth() * viewTimeZoom));
+            const auto ticks = std::llround (std::clamp (time, 0.0, 9.0e12) * 1.0e6);
+            return {ticks, 1000000};
+        }
+    }
+    if (editCursor)
+        return editCursor->start;
+    if (! selection.empty())
+    {
+        const auto& ref = selection.back();
+        const auto& events = ref.secondLayer ? composition->secondLayer : composition->events;
+        const auto event = std::find_if (events.begin(), events.end(), [&ref] (const auto& candidate)
+                                         { return candidate.id == ref.id; });
+        if (event != events.end())
+            return event->startTime;
+    }
+    return {};
+}
+
+std::vector<std::pair<int, bool>> ScoreView::verticalStaffNotesAt (guerrero::RationalBeatTime beat) const
+{
+    std::set<std::pair<int, bool>> notes;
+    if (composition == nullptr)
+        return {};
+    const auto collect = [&] (const auto& events)
+    {
+        for (const auto& event : events)
+        {
+            if (! event.pitch || ! voiceIsVisible (event.voiceId) || beat < event.startTime)
+                continue;
+            const bool active = event.isGraceNote()
+                ? showGraceNotes && event.startTime == beat
+                : beat < event.startTime + event.duration;
+            if (! active)
+                continue;
+            const auto spelling = event.prefersFlats();
+            notes.emplace (event.pitch->value, spelling);
+            for (const auto tone : event.chord)
+                notes.emplace (tone.value, spelling);
+        }
+    };
+    collect (composition->events);
+    if (showSecondLayer)
+        collect (composition->secondLayer);
+    return {notes.begin(), notes.end()};
+}
+
+void ScoreView::drawVerticalStaff (juce::Graphics& g) const
+{
+    const auto area = verticalStaffArea();
+    if (area.isEmpty())
+        return;
+    juce::Graphics::ScopedSaveState clip (g);
+    g.reduceClipRegion (area.toNearestInt());
+    g.setColour (juce::Colour (0xff151820));
+    g.fillRect (area);
+    g.setColour (juce::Colour (0xff414756));
+    g.drawRect (area, 1.0f);
+
+    const auto beat = verticalStaffBeat();
+    const auto notes = verticalStaffNotesAt (beat);
+    g.setColour (juce::Colour (0xffd0d4de));
+    g.setFont (juce::Font (juce::FontOptions (12.0f)));
+    g.drawText ("Beat " + juce::String (beat.toDouble() + 1.0, 3),
+                area.withHeight (22.0f).toNearestInt(), juce::Justification::centred);
+    const auto music = area.withTrimmedTop (26.0f).reduced (8.0f, 6.0f);
+    const auto step = juce::jmin (9.0f, music.getHeight() / 46.0f);
+    const auto y = [&](int line) { return music.getCentreY() + step * (28.0f - (float) line); };
+    for (const int bottom : {18, 30})
+        for (int line = bottom; line <= bottom + 8; line += 2)
+        {
+            g.setColour (juce::Colour (0xff657184));
+            g.drawHorizontalLine (juce::roundToInt (y (line)), music.getX(), music.getRight());
+        }
+    g.setColour (juce::Colour (0xffb3becf));
+    for (const auto& [clef, line] : {std::pair {"F", 24}, std::pair {"G", 32}})
+        g.drawText (clef, (int) music.getX(), (int) y (line) - 7, 13, 14,
+                    juce::Justification::centred);
+
+    const float headX = music.getCentreX() + 8.0f;
+    int lastLine = -100;
+    bool offset = false;
+    for (const auto& [pitch, flats] : notes)
+    {
+        const auto written = guerrero::spellQuarterTonePitch ({pitch}, flats);
+        const int line = written.octave * 7 + written.step;
+        const auto py = y (line);
+        if (py < music.getY() || py > music.getBottom())
+            continue;
+        offset = line <= lastLine + 1 && ! offset;
+        lastLine = line;
+        const auto x = headX + (offset ? 10.0f : 0.0f);
+        g.setColour (juce::Colour (0xffd0d4de));
+        if (line == 28 || line < 17 || line > 39)
+        {
+            const auto bottom = line == 28 ? 28 : juce::jmin (line + (line % 2), 40);
+            const auto top = line == 28 ? 28 : juce::jmax (16, line - (line % 2));
+            for (int ledger = bottom; ledger <= top; ledger += 2)
+                g.drawHorizontalLine (juce::roundToInt (y (ledger)), x - 8.0f, x + 8.0f);
+        }
+        g.fillEllipse (x - 5.0f, py - 2.5f, 10.0f, 5.0f);
+        if (written.accidentalQuarters != 0)
+            g.drawText (accidentalText (written.accidentalQuarters),
+                        (int) x - 23, (int) py - 7, 17, 14, juce::Justification::centredRight);
+    }
 }
 
 float ScoreView::xForTime (double beats) const
@@ -499,9 +714,9 @@ float ScoreView::staffBottomLine (int voice) const
     return top + staffBandHeight() * 0.72f;
 }
 
-float ScoreView::staffY (int quarterTone, int voice) const
+float ScoreView::staffY (int quarterTone, int voice, bool preferFlats) const
 {
-    const Diatonic d = diatonicOf (quarterTone);
+    const auto d = guerrero::spellQuarterTonePitch ({quarterTone}, preferFlats);
     const int diatonic = d.octave * 7 + d.step;
     return staffBottomLine (voice)
            - static_cast<float> (diatonic - 30) * (staffLineGap() * 0.5f);
@@ -516,11 +731,24 @@ juce::Rectangle<float> ScoreView::eventRect (const guerrero::MusicalEvent& event
     const float x1 = xForTime (end);
     const float width = juce::jmax (2.0f, x1 - x0);
 
+    if (event.isGraceNote())
+    {
+        if (! showGraceNotes || event.isRest() || x0 < plot.getX() || x0 > plot.getRight())
+            return {};
+        const int voice = (int) event.voiceId;
+        const float laneHeight = plot.getHeight() / (float) juce::jmax (size_t {1}, voices.size());
+        const float y = showStaff ? staffY (event.pitch->value, voice, event.prefersFlats())
+            : showPitch ? yForPitch (event.pitch->value)
+                        : plot.getY() + ((float) voiceIndex (voice) + 0.5f) * laneHeight;
+        const float left = x0 >= plot.getX() + 10.0f ? x0 - 10.0f : x0 + 1.0f;
+        return {left, y - 6.0f, 9.0f, 10.0f};
+    }
+
     if (showStaff)
     {
         const int voice = static_cast<int> (event.voiceId);
         const float y = event.pitch.has_value()
-                            ? staffY (event.pitch->value, voice)
+                            ? staffY (event.pitch->value, voice, event.prefersFlats())
                             : staffBottomLine (voice) - 2.0f * staffLineGap();
         return { x0 - 5.0f, y - 4.0f, 10.0f, 8.0f };
     }
@@ -541,13 +769,54 @@ juce::Rectangle<float> ScoreView::eventRect (const guerrero::MusicalEvent& event
     return { x0, laneY + (laneHeight - height) * 0.5f, width, height };
 }
 
+void ScoreView::drawGraceNote (juce::Graphics& g, const guerrero::MusicalEvent& event,
+                               juce::Colour colour, bool selected) const
+{
+    const auto box = eventRect (event);
+    if (box.isEmpty())
+        return;
+
+    const auto drawHead = [&] (float y, const guerrero::QuarterTonePitch& pitch)
+    {
+        g.fillEllipse (box.getX(), y - 1.5f, 6.0f, 4.0f);
+        g.drawLine (box.getX() + 5.0f, y + 1.0f, box.getX() + 5.0f, y - 5.0f, 1.0f);
+        g.drawLine (box.getX() + 2.0f, y, box.getX() + 8.0f, y - 4.0f, 1.0f);
+        if (showStaff)
+        {
+            const auto spelling = guerrero::spellQuarterTonePitch (pitch, event.prefersFlats());
+            if (spelling.accidentalQuarters != 0)
+            {
+                g.setFont (juce::Font (juce::FontOptions (10.0f)));
+                g.drawText (accidentalText (spelling.accidentalQuarters),
+                            (int) box.getX() - 13, (int) y - 6, 12, 12,
+                            juce::Justification::centredRight, false);
+            }
+        }
+    };
+    g.setColour (colour);
+    drawHead (box.getCentreY() + 1.0f, *event.pitch);
+    if (showStaff || showPitch)
+        for (const auto& pitch : event.chord)
+            drawHead (showStaff ? staffY (pitch.value, (int) event.voiceId, event.prefersFlats())
+                                : yForPitch (pitch.value), pitch);
+    if (selected)
+    {
+        g.setColour (juce::Colour (0xffffd060));
+        g.drawRect (box, 1.0f);
+    }
+}
+
 juce::Colour ScoreView::eventColour (const guerrero::MusicalEvent& event,
                                      juce::Colour fallback) const
 {
+    double dynamics = event.dynamics;
+    if (colourMode == compositionlab::ScoreColourMode::DynamicsMono)
+        if (const auto level = monoDynamics.find (event.id); level != monoDynamics.end())
+            dynamics = level->second;
     return compositionlab::scoreEventColour (
         colourMode, (int) event.materialId,
         event.pitch.has_value() ? (int) event.pitch->value : -1,
-        (int) event.voiceId, event.dynamics, event.duration.toDouble(),
+        (int) event.voiceId, dynamics, event.duration.toDouble(),
         showMaterials, fallback);
 }
 
@@ -555,11 +824,13 @@ juce::String ScoreView::eventText (const guerrero::MusicalEvent& event) const
 {
     juce::String s;
     s << "v" << static_cast<int> (event.voiceId) << "  ";
+    if (event.isGraceNote())
+        s << "grace  ";
     if (event.pitch.has_value())
     {
-        s << noteName (event.pitch->value) << " (" << (int) event.pitch->value << ")";
+        s << noteName (event.pitch->value, event.prefersFlats()) << " (" << (int) event.pitch->value << ")";
         for (const auto& chordPitch : event.chord)
-            s << " + " << noteName (chordPitch.value)
+            s << " + " << noteName (chordPitch.value, event.prefersFlats())
               << " (" << (int) chordPitch.value << ")";
         s << "  ";
     }
@@ -567,80 +838,19 @@ juce::String ScoreView::eventText (const guerrero::MusicalEvent& event) const
         s << "rest  ";
     s << "start " << juce::String (event.startTime.toDouble(), 3)
       << "  dur " << juce::String (event.duration.toDouble(), 3)
-      << "  dyn " << juce::String (event.dynamics, 2)
-      << "  mat " << (int) event.materialId;
+      << "  dyn " << juce::String (event.dynamics, 2);
+    if (! event.hasDynamicMark())
+        s << " (unmarked)";
+    s << "  mat " << (int) event.materialId;
     if (event.articulation != 0 || event.flags != 0)
         s << "  art " << (int) event.articulation << " flags " << (int) event.flags;
 
-    // The rhythmic address: measure, beat, the beat's subdivision count, the
-    // position inside it, and the mesh-wide slot. The mesh comes from the
-    // voice's persisted rhythm grid; without one a 4-per-beat mesh is assumed.
-    if (! measureStarts.empty() && event.startTime.isValid())
+    if (const auto address = positionAtBeat (event.voiceId, event.startTime))
     {
-        const double start = event.startTime.toDouble();
-        size_t measure = 0;
-        while (measure + 1 < measureStarts.size()
-               && measureStarts[measure + 1] <= start + 1.0e-9)
-            ++measure;
-
-        const auto meter = composition->meterForMeasure ((uint32_t) measure);
-        const double beatLength = 4.0 / (double) meter.denominator;
-        const double intoMeasure = start - measureStarts[measure];
-        int beat = (int) std::floor (intoMeasure / beatLength);
-        beat = juce::jlimit (0, (int) meter.numerator - 1, beat);
-        const double intoBeat = intoMeasure - (double) beat * beatLength;
-
-        const guerrero::RhythmGrid* grid = nullptr;
-        for (const auto& candidate : composition->rhythmGrids)
-            if (candidate.voiceId == event.voiceId)
-                grid = &candidate;
-
-        std::vector<int> counts ((size_t) meter.numerator, 4);
-        if (grid != nullptr)
-        {
-            for (const auto& measureGrid : grid->measures)
-                if (measureGrid.measure == (uint32_t) measure)
-                    for (size_t i = 0;
-                         i < counts.size() && i < measureGrid.subdivisions.size();
-                         ++i)
-                        counts[i] = (int) measureGrid.subdivisions[i];
-        }
-        else if (event.rhythmicProvenance.has_value())
-        {
-            for (const auto& component : event.rhythmicProvenance->components)
-                if (component.measure == (uint32_t) measure
-                    && component.beat < counts.size())
-                    counts[component.beat] = (int) component.subdivisionCount;
-        }
-
-        const int count = counts[(size_t) beat];
-        int subdivision = (int) std::floor (intoBeat / beatLength * count);
-        subdivision = juce::jlimit (0, count - 1, subdivision);
-
-        int accumulated = 0;
-        for (size_t m = 0; m < measure; ++m)
-        {
-            int total = 0;
-            bool haveTotal = false;
-            if (grid != nullptr)
-                for (const auto& measureGrid : grid->measures)
-                    if (measureGrid.measure == (uint32_t) m)
-                    {
-                        for (const uint32_t value : measureGrid.subdivisions)
-                            total += (int) value;
-                        haveTotal = true;
-                    }
-            if (! haveTotal)
-                total = (int) composition->meterForMeasure ((uint32_t) m).numerator * 4;
-            accumulated += total;
-        }
-        for (int b = 0; b < beat; ++b)
-            accumulated += counts[(size_t) b];
-
-        s << "  m" << (int) measure << " b" << beat << " figu " << count
-          << " pos " << (subdivision + 1) << "  slot " << (subdivision + 1)
-          << "/" << count << "  acc " << accumulated
-          << "  gral " << (accumulated + 1);
+        s << "  m" << (int) address->measure + 1 << " b" << (int) address->beat + 1
+          << " figu " << (int) address->subdivisions
+          << " pos " << (int) address->subdivision + 1
+          << "  gral " << (int) address->slot;
     }
     return s;
 }
@@ -653,7 +863,7 @@ void ScoreView::drawStaff (juce::Graphics& g) const
     for (size_t vi = 0; vi < voices.size(); ++vi)
     {
         const int voice = voices[vi];
-        if (voiceFilter >= 0 && voice != voiceFilter)
+        if (! voiceIsVisible ((guerrero::VoiceId) voice))
             continue;
 
         const float bottom = staffBottomLine (voice);
@@ -684,8 +894,13 @@ void ScoreView::drawStaff (juce::Graphics& g) const
             const auto& event = composition->events[i];
             if (static_cast<int> (event.voiceId) != voice)
                 continue;
-            if (voiceFilter >= 0 && voice != voiceFilter)
+
+            if (event.isGraceNote())
+            {
+                drawGraceNote (g, event, eventColour (event, juce::Colour (0xffd0d4de)),
+                               isSelected (false, event.id));
                 continue;
+            }
 
             const float x = xForTime (event.startTime.toDouble());
             if (x < plot.getX() - 10.0f || x > plot.getRight() + 10.0f)
@@ -699,20 +914,20 @@ void ScoreView::drawStaff (juce::Graphics& g) const
                 continue;
             }
 
-            const Diatonic d = diatonicOf (event.pitch->value);
+            const auto d = guerrero::spellQuarterTonePitch (*event.pitch, event.prefersFlats());
             const int diatonic = d.octave * 7 + d.step;
             const float y = bottom - static_cast<float> (diatonic - 30) * (gap * 0.5f);
 
             juce::Colour colour = eventColour (event,
                                                juce::Colour (0xffd0d4de));
-            if (showDynamics
-                && colourMode != compositionlab::ScoreColourMode::Dynamics)
+            if (showDynamics && event.hasDynamicMark()
+                && ! compositionlab::usesDynamicsColour (colourMode))
                 colour = colour.withMultipliedBrightness (
                     0.5f + 0.5f * (float) juce::jlimit (0.0, 1.0, event.dynamics));
 
             auto drawHead = [&] (int quarterTone, bool chordNote)
             {
-                const Diatonic note = diatonicOf (quarterTone);
+                const auto note = guerrero::spellQuarterTonePitch ({quarterTone}, event.prefersFlats());
                 const int line = note.octave * 7 + note.step;
                 const float headY =
                     bottom - static_cast<float> (line - 30) * (gap * 0.5f);
@@ -734,13 +949,10 @@ void ScoreView::drawStaff (juce::Graphics& g) const
                     g.drawLine (x + 4.0f, headY, x + 4.0f,
                                 headY - gap * 2.6f, 1.2f);
 
-                if (note.alter > 0.0)
+                if (note.accidentalQuarters != 0)
                 {
-                    const juce::String accidental =
-                        note.alter >= 1.5 ? "#+"
-                        : note.alter >= 1.0 ? "#" : "+";
                     g.setFont (juce::Font (juce::FontOptions (11.0f)));
-                    g.drawText (accidental, (int) x - 16, (int) headY - 7,
+                    g.drawText (accidentalText (note.accidentalQuarters), (int) x - 16, (int) headY - 7,
                                 12, 14, juce::Justification::centredLeft, false);
                 }
             };
@@ -823,7 +1035,7 @@ void ScoreView::paint (juce::Graphics& g)
         }
     }
 
-    if (showTuplets && ! showStaff)
+    if ((showTuplets || showTupletMesh) && ! showStaff)
     {
         std::set<std::pair<uint32_t, uint32_t>> drawn;
         auto drawBeat = [&] (uint32_t measure, uint32_t beat, uint32_t count)
@@ -839,32 +1051,39 @@ void ScoreView::paint (juce::Graphics& g)
             const double beatStart =
                 measureStarts[measure]
                 + static_cast<double> (beat) * beatLength;
-            for (uint32_t s = 1; s < count; ++s)
+            if (showTupletMesh)
             {
-                const double t = beatStart
-                    + static_cast<double> (s) / (double) count * beatLength;
                 g.setColour (juce::Colour (0x44ffffff));
-                g.drawVerticalLine ((int) xForTime (t),
-                                    plot.getBottom() - 14.0f,
-                                    plot.getBottom() - 2.0f);
+                for (uint32_t s = 1; s < count; ++s)
+                {
+                    const double t = beatStart
+                        + static_cast<double> (s) / (double) count * beatLength;
+                    g.drawVerticalLine ((int) xForTime (t),
+                                        plot.getBottom() - 14.0f,
+                                        plot.getBottom() - 2.0f);
+                }
             }
-            g.setColour (juce::Colour (0x88d8dbe4));
-            g.setFont (juce::Font (juce::FontOptions (10.0f)));
-            g.drawText (juce::String ((int) count),
-                        (int) xForTime (beatStart) + 2,
-                        (int) plot.getY() + 22, 24, 11,
-                        juce::Justification::centredLeft, false);
+            if (showTuplets)
+            {
+                g.setColour (juce::Colour (0x88d8dbe4));
+                g.setFont (juce::Font (juce::FontOptions (10.0f)));
+                g.drawText (juce::String ((int) count),
+                            (int) xForTime (beatStart) + 2,
+                            (int) plot.getY() + 22, 24, 11,
+                            juce::Justification::centredLeft, false);
+            }
         };
 
         for (const auto& grid : composition->rhythmGrids)
-            for (const auto& measureGrid : grid.measures)
-                for (size_t beat = 0; beat < measureGrid.subdivisions.size(); ++beat)
-                    drawBeat (measureGrid.measure, (uint32_t) beat,
-                              measureGrid.subdivisions[beat]);
+            if (inSystem (grid.voiceId))
+                for (const auto& measureGrid : grid.measures)
+                    for (size_t beat = 0; beat < measureGrid.subdivisions.size(); ++beat)
+                        drawBeat (measureGrid.measure, (uint32_t) beat,
+                                  measureGrid.subdivisions[beat]);
 
         for (const auto& event : composition->events)
         {
-            if (! event.rhythmicProvenance.has_value())
+            if (! inSystem (event.voiceId) || ! event.rhythmicProvenance.has_value())
                 continue;
             for (const auto& component : event.rhythmicProvenance->components)
                 drawBeat (component.measure, component.beat,
@@ -937,9 +1156,9 @@ void ScoreView::paint (juce::Graphics& g)
                             1.0f);
             }
 
-            const double slot = (destX1 - destX0)
-                                / (double) juce::jmax (1u, segment.slotCount);
-            for (uint32_t s = 0; s < segment.slotCount; ++s)
+            const auto destinationSlots = segment.encapsulationSource ? 1u : segment.slotCount;
+            const double slot = (destX1 - destX0) / (double) juce::jmax (1u, destinationSlots);
+            for (uint32_t s = 0; s < destinationSlots; ++s)
             {
                 const float x = destX0 + (float) s * (float) slot;
                 g.setColour (juce::Colour (selected ? 0xcc9cc8ff : 0x6680b0ff));
@@ -949,18 +1168,21 @@ void ScoreView::paint (juce::Graphics& g)
         }
     }
 
-    if (showPhrases)
+    if (showArchitecturalPhrases || showArticulationPhrases)
     {
         for (const auto& phrase : composition->phrases)
         {
+            const bool architectural =
+                phrase.kind == guerrero::PhraseKind::Architectural;
+            if (architectural ? ! showArchitecturalPhrases : ! showArticulationPhrases)
+                continue;
+
             const double start = phrase.startMeasure < measureStarts.size()
                                      ? measureStarts[phrase.startMeasure] : timeEnd;
             const double end = phrase.endMeasure < measureStarts.size()
                                    ? measureStarts[phrase.endMeasure] : timeEnd;
             const float x0 = xForTime (start);
             const float x1 = xForTime (end);
-            const bool architectural =
-                phrase.kind == guerrero::PhraseKind::Architectural;
             const float h = architectural ? 6.0f : 4.0f;
             const float y = plot.getBottom() - (architectural ? 21.0f : 13.0f);
             g.setColour (juce::Colour (architectural ? 0x66ffd080 : 0x6680d0ff));
@@ -982,6 +1204,8 @@ void ScoreView::paint (juce::Graphics& g)
         size_t maxCount = 0;
         for (const auto& event : composition->events)
         {
+            if (! inSystem (event.voiceId))
+                continue;
             const double t = event.startTime.toDouble();
             for (size_t m = 0; m < measureStarts.size(); ++m)
             {
@@ -1019,8 +1243,15 @@ void ScoreView::paint (juce::Graphics& g)
         for (size_t i = 0; i < composition->events.size(); ++i)
         {
             const auto& event = composition->events[i];
-            if (voiceFilter >= 0 && (int) event.voiceId != voiceFilter)
+            if (! voiceIsVisible (event.voiceId))
                 continue;
+
+            if (event.isGraceNote())
+            {
+                drawGraceNote (g, event, eventColour (event, juce::Colour (0xff8fd0a0)),
+                               isSelected (false, event.id));
+                continue;
+            }
 
             const auto r = eventRect (event);
             if (r.isEmpty())
@@ -1028,8 +1259,8 @@ void ScoreView::paint (juce::Graphics& g)
 
             juce::Colour colour = eventColour (event,
                                                juce::Colour (0xff8fd0a0));
-            if (showDynamics
-                && colourMode != compositionlab::ScoreColourMode::Dynamics)
+            if (showDynamics && event.hasDynamicMark()
+                && ! compositionlab::usesDynamicsColour (colourMode))
                 colour = colour.withMultipliedBrightness (
                     0.45f + 0.55f * (float) juce::jlimit (0.0, 1.0, event.dynamics));
 
@@ -1091,9 +1322,15 @@ void ScoreView::paint (juce::Graphics& g)
         };
         for (const auto& event : composition->secondLayer)
         {
-            if (voiceFilter >= 0 && (int) event.voiceId != voiceFilter)
+            if (! voiceIsVisible (event.voiceId))
                 continue;
             const bool owned = ownedBySelected (event.id);
+            if (event.isGraceNote())
+            {
+                drawGraceNote (g, event, owned ? juce::Colour (0xffffc060) : layerColour,
+                               isSelected (true, event.id));
+                continue;
+            }
 
             if (showStaff)
             {
@@ -1103,7 +1340,7 @@ void ScoreView::paint (juce::Graphics& g)
                 const int voice = (int) event.voiceId;
                 if (event.pitch.has_value())
                 {
-                    const float y = staffY (event.pitch->value, voice);
+                    const float y = staffY (event.pitch->value, voice, event.prefersFlats());
                     g.setColour (owned ? juce::Colour (0xffffc060) : layerColour);
                     g.drawEllipse (x - 4.5f, y - 3.0f, 10.0f, 6.0f,
                                    owned ? 2.0f : 1.4f);
@@ -1142,8 +1379,14 @@ void ScoreView::paint (juce::Graphics& g)
         const juce::Colour previewColour (0xffff78c8);
         for (const auto& event : *previewEvents)
         {
-            if (voiceFilter >= 0 && (int) event.voiceId != voiceFilter)
+            if (! voiceIsVisible (event.voiceId))
                 continue;
+
+            if (event.isGraceNote())
+            {
+                drawGraceNote (g, event, previewColour, false);
+                continue;
+            }
 
             if (showStaff)
             {
@@ -1153,7 +1396,7 @@ void ScoreView::paint (juce::Graphics& g)
                 if (event.pitch.has_value())
                 {
                     const float y = staffY (event.pitch->value,
-                                            (int) event.voiceId);
+                                            (int) event.voiceId, event.prefersFlats());
                     g.setColour (previewColour);
                     g.drawEllipse (x - 4.5f, y - 3.0f, 10.0f, 6.0f, 1.2f);
                 }
@@ -1174,7 +1417,41 @@ void ScoreView::paint (juce::Graphics& g)
         }
     }
 
+    if (editCursor)
+    {
+        const auto x = xForTime (editCursor->start.toDouble());
+        g.setColour (juce::Colour (0xff80baff));
+        g.drawVerticalLine ((int) x, plot.getY(), plot.getBottom());
+        g.fillRect (x - 3.0f, plot.getBottom() - 6.0f, 7.0f, 6.0f);
+    }
+
     } // M41 view clip
+
+    if (showVerticalStaff)
+        drawVerticalStaff (g);
+
+    if (showTempi)
+    {
+        const auto ruler = plot.withY (plot.getY() - 20.0f).withHeight (20.0f);
+        juce::Graphics::ScopedSaveState clipState (g);
+        g.reduceClipRegion (ruler.toNearestInt());
+        g.setColour (juce::Colour (0xffd0d4de));
+        g.setFont (juce::Font (juce::FontOptions (12.0f)));
+        for (const auto& tempo : composition->tempoMap)
+        {
+            const float x = xForTime (tempo.beatPosition.toDouble());
+            if (x < ruler.getX() || x >= ruler.getRight())
+                continue;
+
+            const auto label = juce::String::fromUTF8 ("\xe2\x99\xa9") + " = "
+                               + juce::String (tempo.bpm, 1);
+            g.drawVerticalLine ((int) x, ruler.getBottom() - 5.0f, ruler.getBottom());
+            const int labelLeft = x + 84.0f <= ruler.getRight()
+                ? (int) x + 3 : (int) x - 84;
+            g.drawText (label, labelLeft, (int) ruler.getY(), 81, 16,
+                        juce::Justification::centredLeft, false);
+        }
+    }
 
     auto readout = getLocalBounds().removeFromBottom (34).reduced (8, 3).toFloat();
     g.setColour (juce::Colour (0xff101014));
@@ -1242,14 +1519,15 @@ void ScoreView::paint (juce::Graphics& g)
 
 void ScoreView::mouseMove (const juce::MouseEvent& e)
 {
+    staffHoverX = plotArea().contains (e.position) ? std::optional<float> (e.position.x) : std::nullopt;
     hoveredEvent = -1;
-    if (composition != nullptr)
+    if (composition != nullptr && staffHoverX)
     {
         const auto pos = e.getPosition().toFloat();
         for (size_t i = 0; i < composition->events.size(); ++i)
         {
             const auto& event = composition->events[i];
-            if (voiceFilter >= 0 && (int) event.voiceId != voiceFilter)
+            if (! voiceIsVisible (event.voiceId))
                 continue;
             if (eventRect (event).contains (pos))
             {
@@ -1263,6 +1541,7 @@ void ScoreView::mouseMove (const juce::MouseEvent& e)
 
 void ScoreView::mouseExit (const juce::MouseEvent&)
 {
+    staffHoverX.reset();
     hoveredEvent = -1;
     repaint();
 }
@@ -1548,6 +1827,19 @@ void ScoreView::mouseWheelMove (const juce::MouseEvent& e,
 bool ScoreView::keyPressed (const juce::KeyPress& key)
 {
     const int code = key.getKeyCode();
+    if (key.getModifiers().isCommandDown())
+    {
+        if ((code == 'C' || code == 'c') && hasSelection() && onCopySelection != nullptr)
+        {
+            onCopySelection();
+            return true;
+        }
+        if ((code == 'V' || code == 'v') && onPasteSelection != nullptr)
+        {
+            onPasteSelection();
+            return true;
+        }
+    }
     if (code == juce::KeyPress::escapeKey && hasSelection())
     {
         clearSelection();

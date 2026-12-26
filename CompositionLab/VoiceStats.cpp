@@ -71,8 +71,11 @@ std::vector<VoiceStat> computeVoiceStats (
 
         acc.dynamicsSum += event.dynamics;
         acc.materials.insert ((int) event.materialId);
-        acc.edges.emplace_back (start, +1);
-        acc.edges.emplace_back (end, -1);
+        if (! event.isGraceNote())
+        {
+            acc.edges.emplace_back (start, +1);
+            acc.edges.emplace_back (end, -1);
+        }
 
         if (! event.pitch.has_value())
         {

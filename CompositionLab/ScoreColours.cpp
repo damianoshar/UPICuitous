@@ -57,7 +57,8 @@ juce::String scoreColourModeName (ScoreColourMode mode)
         case ScoreColourMode::Material: return "Material";
         case ScoreColourMode::Pitch:    return "Pitch";
         case ScoreColourMode::Voice:    return "Voice";
-        case ScoreColourMode::Dynamics: return "Dynamics";
+        case ScoreColourMode::Dynamics: return "Dynamics (poly)";
+        case ScoreColourMode::DynamicsMono: return "Dynamics (mono)";
         case ScoreColourMode::Duration: return "Duration";
     }
     return "Material";
@@ -76,6 +77,7 @@ juce::Colour scoreEventColour (ScoreColourMode mode, int materialId, int pitch,
         case ScoreColourMode::Voice:
             return voiceColour (voiceId);
         case ScoreColourMode::Dynamics:
+        case ScoreColourMode::DynamicsMono:
             return dynamicsColour (dynamics);
         case ScoreColourMode::Duration:
             return durationColour (duration);

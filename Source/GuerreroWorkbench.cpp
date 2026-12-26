@@ -197,29 +197,40 @@ namespace upic
             return s;
         }
 
+        juce::String formatSegment (const guerrero::Segmentation& seg)
+        {
+            auto name = juce::String (seg.name);
+            if (seg.encapsulationSource)
+            {
+                name = name.replaceCharacters (" ,\t\r\n", "_____");
+                if (name.isEmpty())
+                    name = "encapsulation";
+            }
+            juce::String s;
+            s << juce::String (seg.id) << " " << name << " "
+              << (seg.relationship == guerrero::SegmentationRelationship::EqualMesh
+                      ? "equalmesh" : "proportional")
+              << " " << (int) seg.slotCount << " "
+              << juce::String (seg.sourceStart.toDouble(), 6) << " "
+              << juce::String (seg.sourceDuration.toDouble(), 6) << " "
+              << juce::String (seg.destinationStart.toDouble(), 6) << " "
+              << juce::String (guerrero::resolvedDestinationDuration (seg)
+                                   .toDouble(), 6);
+            for (const auto voice : seg.sourceVoices)
+                s << " " << (int) voice;
+            return s;
+        }
+
         juce::String formatSegments (const guerrero::Composition& c)
         {
             juce::String s;
             for (const auto& seg : c.segmentations)
-            {
-                s << (int) seg.id << " " << juce::String (seg.name) << " "
-                  << (seg.relationship == guerrero::SegmentationRelationship::EqualMesh
-                          ? "equalmesh" : "proportional")
-                  << " " << (int) seg.slotCount << " "
-                  << juce::String (seg.sourceStart.toDouble(), 6) << " "
-                  << juce::String (seg.sourceDuration.toDouble(), 6) << " "
-                  << juce::String (seg.destinationStart.toDouble(), 6) << " "
-                  << juce::String (guerrero::resolvedDestinationDuration (seg)
-                                       .toDouble(), 6);
-                for (const auto voice : seg.sourceVoices)
-                    s << " " << (int) voice;
-                s << "\n";
-            }
+                s << formatSegment (seg) << "\n";
             return s;
         }
 
         bool parseEventFields (const juce::String& text, guerrero::MusicalEvent& event,
-                               juce::String& error)
+                               juce::String& error, bool grace = false)
         {
             juce::StringArray tokens;
             tokens.addTokens (text, " ,\t", "");
@@ -245,9 +256,9 @@ namespace upic
 
             const double start = tokens[0].getDoubleValue();
             const double duration = tokens[1].getDoubleValue();
-            if (start < 0.0 || ! (duration > 0.0))
+            if (start < 0.0 || duration < 0.0)
             {
-                error = "the event span must start at or after zero and be positive";
+                error = "the event start and duration must be non-negative";
                 return false;
             }
 
@@ -282,6 +293,13 @@ namespace upic
                 }
                 event.flags = (std::uint32_t) juce::jmax (0, tokens[5].getIntValue());
             }
+            if (grace ? (duration != 0.0 || event.isRest()) : duration == 0.0)
+            {
+                error = "a grace note needs pitch and zero duration; other events need positive duration";
+                return false;
+            }
+            if (grace)
+                event.notationFlags = guerrero::MusicalEvent::kFlagGraceNote;
 
             // Optional chord pitches follow the technique slots and are
             // ascending quarter tones above the primary pitch.
@@ -1572,6 +1590,7 @@ namespace upic
                 .canonical();
         };
 
+        const auto& existingSegments = document->composition().segmentations;
         std::vector<guerrero::Segmentation> segments;
         for (const auto& line : juce::StringArray::fromLines (text))
         {
@@ -1580,6 +1599,21 @@ namespace upic
             tokens.removeEmptyStrings();
             if (tokens.isEmpty())
                 continue;
+            const auto encapsulation = std::find_if (
+                existingSegments.begin(), existingSegments.end(), [&tokens] (const auto& segment)
+                { return segment.encapsulationSource && tokens[0] == juce::String (segment.id); });
+            if (encapsulation != existingSegments.end())
+            {
+                if (line.trim() != formatSegment (*encapsulation)
+                    || std::any_of (segments.begin(), segments.end(), [&encapsulation] (const auto& segment)
+                                    { return segment.id == encapsulation->id; }))
+                {
+                    error = "Use the Composition Lab to remove or replace an encapsulation.";
+                    return false;
+                }
+                segments.push_back (*encapsulation);
+                continue;
+            }
             if (tokens.size() < 8)
             {
                 error = "a segment line is id name relationship slots srcStart srcDur dstStart dstDur [voices]";
@@ -1666,6 +1700,15 @@ namespace upic
             segments.push_back (std::move (segment));
         }
 
+        for (const auto& existing : existingSegments)
+            if (existing.encapsulationSource
+                && std::none_of (segments.begin(), segments.end(), [&existing] (const auto& segment)
+                                 { return segment.id == existing.id; }))
+            {
+                error = "Use the Composition Lab to remove or replace an encapsulation.";
+                return false;
+            }
+
         std::string failure;
         if (! document->editComposition (
                 [segments] (guerrero::Composition& c, std::string& why) mutable
@@ -1675,6 +1718,8 @@ namespace upic
                     // ownership; a redefined one starts without it.
                     for (auto& segment : segments)
                     {
+                        if (segment.encapsulationSource)
+                            continue;
                         const auto it = std::find_if (
                             c.segmentations.begin(), c.segmentations.end(),
                             [&segment] (const guerrero::Segmentation& old)
@@ -2912,7 +2957,8 @@ namespace upic
             for (const auto& existing : document->composition().events)
             {
                 const auto existingEnd = existing.startTime + existing.duration;
-                if (event.startTime < existingEnd && existing.startTime < newEnd)
+                if (! event.isGraceNote() && ! existing.isGraceNote()
+                    && event.startTime < existingEnd && existing.startTime < newEnd)
                 {
                     error = "the event overlaps an existing event";
                     return false;
@@ -2975,7 +3021,8 @@ namespace upic
         }
 
         guerrero::MusicalEvent edited;
-        if (! parseEventFields (fields, edited, error))
+        if (! parseEventFields (fields, edited, error,
+                                document->composition().events[(size_t) index].isGraceNote()))
             return false;
 
         {
@@ -2986,7 +3033,8 @@ namespace upic
                 if ((int) i == index)
                     continue;
                 const auto existingEnd = events[i].startTime + events[i].duration;
-                if (edited.startTime < existingEnd && events[i].startTime < editedEnd)
+                if (! edited.isGraceNote() && ! events[i].isGraceNote()
+                    && edited.startTime < existingEnd && events[i].startTime < editedEnd)
                 {
                     error = "the event overlaps an existing event";
                     return false;
@@ -3002,6 +3050,8 @@ namespace upic
                 event.startTime = edited.startTime;
                 event.duration = edited.duration;
                 event.pitch = edited.pitch;
+                if (event.dynamics != edited.dynamics)
+                    event.notationFlags &= ~guerrero::MusicalEvent::kFlagHideDynamicMark;
                 event.dynamics = edited.dynamics;
                 event.articulation = edited.articulation;
                 event.flags = edited.flags;

@@ -3599,6 +3599,25 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
                          && doc.composition().segmentations[0].pouredEventIds.empty(),
                      "Guerrero layers: a redefined segment drops its poured ownership",
                      error);
+            auto encapsulated = owned;
+            auto& folded = encapsulated.segmentations.front();
+            folded.name = "fold over";
+            folded.encapsulationSource = guerrero::EncapsulationSource::SecondLayer;
+            folded.destinationDuration = guerrero::RationalBeatTime (1, 7);
+            doc.setComposition (encapsulated);
+            t.check (wb.applySegments ("1 fold_over proportional 16 0.000000 2.000000 4.000000 0.142857 1",
+                                       error)
+                         && doc.composition().segmentations.front().encapsulationSource
+                             == guerrero::EncapsulationSource::SecondLayer
+                         && doc.composition().segmentations.front().destinationDuration
+                             == guerrero::RationalBeatTime (1, 7)
+                         && doc.composition().segmentations.front().pouredEventIds
+                             == folded.pouredEventIds
+                         && doc.composition().segmentations.front().name == folded.name,
+                     "Guerrero layers: applying the segment table preserves exact encapsulations", error);
+            t.check (! wb.applySegments ("", error)
+                         && doc.composition().segmentations.size() == 1,
+                     "Guerrero layers: encapsulation removal stays in the Lab", error);
             doc.setComposition (owned);
         }
         t.check (wb.clearSecondLayer (error)

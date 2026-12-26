@@ -328,12 +328,14 @@ Station3DPanel::Station3DPanel()
     importButton.onClick = [this] { importPassage(); };
     loadButton.onClick = [this] { loadFile(); };
     saveButton.onClick = [this] { saveFile(); };
-    geometryButton.setTooltip ("Import or export OBJ/ASCII PLY station points");
+    geometryButton.setTooltip ("Import or export OBJ, ASCII PLY or Max coll station points");
     geometryButton.onClick = [this]
     {
         juce::PopupMenu menu;
         menu.addItem (1, "Import 3D file (OBJ/PLY)...");
         menu.addItem (2, "Export 3D file (OBJ/PLY)...");
+        menu.addItem (3, "Import Max coll...");
+        menu.addItem (4, "Export Max coll...");
         menu.showMenuAsync (
             juce::PopupMenu::Options().withTargetComponent (&geometryButton),
             [this] (int result)
@@ -342,6 +344,10 @@ Station3DPanel::Station3DPanel()
                     importGeometryFile();
                 else if (result == 2)
                     exportGeometryFile();
+                else if (result == 3)
+                    loadFile (true);
+                else if (result == 4)
+                    saveFile (true);
             });
     };
     addAndMakeVisible (geometryButton);
@@ -1052,22 +1058,25 @@ void Station3DPanel::undo()
     status.setText ("Undo uses the document history.", juce::dontSendNotification);
 }
 
-void Station3DPanel::loadFile()
+void Station3DPanel::loadFile (bool collOnly)
 {
     chooser = std::make_unique<juce::FileChooser> (
-        "Load a 3D station file", juce::File(), "*.station3d;*.json");
+        collOnly ? "Import a Max coll trajectory" : "Load a 3D station file",
+        juce::File(), collOnly ? "*.coll" : "*.station3d;*.json");
     chooser->launchAsync (
         juce::FileBrowserComponent::openMode
             | juce::FileBrowserComponent::canSelectFiles,
-        [this] (const juce::FileChooser& fileChooser)
+        [this, collOnly] (const juce::FileChooser& fileChooser)
         {
             const auto file = fileChooser.getResult();
             if (! file.existsAsFile())
                 return;
             guerrero::station::StationModel loaded;
             std::string error;
-            if (! guerrero::station::loadStationModel (
-                    file.loadFileAsString().toStdString(), loaded, error))
+            const auto text = file.loadFileAsString().toStdString();
+            const bool valid = collOnly ? guerrero::station::loadStationColl (text, loaded, error)
+                                        : guerrero::station::loadStationModel (text, loaded, error);
+            if (! valid)
             {
                 status.setText ("Load failed: " + juce::String (error),
                                 juce::dontSendNotification);
@@ -1090,29 +1099,37 @@ void Station3DPanel::loadFile()
             if (hadPreview)
                 notifyPreviewChanged();
             requestPreview();
+            if (collOnly)
+                status.setText ("Imported " + file.getFileName(), juce::dontSendNotification);
         });
 }
 
-void Station3DPanel::saveFile()
+void Station3DPanel::saveFile (bool coll)
 {
-    if (! hasModel)
+    if (! hasModel || (coll && model.points.empty()))
     {
         status.setText ("Import or load a station model first.",
                         juce::dontSendNotification);
         return;
     }
+    const auto suggested = coll
+        ? juce::File::getSpecialLocation (juce::File::userDocumentsDirectory)
+              .getChildFile ("trajectory.coll")
+        : juce::File();
     chooser = std::make_unique<juce::FileChooser> (
-        "Save the 3D station file", juce::File(), "*.station3d");
+        coll ? "Export a Max coll trajectory" : "Save the 3D station file",
+        suggested, coll ? "*.coll" : "*.station3d");
     chooser->launchAsync (
         juce::FileBrowserComponent::saveMode
             | juce::FileBrowserComponent::canSelectFiles
             | juce::FileBrowserComponent::warnAboutOverwriting,
-        [this] (const juce::FileChooser& fileChooser)
+        [this, coll] (const juce::FileChooser& fileChooser)
         {
             const auto file = fileChooser.getResult();
             if (file == juce::File())
                 return;
-            const auto text = guerrero::station::saveStationModel (model);
+            const auto text = coll ? guerrero::station::saveStationColl (model)
+                                   : guerrero::station::saveStationModel (model);
             if (! file.replaceWithText (juce::String::fromUTF8 (text.c_str())))
             {
                 status.setText ("Could not write " + file.getFullPathName(),
@@ -1134,43 +1151,53 @@ void Station3DPanel::importGeometryFile()
         [this] (const juce::FileChooser& fileChooser)
         {
             const auto file = fileChooser.getResult();
-            if (! file.existsAsFile())
-                return;
-            const auto text = file.loadFileAsString().toStdString();
-            std::vector<guerrero::geometry::Point3> points;
-            std::string error;
-            const bool ply = file.hasFileExtension ("ply");
-            const bool ok = ply
-                ? guerrero::geometry::parsePlyPoints (text, points, error)
-                : guerrero::geometry::parseObjPoints (text, points, error);
-            if (! ok)
-            {
-                status.setText ("3D import failed: " + juce::String (error),
-                                juce::dontSendNotification);
-                return;
-            }
-
-            const bool hadPreview = previewActive;
-            previewScheduler.cancel();
-            baseModel = guerrero::station::modelFromPoints (points);
-            model = baseModel;
-            hasModel = true;
-            previewActive = false;
-            previewValid = false;
-            previewResult = {};
-            polyphonyOverrideArmed = false;
-            polyphonyReport = {};
-            resetFilters();
-            resetTransform();
-            view.setModel (&model);
-            updateInfo();
-            if (hadPreview)
-                notifyPreviewChanged();
-            status.setText ("Imported " + juce::String ((int) points.size())
-                                + " points from " + file.getFileName(),
-                            juce::dontSendNotification);
-            requestPreview();
+            if (file != juce::File())
+                loadGeometryFile (file);
         });
+}
+
+bool Station3DPanel::loadGeometryFile (const juce::File& file)
+{
+    const auto text = file.loadFileAsString().toStdString();
+    std::vector<guerrero::geometry::Point3> points;
+    std::string error;
+    const bool ok = file.hasFileExtension ("ply")
+        ? guerrero::geometry::parsePlyPoints (text, points, error)
+        : guerrero::geometry::parseObjPoints (text, points, error);
+    if (! ok)
+    {
+        status.setText ("3D import failed: " + juce::String (error),
+                        juce::dontSendNotification);
+        return false;
+    }
+
+    loadGeometryPoints (points, file.getFileName());
+    return true;
+}
+
+void Station3DPanel::loadGeometryPoints (const std::vector<guerrero::geometry::Point3>& points,
+                                        const juce::String& source)
+{
+    const bool hadPreview = previewActive;
+    previewScheduler.cancel();
+    baseModel = guerrero::station::modelFromPoints (points);
+    model = baseModel;
+    hasModel = true;
+    previewActive = false;
+    previewValid = false;
+    previewResult = {};
+    polyphonyOverrideArmed = false;
+    polyphonyReport = {};
+    resetFilters();
+    resetTransform();
+    view.setModel (&model);
+    updateInfo();
+    if (hadPreview)
+        notifyPreviewChanged();
+    status.setText ("Imported " + juce::String ((int) points.size())
+                        + " points from " + source,
+                    juce::dontSendNotification);
+    requestPreview();
 }
 
 void Station3DPanel::exportGeometryFile()

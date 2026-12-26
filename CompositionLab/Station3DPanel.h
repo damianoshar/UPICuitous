@@ -49,6 +49,8 @@ public:
     void applyToroidal();
     void applyPerspectiveExtra();
     void importGeometryFile();
+    void loadGeometryPoints (const std::vector<guerrero::geometry::Point3>& points,
+                             const juce::String& source);
     void exportGeometryFile();
 
     std::function<void()> onPreviewChanged;
@@ -95,6 +97,7 @@ public:
     }
     double getNumberForTest (const juce::String& key) const;
     bool importSelectionForTest() { importPassage(); return hasModel; }
+    bool importObjectForTest (const juce::File& file) { return loadGeometryFile (file); }
     void previewBackForTest() { previewBack(); }
     void flushPreviewForTest() { previewScheduler.flush(); }
     void sendToDocumentForTest() { sendToDocument(); }
@@ -107,8 +110,9 @@ public:
 
 private:
     void importPassage();
-    void loadFile();
-    void saveFile();
+    void loadFile (bool collOnly = false);
+    bool loadGeometryFile (const juce::File& file);
+    void saveFile (bool coll = false);
     bool applyTransform();
     bool refreshModelFromTransform (std::string& error);
     void resetFilters();

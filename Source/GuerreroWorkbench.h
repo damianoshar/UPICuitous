@@ -480,7 +480,7 @@ namespace upic
         // Events + material assignment (structured event form)
         juce::ComboBox eventBox, materialBox;
         compositionlab::ui::LabNumberField eventStartField {"Start", 0.0, 1000000.0, 0.25, 6, "beats"};
-        compositionlab::ui::LabNumberField eventDurationField {"Duration", 0.000001, 1000000.0, 0.25, 6, "beats"};
+        compositionlab::ui::LabNumberField eventDurationField {"Duration", 0.0, 1000000.0, 0.25, 6, "beats"};
         compositionlab::ui::LabChoiceField eventPitchMode {"Pitch"};
         compositionlab::ui::LabNumberField eventPitchField {"Pitch", -1000000.0, 1000000.0, 1.0, 0, "q.t."};
         compositionlab::ui::LabNumberField eventDynamicsField {"Dynamics", 0.0, 1.0, 0.1, 2};

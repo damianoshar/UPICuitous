@@ -28,6 +28,7 @@
 #include "UpicLookAndFeel.h"
 
 #include <functional>
+#include <limits>
 #include <utility>
 #include <vector>
 
@@ -130,6 +131,18 @@ public:
     bool takeSampleForTest() { takeSample(); return hasSample; }
     void dumpSampleForTest() { dumpSample(); }
     void undoPouredForTest() { undoPoured(); }
+    void encapsulateForTest (int startMeasure, int endMeasure, int limit,
+                             int voice, std::uint32_t slot, bool secondLayer, bool instant)
+    {
+        encapsulateSecondLayerButton.setToggleState (secondLayer, juce::dontSendNotification);
+        refreshMeasureBoxes();
+        startMeasureBox.setSelectedId (startMeasure, juce::dontSendNotification);
+        endMeasureBox.setSelectedId (endMeasure, juce::dontSendNotification);
+        slotBox.setSelectedId (limit, juce::dontSendNotification);
+        positionVoiceField.setValue (voice);
+        positionSlotField.setValue (slot);
+        encapsulateArea (instant);
+    }
     bool removeSelectedSegmentForTest()
     {
         const int before = segmentCountForTest();
@@ -191,6 +204,27 @@ public:
         deleteSelectedEvents();
         return ! scoreView.hasSelection();
     }
+    void makeSelectedGraceNotesForTest() { makeSelectedGraceNotes(); }
+    bool setSelectedSpellingForTest (bool preferFlats) { return setSelectedSpelling (preferFlats); }
+    enum class EraseMode
+    {
+        Events = 1, Dynamics, Articulations, GraceNotes, ArticulationPhrases,
+        ArchitecturalPhrases, Expression, WholePhrases, FilteredEvents
+    };
+    bool eraseSelectedForTest (EraseMode mode, const juce::String& voices = {},
+                               const juce::String& materials = {})
+    {
+        return eraseSelected (mode, voices, materials);
+    }
+    bool jumpToSlotForTest (guerrero::VoiceId voice, std::uint32_t slot)
+    { return jumpToSlot (voice, slot); }
+    bool insertAtSlotForTest (guerrero::VoiceId voice, std::uint32_t slot,
+                              std::uint32_t length, int pitch)
+    { return insertAtSlot (voice, slot, length, pitch, 0, 0.8); }
+    bool copyScoreSelectionForTest() { return copyScoreSelection(); }
+    bool pasteScoreAtSlotForTest (guerrero::VoiceId voice, std::uint32_t slot,
+                                  std::optional<int> pitch = {})
+    { return pasteScoreAtSlot (voice, slot, pitch); }
     bool selectSecondLayerEventInScoreForTest (int index)
     {
         if (! hasComposition() || index < 0
@@ -248,6 +282,9 @@ public:
     Station3DPanel& stationPanelForTest() noexcept { return stationPanel; }
     ExportPanel& exportPanelForTest() noexcept { return exportPanel; }
     ScoreView& scoreViewForTest() noexcept { return scoreView; }
+    bool saveScoreSystem (guerrero::ScoreSystem system);
+    void selectScoreSystem (std::uint32_t id);
+    juce::String compositionData() const;
 
     bool keyPressed (const juce::KeyPress& key) override;
 
@@ -266,6 +303,10 @@ private:
     };
 
     void refreshVoiceFilter();
+    void refreshScoreSystems();
+    void showSystemEditor (std::uint32_t id);
+    void removeSelectedSystem();
+    void showCompositionData();
     void refreshMeasureBoxes();
     void refreshSegments();
     void refreshEvents();
@@ -283,12 +324,30 @@ private:
     void undoPoured();
     void deleteSelectedEvent (bool secondLayer, guerrero::EventId id);
     void deleteSelectedEvents();
+    void makeSelectedGraceNotes();
+    void showEraser();
+    void showEnharmony();
+    bool setSelectedSpelling (bool preferFlats);
+    void showEraserFilter();
+    bool eraseSelected (EraseMode mode, const juce::String& voices = {},
+                        const juce::String& materials = {});
+    bool commitScorePosition();
+    bool jumpToSlot (guerrero::VoiceId voice, std::uint32_t slot);
+    void showInsertAtSlot();
+    bool insertAtSlot (guerrero::VoiceId voice, std::uint32_t slot, std::uint32_t length,
+                       int pitch, guerrero::MaterialId material, double dynamics);
+    bool copyScoreSelection();
+    std::vector<guerrero::MusicalEvent> selectedScoreEvents() const;
+    void showPasteModify();
+    bool pasteScoreAtSlot (guerrero::VoiceId voice, std::uint32_t slot,
+                           std::optional<int> pitch);
     void removeSelectedFirstLayerEvents();
     void clearFirstLayerEvents();
     void deleteVoice (int voice);
     void previewSample();
     void removeSelectedSegment();
     bool makeSample (guerrero::Segmentation& sample);
+    void encapsulateArea (bool instant);
     bool recordDocumentChange (const juce::String& label);
     void syncDocumentViews (bool clearPreview);
     void refreshAfterHistory (const juce::String& message);
@@ -315,13 +374,29 @@ private:
     juce::TextButton undoButton {"Undo"};
     juce::TextButton redoButton {"Redo"};
     juce::TextButton takeSampleButton {"Take sample"};
+    juce::TextButton encapsulateAreaButton {"Encapsulate delimiting area"};
+    juce::TextButton instantEncapsulateButton {"Instant encapsulate"};
+    juce::ToggleButton encapsulateSecondLayerButton {"Second layer encapsulates"};
     juce::TextButton dumpButton {"Dump to second layer"};
     juce::TextButton undoPouredButton {"Undo poured"};
     juce::TextButton previewButton {"Preview"};
     juce::TextButton removeSegmentButton {"Remove"};
     juce::TextButton deleteEventButton {"Delete event"};
+    juce::TextButton makeGraceButton {"Make grace note"};
+    juce::TextButton eraserButton {"Eraser..."};
+    juce::TextButton enharmonyButton {"Enharmony..."};
     juce::TextButton zoomTimeOutButton {"T -"};
     juce::TextButton zoomTimeInButton {"T +"};
+    compositionlab::ui::LabNumberField positionVoiceField {
+        "Voice", 1.0, (double) std::numeric_limits<int>::max(), 1.0, 0};
+    compositionlab::ui::LabNumberField positionSlotField {
+        "Slot", 1.0, (double) std::numeric_limits<std::uint32_t>::max(), 1.0, 0};
+    juce::TextButton jumpSlotButton {"Go to slot"};
+    juce::TextButton insertSlotButton {"Insert note..."};
+    juce::TextButton copyScoreButton {"Copy"};
+    juce::TextButton pasteScoreButton {"Paste"};
+    juce::TextButton pasteModifyButton {"Paste modify..."};
+    std::vector<guerrero::MusicalEvent> copiedScoreEvents;
     juce::TextButton zoomPitchOutButton {"P -"};
     juce::TextButton zoomPitchInButton {"P +"};
     juce::TextButton resetViewButton {"Reset view"};
@@ -345,13 +420,23 @@ private:
     juce::ToggleButton massesBtn {"Masses"};
     juce::ToggleButton sectionsBtn {"Sections"};
     juce::ToggleButton densityBtn {"Density"};
-    juce::ToggleButton phrasesBtn {"Phrases"};
+    juce::ToggleButton architecturalPhrasesBtn {"Architectural phrases"};
+    juce::ToggleButton articulationPhrasesBtn {"Articulation phrases"};
     juce::ToggleButton noteNamesBtn {"Note names"};
     juce::ToggleButton techniquesBtn {"Techniques"};
+    juce::ToggleButton graceNotesBtn {"Grace notes"};
     juce::ToggleButton tupletsBtn {"Tuplets"};
-    juce::ToggleButton staffBtn {"Staff"};
+    juce::ToggleButton tupletMeshBtn {"Tuplet mesh"};
+    juce::ToggleButton staffBtn {"Voice staff"};
+    juce::ToggleButton verticalStaffBtn {"Vertical staff"};
+    juce::ToggleButton segmentsBtn {"Segments"};
+    juce::ToggleButton tempiBtn {"Tempi"};
     juce::ToggleButton secondLayerBtn {"2nd layer"};
     juce::ComboBox voiceFilterBox;
+    juce::ComboBox scoreSystemBox;
+    juce::TextButton editSystemsButton { "Systems..." };
+    juce::TextButton seeDataButton { "See data..." };
+    std::uint32_t selectedSystemId = 0;
     juce::ComboBox colourBox;
     juce::ComboBox recentBox;
     juce::Label status;

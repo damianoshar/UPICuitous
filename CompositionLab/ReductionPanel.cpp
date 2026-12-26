@@ -77,6 +77,13 @@ ReductionPanel::ReductionPanel()
     destinationDurationField.setValue (2.0);
     addAndMakeVisible (destinationDurationField);
 
+    destinationVoiceField.setCaptionWidth (170);
+    destinationVoiceField.setOptional (true);
+    destinationVoiceField.clearValue();
+    destinationVoiceField.setTooltip (
+        "Send the source region to this voice at the destination beat. Leave blank for normal voice mapping.");
+    addAndMakeVisible (destinationVoiceField);
+
     factorField.setCaptionWidth (170);
     factorField.setValue (0.1);
     addAndMakeVisible (factorField);
@@ -128,7 +135,7 @@ ReductionPanel::ReductionPanel()
     addAndMakeVisible (toField);
 
     for (auto* field : { &targetVoicesField, &maxPolyphonyField,
-                         &destinationStartField, &destinationDurationField,
+                         &destinationStartField, &destinationDurationField, &destinationVoiceField,
                          &factorField, &attractionBeatsField,
                          &attractionSemitonesField, &attractionForceField,
                          &fromField, &toField })
@@ -140,6 +147,12 @@ ReductionPanel::ReductionPanel()
                             juce::dontSendNotification);
         };
     }
+
+    destinationVoiceField.onValueChanged = [this]
+    {
+        updateFields();
+        requestPreview();
+    };
 
     for (auto* toggle : { &preserveVoicesToggle, &removeSourceToggle,
                           &remapVoicesToggle })
@@ -240,19 +253,20 @@ void ReductionPanel::updateFields()
     preserveVoicesToggle.setEnabled (condense);
     destinationStartField.setFieldEnabled (compress || migrate);
     destinationDurationField.setFieldEnabled (compress);
+    destinationVoiceField.setFieldEnabled (migrate);
     factorField.setFieldEnabled (basins);
     attractionBeatsField.setFieldEnabled (basins);
     attractionSemitonesField.setFieldEnabled (basins);
     attractionForceField.setFieldEnabled (basins);
     removeSourceToggle.setEnabled (migrate);
-    remapVoicesToggle.setEnabled (migrate);
+    remapVoicesToggle.setEnabled (migrate && ! destinationVoiceField.hasValue());
 }
 
 bool ReductionPanel::commitFields (std::string& error)
 {
     compositionlab::ui::LabNumberField* fields[] = {
         &targetVoicesField, &maxPolyphonyField, &destinationStartField,
-        &destinationDurationField, &factorField, &attractionBeatsField,
+        &destinationDurationField, &destinationVoiceField, &factorField, &attractionBeatsField,
         &attractionSemitonesField, &attractionForceField};
     for (auto* field : fields)
     {
@@ -336,9 +350,10 @@ guerrero::reduction::ReductionResult ReductionPanel::compute()
         return result;
 
     guerrero::EventSelection selection;
-    if (! readSelection (selection,
-                         kind == guerrero::ReductionKind::TimeCompression,
-                         result.error))
+    const bool toNamedVoice = kind == guerrero::ReductionKind::Migration
+                              && destinationVoiceField.hasValue();
+    if (! readSelection (selection, kind == guerrero::ReductionKind::TimeCompression
+                                    || toNamedVoice, result.error))
         return result;
 
     if (kind == guerrero::ReductionKind::VoiceCondensation)
@@ -386,6 +401,9 @@ guerrero::reduction::ReductionResult ReductionPanel::compute()
     options.destinationStart = beatFromDouble (destinationStartField.getValue());
     options.removeFromSource = removeSourceToggle.getToggleState();
     options.remapVoices = remapVoicesToggle.getToggleState();
+    if (toNamedVoice)
+        options.destinationVoice =
+            (guerrero::VoiceId) std::llround (destinationVoiceField.getValue());
     return migrateEvents (composition->events, options);
 }
 
@@ -422,6 +440,8 @@ guerrero::ReductionRecord ReductionPanel::makeRecord (
                 beatFromDouble (destinationDurationField.getValue());
     }
     record.outputHash = result.provenance.outputHash;
+    record.destinationVoice = result.provenance.destinationVoice;
+    record.migratedMaterials = result.provenance.migratedMaterials;
 
     guerrero::EventSelection selection;
     std::string ignored;
@@ -530,6 +550,7 @@ bool ReductionPanel::setNumberForTest (const juce::String& key, double value,
     else if (key == "maxPolyphony") field = &maxPolyphonyField;
     else if (key == "destinationStart") field = &destinationStartField;
     else if (key == "destinationDuration") field = &destinationDurationField;
+    else if (key == "destinationVoice") field = &destinationVoiceField;
     else if (key == "factor") field = &factorField;
     else if (key == "attractionBeats") field = &attractionBeatsField;
     else if (key == "attractionSemitones") field = &attractionSemitonesField;
@@ -610,6 +631,7 @@ void ReductionPanel::resized()
     numberRow (maxPolyphonyField);
     numberRow (destinationStartField);
     numberRow (destinationDurationField);
+    numberRow (destinationVoiceField);
     numberRow (factorField);
     numberRow (attractionBeatsField);
     numberRow (attractionSemitonesField);

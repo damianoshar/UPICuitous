@@ -284,6 +284,11 @@ namespace upic
                 h.integer ((std::uint64_t) s.sourceVoices.size());
                 for (const auto voice : s.sourceVoices)
                     h.integer (voice);
+                if (s.encapsulationSource)
+                {
+                    h.text ("encapsulation");
+                    h.integer ((std::uint64_t) *s.encapsulationSource);
+                }
             }
 
             h.integer ((std::uint64_t) c.secondLayer.size());

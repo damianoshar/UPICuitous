@@ -13,10 +13,16 @@ enum class ScoreColourMode
     Pitch,
     Voice,
     Dynamics,
-    Duration
+    Duration,
+    DynamicsMono
 };
 
-constexpr int kScoreColourModeCount = 5;
+constexpr int kScoreColourModeCount = 6;
+
+constexpr bool usesDynamicsColour (ScoreColourMode mode) noexcept
+{
+    return mode == ScoreColourMode::Dynamics || mode == ScoreColourMode::DynamicsMono;
+}
 
 // The six-colour material palette used by the score and the palette picker.
 juce::Colour materialColour (int material);

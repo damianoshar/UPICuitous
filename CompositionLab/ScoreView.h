@@ -12,6 +12,9 @@
 
 #include <functional>
 #include <map>
+#include <optional>
+#include <tuple>
+#include <utility>
 #include <vector>
 
 class ScoreView : public juce::Component,
@@ -37,25 +40,48 @@ public:
     void setShowMasses (bool on)      { showMasses = on; repaint(); }
     void setShowSections (bool on)    { showSections = on; repaint(); }
     void setShowDensity (bool on)     { showDensity = on; repaint(); }
-    void setShowPhrases (bool on)     { showPhrases = on; repaint(); }
+    void setShowArchitecturalPhrases (bool on) { showArchitecturalPhrases = on; repaint(); }
     void setShowNoteNames (bool on)   { showNoteNames = on; repaint(); }
     void setShowTechniques (bool on)  { showTechniques = on; repaint(); }
     void setShowTuplets (bool on)     { showTuplets = on; repaint(); }
     void setShowStaff (bool on)       { showStaff = on; repaint(); }
+    void setShowVerticalStaff (bool on) { showVerticalStaff = on; repaint(); }
     void setShowSegments (bool on)    { showSegments = on; repaint(); }
     void setShowSecondLayer (bool on) { showSecondLayer = on; repaint(); }
+    void setShowArticulationPhrases (bool on) { showArticulationPhrases = on; repaint(); }
+    void setShowTempi (bool on)       { showTempi = on; repaint(); }
+    void setShowTupletMesh (bool on)  { showTupletMesh = on; repaint(); }
+    void setShowGraceNotes (bool on)  { showGraceNotes = on; repaint(); }
 
-    void setColourMode (compositionlab::ScoreColourMode mode)
+    void setColourMode (compositionlab::ScoreColourMode mode);
+    juce::Colour eventColourForTest (const guerrero::MusicalEvent& event) const
     {
-        colourMode = mode;
-        repaint();
+        return eventColour (event, juce::Colours::grey);
     }
 
     // -1 = all voices.
-    void setVoiceFilter (int voice)   { voiceFilter = voice; repaint(); }
+    void setVoiceFilter (int voice);
+    void setSystemVoices (std::optional<std::vector<guerrero::VoiceId>> voices);
 
     // 0..1 across the score's time range; negative hides the playhead.
     void setPlayhead (double fraction) { playhead = fraction; repaint(); }
+
+    struct RhythmAddress
+    {
+        std::uint32_t slot = 0;       // One-based across the voice's whole grid.
+        std::uint32_t measure = 0;    // Zero-based model indices.
+        std::uint32_t beat = 0;
+        std::uint32_t subdivision = 0;
+        std::uint32_t subdivisions = 0;
+        guerrero::RationalBeatTime start;
+        guerrero::RationalBeatTime duration;
+    };
+    std::optional<RhythmAddress> positionForSlot (guerrero::VoiceId voice,
+                                                  std::uint32_t slot) const;
+    std::optional<RhythmAddress> positionAtBeat (guerrero::VoiceId voice,
+                                                 guerrero::RationalBeatTime time) const;
+    void moveEditCursor (const RhythmAddress& position);
+    std::optional<RhythmAddress> editPosition() const { return editCursor; }
 
     // M41/W2: navigation (zoom/pan) and multi-event selection/delete.
     struct EventRef
@@ -124,10 +150,13 @@ public:
     int activePointerCount() const noexcept { return (int) activePointers.size(); }
     bool longPressPending() const noexcept { return isTimerRunning(); }
     juce::Rectangle<float> eventBounds (int index, bool secondLayer = false) const;
+    std::vector<std::pair<int, bool>> verticalStaffNotesAt (guerrero::RationalBeatTime beat) const;
 
     std::function<void()> onSelectionChanged;
     std::function<void (bool secondLayer, guerrero::EventId id)> onDeleteEvent;
     std::function<void()> onDeleteSelection;
+    std::function<void()> onCopySelection;
+    std::function<void()> onPasteSelection;
     std::function<void (bool secondLayer, guerrero::EventId id)> onLongPressEvent;
 
     void paint (juce::Graphics& g) override;
@@ -142,6 +171,12 @@ public:
     bool keyPressed (const juce::KeyPress& key) override;
 
 private:
+    bool inSystem (guerrero::VoiceId voice) const;
+    bool voiceIsVisible (guerrero::VoiceId voice) const;
+    std::optional<RhythmAddress> resolveRhythmAddress (
+        guerrero::VoiceId voice, std::uint32_t slot,
+        std::optional<guerrero::RationalBeatTime> time) const;
+    void cacheInferredMesh();
     juce::Rectangle<float> plotArea() const;
     float xForTime (double beats) const;
     float yForPitch (int quarterTone) const;
@@ -149,8 +184,11 @@ private:
     int hitEventAt (float x, float y) const;
     int voiceIndex (int voice) const;
     juce::Rectangle<float> eventRect (const guerrero::MusicalEvent& event) const;
+    void drawGraceNote (juce::Graphics& g, const guerrero::MusicalEvent& event,
+                        juce::Colour colour, bool selected) const;
     juce::Colour eventColour (const guerrero::MusicalEvent& event,
                              juce::Colour fallback) const;
+    void cacheMonoDynamics();
     juce::String eventText (const guerrero::MusicalEvent& event) const;
     void computeExtents();
     void timerCallback() override;
@@ -164,8 +202,11 @@ private:
     float staffBandHeight() const;
     float staffLineGap() const;
     float staffBottomLine (int voice) const;
-    float staffY (int quarterTone, int voice) const;
+    float staffY (int quarterTone, int voice, bool preferFlats) const;
     void drawStaff (juce::Graphics& g) const;
+    juce::Rectangle<float> verticalStaffArea() const;
+    guerrero::RationalBeatTime verticalStaffBeat() const;
+    void drawVerticalStaff (juce::Graphics& g) const;
 
     const guerrero::Composition* composition = nullptr;
     const std::vector<guerrero::MusicalEvent>* previewEvents = nullptr;
@@ -177,19 +218,30 @@ private:
     bool showMasses = true;
     bool showSections = true;
     bool showDensity = false;
-    bool showPhrases = true;
+    bool showArchitecturalPhrases = true;
+    bool showArticulationPhrases = true;
     bool showNoteNames = true;
     bool showTechniques = true;
+    bool showGraceNotes = true;
     bool showTuplets = false;
+    bool showTupletMesh = false;
     bool showStaff = false;
+    bool showVerticalStaff = false;
     bool showSegments = true;
+    bool showTempi = false;
     bool showSecondLayer = true;
 
     compositionlab::ScoreColourMode colourMode
         = compositionlab::ScoreColourMode::Material;
+    std::map<guerrero::EventId, double> monoDynamics;
     int voiceFilter = -1;
+    std::optional<std::vector<guerrero::VoiceId>> systemVoices;
     int hoveredEvent = -1;
+    std::optional<float> staffHoverX;
     double playhead = -1.0;
+    std::optional<RhythmAddress> editCursor;
+    // A zero count means two realised events disagreed about the beat's mesh.
+    std::map<std::tuple<guerrero::VoiceId, std::uint32_t, std::uint32_t>, std::uint32_t> inferredMesh;
 
     double timeEnd = 4.0;
     int pitchLo = 0;

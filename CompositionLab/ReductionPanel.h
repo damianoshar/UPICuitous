@@ -13,6 +13,7 @@
 #include "guerrero/reduction/Reduction.h"
 
 #include <functional>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -81,6 +82,8 @@ private:
         "Destination start", -100000.0, 100000.0, 0.25, 2, "beats"};
     compositionlab::ui::LabNumberField destinationDurationField {
         "Destination duration", 0.0, 100000.0, 0.25, 2, "beats"};
+    compositionlab::ui::LabNumberField destinationVoiceField {
+        "Destination voice", 1.0, (double) std::numeric_limits<int>::max(), 1.0, 0};
     compositionlab::ui::LabNumberField factorField {"Basins factor", 0.0, 1.0,
                                                     0.01, 2};
     compositionlab::ui::LabNumberField attractionBeatsField {

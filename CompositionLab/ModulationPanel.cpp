@@ -56,6 +56,8 @@ ModulationPanel::ModulationPanel()
                               (int) guerrero::ModulationKind::RandomWeightedPitch + 1);
     operationField.addOption ("Spline resample",
                               (int) guerrero::ModulationKind::SplineResample + 1);
+    operationField.addOption ("Reverse pitch",
+                              (int) guerrero::ModulationKind::ReversePitch + 1);
     operationField.setSelectedId (1);
     operationField.onChange = [this]
     {

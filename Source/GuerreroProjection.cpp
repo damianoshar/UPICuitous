@@ -325,6 +325,8 @@ GuerreroProjectionResult projectCompositionEvents (
 
     auto projectEvent = [&] (const guerrero::MusicalEvent& event)
     {
+        if (event.isGraceNote())
+            return;
         if (! event.pitch.has_value())
         {
             ++result.rests;
