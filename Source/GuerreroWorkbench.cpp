@@ -1311,6 +1311,10 @@ namespace upic
         actionFreeze.onClick = [this] { triggerAction (9); };
         addAndMakeVisible (actionFreeze);
 
+        actionImportStation.setButtonText ("Import station...");
+        actionImportStation.setTooltip ("Import notes from a saved 3D Station file");
+        actionImportStation.onClick = [this] { triggerAction (11); };
+        addAndMakeVisible (actionImportStation);
         actionAdopt.setButtonText ("Adopt arcs");
         actionAdopt.onClick = [this] { triggerAction (10); };
         addAndMakeVisible (actionAdopt);
@@ -1318,7 +1322,7 @@ namespace upic
         // P7: the two action rows are rows of actions. They wear one type
         // step - the interactive one, because neither of them holds a
         // primary action - and they can be read back as a row.
-        upic::buttonIcons::declareActionRow ({ &actionLoad, &actionSave, &actionUndo,
+        upic::buttonIcons::declareActionRow ({ &actionLoad, &actionSave, &actionImportStation, &actionUndo,
                                                &actionRedo, &actionFreeze, &actionAdopt });
         upic::buttonIcons::declareActionRow ({ &actionThreads, &actionForm, &actionEvents,
                                                &actionRebake, &actionExport });
@@ -1920,6 +1924,14 @@ namespace upic
                       + ", " + juce::String (passage.eventCount) + " events, beats "
                       + juce::String (passage.startBeat.toDouble(), 3) + " to "
                       + juce::String (passage.endBeat.toDouble(), 3));
+        }
+
+        if (! c.stationImports.empty())
+        {
+            line ("Station imports");
+            for (const auto& imported : c.stationImports)
+                line ("  " + juce::String (imported.sourceFile) + " ("
+                      + juce::String ((int) imported.eventSources.size()) + " events)");
         }
 
         line ("Modulations");
@@ -3660,6 +3672,7 @@ namespace upic
             case 8: action = &onRedoDocument; break;
             case 9: action = &onFreezeProjection; break;
             case 10: action = &onAdoptArcs; break;
+            case 11: action = &onImportStation; break;
             default: return false;
         }
 
@@ -3684,6 +3697,7 @@ namespace upic
             case 7: return actionUndo;
             case 8: return actionRedo;
             case 9: return actionFreeze;
+            case 11: return actionImportStation;
             default: return actionAdopt;
         }
     }
@@ -4505,7 +4519,7 @@ namespace upic
         // caps and inside the band the action buttons live in. A narrow
         // window makes the buttons narrower rather than clipping them: the
         // band is the design, not a promise.
-        const int documentShare = documentRow.getWidth() / 6;
+        const int documentShare = documentRow.getWidth() / 7;
         const int documentWidth = documentShare < srf::workbenchActionWidthMin
                                     ? documentShare
                                     : juce::jmin (srf::workbenchActionWidthMax,
@@ -4515,6 +4529,7 @@ namespace upic
                                   .reduced (srf::workbenchInset, srf::workbenchInset));
         actionSave.setBounds (documentRow.removeFromLeft (documentWidth)
                                    .reduced (srf::workbenchInset, srf::workbenchInset));
+        actionImportStation.setBounds (documentRow.removeFromLeft (documentWidth).reduced (2, 0));
         actionUndo.setBounds (documentRow.removeFromLeft (documentWidth)
                                   .reduced (srf::workbenchInset, srf::workbenchInset));
         actionRedo.setBounds (documentRow.removeFromLeft (documentWidth)

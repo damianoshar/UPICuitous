@@ -96,7 +96,7 @@ namespace upic
         // M6: the document row. The Guerrero file commands and the document
         // history live here now - the app's File menu keeps only the entry that
         // opens the workbench - and they call the host's existing commands.
-        std::function<void()> onLoadDocument, onSaveDocument;
+        std::function<void()> onLoadDocument, onSaveDocument, onImportStation;
         std::function<void()> onUndoDocument, onRedoDocument;
         std::function<void()> onFreezeProjection;   // toggles, the label follows Status::frozen
         std::function<void()> onAdoptArcs;
@@ -525,7 +525,7 @@ namespace upic
         juce::TextButton actionThreads, actionForm, actionEvents, actionRebake, actionExport;
 
         // The document row (M6): the Guerrero file commands and the history
-        juce::TextButton actionLoad, actionSave, actionUndo, actionRedo,
+        juce::TextButton actionLoad, actionSave, actionImportStation, actionUndo, actionRedo,
                          actionFreeze, actionAdopt;
 
         // Form, textures and provenance (M4) - structured form controls

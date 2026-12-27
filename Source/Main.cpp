@@ -10,6 +10,7 @@
 
 #if GUERRERO_INTEGRATION
 #include "guerrero/core/CompositionIO.h"
+#include "guerrero/geometry/Station3D.h"
 #endif
 
 #include <iostream>
@@ -462,6 +463,44 @@ static int checkLabWorkspace (const juce::String&)
         const bool linkedArc = projectedNotes == 1 && treeSelected && component.selectedArcCountForTest() == 1;
         std::cout << "composition tree: projected note selection=" << (linkedArc ? "ok" : "FAIL") << '\n';
         ok = ok && linkedArc;
+
+        guerrero::station::StationModel trajectory;
+        std::string stationError;
+        const auto stationExported = guerrero::station::exportPassage (c.events, {}, trajectory, stationError);
+        guerrero::station::ProjectionOptions region;
+        region.minBeat = 2.0;
+        region.maxBeat = 6.0;
+        region.compressOutOfRange = true;
+        const auto expected = guerrero::station::projectBack (trajectory, region);
+        juce::TemporaryFile stationFile (".station3d");
+        const auto priorCount = doc.composition().events.size();
+        const auto priorUndo = doc.undoCount();
+        bool importOk = stationExported && expected.success
+            && stationFile.getFile().replaceWithText (juce::String (guerrero::station::saveStationModel (trajectory, &region)))
+            && component.importGuerreroStationForTest (stationFile.getFile())
+            && doc.composition().events.size() == priorCount + expected.events.size()
+            && doc.composition().events.back().startTime == expected.events.back().startTime
+            && doc.composition().events.back().duration == expected.events.back().duration
+            && doc.undoCount() == priorUndo + 1;
+        const auto savedImport = guerrero::saveComposition (doc.composition());
+        const auto reopened = guerrero::loadComposition (savedImport.text);
+        importOk = importOk && savedImport.success && reopened.success
+            && reopened.composition.stationImports.size() == 1
+            && reopened.composition.stationImports.front().eventSources
+                == std::vector<std::pair<guerrero::EventId, guerrero::EventId>> {{doc.composition().events.back().id, note.id}}
+            && lab.compositionTreeForTest().selectPathForTest (
+                {"Station imports", stationFile.getFile().getFileName()})
+            && lab.scoreViewForTest().selectedEventCount() == 1;
+        region.compressOutOfRange = false;
+        importOk = importOk
+            && stationFile.getFile().replaceWithText (juce::String (guerrero::station::saveStationModel (trajectory, &region)))
+            && ! component.importGuerreroStationForTest (stationFile.getFile())
+            && doc.undoCount() == priorUndo + 1;
+        lab.undoDocument();
+        importOk = importOk && doc.composition().stationImports.empty()
+            && doc.composition().events.size() == priorCount;
+        std::cout << "station file import: " << (importOk ? "projection, tree, reload, refusal and undo" : "FAIL") << '\n';
+        ok = ok && importOk;
     }
 
     std::cout << (ok ? "OK the unified lab workspace shares one document, history and audio owner\n"

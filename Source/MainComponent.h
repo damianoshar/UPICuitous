@@ -2264,6 +2264,8 @@ public:
     // projection in the piece; a failed load leaves the previous document
     // untouched. Projection into the piece is a later P0 step.
     void loadGuerreroDocumentWithDialog();
+    void importGuerreroStationWithDialog();
+    bool importGuerreroStation (const juce::URL& url);
     void saveGuerreroDocumentWithDialog();
 
     // W6: the working document's autosave. Every successful commit, undo/redo
@@ -2493,6 +2495,7 @@ public:
     {
         return restoreGuerreroDocumentAutosave();
     }
+    bool importGuerreroStationForTest (const juce::File& file) { return importGuerreroStation (juce::URL (file)); }
     void saveGuerreroDocumentAutosaveForTest() { saveGuerreroDocumentAutosave(); }
     juce::String guerreroAutosaveStatusForTest() const
     {

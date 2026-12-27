@@ -392,6 +392,22 @@ namespace upic
                 }
             }
 
+            if (! c.stationImports.empty())
+            {
+                h.text ("stationImports");
+                h.integer ((std::uint64_t) c.stationImports.size());
+                for (const auto& imported : c.stationImports)
+                {
+                    h.text (imported.sourceFile);
+                    h.integer ((std::uint64_t) imported.eventSources.size());
+                    for (const auto& event : imported.eventSources)
+                    {
+                        h.integer (event.first);
+                        h.integer (event.second);
+                    }
+                }
+            }
+
             if (! c.generatorPassages.empty())
             {
                 h.text ("generatorPassages");

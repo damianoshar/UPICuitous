@@ -1074,8 +1074,9 @@ void Station3DPanel::loadFile (bool collOnly)
             guerrero::station::StationModel loaded;
             std::string error;
             const auto text = file.loadFileAsString().toStdString();
+            std::optional<guerrero::station::ProjectionOptions> projection;
             const bool valid = collOnly ? guerrero::station::loadStationColl (text, loaded, error)
-                                        : guerrero::station::loadStationModel (text, loaded, error);
+                                        : guerrero::station::loadStationModel (text, loaded, error, &projection);
             if (! valid)
             {
                 status.setText ("Load failed: " + juce::String (error),
@@ -1094,6 +1095,15 @@ void Station3DPanel::loadFile (bool collOnly)
             polyphonyReport = {};
             resetFilters();
             resetTransform();
+            if (projection)
+            {
+                beatMinField.setValue (projection->minBeat);
+                beatMaxField.setValue (projection->maxBeat);
+                pitchMinField.setValue (projection->minPitch);
+                pitchMaxField.setValue (projection->maxPitch);
+                compressToggle.setToggleState (projection->compressOutOfRange, juce::dontSendNotification);
+                scaleDurationsToggle.setToggleState (projection->scaleDurations, juce::dontSendNotification);
+            }
             view.setModel (&model);
             updateInfo();
             if (hadPreview)
@@ -1128,8 +1138,15 @@ void Station3DPanel::saveFile (bool coll)
             const auto file = fileChooser.getResult();
             if (file == juce::File())
                 return;
+            std::string error;
+            if (! coll && ! commitProjectionFields (error))
+            {
+                status.setText ("Save refused: " + juce::String (error), juce::dontSendNotification);
+                return;
+            }
+            const auto projection = projectionOptions();
             const auto text = coll ? guerrero::station::saveStationColl (model)
-                                   : guerrero::station::saveStationModel (model);
+                                   : guerrero::station::saveStationModel (model, &projection);
             if (! file.replaceWithText (juce::String::fromUTF8 (text.c_str())))
             {
                 status.setText ("Could not write " + file.getFullPathName(),

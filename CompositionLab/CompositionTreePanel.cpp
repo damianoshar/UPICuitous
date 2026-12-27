@@ -132,6 +132,15 @@ void CompositionTreePanel::setComposition (const guerrero::Composition* score)
         generated.add (juce::String (passage.recipe.generatorId) + ", event " + idText (passage.firstEventId),
                        std::move (events), true);
     }
+    auto& imported = root->add ("Station imports");
+    for (const auto& station : score->stationImports)
+    {
+        EventRefs events;
+        for (const auto& source : station.eventSources)
+            if (const auto found = byId.find (source.first); found != byId.end())
+                events.push_back ({false, found->first});
+        imported.add (juce::String (station.sourceFile), std::move (events), true);
+    }
     auto& layers = root->add ("Second layer");
     EventRefs secondLayer;
     for (const auto& note : score->secondLayer)

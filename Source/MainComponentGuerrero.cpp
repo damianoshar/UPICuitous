@@ -11,6 +11,9 @@
 #include "RecentDocuments.h"
 #endif
 
+#include "guerrero/core/CompositionIO.h"
+#include "guerrero/geometry/Station3D.h"
+
 #include <algorithm>
 #include <set>
 
@@ -803,6 +806,66 @@ void MainComponent::loadGuerreroDocumentWithDialog()
         });
 }
 
+void MainComponent::importGuerreroStationWithDialog()
+{
+    upic::file_picker::openFile ("Import 3D Station score",
+                               upic::paths::documentsDirectory(), "*.station3d",
+        [safe = juce::Component::SafePointer<MainComponent> (this)] (const juce::URL& url)
+        {
+            if (safe != nullptr && url.isWellFormed())
+                safe->importGuerreroStation (url);
+        });
+}
+
+bool MainComponent::importGuerreroStation (const juce::URL& url)
+{
+    upic::PickedFile picked;
+    juce::String readError;
+    if (! upic::readPickedFile (url, picked, (juce::int64) guerrero::kMaxCompositionDocumentBytes, readError))
+    {
+        flash ("Station import refused: " + readError);
+        return false;
+    }
+
+    const auto text = picked.file.loadFileAsString().toStdString();
+    const auto filename = picked.name.toStdString();
+    std::size_t count = 0;
+    std::string error;
+    const std::string label = "Import station";
+    const auto import = [&] (guerrero::Composition& score, std::string& reason)
+    {
+        return guerrero::station::importStationScore (text, filename, score, count, reason);
+    };
+    bool success = false;
+    if (guerreroDocument.hasDocument())
+    {
+        success = guerreroDocument.editComposition (import, error, label);
+    }
+    else
+    {
+        guerrero::Composition score;
+        score.name = filename;
+        score.tempoMap = {{guerrero::RationalBeatTime {}, 120.0}};
+        success = import (score, error);
+        if (success)
+            guerreroDocument.setComposition (std::move (score), label);
+    }
+    if (! success)
+    {
+        flash ("Station import refused: " + juce::String (error));
+        return false;
+    }
+
+    publishGuerreroSchedule();
+    saveGuerreroDocumentAutosave();
+    guerreroWorkbench.setDocument (&guerreroDocument);
+    refreshGuerreroWorkbench();
+    refreshLabWorkspaceFromDocument();
+    updateStatus();
+    flash ("Imported " + juce::String ((int) count) + " station events from " + picked.name);
+    return true;
+}
+
 void MainComponent::saveGuerreroDocumentWithDialog()
 {
     juce::Component::SafePointer<MainComponent> sp (this);
@@ -965,6 +1028,7 @@ void MainComponent::showGuerreroWorkbench()
         freezeGuerreroProjection (! hasFrozenGuerreroArcs());
         refresh();
     };
+    guerreroWorkbench.onImportStation = [this] { importGuerreroStationWithDialog(); };
     guerreroWorkbench.onAdoptArcs = [this, refresh] { adoptUnboundGuerreroArcs(); refresh(); };
 #if UPIC_LAB_WORKSPACE
     guerreroWorkbench.onOpenInLab = [this] { openLabFromWorkbench(); };
