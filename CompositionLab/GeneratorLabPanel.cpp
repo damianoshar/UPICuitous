@@ -595,6 +595,119 @@ guerrero::generator::GeneratorResult generateVisibleSpectrum (
     return guerrero::generator::SpectraToPitchGenerator().generate (params, 0);
 }
 
+class ImageContourView final : public juce::Component
+{
+public:
+    ImageContourView (std::vector<guerrero::geometry::Point3> cloud,
+                      std::vector<guerrero::MusicalEvent> notes)
+        : points (std::move (cloud)), events (std::move (notes))
+    {
+        view.setName ("Image contour view");
+        view.addItem ("Contour", contour);
+        view.addItem ("Luminance", luminance);
+        view.addItem ("Pitches", pitches);
+        view.addItem ("Durations", durations);
+        view.setItemEnabled (contour, ! points.empty());
+        view.setItemEnabled (luminance, ! points.empty());
+        view.setItemEnabled (pitches, ! events.empty());
+        view.setItemEnabled (durations, ! events.empty());
+        view.setSelectedId (points.empty() ? pitches : contour, juce::dontSendNotification);
+        view.onChange = [this] { repaint(); };
+        addAndMakeVisible (view);
+    }
+
+    void resized() override
+    {
+        view.setBounds (getLocalBounds().reduced (12).removeFromTop (28).removeFromLeft (168));
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        using namespace compositionlab::ui;
+        g.fillAll (labPanelColour());
+        auto plot = getLocalBounds().reduced (12);
+        plot.removeFromTop (60);
+        plot.removeFromLeft (52);
+        plot.removeFromBottom (38);
+        g.setColour (labOutlineColour());
+        g.drawRect (plot);
+
+        const auto mode = view.getSelectedId();
+        const bool geometry = mode == contour || mode == luminance;
+        if (geometry ? points.empty() : events.empty())
+            return;
+        const auto ordinate = [mode] (const guerrero::MusicalEvent& event)
+        {
+            return mode == durations ? event.duration.toDouble() : (double) event.pitch->value;
+        };
+        double xMin = 0.0, xMax = 1.0, yMin = 0.0, yMax = 1.0;
+        if (! geometry)
+        {
+            xMin = events.front().startTime.toDouble();
+            xMax = xMin;
+            yMin = yMax = ordinate (events.front());
+            for (const auto& event : events)
+            {
+                xMax = std::max (xMax, (event.startTime + event.duration).toDouble());
+                yMin = std::min (yMin, ordinate (event));
+                yMax = std::max (yMax, ordinate (event));
+            }
+        }
+        const auto draw = [&] (double x, double y)
+        {
+            const auto u = xMax > xMin ? (x - xMin) / (xMax - xMin) : 0.5;
+            const auto v = yMax > yMin ? (y - yMin) / (yMax - yMin) : 0.5;
+            g.fillEllipse ((float) (plot.getX() + u * plot.getWidth()) - 2.0f,
+                           (float) (plot.getBottom() - v * plot.getHeight()) - 2.0f, 4.0f, 4.0f);
+        };
+        g.setColour (labTextColour());
+        if (geometry)
+        {
+            for (const auto& point : points)
+            {
+                if (mode == luminance)
+                    g.setColour (labDimTextColour().interpolatedWith (labTextColour(), (float) point.z));
+                draw (point.x, point.y);
+            }
+        }
+        else
+        {
+            for (const auto& event : events)
+            {
+                g.setColour (compositionlab::materialColour ((int) event.materialId));
+                draw (event.startTime.toDouble(), ordinate (event));
+            }
+        }
+
+        g.setColour (labTextColour());
+        const juce::String yLabel = geometry ? "Image Y" : mode == durations ? "Duration (beats)" : "Pitch (quarter tones)";
+        g.drawText (yLabel, plot.getX(), plot.getY() - 24, plot.getWidth(), 20, juce::Justification::centredLeft);
+        const auto edgeLabel = [&] (double value, int y)
+        {
+            g.drawText (juce::String (value, mode == pitches ? 0 : 3), 8, y - 10,
+                        plot.getX() - 16, 20, juce::Justification::centredRight);
+        };
+        if (yMin == yMax)
+            edgeLabel (yMin, plot.getCentreY());
+        else
+        {
+            edgeLabel (yMax, plot.getY());
+            edgeLabel (yMin, plot.getBottom());
+        }
+        const auto xLabel = geometry ? "Image X" : "Start (beats)";
+        const auto axis = plot.withY (plot.getBottom() + 8).withHeight (22);
+        g.drawText (xLabel, axis, juce::Justification::centred);
+        g.drawText (juce::String (xMin, 3), axis, juce::Justification::centredLeft);
+        g.drawText (juce::String (xMax, 3), axis, juce::Justification::centredRight);
+    }
+
+private:
+    enum { contour = 1, luminance, pitches, durations };
+    std::vector<guerrero::geometry::Point3> points;
+    std::vector<guerrero::MusicalEvent> events;
+    juce::ComboBox view;
+};
+
 class SpectrumChart final : public juce::Component
 {
 public:
@@ -1045,6 +1158,8 @@ GeneratorLabPanel::GeneratorLabPanel()
     addChildComponent (openObjectButton);
     openObjectButton.onClick = [this] { openObject(); };
     openObjectButton.setTooltip ("Load this point cloud into the 3D Station");
+    imageContourViewButton.onClick = [this] { showImageContourView(); };
+    addChildComponent (imageContourViewButton);
     elementsButton.onClick = [this] { showElementPicker(); };
     elementsButton.setTooltip ("Choose an element and use its preset in place of custom wavelengths");
     addChildComponent (elementsButton);
@@ -1406,9 +1521,11 @@ void GeneratorLabPanel::rebuildForGenerator()
     seeGraftButton.setVisible (lSystem);
     saveGrammarButton.setVisible (lSystem);
     grammarReport.setVisible (lSystem);
-    const bool producesObjects = lSystem || selectedId() == "fractal-scape" || selectedId() == "chaos-game";
+    const bool imageContours = selectedId() == "image-contours";
+    const bool producesObjects = lSystem || imageContours || selectedId() == "fractal-scape" || selectedId() == "chaos-game";
     saveObjectButton.setVisible (producesObjects);
     openObjectButton.setVisible (producesObjects);
+    imageContourViewButton.setVisible (imageContours);
     mosaicButton.setVisible (selectedId() == "fractal-scape");
     matrixButton.setVisible (mosaicButton.isVisible());
     generatorSettingsButton.setVisible (mosaicButton.isVisible());
@@ -1862,6 +1979,8 @@ void GeneratorLabPanel::resized()
         saveObjectButton.setBounds (objects.removeFromLeft (136));
         objects.removeFromLeft (4);
         openObjectButton.setBounds (objects.removeFromLeft (132));
+        if (imageContourViewButton.isVisible())
+            imageContourViewButton.setBounds (objects.removeFromLeft (136).withTrimmedLeft (4));
         area.removeFromTop (4);
     }
     if (matrixButton.isVisible())
@@ -2412,6 +2531,39 @@ void GeneratorLabPanel::showSpectrumChart()
     options.launchAsync();
 }
 
+void GeneratorLabPanel::showImageContourView()
+{
+    if (! seedField.commit())
+    {
+        status.setText ("Inspect contours: " + seedField.getValidationError(), juce::dontSendNotification);
+        return;
+    }
+    using guerrero::generator::GeneratorParam;
+    auto params = collectParams();
+    const auto seed = static_cast<std::uint64_t> (std::llround (seedField.getValue()));
+    params["imageContourOutput"] = GeneratorParam::makeText ("point-cloud");
+    auto cloud = registry.run ("image-contours", params, seed);
+    params["imageContourOutput"] = GeneratorParam::makeText ("score");
+    auto score = registry.run ("image-contours", params, seed);
+    if (! cloud.success && ! score.success)
+    {
+        status.setText ("Inspect contours: " + juce::String (cloud.error), juce::dontSendNotification);
+        return;
+    }
+
+    auto inspector = std::make_unique<ImageContourView> (std::move (cloud.material.objectPoints),
+                                                        std::move (score.material.events));
+    inspector->setSize (540, 420);
+    juce::DialogWindow::LaunchOptions options;
+    options.content.setOwned (inspector.release());
+    options.dialogTitle = "Image contours";
+    options.componentToCentreAround = this;
+    options.escapeKeyTriggersCloseButton = true;
+    options.useNativeTitleBar = true;
+    options.resizable = false;
+    options.launchAsync();
+}
+
 bool GeneratorLabPanel::pickElement (int atomicNumber)
 {
     const auto& catalog = guerrero::generator::elementSpectra;
@@ -2810,7 +2962,8 @@ void GeneratorLabPanel::chooseObjectFile()
         return;
     }
     const auto id = selectedId();
-    const auto name = id == "l-system" ? "l-system.obj" : id == "chaos-game" ? "ifs.obj" : "mandelbulb.obj";
+    const auto name = id == "l-system" ? "l-system.obj" : id == "chaos-game" ? "ifs.obj"
+                    : id == "image-contours" ? "image-contours.obj" : "mandelbulb.obj";
     fileChooser = std::make_unique<juce::FileChooser> (
         "Save the 3D object", juce::File (name), "*.obj;*.ply");
     fileChooser->launchAsync (juce::FileBrowserComponent::saveMode
@@ -2835,7 +2988,8 @@ bool GeneratorLabPanel::openObject()
         return false;
     }
     const auto id = selectedId();
-    onObjectOpened (points, id == "l-system" ? "L-system" : id == "chaos-game" ? "I.F.S. object" : "Mandelbulb");
+    onObjectOpened (points, id == "l-system" ? "L-system" : id == "chaos-game" ? "I.F.S. object"
+                          : id == "image-contours" ? "Image contours" : "Mandelbulb");
     return true;
 }
 

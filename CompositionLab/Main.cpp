@@ -1237,6 +1237,82 @@ public:
             const auto reloaded = saved.success ? guerrero::loadComposition (saved.text)
                                                 : guerrero::CompositionLoadResult{};
             ok = ok && reloaded.success && reloaded.composition.events.size() == 96;
+            juce::TemporaryFile image (".pgm");
+            const auto pgm = image.getFile();
+            const bool written = pgm.replaceWithText ("P2\n8 4\n255\n"
+                "0 0 0 0 0 0 0 0\n0 0 0 0 0 0 0 0\n"
+                "255 255 255 255 255 255 255 255\n255 255 255 255 255 255 255 255\n");
+            upic::GuerreroDocument contourDocument;
+            contourDocument.setComposition (guerrero::Composition {});
+            auto lab = std::make_unique<CompositionLabComponent>();
+            lab->setDocument (&contourDocument);
+            lab->selectGenerator ("image-contours");
+            auto& imagePanel = lab->generatorPanelForTest();
+            auto& station = lab->stationPanelForTest();
+            bool cloudOk = written && imagePanel.setParameterText ("path", pgm.getFullPathName())
+                && imagePanel.setParameterNumber ("levels", 2);
+            const auto scoreHash = imagePanel.previewHashForTest();
+            const auto* originalNotes = imagePanel.previewEvents();
+            cloudOk = cloudOk && originalNotes != nullptr && originalNotes->size() == 16;
+            if (cloudOk)
+            {
+                const auto beforeTranspose = *originalNotes;
+                cloudOk = imagePanel.setParameterNumber ("imageContourTranspose", 7);
+                const auto* transposed = imagePanel.previewEvents();
+                cloudOk = cloudOk && transposed != nullptr && transposed->size() == beforeTranspose.size()
+                    && std::equal (beforeTranspose.begin(), beforeTranspose.end(), transposed->begin(),
+                        [] (const auto& a, const auto& b)
+                        {
+                            return b.pitch->value == a.pitch->value + 7
+                                && a.startTime == b.startTime && a.duration == b.duration;
+                        });
+            }
+            cloudOk = cloudOk && imagePanel.setParameterChoice ("imageContourOutput", "point-cloud");
+            const auto* cloud = imagePanel.preview();
+            cloudOk = cloudOk && cloud != nullptr;
+            if (cloudOk)
+            {
+                const auto& points = cloud->objectPoints;
+                cloudOk = cloud->events.empty() && points.size() == 16
+                    && std::count_if (points.begin(), points.end(), [] (const auto& p)
+                        { return p.x >= 0.0 && p.x <= 1.0 && p.z == 0.25 && std::abs (p.y - 7.0 / 12.0) < 1e-10; }) == 8
+                    && std::count_if (points.begin(), points.end(), [] (const auto& p)
+                        { return p.x >= 0.0 && p.x <= 1.0 && p.z == 0.75 && std::abs (p.y - 5.0 / 12.0) < 1e-10; }) == 8;
+            }
+            cloudOk = cloudOk && imagePanel.openObjectForTest() && station.basePointCountForTest() == 16;
+            for (const auto* suffix : {".obj", ".ply"})
+            {
+                juce::TemporaryFile file (suffix);
+                cloudOk = cloudOk && imagePanel.saveObjectForTest (file.getFile())
+                    && station.importObjectForTest (file.getFile()) && station.basePointCountForTest() == 16;
+            }
+            cloudOk = cloudOk && imagePanel.setParameterNumber ("imageContourTranspose", 0)
+                && imagePanel.setParameterChoice ("imageContourOutput", "score")
+                && imagePanel.previewHashForTest() == scoreHash;
+            for (auto* child : imagePanel.getChildren())
+                if (auto* button = dynamic_cast<juce::TextButton*> (child);
+                    button != nullptr && button->getButtonText() == "Inspect contours..." && button->isVisible())
+                    button->onClick();
+            auto* inspector = dynamic_cast<juce::DialogWindow*> (
+                juce::ModalComponentManager::getInstance()->getModalComponent (0));
+            bool inspectorOk = false;
+            if (inspector != nullptr)
+            {
+                for (auto* child : inspector->getContentComponent()->getChildren())
+                    if (auto* view = dynamic_cast<juce::ComboBox*> (child);
+                        view != nullptr && view->getName() == "Image contour view")
+                    {
+                        inspectorOk = view->getNumItems() == 4;
+                        for (int id = 1; id <= 4; ++id)
+                            inspectorOk = inspectorOk && view->isItemEnabled (id);
+                    }
+                inspector->exitModalState (0);
+            }
+            cloudOk = cloudOk && inspectorOk && imagePanel.previewHashForTest() == scoreHash;
+            std::cout << (cloudOk ? "Image contours: luminance planes, Station transfer, OBJ/PLY and score transposition"
+                                  : "FAIL image contour 3D workflow") << '\n';
+            ok = ok && cloudOk;
+
             std::cout << (ok ? "Contour modes: repeatable Turbulence, Filaments, voice limit and score reload"
                              : "FAIL Turbulence or Filaments contour workflow") << '\n';
             setApplicationReturnValue (ok ? 0 : 1);

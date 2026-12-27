@@ -166,6 +166,7 @@ private:
     bool openObject();
     void showElementPicker();
     void showSpectrumChart();
+    void showImageContourView();
     bool pickElement (int atomicNumber);
     void showFractalMatrix();
     std::unique_ptr<juce::Component> makeFractalMatrix();
@@ -209,6 +210,7 @@ private:
     juce::TextButton saveGrammarButton {"Save resulting text..."};
     juce::Label grammarReport;
     juce::TextButton saveObjectButton {"Save 3D object..."};
+    juce::TextButton imageContourViewButton {"Inspect contours..."};
     juce::TextButton openObjectButton {"Open in 3D Station"};
     juce::TextButton elementsButton {"Periodic table..."};
     juce::TextButton spectrumButton {"Spectrum..."};
