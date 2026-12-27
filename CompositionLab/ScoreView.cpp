@@ -11,6 +11,9 @@
 
 namespace {
 
+constexpr int kVerticalStaffHeading = 24;
+constexpr int kVerticalStaffRow = 116;
+
 const char* accidentalText (int quarters)
 {
     static constexpr const char* signs[] = {"b-", "b", "-", "", "+", "#", "#+"};
@@ -43,6 +46,9 @@ void ScoreView::setComposition (const guerrero::Composition* newComposition)
         selection.clear();
         editCursor.reset();
         plotPointer.reset();
+        verticalStaffHeldBeat.reset();
+        verticalStaffPinnedBeat.reset();
+        verticalStaffFirstRow = 0;
         resetView();
     }
     cacheInferredMesh();
@@ -58,6 +64,7 @@ void ScoreView::setSystemVoices (std::optional<std::vector<guerrero::VoiceId>> l
     if (systemVoices == listedVoices)
         return;
     systemVoices = std::move (listedVoices);
+    verticalStaffFirstRow = 0;
     cacheMonoDynamics();
     clearSelection();
     computeExtents();
@@ -88,6 +95,7 @@ void ScoreView::setVoiceFilter (int voice)
     if (voiceFilter == voice)
         return;
     voiceFilter = voice;
+    verticalStaffFirstRow = 0;
     cacheMonoDynamics();
     repaint();
 }
@@ -646,6 +654,18 @@ juce::Rectangle<float> ScoreView::plotArea() const
     return r;
 }
 
+void ScoreView::setShowVerticalStaff (bool on)
+{
+    showVerticalStaff = on;
+    if (! on)
+    {
+        verticalStaffHeldBeat.reset();
+        verticalStaffPinnedBeat.reset();
+        verticalStaffFirstRow = 0;
+    }
+    repaint();
+}
+
 juce::Rectangle<float> ScoreView::verticalStaffArea() const
 {
     if (! showVerticalStaff)
@@ -659,6 +679,10 @@ juce::Rectangle<float> ScoreView::verticalStaffArea() const
 
 guerrero::RationalBeatTime ScoreView::verticalStaffBeat() const
 {
+    if (verticalStaffPinnedBeat)
+        return *verticalStaffPinnedBeat;
+    if (verticalStaffHeldBeat)
+        return *verticalStaffHeldBeat;
     if (plotPointer)
     {
         const auto plot = plotArea();
@@ -687,17 +711,28 @@ guerrero::RationalBeatTime ScoreView::verticalStaffBeat() const
 std::vector<std::pair<int, bool>> ScoreView::verticalStaffNotesAt (guerrero::RationalBeatTime beat) const
 {
     std::set<std::pair<int, bool>> notes;
+    for (const auto& voice : verticalStaffVoicesAt (beat))
+        notes.insert (voice.second.begin(), voice.second.end());
+    return {notes.begin(), notes.end()};
+}
+
+std::map<guerrero::VoiceId, std::set<std::pair<int, bool>>> ScoreView::verticalStaffVoicesAt (
+    guerrero::RationalBeatTime beat) const
+{
+    std::map<guerrero::VoiceId, std::set<std::pair<int, bool>>> guideVoices;
     if (composition == nullptr)
         return {};
     const auto collect = [&] (const auto& events, bool secondLayer)
     {
         for (const auto& event : events)
         {
-            if (! event.pitch || ! eventIsVisible (event, secondLayer) || beat < event.startTime)
+            if (! eventIsVisible (event, secondLayer) || (event.isGraceNote() && ! showGraceNotes))
                 continue;
-            const bool active = event.isGraceNote()
-                ? showGraceNotes && event.startTime == beat
-                : beat < event.startTime + event.duration;
+            auto& notes = guideVoices[event.voiceId];
+            if (! event.pitch || beat < event.startTime)
+                continue;
+            const bool active = event.isGraceNote() ? event.startTime == beat
+                                                    : beat < event.startTime + event.duration;
             if (! active)
                 continue;
             const auto spelling = event.prefersFlats();
@@ -709,7 +744,29 @@ std::vector<std::pair<int, bool>> ScoreView::verticalStaffNotesAt (guerrero::Rat
     collect (composition->events, false);
     if (showSecondLayer)
         collect (composition->secondLayer, true);
-    return {notes.begin(), notes.end()};
+    return guideVoices;
+}
+
+std::vector<ScoreView::VerticalStaffRow> ScoreView::verticalStaffRows (guerrero::RationalBeatTime beat) const
+{
+    std::vector<VerticalStaffRow> rows;
+    for (const auto& [voice, notes] : verticalStaffVoicesAt (beat))
+    {
+        std::map<int, std::set<std::pair<int, bool>>> registers;
+        if (notes.empty())
+            registers[0] = {};
+        for (const auto& note : notes)
+        {
+            const auto written = guerrero::spellQuarterTonePitch ({note.first}, note.second);
+            const auto line = written.octave * 7 + written.step;
+            const auto octaveOffset = line < 16 ? -((16 - line + 6) / 7)
+                                               : line > 40 ? (line - 40 + 6) / 7 : 0;
+            registers[octaveOffset].insert (note);
+        }
+        for (auto& [octave, registerNotes] : registers)
+            rows.push_back ({voice, octave, std::move (registerNotes)});
+    }
+    return rows;
 }
 
 void ScoreView::drawVerticalStaff (juce::Graphics& g) const
@@ -725,12 +782,42 @@ void ScoreView::drawVerticalStaff (juce::Graphics& g) const
     g.drawRect (area, 1.0f);
 
     const auto beat = verticalStaffBeat();
-    const auto notes = verticalStaffNotesAt (beat);
+    const auto staves = verticalStaffRows (beat);
     g.setColour (juce::Colour (0xffd0d4de));
     g.setFont (juce::Font (juce::FontOptions (12.0f)));
-    g.drawText ("Beat " + juce::String (beat.toDouble() + 1.0, 3),
-                area.withHeight (22.0f).toNearestInt(), juce::Justification::centred);
-    const auto music = area.withTrimmedTop (26.0f).reduced (8.0f, 6.0f);
+    auto heading = area.withHeight ((float) kVerticalStaffHeading).toNearestInt().reduced (3, 3);
+    const auto pin = heading.removeFromRight (verticalStaffPinnedBeat ? 36 : 24);
+    g.drawFittedText ("Beat " + juce::String (beat.toDouble() + 1.0, 3),
+                      heading, juce::Justification::centred, 1);
+    g.setColour (juce::Colour (0xff414756));
+    g.fillRoundedRectangle (pin.toFloat(), 3.0f);
+    g.setColour (juce::Colour (0xffd0d4de));
+    g.drawText (verticalStaffPinnedBeat ? "Unpin" : "Pin", pin, juce::Justification::centred);
+    auto content = area.withTrimmedTop ((float) kVerticalStaffHeading);
+    const auto rows = std::max (1, (int) content.getHeight() / kVerticalStaffRow);
+    const auto maxFirst = std::max (0, (int) staves.size() - rows);
+    const auto first = std::min (verticalStaffFirstRow, maxFirst);
+    const auto end = std::min (first + rows, (int) staves.size());
+    for (int row = first; row < end; ++row)
+    {
+        const auto& staff = staves[(size_t) row];
+        auto lane = content.removeFromTop ((float) kVerticalStaffRow);
+        g.setColour (juce::Colour (0xff414756));
+        g.drawHorizontalLine (juce::roundToInt (lane.getY()), lane.getX(), lane.getRight());
+        g.setColour (juce::Colour (0xffd0d4de));
+        juce::String label = "Voice " + juce::String ((int) staff.voice);
+        if (staff.octaveOffset != 0)
+            label << "  " << (staff.octaveOffset > 0 ? "+" : "") << staff.octaveOffset << " oct";
+        g.drawText (label,
+                    lane.removeFromTop (18.0f).reduced (5.0f, 0).toNearestInt(),
+                    juce::Justification::centredLeft);
+        drawVerticalStaffVoice (g, lane.reduced (8.0f, 3.0f), staff);
+    }
+}
+
+void ScoreView::drawVerticalStaffVoice (juce::Graphics& g, juce::Rectangle<float> music,
+                                        const VerticalStaffRow& row) const
+{
     const auto step = juce::jmin (9.0f, music.getHeight() / 46.0f);
     const auto y = [&](int line) { return music.getCentreY() + step * (28.0f - (float) line); };
     for (const int bottom : {18, 30})
@@ -747,10 +834,10 @@ void ScoreView::drawVerticalStaff (juce::Graphics& g) const
     const float headX = music.getCentreX() + 8.0f;
     int lastLine = -100;
     bool offset = false;
-    for (const auto& [pitch, flats] : notes)
+    for (const auto& [pitch, flats] : row.notes)
     {
         const auto written = guerrero::spellQuarterTonePitch ({pitch}, flats);
-        const int line = written.octave * 7 + written.step;
+        const int line = (written.octave - row.octaveOffset) * 7 + written.step;
         const auto py = y (line);
         if (py < music.getY() || py > music.getBottom())
             continue;
@@ -880,7 +967,7 @@ float ScoreView::staffY (int quarterTone, int voice, bool preferFlats) const
     const auto d = guerrero::spellQuarterTonePitch ({quarterTone}, preferFlats);
     const int diatonic = d.octave * 7 + d.step;
     return staffBottomLine (voice)
-           - static_cast<float> (diatonic - 30) * (staffLineGap() * 0.5f);
+           - static_cast<float> (diatonic - staffBottomPitch()) * (staffLineGap() * 0.5f);
 }
 
 juce::Rectangle<float> ScoreView::eventRect (const guerrero::MusicalEvent& event) const
@@ -1082,6 +1169,7 @@ void ScoreView::drawStaff (juce::Graphics& g) const
 {
     const auto plot = plotArea();
     const float gap = staffLineGap();
+    const int bottomPitch = staffBottomPitch();
 
     for (size_t vi = 0; vi < voices.size(); ++vi)
     {
@@ -1099,7 +1187,7 @@ void ScoreView::drawStaff (juce::Graphics& g) const
 
         g.setColour (juce::Colour (0xffd0d4de));
         g.setFont (juce::Font (juce::FontOptions (gap * 2.4f)));
-        g.drawText ("G", (int) plot.getX() + 2, (int) (top + gap),
+        g.drawText (bassClef ? "F" : "G", (int) plot.getX() + 2, (int) (top + gap),
                     16, (int) (gap * 4.0f), juce::Justification::centredLeft, false);
         g.setFont (juce::Font (juce::FontOptions (11.0f)));
         g.drawText ("v" + juce::String (voice), (int) plot.getX() + 18,
@@ -1140,7 +1228,7 @@ void ScoreView::drawStaff (juce::Graphics& g) const
 
             const auto d = guerrero::spellQuarterTonePitch (*event.pitch, event.prefersFlats());
             const int diatonic = d.octave * 7 + d.step;
-            const float y = bottom - static_cast<float> (diatonic - 30) * (gap * 0.5f);
+            const float y = bottom - static_cast<float> (diatonic - bottomPitch) * (gap * 0.5f);
 
             juce::Colour colour = eventColour (event,
                                                juce::Colour (0xffd0d4de));
@@ -1154,17 +1242,17 @@ void ScoreView::drawStaff (juce::Graphics& g) const
                 const auto note = guerrero::spellQuarterTonePitch ({quarterTone}, event.prefersFlats());
                 const int line = note.octave * 7 + note.step;
                 const float headY =
-                    bottom - static_cast<float> (line - 30) * (gap * 0.5f);
+                    bottom - static_cast<float> (line - bottomPitch) * (gap * 0.5f);
 
-                if (line < 30)
-                    for (int l = 28; l >= line; l -= 2)
+                if (line < bottomPitch)
+                    for (int l = bottomPitch - 2; l >= line; l -= 2)
                         g.drawHorizontalLine (
-                            (int) (bottom - (float) (l - 30) * gap * 0.5f),
+                            (int) (bottom - (float) (l - bottomPitch) * gap * 0.5f),
                             x - 8.0f, x + 8.0f);
-                if (line > 38)
-                    for (int l = 40; l <= line; l += 2)
+                if (line > bottomPitch + 8)
+                    for (int l = bottomPitch + 10; l <= line; l += 2)
                         g.drawHorizontalLine (
-                            (int) (bottom - (float) (l - 30) * gap * 0.5f),
+                            (int) (bottom - (float) (l - bottomPitch) * gap * 0.5f),
                             x - 8.0f, x + 8.0f);
 
                 g.setColour (colour);
@@ -1740,16 +1828,29 @@ void ScoreView::paint (juce::Graphics& g)
 
 void ScoreView::mouseMove (const juce::MouseEvent& e)
 {
-    plotPointer = plotArea().contains (e.position) ? std::optional<juce::Point<float>> (e.position) : std::nullopt;
+    const auto plot = plotArea();
+    const auto staff = verticalStaffArea();
+    const auto staffApproach = staff.withLeft (plot.getRight());
+    if (! staff.isEmpty() && staffApproach.contains (e.position))
+    {
+        if (plotPointer && ! verticalStaffPinnedBeat)
+            verticalStaffHeldBeat = verticalStaffBeat();
+    }
+    else
+    {
+        verticalStaffHeldBeat.reset();
+    }
+    plotPointer = plot.contains (e.position) ? std::optional {e.position} : std::nullopt;
     hoveredEvent = -1;
     if (plotPointer)
-        findEventAt (e.position, hoveredSecondLayer, hoveredEvent);
+        findEventAt (*plotPointer, hoveredSecondLayer, hoveredEvent);
     repaint();
 }
 
 void ScoreView::mouseExit (const juce::MouseEvent&)
 {
     plotPointer.reset();
+    verticalStaffHeldBeat.reset();
     hoveredEvent = -1;
     repaint();
 }
@@ -1769,9 +1870,10 @@ void ScoreView::mouseUp (const juce::MouseEvent& e)
     pointerUp (e.source.getIndex(), e.getPosition().toFloat());
 }
 
-void ScoreView::mouseDoubleClick (const juce::MouseEvent&)
+void ScoreView::mouseDoubleClick (const juce::MouseEvent& e)
 {
-    resetView();
+    if (! verticalStaffArea().contains (e.position))
+        resetView();
 }
 
 void ScoreView::pointerDown (int pointerIndex, juce::Point<float> pos,
@@ -1779,6 +1881,20 @@ void ScoreView::pointerDown (int pointerIndex, juce::Point<float> pos,
 {
     if (composition == nullptr)
         return;
+    const auto staff = verticalStaffArea();
+    if (! staff.isEmpty()
+        && staff.withHeight ((float) kVerticalStaffHeading).toNearestInt().reduced (3, 3)
+                .removeFromRight (verticalStaffPinnedBeat ? 36 : 24).toFloat().contains (pos))
+    {
+        verticalStaffHeldBeat = verticalStaffBeat();
+        if (verticalStaffPinnedBeat)
+            verticalStaffPinnedBeat.reset();
+        else
+            verticalStaffPinnedBeat = verticalStaffHeldBeat;
+        plotPointer.reset();
+        repaint();
+        return;
+    }
     const auto plot = plotArea();
     if (! plot.contains (pos))
         return;
@@ -2016,9 +2132,21 @@ void ScoreView::mouseWheelMove (const juce::MouseEvent& e,
 {
     if (composition == nullptr) return;
     const auto pos = e.getPosition().toFloat();
-    if (! plotArea().contains (pos)) return;
     const double amount = (double) wheel.deltaY + (double) wheel.deltaX;
     if (std::abs (amount) < 1.0e-6) return;
+
+    const auto side = verticalStaffArea();
+    if (side.contains (pos))
+    {
+        const auto rows = std::max (1, ((int) side.getHeight() - kVerticalStaffHeading) / kVerticalStaffRow);
+        const auto staves = verticalStaffRows (verticalStaffBeat());
+        const auto maxFirst = std::max (0, (int) staves.size() - rows);
+        verticalStaffFirstRow = std::clamp (std::min (verticalStaffFirstRow, maxFirst)
+                                                + (amount > 0.0 ? -1 : 1), 0, maxFirst);
+        repaint();
+        return;
+    }
+    if (! plotArea().contains (pos)) return;
 
     // Ctrl/Cmd + wheel = zoom time, Alt + wheel = zoom pitch,
     // Shift + wheel = pan time, plain wheel = pan pitch.

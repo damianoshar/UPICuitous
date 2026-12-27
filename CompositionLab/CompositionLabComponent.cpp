@@ -437,7 +437,7 @@ CompositionLabComponent::CompositionLabComponent()
 
     for (auto* button : { &pitchBtn, &dynamicsBtn, &materialsBtn, &measuresBtn,
                           &massesBtn, &sectionsBtn, &densityBtn, &architecturalPhrasesBtn,
-                          &noteNamesBtn, &techniquesBtn, &articulationsBtn, &tupletsBtn, &staffBtn, &verticalStaffBtn, &pointerPitchBtn,
+                          &noteNamesBtn, &techniquesBtn, &articulationsBtn, &tupletsBtn, &staffBtn, &verticalStaffBtn, &bassClefBtn, &pointerPitchBtn,
                           &secondLayerBtn, &articulationPhrasesBtn, &segmentsBtn,
                           &tempiBtn, &tupletMeshBtn, &graceNotesBtn })
     {
@@ -549,7 +549,14 @@ CompositionLabComponent::CompositionLabComponent()
     tupletMeshBtn.onClick = [this] {
         scoreView.setShowTupletMesh (tupletMeshBtn.getToggleState());
     };
-    staffBtn.onClick = [this] { scoreView.setShowStaff (staffBtn.getToggleState()); };
+    bassClefBtn.setTooltip ("Show the voice staff in bass clef");
+    bassClefBtn.setEnabled (staffBtn.getToggleState());
+    bassClefBtn.onClick = [this] { scoreView.setBassClef (bassClefBtn.getToggleState()); };
+    staffBtn.onClick = [this]
+    {
+        scoreView.setShowStaff (staffBtn.getToggleState());
+        bassClefBtn.setEnabled (staffBtn.getToggleState());
+    };
     pointerPitchBtn.setTooltip ("Show the written pitch and frequency at the pointer in the pitch grid");
     pointerPitchBtn.onClick = [this] { scoreView.setShowPointerPitch (pointerPitchBtn.getToggleState()); };
     verticalStaffBtn.onClick = [this] { scoreView.setShowVerticalStaff (verticalStaffBtn.getToggleState()); };
@@ -3831,6 +3838,7 @@ void CompositionLabComponent::resized()
             tupletMeshBtn.setBounds (row.take (102, false));
             staffBtn.setBounds (row.take (98, false));
             pointerPitchBtn.setBounds (row.take (112, false));
+            bassClefBtn.setBounds (row.take (88, false));
             verticalStaffBtn.setBounds (row.take (107, false));
             segmentsBtn.setBounds (row.take (82, false));
             secondLayerBtn.setBounds (row.take (80, false));

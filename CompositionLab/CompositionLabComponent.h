@@ -453,6 +453,7 @@ private:
     juce::ToggleButton tupletMeshBtn {"Tuplet mesh"};
     juce::ToggleButton staffBtn {"Voice staff"};
     juce::ToggleButton pointerPitchBtn {"Pointer pitch"};
+    juce::ToggleButton bassClefBtn {"Bass clef"};
     juce::ToggleButton verticalStaffBtn {"Vertical staff"};
     juce::ToggleButton segmentsBtn {"Segments"};
     juce::ToggleButton tempiBtn {"Tempi"};

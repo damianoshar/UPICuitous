@@ -3667,7 +3667,26 @@ public:
             ok = ok && view.eventBounds (1).getY() != withGuide.getY()
                  && view.createComponentSnapshot (view.getLocalBounds()).getPixelAt (622, 60)
                       == side.getPixelAt (622, 60);
-            std::cout << (ok ? "staff guides and inspector: timeline, snapshots, chord tones, layers and filtering"
+            const auto treble = view.eventBounds (1);
+            view.setBassClef (true);
+            const auto bass = view.eventBounds (1);
+            view.setBassClef (false);
+            ok = ok && bass.getY() < treble.getY() && bass.getX() == treble.getX()
+                && view.eventBounds (1) == treble;
+            const auto voices = view.verticalStaffVoicesAt (time);
+            ok = ok && voices.size() == 2 && voices.count (1) == 1 && voices.count (2) == 1
+                && voices.at (1).count ({73, true}) == 1 && voices.at (2).count ({64, false}) == 1;
+            hover ({120.0f, 60.0f});
+            const auto beat = view.verticalStaffBeat();
+            hover ({620.0f, 20.0f});
+            view.pointerDown (0, {620.0f, 20.0f}, {});
+            hover ({320.0f, 60.0f});
+            ok = ok && beat > RationalBeatTime {} && view.verticalStaffBeat() == beat;
+            hover ({620.0f, 20.0f});
+            view.pointerDown (0, {620.0f, 20.0f}, {});
+            hover ({320.0f, 60.0f});
+            ok = ok && view.verticalStaffBeat() > beat;
+            std::cout << (ok ? "staff guides and inspector: bass clef, voice snapshots, pinning and filtering"
                              : "FAIL staff guide display or snapshot") << '\n';
             setApplicationReturnValue (ok ? 0 : 1);
             quit();

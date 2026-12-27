@@ -47,7 +47,8 @@ public:
     void setShowArticulations (bool on) { showArticulations = on; repaint(); }
     void setShowTuplets (bool on)     { showTuplets = on; repaint(); }
     void setShowStaff (bool on)       { showStaff = on; repaint(); }
-    void setShowVerticalStaff (bool on) { showVerticalStaff = on; repaint(); }
+    void setShowVerticalStaff (bool on);
+    void setBassClef (bool on) { bassClef = on; repaint(); }
     void setShowSegments (bool on)    { showSegments = on; repaint(); }
     void setShowSecondLayer (bool on) { showSecondLayer = on; repaint(); }
     void setShowArticulationPhrases (bool on) { showArticulationPhrases = on; repaint(); }
@@ -170,6 +171,8 @@ public:
     int activePointerCount() const noexcept { return (int) activePointers.size(); }
     bool longPressPending() const noexcept { return isTimerRunning(); }
     juce::Rectangle<float> eventBounds (int index, bool secondLayer = false) const;
+    guerrero::RationalBeatTime verticalStaffBeat() const;
+    std::map<guerrero::VoiceId, std::set<std::pair<int, bool>>> verticalStaffVoicesAt (guerrero::RationalBeatTime beat) const;
     std::vector<std::pair<int, bool>> verticalStaffNotesAt (guerrero::RationalBeatTime beat) const;
 
     std::function<void()> onSelectionChanged;
@@ -230,7 +233,16 @@ private:
     float staffY (int quarterTone, int voice, bool preferFlats) const;
     void drawStaff (juce::Graphics& g) const;
     juce::Rectangle<float> verticalStaffArea() const;
-    guerrero::RationalBeatTime verticalStaffBeat() const;
+    struct VerticalStaffRow
+    {
+        guerrero::VoiceId voice;
+        int octaveOffset;
+        std::set<std::pair<int, bool>> notes;
+    };
+    int staffBottomPitch() const noexcept { return bassClef ? 18 : 30; }
+    std::vector<VerticalStaffRow> verticalStaffRows (guerrero::RationalBeatTime beat) const;
+    void drawVerticalStaffVoice (juce::Graphics& g, juce::Rectangle<float> music,
+                                 const VerticalStaffRow& row) const;
     void drawVerticalStaff (juce::Graphics& g) const;
 
     const guerrero::Composition* composition = nullptr;
@@ -265,6 +277,10 @@ private:
     std::optional<std::vector<guerrero::VoiceId>> systemVoices;
     int hoveredEvent = -1;
     bool hoveredSecondLayer = false;
+    bool bassClef = false;
+    int verticalStaffFirstRow = 0;
+    std::optional<guerrero::RationalBeatTime> verticalStaffHeldBeat;
+    std::optional<guerrero::RationalBeatTime> verticalStaffPinnedBeat;
     std::optional<juce::Point<float>> plotPointer;
     double playhead = -1.0;
     std::optional<RhythmAddress> editCursor;
