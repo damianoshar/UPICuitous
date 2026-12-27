@@ -1273,6 +1273,66 @@ public:
             return;
         }
 
+        if (args.contains ("--lsystem-branch-check"))
+        {
+            GeneratorLabPanel panel;
+            panel.selectGenerator ("l-system");
+            const auto checked = [&panel] (bool pass, const char* stage)
+            {
+                if (! pass)
+                    std::cout << "Branch check " << stage << ": " << panel.statusTextForTest() << '\n';
+                return pass;
+            };
+            bool ok = checked (panel.setParameterList ("rules", {})
+                      && panel.setParameterList ("graftA", {"[F]F"})
+                      && panel.setParameterText ("axiom", "F[+F[+FF]F][-A]F")
+                      && panel.previewEvents() != nullptr && panel.previewEvents()->size() == 8
+                      && panel.statusTextForTest().contains ("Branches 0–4"), "full score");
+            const auto fullScore = panel.previewEvents() != nullptr ? *panel.previewEvents()
+                                                                  : std::vector<guerrero::MusicalEvent> {};
+            const auto hash = panel.previewHashForTest();
+            ok = checked (panel.setParameterNumber ("lsystemBranch", 2)
+                 && panel.statusTextForTest().contains ("Showing branch 2")
+                 && panel.previewEvents() != nullptr && panel.previewEvents()->size() == 2, "nested branch") && ok;
+            if (panel.previewEvents() != nullptr)
+                for (const auto& event : *panel.previewEvents())
+                {
+                    ok = checked ((event.id == 3 || event.id == 4)
+                         && std::any_of (fullScore.begin(), fullScore.end(), [&event] (const auto& original)
+                            {
+                                return original.id == event.id && original.startTime == event.startTime
+                                       && original.duration == event.duration && original.pitch == event.pitch;
+                            }), "event identity and placement") && ok;
+                }
+            ok = checked (panel.setParameterNumber ("lsystemBranch", 4)
+                 && panel.previewEvents() != nullptr && panel.previewEvents()->size() == 1
+                 && panel.previewEvents()->front().id == 6, "graft branch") && ok;
+            ok = checked (panel.setParameterNumber ("lsystemBranch", 5)
+                 && panel.statusTextForTest().contains ("outside 0..4"), "invalid branch") && ok;
+            ok = checked (panel.setParameterNumber ("lsystemBranch", -1)
+                 && panel.previewHashForTest() == hash, "clear filter") && ok;
+            ok = checked (panel.setParameterChoice ("lsystemOutput", "point-cloud")
+                 && panel.setParameterNumber ("lsystemBranch", 2)
+                 && panel.preview() != nullptr && panel.preview()->objectPoints.size() == 3, "3D output") && ok;
+            juce::TemporaryFile branchRecipe (".json");
+            ok = checked (panel.saveGeneratorSettingsForTest (branchRecipe.getFile())
+                 && panel.seeGraftForTest (0)
+                 && panel.preview() != nullptr && panel.preview()->objectPoints.size() == 2
+                 && panel.statusTextForTest().contains ("Graft A")
+                 && ! panel.statusTextForTest().contains ("Showing branch"), "graft preview") && ok;
+            GeneratorLabPanel restored;
+            restored.selectGenerator ("l-system");
+            ok = checked (restored.loadGeneratorSettingsForTest (branchRecipe.getFile())
+                 && restored.statusTextForTest().contains ("Showing branch 2")
+                 && restored.preview() != nullptr && restored.preview()->objectPoints.size() == 3,
+                 "recipe reload") && ok;
+            std::cout << (ok ? "L-system branches: trunk, nested branches, grafts and isolated transfer"
+                             : "FAIL L-system branch numbering or isolation") << '\n';
+            setApplicationReturnValue (ok ? 0 : 1);
+            quit();
+            return;
+        }
+
         if (args.contains ("--lsystem-object-check"))
         {
             using guerrero::geometry::Point3;

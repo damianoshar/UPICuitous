@@ -2045,6 +2045,7 @@ void GeneratorLabPanel::refreshPreviewNow (guerrero::generator::FractalWorkMatri
             params[key] = GeneratorParam::makeText ("");
         params["seedFromDocument"] = GeneratorParam::makeBoolean (false);
         params["manualSeedPoints"] = GeneratorParam::makeText ("");
+        params["lsystemBranch"] = GeneratorParam::makeInteger (-1);
         params["lsystemTwoVoices"] = GeneratorParam::makeBoolean (false);
         params["lsystemApplyLimits"] = GeneratorParam::makeBoolean (false);
         params["lsystemHorizontalOnly"] = GeneratorParam::makeBoolean (false);
@@ -2083,16 +2084,20 @@ void GeneratorLabPanel::refreshPreviewNow (guerrero::generator::FractalWorkMatri
     previewValid = true;
     previewGraftSlot = graftSlot;
     const auto points = previewResult.material.objectPoints.size();
-    status.setText (points != 0
-                        ? "3D object: " + juce::String ((int) points)
-                              + " points. Open in the 3D Station or save as OBJ or PLY."
-                        : "Preview: " + juce::String ((int) previewResult.material.events.size())
-                              + " events, hash " + juce::String (static_cast<juce::int64> (
-                                    previewResult.provenance.outputHash)),
-                    juce::dontSendNotification);
+    auto message = points != 0
+        ? "3D object: " + juce::String ((int) points) + " points. Open in the 3D Station or save as OBJ or PLY."
+        : "Preview: " + juce::String ((int) previewResult.material.events.size())
+            + " events, hash " + juce::String (static_cast<juce::int64> (previewResult.provenance.outputHash));
     if (previewGraftSlot)
-        status.setText ("Graft " + juce::String::charToString ('A' + (int) *previewGraftSlot)
-                            + " · " + status.getText(), juce::dontSendNotification);
+        message = "Graft " + juce::String::charToString ('A' + (int) *previewGraftSlot) + " · " + message;
+    if (id == "l-system")
+    {
+        const auto branch = params.at ("lsystemBranch").integer;
+        if (branch >= 0)
+            message << " · Showing branch " << (juce::int64) branch;
+        message << " · Branches 0–" << (juce::int64) previewResult.lsystemLastBranch;
+    }
+    status.setText (message, juce::dontSendNotification);
     notifyPreviewChanged();
 }
 
