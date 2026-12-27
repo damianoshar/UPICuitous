@@ -6,6 +6,7 @@
 // R5.4: the editing tools - the canvas's controllers. Their bodies are in
 // the header, and the header needs the canvas's own definition.
 #include "ScoreEditingTools.h"
+#include "FreqSpace.h"      // U7: the hovering pen says the pitch the grain reads
 #include "ReferenceImage.h"
 #include "CurveBeautify.h"
 
@@ -81,14 +82,117 @@ upic::score_tools::EditingTool* ScoreEditor::activeTool() const
 upic::score_tools::PointerInput ScoreEditor::pointerInput (const juce::MouseEvent& e) const
 {
         upic::score_tools::PointerInput in;
-        in.position     = e.position;
-        in.downPosition = e.getMouseDownPosition().toFloat();
+        in.isPen          = e.source.isPen();
+        // U7: the tablet's field *is* the page, so every point of a pen gesture
+        // is on the page - a stroke that runs into the margin keeps drawing at
+        // the edge instead of dropping samples, which is what makes the pen
+        // usable as the sole controller. A mouse and a finger keep their edges.
+        const auto where = in.isPen ? penLandingFor (e.position) : (juce::Point<float>) e.position;
+        in.position     = where;
+        in.downPosition = in.isPen ? penLandingFor (e.getMouseDownPosition().toFloat())
+                                   : e.getMouseDownPosition().toFloat();
         in.pressure     = curPress (e);
         in.mods         = e.mods;
         in.pointerId    = e.source.getIndex();
         in.isTouch      = e.source.isTouch();
         in.clickCount   = e.getNumberOfClicks();
         return in;
+}
+
+// U7: the pen as instrument. Three functions hold the behaviour, and none of
+// them needs a tablet: what the pointer is, what hovering does, and where a
+// press lands.
+ScoreEditor::PointerKind ScoreEditor::classifyPointer (bool isPenSource, bool isTouchSource)
+{
+        if (isPenSource) return PointerKind::pen;
+        if (isTouchSource) return PointerKind::touch;
+        return PointerKind::mouse;
+}
+
+juce::Point<float> ScoreEditor::penLandingFor (juce::Point<float> pos) const
+{
+        if (! getLocalBounds().toFloat().contains (pos)) return pos;
+        return clampToPlot (pos);
+}
+
+ScoreEditor::PenHover ScoreEditor::penHoverAt (juce::Point<float> pos)
+{
+        PenHover r;
+        if (page == nullptr || ! plotArea().contains (pos)) return r;
+
+        const double t = xToTime (pos.x);
+        const int grain = page->pitchGrain;
+        const int levels = page->ampGrain;
+
+        // Everything read from the model is read inside the lock, so the
+        // hovering pen cannot be handed an arc the audio thread is editing.
+        {
+            const juce::ScopedLock sl (modelLock != nullptr ? *modelLock : dummyLock);
+            const auto hits = hitTester().arcsNear (pos);
+            if (hits.empty()) return r;
+            for (const auto& a : page->arcs)
+            {
+                if (a.id != hits.front ()) continue;
+
+                // The pen sounds the *arc*, not the row it happens to be over:
+                // a hovering stylus sustains the curve it is on, so its pitch is
+                // the arc's own read-out at the pen's time (Arc::freqAt, which
+                // walks log2 pitch like the engine does). The page's grain steps
+                // it before anything hears it (U9), and the level is the arc's
+                // pressure curve, grained, with the arc's own level multiplied in
+                // - the order UpicEngine uses, so the hover and the playback
+                // agree to the cent and the decibel.
+                double hz = a.freqAt (t);
+                if (grain > 0)
+                    hz = upic::applyTemperament (hz, grain, upic::kDefaultRefFreq);
+
+                float level = a.intensityAt (t);
+                if (levels > 0)
+                    level = upic::applyAmplitudeGrain (level, levels);
+                level *= a.intensity;
+
+                r.sounds = true;
+                r.arcId = a.id;
+                r.hz = hz;
+                r.level = level;
+                break;
+            }
+        }
+        return r;
+}
+
+bool ScoreEditor::penHover (PointerKind kind, juce::Point<float> pos)
+{
+        if (kind != PointerKind::pen || ! penInstrument) return false;
+
+        const auto hov = penHoverAt (pos);
+        if (! hov.sounds || ! liveAudition || onDrawingTone == nullptr)
+        {
+            penToneArcId = -1;
+            stopDrawingTone();
+            return false;
+        }
+
+        // One tone, the same channel the stroke uses, and the stroke's own
+        // throttle: moving along the arc must not re-attack every pixel.
+        const auto now = juce::Time::getMillisecondCounterHiRes();
+        if (drawingToneActive && penToneArcId == hov.arcId
+            && now - drawingToneUpdateMs < 8.0) return true;
+        penToneArcId = hov.arcId;
+        drawingToneUpdateMs = now;
+        drawingToneActive = true;
+        onDrawingTone (hov.hz, hov.level);
+        return true;
+}
+
+void ScoreEditor::setPenInstrument (bool on)
+{
+        penInstrument = on;
+        if (! on)
+        {
+            penToneArcId = -1;
+            stopDrawingTone();
+        }
 }
 
 void ScoreEditor::bind(upic::Page* p, std::vector<upic::Waveform>* w, double* playhead, std::function<void()> changed)
@@ -523,15 +627,20 @@ void ScoreEditor::stopDrawingTone()
 
 void ScoreEditor::updateDrawingTone (const juce::MouseEvent& e, bool dragging)
 {
+        // U7: a pen is on the page wherever the tablet's field says it is, so
+        // the tone follows where the stroke lands instead of dropping out in
+        // the margin. A mouse keeps the plot's edge as its own limit.
+        const auto where = e.source.isPen() ? penLandingFor (e.position)
+                                            : (juce::Point<float>) e.position;
         if (! liveAudition || drawingToneCancelled || ! onDrawingTone || gestureTool == nullptr || gestureTool != activeTool()
-            || e.mods.isRightButtonDown() || ! plotArea().contains (e.position))
+            || e.mods.isRightButtonDown() || ! plotArea().contains (where))
         {
             stopDrawingTone();
             return;
         }
 
         float intensity = curInten * curPress (e);
-        auto position = e.position;
+        auto position = where;
         switch (tool)
         {
             case Draw: case SineStroke:
@@ -890,6 +999,20 @@ void ScoreEditor::mouseMove (const juce::MouseEvent& e)
                     + juce::String (yToFreq (e.position.y), 1) + " Hz";
         if (reading != cursorReading)
             cursorReading = reading;
+    }
+
+    // U7: a pen parked on an arc sustains it - the machine's own hovering
+    // behaviour, on the channel the stroke already uses. Hovering is not
+    // transport: the playhead does not move, and nothing is seeked. With no
+    // button down this is the only handler a moving pen reaches.
+    lastPointer = classifyPointer (e.source.isPen(), e.source.isTouch());
+    if (lastPointer == PointerKind::pen && ! e.mods.isAnyMouseButtonDown())
+        penHover (lastPointer, e.position);
+    else if (lastPointer != PointerKind::pen && penToneArcId >= 0)
+    {
+        // the pen went back to the mouse: the parked tone goes with it
+        penToneArcId = -1;
+        stopDrawingTone();
     }
 
     // D1: the polyline's rubber band follows the pointer between clicks.
@@ -1809,8 +1932,19 @@ void ScoreEditor::mouseDown(const juce::MouseEvent& e)
             touchDownPos = e.position;
         }
 
+        lastPointer = classifyPointer (e.source.isPen(), e.source.isTouch());
+
         auto r = plotArea();
-        if (!r.contains(e.position)) return;
+        if (! r.contains (e.position)
+            && ! (lastPointer == PointerKind::pen
+                  && getLocalBounds().toFloat().contains (e.position)))
+        {
+            // U7: the tablet's field is the page, so a pen that touches in the
+            // margin begins its stroke at the nearest point of the page (the
+            // landing is clamped in pointerInput). A mouse or a finger is
+            // dropped outside the plot exactly as it always was.
+            return;
+        }
 
         if (underlayBoundsArmed)
         {

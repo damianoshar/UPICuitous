@@ -416,7 +416,9 @@ void MainComponent::buildTransportControls()
     upic::buttonIcons::declareToggleRole (intensityDisplayBtn, upic::ui_metrics::control_roles::parameterSwitch,
         "arc strokes show point intensity", "arc strokes use a constant width");
     liveAuditionBtn.setName ("liveAuditionBtn");
-    liveAuditionBtn.setTooltip ("Hear the pointer's pitch while drawing or dragging a point in the standalone app.");
+    liveAuditionBtn.setTooltip ("Hear the pointer's pitch while drawing or dragging a point in the standalone app. "
+                                "With a pen, hovering an arc holds that arc's own note at that moment - the transport "
+                                "does not move.");
     upic::buttonIcons::declareToggleRole (liveAuditionBtn, upic::ui_metrics::control_roles::parameterSwitch,
         "drawing and point dragging play a preview tone", "drawing and point dragging are silent");
     for (auto* button : { &intensityDisplayBtn, &liveAuditionBtn })

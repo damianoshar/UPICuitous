@@ -51,10 +51,12 @@ namespace upic
             // The keys that are down.
             juce::ModifierKeys mods;
 
-            // Which pointer this is (the mouse, a finger), and whether it is
-            // a touch.
+            // Which pointer this is (the mouse, a finger, a stylus), and
+            // whether it is a touch. A stylus reports its own position, which
+            // is why the pen can be the instrument (U7).
             int pointerId = 0;
             bool isTouch = false;
+            bool isPen = false;
 
             // How many clicks this press is (2 = the second press of a
             // double-click). Multi-click tools use it to finish a gesture.

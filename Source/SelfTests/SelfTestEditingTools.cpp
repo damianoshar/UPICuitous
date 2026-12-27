@@ -5,6 +5,7 @@
 #include "../ArcCodec.h"
 #include "../PageCodec.h"
 #include "../ScoreEditingTools.h"
+#include "../FreqSpace.h"     // U7: the grain a parked pen inherits from the page
 #include "../ScoreGestureTheme.h"
 
 #include <array>
@@ -353,9 +354,153 @@ void upic::runEditingToolChecks (SelfTest& t)
                    "U11 the first arc has nowhere further back to go",
                    juce::String (landed()));
         }
+
+        // --- the pen as instrument (U7), parked on the same page ---------------
+        // The machine's pen was its only controller, and a pen parked on an arc
+        // sustained it (McCormack :129-131). The two halves the clone can ship
+        // are decided without a device at all: what a hovering pen sounds, and
+        // where a press lands. The arc's points are set rather than left to the
+        // stroke's snapping, so every expectation below is a number the test chose.
+        using PK = ScoreEditor::PointerKind;
+        const bool parkable = rig.page.arcs.size() == 2
+                                  && rig.page.arcs.front().points.size() >= 2;
+        check (parkable, "U7 the hovering test has an arc to park on",
+               juce::String ((int) rig.page.arcs.size()));
+
+        // What the canvas asks the host to sound, recorded rather than played.
+        int calls = 0, stops = 0;
+        double lastHz = -1.0;
+        float lastLevel = -1.0f;
+        rig.ed.onDrawingTone = [&calls, &stops, &lastHz, &lastLevel] (double hz, float level)
+        {
+            ++calls;
+            if (hz <= 0.0) ++stops;
+            lastHz = hz; lastLevel = level;
+        };
+        rig.ed.setLiveAudition (true);
+        const juce::Point<float> emptyPaper (700.0f, 60.0f);
+        // Hovering away and back is how the suite clears the tone: the pen's tone
+        // is one channel, and it is throttled while it holds.
+        const auto park = [&rig, &emptyPaper] (juce::Point<float> p)
+        { rig.ed.penHover (PK::pen, emptyPaper);
+          return rig.ed.penHover (PK::pen, p); };
+
+        if (parkable)
+        {
+            auto& arc = rig.page.arcs.front();
+            const double t0 = arc.points.front().t, t1 = arc.points.back().t;
+            arc.points = { { t0, 880.0, 0.9f }, { t1, 550.0, 0.4f } };
+            arc.intensity = 0.8f;
+            const juce::Point<float> onArc
+            {
+                0.5f * (rig.ed.timeToX (t0) + rig.ed.timeToX (t1)),
+                0.5f * (rig.ed.freqToY (880.0) + rig.ed.freqToY (550.0))
+            };
+            // Halfway along a segment that is straight in log2 pitch the arc
+            // reads the geometric mean of its ends; its pressure curve, which is
+            // straight in time, reads the arithmetic one.
+            const double midHz = std::sqrt (880.0 * 550.0);
+
+            rig.playhead = 3.25;
+            const bool sounded = park (onArc);
+            check (sounded && lastHz > 0.0,
+                   "U7 a pen parked on an arc holds that note",
+                   juce::String (lastHz, 1) + " Hz");
+            check (std::abs (lastHz - midHz) < 0.5,
+                   "U7 the parked pen sounds the arc's own pitch at that moment",
+                   juce::String (lastHz, 2) + " vs " + juce::String (midHz, 2));
+            check (std::abs (lastLevel - 0.52f) < 2e-3f,
+                   "U7 the parked pen takes the arc's own level",
+                   juce::String (lastLevel, 3) + " vs 0.520");
+            check (rig.playhead == 3.25,
+                   "U7 hovering the pen does not move the transport",
+                   juce::String (rig.playhead, 3));
+
+            // The pen sustains the curve, it does not audition a height: parked
+            // eight pixels above the line - still inside the arc's grab band - the
+            // note is the arc's rather than the row's.
+            const juce::Point<float> above (onArc.x, onArc.y - 8.0f);
+            park (above);
+            check (std::abs (lastHz - midHz) < 0.5
+                       && rig.ed.yToFreq (above.y) > lastHz + 5.0,
+                   "U7 a pen parked above the line still sounds the line",
+                   juce::String (lastHz, 1) + " Hz, row "
+                       + juce::String (rig.ed.yToFreq (above.y), 1));
+
+            // The page's grain is in the reading because it is in the sound (U9):
+            // a parked pen says the pitch the page would play, not the one drawn.
+            rig.page.pitchGrain = 48;
+            const double stepped = upic::applyTemperament (midHz, 48, upic::kDefaultRefFreq);
+            park (onArc);
+            check (std::abs (lastHz - stepped) < 1e-3 && std::abs (stepped - midHz) > 1e-6,
+                   "U7 a grained page lends its staircase to the hovering pen",
+                   juce::String (lastHz, 2) + " vs " + juce::String (midHz, 2));
+            rig.page.pitchGrain = 0;
+
+            // U9's order again: the grain steps the drawn curve, then the arc's
+            // own level multiplies in - so 0.65 becomes 2/3 and lands at 0.533.
+            rig.page.ampGrain = 4;
+            const float grained = upic::applyAmplitudeGrain (0.65f, 4) * 0.8f;
+            park (onArc);
+            check (std::abs (lastLevel - grained) < 2e-3f && std::abs (grained - 0.52f) > 1e-3f,
+                   "U7 the parked pen is levelled by the page's amplitude grain",
+                   juce::String (lastLevel, 3) + " vs " + juce::String (grained, 3));
+            rig.page.ampGrain = 0;
+
+            // Lift the pen off the arc and the held note has to go with it.
+            park (onArc);
+            const int heldStops = stops;
+            const auto nowhere = rig.ed.penHoverAt (emptyPaper);
+            const bool silent = rig.ed.penHover (PK::pen, emptyPaper);
+            check (! nowhere.sounds && nowhere.arcId == -1 && ! silent && stops > heldStops,
+                   "U7 a pen over empty paper has nothing to hold and the tone stops",
+                   juce::String (nowhere.arcId) + ", " + juce::String (stops - heldStops));
+            check (! rig.ed.penHover (PK::mouse, onArc),
+                   "U7 a mouse parked on an arc stays silent");
+
+            const int before = calls;
+            rig.ed.setLiveAudition (false);
+            check (! park (onArc) && calls == before,
+                   "U7 the pen's hover obeys the live audition switch");
+            rig.ed.setLiveAudition (true);
+            rig.ed.setPenInstrument (false);
+            check (! park (onArc) && calls == before,
+                   "U7 the pen instrument can be turned off");
+            rig.ed.setPenInstrument (true);
+
+            // The handler itself: a real move event from the mouse source must
+            // not sound anything, because it is not a pen.
+            rig.ed.mouseMove (event (rig.ed, onArc, juce::ModifierKeys (), false, onArc));
+            check (calls == before,
+                   "U7 a hovering mouse through the handler asks for no tone",
+                   juce::String (calls - before));
+        }
+
+        // The tablet's field is the page: a pen that touches the margin lands on
+        // the paper, and a press off the canvas is still nothing.
+        const auto inside = rig.ed.penLandingFor (juce::Point<float> (200.0f, 150.0f));
+        const auto margin = rig.ed.penLandingFor (juce::Point<float> (2.0f, 200.0f));
+        const auto offscreen = rig.ed.penLandingFor (juce::Point<float> (900.0f, 200.0f));
+        check (inside == juce::Point<float> (200.0f, 150.0f),
+               "U7 a pen inside the page lands where it touched");
+        check (margin.getX() >= 6.0f - 1e-4f && margin.getX() <= 6.0f + 1e-4f
+                   && margin.getY() == 200.0f,
+               "U7 a pen in the margin lands on the page's edge",
+               juce::String (margin.getX (), 1) + ", " + juce::String (margin.getY (), 1));
+        check (offscreen == juce::Point<float> (900.0f, 200.0f),
+               "U7 a pen off the canvas lands nowhere new");
     }
 
-    // --- the stroke's layer ---------------------------------------------------
+    {
+        using PK = ScoreEditor::PointerKind;
+        check (ScoreEditor::classifyPointer (true, false) == PK::pen
+                   && ScoreEditor::classifyPointer (false, true) == PK::touch
+                   && ScoreEditor::classifyPointer (false, false) == PK::mouse,
+               "U7 the canvas tells a pen from a finger and a mouse");
+        check (ScoreEditor::classifyPointer (true, true) == PK::pen,
+               "U7 a pen on a screen tablet is still the pen");
+    }
+
     {
         Rig rig;
         rig.ed.setTool (ScoreEditor::Draw);

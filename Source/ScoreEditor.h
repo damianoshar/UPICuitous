@@ -317,6 +317,49 @@ public:
     std::function<void (double hz, float intensity)> onDrawingTone;
     void setRecordPressure(bool on);
 
+    // U7: the pen *was* the instrument. The machine's third generation drove
+    // everything from a calibrated drawing field - drawing, menus, value entry,
+    // the start of playback - and a pen parked on an arc sustained it
+    // (McCormack :129-131). JUCE reports a stylus as its own pointer source, so
+    // the canvas can tell a pen from a mouse and from a finger and do the two
+    // cheap halves of that: hover to hear, and a page that is the whole field.
+    enum class PointerKind { mouse, pen, touch };
+
+    // The decision the handlers make, apart from any device: a pen is a pen
+    // even when it is also direct, and a finger never outranks a mouse.
+    static PointerKind classifyPointer (bool isPenSource, bool isTouchSource);
+
+    // What a hovering pen does at this place: the arc under it, and that arc's
+    // own read-out at the pen's time - its pitch as drawn, stepped by the page's
+    // grain (U9), and its pressure curve grained and multiplied by its level.
+    struct PenHover
+    {
+        bool sounds = false;
+        int arcId = -1;
+        double hz = 0.0;
+        float level = 0.0f;
+    };
+
+    PenHover penHoverAt (juce::Point<float> pos);
+
+    // The behaviour behind the move handler, so it can be driven without a
+    // tablet. The pen's tone rides the channel the stroke already uses, so
+    // leaving the canvas, losing focus or switching live audition off stops it
+    // the same way. Returns whether a tone is sounding afterwards, and never
+    // touches the transport.
+    bool penHover (PointerKind kind, juce::Point<float> pos);
+
+    // Where a pen press lands: the point itself inside the plot, the nearest
+    // point of it when the pen touched in the margin, or the point unchanged
+    // when the press is not on this canvas at all.
+    juce::Point<float> penLandingFor (juce::Point<float> pos) const;
+
+    void setPenInstrument (bool on);
+    bool getPenInstrument() const { return penInstrument; }
+
+    // The pointer this canvas last saw, which is what the reading says.
+    PointerKind pointerKind() const { return lastPointer; }
+
     bool getRecordPressure() const;
 
     // v1.1: Xenakis sieve quantizer applied at draw time (takes precedence over snap)
@@ -845,6 +888,9 @@ private:
     bool drawingToneActive = false;
     bool drawingToneCancelled = false;
     double drawingToneUpdateMs = 0.0;
+    bool penInstrument = true;        // U7: the pen draws, hovers and lands
+    PointerKind lastPointer { PointerKind::mouse };
+    int penToneArcId = -1;            // the arc a parked pen is sustaining
     bool commitUnderlay (std::optional<upic::Underlay> underlay, const juce::String& label);
     void cancelUnderlayBounds();
     void finishUnderlayBounds (juce::Point<float> end);
