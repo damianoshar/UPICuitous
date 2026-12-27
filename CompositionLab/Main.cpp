@@ -1345,7 +1345,71 @@ public:
                  && std::abs (restartedPoints.back().x + 0.1) < 1e-10 && std::abs (restartedPoints.back().y - 0.2) < 1e-10
                  && silentGraft.success && silentPoints.size() == 4
                  && silentPoints.back().x == restartedPoints.back().x && silentPoints.back().y == restartedPoints.back().y;
-            std::cout << (ok ? "L-system 3D: rotated geometry, silent gaps, filling and OBJ/PLY interchange"
+            ok = ok && panel.setParameterNumber ("lsystemSystemScale", 2)
+                 && panel.setParameterNumber ("lsystemFillGap", 0.15)
+                 && panel.preview() != nullptr && panel.preview()->objectPoints.size() == 8
+                 && std::abs (panel.preview()->objectPoints.back().z - 0.6) < 1e-10
+                 && panel.setParameterNumber ("lsystemFitXExtent", 3)
+                 && panel.statusTextForTest().contains ("no X extent")
+                 && panel.setParameterNumber ("globalRotateX", 0)
+                 && panel.setParameterText ("axiom", "F(90)+F")
+                 && panel.preview() != nullptr && panel.preview()->objectPoints.size() == 7;
+            if (const auto* fitted = panel.preview(); ok && fitted != nullptr)
+            {
+                const auto bounds = guerrero::geometry::Bounds3::of (fitted->objectPoints);
+                ok = std::abs (bounds.max.x - bounds.min.x - 3.0) < 1e-10
+                    && std::abs (bounds.max.y - bounds.min.y - 0.2) < 1e-10;
+            }
+            ok = ok && panel.setParameterNumber ("lsystemSystemScale", 1)
+                 && panel.setParameterNumber ("lsystemFitXExtent", 0)
+                 && panel.setParameterChoice ("lsystemOutput", "score")
+                 && panel.setParameterNumber ("globalRotateX", 0)
+                 && panel.setParameterNumber ("lsystemFillGap", 0);
+            ok = ok && panel.setParameterText ("axiom", "?30?PFF")
+                 && panel.setParameterNumber ("lsystemMinY", 0.015)
+                 && panel.setParameterNumber ("lsystemMaxY", 0.055)
+                 && panel.setParameterNumber ("lsystemMinZ", 0.02)
+                 && panel.setParameterNumber ("lsystemMaxZ", 0.09)
+                 && panel.setParameterBoolean ("lsystemApplyLimits", true)
+                 && panel.previewEvents() && panel.previewEvents()->size() == 1
+                 && panel.setParameterChoice ("lsystemOutput", "point-cloud")
+                 && panel.setParameterNumber ("lsystemFillPoints", 1);
+            const auto* clipped = panel.preview();
+            ok = ok && clipped && clipped->objectPoints.size() == 3
+                 && std::abs (clipped->objectPoints.front().z - 0.02) < 1e-10
+                 && std::abs (clipped->objectPoints.back().y - 0.055) < 1e-10
+                 && panel.setParameterNumber ("lsystemMinY", 0.09)
+                 && panel.statusTextForTest().contains ("ordered Y and Z limits")
+                 && panel.setParameterNumber ("lsystemMaxY", 0.15)
+                 && panel.setParameterNumber ("lsystemMaxZ", 0.03)
+                 && panel.statusTextForTest().contains ("no L-system segments remain")
+                 && panel.setParameterBoolean ("lsystemApplyLimits", false)
+                 && panel.preview() && panel.preview()->objectPoints.size() == 5;
+            guerrero::generator::GeneratorParams recipe {{"rules", GeneratorParam::makeText ("")},
+                      {"axiom", GeneratorParam::makeText ("F(90)+F")}};
+            const auto corner = LSystemGenerator().generate (recipe, 42);
+            recipe["lsystemHorizontalOnly"] = GeneratorParam::makeBoolean (true);
+            const auto horizontal = LSystemGenerator().generate (recipe, 42);
+            bool horizontalOk = corner.success && horizontal.success && horizontal.material.events.size() == 1;
+            if (horizontalOk)
+            {
+                const auto& retained = horizontal.material.events.front();
+                horizontalOk = retained.id == 2 && std::any_of (corner.material.events.begin(), corner.material.events.end(),
+                    [&] (const auto& event) { return event.id == retained.id && event.startTime == retained.startTime
+                        && event.duration == retained.duration && event.pitch == retained.pitch; });
+            }
+            recipe["lsystemOutput"] = GeneratorParam::makeText ("point-cloud");
+            const auto cloud = LSystemGenerator().generate (recipe, 42);
+            horizontalOk = horizontalOk && cloud.success && cloud.material.objectPoints.size() == 2
+                && std::abs (cloud.material.objectPoints.front().y - cloud.material.objectPoints.back().y) < 1e-10;
+            recipe["axiom"] = GeneratorParam::makeText ("F");
+            const auto vertical = LSystemGenerator().generate (recipe, 42);
+            recipe["globalRotateZ"] = GeneratorParam::makeNumber (90);
+            const auto rotated = LSystemGenerator().generate (recipe, 42);
+            horizontalOk = horizontalOk && ! vertical.success && vertical.error.find ("no horizontal") != std::string::npos
+                && rotated.success && rotated.material.objectPoints.size() == 2;
+            ok = ok && horizontalOk;
+            std::cout << (ok ? "L-system geometry: rotation, sizing, clipping, horizontal filtering and 3D exchange"
                              : "FAIL L-system 3D transfer or point export") << '\n';
             setApplicationReturnValue (ok ? 0 : 1);
             quit();

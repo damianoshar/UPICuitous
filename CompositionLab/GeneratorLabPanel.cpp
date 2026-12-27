@@ -1406,7 +1406,9 @@ void GeneratorLabPanel::rebuildForGenerator()
                     interval = 0.001; // The reference uses three decimal places (e.g. 0.618).
                 if (spec.key.compare (0, 10, "graftScale") == 0 && spec.key != "graftScale")
                     interval = 0.01;
-                if (spec.key == "lsystemFillGap")
+                if (spec.key == "lsystemFillGap" || spec.key == "lsystemSystemScale"
+                    || spec.key == "lsystemFitXExtent" || spec.key == "lsystemMinY"
+                    || spec.key == "lsystemMaxY" || spec.key == "lsystemMinZ" || spec.key == "lsystemMaxZ")
                     interval = 0.001;
                 if (spec.key.compare (0, 7, "bulbMin") == 0 || spec.key.compare (0, 7, "bulbMax") == 0)
                     interval = 0.001;
@@ -2042,6 +2044,8 @@ void GeneratorLabPanel::refreshPreviewNow (guerrero::generator::FractalWorkMatri
                                 "lsystemMaterialFilter"})
             params[key] = GeneratorParam::makeText ("");
         params["seedFromDocument"] = GeneratorParam::makeBoolean (false);
+        params["lsystemApplyLimits"] = GeneratorParam::makeBoolean (false);
+        params["lsystemHorizontalOnly"] = GeneratorParam::makeBoolean (false);
     }
     guerrero::generator::GeneratorResult result;
     const auto seedFromScore = params.find ("seedFromDocument");
