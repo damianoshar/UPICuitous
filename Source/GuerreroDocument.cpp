@@ -4,6 +4,8 @@
 
 #include "guerrero/core/CompositionIO.h"
 
+#include "guerrero/generator/Generator.h"
+
 #include "PickedFile.h"
 
 #include <cstring>
@@ -373,6 +375,24 @@ namespace upic
                 {
                     h.integer ((std::uint64_t) voice);
                     h.integer ((std::uint64_t) instrument);
+                }
+            }
+
+            if (! c.generatorPassages.empty())
+            {
+                h.text ("generatorPassages");
+                h.integer ((std::uint64_t) c.generatorPassages.size());
+                for (const auto& passage : c.generatorPassages)
+                {
+                    h.integer (guerrero::generator::hashRecipe (passage.recipe));
+                    h.integer (passage.recipeHash);
+                    h.integer (passage.recipe.outputHash);
+                    h.integer (passage.eventHash);
+                    h.integer (passage.firstEventId);
+                    h.integer (passage.eventCount);
+                    h.rational (passage.startBeat);
+                    h.rational (passage.endBeat);
+                    h.integer (passage.materialOverride ? (std::uint64_t) *passage.materialOverride + 1 : 0);
                 }
             }
 

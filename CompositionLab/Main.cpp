@@ -39,6 +39,7 @@ juce::int64 processPeakWorkingSet()
 #include "RecentDocuments.h"
 #include "ScoreColours.h"
 #include "guerrero/core/CompositionIO.h"
+#include "guerrero/core/EventHash.h"
 #include "guerrero/core/Modulation.h"
 #include "guerrero/core/OfflineRender.h"
 #include "guerrero/core/Segmentation.h"
@@ -1373,6 +1374,36 @@ public:
                 && restored.getParameterListForTest ("imageContourCopies") == juce::StringArray {"2,1"}
                 && restored.getParameterListForTest ("imageContourPalette") == juce::StringArray {"1,12", "2,17"};
             const auto embedded = contents["imagePgm"];
+            restored.setComposition (&contourDocument.composition());
+            bool passageOk = restored.setParameterChoice ("imageContourOutput", "score");
+            const auto sentHash = restored.previewHashForTest();
+            const auto undoCount = contourDocument.undoCount();
+            restored.onDocumentChanged = [&contourDocument] (const juce::String& label)
+            {
+                std::string error;
+                contourDocument.commitEdited (label.toStdString(), error);
+            };
+            restored.sendToDocumentForTest();
+            const auto sent = guerrero::saveComposition (contourDocument.composition());
+            auto loaded = sent.success ? guerrero::loadComposition (sent.text) : guerrero::CompositionLoadResult {};
+            passageOk = passageOk && loaded.success && loaded.composition.events.size() == 8
+                && loaded.composition.generatorPassages.size() == 1
+                && contourDocument.undoCount() == undoCount + 1;
+            if (passageOk)
+            {
+                const auto& passage = loaded.composition.generatorPassages.front();
+                GeneratorLabPanel replay;
+                replay.setComposition (&loaded.composition);
+                passageOk = passage.recipe.params.count ("contourGrid") == 1
+                    && passage.recipe.params.count ("path") == 0
+                    && replay.replayPassageForTest (0) && replay.previewHashForTest() == sentHash
+                    && replay.previewEvents() != nullptr
+                    && guerrero::hashEventList (*replay.previewEvents()) == passage.eventHash;
+                replay.sendToDocumentForTest();
+                passageOk = passageOk && loaded.composition.events.size() == 8
+                    && contourDocument.undo() && contourDocument.composition().generatorPassages.empty();
+            }
+            territoryOk = territoryOk && restored.setParameterChoice ("imageContourOutput", "point-cloud");
             if (auto* object = contents.getDynamicObject())
                 object->setProperty ("imagePgm", "invalid!");
             territoryOk = territoryOk && territoryFile.replaceWithText (juce::JSON::toString (contents))
@@ -1389,7 +1420,9 @@ public:
                 && juce::JSON::parse (territoryFile.loadFileAsString())["imagePgm"] == embedded;
             std::cout << (territoryOk ? "Image territories: colour and contour copy, filters and portable recipes"
                                      : "FAIL image contour territory workflow") << '\n';
-            ok = ok && territoryOk;
+            std::cout << (passageOk ? "Image contours: saved passage replays without the source image"
+                                    : "FAIL image contour passage replay") << '\n';
+            ok = ok && territoryOk && passageOk;
 
             std::cout << (cloudOk ? "Image contours: luminance planes, Station transfer, OBJ/PLY and score transposition"
                                   : "FAIL image contour 3D workflow") << '\n';

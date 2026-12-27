@@ -1910,6 +1910,18 @@ namespace upic
                 line (row);
             }
 
+        if (! c.generatorPassages.empty())
+        {
+            line ("Generated passages");
+            for (const auto& passage : c.generatorPassages)
+                line ("  " + juce::String (passage.recipe.generatorId)
+                      + " v" + juce::String (passage.recipe.generatorVersion)
+                      + ", seed " + juce::String (std::to_string (passage.recipe.seed))
+                      + ", " + juce::String (passage.eventCount) + " events, beats "
+                      + juce::String (passage.startBeat.toDouble(), 3) + " to "
+                      + juce::String (passage.endBeat.toDouble(), 3));
+        }
+
         line ("Modulations");
         if (c.modulations.empty())
             line ("  (none)");

@@ -81,6 +81,7 @@ public:
     bool addGrammarModelForTest() { return addGrammarModel(); }
     bool captureGraftForTest (size_t slot) { return captureGraft (slot); }
     bool seeGraftForTest (size_t slot) { return seeGraft (slot); }
+    bool replayPassageForTest (std::size_t index) { return replayPassage (index); }
     bool copyTerritoryColourForTest (int source, int destination) { return copyTerritory (source, destination, false); }
     bool copyTerritoryContourForTest (int source, int destination) { return copyTerritory (source, destination, true); }
     bool saveGeneratorSettingsForTest (const juce::File& file) { return saveGeneratorSettings (file); }
@@ -137,9 +138,14 @@ private:
                             std::optional<size_t> graftSlot = {});
     void cancelPreview();
     void notifyPreviewChanged();
+    void showSavedGenerations();
+    bool replayPassage (std::size_t index);
+    bool regeneratePassage (std::size_t index);
     void sendToDocument();
     juce::String appendGeneratedEvents (const std::vector<guerrero::MusicalEvent>& events,
-                                        const juce::String& editName);
+                                        const juce::String& editName,
+                                        const guerrero::generator::GeneratorProvenance* recipe,
+                                        std::optional<guerrero::MaterialId> materialOverride = {});
     void clearPreview();
     void syncMatrixPreset();
     void applyMatrixPresetIndex (int index, bool flush);
@@ -189,6 +195,14 @@ private:
     std::optional<guerrero::generator::GeneratorParams> reservedRules;
     std::vector<guerrero::generator::GeneratorParams> grammarModels;
     guerrero::generator::GeneratedMaterial mosaic;
+    struct MosaicTile
+    {
+        guerrero::generator::GeneratorProvenance recipe;
+        std::size_t count;
+        std::optional<guerrero::MaterialId> colour;
+    };
+    std::vector<MosaicTile> mosaicTiles;
+    std::optional<guerrero::MaterialId> previewMaterialOverride;
     bool showingMosaic = false;
     bool previewActive = false;
     std::optional<size_t> previewGraftSlot;
@@ -227,6 +241,7 @@ private:
     std::vector<ParamRow> rows;
     compositionlab::ui::LabChoiceField matrixPresetField {"Matrix preset"};
     juce::TextButton runButton {"Refresh preview"};
+    juce::TextButton replayButton {"Saved generations…"};
     juce::TextButton sendButton {"Send to document"};
     juce::TextButton clearButton {"Clear preview"};
     juce::TextButton cancelButton {"Cancel"};

@@ -1198,6 +1198,10 @@ GeneratorLabPanel::GeneratorLabPanel()
     };
 
     runButton.onClick = [this] { previewScheduler.flush(); };
+    replayButton.setTooltip ("Preview or regenerate a saved generator passage");
+    replayButton.onClick = [this] { showSavedGenerations(); };
+    replayButton.setEnabled (false);
+    addAndMakeVisible (replayButton);
     sendButton.onClick = [this] { sendToDocument(); };
     clearButton.onClick = [this] { clearPreview(); };
     cancelButton.onClick = [this] { cancelPreview(); };
@@ -1222,6 +1226,7 @@ GeneratorLabPanel::GeneratorLabPanel()
 void GeneratorLabPanel::setComposition (guerrero::Composition* newComposition)
 {
     composition = newComposition;
+    replayButton.setEnabled (composition != nullptr && ! composition->generatorPassages.empty());
     discardPreview();
 }
 
@@ -1981,6 +1986,7 @@ void GeneratorLabPanel::resized()
 
     auto seedRow = area.removeFromTop (24);
     seedField.setBounds (seedRow.removeFromLeft (170));
+    replayButton.setBounds (seedRow.removeFromLeft (150).withTrimmedLeft (4));
     area.removeFromTop (4);
     if (saveObjectButton.isVisible())
     {
@@ -2445,6 +2451,7 @@ void GeneratorLabPanel::refreshPreviewNow (guerrero::generator::FractalWorkMatri
     previewActive = true;
     previewValid = true;
     previewGraftSlot = graftSlot;
+    previewMaterialOverride.reset();
     const auto points = previewResult.material.objectPoints.size();
     auto message = points != 0
         ? "3D object: " + juce::String ((int) points) + " points. Open in the 3D Station or save as OBJ or PLY."
@@ -2534,7 +2541,7 @@ void GeneratorLabPanel::showSpectrumChart()
             const auto result = generateVisibleSpectrum (std::move (transferParams), selected);
             if (! result.success)
                 return juce::String (result.error);
-            return safe->appendGeneratedEvents (result.material.events, "Send Elements spectrum");
+            return safe->appendGeneratedEvents (result.material.events, "Send Elements spectrum", &result.provenance);
         };
     }
     auto chart = std::make_unique<SpectrumChart> (std::move (lines), std::move (play), std::move (stop), std::move (send));
@@ -3030,6 +3037,8 @@ bool GeneratorLabPanel::addToMosaic (std::optional<guerrero::MaterialId> colour)
             event.materialId = *colour;
         mosaic.events.push_back (std::move (event));
     }
+    mosaicTiles.push_back ({previewResult.provenance, tile.size(),
+                            colour ? colour : previewMaterialOverride});
     status.setText ("Added " + juce::String ((int) tile.size()) + " events to the mosaic.",
                     juce::dontSendNotification);
     if (showingMosaic)
@@ -3055,6 +3064,7 @@ void GeneratorLabPanel::clearMosaic()
 {
     leaveMosaic();
     mosaic.events.clear();
+    mosaicTiles.clear();
     status.setText ("Mosaic deleted.", juce::dontSendNotification);
 }
 
@@ -3157,6 +3167,98 @@ void GeneratorLabPanel::clearPreview()
     notifyPreviewChanged();
 }
 
+void GeneratorLabPanel::showSavedGenerations()
+{
+    if (composition == nullptr || composition->generatorPassages.empty())
+        return;
+    juce::PopupMenu menu;
+    const auto* activeDocument = composition;
+    for (std::size_t i = 0; i < composition->generatorPassages.size(); ++i)
+    {
+        const auto& passage = composition->generatorPassages[i];
+        juce::PopupMenu options;
+        options.addItem ((int) (i * 2 + 1), "Replay original");
+        options.addItem ((int) (i * 2 + 2), "Generate with current Seed");
+        menu.addSubMenu (juce::String (passage.recipe.generatorId)
+                         + " · beat " + juce::String (passage.startBeat.toDouble(), 3)
+                         + " · " + juce::String (passage.eventCount) + " events", options);
+    }
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&replayButton),
+        [safe = juce::Component::SafePointer<GeneratorLabPanel> (this), activeDocument] (int item)
+        {
+            if (safe == nullptr || safe->composition != activeDocument || item <= 0)
+                return;
+            const auto index = (std::size_t) ((item - 1) / 2);
+            if (item % 2 == 1)
+                safe->replayPassage (index);
+            else
+                safe->regeneratePassage (index);
+        });
+}
+
+bool GeneratorLabPanel::replayPassage (std::size_t index)
+{
+    if (composition == nullptr || index >= composition->generatorPassages.size())
+        return false;
+    auto result = guerrero::generator::replayPassage (registry, composition->generatorPassages[index]);
+    if (! result.success)
+    {
+        status.setText ("Replay refused: " + juce::String (result.error), juce::dontSendNotification);
+        return false;
+    }
+    previewScheduler.cancel();
+    showingMosaic = false;
+    previewGraftSlot.reset();
+    previewResult = std::move (result);
+    previewActive = true;
+    previewValid = false;
+    status.setText ("Replayed " + juce::String ((int) previewResult.material.events.size())
+                        + " original events from " + juce::String (previewResult.provenance.generatorId) + ".",
+                    juce::dontSendNotification);
+    notifyPreviewChanged();
+    return true;
+}
+
+bool GeneratorLabPanel::regeneratePassage (std::size_t index)
+{
+    if (composition == nullptr || index >= composition->generatorPassages.size())
+        return false;
+    const auto& passage = composition->generatorPassages[index];
+    const auto& recipe = passage.recipe;
+    const auto* generator = registry.find (recipe.generatorId);
+    if (! seedField.commit() || generator == nullptr || generator->version() != recipe.generatorVersion
+        || guerrero::generator::hashRecipe (recipe) != passage.recipeHash)
+    {
+        status.setText ("Generation refused: check the Seed field and saved recipe version.",
+                        juce::dontSendNotification);
+        return false;
+    }
+    const auto seed = (std::uint64_t) std::llround (seedField.getValue());
+    auto result = registry.run (recipe.generatorId, recipe.params, seed);
+    if (! result.success || result.material.events.empty())
+    {
+        status.setText ("Generation refused: " + juce::String (result.error.empty()
+                           ? "the recipe produced no score events" : result.error),
+                        juce::dontSendNotification);
+        return false;
+    }
+    previewMaterialOverride = passage.materialOverride;
+    if (previewMaterialOverride)
+        for (auto& event : result.material.events)
+            event.materialId = *previewMaterialOverride;
+    previewScheduler.cancel();
+    showingMosaic = false;
+    previewGraftSlot.reset();
+    previewResult = std::move (result);
+    previewActive = true;
+    previewValid = true;
+    status.setText ("Preview: " + juce::String (recipe.generatorId)
+                        + " with seed " + juce::String (std::to_string (seed)) + ".",
+                    juce::dontSendNotification);
+    notifyPreviewChanged();
+    return true;
+}
+
 void GeneratorLabPanel::sendToDocument()
 {
     if (previewScheduler.isPending())
@@ -3184,30 +3286,52 @@ void GeneratorLabPanel::sendToDocument()
 
     const auto error = appendGeneratedEvents (showingMosaic ? mosaic.events : previewResult.material.events,
                                               showingMosaic ? "Send Fractal Scape mosaic"
-                                                           : "Generate " + generatorField.getText());
+                                                           : "Generate " + juce::String (previewResult.provenance.generatorId),
+                                              showingMosaic ? nullptr : &previewResult.provenance,
+                                              previewMaterialOverride);
     if (error.isNotEmpty())
         status.setText (error, juce::dontSendNotification);
 }
 
 juce::String GeneratorLabPanel::appendGeneratedEvents (const std::vector<guerrero::MusicalEvent>& events,
-                                                       const juce::String& editName)
+                                                       const juce::String& editName,
+                                                       const guerrero::generator::GeneratorProvenance* recipe,
+                                                       std::optional<guerrero::MaterialId> materialOverride)
 {
     if (composition == nullptr || events.empty())
         return "Load a document and generate events before sending.";
-
     auto lastId = guerrero::EventId {0};
     for (const auto& event : composition->events)
         lastId = std::max (lastId, event.id);
     for (const auto& event : composition->secondLayer)
         lastId = std::max (lastId, event.id);
+    for (const auto& passage : composition->generatorPassages)
+        lastId = std::max (lastId, passage.firstEventId + (passage.eventCount - 1));
+    const auto newRecords = recipe != nullptr ? std::size_t {1} : mosaicTiles.size();
+    if (newRecords > guerrero::limits::kMaxGeneratorPassages - composition->generatorPassages.size())
+        return "Sending would exceed the score's saved generator limit.";
     const auto limit = guerrero::limits::kMaxEventsPerComposition;
     if (composition->events.size() > limit || events.size() > limit - composition->events.size()
         || events.size() > std::numeric_limits<guerrero::EventId>::max() - lastId)
         return "Sending would exceed the score's event limit or available IDs.";
-
     auto added = events;
     for (auto& event : added)
         event.id = ++lastId;
+    if (recipe != nullptr)
+    {
+        composition->generatorPassages.push_back (
+            guerrero::generator::describePassage (*recipe, added, 0, added.size(), materialOverride));
+    }
+    else
+    {
+        std::size_t offset = 0;
+        for (const auto& tile : mosaicTiles)
+        {
+            composition->generatorPassages.push_back (
+                guerrero::generator::describePassage (tile.recipe, added, offset, tile.count, tile.colour));
+            offset += tile.count;
+        }
+    }
     composition->events.insert (composition->events.end(),
                                 std::make_move_iterator (added.begin()), std::make_move_iterator (added.end()));
 
@@ -3219,6 +3343,7 @@ juce::String GeneratorLabPanel::appendGeneratedEvents (const std::vector<guerrer
     previewResult = {};
     status.setText ("Added " + juce::String ((int) added.size()) + " events to the document.",
                     juce::dontSendNotification);
+    replayButton.setEnabled (true);
     notifyPreviewChanged();
     if (onDocumentChanged)
         onDocumentChanged (editName);
