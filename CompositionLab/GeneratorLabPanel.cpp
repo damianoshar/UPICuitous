@@ -2044,6 +2044,8 @@ void GeneratorLabPanel::refreshPreviewNow (guerrero::generator::FractalWorkMatri
                                 "lsystemMaterialFilter"})
             params[key] = GeneratorParam::makeText ("");
         params["seedFromDocument"] = GeneratorParam::makeBoolean (false);
+        params["manualSeedPoints"] = GeneratorParam::makeText ("");
+        params["lsystemTwoVoices"] = GeneratorParam::makeBoolean (false);
         params["lsystemApplyLimits"] = GeneratorParam::makeBoolean (false);
         params["lsystemHorizontalOnly"] = GeneratorParam::makeBoolean (false);
     }

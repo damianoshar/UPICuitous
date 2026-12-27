@@ -1448,6 +1448,34 @@ public:
                     {
                         return event.pitch->value == 0 && std::abs (event.dynamics - 0.5) < 1e-10;
                     });
+            using guerrero::generator::GeneratorParam;
+            using guerrero::generator::LSystemGenerator;
+            guerrero::generator::GeneratorParams voiceRecipe {
+                {"axiom", GeneratorParam::makeText ("F")}, {"rules", GeneratorParam::makeText ("")},
+                {"manualSeedPoints", GeneratorParam::makeText ("0,72;0,80;4,84")},
+                {"voice", GeneratorParam::makeInteger (127)}
+            };
+            const auto baselineVoices = LSystemGenerator().generate (voiceRecipe, 42);
+            voiceRecipe["lsystemTwoVoices"] = GeneratorParam::makeBoolean (true);
+            const auto allocated = LSystemGenerator().generate (voiceRecipe, 42);
+            bool voicesOk = baselineVoices.success && allocated.success && allocated.material.events.size() == 3
+                && allocated.material.events[0].voiceId == 127 && allocated.material.events[1].voiceId == 128
+                && allocated.material.events[2].voiceId == 127
+                && std::equal (baselineVoices.material.events.begin(), baselineVoices.material.events.end(),
+                               allocated.material.events.begin(), [] (const auto& before, const auto& after)
+                               { return before.pitch == after.pitch && before.startTime == after.startTime
+                                     && before.duration == after.duration && before.dynamics == after.dynamics; });
+            voiceRecipe["voice"] = GeneratorParam::makeInteger (128);
+            const auto voiceOverflow = LSystemGenerator().generate (voiceRecipe, 42);
+            voiceRecipe["manualSeedPoints"] = GeneratorParam::makeText ("0,72;0,80;0,84");
+            const auto overlap = LSystemGenerator().generate (voiceRecipe, 42);
+            voicesOk = voicesOk && ! voiceOverflow.success && voiceOverflow.material.empty()
+                && voiceOverflow.error.find ("lower starting voice") != std::string::npos
+                && ! overlap.success && overlap.material.empty()
+                && overlap.error.find ("more than two") != std::string::npos;
+            if (! voicesOk)
+                std::cout << "FAIL L-system two-voice projection\n";
+            ok = ok && voicesOk;
             if (! projectionOk)
                 std::cout << "FAIL L-system time fit, pitch relocation or Z dynamics\n";
             ok = ok && projectionOk;
@@ -3723,6 +3751,36 @@ public:
                    && panel.setParameterBoolean ("seedFromDocument", true)
                    && panel.statusTextForTest().contains ("needs pitched events"),
                "l-system refuses score seeding without pitched events");
+        check (panel.setParameterBoolean ("seedFromDocument", false)
+                   && panel.setParameterList ("manualSeedPoints", {"3, 83", "7/3,80", "14/6,80"})
+                   && panel.setParameterNumber ("startBeat", 1),
+               "l-system accepts manual integer and fractional seed beats");
+        const auto* manual = panel.previewEvents();
+        check (manual != nullptr && manual->size() == 2
+                   && (*manual)[0].startTime == guerrero::RationalBeatTime (10, 3)
+                   && (*manual)[0].pitch == guerrero::QuarterTonePitch {80}
+                   && (*manual)[1].startTime == guerrero::RationalBeatTime (4, 1)
+                   && (*manual)[1].pitch == guerrero::QuarterTonePitch {83},
+               "manual seed points deduplicate and apply the start offset");
+        juce::TemporaryFile manualSettings (".json");
+        const auto manualHash = panel.previewHashForTest();
+        check (panel.saveGeneratorSettingsForTest (manualSettings.getFile())
+                   && panel.setParameterList ("manualSeedPoints", {"1/0,72"})
+                   && panel.statusTextForTest().contains ("manual seed point")
+                   && panel.loadGeneratorSettingsForTest (manualSettings.getFile())
+                   && panel.previewHashForTest() == manualHash,
+               "manual seeds validate and replay from a saved recipe");
+        const auto older = juce::JSON::parse (manualSettings.getFile().loadFileAsString());
+        if (auto* values = older["parameters"].getDynamicObject())
+            values->removeProperty ("manualSeedPoints");
+        check (manualSettings.getFile().replaceWithText (juce::JSON::toString (older))
+                   && panel.loadGeneratorSettingsForTest (manualSettings.getFile())
+                   && panel.getParameterListForTest ("manualSeedPoints").isEmpty(),
+               "older L-system recipes supply defaults for missing newer controls");
+        check (panel.setParameterList ("manualSeedPoints", {"1/0,72"})
+                   && panel.setParameterNumber ("startBeat", 0)
+                   && panel.setParameterBoolean ("seedFromDocument", true),
+               "score seeding can override a manual seed list");
         guerrero::Composition seedScore;
         guerrero::MusicalEvent seedNote;
         seedNote.id = 1;
@@ -3740,6 +3798,7 @@ public:
                    && (*seeded)[0].pitch == seedNote.pitch
                    && (*seeded)[1].pitch == seedNote.chord.front(),
                "l-system score toggle seeds the preview from the loaded document");
+        panel.setParameterList ("manualSeedPoints", {});
         panel.setComposition (nullptr);
 
         panel.selectGenerator ("bezier-contour");
