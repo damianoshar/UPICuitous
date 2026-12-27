@@ -791,6 +791,12 @@ CompositionLabComponent::CompositionLabComponent()
     reductionPanel.getScoreCopy = [this] { return copiedScoreEvents; };
     reductionPanel.onCopyForPaste = [this] (auto events) { setScoreClipboard (std::move (events)); };
     stationPanel.onDocumentChanged = refreshDocument;
+    stationPanel.onCopyForPaste = [this] (const auto& events)
+    {
+        setScoreClipboard (events);
+        status.setText ("Station projection copied. Choose a voice and slot, then Paste.",
+                        juce::dontSendNotification);
+    };
     modulationPanel.onUndoRequested = [this] { undoDocument(); };
     reductionPanel.onUndoRequested = [this] { undoDocument(); };
     stationPanel.onUndoRequested = [this] { undoDocument(); };

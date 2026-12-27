@@ -3074,8 +3074,60 @@ public:
                 && cleanReport.peakPolyphony == 1
                 && ! cleanReport.needsAllocationWarning;
 
+            upic::GuerreroDocument destination;
+            destination.setComposition (composition);
+            auto lab = std::make_unique<CompositionLabComponent>();
+            lab->setDocument (&destination);
+            auto& panel = lab->stationPanelForTest();
+            panel.importCurrentSelection();
+            const auto priorIdentity = destination.identity();
+            const auto priorUndo = destination.undoCount();
+            bool handoff = panel.copyForPasteForTest() && destination.identity() == priorIdentity
+                && destination.undoCount() == priorUndo;
+            const auto* preview = panel.previewEvents();
+            handoff = handoff && preview != nullptr && ! preview->empty();
+            if (handoff)
+            {
+                auto expected = *preview;
+                std::stable_sort (expected.begin(), expected.end(), [] (const auto& a, const auto& b)
+                {
+                    return std::tie (a.startTime, a.voiceId, a.id) < std::tie (b.startTime, b.voiceId, b.id);
+                });
+                const auto slot = lab->scoreViewForTest().positionForSlot (8, 25);
+                handoff = panel.setNumberForTest ("beatMin", 10.0, false)
+                    && panel.setNumberForTest ("beatMax", 4.0, false)
+                    && ! panel.copyForPasteForTest() && destination.identity() == priorIdentity
+                    && slot && lab->pasteScoreAtSlotForTest (8, 25)
+                    && destination.undoCount() == priorUndo + 1
+                    && destination.composition().events.size() == composition.events.size() + expected.size();
+                if (handoff)
+                {
+                    const auto firstVoice = std::min_element (expected.begin(), expected.end(),
+                        [] (const auto& a, const auto& b) { return a.voiceId < b.voiceId; })->voiceId;
+                    const auto lastOriginal = std::max_element (composition.events.begin(), composition.events.end(),
+                        [] (const auto& a, const auto& b) { return a.id < b.id; })->id;
+                    std::vector<guerrero::MusicalEvent> pastedEvents;
+                    for (const auto& event : destination.composition().events)
+                        if (event.id > lastOriginal)
+                            pastedEvents.push_back (event);
+                    handoff = std::equal (expected.begin(), expected.end(), pastedEvents.begin(), pastedEvents.end(),
+                        [&] (const auto& source, const auto& pasted)
+                        {
+                            return pasted.startTime == slot->start + (source.startTime - expected.front().startTime)
+                                && pasted.voiceId == 8 + source.voiceId - firstVoice
+                                && pasted.pitch == source.pitch && pasted.duration == source.duration
+                                && pasted.materialId == source.materialId && pasted.dynamics == source.dynamics;
+                        })
+                        && destination.undo() && destination.identity() == priorIdentity;
+                }
+            }
+            if (! handoff)
+                std::cout << "Station: " << panel.statusTextForTest() << "; score: "
+                          << lab->statusTextForTest() << '\n';
+            std::cout << (handoff ? "Station copy for paste: projection, refusal, destination slot and undo"
+                                   : "FAIL station score clipboard handoff") << '\n';
             ok = ok && filterOk && zoneOk && noMatchRefused && badZoneRefused
-                 && polyWarningOk && polyCleanOk;
+                 && polyWarningOk && polyCleanOk && handoff;
 
             if (ok)
                 for (const auto& event : projected.events)

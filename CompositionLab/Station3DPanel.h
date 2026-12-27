@@ -55,6 +55,7 @@ public:
 
     std::function<void()> onPreviewChanged;
     std::function<void (const juce::String&)> onDocumentChanged;
+    std::function<void (const std::vector<guerrero::MusicalEvent>&)> onCopyForPaste;
     std::function<void()> onUndoRequested;
 
     // Headless checks drive the same controls the UI uses.
@@ -101,6 +102,7 @@ public:
     void previewBackForTest() { previewBack(); }
     void flushPreviewForTest() { previewScheduler.flush(); }
     void sendToDocumentForTest() { sendToDocument(); }
+    bool copyForPasteForTest() { return copyForPaste(); }
     void pressUndoForTest() { undo(); }
     void cancelPreviewForTest() { cancelPreview(); }
     juce::String statusTextForTest() const { return status.getText(); }
@@ -130,6 +132,7 @@ private:
     void notifyPreviewChanged();
     void previewBack();
     void sendToDocument();
+    bool copyForPaste();
     void cancelPreview();
     void undo();
     void updateInfo();
@@ -223,6 +226,7 @@ private:
     juce::TextButton resetButton {"Reset transform"};
     juce::TextButton previewButton {"Preview back"};
     juce::TextButton sendButton {"Send to document"};
+    juce::TextButton copyForPasteButton {"Copy for paste"};
     juce::TextButton undoButton {"Undo"};
     juce::TextButton cancelButton {"Cancel"};
     juce::Label status;

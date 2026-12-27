@@ -370,11 +370,13 @@ Station3DPanel::Station3DPanel()
     };
     previewButton.onClick = [this] { previewBack(); };
     sendButton.onClick = [this] { sendToDocument(); };
+    copyForPasteButton.onClick = [this] { copyForPaste(); };
+    copyForPasteButton.setTooltip ("Stage the current projection in the score clipboard");
     undoButton.onClick = [this] { undo(); };
     cancelButton.onClick = [this] { cancelPreview(); };
     for (auto* button : { &importButton, &loadButton, &saveButton,
                           &centreButton, &resetButton, &previewButton,
-                          &sendButton, &undoButton, &cancelButton })
+                          &sendButton, &copyForPasteButton, &undoButton, &cancelButton })
         addAndMakeVisible (*button);
 
     status.setFont (juce::Font (juce::FontOptions (10.5f)));
@@ -963,6 +965,25 @@ void Station3DPanel::previewBack()
     previewScheduler.flush();
 }
 
+bool Station3DPanel::copyForPaste()
+{
+    if (! onCopyForPaste)
+        return false;
+    refreshPreviewNow();
+    if (! previewValid || previewResult.events.empty())
+        return false;
+
+    onCopyForPaste (previewResult.events);
+    auto message = "Copied " + juce::String (static_cast<int> (previewResult.events.size()))
+        + " projected events. Choose a score voice and slot, then Paste.";
+    if (previewResult.dropped != 0)
+        message << " Dropped points: " << previewResult.dropped << ".";
+    if (polyphonyReport.needsAllocationWarning)
+        message << " Allocation warning: " << polyphonyWarningSummary (polyphonyReport);
+    status.setText (message, juce::dontSendNotification);
+    return true;
+}
+
 void Station3DPanel::sendToDocument()
 {
     previewScheduler.cancel();
@@ -1541,15 +1562,17 @@ void Station3DPanel::resized()
     buttons.removeFromLeft (4);
     geometryButton.setBounds (buttons.removeFromLeft (80).reduced (0, 1));
     buttons = area.removeFromBottom (26);
+    copyForPasteButton.setBounds (buttons.removeFromLeft (112).reduced (0, 1));
+    buttons.removeFromLeft (4);
+    undoButton.setBounds (buttons.removeFromLeft (56).reduced (0, 1));
+    buttons.removeFromLeft (4);
+    cancelButton.setBounds (buttons.removeFromLeft (58).reduced (0, 1));
+    buttons = area.removeFromBottom (26);
     resetButton.setBounds (buttons.removeFromLeft (90).reduced (0, 1));
     buttons.removeFromLeft (4);
     previewButton.setBounds (buttons.removeFromLeft (82).reduced (0, 1));
     buttons.removeFromLeft (4);
     sendButton.setBounds (buttons.removeFromLeft (104).reduced (0, 1));
-    buttons.removeFromLeft (4);
-    undoButton.setBounds (buttons.removeFromLeft (56).reduced (0, 1));
-    buttons.removeFromLeft (4);
-    cancelButton.setBounds (buttons.removeFromLeft (58).reduced (0, 1));
 }
 
 void Station3DPanel::paint (juce::Graphics& g)
