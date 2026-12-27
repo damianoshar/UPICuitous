@@ -1084,6 +1084,15 @@ public:
                  && panel->getParameterListForTest ("rules")
                         == juce::StringArray {"F=FF[+PRF][+PRF[+PRF]]F"}
                  && panel->previewEvents() != nullptr && panel->previewEvents()->size() == 6;
+            panel->restoreRulesForTest();
+            ok = ok && panel->setParameterBoolean ("growthAvoidFirst", false)
+                 && panel->setParameterBoolean ("growthLastBranch", true)
+                 && panel->setParameterBoolean ("growthAlternateSides", true)
+                 && panel->setParameterNumber ("growthIterations", 1)
+                 && panel->setParameterChoice ("growthAlternateAxes", "y")
+                 && panel->setParameterChoice ("growthReverseAxes", "zx")
+                 && panel->growRulesForTest()
+                 && panel->getParameterListForTest ("rules") == juce::StringArray {"F=F[-PSF]F[-QSF]F[-PSF]"};
 
             using guerrero::generator::GeneratorParam;
             using guerrero::generator::LSystemGenerator;
@@ -1096,6 +1105,10 @@ public:
             const auto error = LSystemGenerator::growRules (recipe);
             ok = ok && error.empty() && recipe.at ("localRulesW").text == "?45?F[+F]"
                  && recipe.at ("rules").text.empty();
+            recipe["growthAlternateAxes"] = GeneratorParam::makeText ("zz");
+            const auto invalidAxes = LSystemGenerator::growRules (recipe);
+            ok = ok && ! invalidAxes.empty() && recipe.at ("localRulesW").text == "?45?F[+F]";
+            recipe.erase ("growthAlternateAxes");
             recipe["localRulesW"] = GeneratorParam::makeText ("F{");
             const auto invalid = LSystemGenerator::growRules (recipe);
             ok = ok && ! invalid.empty() && recipe.at ("localRulesW").text == "F{";
@@ -1105,7 +1118,7 @@ public:
             const auto overflow = LSystemGenerator::growRules (recipe);
             ok = ok && overflow.find ("expands beyond the limit") != std::string::npos
                  && recipe.at ("rules").text == "F=FF";
-            std::cout << (ok ? "L-system growth: axes, alternating sides, branch limits, reserve and return"
+            std::cout << (ok ? "L-system growth: per-axis alternation and starting turns, branch limits, reserve and return"
                              : "FAIL L-system tree growth or rule recovery") << '\n';
             setApplicationReturnValue (ok ? 0 : 1);
             quit();
