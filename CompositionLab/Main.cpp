@@ -1694,6 +1694,40 @@ public:
             }
             GeneratorLabPanel settingsPanel;
             settingsPanel.selectGenerator ("fractal-scape");
+            bool readingOk = settingsPanel.setParameterChoice ("matrixReading", "top-down")
+                && settingsPanel.setParameterNumber ("matrixScanVoices", 1)
+                && settingsPanel.setParameterBoolean ("matrixJoinRepeats", false)
+                && settingsPanel.setParameterNumber ("durationBeats", 24.1);
+            const auto upper = settingsPanel.previewEvents() == nullptr
+                ? std::vector<guerrero::MusicalEvent> {} : *settingsPanel.previewEvents();
+            readingOk = readingOk && settingsPanel.setParameterChoice ("matrixReading", "bottom-up")
+                && settingsPanel.previewEvents() != nullptr && upper.size() == 24
+                && settingsPanel.previewEvents()->size() == upper.size();
+            if (readingOk)
+            {
+                const auto& lower = *settingsPanel.previewEvents();
+                readingOk = std::equal (upper.begin(), upper.end(), lower.begin(), [] (const auto& a, const auto& b)
+                    {
+                        return a.startTime == b.startTime && a.duration == b.duration
+                            && a.voiceId == b.voiceId && a.pitch->value >= b.pitch->value;
+                    })
+                    && std::mismatch (upper.begin(), upper.end(), lower.begin(),
+                                      [] (const auto& a, const auto& b) { return a.pitch == b.pitch; }).first != upper.end()
+                    && lower.back().startTime + lower.back().duration == guerrero::RationalBeatTime (241, 10);
+            }
+            readingOk = readingOk && settingsPanel.setParameterBoolean ("matrixMaterials", true)
+                && settingsPanel.setParameterNumber ("paletteFirst", 1)
+                && settingsPanel.setParameterNumber ("paletteLast", 1)
+                && settingsPanel.setParameterNumber ("lowPitch", 60)
+                && settingsPanel.setParameterNumber ("highPitch", 60)
+                && settingsPanel.setParameterBoolean ("matrixJoinRepeats", true)
+                && settingsPanel.previewEvents() != nullptr && settingsPanel.previewEvents()->size() == 1
+                && settingsPanel.previewEvents()->front().duration == guerrero::RationalBeatTime (241, 10);
+            if (! readingOk)
+                std::cout << "FAIL Fractal Scape directional reading or joined duration\n";
+            ok = ok && readingOk;
+            settingsPanel.selectGenerator ("l-system");
+            settingsPanel.selectGenerator ("fractal-scape");
             bool navigationOk = settingsPanel.setParameterNumber ("fractalVerticalSpan", 1.5);
             auto workMatrix = settingsPanel.makeFractalMatrixForTest();
             const auto click = [&] (const juce::String& name)
