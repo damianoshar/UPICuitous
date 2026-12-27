@@ -81,6 +81,8 @@ public:
     bool addGrammarModelForTest() { return addGrammarModel(); }
     bool captureGraftForTest (size_t slot) { return captureGraft (slot); }
     bool seeGraftForTest (size_t slot) { return seeGraft (slot); }
+    bool copyTerritoryColourForTest (int source, int destination) { return copyTerritory (source, destination, false); }
+    bool copyTerritoryContourForTest (int source, int destination) { return copyTerritory (source, destination, true); }
     bool saveGeneratorSettingsForTest (const juce::File& file) { return saveGeneratorSettings (file); }
     bool loadGeneratorSettingsForTest (const juce::File& file) { return loadGeneratorSettings (file); }
     std::unique_ptr<juce::Component> makeFractalMatrixForTest() { return makeFractalMatrix(); }
@@ -167,6 +169,8 @@ private:
     void showElementPicker();
     void showSpectrumChart();
     void showImageContourView();
+    void showTerritoryCopyMenu (bool contour);
+    bool copyTerritory (int source, int destination, bool contour);
     bool pickElement (int atomicNumber);
     void showFractalMatrix();
     std::unique_ptr<juce::Component> makeFractalMatrix();
@@ -211,6 +215,8 @@ private:
     juce::Label grammarReport;
     juce::TextButton saveObjectButton {"Save 3D object..."};
     juce::TextButton imageContourViewButton {"Inspect contours..."};
+    juce::TextButton copyTerritoryColourButton {"Copy colour..."};
+    juce::TextButton copyTerritoryContourButton {"Copy contour..."};
     juce::TextButton openObjectButton {"Open in 3D Station"};
     juce::TextButton elementsButton {"Periodic table..."};
     juce::TextButton spectrumButton {"Spectrum..."};

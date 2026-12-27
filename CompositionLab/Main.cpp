@@ -1309,6 +1309,61 @@ public:
                 inspector->exitModalState (0);
             }
             cloudOk = cloudOk && inspectorOk && imagePanel.previewHashForTest() == scoreHash;
+            bool territoryOk = imagePanel.setParameterList ("imageContourPalette", {"1,12", "2,17"});
+            const auto* paletteNotes = imagePanel.previewEvents();
+            territoryOk = territoryOk && paletteNotes && paletteNotes->size() == 16
+                && std::count_if (paletteNotes->begin(), paletteNotes->end(), [] (const auto& event) { return event.materialId == 12; }) == 8
+                && std::count_if (paletteNotes->begin(), paletteNotes->end(), [] (const auto& event) { return event.materialId == 17; }) == 8;
+            const auto fullNotes = paletteNotes != nullptr ? *paletteNotes : std::vector<guerrero::MusicalEvent> {};
+            territoryOk = territoryOk && imagePanel.copyTerritoryColourForTest (1, 2)
+                && imagePanel.getParameterListForTest ("imageContourPalette") == juce::StringArray {"1,12", "2,12"};
+            const auto* recoloured = imagePanel.previewEvents();
+            territoryOk = territoryOk && recoloured && recoloured->size() == fullNotes.size()
+                && std::equal (fullNotes.begin(), fullNotes.end(), recoloured->begin(), [] (const auto& a, const auto& b)
+                    { return b.materialId == 12 && a.startTime == b.startTime && a.duration == b.duration && a.pitch == b.pitch; })
+                && ! imagePanel.copyTerritoryColourForTest (1, 3)
+                && imagePanel.getParameterListForTest ("imageContourPalette") == juce::StringArray {"1,12", "2,12"}
+                && imagePanel.setParameterList ("imageContourPalette", {"1,12", "2,17"});
+            territoryOk = territoryOk && imagePanel.setParameterNumber ("imageContourTerritory", 2);
+            const auto* filtered = imagePanel.previewEvents();
+            territoryOk = territoryOk && filtered && filtered->size() == 8
+                && std::all_of (filtered->begin(), filtered->end(), [&] (const auto& note)
+                {
+                    return note.materialId == 17 && std::any_of (fullNotes.begin(), fullNotes.end(), [&] (const auto& original)
+                    {
+                        return original.materialId == note.materialId && original.startTime == note.startTime
+                            && original.duration == note.duration && original.pitch == note.pitch;
+                    });
+                });
+            territoryOk = territoryOk && imagePanel.setParameterChoice ("imageContourOutput", "point-cloud");
+            const auto* territoryCloud = imagePanel.preview();
+            territoryOk = territoryOk && territoryCloud && territoryCloud->objectPoints.size() == 8
+                && std::all_of (territoryCloud->objectPoints.begin(), territoryCloud->objectPoints.end(),
+                                [] (const auto& point) { return point.z == 0.75; });
+            territoryOk = territoryOk && imagePanel.copyTerritoryContourForTest (1, 2)
+                && imagePanel.getParameterListForTest ("imageContourCopies") == juce::StringArray {"2,1"};
+            const auto* copiedContour = imagePanel.preview();
+            territoryOk = territoryOk && copiedContour && copiedContour->objectPoints.size() == 8
+                && std::all_of (copiedContour->objectPoints.begin(), copiedContour->objectPoints.end(),
+                    [] (const auto& point) { return point.z == 0.75 && std::abs (point.y - 7.0 / 12.0) < 1e-10; })
+                && imagePanel.setParameterChoice ("imageContourOutput", "score");
+            const auto* copiedNotes = imagePanel.previewEvents();
+            territoryOk = territoryOk && copiedNotes && copiedNotes->size() == 8
+                && std::all_of (copiedNotes->begin(), copiedNotes->end(), [] (const auto& event) { return event.materialId == 17; })
+                && imagePanel.setParameterChoice ("imageContourOutput", "point-cloud");
+            const auto copiedHash = imagePanel.previewHashForTest();
+            territoryOk = territoryOk && imagePanel.setParameterList ("imageContourPalette", {"1,12", "1,17"})
+                && imagePanel.statusTextForTest().contains ("unique territory")
+                && imagePanel.previewHashForTest() == copiedHash
+                && imagePanel.setParameterList ("imageContourPalette", {"1,12", "2,17"})
+                && imagePanel.setParameterNumber ("imageContourTerritory", 3)
+                && imagePanel.statusTextForTest().contains ("configured contour levels")
+                && imagePanel.setParameterNumber ("imageContourTerritory", 2)
+                && imagePanel.previewHashForTest() == copiedHash;
+            std::cout << (territoryOk ? "Image territories: colour and contour copy, score and 3D filters"
+                                     : "FAIL image contour territory workflow") << '\n';
+            ok = ok && territoryOk;
+
             std::cout << (cloudOk ? "Image contours: luminance planes, Station transfer, OBJ/PLY and score transposition"
                                   : "FAIL image contour 3D workflow") << '\n';
             ok = ok && cloudOk;

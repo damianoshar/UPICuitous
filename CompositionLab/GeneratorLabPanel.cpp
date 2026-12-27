@@ -1160,6 +1160,12 @@ GeneratorLabPanel::GeneratorLabPanel()
     openObjectButton.setTooltip ("Load this point cloud into the 3D Station");
     imageContourViewButton.onClick = [this] { showImageContourView(); };
     addChildComponent (imageContourViewButton);
+    copyTerritoryColourButton.onClick = [this] { showTerritoryCopyMenu (false); };
+    copyTerritoryColourButton.setTooltip ("Copy the material assignment between luminance territories");
+    addChildComponent (copyTerritoryColourButton);
+    copyTerritoryContourButton.onClick = [this] { showTerritoryCopyMenu (true); };
+    copyTerritoryContourButton.setTooltip ("Copy the contour shape between luminance territories");
+    addChildComponent (copyTerritoryContourButton);
     elementsButton.onClick = [this] { showElementPicker(); };
     elementsButton.setTooltip ("Choose an element and use its preset in place of custom wavelengths");
     addChildComponent (elementsButton);
@@ -1526,6 +1532,8 @@ void GeneratorLabPanel::rebuildForGenerator()
     saveObjectButton.setVisible (producesObjects);
     openObjectButton.setVisible (producesObjects);
     imageContourViewButton.setVisible (imageContours);
+    copyTerritoryColourButton.setVisible (imageContours);
+    copyTerritoryContourButton.setVisible (imageContours);
     mosaicButton.setVisible (selectedId() == "fractal-scape");
     matrixButton.setVisible (mosaicButton.isVisible());
     generatorSettingsButton.setVisible (mosaicButton.isVisible());
@@ -1981,6 +1989,14 @@ void GeneratorLabPanel::resized()
         openObjectButton.setBounds (objects.removeFromLeft (132));
         if (imageContourViewButton.isVisible())
             imageContourViewButton.setBounds (objects.removeFromLeft (136).withTrimmedLeft (4));
+        area.removeFromTop (4);
+    }
+    if (copyTerritoryColourButton.isVisible())
+    {
+        auto territories = area.removeFromTop (26);
+        const auto width = juce::jmin (136, territories.getWidth() / 2);
+        copyTerritoryColourButton.setBounds (territories.removeFromLeft (width).withTrimmedRight (4));
+        copyTerritoryContourButton.setBounds (territories.removeFromLeft (width));
         area.removeFromTop (4);
     }
     if (matrixButton.isVisible())
@@ -2529,6 +2545,49 @@ void GeneratorLabPanel::showSpectrumChart()
     options.useNativeTitleBar = true;
     options.resizable = true;
     options.launchAsync();
+}
+
+void GeneratorLabPanel::showTerritoryCopyMenu (bool contour)
+{
+    const auto levels = collectParams().at ("levels").integer;
+    if (levels < 2)
+    {
+        status.setText ("Set at least two contour levels to copy between territories.", juce::dontSendNotification);
+        return;
+    }
+    const auto safe = juce::Component::SafePointer<GeneratorLabPanel> (this);
+    juce::PopupMenu menu;
+    for (int source = 1; source <= levels; ++source)
+    {
+        juce::PopupMenu destinations;
+        for (int destination = 1; destination <= levels; ++destination)
+            if (source != destination)
+                destinations.addItem ("To territory " + juce::String (destination), [safe, source, destination, contour]
+                {
+                    if (safe != nullptr)
+                        safe->copyTerritory (source, destination, contour);
+                });
+        menu.addSubMenu ("From territory " + juce::String (source), destinations);
+    }
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (
+        contour ? &copyTerritoryContourButton : &copyTerritoryColourButton));
+}
+
+bool GeneratorLabPanel::copyTerritory (int source, int destination, bool contour)
+{
+    if (selectedId() != "image-contours")
+        return false;
+    auto params = collectParams();
+    using guerrero::generator::ImageContoursGenerator;
+    const auto error = contour ? ImageContoursGenerator::copyTerritoryContour (params, source, destination)
+                               : ImageContoursGenerator::copyTerritoryColour (params, source, destination);
+    if (! error.empty())
+    {
+        status.setText (juce::String (error), juce::dontSendNotification);
+        return false;
+    }
+    const auto* key = contour ? "imageContourCopies" : "imageContourPalette";
+    return setParameterList (key, splitListItems (juce::String (params.at (key).text), ';'));
 }
 
 void GeneratorLabPanel::showImageContourView()
