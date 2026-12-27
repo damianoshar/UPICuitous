@@ -1888,6 +1888,66 @@ public:
             if (! settingsOk)
                 std::cout << "FAIL Fractal Scape settings round-trip or legacy defaults\n";
             ok = ok && settingsOk;
+            settingsPanel.selectGenerator ("l-system");
+            settingsPanel.selectGenerator ("fractal-scape");
+            using guerrero::generator::GeneratorParams;
+            GeneratorParams params {{"mandelbrotFilterEnabled", GeneratorParam::makeBoolean (true)},
+                                    {"mandelbrotFilterMin", GeneratorParam::makeInteger (2)},
+                                    {"mandelbrotFilterMax", GeneratorParam::makeInteger (2)},
+                                    {"juliaFilterEnabled", GeneratorParam::makeBoolean (true)},
+                                    {"juliaFilterMin", GeneratorParam::makeInteger (1)},
+                                    {"juliaFilterMax", GeneratorParam::makeInteger (3)}};
+            const FractalScapeGenerator engine;
+            const auto mandelbrot = engine.generate (params, 0);
+            params["mode"] = GeneratorParam::makeText ("julia");
+            const auto julia = engine.generate (params, 0);
+            const auto matches = [] (const auto& result, int first, int last)
+            {
+                size_t transferred = 0, omitted = 0;
+                bool ok = result.success;
+                for (const auto& cell : result.fractalMatrix.cells)
+                {
+                    if (cell.sourceClass < 0)
+                        continue;
+                    const bool eligible = cell.sourceClass >= first && cell.sourceClass <= last;
+                    ok = ok && eligible == cell.transferred;
+                    eligible ? ++transferred : ++omitted;
+                }
+                return ok && transferred > 0 && omitted > 0 && transferred == result.material.events.size();
+            };
+            auto inverseParams = params;
+            inverseParams["mode"] = GeneratorParam::makeText ("inverse-julia");
+            const auto inverseWithRanges = engine.generate (inverseParams, 0);
+            const auto inverse = engine.generate ({{"mode", GeneratorParam::makeText ("inverse-julia")}}, 0);
+            params["mandelbrotFilterMin"] = GeneratorParam::makeInteger (511);
+            const auto inactive = engine.generate (params, 0);
+            params["mode"] = GeneratorParam::makeText ("mandelbrot");
+            const auto invalid = engine.generate (params, 0);
+            bool rangesOk = matches (mandelbrot, 2, 2) && matches (julia, 1, 3)
+                      && inactive.success && inactive.provenance.outputHash == julia.provenance.outputHash
+                      && inverse.success && inverseWithRanges.success
+                      && inverseWithRanges.provenance.outputHash == inverse.provenance.outputHash
+                      && ! invalid.success && invalid.error.find ("iteration range") != std::string::npos;
+            rangesOk = rangesOk && settingsPanel.setParameterNumber ("mandelbrotFilterMax", 2)
+                 && settingsPanel.setParameterNumber ("mandelbrotFilterMin", 2)
+                 && settingsPanel.setParameterBoolean ("mandelbrotFilterEnabled", true)
+                 && settingsPanel.previewHashForTest() == mandelbrot.provenance.outputHash
+                 && settingsPanel.setParameterChoice ("mode", "julia")
+                 && settingsPanel.setParameterNumber ("juliaFilterMin", 1)
+                 && settingsPanel.setParameterNumber ("juliaFilterMax", 3)
+                 && settingsPanel.setParameterBoolean ("juliaFilterEnabled", true)
+                 && settingsPanel.previewHashForTest() == julia.provenance.outputHash
+                 && settingsPanel.setParameterChoice ("mode", "mandelbrot")
+                 && settingsPanel.previewHashForTest() == mandelbrot.provenance.outputHash;
+            juce::TemporaryFile rangeRecipe (".json");
+            rangesOk = rangesOk && settingsPanel.saveGeneratorSettingsForTest (rangeRecipe.getFile())
+                && settingsPanel.setParameterBoolean ("juliaFilterEnabled", false)
+                && settingsPanel.loadGeneratorSettingsForTest (rangeRecipe.getFile())
+                && settingsPanel.setParameterChoice ("mode", "julia")
+                && settingsPanel.previewHashForTest() == julia.provenance.outputHash;
+            if (! rangesOk)
+                std::cout << "FAIL independent Mandelbrot and Julia iteration ranges\n";
+            ok = ok && rangesOk;
             std::cout << (ok ? "Fractal matrix: class and palette transfer, navigation, area filters and settings round-trip"
                              : "FAIL Fractal work-matrix inspection or navigation") << '\n';
             setApplicationReturnValue (ok ? 0 : 1);
