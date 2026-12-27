@@ -308,7 +308,7 @@ CompositionLabComponent::CompositionLabComponent()
 
     for (auto* button : { &pitchBtn, &dynamicsBtn, &materialsBtn, &measuresBtn,
                           &massesBtn, &sectionsBtn, &densityBtn, &architecturalPhrasesBtn,
-                          &noteNamesBtn, &techniquesBtn, &articulationsBtn, &tupletsBtn, &staffBtn, &verticalStaffBtn,
+                          &noteNamesBtn, &techniquesBtn, &articulationsBtn, &tupletsBtn, &staffBtn, &verticalStaffBtn, &pointerPitchBtn,
                           &secondLayerBtn, &articulationPhrasesBtn, &segmentsBtn,
                           &tempiBtn, &tupletMeshBtn, &graceNotesBtn })
     {
@@ -421,6 +421,8 @@ CompositionLabComponent::CompositionLabComponent()
         scoreView.setShowTupletMesh (tupletMeshBtn.getToggleState());
     };
     staffBtn.onClick = [this] { scoreView.setShowStaff (staffBtn.getToggleState()); };
+    pointerPitchBtn.setTooltip ("Show the written pitch and frequency at the pointer in the pitch grid");
+    pointerPitchBtn.onClick = [this] { scoreView.setShowPointerPitch (pointerPitchBtn.getToggleState()); };
     verticalStaffBtn.onClick = [this] { scoreView.setShowVerticalStaff (verticalStaffBtn.getToggleState()); };
     secondLayerBtn.onClick = [this]
     {
@@ -914,6 +916,8 @@ CompositionLabComponent::CompositionLabComponent()
     };
     firstMeasureButton.onClick = [this] { showFirstMeasureEditor(); };
     addLab (firstMeasureButton);
+    pitchInformationButton.onClick = [this] { showPitchInformation(); };
+    addLab (pitchInformationButton);
     insertSlotButton.onClick = [this] { showInsertAtSlot(); };
     copyScoreButton.setEnabled (false);
     pasteScoreButton.setEnabled (false);
@@ -1618,17 +1622,33 @@ void CompositionLabComponent::showCompositionData()
         status.setText ("Could not serialize the composition.", juce::dontSendNotification);
         return;
     }
-    auto editor = std::make_unique<juce::TextEditor> ("Composition JSON");
+    showTextReport ("Composition data", data);
+}
+
+void CompositionLabComponent::showPitchInformation()
+{
+    const auto text = scoreView.selectedPitchInformation();
+    if (text.isEmpty())
+    {
+        status.setText ("Select pitched notes in the score to see their pitch information.", juce::dontSendNotification);
+        return;
+    }
+    showTextReport ("Pitch information", text);
+}
+
+void CompositionLabComponent::showTextReport (const juce::String& title, const juce::String& text)
+{
+    auto editor = std::make_unique<juce::TextEditor> (title);
     editor->setMultiLine (true, false);
     editor->setReadOnly (true);
     editor->setScrollbarsShown (true);
-    editor->setText (data, false);
+    editor->setText (text, false);
     editor->setCaretPosition (0);
     editor->setSize (juce::jlimit (320, 900, getWidth() - 48),
                      juce::jlimit (200, 640, getHeight() - 48));
     juce::DialogWindow::LaunchOptions options;
     options.content.setOwned (editor.release());
-    options.dialogTitle = "Composition data";
+    options.dialogTitle = title;
     options.componentToCentreAround = this;
     options.escapeKeyTriggersCloseButton = true;
     options.useNativeTitleBar = true;
@@ -3643,6 +3663,7 @@ void CompositionLabComponent::resized()
             tupletsBtn.setBounds (row.take (72, false));
             tupletMeshBtn.setBounds (row.take (102, false));
             staffBtn.setBounds (row.take (98, false));
+            pointerPitchBtn.setBounds (row.take (112, false));
             verticalStaffBtn.setBounds (row.take (107, false));
             segmentsBtn.setBounds (row.take (82, false));
             secondLayerBtn.setBounds (row.take (80, false));
@@ -3660,6 +3681,7 @@ void CompositionLabComponent::resized()
             resetViewButton.setBounds (row.take (90));
             positionVoiceField.setBounds (row.take (136, false));
             positionSlotField.setBounds (row.take (149, false));
+            pitchInformationButton.setBounds (row.take (142, false));
             firstMeasureButton.setBounds (row.take (120, false));
             jumpSlotButton.setBounds (row.take (90, false));
             insertSlotButton.setBounds (row.take (104, false));

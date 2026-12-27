@@ -315,6 +315,8 @@ private:
     void showSystemEditor (std::uint32_t id);
     void removeSelectedSystem();
     void showCompositionData();
+    void showPitchInformation();
+    void showTextReport (const juce::String& title, const juce::String& text);
     void showInstrumentEditor();
     bool setVoiceInstruments (const juce::String& text);
     void redrawScore (bool pitches);
@@ -406,6 +408,7 @@ private:
     compositionlab::ui::LabNumberField positionSlotField {
         "Slot", 1.0, (double) std::numeric_limits<std::uint32_t>::max(), 1.0, 0};
     juce::TextButton jumpSlotButton {"Go to slot"};
+    juce::TextButton pitchInformationButton {"Pitch information..."};
     juce::TextButton firstMeasureButton {"First measure..."};
     juce::TextButton insertSlotButton {"Insert note..."};
     juce::TextButton copyScoreButton {"Copy"};
@@ -444,6 +447,7 @@ private:
     juce::ToggleButton tupletsBtn {"Tuplets"};
     juce::ToggleButton tupletMeshBtn {"Tuplet mesh"};
     juce::ToggleButton staffBtn {"Voice staff"};
+    juce::ToggleButton pointerPitchBtn {"Pointer pitch"};
     juce::ToggleButton verticalStaffBtn {"Vertical staff"};
     juce::ToggleButton segmentsBtn {"Segments"};
     juce::ToggleButton tempiBtn {"Tempi"};

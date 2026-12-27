@@ -22,6 +22,12 @@ juce::String noteName (int quarterTone, bool preferFlats)
          + accidentalText (spelling.accidentalQuarters) + juce::String (spelling.octave);
 }
 
+juce::String pitchInformation (guerrero::QuarterTonePitch pitch, bool preferFlats)
+{
+    return noteName (pitch.value, preferFlats) + "   " + juce::String (pitch.value) + " q.t.   "
+        + juce::String (pitch.toHz(), 2) + " Hz";
+}
+
 } // anonymous namespace
 
 void ScoreView::setComposition (const guerrero::Composition* newComposition)
@@ -34,7 +40,7 @@ void ScoreView::setComposition (const guerrero::Composition* newComposition)
         treeFilter.clear();
         selection.clear();
         editCursor.reset();
-        staffHoverX.reset();
+        plotPointer.reset();
         resetView();
     }
     cacheInferredMesh();
@@ -568,13 +574,13 @@ juce::Rectangle<float> ScoreView::verticalStaffArea() const
 
 guerrero::RationalBeatTime ScoreView::verticalStaffBeat() const
 {
-    if (staffHoverX)
+    if (plotPointer)
     {
         const auto plot = plotArea();
-        if (*staffHoverX >= plot.getX() && *staffHoverX < plot.getRight())
+        if (plot.contains (*plotPointer))
         {
             const auto time = timeEnd * (viewTimeOffset
-                + (*staffHoverX - plot.getX()) / (plot.getWidth() * viewTimeZoom));
+                + (plotPointer->x - plot.getX()) / (plot.getWidth() * viewTimeZoom));
             const auto ticks = std::llround (std::clamp (time, 0.0, 9.0e12) * 1.0e6);
             return {ticks, 1000000};
         }
@@ -698,6 +704,66 @@ float ScoreView::yForPitch (int quarterTone) const
     return plot.getBottom()
            - ((base - (float) viewPitchOffset) * (float) viewPitchZoom)
                  * plot.getHeight();
+}
+
+juce::String ScoreView::pointerPitchText() const
+{
+    if (! showPointerPitch || ! showPitch || showStaff || composition == nullptr || ! plotPointer)
+        return {};
+    const auto plot = plotArea();
+    if (! plot.contains (*plotPointer))
+        return {};
+    const double position = viewPitchOffset
+        + (plot.getBottom() - plotPointer->y) / (plot.getHeight() * viewPitchZoom);
+    const int value = pitchLo + juce::roundToInt (position * std::max (1, pitchHi - pitchLo));
+    return pitchInformation ({value}, false);
+}
+
+juce::String ScoreView::selectedPitchInformation() const
+{
+    if (composition == nullptr || selection.empty())
+        return {};
+
+    struct SelectedNote
+    {
+        const guerrero::MusicalEvent* event;
+        bool secondLayer;
+    };
+    std::vector<SelectedNote> notes;
+    std::set<std::pair<bool, guerrero::EventId>> selected;
+    for (const auto& ref : selection)
+        selected.emplace (ref.secondLayer, ref.id);
+    const auto collect = [&] (const auto& events, bool secondLayer)
+    {
+        for (const auto& event : events)
+            if (event.pitch && selected.count ({secondLayer, event.id}) != 0)
+                notes.push_back ({&event, secondLayer});
+    };
+    collect (composition->events, false);
+    collect (composition->secondLayer, true);
+    std::stable_sort (notes.begin(), notes.end(), [] (const auto& a, const auto& b)
+    {
+        return std::tie (a.event->startTime, a.event->voiceId, a.secondLayer, a.event->id)
+             < std::tie (b.event->startTime, b.event->voiceId, b.secondLayer, b.event->id);
+    });
+
+    juce::StringArray lines;
+    for (const auto& note : notes)
+    {
+        const auto& event = *note.event;
+        juce::String position;
+        position << "Beat " << juce::String (event.startTime.toDouble(), 3)
+                 << "   Voice " << juce::String (event.voiceId)
+                 << (note.secondLayer ? "   Layer 2" : "   Layer 1");
+        if (event.isGraceNote())
+            position << "   Grace";
+        lines.add (position);
+        lines.add ("    " + pitchInformation (*event.pitch, event.prefersFlats()));
+        for (const auto& pitch : event.chord)
+            lines.add ("    " + pitchInformation (pitch, event.prefersFlats()));
+        lines.add (juce::String());
+    }
+    return lines.joinIntoString ("\n");
 }
 
 int ScoreView::voiceIndex (int voice) const
@@ -1570,11 +1636,18 @@ void ScoreView::paint (juce::Graphics& g)
                + juce::String ((int) voices.size()) + " voices, "
                + juce::String ((int) measureStarts.size()) + " measures";
     auto readoutText = readout.reduced (4.0f, 0.0f).toNearestInt();
+    auto details = pointerPitchText();
     if (inspected != nullptr)
+    {
+        if (details.isNotEmpty())
+            details << "   |   ";
+        details << eventText (*inspected);
+    }
+    if (details.isNotEmpty())
     {
         g.drawFittedText (text, readoutText.removeFromTop (readoutText.getHeight() / 2),
                           juce::Justification::centredLeft, 1, 0.75f);
-        g.drawText (eventText (*inspected), readoutText, juce::Justification::centredLeft, true);
+        g.drawText (details, readoutText, juce::Justification::centredLeft, true);
     }
     else
         g.drawText (text, readoutText, juce::Justification::centredLeft, true);
@@ -1582,16 +1655,16 @@ void ScoreView::paint (juce::Graphics& g)
 
 void ScoreView::mouseMove (const juce::MouseEvent& e)
 {
-    staffHoverX = plotArea().contains (e.position) ? std::optional<float> (e.position.x) : std::nullopt;
+    plotPointer = plotArea().contains (e.position) ? std::optional<juce::Point<float>> (e.position) : std::nullopt;
     hoveredEvent = -1;
-    if (staffHoverX)
+    if (plotPointer)
         findEventAt (e.position, hoveredSecondLayer, hoveredEvent);
     repaint();
 }
 
 void ScoreView::mouseExit (const juce::MouseEvent&)
 {
-    staffHoverX.reset();
+    plotPointer.reset();
     hoveredEvent = -1;
     repaint();
 }

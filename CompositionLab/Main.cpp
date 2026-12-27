@@ -3393,6 +3393,54 @@ public:
             return;
         }
 
+        if (args.contains ("--pitch-information-check"))
+        {
+            guerrero::Composition score;
+            guerrero::MusicalEvent note;
+            note.id = 1;
+            note.voiceId = 1;
+            note.duration = {1, 1};
+            note.pitch = guerrero::QuarterTonePitch {80};
+            note.chord = {{90}};
+            score.events.push_back (note);
+            note.id = 2;
+            note.voiceId = 2;
+            note.startTime = {1, 1};
+            note.pitch = guerrero::QuarterTonePitch {100};
+            note.chord.clear();
+            score.secondLayer.push_back (note);
+
+            ScoreView view;
+            view.setSize (640, 380);
+            view.setComposition (&score);
+            bool ok = view.selectedPitchInformation().isEmpty();
+            view.selectEventForTest (true, 0);
+            view.selectEventForTest (false, 0, true);
+            const auto report = view.selectedPitchInformation();
+            ok = ok && report.contains ("Voice 1   Layer 1") && report.contains ("Voice 2   Layer 2")
+                && report.contains ("A4   90 q.t.   440.00 Hz")
+                && report.contains ("100 q.t.") && report.indexOf ("80 q.t.") < report.indexOf ("100 q.t.");
+
+            // The score plot is inset 8 px and leaves 38 px below it.
+            view.setPlotPointerForTest ({300.0f, 171.0f});
+            ok = ok && view.pointerPitchText().isEmpty();
+            view.setShowPointerPitch (true);
+            ok = ok && view.pointerPitchText() == "A4   90 q.t.   440.00 Hz";
+            view.setShowStaff (true);
+            ok = ok && view.pointerPitchText().isEmpty();
+            view.setShowStaff (false);
+            view.setShowPitch (false);
+            ok = ok && view.pointerPitchText().isEmpty();
+            view.setShowPitch (true);
+            view.setPlotPointerForTest ({300.0f, 375.0f});
+            ok = ok && view.pointerPitchText().isEmpty();
+            std::cout << (ok ? "Pitch information: pointer position, chord tones, voices and both score layers"
+                             : "FAIL pointer or selected pitch information") << '\n';
+            setApplicationReturnValue (ok ? 0 : 1);
+            quit();
+            return;
+        }
+
         if (args.contains ("--first-measure-check"))
         {
             guerrero::Composition score;

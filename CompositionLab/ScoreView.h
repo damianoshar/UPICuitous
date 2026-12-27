@@ -56,6 +56,10 @@ public:
     void setShowGraceNotes (bool on)  { showGraceNotes = on; repaint(); }
 
     void setColourMode (compositionlab::ScoreColourMode mode);
+    void setShowPointerPitch (bool on) { showPointerPitch = on; repaint(); }
+    void setPlotPointerForTest (juce::Point<float> point) { plotPointer = point; }
+    juce::String pointerPitchText() const;
+    juce::String selectedPitchInformation() const;
     juce::String eventReadoutForTest() const;
     juce::Colour eventColourForTest (const guerrero::MusicalEvent& event) const
     {
@@ -221,6 +225,7 @@ private:
     const std::vector<guerrero::MusicalEvent>* previewEvents = nullptr;
 
     bool showPitch = true;
+    bool showPointerPitch = false;
     bool showDynamics = true;
     bool showMaterials = true;
     bool showMeasures = true;
@@ -248,7 +253,7 @@ private:
     std::optional<std::vector<guerrero::VoiceId>> systemVoices;
     int hoveredEvent = -1;
     bool hoveredSecondLayer = false;
-    std::optional<float> staffHoverX;
+    std::optional<juce::Point<float>> plotPointer;
     double playhead = -1.0;
     std::optional<RhythmAddress> editCursor;
     // A zero count means two realised events disagreed about the beat's mesh.
