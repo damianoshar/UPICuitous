@@ -1842,17 +1842,39 @@ public:
             ok = ok && paletteOk;
             settingsPanel.selectGenerator ("l-system");
             settingsPanel.selectGenerator ("fractal-scape");
+            const auto countQuarterTones = [&] ()
+            {
+                const auto* events = settingsPanel.previewEvents();
+                return events == nullptr ? 0 : (int) std::count_if (events->begin(), events->end(),
+                    [] (const auto& event) { return event.pitch && event.pitch->value % 2 != 0; });
+            };
+            bool pitchMappingOk = settingsPanel.setParameterNumber ("gridY", 18);
+            const auto fullDepth = countQuarterTones();
+            pitchMappingOk = pitchMappingOk && fullDepth > 0
+                && settingsPanel.setParameterNumber ("fractalMicrointervalDepth", 0.5)
+                && countQuarterTones() > 0 && countQuarterTones() < fullDepth
+                && settingsPanel.setParameterNumber ("fractalMicrointervalDepth", 0)
+                && settingsPanel.previewEvents() != nullptr && countQuarterTones() == 0;
+            if (! pitchMappingOk)
+                std::cout << "FAIL Fractal Scape microinterval depth\n";
+            ok = ok && pitchMappingOk;
             settingsPanel.setParameterNumber ("fractalVerticalSpan", 1.5);
             juce::TemporaryFile fractalRecipe (".json");
             const auto settingsFile = fractalRecipe.getFile();
             bool settingsOk = settingsPanel.setParameterChoice ("mode", "inverse-julia")
-                && settingsPanel.setParameterNumber ("fractalDurationBreaks", 2);
+                && settingsPanel.setParameterNumber ("fractalDurationBreaks", 2)
+                && settingsPanel.setParameterNumber ("fractalContractY", 0.25)
+                && settingsPanel.setParameterNumber ("fractalShiftY", 12);
             const auto expected = settingsPanel.previewHashForTest();
             settingsOk = settingsOk && expected != 0 && settingsPanel.saveGeneratorSettingsForTest (settingsFile)
                 && settingsPanel.setParameterChoice ("mode", "mandelbrot")
+                && settingsPanel.setParameterNumber ("fractalContractY", 1)
+                && settingsPanel.setParameterNumber ("fractalShiftY", 0)
                 && settingsPanel.loadGeneratorSettingsForTest (settingsFile)
                 && settingsPanel.getParameterNumberForTest ("fractalDurationBreaks") == 2
                  && settingsPanel.getParameterNumberForTest ("fractalVerticalSpan") == 1.5
+                 && settingsPanel.getParameterNumberForTest ("fractalContractY") == 0.25
+                 && settingsPanel.getParameterNumberForTest ("fractalShiftY") == 12
                 && settingsPanel.previewHashForTest() == expected;
             auto oldRecipe = juce::JSON::parse (settingsFile.loadFileAsString());
             if (auto* values = oldRecipe["parameters"].getDynamicObject())

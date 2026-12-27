@@ -1410,6 +1410,8 @@ void GeneratorLabPanel::rebuildForGenerator()
                     interval = 0.001;
                 if (spec.key == "bulbEscape")
                     interval = 0.1;
+                if (spec.key == "fractalContractY" || spec.key == "fractalMicrointervalDepth")
+                    interval = 0.01;
                 if (selectedId() == "fractal-scape"
                     && (spec.key == "centreX" || spec.key == "centreY" || spec.key == "span"
                         || spec.key == "juliaReal" || spec.key == "juliaImag"
