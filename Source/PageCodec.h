@@ -99,6 +99,10 @@ namespace upic
         }
         // v1.33: the page's acceleration (omitted when it is zero)
         if (p.warp != 0.0) o->setProperty("warp", p.warp);
+        // U9: the page's grains (omitted when continuous, so a piece written
+        // before the grain existed keeps its file and its sound).
+        if (p.pitchGrain > 0) o->setProperty ("pg", p.pitchGrain);
+        if (p.ampGrain > 0) o->setProperty ("ag", p.ampGrain);
         // WP3: the groups. Omitted when the page has none, so an old
         // piece's file is byte-for-byte what it was.
         if (! p.groups.empty())
@@ -226,6 +230,12 @@ namespace upic
         // v1.33: the page's acceleration (absent in old pieces -> a
         // straight line)
         p.warp = limits::clampFinite ((double) v.getProperty ("warp", 0.0), -0.9, 0.9);
+        // U9: the grains (absent in old pieces -> continuous). The same cap
+        // the temperament's divisions carry, so the knob and the file agree.
+        p.pitchGrain = juce::jlimit (0, limits::kMaxStepDivisions,
+                                     (int) v.getProperty ("pg", 0));
+        p.ampGrain = juce::jlimit (0, limits::kMaxStepDivisions,
+                                   (int) v.getProperty ("ag", 0));
         // WP3: the groups (absent in old pieces -> none). Membership is
         // cleaned here: only arcs that are on the page, no duplicates,
         // and one group per arc - the first group of an arc keeps it.

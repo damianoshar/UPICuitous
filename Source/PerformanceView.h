@@ -244,6 +244,8 @@ public:
             w->mute.setName ("perfGroupMuteBtn" + juce::String (index));
             w->mute.setButtonText ("M");
             w->mute.setTooltip ("Silence the group");
+            // The plate is a letter by design; the reader gets the sentence.
+            w->mute.setTitle ("Silence the group");
             // P6: the mixer switch - a small plate with the M or the S in
             // it, and a tooltip that says what the state does.
             upic::buttonIcons::declareToggleRole (w->mute,
@@ -261,6 +263,7 @@ public:
             w->solo.setName ("perfGroupSoloBtn" + juce::String (index));
             w->solo.setButtonText ("S");
             w->solo.setTooltip ("Play only this group");
+            w->solo.setTitle ("Play only this group");
             upic::buttonIcons::declareToggleRole (w->solo,
                 upic::ui_metrics::control_roles::mixerSwitch,
                 "only this group sounds", "every group sounds");

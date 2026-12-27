@@ -1,4 +1,5 @@
 #include "ScoreRenderer.h"
+#include "FreqSpace.h"    // U9b: the grain the canvas paints is the engine's rule
 #include "CanvasTheme.h"
 #include "TypeTheme.h"   // R5.26: the app's typography, at an edge of its own
 #include "ScoreGridTheme.h"
@@ -27,6 +28,101 @@ namespace upic
             double m = raw / p;
             double s = m < 1.5 ? 1 : (m < 3.5 ? 2 : (m < 7.5 ? 5 : 10));
             return s * p;
+        }
+
+        // U9b: the grain staircase, painted.
+        //
+        // The page's pitch grain is a read-out: UpicEngine::arcPitch steps
+        // arc.freqAt through upic::applyTemperament, so a drawn glissando is
+        // heard as a ladder while the canvas used to show the smooth line.
+        // This walks the same rule at paint time. Between two drawn points the
+        // pitch holds at the earlier point's grain until the curve crosses the
+        // next boundary, where it jumps; the boundary sits at grain index k +
+        // 0.5 because that is where applyTemperament rounds up. Each crossing
+        // contributes two points at one time - the tread's end and the riser's
+        // start - so stroking the walk draws the ladder.
+        //
+        // The stored points are not moved: the drawing keeps the curve as it
+        // was drawn, which is the machine's behaviour and the page's own
+        // wording (Page.h:141). Crossings closer than a pixel collapse, and the
+        // walk carries a budget so a page of a hundred divisions across ten
+        // octaves cannot fill the path with risers the raster cannot show.
+        //
+        // Returns nothing when the page has no grain, which is every page
+        // written before v1.32, and the canvas paints the plain polyline.
+        std::vector<ArcPoint> grainStaircase (const std::vector<ArcPoint>& pts,
+                                              int divisions, double onePixelOfTime)
+        {
+            std::vector<ArcPoint> out;
+            if (divisions <= 0 || pts.size () < 2) return out;
+
+            const double ref = kDefaultRefFreq;
+            const double d = (double) divisions;
+            const auto freqAtGrain = [ref, d] (double index)
+            {
+                const double f = ref * std::exp2 (index / d);
+                return (std::isfinite (f) && f > 0.0) ? f : 0.0;
+            };
+
+            int budget = 4096;
+            out.reserve (pts.size () + 32);
+
+            for (size_t i = 1; i < pts.size (); ++i)
+            {
+                const auto& a = pts[i - 1];
+                const auto& b = pts[i];
+                const double fa = std::isfinite (a.freq) && a.freq > 0.0 ? a.freq : 0.0;
+                const double fb = std::isfinite (b.freq) && b.freq > 0.0 ? b.freq : 0.0;
+
+                if (i == 1)
+                {
+                    const double start = fa > 0.0 ? freqAtGrain (std::round (std::log2 (fa / ref) * d)) : 0.0;
+                    out.push_back ({ a.t, start > 0.0 ? start : a.freq, a.i });
+                }
+
+                double lastT = out.back ().t;
+                if (! (b.t > a.t) || fa <= 0.0 || fb <= 0.0 || budget <= 0)
+                {
+                    const double end = fb > 0.0 ? freqAtGrain (std::round (std::log2 (fb / ref) * d)) : 0.0;
+                    out.push_back ({ b.t, end > 0.0 ? end : b.freq, b.i });
+                    continue;
+                }
+
+                const double n0 = std::log2 (fa / ref) * d;
+                const double n1 = std::log2 (fb / ref) * d;
+                const double dir = n1 >= n0 ? 1.0 : -1.0;
+                // The lattice of boundaries is the half-integers; p is n0 shifted
+                // onto it so the first one ahead of the travel direction is the
+                // floor of p (going up) or of p - 1 (going down, past an exact
+                // boundary).
+                const double p = n0 - 0.5;
+                const double fl = std::floor (p);
+                double j = dir > 0 ? fl + 1.0 : (p > fl ? fl : fl - 1.0);
+                double held = std::round (n0);
+
+                while (budget-- > 0)
+                {
+                    const double boundary = j + 0.5;
+                    if (dir > 0 ? boundary >= n1 : boundary <= n1) break;
+                    const double u = (boundary - n0) / (n1 - n0);
+                    const double tc = a.t + u * (b.t - a.t);
+                    held += dir;
+                    j += dir;
+                    if (tc - lastT < onePixelOfTime) continue;   // sub-pixel tread
+                    const double lvl = freqAtGrain (held - dir);
+                    const double nxt = freqAtGrain (held);
+                    if (lvl <= 0.0 || nxt <= 0.0) break;
+                    const float press = a.i + (b.i - a.i) * (float) u;
+                    out.push_back ({ tc, lvl, press });   // the tread runs to here
+                    out.push_back ({ tc, nxt, press });   // and jumps here
+                    lastT = tc;
+                }
+
+                const double end = freqAtGrain (std::round (n1));
+                out.push_back ({ b.t, end > 0.0 ? end : b.freq, b.i });
+            }
+
+            return out;
         }
 
         //================ the render =========================================
@@ -328,6 +424,24 @@ namespace upic
                     return std::find (s.selArcs->begin(), s.selArcs->end(), id) != s.selArcs->end();
                 };
 
+                // U9b: the page's grains, read once. Both are off by default and
+                // the read-out only ever paints: the arcs keep the points they
+                // were drawn with, so a page with grain loads, saves and edits
+                // exactly as the same page without it.
+                const int grain = s.page->pitchGrain;
+                const int levels = s.page->ampGrain > 1 ? s.page->ampGrain : 0;
+                const double onePixel = s.mapper.durationSec
+                                        / juce::jmax (0.001, s.mapper.timeZoom)
+                                        / juce::jmax (1.0, (double) s.mapper.plot.getWidth());
+                const auto stepFreq = [grain] (double hz)
+                {
+                    return grain > 0 ? upic::applyTemperament (hz, grain, upic::kDefaultRefFreq) : hz;
+                };
+                const auto stepLevel = [levels] (float i)
+                {
+                    return levels > 0 ? upic::applyAmplitudeGrain (i, levels) : i;
+                };
+
                 for (const auto& arc : s.page->arcs)
                 {
                     if (arc.mode != s.layer) continue;
@@ -358,13 +472,29 @@ namespace upic
                         return (*points)[(size_t) index];
                     };
                     const auto ink = c.withAlpha (arc.muted ? 0.3f : 0.95f);
+
+                    // The line this arc is drawn with: the stored points (with any
+                    // drag preview applied), read through the page's grain. A page
+                    // without grain keeps the plain polyline and allocates nothing.
+                    std::vector<ArcPoint> drawn, steps;
+                    if (grain > 0)
+                    {
+                        drawn.reserve (points->size ());
+                        for (int i = 0; i < (int) points->size (); ++i) drawn.push_back (pointAt (i));
+                        steps = grainStaircase (drawn, grain, onePixel);
+                    }
+                    const bool stepped = ! steps.empty ();
+                    const int count = stepped ? (int) steps.size () : (int) points->size ();
+                    const auto geomAt = [&] (int index) -> const ArcPoint&
+                    { return stepped ? steps[(size_t) index] : pointAt (index); };
+
                     if (! s.showIntensity)
                     {
                         juce::Path p;
                         bool first = true;
-                        for (int i = 0; i < (int) points->size(); ++i)
+                        for (int i = 0; i < count; ++i)
                         {
-                            const auto& pt = pointAt (i);
+                            const auto& pt = geomAt (i);
                             const float x = s.mapper.timeToX (pt.t), y = s.mapper.freqToY (pt.freq);
                             if (first) { p.startNewSubPath (x, y); first = false; }
                             else p.lineTo (x, y);
@@ -375,10 +505,10 @@ namespace upic
                     else
                     {
                         const float width = sel ? 3.0f : 2.0f;
-                        for (int i = 1; i < (int) points->size(); ++i)
+                        for (int i = 1; i < count; ++i)
                         {
-                            const auto& a = pointAt (i - 1);
-                            const auto& b = pointAt (i);
+                            const auto& a = geomAt (i - 1);
+                            const auto& b = geomAt (i);
                             const juce::Point<float> start { s.mapper.timeToX (a.t), s.mapper.freqToY (a.freq) };
                             const juce::Point<float> end { s.mapper.timeToX (b.t), s.mapper.freqToY (b.freq) };
                             const auto middle = (start + end) * 0.5f;
@@ -388,8 +518,8 @@ namespace upic
                                 g.setColour (ink.withMultipliedAlpha (weight));
                                 g.drawLine ({ from, to }, width * weight);
                             };
-                            stroke (start, middle, a.i);
-                            stroke (middle, end, b.i);
+                            stroke (start, middle, stepLevel (a.i));
+                            stroke (middle, end, stepLevel (b.i));
                         }
                     }
 
@@ -398,13 +528,13 @@ namespace upic
                     for (int i = 0; i < (int) arc.points.size(); ++i)
                     {
                         const auto& pt = pointAt (i);
-                        const juce::Point<float> pos { s.mapper.timeToX (pt.t), s.mapper.freqToY (pt.freq) };
+                        const juce::Point<float> pos { s.mapper.timeToX (pt.t), s.mapper.freqToY (stepFreq (pt.freq)) };
                         if (s.selectedPoints != nullptr && s.selectedPoints->count ({ arc.id, i }) != 0)
                         {
                             if (r.expanded (5.0f).contains (pos)) pointHighlights.push_back (pos);
                             continue;
                         }
-                        const float rr = 2.5f * (0.35f + 0.65f * juce::jlimit (0.0f, 1.0f, pt.i));
+                        const float rr = 2.5f * (0.35f + 0.65f * juce::jlimit (0.0f, 1.0f, stepLevel (pt.i)));
                         g.fillEllipse (pos.x - rr, pos.y - rr, rr * 2.0f, rr * 2.0f);
                     }
 
@@ -414,7 +544,8 @@ namespace upic
                         const auto& lp = pointAt ((int) arc.points.size() - 1);
                         overlay.push_back({ isLive ? "live e" + juce::String(arc.envelopeId)
                                                    : "v" + juce::String(arc.waveformId) + " e" + juce::String(arc.envelopeId),
-                                        upic::type_theme::look().arcTag, c, (int)s.mapper.timeToX (lp.t) - 34, (int)s.mapper.freqToY (lp.freq) - 7 });
+                                        upic::type_theme::look().arcTag, c, (int)s.mapper.timeToX (lp.t) - 34,
+                                        (int)s.mapper.freqToY (stepFreq (lp.freq)) - 7 });
                     }
                 }
             }
@@ -489,6 +620,19 @@ namespace upic
                                  .withAlpha (0.8f));
                 g.drawHorizontalLine ((int) s.symmetryPitchAxisY, r.getX(), r.getRight());
             }
+            // U9b: the grain for the gestures in progress. A committed arc steps
+            // through grainStaircase; a live gesture is already sampled every few
+            // pixels, so stepping each sample's pitch draws the same ladder and
+            // the ink under the pen does not change shape when it lands.
+            const int penGrain = s.page != nullptr ? s.page->pitchGrain : 0;
+            const auto penPoint = [&s, penGrain] (juce::Point<float> q)
+            {
+                if (penGrain <= 0) return q;
+                const double hz = s.mapper.yToFreq (q.y);
+                return juce::Point<float> { q.x, s.mapper.freqToY (
+                    upic::applyTemperament (hz, penGrain, upic::kDefaultRefFreq)) };
+            };
+
             if (s.symmetryGhostPts != nullptr)
             {
                 const auto ghost = juce::Colour (upic::score_gesture_theme::look().ink)
@@ -500,8 +644,9 @@ namespace upic
                     bool first = true;
                     for (const auto& q : poly)
                     {
-                        if (first) { p.startNewSubPath (q); first = false; }
-                        else p.lineTo (q);
+                        const auto at = penPoint (q);
+                        if (first) { p.startNewSubPath (at); first = false; }
+                        else p.lineTo (at);
                     }
                     g.setColour (ghost);
                     g.strokePath (p, juce::PathStrokeType (1.5f, juce::PathStrokeType::beveled,
@@ -514,7 +659,7 @@ namespace upic
             {
                 g.setColour(juce::Colour(upic::score_gesture_theme::look().ink).withAlpha(0.9f));
                 juce::Path p; bool f = true;
-                for (const auto& q : *s.strokePts) { if (f) { p.startNewSubPath(q.pos); f = false; } else p.lineTo(q.pos); }
+                for (const auto& q : *s.strokePts) { const auto at = penPoint (q.pos); if (f) { p.startNewSubPath(at); f = false; } else p.lineTo(at); }
                 g.strokePath(p, juce::PathStrokeType(1.5f, juce::PathStrokeType::beveled, juce::PathStrokeType::rounded));
             }
             if (s.hasLineAnchor) // rubber band
@@ -529,8 +674,9 @@ namespace upic
                 juce::Path p; bool first = true;
                 for (const auto& q : *s.polylinePts)
                 {
-                    if (first) { p.startNewSubPath (q); first = false; }
-                    else p.lineTo (q);
+                    const auto at = penPoint (q);
+                    if (first) { p.startNewSubPath (at); first = false; }
+                    else p.lineTo (at);
                 }
                 g.setColour (juce::Colour (upic::score_gesture_theme::look().ink).withAlpha (0.9f));
                 g.strokePath (p, juce::PathStrokeType (1.5f, juce::PathStrokeType::beveled,

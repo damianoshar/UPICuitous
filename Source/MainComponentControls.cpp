@@ -3,6 +3,7 @@
 #include "FilePickerService.h"
 #include "PickedFile.h"
 #include "TextTheme.h"   // R5.24: the app's text, at an edge of its own
+#include "UpicButtonIcons.h"   // U11: the pass that names a panel built on demand
 #include "TypeTheme.h"   // R5.26: the app's typography, at an edge of its own
 #include <algorithm>
 #include <cmath>
@@ -590,6 +591,29 @@ void MainComponent::buildFrequencyControls()
     warpSlider.onDragStart = [this]{ beginEdit ("Page acceleration"); };
     warpSlider.onDragEnd = [this]{ endEdit(); };
 
+    // ---- the page's grains (U9): the UPIC's pg and ag ----
+    // Both knobs count steps, and their lowest stop (0) is "continuous" - the
+    // state every piece written before the grain existed is in.
+    addAndMakeVisible(pitchGrainKnob); addAndMakeVisible(pitchGrainLab);
+    pitchGrainKnob.setName("pitchGrainKnob");
+    pitchGrainKnob.setRange (0, fi::maxGrainSteps(), 1);
+    pitchGrainKnob.setValue (0.0, juce::dontSendNotification);
+    pitchGrainKnob.setTooltip (fi::tooltip (fi::Control::PitchGrain));
+    pitchGrainLab.setTooltip (fi::labelTooltip (fi::Control::PitchGrain));
+    pitchGrainKnob.onValueChange = [this]{ pushPageGrain(); };
+    pitchGrainKnob.onDragStart = [this]{ beginEdit ("Page grain"); };
+    pitchGrainKnob.onDragEnd = [this]{ endEdit(); };
+
+    addAndMakeVisible(ampGrainKnob); addAndMakeVisible(ampGrainLab);
+    ampGrainKnob.setName("ampGrainKnob");
+    ampGrainKnob.setRange (0, fi::maxGrainSteps(), 1);
+    ampGrainKnob.setValue (0.0, juce::dontSendNotification);
+    ampGrainKnob.setTooltip (fi::tooltip (fi::Control::AmpGrain));
+    ampGrainLab.setTooltip (fi::labelTooltip (fi::Control::AmpGrain));
+    ampGrainKnob.onValueChange = [this]{ pushPageGrain(); };
+    ampGrainKnob.onDragStart = [this]{ beginEdit ("Page grain"); };
+    ampGrainKnob.onDragEnd = [this]{ endEdit(); };
+
     // ---- the page's four frequency spaces ----
     addAndMakeVisible(spaceBox); addAndMakeVisible(spaceLab);
     spaceBox.setName("spaceBox");
@@ -601,7 +625,7 @@ void MainComponent::buildFrequencyControls()
         spaceDefLab[i].setName ("spaceDefLab" + juce::String (i));
         spaceDefLab[i].setJustificationType (juce::Justification::centredRight);
         spaceDefLab[i].setFont (upic::type_theme::font (upic::type_theme::look().section));
-        spaceDefLab[i].setText ("S" + juce::String (i + 1), juce::dontSendNotification);
+        spaceDefLab[i].setText ("Space " + juce::String (i + 1), juce::dontSendNotification);
         spaceDefLab[i].setTooltip (fi::labelTooltip (
             (fi::Control) ((int) fi::Control::SpaceDef1 + i)));
         const auto& presets = upic::freqSpacePresets();
@@ -615,6 +639,10 @@ void MainComponent::buildFrequencyControls()
     bindFrequencyControl (fi::Control::Space, &spaceLab, &spaceBox);
     bindFrequencyControl (fi::Control::Ambitus, &ambitusLab, &ambitusBox);
     bindFrequencyControl (fi::Control::Warp, &warpLab, &warpSlider);
+    // U9: the grains are the frequency inspector's cells too - the layout asks
+    // the description what to draw, so an unbound cell would place a hole.
+    bindFrequencyControl (fi::Control::PitchGrain, &pitchGrainLab, &pitchGrainKnob);
+    bindFrequencyControl (fi::Control::AmpGrain, &ampGrainLab, &ampGrainKnob);
     for (int i = 0; i < fi::kSpaceCount; ++i)
         bindFrequencyControl ((fi::Control) ((int) fi::Control::SpaceDef1 + i),
                               &spaceDefLab[i], &spaceDefBox[i]);
@@ -2085,6 +2113,8 @@ void MainComponent::showChannelPanel()
         addChildComponent (*channelPanel);
         channelPanel->onClose = [this]{ closeChannelPanel(); };
         channelPanel->themeSliders();
+        // U11: built on first open, after the shell's naming pass.
+        upic::a11y::nameEverything (*channelPanel);
     }
     channelPanel->onSelectIndex = [this] (int i)
     {
@@ -2364,7 +2394,7 @@ void MainComponent::refreshSpaceBox()
     {
         int n = 0;
         for (auto& a : curPage().arcs) if (a.space == i) ++n;
-        spaceDefLab[i].setText ("S" + juce::String (i + 1)
+        spaceDefLab[i].setText ("Space " + juce::String (i + 1)
                                 + (n > 0 ? " (" + juce::String (n) + ")" : ""),
                                 juce::dontSendNotification);
     }
@@ -2405,9 +2435,26 @@ void MainComponent::pushWarp()
     });
 }
 
-void MainComponent::buildArcListPanel()
+// U9: the page's grains -> the model. One command covers both knobs because
+// they are one decision (how coarse the page reads a curve), so undo steps back
+// over the pair at once.
+void MainComponent::pushPageGrain()
 {
-    // v1.21 (wave 19): the arc list panel - the score's inventory on the
+    runEdit ("Page grain", [this]{
+        {
+            const juce::ScopedLock l(dataLock);
+            curPage().pitchGrain = juce::jlimit (0, upic::frequency_inspector::maxGrainSteps(),
+                                                 (int) pitchGrainKnob.getValue());
+            curPage().ampGrain = juce::jlimit (0, upic::frequency_inspector::maxGrainSteps(),
+                                               (int) ampGrainKnob.getValue());
+        }
+        publishModelSnapshot();
+        markModelChanged();
+    });
+}
+
+void MainComponent::buildArcListPanel()
+{    // v1.21 (wave 19): the arc list panel - the score's inventory on the
     // right of the display, with the per-arc controls. It is a view (the
     // visibility is session state), like the Wave / Env / Hints toggles.
     arcListBtn.setName("arcListBtn");
@@ -3008,7 +3055,9 @@ void MainComponent::buildSampleControls()
 void MainComponent::buildLiveInputControls()
 {
     // --- v1.4 live input: monitor toggle, capture toggle, input gain ---
-    // P6: a parameter switch - the tick box.
+    // P6: a parameter switch - the tick box. The name is set so the caption
+    // can say what the switch does without moving the control's identity.
+    monBtn.setName ("monBtn");
     upic::buttonIcons::declareToggleRole (monBtn,
         upic::ui_metrics::control_roles::parameterSwitch,
         "the input is monitored", "the input is not monitored");

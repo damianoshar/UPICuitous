@@ -97,7 +97,7 @@ namespace upic::channel_controls
     /** The button that opens the mixer. */
     inline const char* openButtonText()
     {
-        return "Mix...";
+        return "Mixer...";
     }
 
     //---------------------------------------------------------------------------

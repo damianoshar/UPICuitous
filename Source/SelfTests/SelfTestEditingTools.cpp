@@ -231,6 +231,130 @@ void upic::runEditingToolChecks (SelfTest& t)
                                          + juce::String (rig.page.arcs.front().envelopeId));
     }
 
+    // --- the label the stroke is drawn under (U10) ---------------------------
+    // The machine's label - wave, envelope, dynamic - was chosen before the
+    // line existed, and its intensity came from the ppp...fff list rather than
+    // off a dial. So the list is a table the model owns, and a stroke drawn
+    // under a name is born with that name's level.
+    {
+        bool listOk = upic::dynamics::count() == 8
+                   && std::string (upic::dynamics::name (0)) == "ppp"
+                   && std::string (upic::dynamics::name (7)) == "fff";
+        bool monotonic = true, named = true;
+        for (int i = 1; i < upic::dynamics::count(); ++i)
+        {
+            if (! (upic::dynamics::level (i) > upic::dynamics::level (i - 1))) monotonic = false;
+            if (upic::dynamics::name (i)[0] == '\0') named = false;
+        }
+        for (int i = 0; i < upic::dynamics::count(); ++i)
+            if (upic::dynamics::indexOf (upic::dynamics::level (i)) != i) named = false;
+        check (listOk && monotonic && named,
+               "U10 the dynamic list is the machine's eight names, quietest first",
+               juce::String (upic::dynamics::count ()) + " names");
+        check (upic::dynamics::indexOf (0.5) == upic::dynamics::kContinuous
+                   && std::abs (upic::dynamics::snap (0.62f)
+                                - (float) upic::dynamics::level (4)) < 1e-6f,
+               "U10 a level between the names is not a name, and snaps to the nearest",
+               juce::String (upic::dynamics::nameFor (0.5)));
+    }
+    {
+        const std::string under = upic::materialLabel ("Sine", "AD",
+                                                       upic::dynamics::level (4));
+        const std::string byHand = upic::materialLabel ("Sine", "AD", 0.5);
+        check (under == "Sine / AD / mf",
+               "U10 the label names the material in words",
+               juce::String (under));
+        check (byHand == "Sine / AD / 50%",
+               "U10 a level set by hand is read, not named",
+               juce::String (byHand));
+    }
+    {
+        Rig rig;
+        rig.ed.setTool (ScoreEditor::Draw);
+        rig.ed.setCurrentVoice (2, 1, 0.8f, 0, 1, 440.0);
+        check (rig.ed.getCurrentDynamic() == upic::dynamics::kContinuous,
+               "U10 a dial level leaves the pending stroke unnamed");
+
+        rig.ed.setCurrentDynamic (1);              // "pp"
+        const juce::Point<float> p0 (100.0f, 100.0f);
+        const juce::Point<float> p1 (300.0f, 140.0f);
+        down (rig, p0);
+        drag (rig, p1, p0);
+        up (rig, p1, p0);
+
+        check (! rig.page.arcs.empty()
+                   && rig.page.arcs.front().intensity
+                         == (float) upic::dynamics::level (1)
+                   && upic::dynamics::indexOf (rig.page.arcs.front().intensity) == 1,
+               "U10 a stroke drawn under a name carries that name's level",
+               rig.page.arcs.empty()
+                   ? juce::String ("no arc")
+                   : juce::String (rig.page.arcs.front().intensity, 3)
+                         + " vs " + juce::String ((float) upic::dynamics::level (1), 3));
+
+        // and a dial level still draws exactly what the dial says
+        Rig hand;
+        hand.ed.setTool (ScoreEditor::Draw);
+        hand.ed.setCurrentVoice (2, 1, 0.53f, 0, 1, 440.0);
+        down (hand, p0);
+        drag (hand, p1, p0);
+        up (hand, p1, p0);
+        check (! hand.page.arcs.empty()
+                   && std::abs (hand.page.arcs.front().intensity - 0.53f) < 1e-6f,
+               "U10 a stroke drawn without a name keeps the dial's level",
+               hand.page.arcs.empty()
+                   ? juce::String ("no arc")
+                   : juce::String (hand.page.arcs.front().intensity, 3));
+    }
+
+    // --- the selection, stepped by keyboard (U11) -----------------------------
+    // A blind workshop moves through the page by ear: the arrows step the
+    // selection from arc to arc, and the canvas says the one that lands.
+    {
+        Rig rig;
+        rig.ed.setTool (ScoreEditor::Draw);
+        rig.ed.setCurrentVoice (2, 1, 0.8f, 0, 1, 440.0);
+        const juce::Point<float> a0 (100.0f, 120.0f), a1 (240.0f, 160.0f);
+        const juce::Point<float> b0 (420.0f, 220.0f), b1 (560.0f, 260.0f);
+        down (rig, a0); drag (rig, a1, a0); up (rig, a1, a0);
+        down (rig, b0); drag (rig, b1, b0); up (rig, b1, b0);
+        check (rig.page.arcs.size() == 2,
+               "U11 the stepping test has two arcs to walk",
+               juce::String ((int) rig.page.arcs.size()));
+
+        const juce::ModifierKeys ctrl (juce::ModifierKeys::ctrlModifier);
+        const auto step = [&rig, ctrl] (int code)
+        { return rig.ed.keyPressed (juce::KeyPress (code, ctrl, 0)); };
+        const auto landed = [&rig]
+        { return rig.ed.getSelectedArc(); };
+        const int firstId = rig.page.arcs.empty() ? -1 : rig.page.arcs.front().id;
+
+        rig.ed.setSelectedArc (-1);
+        const bool fwd = step (juce::KeyPress::rightKey);
+        check (rig.page.arcs.size() == 2 && fwd && landed() == firstId,
+               "U11 Ctrl+Right takes the first arc when none is chosen",
+               juce::String (fwd ? 1 : 0) + ", arc " + juce::String (landed()));
+        check (rig.page.arcs.size() == 2
+                   && rig.ed.accessibilityReading()
+                        == upic::arcReading (rig.page.arcs.front()),
+               "U11 the canvas says the arc the selection landed on",
+               rig.ed.accessibilityReading());
+
+        if (rig.page.arcs.size() == 2)
+        {
+            step (juce::KeyPress::rightKey);
+            check (landed() == rig.page.arcs[1].id,
+                   "U11 Ctrl+Right walks to the next arc in time order",
+                   juce::String (landed()));
+            check (step (juce::KeyPress::leftKey) && landed() == firstId,
+                   "U11 Ctrl+Left walks back");
+            rig.ed.setSelectedArc (firstId);
+            check (! step (juce::KeyPress::leftKey) && landed() == firstId,
+                   "U11 the first arc has nowhere further back to go",
+                   juce::String (landed()));
+        }
+    }
+
     // --- the stroke's layer ---------------------------------------------------
     {
         Rig rig;

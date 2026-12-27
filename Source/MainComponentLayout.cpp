@@ -613,6 +613,7 @@ juce::String MainComponent::groupCaption (const juce::String& group)
     if (group == "voice")  return "Voice";
     if (group == "levels") return "Levels";
     if (group == "pitch")  return "Pitch";
+    if (group == "grains") return "Grains";
     if (group == "material") return "Material";
     if (group == "sieve")  return "Sieve";
     if (group == "magnets") return "Magnets";
@@ -819,6 +820,16 @@ void MainComponent::buildEditors()
     for (auto* b : { &wSine, &wSaw, &wSqr, &wTri, &wNoise, &wSmooth, &wNorm,
                      &eFlat, &ePerc, &eSwell, &eGate, &eStr })
         b->setTooltip ("Apply " + b->getButtonText() + " shape");
+    // U11: the plates keep their short captions - the row is measured around
+    // them, and a test pins each caption - so the whole word goes where a
+    // screen reader looks instead: JUCE reads a button's accessible name from
+    // Component::getTitle(), and nameEverything leaves a titled control alone.
+    wSaw.setTitle   ("Sawtooth wave");
+    wSqr.setTitle   ("Square wave");
+    wTri.setTitle   ("Triangle wave");
+    wSmooth.setTitle ("Smooth the wave three times");
+    wNorm.setTitle  ("Normalise the wave to full level");
+    ePerc.setTitle  ("Percussive envelope");
     addAndMakeVisible(eFlat); addAndMakeVisible(ePerc); addAndMakeVisible(eSwell); addAndMakeVisible(eGate); addAndMakeVisible(eStr);
     // WP9: the Convert As buttons (the wavetable as an envelope, the
     // envelope as a wavetable).
@@ -834,6 +845,12 @@ void MainComponent::buildEditors()
     waveAsEnvBtn.setTooltip ("Make a new envelope from the wavetable (the wavetable stays)");
     envAsWaveBtn.setTooltip ("Make a new wavetable from the envelope (the envelope stays)");
     addAndMakeVisible(assignBtn); addAndMakeVisible(delArcBtn); addAndMakeVisible(muteArcBtn);
+    // The three arc commands keep their names while their captions say
+    // "selected" in full: JUCE names a button after its text, and the
+    // look and feel's measurement, the tooltips and the tests read the name.
+    assignBtn.setName ("assignBtn");
+    delArcBtn.setName ("delArcBtn");
+    muteArcBtn.setName ("muteArcBtn");
     // v1.34.4: the arc commands the canvas context menu had (Duplicate,
     // Select all) are buttons in the Voice section as well.
     addAndMakeVisible(dupArcBtn); addAndMakeVisible(selectAllBtn);
@@ -1578,6 +1595,7 @@ void MainComponent::resized()
     // ... and how it sounds: the intensity, the duration and the master
     // gain are one theme, so they stay together in their own group.
     groups.push_back ({ "levels", { FK (&intenLab, 40, &intenSlider),
+                                    FL (&dynLab, 30, &dynBox, 74),
                                     FK (&durLab, 30, &durSlider),
                                     FK (&masterLab, 52, &masterSlider) } });
     // the pitch: the snap, the discrete step (the arc's pitch moves
@@ -1600,6 +1618,21 @@ void MainComponent::resized()
             addCell (pitch, frequencyControls[(size_t) cell.control],
                      cell.kind, cell.labelWidth, cell.width, cell.newLine);
         groups.push_back (pitch);
+    }
+
+    // U9: the page's two grains. They are page settings, but they are dials,
+    // and the toolbar keeps its dials in one row of cards - so they get a card
+    // of their own in that row rather than two knobs inside the page's card of
+    // dropdowns, where a knob cell would sit on the row above the controls.
+    //
+    // R5.7: the card is the frequency inspector's description.
+    {
+        FlowGroup grains { "grains", {} };
+        const auto& freq = upic::frequency_inspector::describe();
+        for (auto& cell : freq.grains)
+            addCell (grains, frequencyControls[(size_t) cell.control],
+                     cell.kind, cell.labelWidth, cell.width, cell.newLine);
+        groups.push_back (grains);
     }
 
     // the material: the current tab's own controls
@@ -1748,7 +1781,7 @@ void MainComponent::resized()
     };
     static const char* const band2[] = {
         "tempo", "accel", "levels", "material", "magnets",
-        "scrub", "drag", "pitch"
+        "scrub", "drag", "pitch", "grains"
     };
     static const char* const band3[] = {
         "page", "clock", "status"
@@ -2227,16 +2260,21 @@ void MainComponent::resized()
         const auto arrangement = upic::layout::voiceArrangementFor (
             b.getWidth(), s);
         const bool wrappedStrip = arrangement == upic::layout::VoiceArrangement::wrappedStrip;
+        // The editors' rows are reserved whether or not they are showing. The
+        // toolbar's allowance is planned against the editors-shown layout, so
+        // hiding an editor hands its whole row to the canvas instead of
+        // unfolding cards into it: the canvas is then always taller with the
+        // editors hidden than with them shown (R1.2), and the toolbar does not
+        // reflow when a panel is closed.
         const int minH = topH + upic::ui_metrics::rowGap
                        + (int) std::lround (minScoreH * s)
                        // Osc|Sample|Live tab strip
                        + (int) std::lround ((float) upic::ui_metrics::tabRow * s)
                        // F6: the view bar's row comes out of the editors'
                        // height, so the canvas keeps its space
-                       + (anyEditors ? (int) std::lround (minEdH * s)
-                                        + upic::ui_metrics::rowGap
-                                        + (int) std::lround (
-                                              (float) upic::ui_metrics::tabRow * s) : 0)
+                       + (int) std::lround (minEdH * s)
+                       + upic::ui_metrics::rowGap
+                       + (int) std::lround ((float) upic::ui_metrics::tabRow * s)
                        + (int) std::lround (
                              (float) upic::ui_metrics::voiceStrip
                                  * s) * (wrappedStrip ? 2 : 1);
@@ -2290,6 +2328,14 @@ void MainComponent::resized()
             // the band rows; rows and bands that still do not fit stay behind
             // their 3-dots. This is the same budget the ordinary layout's
             // fit check uses, read with the snap scale (1.0).
+            //
+            // It differs in one term: here an editor's row is counted only
+            // while it is showing, where the fit check below reserves it
+            // whatever the visibility. Snap mode's promise is that the
+            // toolbar shows what it can and the score is not squeezed below
+            // its minimum, so a closed editor's row belongs to the toolbar;
+            // the ordinary layout instead spends it on the canvas, which is
+            // what R1.2 measures.
             const auto arrangement = upic::layout::voiceArrangementFor (
                 b.getWidth(), s);
             const bool wrappedStrip = arrangement == upic::layout::VoiceArrangement::wrappedStrip;

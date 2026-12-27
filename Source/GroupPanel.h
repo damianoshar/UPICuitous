@@ -140,7 +140,7 @@ public:
         waveLab.setText ("Wave", juce::dontSendNotification);
         envLab.setText ("Env", juce::dontSendNotification);
         ampLab.setText ("Amp table", juce::dontSendNotification);
-        chLab.setText ("Ch", juce::dontSendNotification);
+        chLab.setText ("Channel", juce::dontSendNotification);
 
         setVisible (false);
     }

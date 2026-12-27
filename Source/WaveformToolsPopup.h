@@ -62,6 +62,10 @@ struct WaveformToolsPopup : juce::Component
             "Make the wave a Square shape",
             "Make the wave a Triangle shape",
             "Make the wave seeded Noise (the seed sets the table)" };
+        // U11: the captions are the narrow plate's words (Sqr, Tri); the whole
+        // shape name goes to the accessible title, which is what a reader says.
+        static const char* const shapeWords[] = {
+            "Sine", "Sawtooth", "Square", "Triangle", "Noise" };
         static const upic::wave_shapes::Shape shapes[] = {
             upic::wave_shapes::Shape::Sine,
             upic::wave_shapes::Shape::Saw,
@@ -74,6 +78,7 @@ struct WaveformToolsPopup : juce::Component
             auto& b = shapeButtons[i];
             b.setName (shapeNames[i]);
             b.setTooltip (shapeTips[i]);
+            b.setTitle (shapeWords[i]);
             addAndMakeVisible (b);
             b.onClick = [this, i]
             {

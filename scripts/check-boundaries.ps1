@@ -312,6 +312,16 @@ $colourValueRule = @{
         )
         "Source/MainComponentSampleExtract.cpp" = @("Colours::white")  # a flat envelope
 
+        # --- the printed sheet: paper and ink, whatever the app is themed ---
+        # U12: a hard copy is read on a desk, not on the screen the workshop
+        # runs on, so its ground is white and its ink black by definition.
+        "Source/MainComponentExport.cpp" = @(
+            "Colours::white", "Colours::black",
+            "0xff191922",                     # the drawing's own dark ground
+            "0xff22252b"                      # a bank table's trace, so the sheet's
+                                              # ink is not its type
+        )
+
         # --- the buttons' own on-colours: what the button means ---
         "Source/MainComponent.cpp" = @(
             "0xff2a6a3a", "0xff3a8a4a", "0xff6a2a2a",   # the transport's faces

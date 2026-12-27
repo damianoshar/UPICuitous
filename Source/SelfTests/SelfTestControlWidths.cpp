@@ -417,13 +417,14 @@ void upic::runControlWidthChecks (upic::SelfTest& t)
                 { "perfScrubToggle", roles::modeToggle,      ToggleIndicator::iconPlate },
                 { "perfReverseToggle", roles::modeToggle,    ToggleIndicator::iconPlate },
                 { "perfLoopToggle",  roles::modeToggle,      ToggleIndicator::iconPlate },
-                // the parameter switches: the tick box. "Snap" and "Mon"
-                // are looked up by their caption: JUCE names a button after
-                // its text, and the app never renamed those two.
+                // the parameter switches: the tick box. "Snap" is looked up
+                // by its caption (JUCE names a button after its text, and the
+                // app never renamed that one); the monitor switch carries its
+                // own name, so its caption can say "Monitor".
                 { "Snap",            roles::parameterSwitch, ToggleIndicator::tickBox },
                 { "stepBtn",         roles::parameterSwitch, ToggleIndicator::tickBox },
                 { "sieveBtn",        roles::parameterSwitch, ToggleIndicator::tickBox },
-                { "Mon",             roles::parameterSwitch, ToggleIndicator::tickBox },
+                { "monBtn",          roles::parameterSwitch, ToggleIndicator::tickBox },
                 { "oscOnBtn",        roles::parameterSwitch, ToggleIndicator::tickBox },
                 { "oscMcBtn",        roles::parameterSwitch, ToggleIndicator::tickBox }
             };
@@ -708,6 +709,192 @@ void upic::runControlWidthChecks (upic::SelfTest& t)
                        "height",
                        unevenList);
             }
+
+            // --- U11: the tree a screen reader is handed --------------------
+            // The workshops the original system served included blind children,
+            // who were told what lay under their hands (Médigue :122;
+            // Simon-2020 :5-10). JUCE reads a control's name from
+            // Component::getTitle(); a control without one is announced as
+            // "slider", "combo box", nothing - which is no use to anyone who
+            // cannot see the row it sits in.
+            {
+                int anonymous = 0;
+                juce::String who;
+                for (auto* c : all)
+                {
+                    if (c == nullptr || ! upic::a11y::isInteractive (*c)) continue;
+                    if (c->getTitle().isNotEmpty()) continue;
+                    ++anonymous;
+                    if (who.isNotEmpty()) who += ", ";
+                    int depth = 0;
+                    juce::String place = "the shell";
+                    for (auto* p = c->getParentComponent(); p != nullptr;
+                         p = p->getParentComponent())
+                        { ++depth; if (place == "the shell" && p->getName().isNotEmpty())
+                              place = p->getName(); }
+                    // which panel it lives in, read off the tree: the ancestors'
+                    // dynamic types, innermost last. A control with no caption
+                    // anywhere near it is found by where it sits.
+                    juce::String chain;
+                    std::vector<juce::Component*> ups;
+                    for (auto* p = c->getParentComponent(); p != nullptr;
+                         p = p->getParentComponent())
+                        ups.push_back (p);
+                    for (auto it = ups.rbegin(); it != ups.rend(); ++it)
+                    {
+                        juce::String t (typeid (**it).name());
+                        if (t.startsWith (".class")) t = t.substring (6);
+                        if (t.endsWith ("@@")) t = t.substring (0, t.length() - 2);
+                        chain += ">" + (t.isNotEmpty() ? t : juce::String ("?"));
+                    }
+                    who += (c->getName().isNotEmpty ()
+                                ? c->getName()
+                                : (dynamic_cast<juce::Slider*> (c) != nullptr ? "a slider"
+                                   : dynamic_cast<juce::ComboBox*> (c) != nullptr ? "a combo"
+                                                                                  : "a button"))
+                         + " in " + place + " @" + juce::String (depth) + " " + chain
+                         + " @" + juce::String (c->getX()) + "," + juce::String (c->getY())
+                         + " " + juce::String (c->getWidth()) + "x" + juce::String (c->getHeight());
+                    if (auto* box = dynamic_cast<juce::ComboBox*> (c))
+                        who += " [" + juce::String (box->getNumItems()) + " items: "
+                             + (box->getNumItems() > 0
+                                    ? box->getItemText (0) + " / " + box->getItemText (
+                                          juce::jmin (1, box->getNumItems() - 1))
+                                    : juce::String (box->getTextWhenNothingSelected())) + "]";
+                }
+                check (anonymous == 0,
+                       "U11 every slider, combo and button has a name a reader "
+                       "can say",
+                       juce::String (anonymous) + " nameless: " + who);
+            }
+
+            // --- U11: the plates whose caption is an abbreviation ------------
+            // A nameless control is one problem; a control whose name is a
+            // three-letter clip is another, and the sweep above cannot see it,
+            // because the caption *is* a name. The shape plates are measured to
+            // their caption column and their captions are pinned by name, so
+            // the whole word goes to the title - which is what JUCE announces.
+            {
+                struct Spell { const char* name; const char* caption;
+                               const char* reader; };
+                const Spell spells[] = {
+                    { "Saw",    "Saw",    "Sawtooth wave" },
+                    { "Sqr",    "Sqr",    "Square wave" },
+                    { "Tri",    "Tri",    "Triangle wave" },
+                    { "Smooth", "Smooth", "Smooth the wave three times" },
+                    { "Norm",   "Norm",   "Normalise the wave to full level" },
+                    { "Perc",   "Perc",   "Percussive envelope" }
+                };
+                int wrong = 0;
+                juce::String detail;
+                for (const auto& e : spells)
+                {
+                    auto* b = dynamic_cast<juce::TextButton*> (findNamed (all, e.name));
+                    if (b == nullptr)
+                    {
+                        ++wrong;
+                        detail << e.name << ": missing  ";
+                        continue;
+                    }
+                    if (b->getButtonText() != e.caption)
+                    {
+                        ++wrong;
+                        detail << e.name << ": caption " << b->getButtonText() << "  ";
+                    }
+                    if (b->getTitle() != e.reader)
+                    {
+                        ++wrong;
+                        detail << e.name << ": title \"" << b->getTitle() << "\"  ";
+                    }
+                }
+                check (wrong == 0,
+                       "U11 the shape plates say the whole word to a reader",
+                       detail.trim());
+            }
+
+            // --- U11: the Performance page, which is its own subtree ---------
+            // The acceptance the backlog names covers the performance shell,
+            // not only the editor: it is built as a plain Component (no window
+            // of its own) and is only in the tree while it is open, so the
+            // check builds one and reads it the same way.
+            {
+                PerformanceView perf;
+                perf.setGroups ({ { "Group 1" } });
+                perf.setBounds (0, 0, 1280, 800);
+                perf.setVisible (true);
+                upic::a11y::nameEverything (perf);
+                const int nameless = upic::a11y::countAnonymous (perf);
+                juce::String detail;
+                if (nameless != 0)
+                {
+                    std::vector<juce::Component*> tree;
+                    upic::a11y::collect (perf, tree);
+                    for (auto* c : tree)
+                        if (c != nullptr && upic::a11y::isInteractive (*c)
+                            && c->getTitle().isEmpty() && c->isVisible())
+                        {
+                            if (detail.isNotEmpty()) detail += ", ";
+                            detail += (c->getName().isNotEmpty() ? c->getName()
+                                    : (dynamic_cast<juce::Slider*> (c) != nullptr ? "a slider"
+                                       : dynamic_cast<juce::ComboBox*> (c) != nullptr ? "a combo"
+                                                                                      : "a button"))
+                                   + " @" + juce::String (c->getX()) + ","
+                                   + juce::String (c->getY());
+                        }
+                }
+                check (nameless == 0,
+                       "U11 the performance page names its controls too",
+                       juce::String (nameless) + " nameless: " + detail);
+
+                // and the mixer's letter plates are named by what they do, not
+                // by the letter drawn in the plate
+                std::vector<juce::Component*> tree;
+                upic::a11y::collect (perf, tree);
+                auto readerOf = [&tree] (const juce::String& n) -> juce::String
+                {
+                    auto* c = findNamed (tree, n);
+                    return c != nullptr ? c->getTitle() : juce::String ("<missing>");
+                };
+                check (readerOf ("perfGroupMuteBtn0") == "Silence the group"
+                       && readerOf ("perfGroupSoloBtn0") == "Play only this group",
+                       "U11 the mixer's M/S plates say the sentence to a reader",
+                       readerOf ("perfGroupMuteBtn0") + " / "
+                       + readerOf ("perfGroupSoloBtn0"));
+            }
+
+            // where a name comes from, when the control shipped without one
+            {
+                juce::Slider tipped;
+                tipped.setTooltip ("Peak level\nthe loudest the arc ever gets");
+                check (upic::a11y::nameFor (tipped) == "Peak level",
+                       "U11 the first line of the tooltip is the name, not the "
+                       "essay",
+                       upic::a11y::nameFor (tipped));
+
+                juce::TextButton captioned;
+                captioned.setButtonText ("Solo");
+                juce::Slider identified;
+                identified.setName ("ampGrainKnob");
+                check (upic::a11y::nameFor (captioned) == "Solo"
+                       && upic::a11y::nameFor (identified) == "amp Grain Knob",
+                       "U11 a control's own words come before its identifier",
+                       upic::a11y::nameFor (identified));
+
+                juce::Component nothing;
+                check (upic::a11y::nameEverything (nothing) == 0,
+                       "U11 the pass invents a name where there are no words "
+                       "to borrow");
+            }
+
+            // the canvas is not a control, so it is named by hand
+            if (auto* canvas = findNamed (all, "score"))
+                check (canvas->getTitle().isNotEmpty()
+                       && canvas->getDescription().isNotEmpty(),
+                       "U11 the drawing says what it holds and how to hear it",
+                       canvas->getTitle() + " / " + canvas->getDescription());
+            else
+                check (false, "U11 the drawing says what it holds and how to "
+                              "hear it", "no component named score");
         }
     }
 }

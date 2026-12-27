@@ -26,6 +26,7 @@
 // data can be checked without a window.
 
 #include "InspectorCell.h"
+#include "PieceLimits.h"
 
 #include <cstddef>
 #include <string>
@@ -46,6 +47,8 @@ namespace upic::frequency_inspector
         SpaceDef3,
         SpaceDef4,
         Table,          // the frequency table of the selected space
+        PitchGrain,     // U9: the page's pitch grain (the UPIC's pg)
+        AmpGrain,       // U9: the page's amplitude grain (the UPIC's ag)
         count
     };
 
@@ -66,6 +69,7 @@ namespace upic::frequency_inspector
         std::vector<Cell> page;            // the page card's cells, in order
         std::vector<Cell> pitch;           // the pitch card's frequency cell
         std::vector<Cell> accel;           // the acceleration card's cells
+        std::vector<Cell> grains;          // the grains card's two knobs
     };
 
     /** The frequency inspector's description. */
@@ -91,6 +95,14 @@ namespace upic::frequency_inspector
             {
                 // the page's acceleration - it has a card of its own
                 { Control::Warp,      Kind::Knob,     40,   0 }
+            },
+            {
+                // U9: the page's two grains, as knobs in the toolbar's row of
+                // knob cards. They are page settings, but they are dials, and
+                // the app keeps its dials together rather than mixing them
+                // into a card of dropdowns.
+                { Control::PitchGrain, Kind::Knob,   62,   0 },
+                { Control::AmpGrain,   Kind::Knob,   58,   0 }
             }
         };
         return description;
@@ -104,7 +116,7 @@ namespace upic::frequency_inspector
             Control::Space, Control::Ambitus, Control::Warp,
             Control::SpaceDef1, Control::SpaceDef2,
             Control::SpaceDef3, Control::SpaceDef4,
-            Control::Table
+            Control::Table, Control::PitchGrain, Control::AmpGrain
         };
         return controls;
     }
@@ -121,6 +133,16 @@ namespace upic::frequency_inspector
     constexpr double kMinWarp = -0.9;
     constexpr double kMaxWarp = 0.9;
     constexpr double kWarpInterval = 0.05;
+
+    //---------------------------------------------------------------------------
+    // U9: the page's grains. Both are counts, not pitches: pg is divisions per
+    // octave (the same unit and the same cap the temperament's staircase uses,
+    // so 99 is the machine's finest grain - about half a comma) and ag is the
+    // number of levels the drawn level snaps to. Zero means continuous, which
+    // is what every piece written before the grain existed asks for.
+    constexpr int kGrainOff = 0;
+    constexpr int kMinGrainSteps = 2;
+    inline int maxGrainSteps() { return upic::limits::kMaxStepDivisions; }
 
     //---------------------------------------------------------------------------
     // The ambitus's items: the presets, and then "Custom" - the page's own
@@ -153,6 +175,16 @@ namespace upic::frequency_inspector
             case Control::Table:
                 return "Draw the frequency table of the space\n"
                        "selected in the Space menu (WP1)";
+            case Control::PitchGrain:
+                return "The page's pitch grain (the UPIC's pg): how many\n"
+                       "steps to the octave a drawn curve is read in.\n"
+                       "Off is continuous; 99 is the machine's grain,\n"
+                       "about half a comma, so a glissando plays as a\n"
+                       "staircase - the one the page draws.";
+            case Control::AmpGrain:
+                return "The page's amplitude grain (the UPIC's ag): how\n"
+                       "many levels the drawn level (the pen's pressure)\n"
+                       "snaps to. Off is continuous.";
             default:
                 return "";
         }
@@ -164,6 +196,12 @@ namespace upic::frequency_inspector
     {
         if (control == Control::Warp)
             return "The page's acceleration.";
+
+        if (control == Control::PitchGrain)
+            return "The page's pitch grain (the UPIC's pg).";
+
+        if (control == Control::AmpGrain)
+            return "The page's amplitude grain (the UPIC's ag).";
 
         if (control >= Control::SpaceDef1 && control <= Control::SpaceDef4)
         {

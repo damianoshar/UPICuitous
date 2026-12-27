@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <string>
 #include <limits>
 #include <vector>
 
@@ -417,4 +418,99 @@ namespace upic
         }
 
     };
+
+    //---------------- the named dynamics (U10) ----------------
+    // An UPIC arc carried a label, and the label was picked BEFORE the stroke
+    // was drawn: a waveform, an envelope, and an intensity taken from the
+    // ppp...fff list rather than read off a continuous dial (Médigue :129, 134).
+    // The clone has always let all three be chosen afterwards; this is the
+    // machine's own list of levels, so the name, the step and the listing (U12)
+    // all read one table instead of three opinions.
+    //
+    // The list belongs to the model, not to a widget: an arc still stores a
+    // float, and choosing a name is a snapping choice.
+    namespace dynamics
+    {
+        // "continuous" - a level that came off the dial, not out of the list.
+        constexpr int kContinuous = -1;
+
+        inline int count() { return 8; }
+
+        inline const char* name (int index)
+        {
+            static const char* const names[8] =
+                { "ppp", "pp", "p", "mp", "mf", "f", "ff", "fff" };
+            return (index >= 0 && index < 8) ? names[index] : "";
+        }
+
+        /** The level a name means, in the same 0..1 units as the arc's
+            intensity. Evenly spaced over the dial's usable range and written
+            to the dial's own 1/100th, so a slider set to a name reads back as
+            that name rather than as "continuous". */
+        inline double level (int index)
+        {
+            static const double levels[8] =
+                { 0.10, 0.23, 0.36, 0.49, 0.61, 0.74, 0.87, 1.00 };
+            if (index < 0) index = 0;
+            if (index > 7) index = 7;
+            return levels[index];
+        }
+
+        /** The name a level is nearest - for reading: it is what a listing
+            prints beside a level an arc carries. */
+        inline int nearest (double v)
+        {
+            if (! std::isfinite (v)) return 0;
+            int best = 0;
+            double bestGap = 1e9;
+            for (int i = 0; i < 8; ++i)
+            {
+                const double gap = std::abs (v - level (i));
+                if (gap < bestGap) { bestGap = gap; best = i; }
+            }
+            return best;
+        }
+
+        /** The name a level was taken from, or kContinuous when it is not one
+            of the list's own levels. */
+        inline int indexOf (double v)
+        {
+            const int i = nearest (v);
+            return std::abs (v - level (i)) <= 1e-6 ? i : kContinuous;
+        }
+
+        /** What choosing a name does to a level. */
+        inline float snap (float v)
+        {
+            if (! std::isfinite (v)) return v;
+            return (float) level (nearest ((double) v));
+        }
+
+        inline const char* nameFor (double v) { return name (nearest (v)); }
+
+        /** A level the way the machine would say it: its name when it is one
+            of the list's own, a percentage when it was set by hand. The label
+            a stroke is drawn under, the printed listing and the spoken reading
+            all use this one rule (U10, U12, U11). */
+        inline std::string reading (double v)
+        {
+            const int i = indexOf (v);
+            if (i >= 0) return std::string (name (i));
+            return std::to_string ((int) std::lround (std::clamp (v, 0.0, 1.0) * 100.0)) + "%";
+        }
+    }
+
+    /** U10: the label a stroke is drawn under - the material named in one
+        line, the wave, the envelope and the dynamic. A level that is not one
+        of the list's own shows as a percentage, which is the difference the
+        source draws: the machine's label was a name, not a reading. */
+    inline std::string materialLabel (const std::string& wave,
+                                      const std::string& env,
+                                      double level)
+    {
+        std::string s = (wave.empty() ? std::string ("-") : wave) + " / "
+                      + (env.empty()  ? std::string ("-") : env) + " / "
+                      + dynamics::reading (level);
+        return s;
+    }
 }

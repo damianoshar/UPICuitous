@@ -101,6 +101,8 @@ public:
         addAndMakeVisible (library);
         library.setPieceCommandsVisible (false);
         library.setSelector (libraryBox);
+        // U11: the bank list has no caption of its own inside the manager.
+        libraryBox.setTooltip ("Freq table in this piece\nthe frequency table to load");
 
         setVisible (false);
     }

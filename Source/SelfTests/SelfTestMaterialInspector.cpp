@@ -242,15 +242,15 @@ void upic::runMaterialInspectorChecks (upic::SelfTest& t)
     {
         { "Osc", "Osc: draw arcs on the wavetable\nWave = carrier, Env = amplitude",
           "Wave as|Combo, Rate|Knob, Depth|Knob" },
-        { "Sample", "Sample: Pitch sets how arcs transpose the slot\nRef = unison",
-          "Slot|Combo, Load sample|Button, Rev|Button, Pitch|Combo, Norm|Button, Fade|Button, "
-          "Reset|Button, Mon|Toggle, Capture|Button, Slot -> Wave|Button, Extract|Button, "
-          "Ref|Knob, Level|Knob, Grain|Knob, In|Knob" },
+        { "Sample", "Sample: Pitch sets how arcs transpose the slot\nReference = unison",
+          "Slot|Combo, Load sample|Button, Reverse|Button, Pitch|Combo, Normalise|Button, "
+          "Fade|Button, Reset|Button, Monitor|Toggle, Capture|Button, Slot -> Wave|Button, "
+          "Extract|Button, Reference|Knob, Level|Knob, Grain|Knob, Input|Knob" },
         { "Live", "Live: arcs multiply the input pitch\n1x = input, 2x = octave up",
-          "Pitch|Combo, Rev len|Combo, Rev|Button, Ref|Knob, Grain|Knob" },
-        { "PM", "PM: Ratio x Index into the carrier phase\nIdxEnv shapes the modulation index",
-          "Ops|Combo, Preset|Combo, IdxEnv|Combo, Import|Button, Export|Button, "
-          "Ratio|Knob, Index|Knob, Fdbk|Knob" }
+          "Pitch|Combo, Reverse length|Combo, Reverse|Button, Reference|Knob, Grain|Knob" },
+        { "PM", "PM: Ratio x Index into the carrier phase\nIndex env shapes the modulation index",
+          "Operators|Combo, Preset|Combo, Index env|Combo, Import|Button, Export|Button, "
+          "Ratio|Knob, Index|Knob, Feedback|Knob" }
     };
 
     auto mcHolder = std::make_unique<MainComponent>();
@@ -361,10 +361,10 @@ void upic::runMaterialInspectorChecks (upic::SelfTest& t)
     // --- v1.35: the Sample card is two rows --------------------------------
     //
     // The user asked for the Sample card to follow the Pitch card's layout:
-    // the slot row (Slot, Load sample, Rev, Pitch) and the edits row (Norm,
-    // Fade, Reset, Mon, Capture, Slot -> Wave, Extract). The card's rows are
-    // read from the layout itself: the cells that share a row share its
-    // bottom.
+    // the slot row (Slot, Load sample, Reverse, Pitch) and the edits row
+    // (Normalise, Fade, Reset, Monitor, Capture, Slot -> Wave, Extract). The
+    // card's rows are read from the layout itself: the cells that share a row
+    // share its bottom.
     //
     // v1.36: the card's four knobs are the right column and span both rows
     // (the Pitch card's layout), so the two rows are neighbours instead of
@@ -377,13 +377,13 @@ void upic::runMaterialInspectorChecks (upic::SelfTest& t)
         const auto rows = cardRows (cells);
 
         const char* const firstRow[] = { "Slot|Combo", "Load sample|Button",
-                                         "Rev|Button", "Pitch|Combo" };
-        const char* const secondRow[] = { "Norm|Button", "Fade|Button",
-                                          "Reset|Button", "Mon|Toggle",
+                                         "Reverse|Button", "Pitch|Combo" };
+        const char* const secondRow[] = { "Normalise|Button", "Fade|Button",
+                                          "Reset|Button", "Monitor|Toggle",
                                           "Capture|Button", "Slot -> Wave|Button",
                                           "Extract|Button" };
-        const char* const knobColumn[] = { "Ref|Knob", "Level|Knob",
-                                           "Grain|Knob", "In|Knob" };
+        const char* const knobColumn[] = { "Reference|Knob", "Level|Knob",
+                                           "Grain|Knob", "Input|Knob" };
 
         const auto rowText = [] (const std::vector<Cell>& row) -> juce::String
         {
@@ -444,8 +444,8 @@ void upic::runMaterialInspectorChecks (upic::SelfTest& t)
         const auto cells = materialCard (mc);
         const auto rows = cardRows (cells);
         const auto& slotRow   = rowWith (rows, "Slot|Combo");
-        const auto& editsRow  = rowWith (rows, "Norm|Button");
-        const auto& knobCells = rowWith (rows, "Ref|Knob");
+        const auto& editsRow  = rowWith (rows, "Normalise|Button");
+        const auto& knobCells = rowWith (rows, "Reference|Knob");
 
         bool ok = slotRow.size() == 4 && editsRow.size() == 7 && knobCells.size() == 4;
         juce::String detail;

@@ -148,7 +148,7 @@ void upic::runModulationControlsChecks (upic::SelfTest& t)
            && moc::targetForItemId (1) == moc::kPitchTarget
            && moc::targetForItemId (2) == moc::kAmpTarget
            && juce::String (moc::targetName (moc::kPitchTarget)) == "Pitch"
-           && juce::String (moc::targetName (moc::kAmpTarget)) == "Amp",
+           && juce::String (moc::targetName (moc::kAmpTarget)) == "Amplitude",
            "R5.9 the target list's ids and names are one rule",
            juce::String (moc::targetName (moc::kPitchTarget)) + " / "
              + juce::String (moc::targetName (moc::kAmpTarget)));
@@ -184,7 +184,7 @@ void upic::runModulationControlsChecks (upic::SelfTest& t)
         || tgtBox == nullptr || depLab == nullptr || depSl == nullptr)
         return;
 
-    check (modLab->getText() == "Mod" && tgtLab->getText() == "Tgt"
+    check (modLab->getText() == "Modulator" && tgtLab->getText() == "Target"
            && depLab->getText() == "Depth",
            "R5.9 the modulation card is captioned",
            modLab->getText() + " / " + tgtLab->getText() + " / " + depLab->getText());
@@ -281,8 +281,8 @@ void upic::runModulationControlsChecks (upic::SelfTest& t)
 
     check (tgtBox->getNumItems() == 2
            && tgtBox->getItemText (0) == "Pitch"
-           && tgtBox->getItemText (1) == "Amp",
-           "R5.9 the target list is Pitch and Amp",
+           && tgtBox->getItemText (1) == "Amplitude",
+           "R5.9 the target list is Pitch and Amplitude",
            tgtBox->getItemText (0) + " / " + tgtBox->getItemText (1));
 
     check (tgtBox->getItemId (0) == 1 && tgtBox->getItemId (1) == 2,

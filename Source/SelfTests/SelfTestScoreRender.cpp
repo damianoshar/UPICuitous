@@ -2,6 +2,7 @@
 #include "SelfTest.h"
 #include "SelfTestAccess.h"
 #include "../ScoreEditor.h"
+#include "../FreqSpace.h"   // U9b: the grain the canvas paints is this rule
 #include "../ReferenceImage.h"
 #include "../ScoreGridTheme.h"
 #include "../ScoreZoneTheme.h"
@@ -9,10 +10,27 @@
 #include "../ScoreGuideTheme.h"
 #include "../ScoreGestureTheme.h"
 #include "../UpicTheme.h"
+#include "../ArcListPanel.h"   // U12: the page listing
+#include "../MainComponent.h"  // U12: the sheet the listing and the drawing print on
 
 #include <cmath>
 #include <cstdint>
 #include <vector>
+
+#if JUCE_WINDOWS
+ // U12: the same peak-working-set call SelfTestFiles.cpp makes for WP10.
+ #ifndef NOMINMAX
+  #define NOMINMAX
+ #endif
+ #include <windows.h>
+ #include <psapi.h>
+ #ifdef near   // the 16-bit storage-class macros, and this file has a function
+  #undef near // named `near`
+ #endif
+ #ifdef far
+  #undef far
+ #endif
+#endif
 
 //==============================================================================
 // R5.1 (the review's R043): the score canvas's render - the contract.
@@ -51,6 +69,33 @@
 
 namespace
 {
+#if JUCE_WINDOWS
+    // U12: the printed sheet is the one place the app paints a whole A4 bitmap.
+    // WP10's ceiling is this process's high-water working set, so the print path
+    // records what it costs rather than leaving the edge of that ceiling
+    // unexplained. Same lookup as SelfTestFiles.cpp: kernel32 exports it as
+    // K32GetProcessMemoryInfo, psapi.dll is the fallback.
+    juce::int64 peakWorkingSet()
+    {
+        using Fn = BOOL (WINAPI*) (HANDLE, PROCESS_MEMORY_COUNTERS*, DWORD);
+        static Fn fn = nullptr;
+        static bool looked = false;
+        if (! looked)
+        {
+            looked = true;
+            if (auto* k32 = GetModuleHandleA ("kernel32.dll"))
+                fn = (Fn) (void*) GetProcAddress (k32, "K32GetProcessMemoryInfo");
+            if (fn == nullptr)
+                if (auto* psapi = LoadLibraryA ("psapi.dll"))
+                    fn = (Fn) (void*) GetProcAddress (psapi, "GetProcessMemoryInfo");
+        }
+        if (fn == nullptr) return 0;
+        PROCESS_MEMORY_COUNTERS pmc {};
+        if (! fn (GetCurrentProcess(), &pmc, (DWORD) sizeof (pmc))) return 0;
+        return (juce::int64) pmc.PeakWorkingSetSize;
+    }
+#endif
+
     juce::Image render (ScoreEditor& ed)
     {
         juce::Image img (juce::Image::RGB, ed.getWidth(), ed.getHeight(), true);
@@ -301,6 +346,155 @@ void upic::runScoreRenderChecks (SelfTest& t)
                "R5.1 a selected arc's dot is brighter",
                at (img, ax, ay).toDisplayString (true));
         rig.ed.setSelectedArc (-1);
+    }
+
+    // --- U9b: the page's grain painted as a staircase ------------------------
+    //
+    // The page's pitch grain steps the drawn curve at play time, so the canvas
+    // owes the same read-out: a ladder whose treads are flat and whose risers
+    // land where the drawn curve crosses a grain boundary. The arcs here are one
+    // octave across six seconds with five divisions to the octave (a step is a
+    // fifth of an octave, about four pixels on this plot), so a probe column
+    // three pixels off the drawn line can only be the ladder.
+    {
+        // The arc's own ink: red at 0.95 over the plot's fill, which no grid
+        // line, guide or hint colour comes near. The grid is off, so the only
+        // red in the picture is the drawing.
+        const auto isArcInk = [] (juce::Colour p)
+        {
+            return p.getRed() > 120 && p.getGreen() < 90 && p.getBlue() < 90;
+        };
+        const auto inkSpan = [&] (const juce::Image& img, int x)
+        {
+            int lo = -1, hi = -1;
+            for (int y = kPlotTop; y <= kPlotBottom; ++y)
+                if (isArcInk (at (img, x, y))) { if (lo < 0) lo = y; hi = y; }
+            return std::pair<int, int> (lo, hi);
+        };
+
+        Rig rig;
+        upic::Arc arc;
+        arc.id = 1;
+        arc.mode = 0;
+        arc.waveformId = 7;
+        arc.points = { { 1.0, 400.0 }, { 7.0, 800.0 } };
+        rig.page.arcs.push_back (arc);
+        rig.ed.setShowGrid (false);
+        rig.ed.setShowHints (false);
+
+        const auto plain = render (rig.ed);
+        const auto probeT = 5.0;
+        const auto xProbe = (int) std::round (rig.ed.timeToX (probeT));
+        // The curve as drawn, and the same pitch read through five divisions per
+        // octave. The canvas owes the second number; the ear already gets it from
+        // UpicEngine::arcPitch, which steps arc.freqAt the same way.
+        const double rawUp = 400.0 * std::pow (2.0, (probeT - 1.0) / 6.0);
+        const int yRaw = (int) std::round (rig.ed.freqToY (rawUp));
+        const int yGrain = (int) std::round (rig.ed.freqToY (
+            upic::applyTemperament (rawUp, 5, upic::kDefaultRefFreq)));
+
+        const auto drawn = inkSpan (plain, xProbe);
+        check (drawn.first >= 0 && std::abs ((drawn.first + drawn.second) / 2 - yRaw) <= 1,
+               "U9b a page without grain paints the curve as drawn",
+               juce::String (drawn.first) + ".." + juce::String (drawn.second)
+                   + " against " + juce::String (yRaw));
+
+        rig.page.pitchGrain = 5;
+        const auto ladder = render (rig.ed);
+        const auto stepped = inkSpan (ladder, xProbe);
+        // The stroke is two rows wide and a riser column carries both levels, so
+        // the reading is taken from the edge the tread sits on: the line as drawn
+        // put its ink four rows higher, on the raw pitch.
+        check (stepped.second >= 0 && std::abs (stepped.second - yGrain) <= 1
+                   && stepped.first - drawn.second >= 2,
+               "U9b the canvas steps the curve to the page's grain",
+               juce::String (stepped.first) + ".." + juce::String (stepped.second)
+                   + " against " + juce::String (yGrain));
+
+        // The tread is flat: a whole run of columns inside one grain sits on the
+        // same row, which a diagonal line cannot do (it climbs a pixel every two).
+        int flat = 0, bestFlat = 0;
+        int last = -8;
+        for (int x = xProbe - 30; x <= xProbe + 30; ++x)
+        {
+            const auto s = inkSpan (ladder, x);
+            const int mid = s.first < 0 ? -8 : (s.first + s.second) / 2;
+            flat = (mid == last) ? flat + 1 : 1;
+            last = mid;
+            bestFlat = juce::jmax (bestFlat, flat);
+        }
+        check (bestFlat >= 12, "U9b the grain's treads are flat on the canvas",
+               juce::String (bestFlat) + " columns");
+
+        // The riser: at the boundary the column carries both levels at once.
+        int tallest = 0;
+        for (int x = xProbe - 60; x <= xProbe + 60; ++x)
+        {
+            const auto s = inkSpan (ladder, x);
+            if (s.first >= 0) tallest = juce::jmax (tallest, s.second - s.first);
+        }
+        check (tallest >= 4, "U9b the grain's jumps are drawn as risers",
+               juce::String (tallest) + " pixels tall");
+
+        // Downward: the same ladder the other way, and the preview only paints.
+        upic::Arc down;
+        down.id = 2;
+        down.mode = 0;
+        down.waveformId = 7;
+        down.points = { { 1.0, 800.0 }, { 7.0, 400.0 } };
+        rig.page.arcs.clear();
+        rig.page.arcs.push_back (down);
+        const auto falling = render (rig.ed);
+        const auto fallT = 2.2;
+        const auto fallX = (int) std::round (rig.ed.timeToX (fallT));
+        const double rawDown = 800.0 * std::pow (2.0, -(fallT - 1.0) / 6.0);
+        const int fallY = (int) std::round (rig.ed.freqToY (
+            upic::applyTemperament (rawDown, 5, upic::kDefaultRefFreq)));
+        const auto fall = inkSpan (falling, fallX);
+        check (fall.first >= 0 && std::abs ((fall.first + fall.second) / 2 - fallY) <= 1,
+               "U9b a falling curve steps down through the same grain",
+               juce::String (fall.first) + ".." + juce::String (fall.second)
+                   + " against " + juce::String (fallY));
+        check (rig.page.arcs.front().points.front().freq == 800.0
+                   && rig.page.arcs.front().points.back().freq == 400.0,
+               "U9b the grain leaves the drawn points where they are");
+
+        // Grain off again restores the canvas to the character, which is the
+        // compatibility promise the page makes to every older piece.
+        rig.page.arcs.clear();
+        rig.page.arcs.push_back (arc);
+        rig.page.pitchGrain = 0;
+        check (imageHash (render (rig.ed)) == imageHash (plain),
+               "U9b clearing the page's grain restores the canvas it painted before");
+    }
+
+    // --- U9b: the amplitude grain on the canvas ------------------------------
+    //
+    // The drawn level has no axis of its own: it is the dot's radius and the
+    // stroke's weight. The grain steps those, so the pressure curve reads in
+    // levels rather than as a continuum.
+    {
+        Rig rig;
+        upic::Arc arc;
+        arc.id = 1;
+        arc.mode = 0;
+        arc.waveformId = 7;
+        arc.points = { { 1.0, 440.0, 0.9f }, { 3.0, 440.0, 0.5f },
+                       { 5.0, 440.0, 0.1f }, { 7.0, 440.0, 0.6f } };
+        rig.page.arcs.push_back (arc);
+        rig.ed.setShowGrid (false);
+        rig.ed.setShowHints (false);
+        rig.ed.setShowIntensity (true);
+
+        const auto smooth = render (rig.ed);
+        rig.page.ampGrain = 2;   // two levels: everything snaps to 0 or 1
+        const auto grained = render (rig.ed);
+        check (imageHash (grained) != imageHash (smooth),
+               "U9b the amplitude grain shows on the canvas");
+        rig.page.ampGrain = 0;
+        check (imageHash (render (rig.ed)) == imageHash (smooth),
+               "U9b clearing the amplitude grain restores the canvas");
+        rig.ed.setShowIntensity (false);
     }
 
     // --- a sieve zone --------------------------------------------------------
@@ -1126,4 +1320,334 @@ void upic::runScoreRenderChecks (SelfTest& t)
         for (int j = i + 1; j < 3; ++j)
             gestureApart = gestureApart && gestureRoles[i] != gestureRoles[j];
     check (gestureApart, "R5.20 the theme keeps the gesture's three roles apart");
+
+    // --- U12: the hard copy --------------------------------------------------
+    {
+        upic::Page page;
+        page.durationSec = 4.0;
+        upic::Arc a;
+        a.id = 3; a.envelopeId = 5; a.channelId = 7;
+        a.intensity = (float) upic::dynamics::level (4);   // one of the list's
+        a.points = { { 0.5, 440.0 }, { 1.5, 660.0 } };
+        upic::Arc b;
+        b.id = 4; b.envelopeId = 1; b.channelId = 2;
+        b.intensity = 0.53f;                               // set by hand
+        b.points = { { 2.0, 220.0 }, { 3.0, 220.0 } };
+        page.arcs = { a, b };
+
+        const juce::String listing = upic::arcListing (page);
+
+        int heads = 0;
+        const char* const* names = upic::listingHeads (heads);
+        // the report opens with its title; the columns are the line under it
+        juce::String head;
+        for (const juce::String& l : juce::StringArray::fromLines (listing))
+            if (l.containsIgnoreCase ("Arc") && l.containsIgnoreCase ("Canal"))
+                { head = l; break; }
+        int last = -1;
+        bool orderOk = heads == 6 && head.isNotEmpty();
+        for (int i = 0; i < heads; ++i)
+        {
+            const int p = head.indexOf (juce::CharPointer_UTF8 (names[i]));
+            if (p <= last) orderOk = false;
+            last = p;
+        }
+        check (orderOk, "U12 the listing prints the machine's six columns", head);
+
+        // one row per arc: its number, its envelope, its level as a name, its
+        // start on each axis, and its channel
+        check (listing.contains ("mf") && listing.contains ("53%")
+                   && listing.contains ("440.0") && listing.contains ("220.0")
+                   && listing.contains ("0.50"),
+               "U12 each row is the arc's own label, start and channel", listing);
+        int lines = 0;
+        for (const juce::String& l : juce::StringArray::fromLines (listing))
+            if (l.contains ("  ")) ++lines;
+        check (lines >= 2, "U12 the listing has a row for every arc",
+               juce::String (lines) + " ruled lines");
+
+        upic::Page empty;
+        check (upic::arcListing (empty).contains ("No arcs"),
+               "U12 a page with nothing on it still prints");
+
+        // U11: the same fields, said instead of printed - one rule for the
+        // paper, the status line and the voice.
+        const juce::String said = upic::arcReading (a);
+        check (said.contains ("Arc 3") && said.contains ("440.0 to 660.0 Hz")
+                   && said.contains ("mf") && said.contains ("channel 7")
+                   && said.contains ("envelope 5"),
+               "U11 an arc is said in the fields the listing prints", said);
+        check (upic::arcReading (b).contains ("53%"),
+               "U11 a hand-set level is said as a reading, not as a name");
+
+        juce::Image drawing (juce::Image::ARGB, 900, 300, true);
+        {
+            juce::Graphics dg (drawing);
+            dg.fillAll (juce::Colours::red);
+        }
+#if JUCE_WINDOWS
+        const juce::int64 beforeSheet = peakWorkingSet();
+#endif
+        const juce::Image sheet = MainComponent::scoreSheetImage (page, drawing);
+#if JUCE_WINDOWS
+        if (const juce::int64 afterSheet = peakWorkingSet(); afterSheet > 0 && beforeSheet > 0)
+            t.note ("BENCH  U12 the A4 sheet: process peak "
+                    + juce::String ((double) beforeSheet / (1024.0 * 1024.0), 0)
+                    + " MB before, "
+                    + juce::String ((double) afterSheet / (1024.0 * 1024.0), 0)
+                    + " MB after");
+#endif
+        check (sheet.getWidth() > 800 && sheet.getHeight() > sheet.getWidth(),
+               "U12 the sheet is a page of paper, portrait",
+               juce::String (sheet.getWidth()) + " x " + juce::String (sheet.getHeight()));
+
+        // Where the drawing ends is read off the sheet rather than assumed: the
+        // band it was allowed to take is taller than the band it does take, and
+        // the listing has to follow the ink, not the reservation.
+        int drawingBottom = 0;
+        for (int y = 0; y < sheet.getHeight(); y += 2)
+            for (int x = 0; x < sheet.getWidth(); x += 2)
+            {
+                const juce::Colour c = sheet.getPixelAt (x, y);
+                if (c.getRed() > 0.7f && c.getGreen() < 0.3f) { drawingBottom = y; break; }
+            }
+
+        int red = 0, ink = 0;
+        for (int y = 0; y < sheet.getHeight(); y += 2)
+            for (int x = 0; x < sheet.getWidth(); x += 2)
+            {
+                const juce::Colour c = sheet.getPixelAt (x, y);
+                if (y <= drawingBottom && c.getRed() > 0.7f && c.getGreen() < 0.3f) ++red;
+                if (y > drawingBottom + 8 && c != juce::Colours::white) ++ink;
+            }
+        check (red > 400, "U12 the sheet carries the page as drawn",
+               juce::String (red) + " sampled pixels of the drawing");
+        check (ink > 20, "U12 the sheet prints the listing under the drawing",
+               juce::String (ink) + " sampled pixels of ink");
+
+        // Two centimetres of white between a drawing and its report is a margin;
+        // half a page of it is a sheet that looks unfinished.
+        int listRow = sheet.getHeight();
+        for (int y = drawingBottom + 8; y < sheet.getHeight() && listRow == sheet.getHeight(); y += 2)
+            for (int x = 60; x < sheet.getWidth() - 60; x += 2)
+                if (sheet.getPixelAt (x, y) != juce::Colours::white) { listRow = y; break; }
+        check (listRow - drawingBottom <= 120,
+               "U12 the listing follows the drawing, not the empty band",
+               juce::String (listRow - drawingBottom) + " px of white between them");
+
+        // A sheet is read on a desk, not counted, so the run leaves it on disk
+        // the way the other picture checks do: the eye gets to see the margin,
+        // the header and the type, which no pixel tally can assert.
+        {
+            auto sheetFile = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                                 .getChildFile ("upic_snapshot_sheet.png");
+            sheetFile.deleteFile();
+            bool wrote = false;
+            if (auto os = sheetFile.createOutputStream())
+            {
+                juce::PNGImageFormat fmt;
+                wrote = fmt.writeImageToStream (sheet, *os);
+                os->flush();
+            }
+            check (wrote && sheetFile.getSize() > 20000,
+                   "U12 the sheet writes as a picture",
+                   juce::String (sheetFile.getSize()) + " bytes -> "
+                       + sheetFile.getFullPathName());
+        }
+    }
+
+    // --- U12: the banks on a sheet -------------------------------------------
+    {
+        // A sheet of bank tables is read on a desk, so the checks look for what
+        // a reader looks for: is every table there, does each drawing show the
+        // table's own shape and level, and when the bank is too big for the
+        // page does the sheet stop and say so. One pass over the pixels answers
+        // all of it: chips are counted by their item's colour, traces by the
+        // sheet's ink (a dark blue-grey, unlike the pure black of the type).
+        struct Stats
+        {
+            std::vector<int> chips;
+            int ink = 0, top = 0, bottom = -1, head = 0, foot = 0;
+            double mean = 0.0;
+        };
+
+        const auto scan = [] (const juce::Image& img, const std::vector<juce::Colour>& palette)
+        {
+            Stats s;
+            s.chips.assign (palette.size(), 0);
+            double sum = 0.0;
+            // This JUCE's Colour getters hand back bytes, not 0..1 floats.
+            for (int y = 0; y < img.getHeight(); y += 2)
+            {
+                const bool inHead = y < 200, inFoot = y > img.getHeight() - 100;
+                for (int x = 0; x < img.getWidth(); x += 2)
+                {
+                    const juce::Colour c = img.getPixelAt (x, y);
+                    const int r = c.getRed(), g = c.getGreen(), b = c.getBlue();
+                    for (size_t k = 0; k < palette.size(); ++k)
+                    {
+                        const juce::Colour p = palette[k];
+                        if (std::abs (r - (int) p.getRed()) < 24
+                            && std::abs (g - (int) p.getGreen()) < 24
+                            && std::abs (b - (int) p.getBlue()) < 24)
+                        { ++s.chips[k]; break; }
+                    }
+                    // The trace ink is a cool near-black; the type is neutral and
+                    // the rules are pale, so a dark pixel with blue over red is a
+                    // drawing and nothing else on the sheet.
+                    if (r < 128 && b - r >= 5)
+                    {
+                        ++s.ink; sum += (double) y;
+                        if (s.bottom < 0) s.top = y;
+                        s.bottom = y;
+                    }
+                    if (inHead && c != juce::Colours::white) ++s.head;
+                    if (inFoot && c != juce::Colours::white) ++s.foot;
+                }
+            }
+            if (s.ink > 0) s.mean = sum / (double) s.ink;
+            return s;
+        };
+
+        const auto waveWith = [] (int id, const juce::String& name, juce::uint32 argb, int kind)
+        {
+            upic::Waveform w (id, name, juce::Colour (argb));
+            if (kind == 1)      w.makeSaw();
+            else if (kind == 2) w.makeSquare();
+            else if (kind == 3) w.makeNoise ((unsigned) id);
+            else                w.makeSine();
+            return w;
+        };
+        const auto envelopeWith = [] (int id, const juce::String& name, juce::uint32 argb,
+                                      std::vector<upic::EnvPoint> pts)
+        {
+            upic::Envelope e (id, name, juce::Colour (argb));
+            e.points = pts;
+            return e;
+        };
+
+        const std::vector<juce::Colour> palette { juce::Colour (0xffff5a4a),
+                                                  juce::Colour (0xffa0e0a0),
+                                                  juce::Colour (0xffffd060),
+                                                  juce::Colour (0xffff8ad0),
+                                                  juce::Colour (0xffb040ff),
+                                                  juce::Colour (0xff90a0ff) };
+        std::vector<upic::Waveform> waves;
+        for (int i = 0; i < 4; ++i)
+            waves.push_back (waveWith (i + 1, "Wave " + juce::String (i + 1),
+                                       palette[(size_t) i].getARGB(), i % 4));
+        std::vector<upic::Envelope> envs {
+            envelopeWith (1, "Percussive", palette[4].getARGB(),
+                          { { 0, 0 }, { 0.05f, 1 }, { 0.4f, 0.2f }, { 1, 0 } }),
+            envelopeWith (2, "Hold", palette[5].getARGB(), { { 0, 1 }, { 1, 1 } }) };
+
+        juce::Image bank = MainComponent::bankSheetImage (waves, envs);
+        check (bank.getWidth() > 800 && bank.getHeight() > bank.getWidth()
+                   && std::abs ((double) bank.getHeight() / (double) bank.getWidth()
+                                - 1.4142) < 0.02,
+               "U12 the bank sheet is a page of paper",
+               juce::String (bank.getWidth()) + " x " + juce::String (bank.getHeight()));
+
+        const Stats full = scan (bank, palette);
+        int drawnWaves = 0, drawnEnvs = 0;
+        for (size_t i = 0; i < waves.size(); ++i) if (full.chips[i] > 8) ++drawnWaves;
+        for (size_t i = 0; i < envs.size(); ++i)  if (full.chips[4 + i] > 8) ++drawnEnvs;
+        check (drawnWaves == (int) waves.size(), "U12 the bank sheet draws every waveform",
+               juce::String (drawnWaves) + " of " + juce::String ((int) waves.size()));
+        check (drawnEnvs == (int) envs.size(), "U12 the bank sheet draws every envelope",
+               juce::String (drawnEnvs) + " of " + juce::String ((int) envs.size()));
+        check (full.ink > 400 && full.bottom - full.top > 40,
+               "U12 the bank sheet draws the tables, not just their frames",
+               juce::String (full.ink) + " ink, "
+                   + juce::String (full.bottom - full.top) + " px of rows covered");
+
+        // The same rule the page sheet follows: a sheet is read by an eye, so
+        // the run leaves it on disk beside it. Then it lets it go - the WP10
+        // ceiling reads the process's whole high-water mark, and these sheets
+        // are eight megabytes apiece.
+        {
+            auto sheetFile = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                                 .getChildFile ("upic_snapshot_banks.png");
+            sheetFile.deleteFile();
+            bool wrote = false;
+            if (auto os = sheetFile.createOutputStream())
+            {
+                juce::PNGImageFormat fmt;
+                wrote = fmt.writeImageToStream (bank, *os);
+                os->flush();
+            }
+            check (wrote && sheetFile.getSize() > 20000,
+                   "U12 the bank sheet writes as a picture",
+                   juce::String (sheetFile.getSize()) + " bytes -> "
+                       + sheetFile.getFullPathName());
+        }
+        const int bankW = bank.getWidth(), bankH = bank.getHeight();
+        bank = {};
+
+        // The table's numbers have to survive onto the paper: a full-cycle wave
+        // and a whisper of one are different objects, and a sheet that drew
+        // both as a line in a box would tell a child nothing.
+        std::vector<upic::Waveform> loud { waveWith (1, "Full", 0xffff5a4a, 0) };
+        std::vector<upic::Waveform> quiet = loud;
+        for (auto& sm : quiet[0].samples) sm *= 0.02f;
+        const Stats stLoud = scan (MainComponent::bankSheetImage (loud, {}), {});
+        const Stats stQuiet = scan (MainComponent::bankSheetImage (quiet, {}), {});
+        check (stLoud.bottom - stLoud.top > 60 && stQuiet.bottom - stQuiet.top < 15,
+               "U12 the bank sheet traces the table's own amplitude",
+               juce::String (stLoud.bottom - stLoud.top) + " px against "
+                   + juce::String (stQuiet.bottom - stQuiet.top) + " px");
+
+        // An envelope is a level over the arc's life, so where the line sits on
+        // the paper is the whole content of the table.
+        std::vector<upic::Envelope> high { envelopeWith (1, "Open", 0xffb040ff,
+                                                         { { 0, 1 }, { 1, 1 } }) };
+        std::vector<upic::Envelope> low { envelopeWith (1, "Shut", 0xffb040ff,
+                                                        { { 0, 0 }, { 1, 0 } }) };
+        const Stats stHigh = scan (MainComponent::bankSheetImage ({}, high), {});
+        const Stats stLow = scan (MainComponent::bankSheetImage ({}, low), {});
+        check (stHigh.ink > 20 && stLow.ink > 20 && stLow.mean - stHigh.mean > 60.0,
+               "U12 the bank sheet places an envelope by its level",
+               juce::String (stHigh.mean, 1) + " against " + juce::String (stLow.mean, 1));
+
+        // The machine's bank held eight waves; a piece can hold more than one
+        // sheet's grid. The sheet has to stop at the foot of the page and say
+        // how much it left out, rather than grow or run under the footer.
+        std::vector<upic::Waveform> many;
+        std::vector<juce::Colour> manyPalette;
+        for (int i = 0; i < 40; ++i)
+        {
+            const juce::uint32 argb = 0xff000000u
+                                      | (juce::uint32) (0xa0 + (i * 7) % 0x60) << 16
+                                      | (juce::uint32) ((i * 37) % 0x100) << 8
+                                      | (juce::uint32) ((i * 53) % 0x100);
+            many.push_back (waveWith (i + 1, "W" + juce::String (i + 1), argb, i % 4));
+            manyPalette.push_back (juce::Colour (argb));
+        }
+        juce::Image over = MainComponent::bankSheetImage (many, envs);
+        const Stats stOver = scan (over, manyPalette);
+        int seen = 0;
+        for (const int n : stOver.chips) if (n > 8) ++seen;
+        check (over.getWidth() == bankW && over.getHeight() == bankH
+                   && seen >= 6 && seen < (int) many.size(),
+               "U12 a bank too big for the sheet still makes one page",
+               juce::String (seen) + " of " + juce::String ((int) many.size()) + " drawn");
+        check (stOver.chips.back() <= 2 && stOver.bottom < over.getHeight() - 100,
+               "U12 the bank sheet stops above its footer",
+               juce::String (stOver.chips.back()) + " chips of the last wave, ink to row "
+                   + juce::String (stOver.bottom));
+        check (stOver.foot > full.foot + 20, "U12 the bank sheet says what did not fit",
+               juce::String (stOver.foot) + " pixels of footer against "
+                   + juce::String (full.foot));
+
+        over = {};
+        {
+            std::vector<upic::Waveform> none;
+            std::vector<upic::Envelope> noenvs;
+            const juce::Image blank = MainComponent::bankSheetImage (none, noenvs);
+            const Stats stBlank = scan (blank, {});
+            check (stBlank.head > 20 && stBlank.ink == 0 && stBlank.foot > 5,
+                   "U12 an empty bank still prints a sheet",
+                   juce::String (stBlank.head) + " pixels of heading");
+        }
+    }
 }

@@ -178,6 +178,55 @@ void upic::runTransformChecks (upic::SelfTest& t)
                "the stepped glissando is heard as several discrete steps",
                juce::String ((int) visited.size()) + " steps");
 
+        // U9: the PAGE can carry the staircase instead of the arc - the UPIC's
+        // "pitch grain" quantised how any curve on the page was read out.
+        upic::Page grained;
+        grained.pitchGrain = 24;          // a quarter-tone read-out, page-wide
+        const auto grainMap = grained.spaceMap (0);
+        upic::Arc p;
+        p.points = { { 0.0, 400.0 }, { 1.0, 800.0 } };
+        std::set<double> grainSteps;
+        bool onGrain = true;
+        for (int i = 0; i <= 200; ++i)
+        {
+            const double f = UpicEngine::arcPitch (p, (double) i / 200.0, grainMap);
+            const double q = std::log2 (f / ref) * 24.0;
+            if (std::abs (q - std::round (q)) > 1e-9) onGrain = false;
+            grainSteps.insert (std::round (q));
+        }
+        check (onGrain, "the page's pitch grain puts every read-out on its grid");
+        check (grainSteps.size() > 12,
+               "a grained glissando is heard as a staircase",
+               juce::String ((int) grainSteps.size()) + " steps");
+
+        // The grain is off until a page asks for it: the same arc over a plain
+        // page still sweeps continuously, so no old piece loses its glissando.
+        bool anyOffGrain = false;
+        for (int i = 0; i <= 100; ++i)
+        {
+            const double f = UpicEngine::arcPitch (p, (double) i / 100.0, plainMap);
+            const double q = std::log2 (f / ref) * 24.0;
+            if (std::abs (q - std::round (q)) > 1e-9) anyOffGrain = true;
+        }
+        check (anyOffGrain, "a page with no grain leaves the sweep continuous");
+
+        // U9: the amplitude grain snaps the drawn level (the pen's pressure)
+        // to its steps; off means the level passes through untouched.
+        bool levelsOk = true;
+        std::set<int> levels;
+        for (int i = 0; i <= 50; ++i)
+        {
+            const float v = upic::applyAmplitudeGrain ((float) i / 50.0f, 5);
+            levels.insert ((int) std::lround (v * 4.0f));
+            if (std::abs (v * 4.0f - (float) std::lround (v * 4.0f)) > 1e-4f) levelsOk = false;
+        }
+        check (levelsOk && levels.size() == 5,
+               "the amplitude grain snaps the drawn level to its steps",
+               juce::String ((int) levels.size()) + " levels");
+        check (upic::applyAmplitudeGrain (0.37f, 0) == 0.37f
+                   && upic::applyAmplitudeGrain (0.37f, 1) == 0.37f,
+               "no amplitude grain leaves the drawn level untouched");
+
         // and the continuum version of the same arc is not a staircase
         upic::Arc c = g;
         c.stepDivisions = 0;

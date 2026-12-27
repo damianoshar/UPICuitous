@@ -144,7 +144,7 @@ void upic::runChannelControlsChecks (upic::SelfTest& t)
              + juce::String (cc::itemIdForChannelIndex (1)));
 
     check (juce::String (cc::mainName()) == "Main"
-           && juce::String (cc::openButtonText()) == "Mix...",
+           && juce::String (cc::openButtonText()) == "Mixer...",
            "R5.9 the channel card's own words are the edge's words",
            juce::String (cc::openButtonText()));
 
@@ -162,14 +162,14 @@ void upic::runChannelControlsChecks (upic::SelfTest& t)
     if (chLab == nullptr || chBox == nullptr || chBtn == nullptr)
         return;
 
-    check (chLab->getText() == "Ch",
+    check (chLab->getText() == "Channel",
            "R5.9 the channel card is captioned", chLab->getText());
 
     check (cardText (cardCells (mc, "ch")) == "channelBox|Combo, channelBtn|Button",
            "R5.9 the channel card holds the selector and the mix button",
            cardText (cardCells (mc, "ch")));
 
-    check (chBtn->getButtonText() == "Mix...",
+    check (chBtn->getButtonText() == "Mixer...",
            "R5.9 the mix button says Mix", chBtn->getButtonText());
 
     check (tooltipOf (chBox) == "The mixer channel the selected arcs play on"

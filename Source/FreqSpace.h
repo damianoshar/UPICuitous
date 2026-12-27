@@ -88,6 +88,18 @@ namespace upic
         return (std::isfinite (out) && out > 0.0) ? out : hz;
     }
 
+    // U9: the amplitude grain. The drawn level - the pen's pressure curve -
+    // snaps to `levels` steps across its range, the same staircase rule
+    // applyTemperament gives the pitch. 0 or 1 leaves the level untouched, and
+    // a page with no grain is bit-for-bit the render it always was.
+    inline float applyAmplitudeGrain (float level, int levels)
+    {
+        if (levels <= 1 || ! std::isfinite (level)) return level;
+        const double steps = (double) (levels - 1);
+        return (float) (std::round (std::clamp ((double) level, 0.0, 1.0)
+                                    * steps) / steps);
+    }
+
     //---------------- the frequency spaces (v1.33) ----------------
     // The UPIC's real-time versions had a "Frequency Table": "a composer
     // could choose to operate within up to four different simultaneous

@@ -751,3 +751,316 @@ void MainComponent::showExportInspector()
             else if (result == 2) sp->exportMusicXmlWithDialog();
         }), true);
 }
+
+//==============================================================================
+// U12: the hard copy - the page as drawn, and its listing, on one sheet.
+//==============================================================================
+juce::Image MainComponent::scoreSheetImage (const upic::Page& page,
+                                           const juce::Image& pageDrawing)
+{
+    // A4 portrait at 150 dpi. The drawing sits in the upper band as it was
+    // drawn - the machine's imager copied the screen, dark and all - and the
+    // listing is typeset under it in the tablet's own columns.
+    constexpr int w = 1240, h = 1754, margin = 78;
+
+    juce::Image sheet (juce::Image::ARGB, w, h, true);
+    juce::Graphics g (sheet);
+    g.fillAll (juce::Colours::white);
+    g.setColour (juce::Colours::black);
+
+    g.setFont (juce::Font (juce::FontOptions (26.0f, juce::Font::bold)));
+    g.drawText ("The page as drawn", margin, margin, w - 2 * margin, 34,
+                juce::Justification::left);
+
+    g.setFont (juce::Font (juce::FontOptions (15.0f)));
+    g.drawText (juce::String (page.durationSec, 2) + " s    "
+                + juce::String ((page.tempoBpm > 1.0) ? page.tempoBpm : 120.0, 1) + " BPM    "
+                + juce::String ((int) page.arcs.size()) + " arc(s)    "
+                + juce::String (page.pitchLo, 1) + " - " + juce::String (page.pitchHi, 1) + " Hz",
+                margin, margin + 38, w - 2 * margin, 22, juce::Justification::left);
+
+    const int bandTop = margin + 74;
+    const int bandH = juce::jmax (60, (int) (h * 0.50) - bandTop);
+    int listTop = bandTop + bandH + 34;
+    if (pageDrawing.getWidth() > 0 && pageDrawing.getHeight() > 0)
+    {
+        const double scale = juce::jmin ((double) (w - 2 * margin) / (double) pageDrawing.getWidth(),
+                                         (double) bandH / (double) pageDrawing.getHeight());
+        const int dw = juce::jmax (1, (int) std::lround (pageDrawing.getWidth() * scale));
+        const int dh = juce::jmax (1, (int) std::lround (pageDrawing.getHeight() * scale));
+        const juce::Rectangle<int> bounds ((w - dw) / 2, bandTop, dw, dh);
+        g.setColour (juce::Colour (0xff191922));
+        g.fillRect (bounds);
+        g.drawImage (pageDrawing, bounds.toFloat(),
+                     juce::RectanglePlacement::stretchToFit);
+        g.setColour (juce::Colours::black.withAlpha (0.55f));
+        g.drawRect (bounds, 1);
+        g.setColour (juce::Colours::black);
+        // The listing follows the drawing, not the band the drawing was allowed
+        // to take. A wide page fills the band's width and a third of its
+        // height, and the white between them reads, on paper, as a sheet that
+        // stopped early.
+        listTop = bounds.getBottom() + 34;
+    }
+    g.setFont (juce::Font (juce::FontOptions ("Courier New", "", 17.0f)));
+    g.drawMultiLineText (upic::arcListing (page), margin, listTop + 18,
+                         (float) (w - 2 * margin));
+
+    g.setFont (juce::Font (juce::FontOptions (13.0f)));
+    g.drawText ("UPICuitous - the page's arcs in the machine's own columns "
+                "(Arc / Env / Int / X0 / Y0 / Canal)",
+                margin, h - margin - 20, w - 2 * margin, 20,
+                juce::Justification::left);
+    return sheet;
+}
+
+void MainComponent::showScoreListing()
+{
+    upic::Page page;
+    {
+        const juce::ScopedLock l (dataLock);
+        page = curPage();
+    }
+
+    auto* window = new juce::AlertWindow ("The page listing", "",
+                                          juce::MessageBoxIconType::NoIcon);
+    window->addTextBlock (upic::arcListing (page));
+    window->addButton ("Print the sheet...", 1);
+    window->addButton ("Close", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+
+    juce::Component::SafePointer<MainComponent> sp (this);
+    window->enterModalState (true,
+        juce::ModalCallbackFunction::create ([sp] (int result)
+        {
+            if (sp != nullptr && result == 1)
+                sp->printScoreWithDialog();
+        }), true);
+}
+
+void MainComponent::printScoreWithDialog()
+{
+    upic::Page page;
+    {
+        const juce::ScopedLock l (dataLock);
+        page = curPage();
+    }
+
+    // Photographed here, on the message thread: the canvas is the drawing, and
+    // nothing else paints it. The encode is cheap enough to do here too, so the
+    // job only moves bytes.
+    const juce::Image sheet = scoreSheetImage (page,
+                                               score.createComponentSnapshot (score.getLocalBounds()));
+    saveSheetImage (sheet, "Save the page as a sheet to print",
+                    juce::String ((int) page.arcs.size()) + " arc(s) listed");
+}
+
+void MainComponent::saveSheetImage (const juce::Image& sheet, const juce::String& pickerTitle,
+                                    const juce::String& writtenLine)
+{
+    // The encode is cheap enough to do on the message thread, so the job only
+    // moves bytes. JUCE 8 has no printing API: the sheet is a PNG the user
+    // sends to any printer from there.
+    juce::MemoryBlock bytes;
+    juce::MemoryOutputStream encoded (bytes, false);
+    juce::PNGImageFormat png;
+    if (! png.writeImageToStream (sheet, encoded))
+    {
+        flash ("The sheet could not be encoded as an image.");
+        return;
+    }
+    const size_t length = bytes.getSize();
+
+    juce::Component::SafePointer<MainComponent> sp (this);
+    upic::file_picker::saveFile (pickerTitle,
+                                 upic::paths::documentsDirectory(), "*.png",
+        [sp, bytes, length, writtenLine] (const juce::URL& url)
+        {
+            if (sp == nullptr || ! url.isWellFormed())
+                return;
+
+            sp->startJob ("Writing the sheet",
+                [bytes, length, url, writtenLine] (Job& job)
+                {
+                    juce::String error;
+                    if (! upic::writePickedBytes (url, bytes.getData(), length, error))
+                    {
+                        job.ok = false;
+                        job.message = "The sheet: " + error;
+                        return;
+                    }
+                    job.ok = true;
+                    job.message = "Sheet written: " + upic::pickedFileName (url)
+                                + " - " + writtenLine;
+                },
+                [sp] (Job& job) { sp->flash (job.message); });
+        });
+}
+
+//==============================================================================
+// U12: the banks on a sheet - the tables the page's arcs are labelled with.
+//==============================================================================
+juce::Image MainComponent::bankSheetImage (const std::vector<upic::Waveform>& waves,
+                                          const std::vector<upic::Envelope>& envs)
+{
+    // The same A4 and the same margins as the page sheet, so the two are one
+    // booklet. Cells sit three across. The traces are ink, not the screen's
+    // colours, because a workshop prints in black and white; each caption
+    // carries the item's own colour as a chip so the paper keys to the screen.
+    constexpr int w = 1240, h = 1754, margin = 78;
+    constexpr int cols = 3, gap = 22;
+    constexpr int cellW = (w - 2 * margin - gap * (cols - 1)) / cols;
+    constexpr int plotH = 118, cellH = plotH + 44;
+    const int footerTop = h - margin - 26;
+
+    juce::Image sheet (juce::Image::ARGB, w, h, true);
+    juce::Graphics g (sheet);
+    g.fillAll (juce::Colours::white);
+    g.setColour (juce::Colours::black);
+
+    int y = margin;
+    g.setFont (juce::Font (juce::FontOptions (26.0f, juce::Font::bold)));
+    g.drawText ("The banks", margin, y, w - 2 * margin, 34, juce::Justification::left);
+    y += 40;
+    g.setFont (juce::Font (juce::FontOptions (15.0f)));
+    g.drawText (juce::String ((int) waves.size()) + " waveform(s)    "
+                + juce::String ((int) envs.size()) + " envelope(s)    "
+                + "the tables the page's arcs are labelled with",
+                margin, y, w - 2 * margin, 22, juce::Justification::left);
+    y += 40;
+
+    // A cell's furniture: the frame, the colour chip, the two caption lines.
+    // The plot rectangle comes back, because the two banks trace differently
+    // (a cycle about a centre line, an envelope above a floor).
+    const auto cell = [&g, cellW, plotH] (int x, int top, const juce::String& name,
+                                          const juce::String& sub, const juce::Colour& chip)
+    {
+        const juce::Rectangle<int> box (x, top, cellW, plotH);
+        // Paper ruled in the sheet's own black, just paler: a bank cell is a
+        // rule and a trace, not a panel.
+        g.setColour (juce::Colours::black.withAlpha (0.28f));
+        g.drawRect (box, 1);
+
+        g.setColour (chip);
+        g.fillRoundedRectangle ((float) x, (float) (top + plotH + 5), 13.0f, 13.0f, 2.0f);
+        g.setColour (juce::Colours::black);
+        g.setFont (juce::Font (juce::FontOptions (15.0f, juce::Font::bold)));
+        g.drawText (name, x + 20, top + plotH + 1, cellW - 20, 20, juce::Justification::left);
+        g.setFont (juce::Font (juce::FontOptions (13.0f)));
+        g.drawText (sub, x, top + plotH + 22, cellW, 18, juce::Justification::left);
+        return box;
+    };
+
+    const auto heading = [&g, margin, w] (int top, const juce::String& text)
+    {
+        g.setColour (juce::Colours::black);
+        g.setFont (juce::Font (juce::FontOptions (19.0f, juce::Font::bold)));
+        g.drawText (text, margin, top, w - 2 * margin, 26, juce::Justification::left);
+        return top + 34;
+    };
+
+    int omitted = 0;
+
+    y = heading (y, "Waveforms - one cycle");
+    for (size_t i = 0; i < waves.size(); ++i)
+    {
+        const int x = margin + (int) (i % cols) * (cellW + gap);
+        const int top = y + (int) (i / cols) * (cellH + gap);
+        if (top + cellH > footerTop) { omitted += (int) (waves.size () - i); break; }
+
+        const auto& wf = waves[i];
+        const int n = (int) wf.samples.size();
+        const auto box = cell (x, top, "#" + juce::String (wf.id) + "  " + wf.name,
+                               juce::String (n) + " samples", wf.colour);
+
+        if (n >= 2)
+        {
+            g.setColour (juce::Colours::black.withAlpha (0.20f));
+            g.drawHorizontalLine (box.getCentreY(), (float) box.getX(), (float) box.getRight());
+
+            const double half = 0.5 * (box.getHeight() - 8.0);
+            const int steps = juce::jmax (2, box.getWidth ());
+            juce::Path p;
+            for (int px = 0; px < steps; ++px)
+            {
+                const int idx = (int) ((long long) px * (n - 1) / (steps - 1));
+                const float v = juce::jlimit (-1.0f, 1.0f, wf.samples[(size_t) idx]);
+                const float py = (float) box.getCentreY() - (float) half * v;
+                if (px == 0) p.startNewSubPath ((float) box.getX(), py);
+                else p.lineTo ((float) box.getX() + (float) px, py);
+            }
+            g.setColour (juce::Colour (0xff22252b));
+            g.strokePath (p, juce::PathStrokeType (1.5f));
+        }
+    }
+    const int waveRows = (int) ((waves.size () + cols - 1) / cols);
+    y += waveRows * (cellH + gap) + 8;
+
+    // A heading with no room under it would print over the footer, so the
+    // section is dropped whole and its items join the count in the foot.
+    if (y + 34 > footerTop) { omitted += (int) envs.size(); }
+    else y = heading (y, "Envelopes - over the arc's life");
+    for (size_t i = 0; i < envs.size(); ++i)
+    {
+        const int x = margin + (int) (i % cols) * (cellW + gap);
+        const int top = y + (int) (i / cols) * (cellH + gap);
+        if (top + cellH > footerTop)
+        {
+            omitted += (int) (envs.size () - i);
+            break;
+        }
+
+        const auto& en = envs[i];
+        const auto box = cell (x, top, "#" + juce::String (en.id) + "  " + en.name,
+                               juce::String ((int) en.points.size ()) + " point(s)", en.colour);
+
+        const double usable = box.getHeight () - 10.0;
+        const int steps = juce::jmax (2, box.getWidth ());
+        juce::Path p;
+        for (int px = 0; px < steps; ++px)
+        {
+            const float t = (float) px / (float) (steps - 1);
+            const float v = juce::jlimit (0.0f, 1.0f, en.valueAt (t));
+            const float px2 = (float) box.getX() + t * (float) (box.getWidth () - 1);
+            const float py = (float) box.getBottom () - 5.0f - (float) usable * v;
+            if (px == 0) p.startNewSubPath (px2, py);
+            else p.lineTo (px2, py);
+        }
+        g.setColour (juce::Colour (0xff22252b));
+        g.strokePath (p, juce::PathStrokeType (1.5f));
+        for (const auto& pt : en.points)
+        {
+            const float v = juce::jlimit (0.0f, 1.0f, pt.y);
+            const float cx = (float) box.getX() + pt.x * (float) (box.getWidth () - 1);
+            const float cy = (float) box.getBottom () - 5.0f - (float) usable * v;
+            g.setColour (juce::Colours::white);
+            g.fillEllipse (cx - 3.5f, cy - 3.5f, 7.0f, 7.0f);
+            g.setColour (juce::Colour (0xff22252b));
+            g.drawEllipse (cx - 3.5f, cy - 3.5f, 7.0f, 7.0f, 1.0f);
+        }
+    }
+
+    // The pen is still the trace's ink after the last cell, and a footline is
+    // type, not drawing: it goes back to the sheet's black.
+    g.setColour (juce::Colours::black);
+    g.setFont (juce::Font (juce::FontOptions (13.0f)));
+    g.drawText (omitted > 0
+                    ? "UPICuitous - the banks, one cycle and one curve each. "
+                      + juce::String (omitted) + " item(s) did not fit this sheet."
+                    : "UPICuitous - the banks, one cycle and one curve each.",
+                margin, footerTop, w - 2 * margin, 20, juce::Justification::left);
+    return sheet;
+}
+
+void MainComponent::printBankSheet()
+{
+    std::vector<upic::Waveform> waves;
+    std::vector<upic::Envelope> envs;
+    {
+        const juce::ScopedLock l (dataLock);
+        waves = waveforms;
+        envs = envelopes;
+    }
+    saveSheetImage (bankSheetImage (waves, envs), "Save the banks as a sheet to print",
+                    juce::String ((int) waves.size ()) + " waveform(s), "
+                    + juce::String ((int) envs.size ()) + " envelope(s)");
+}

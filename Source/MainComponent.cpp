@@ -1,5 +1,6 @@
 #include "MainComponent.h"
 #include "ArcGeometry.h"
+#include "UpicButtonIcons.h"  // U11: the pass that names every control
 #include "ControlTheme.h"   // R5.23: the controls' look, at an edge of its own
 #include "TextTheme.h"      // R5.24: the app's text, at an edge of its own
 #include "TypeTheme.h"      // R5.26: the app's typography, at an edge of its own
@@ -221,6 +222,7 @@ MainComponent::MainComponent(bool pluginMode)
         &dragSmoothSlider, &liveGrainSlider, &oscPortSlider,
         &oscMcPortSlider, &modRateSlider, &modDepthSlider,
         &stepDivSlider, &warpSlider, &levelSlider, &arcModSlider,
+        &pitchGrainKnob, &ampGrainKnob,
         &toolOptionsPopup.cyclesSlider, &toolOptionsPopup.phaseSlider,
         &toolOptionsPopup.seedSlider, &toolOptionsPopup.walkStepSlider,
         &toolOptionsPopup.axisTimeSlider, &toolOptionsPopup.axisPitchSlider,
@@ -274,6 +276,20 @@ MainComponent::MainComponent(bool pluginMode)
     else if (generatorSidebarOpen)
         showGeneratorSidebar();
 #endif
+
+    // U11: give every control a name a screen reader can say. The workshops
+    // the original system was built for included blind children, who were told
+    // what was under their hands (Médigue :122; Simon-2020 :5-10); this shell
+    // had never touched the accessibility API, so a reader found a window of
+    // anonymous sliders, combos and icon buttons. One pass after the builders
+    // run names each control with the wording it already carries - its own
+    // text, the first line of its tooltip, or its id read as words. The canvas
+    // is not a control, so it is named by hand: what it holds, and what is
+    // under the pointer, is said by ScoreEditor's own handler.
+    upic::a11y::nameEverything (*this);
+    score.setTitle ("Score page");
+    score.setDescription ("The time and pitch drawing. Move the pointer over a "
+                          "line to hear when it sounds and where it goes.");
 }
 
 void MainComponent::buildTransportControls()
@@ -1036,6 +1052,13 @@ void MainComponent::showFileMenu (juce::Component* target)
         m.addItem (3, "Render WAV...");
         m.addItem (4, "Render stems...");
         m.addItem (14, "Export score... (issues)");
+        // U12: the score had a hard copy - the page as drawn and its listing,
+        // on one sheet, in the machine's own columns.
+        m.addItem (21, "The page on a sheet (for printing)...");
+        m.addItem (22, "The page listing");
+        // U12: the machine printed its tables too. A child who is given a page
+        // without the bank cannot look up what an arc's number means.
+        m.addItem (23, "The banks on a sheet (for printing)...");
 #if GUERRERO_INTEGRATION
         // The workbench edits the canonical Guerrero document, so the menu
         // entry exists only when the engine is compiled in.
@@ -1194,6 +1217,9 @@ void MainComponent::showFileMenu (juce::Component* target)
                     case 3: sp->renderWav(); break;
                     case 4: sp->exportStems(); break;
                     case 14: sp->showExportInspector(); break;
+                    case 21: sp->printScoreWithDialog(); break;   // U12
+                    case 22: sp->showScoreListing(); break;        // U12
+                    case 23: sp->printBankSheet(); break;          // U12
 #if GUERRERO_INTEGRATION
                     case 16: sp->showGuerreroWorkbench(); break;
 #if UPIC_LAB_WORKSPACE
@@ -1274,6 +1300,30 @@ void MainComponent::buildCombos()
     addChildComponent(toolBox);
     toolBox.setVisible(false);
     addAndMakeVisible(waveBox); addAndMakeVisible(envBox);
+    // U10: the dynamic the next stroke is drawn under. The machine's label was
+    // a name from a list (Médigue :129, 134); the knob beside it stays free, so
+    // picking a name snaps the dial and drawing under no name leaves it alone.
+    addAndMakeVisible(dynBox);
+    dynBox.setName("dynBox");
+    dynBox.setTooltip("The dynamic this stroke is drawn under.\n"
+                      "The UPIC's arcs were labelled before they were\n"
+                      "drawn, and the label's intensity came from the\n"
+                      "ppp...fff list. Choosing a name sets the level;\n"
+                      "moving the knob by hand leaves the list.");
+    for (int i = 0; i < upic::dynamics::count(); ++i)
+        dynBox.addItem (juce::CharPointer_UTF8 (upic::dynamics::name (i)), i + 1);
+    dynBox.onChange = [this]{
+        const int id = dynBox.getSelectedId();
+        const int index = (id >= 1 && id <= upic::dynamics::count())
+                              ? id - 1 : upic::dynamics::kContinuous;
+        score.setCurrentDynamic (index);
+        if (index >= 0)
+        {
+            drawIntensity = (float) upic::dynamics::level (index);
+            intenSlider.setValue (drawIntensity, juce::dontSendNotification);
+        }
+        pushVoice();
+    };
     // F2/F3: the editor selectors live in the LibraryManager rows (see
     // buildEditors), which places them; they are not added here.
     addAndMakeVisible(pageAddBtn); addAndMakeVisible(pageDupBtn); addAndMakeVisible(pageDelBtn);

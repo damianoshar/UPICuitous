@@ -119,7 +119,7 @@ namespace upic::material_inspector
                 Material::Sample, "Sample",
                 "Sample tab: sample arcs - Slot, Load sample, In/Mon/Capture above",
                 "Sample: Pitch sets how arcs transpose the slot\n"
-                "Ref = unison",
+                "Reference = unison",
                 {
                     // v1.35: the card is two rows, like the Pitch card's
                     // button row and its own row below it. The first row is
@@ -178,7 +178,7 @@ namespace upic::material_inspector
                 Material::Pm, "PM",
                 "PM tab: 2-op phase-modulation arcs",
                 "PM: Ratio x Index into the carrier phase\n"
-                "IdxEnv shapes the modulation index",
+                "Index env shapes the modulation index",
                 {
                     { Control::PmOps,       Kind::Labelled, 34,  80 },
                     { Control::PmPreset,    Kind::Labelled, 44, 180 },

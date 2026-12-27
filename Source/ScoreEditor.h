@@ -39,6 +39,38 @@ namespace upic
         class MeasureTool;
         class PointsTool;
     }
+
+    /** U11: one arc said out loud. The system was built for workshops that
+        could not see the screen - blind children worked at CEMAMu with a
+        tactile screen and a spoken readout (Médigue :122; Simon-2020 :5-10) -
+        and the clone's readouts have so far been numbers in a status line for
+        eyes only. The canvas's accessibility description is this sentence, and
+        its fields are the columns of upic::arcListing (U12): the paper and the
+        voice say the same things about the same arc. */
+    inline juce::String arcReading (const upic::Arc& a)
+    {
+        juce::String s = "Arc " + juce::String (a.id);
+        if (! a.points.empty())
+        {
+            s += ", from " + juce::String (a.points.front().t, 2)
+               + " to "    + juce::String (a.points.back().t, 2) + " seconds";
+            double lo = a.points.front().freq, hi = lo;
+            for (const auto& p : a.points)
+            {
+                lo = juce::jmin (lo, p.freq);
+                hi = juce::jmax (hi, p.freq);
+            }
+            s += hi - lo < 0.5 ? ", at " + juce::String (lo, 1) + " Hz"
+                               : ", " + juce::String (lo, 1) + " to "
+                                   + juce::String (hi, 1) + " Hz";
+            s += ", " + juce::String ((int) a.points.size()) + " points";
+        }
+        s += ", envelope " + juce::String (a.envelopeId);
+        s += ", " + juce::String (upic::dynamics::reading (a.intensity).c_str());
+        s += ", channel " + juce::String (a.channelId);
+        if (a.muted) s += ", muted";
+        return s;
+    }
 }
 
 //==============================================================================
@@ -136,6 +168,26 @@ public:
 
     void setCurrentVoice(int wid, int eid, float inten,
                          int matMode = 0, int sampleId = 1, double refFreq = upic::kDefaultRefFreq);
+
+    // U10: the dynamic the NEXT stroke is drawn under. The UPIC's label -
+    // wave, envelope, dynamic - was chosen before the line existed (Médigue
+    // :129, 134), so the name is pending state like the step and the space,
+    // and a stroke carries the named level rather than a dial reading.
+    // kContinuous leaves the level to the dial.
+    void setCurrentDynamic(int index);
+    int getCurrentDynamic() const { return curDyn; }
+
+    // U11: what the canvas says about the object under the pointer. Blind
+    // workshops ran at CEMAMu on a tactile screen with a spoken readout
+    // (Médigue :122; Simon-2020 :5-10); to a screen reader the canvas is
+    // otherwise one silent image. mouseMove refreshes the reading and the
+    // accessibility handler repeats it, so the voice follows the hand.
+    juce::String accessibilityReading() const { return cursorReading; }
+    // U11: step the selection by `dir` arcs in start-time order and say the one
+    // that lands; false when there is nowhere to go.
+    bool stepSelection (int dir);
+    int getArcCount() const { return page != nullptr ? (int) page->arcs.size() : 0; }
+    std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
 
     // v1.32: the discrete frequency space. Like the PM controls it is
     // per-arc, but a new arc must be born with the value currently shown in
@@ -502,6 +554,8 @@ private:
     Tool tool = Draw;
     int curWave = 0, curEnv = 0;
     float curInten = 0.8f;
+    int curDyn = upic::dynamics::kContinuous;   // U10: the pending dynamic name
+    juce::String cursorReading;  // U11: the sentence the canvas is told to say
     int curMatMode = 0, curSampleId = 1;
     double curRef = upic::kDefaultRefFreq;
     double curPmRatio = 2.0, curPmIndex = 1.5, curPmFeedback = 0.0;

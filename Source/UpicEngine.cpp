@@ -129,7 +129,15 @@ double UpicEngine::scrubMaterialPos(const upic::Arc& arc, double t, double ref, 
 
 double UpicEngine::arcPitch(const upic::Arc& arc, double t, upic::Page::SpaceMap map, double modFactor)
 {
-        double f = map.apply (arc.freqAt (t) * modFactor);
+        double drawn = arc.freqAt (t) * modFactor;
+        // U9: the page's pitch grain steps the drawn read-out BEFORE the space
+        // maps it, so a grain and a stepped space compose the way two tempera-
+        // ments do - the drawing keeps the curve as it was drawn, the read-out
+        // walks it in the page's steps.
+        if (map.pitchGrainDivisions > 0)
+            drawn = upic::applyTemperament (drawn, map.pitchGrainDivisions,
+                                            upic::kDefaultRefFreq);
+        double f = map.apply (drawn);
         // WP1: a stepped space quantises after its curve; an arc's own
         // temperament then divides whichever space it landed in.
         if (map.stepDivisions > 0)
@@ -147,7 +155,11 @@ double UpicEngine::arcPitch(const upic::Arc& arc, double t, upic::Page::SpaceMap
 
 double UpicEngine::arcPitch(const upic::Arc& arc, double t, upic::Page::SpaceMap map, upic::Arc::PitchCursor& cursor, double modFactor)
 {
-        double f = map.apply (arc.freqAt (t, cursor) * modFactor);
+        double drawn = arc.freqAt (t, cursor) * modFactor;
+        if (map.pitchGrainDivisions > 0)
+            drawn = upic::applyTemperament (drawn, map.pitchGrainDivisions,
+                                            upic::kDefaultRefFreq);
+        double f = map.apply (drawn);
         if (map.stepDivisions > 0)
             f = upic::applyTemperament (f, map.stepDivisions, upic::kDefaultRefFreq);
         if (arc.stepDivisions > 0)
@@ -593,7 +605,12 @@ void UpicEngine::render(const upic::Page& page, double playhead, const std::vect
                 ph += freq * invSr;
                 if (ph >= 1.0) ph -= std::floor(ph);
 
-                addToMix (n, osc * env * edge * intensity * arc.intensityAt(t, pc) * g);
+                // U9: the amplitude grain steps the drawn level (the pen's
+                // pressure curve) before it multiplies in; with no grain the
+                // product is bit-for-bit what it was.
+                const float amp = upic::applyAmplitudeGrain (arc.intensityAt (t, pc),
+                                                             map.ampGrainLevels);
+                addToMix (n, osc * env * edge * intensity * amp * g);
             }
         }
 

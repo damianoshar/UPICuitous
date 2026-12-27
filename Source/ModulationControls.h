@@ -150,7 +150,7 @@ namespace upic::modulation_controls
     /** The name a target carries in the list. */
     inline const char* targetName (int target)
     {
-        return target == kAmpTarget ? "Amp" : "Pitch";
+        return target == kAmpTarget ? "Amplitude" : "Pitch";
     }
 
     /** The item id of a target. */

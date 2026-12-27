@@ -56,6 +56,10 @@ public:
             layoutContent();
             emitChanged();
         };
+        // U11: these rows carry no caption, so the picker's words have to live
+        // on the combo itself for a reader to say anything but "combo box".
+        generatorField.getComboBox().setTooltip (
+            "Generator\nwhich family of curve the arcs are grown from");
         content.addAndMakeVisible (generatorField);
 
         targetField.setCaptionWidth (96);
@@ -63,6 +67,8 @@ public:
             "Current tab", "Oscillator", "Sample", "Live"
         }, 1);
         targetField.onChange = [this] { if (! suppressEvents) emitChanged(); };
+        targetField.getComboBox().setTooltip (
+            "Target\nwhere the generated arcs are placed");
         content.addAndMakeVisible (targetField);
 
         addNumberField ("seed", "Seed", 0.0, 9007199254740991.0, 1.0, 0);
@@ -90,6 +96,9 @@ public:
         seedsField.setCaption ("Seeds (lower, upper, curve)");
         seedsField.setAllowDuplicates (true);
         seedsField.setInputRestrictions (16, "0123456789");
+        // U11: the field hands its tooltip to every control inside it, which is
+        // how the reader gets past "combo box" for the box's entry row.
+        seedsField.setTooltip ("Seeds\none number per row; each seed grows its own version");
         seedsField.setValidator ([] (const juce::String& text)
         {
             if (text.isEmpty() || ! text.containsOnly ("0123456789"))
@@ -113,6 +122,8 @@ public:
             "Reject out of range", "Compress into range"
         }, 2);
         freqPolicyField.onChange = [this] { if (! suppressEvents) emitChanged(); };
+        freqPolicyField.getComboBox().setTooltip (
+            "Frequency policy\nwhat to do with a point outside the band");
         content.addAndMakeVisible (freqPolicyField);
 
         ptsPolicyField.setCaptionWidth (96);
@@ -120,6 +131,8 @@ public:
             "Reject over limit", "Downsample to limit"
         }, 2);
         ptsPolicyField.onChange = [this] { if (! suppressEvents) emitChanged(); };
+        ptsPolicyField.getComboBox().setTooltip (
+            "Point policy\nwhat to do when an arc wants more points than the limit");
         content.addAndMakeVisible (ptsPolicyField);
 
         viewport.setViewedComponent (&content, false);

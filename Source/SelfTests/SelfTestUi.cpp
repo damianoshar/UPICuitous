@@ -2040,7 +2040,7 @@ void upic::runInterfaceChecks (upic::SelfTest& t)
         static const char* const expected[] = {
             "transport", "seq", "pages", "drawing", "voice", "amp", "mod", "ch",
             "sieve", "tools", "tempo", "accel", "levels", "material", "magnets",
-            "scrub", "drag", "pitch", "page", "clock", "status"
+            "scrub", "drag", "pitch", "grains", "page", "clock", "status"
         };
 
         juce::String detail;
@@ -3695,7 +3695,7 @@ void upic::runUiSnapChecks (upic::SelfTest& t)
             { "transport", "seq", "pages", "drawing", "voice" },
             { "amp", "mod", "ch", "sieve", "tools" },
             { "tempo", "accel", "levels", "material", "magnets",
-              "scrub", "drag", "pitch" },
+              "scrub", "drag", "pitch", "grains" },
             { "page", "clock", "status" } };
 
         bool oneRow = true;

@@ -313,8 +313,8 @@ void upic::runSnapshotChecks (upic::SelfTest& t)
                                                 "ch", "sieve", "tools", "tempo",
                                                 "accel", "levels", "material",
                                                 "magnets", "scrub", "drag",
-                                                "pitch", "page", "clock",
-                                                "status" };
+                                                "pitch", "grains", "page",
+                                                "clock", "status" };
                         bool inOrder = true;
                         juce::String detail;
                         for (int i = 0; i + 1 < (int) juce::numElementsInArray (order); ++i)
@@ -684,7 +684,7 @@ void upic::runSnapshotChecks (upic::SelfTest& t)
                     }
                 };
                 auto* in  = find ("inGainSlider");
-                auto* mon = find ("Mon");
+                auto* mon = find ("monBtn");
                 auto* cap = find ("capBtn");   // the text changes to "Stop" while it records
                 auto* sb  = find ("sieveBtn");
                 auto* sp  = find ("sievePresetBox");
@@ -755,19 +755,19 @@ void upic::runSnapshotChecks (upic::SelfTest& t)
                 check(rb != nullptr, "the Reverse button is present");
                 if (rb != nullptr)
                 {
-                    check(rb->getButtonText() == "Rev",
+                    check(rb->getButtonText() == "Reverse",
                           "the Reverse button starts off",
                           rb->getButtonText());
                     // a real click toggles the button and then calls onClick
                     rb->setToggleState(true, juce::dontSendNotification);
                     rb->onClick();
-                    check(rb->getButtonText() == "Rev ON",
+                    check(rb->getButtonText() == "Reverse ON",
                           "the Reverse button turns on",
                           rb->getButtonText());
                     check(rb->getToggleState(), "the Reverse button is toggled on");
                     rb->setToggleState(false, juce::dontSendNotification);
                     rb->onClick();
-                    check(rb->getButtonText() == "Rev" && ! rb->getToggleState(),
+                    check(rb->getButtonText() == "Reverse" && ! rb->getToggleState(),
                           "the Reverse button turns off again",
                           rb->getButtonText());
                 }

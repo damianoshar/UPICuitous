@@ -292,6 +292,9 @@ void MainComponent::refreshBoxes()
     }
     // v1.33: the acceleration
     warpSlider.setValue (curPage().warp, juce::dontSendNotification);
+    // U9: the grains (a page with none reads back as continuous, 0).
+    pitchGrainKnob.setValue (curPage().pitchGrain, juce::dontSendNotification);
+    ampGrainKnob.setValue (curPage().ampGrain, juce::dontSendNotification);
 
     waveBox.clear(juce::dontSendNotification);
     for (size_t i = 0; i < waveforms.size(); ++i)
@@ -1807,6 +1810,27 @@ void MainComponent::pushVoice()
     score.setCurrentPmVoice(pmRatioSlider.getValue(), pmIndexSlider.getValue(),
                             pmEnvId, pmFeedbackSlider.getValue(),
                             upic::phase_modulation::opsCountForItemId (pmOpsBox.getSelectedId()));
+    updateStrokeLabel();
+}
+
+// U10: the label the NEXT stroke is drawn under, in words. The UPIC's order of
+// operations was the other way round from the clone's: the label was chosen,
+// then the line was drawn under it (Médigue :129, 134). The reading rides on
+// the view bar under the canvas, beside the pointer's time and pitch - and it
+// is the same sentence the arc listing prints for a line already drawn (U12).
+void MainComponent::updateStrokeLabel()
+{
+    const auto selected = [] (juce::ComboBox& box)
+    {
+        const int i = box.getSelectedId() - 1;
+        return i >= 0 ? box.getItemText (i).toStdString() : std::string();
+    };
+    const int dyn = score.getCurrentDynamic();
+    const double level = dyn >= 0 ? upic::dynamics::level (dyn)
+                                  : (double) intenSlider.getValue();
+    dynBox.setSelectedId (dyn >= 0 ? dyn + 1 : 0, juce::dontSendNotification);
+    viewBar.setPendingMaterial (juce::String (upic::materialLabel (selected (waveBox),
+                                                                   selected (envBox), level)));
 }
 
 // Load one arc into the toolbar. The canvas calls this when an arc is clicked;
@@ -1847,6 +1871,11 @@ void MainComponent::syncControlsToArc(int arcId)
             pmOpsBox.setSelectedId (upic::phase_modulation::opsItemId (a.pmOps), juce::dontSendNotification);
             intenSlider.setValue(a.intensity, juce::dontSendNotification);
             drawIntensity = a.intensity; // keep new strokes in sync with the slider
+            // U10: the toolbar reads the arc's own label back, so selecting an
+            // arc shows the name it was drawn under - and the next stroke,
+            // drawn now, is drawn under it too.
+            score.setCurrentDynamic (upic::dynamics::indexOf (a.intensity));
+            updateStrokeLabel();
             // v1.31 (U1): the polyagogy controls follow the selected arc
             modUseBox.setSelectedId (juce::jlimit (0, 2, a.waveUse) + 1, juce::dontSendNotification);
             modRateSlider.setValue (a.modRate, juce::dontSendNotification);
@@ -1905,7 +1934,7 @@ void MainComponent::updateRevButton()
     const bool on = document.selection().sampleSlot >= 0 && document.selection().sampleSlot < (int) sampleSlots.size()
                     && sampleSlots[(size_t) document.selection().sampleSlot].reversed;
     revBtn.setToggleState(on, juce::dontSendNotification);
-    revBtn.setButtonText(on ? "Rev ON" : "Rev");
+    revBtn.setButtonText(on ? "Reverse ON" : "Reverse");
     revBtn.setTooltip(on ? "The slot plays backwards (click to play it forward)"
                           : "Play the selected slot backwards");
 }

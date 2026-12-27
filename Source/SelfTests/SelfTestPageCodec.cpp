@@ -578,6 +578,29 @@ void upic::runPageCodecChecks (upic::SelfTest& t)
                "the page's ambitus comes back");
         check (back.spaces[0] == 2 && back.spaces[1] == 0,
                "the page's spaces come back");
+
+        // U9: the page's grains travel, a page without them writes neither
+        // key, and an old file reads back as continuous rather than coarse.
+        upic::Page grained;
+        grained.pitchGrain = 40;
+        grained.ampGrain = 8;
+        const auto grainedBack = decode (encode (grained));
+        check (grainedBack.pitchGrain == 40 && grainedBack.ampGrain == 8,
+               "the page's grains come back",
+               juce::String (grainedBack.pitchGrain) + "/" + juce::String (grainedBack.ampGrain));
+        const auto plainPage = encode (upic::Page{});
+        check (! plainPage.hasProperty ("pg") && ! plainPage.hasProperty ("ag"),
+               "a page with no grain writes neither key");
+        check (decode (plainPage).pitchGrain == 0 && decode (plainPage).ampGrain == 0,
+               "a page file without the grain keys is continuous");
+        upic::Page wild;
+        wild.pitchGrain = 5000;
+        wild.ampGrain = -3;
+        const auto wildBack = decode (encode (wild));
+        check (wildBack.pitchGrain == upic::limits::kMaxStepDivisions
+                   && wildBack.ampGrain == 0,
+               "a wild grain is clamped on the way back in",
+               juce::String (wildBack.pitchGrain) + "/" + juce::String (wildBack.ampGrain));
         check (back.arcs.size() == 2
                && back.arcs[0].id == 1 && back.arcs[1].id == 2
                && std::abs (back.arcs[0].points[0].t - 1.0) < 1e-9

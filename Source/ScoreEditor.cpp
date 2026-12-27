@@ -1,6 +1,7 @@
 #include "ScoreEditor.h"
 
 #include <cstdlib>
+#include <algorithm>
 
 // R5.4: the editing tools - the canvas's controllers. Their bodies are in
 // the header, and the header needs the canvas's own definition.
@@ -230,10 +231,21 @@ upic::symmetry::Axis ScoreEditor::resolveSymmetryAxis() const
 
 void ScoreEditor::setCurrentVoice(int wid, int eid, float inten, int matMode, int sampleId, double refFreq)
 { curWave = wid; curEnv = eid; curInten = inten;
+      // U10: a level that is one of the named dynamics is a label; a dial
+      // reading between them is not, and stays unnamed.
+      curDyn = upic::dynamics::indexOf (inten);
       const bool refChanged = (curRef != refFreq);
       curMatMode = matMode; curSampleId = sampleId; curRef = refFreq;
       // the Sample and Live grids are both Ref-relative ratio grids
       if (refChanged && (layer == 1 || layer == 2)) repaint(); }
+
+void ScoreEditor::setCurrentDynamic(int index)
+{
+    curDyn = (index >= 0 && index < upic::dynamics::count())
+                 ? index : upic::dynamics::kContinuous;
+    if (curDyn != upic::dynamics::kContinuous)
+        curInten = (float) upic::dynamics::level (curDyn);
+}
 
 void ScoreEditor::setCurrentStep(int divisions)
 { curStep = juce::jlimit(0, 99, divisions); }
@@ -807,6 +819,47 @@ bool ScoreEditor::setSelectionFreq (double hz)
     return true;
 }
 
+namespace
+{
+// U11: the canvas as a reader hears it. JUCE gives a plain component the
+// "unspecified" role and reads only its title, so an editor drawn entirely by
+// hand is one silent rectangle. The canvas is an image whose description is
+// the arc under the pointer; mouseMove keeps that sentence current, so the
+// voice follows the hand across the page. (The headless self-test cannot ask
+// for the handler - Component::getAccessibilityHandler() answers nullptr
+// without a window handle - so it tests ScoreEditor::accessibilityReading()
+// and the sentence builder behind it instead.)
+struct ScoreCanvasHandler : juce::AccessibilityHandler
+{
+    explicit ScoreCanvasHandler (ScoreEditor& ed)
+        : juce::AccessibilityHandler (ed, juce::AccessibilityRole::image), editor (ed) {}
+
+    juce::String getTitle() const override
+    {
+        return "Score page, " + juce::String (editor.getArcCount())
+             + (editor.getArcCount() == 1 ? " arc" : " arcs");
+    }
+
+    juce::String getDescription() const override
+    {
+        return editor.accessibilityReading();
+    }
+
+    juce::String getHelp() const override
+    {
+        return "Draw with the pen tools; move the pointer over a line to hear "
+               "where it goes.";
+    }
+
+    ScoreEditor& editor;
+};
+} // namespace
+
+std::unique_ptr<juce::AccessibilityHandler> ScoreEditor::createAccessibilityHandler()
+{
+    return std::make_unique<ScoreCanvasHandler> (*this);
+}
+
 void ScoreEditor::mouseMove (const juce::MouseEvent& e)
 {
     // F6: the live readout - the cursor's position through the editor's
@@ -816,6 +869,27 @@ void ScoreEditor::mouseMove (const juce::MouseEvent& e)
         const auto r = plotArea();
         if (r.contains (e.position))
             onCursorMove (xToTime (e.position.x), yToFreq (e.position.y));
+    }
+
+    // U11: the object under the pointer, said in words. The canvas's
+    // accessibility handler repeats this sentence, so a reader hears the arc
+    // its pointer is on rather than a bare coordinate; over empty paper the
+    // reading is the place itself, in the units the page is measured in.
+    if (page != nullptr)
+    {
+        juce::String reading;
+        {
+            const juce::ScopedLock modelSl (modelLock != nullptr ? *modelLock : dummyLock);
+            const auto hits = hitTester().arcsNear (e.position);
+            if (! hits.empty())
+                for (const auto& a : page->arcs)
+                    if (a.id == hits.front()) { reading = upic::arcReading (a); break; }
+        }
+        if (reading.isEmpty() && plotArea().contains (e.position))
+            reading = juce::String (xToTime (e.position.x), 2) + " s, "
+                    + juce::String (yToFreq (e.position.y), 1) + " Hz";
+        if (reading != cursorReading)
+            cursorReading = reading;
     }
 
     // D1: the polyline's rubber band follows the pointer between clicks.
@@ -1896,6 +1970,41 @@ void ScoreEditor::mouseUp(const juce::MouseEvent& e)
         }
     }
 
+// U11: the selection, stepped without the pointer. Ctrl+Left and Ctrl+Right
+// move it through the page in the order the arcs sound, and the arc that lands
+// is announced in the one sentence the pointer's readout and the printed
+// listing give (upic::arcReading). A blind workshop cannot see which line is
+// highlighted, so the canvas has to say it out loud as the selection moves.
+bool ScoreEditor::stepSelection (int dir)
+{
+    if (page == nullptr || page->arcs.empty()) return false;
+
+    std::vector<const upic::Arc*> order;
+    for (const auto& a : page->arcs)
+        if (! a.points.empty()) order.push_back (&a);
+    std::sort (order.begin(), order.end(),
+               [] (const upic::Arc* x, const upic::Arc* y)
+               { return x->points.front().t < y->points.front().t; });
+    if (order.empty()) return false;
+
+    const int cur = getSelectedArc();
+    int at = dir >= 0 ? -1 : (int) order.size();
+    for (int i = 0; i < (int) order.size(); ++i)
+        if (order[(size_t) i]->id == cur) { at = i; break; }
+
+    const int next = at + (dir >= 0 ? 1 : -1);
+    if (next < 0 || next >= (int) order.size()) return false;
+
+    const upic::Arc& landed = *order[(size_t) next];
+    setSelectedArc (landed.id);
+    if (onSelect) onSelect (landed.id);
+    cursorReading = upic::arcReading (landed);
+    juce::AccessibilityHandler::postAnnouncement (
+        cursorReading, juce::AccessibilityHandler::AnnouncementPriority::medium);
+    repaint();
+    return true;
+}
+
 bool ScoreEditor::keyPressed(const juce::KeyPress& k)
 {
         const bool cmd = k.getModifiers().isCommandDown();
@@ -1973,6 +2082,13 @@ bool ScoreEditor::keyPressed(const juce::KeyPress& k)
             return true;
         }
         if (cmd && (code == 'Y' || code == 'y')) { if (onRedo) onRedo(); return true; }
+
+        // U11: with Ctrl held the arrows step the *selection* instead of moving
+        // what is selected, so the canvas is steppable without the pointer.
+        if (cmd && (code == juce::KeyPress::leftKey || code == juce::KeyPress::rightKey
+                 || code == juce::KeyPress::upKey   || code == juce::KeyPress::downKey))
+            return stepSelection (code == juce::KeyPress::leftKey
+                                  || code == juce::KeyPress::upKey ? -1 : 1);
 
         // arrow nudge: fine steps, Shift = grid-sized time / octave pitch
         const bool arrow = code == juce::KeyPress::leftKey || code == juce::KeyPress::rightKey
@@ -3206,6 +3322,10 @@ upic::Arc ScoreEditor::makeDefaultArc() const
         upic::Arc a;
         a.id = page != nullptr ? page->nextArcId : 0;
         a.waveformId = curWave; a.envelopeId = curEnv; a.intensity = curInten;
+        // U10: the label was fixed before the stroke, so the stroke is born
+        // with the named level - not with whatever the dial was near.
+        if (curDyn != upic::dynamics::kContinuous)
+            a.intensity = (float) upic::dynamics::level (curDyn);
         a.mode = curMode(); a.sampleId = curSampleId; a.refFreq = curRef;
         a.stepDivisions = curStep;   // v1.32: the discrete frequency space
         a.space = curSpace;           // v1.33: the frequency space
