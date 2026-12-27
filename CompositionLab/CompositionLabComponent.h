@@ -337,6 +337,7 @@ private:
     bool insertAtSlot (guerrero::VoiceId voice, std::uint32_t slot, std::uint32_t length,
                        int pitch, guerrero::MaterialId material, double dynamics);
     bool copyScoreSelection();
+    void setScoreClipboard (std::vector<guerrero::MusicalEvent> events);
     std::vector<guerrero::MusicalEvent> selectedScoreEvents() const;
     void showPasteModify();
     bool pasteScoreAtSlot (guerrero::VoiceId voice, std::uint32_t slot,

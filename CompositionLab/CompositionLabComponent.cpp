@@ -583,6 +583,8 @@ CompositionLabComponent::CompositionLabComponent()
         scoreView.setPreviewEvents (stationPanel.previewEvents());
     };
     reductionPanel.onDocumentChanged = refreshDocument;
+    reductionPanel.getScoreCopy = [this] { return copiedScoreEvents; };
+    reductionPanel.onCopyForPaste = [this] (auto events) { setScoreClipboard (std::move (events)); };
     stationPanel.onDocumentChanged = refreshDocument;
     modulationPanel.onUndoRequested = [this] { undoDocument(); };
     reductionPanel.onUndoRequested = [this] { undoDocument(); };
@@ -1259,7 +1261,7 @@ void CompositionLabComponent::layoutTabPages()
     const PageSize pages[] = {
         { &generatorPanel,  srf::labTabMinContentWidth, 420 },
         { &modulationPanel, srf::labTabMinContentWidth, 780 },
-        { &reductionPanel,  srf::labTabMinContentWidth, 700 },
+        { &reductionPanel,  srf::labTabMinContentWidth, 756 },
         { &stationPanel,    srf::labTabMinContentWidth, 1400 },
         { &exportPanel,     srf::labTabMinContentWidth, 680 },
         { &voicePanel,      srf::labTabMinContentWidth, 340 },
@@ -2765,13 +2767,18 @@ bool CompositionLabComponent::copyScoreSelection()
     auto copied = selectedScoreEvents();
     if (copied.empty())
         return false;
-    copiedScoreEvents = std::move (copied);
-    pasteScoreButton.setEnabled (true);
-    pasteModifyButton.setEnabled (std::any_of (copiedScoreEvents.begin(), copiedScoreEvents.end(),
-                                               [] (const auto& event) { return ! event.isRest(); }));
+    setScoreClipboard (std::move (copied));
     status.setText ("Copied " + juce::String ((int) copiedScoreEvents.size()) + " score events.",
                     juce::dontSendNotification);
     return true;
+}
+
+void CompositionLabComponent::setScoreClipboard (std::vector<guerrero::MusicalEvent> events)
+{
+    copiedScoreEvents = std::move (events);
+    pasteScoreButton.setEnabled (! copiedScoreEvents.empty());
+    pasteModifyButton.setEnabled (std::any_of (copiedScoreEvents.begin(), copiedScoreEvents.end(),
+                                               [] (const auto& event) { return ! event.isRest(); }));
 }
 
 void CompositionLabComponent::showPasteModify()

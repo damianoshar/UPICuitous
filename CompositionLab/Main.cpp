@@ -3675,6 +3675,94 @@ public:
             const auto restored = guerrero::saveComposition (document.composition());
             ok = ok && original.success && restored.success && original.text == restored.text
                  && document.undoCount() == priorUndoCount;
+            lab->refreshFromDocument();
+            auto& basins = lab->reductionPanelForTest();
+            const auto beforeBasins = document.revision();
+            bool basinsOk = basins.setOperationForTest (3)
+                && lab->selectEventInScoreForTest (false, 0)
+                && lab->selectEventInScoreForTest (false, 2, true)
+                && lab->selectEventInScoreForTest (true, 0, true)
+                && lab->copyScoreSelectionForTest() && basins.importScoreCopyForTest()
+                && basins.previewAffectedCount() == 1
+                && basins.setNumberForTest ("factor", 0.5)
+                && basins.previewAffectedCount() == 2
+                && basins.setNumberForTest ("factor", 1.0)
+                && basins.previewAffectedCount() == 3;
+            bool guideOk = lab->selectEventInScoreForTest (false, 1)
+                && lab->copyScoreSelectionForTest() && basins.importGuideForTest()
+                && basins.previewEvents() != nullptr && basins.previewEvents()->size() == 1
+                && basins.previewEvents()->front().id == source.events[1].id
+                && basins.previewAffectedCount() == 3;
+            juce::TemporaryFile guideObj (".obj");
+            juce::TemporaryFile guidePly (".ply");
+            const auto obj = guideObj.getFile();
+            const auto ply = guidePly.getFile();
+            const std::vector<guerrero::geometry::Point3> guidePoints {{-1, 2, 0}, {3, 5, 1}};
+            guideOk = guideOk && obj.replaceWithText (guerrero::geometry::writeObjPoints (guidePoints))
+                && basins.loadGuideFileForTest (obj)
+                && basins.previewEvents() != nullptr && basins.previewEvents()->size() == 2;
+            if (guideOk)
+            {
+                const auto projected = *basins.previewEvents();
+                guideOk = projected.front().startTime == RationalBeatTime {}
+                    && projected.back().startTime == RationalBeatTime (15359, 960)
+                    && projected.front().pitch == QuarterTonePitch {0}
+                    && projected.back().pitch == QuarterTonePitch {127}
+                    && ply.replaceWithText (guerrero::geometry::writePlyPoints (guidePoints))
+                    && basins.loadGuideFileForTest (ply) && basins.previewEvents()->size() == 2
+                    && obj.replaceWithText ("v broken") && ! basins.loadGuideFileForTest (obj)
+                    && basins.previewEvents()->size() == 2 && basins.previewAffectedCount() == 3;
+            }
+            basins.showGuideForTest (false);
+            guideOk = guideOk && basins.previewEvents() != nullptr && basins.previewEvents()->size() == 3;
+            basinsOk = basinsOk && basins.setNumberForTest ("attractionBeats", 2.0, false)
+                && basins.setNumberForTest ("attractionSemitones", 2.0)
+                && basins.previewAffectedCount() == 1;
+            guideOk = guideOk && basins.pourIntoGuideForTest()
+                && basins.previewEvents() != nullptr && basins.previewEvents()->size() == 1
+                && basins.previewEvents()->front().id == source.events[0].id
+                && document.revision() == beforeBasins && document.undoCount() == priorUndoCount;
+            std::cout << (guideOk ? "Basins: score, OBJ and PLY guide imports, failed import preservation and guide replacement"
+                                   : "FAIL Basins guide workflow") << '\n';
+            ok = ok && guideOk;
+            basins.applyForTest();
+            basinsOk = basinsOk && document.revision() == beforeBasins
+                && document.undoCount() == priorUndoCount && basins.copyBasinsForPasteForTest()
+                && document.revision() == beforeBasins && lab->pasteScoreAtSlotForTest (8, 41)
+                && document.undoCount() == priorUndoCount + 1
+                && document.composition().events.size() == 4;
+            if (basinsOk)
+            {
+                const auto& pasted = document.composition().events.back();
+                basinsOk = pasted.startTime == RationalBeatTime (10, 1) && pasted.voiceId == 8
+                    && pasted.pitch == source.events[0].pitch && pasted.chord == source.events[0].chord
+                    && document.undo() && guerrero::saveComposition (document.composition()).text == original.text;
+            }
+            std::cout << (basinsOk ? "Basins: import mixed-layer score copy, condense, paste at a slot and undo"
+                                   : "FAIL Basins score clipboard handoff") << '\n';
+            ok = ok && basinsOk;
+            lab->refreshFromDocument();
+            const auto before3D = document.revision();
+            juce::TemporaryFile condensedObj (".obj");
+            juce::TemporaryFile condensedPly (".ply");
+            std::vector<guerrero::geometry::Point3> savedPoints;
+            std::string geometryError;
+            const bool geometryOk = basins.setNumberForTest ("factor", 0.1)
+                && basins.loadBasinsSourceForTest (ply) && basins.previewAffectedCount() == 1
+                && ! basins.loadBasinsSourceForTest (obj) && basins.previewAffectedCount() == 1
+                && basins.saveBasinsFileForTest (condensedObj.getFile())
+                && guerrero::geometry::parseObjPoints (condensedObj.getFile().loadFileAsString().toStdString(),
+                                                       savedPoints, geometryError)
+                && savedPoints.size() == 1 && savedPoints.front().x == -1 && savedPoints.front().y == 2
+                && basins.setNumberForTest ("factor", 1.0) && basins.previewAffectedCount() == 2
+                && basins.saveBasinsFileForTest (condensedPly.getFile())
+                && guerrero::geometry::parsePlyPoints (condensedPly.getFile().loadFileAsString().toStdString(),
+                                                       savedPoints, geometryError)
+                && savedPoints.size() == 2 && savedPoints.back().x == 3 && savedPoints.back().z == 1
+                && document.revision() == before3D && document.undoCount() == priorUndoCount;
+            std::cout << (geometryOk ? "Basins: 3D source condensation and original-coordinate OBJ/PLY export"
+                                      : "FAIL Basins 3D source or export") << '\n';
+            ok = ok && geometryOk;
             std::cout << (ok ? "score paste: copy, destination, transposition, chords, rests, grace, reload and undo"
                              : "FAIL score copy or paste") << '\n';
             setApplicationReturnValue (ok ? 0 : 1);
