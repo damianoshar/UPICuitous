@@ -666,6 +666,12 @@ void ScoreView::setShowVerticalStaff (bool on)
     repaint();
 }
 
+void ScoreView::setPlotTint (std::optional<juce::Colour> tint)
+{
+    plotTint = tint;
+    repaint();
+}
+
 juce::Rectangle<float> ScoreView::verticalStaffArea() const
 {
     if (! showVerticalStaff)
@@ -1297,7 +1303,8 @@ void ScoreView::paint (juce::Graphics& g)
     }
 
     const auto plot = plotArea();
-    g.setColour (juce::Colour (0xff0b0d11));
+    const juce::Colour background (0xff0b0d11);
+    g.setColour (plotTint ? background.interpolatedWith (*plotTint, 0.12f) : background);
     g.fillRect (plot);
     g.setColour (juce::Colour (0xff2a2b35));
     g.drawRect (plot, 1.0f);

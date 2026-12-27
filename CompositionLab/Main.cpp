@@ -3509,6 +3509,46 @@ public:
             return;
         }
 
+        if (args.contains ("--screen-colour-check"))
+        {
+            guerrero::Composition score;
+            guerrero::MusicalEvent note;
+            note.id = 1;
+            note.voiceId = 1;
+            note.duration = {1, 1};
+            note.pitch = guerrero::QuarterTonePitch {80};
+            score.events.push_back (note);
+            upic::GuerreroDocument document;
+            document.setComposition (score);
+            auto lab = std::make_unique<CompositionLabComponent>();
+            lab->setDocument (&document);
+            auto& view = lab->scoreViewForTest();
+            view.setSize (640, 380);
+            const auto render = [&] { return view.createComponentSnapshot (view.getLocalBounds()); };
+            const auto original = render();
+            const auto identity = document.identity();
+            const auto undoCount = document.undoCount();
+            const auto before = guerrero::saveComposition (document.composition());
+            const auto gridPixel = [] (const juce::Image& image) { return image.getPixelAt (190, 39); };
+            bool ok = lab->setScreenColourForTest (" #3452a0 ")
+                && view.getPlotTint() && view.getPlotTint()->toDisplayString (false) == "3452A0";
+            const auto tinted = render();
+            ok = ok && gridPixel (tinted) != gridPixel (original)
+                && tinted.getPixelAt (0, 0) == original.getPixelAt (0, 0)
+                && ! lab->setScreenColourForTest ("#3452")
+                && gridPixel (render()) == gridPixel (tinted)
+                && lab->setScreenColourForTest ("") && ! view.getPlotTint()
+                && gridPixel (render()) == gridPixel (original);
+            const auto after = guerrero::saveComposition (document.composition());
+            ok = ok && before.success && after.success && before.text == after.text
+                && document.identity() == identity && document.undoCount() == undoCount;
+            std::cout << (ok ? "Screen colour: grid tint, reset, invalid input and document isolation"
+                             : "FAIL score screen colour") << '\n';
+            setApplicationReturnValue (ok ? 0 : 1);
+            quit();
+            return;
+        }
+
         if (args.contains ("--first-measure-check"))
         {
             guerrero::Composition score;

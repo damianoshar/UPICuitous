@@ -48,6 +48,8 @@ public:
     void setShowTuplets (bool on)     { showTuplets = on; repaint(); }
     void setShowStaff (bool on)       { showStaff = on; repaint(); }
     void setShowVerticalStaff (bool on);
+    void setPlotTint (std::optional<juce::Colour> tint);
+    std::optional<juce::Colour> getPlotTint() const noexcept { return plotTint; }
     void setBassClef (bool on) { bassClef = on; repaint(); }
     void setShowSegments (bool on)    { showSegments = on; repaint(); }
     void setShowSecondLayer (bool on) { showSecondLayer = on; repaint(); }
@@ -277,6 +279,7 @@ private:
     std::optional<std::vector<guerrero::VoiceId>> systemVoices;
     int hoveredEvent = -1;
     bool hoveredSecondLayer = false;
+    std::optional<juce::Colour> plotTint;
     bool bassClef = false;
     int verticalStaffFirstRow = 0;
     std::optional<guerrero::RationalBeatTime> verticalStaffHeldBeat;

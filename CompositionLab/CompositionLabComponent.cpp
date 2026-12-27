@@ -1056,6 +1056,9 @@ CompositionLabComponent::CompositionLabComponent()
     addLab (scoreMatrixButton);
     polyphonyButton.onClick = [this] { showPolyphonyReview(); };
     addLab (polyphonyButton);
+    screenColourButton.onClick = [this] { showScreenColourEditor(); };
+    screenColourButton.setTooltip ("Tint the score grid background");
+    addLab (screenColourButton);
     firstMeasureButton.onClick = [this] { showFirstMeasureEditor(); };
     addLab (firstMeasureButton);
     pitchInformationButton.onClick = [this] { showPitchInformation(); };
@@ -1765,6 +1768,42 @@ void CompositionLabComponent::showCompositionData()
         return;
     }
     showTextReport ("Composition data", data);
+}
+
+void CompositionLabComponent::showScreenColourEditor()
+{
+    auto* window = new juce::AlertWindow ("Screen colour",
+        "Enter a hex colour such as #3452A0 to tint the dark score grid. Leave it blank for the default.",
+        juce::MessageBoxIconType::NoIcon, this);
+    const auto tint = scoreView.getPlotTint();
+    window->addTextEditor ("colour", tint ? "#" + tint->toDisplayString (false) : juce::String(), "Tint");
+    window->addButton ("Apply", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    window->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    const auto safe = juce::Component::SafePointer<CompositionLabComponent> (this);
+    const auto dialog = juce::Component::SafePointer<juce::AlertWindow> (window);
+    window->enterModalState (true, juce::ModalCallbackFunction::create ([safe, dialog] (int result)
+    {
+        if (result == 1 && safe != nullptr && dialog != nullptr)
+            safe->setScreenColour (dialog->getTextEditorContents ("colour"));
+    }), true);
+}
+
+bool CompositionLabComponent::setScreenColour (const juce::String& value)
+{
+    const auto text = value.trim();
+    if (text.isEmpty())
+    {
+        scoreView.setPlotTint (std::nullopt);
+        return true;
+    }
+    const auto hex = text.startsWithChar ('#') ? text.substring (1) : text;
+    if (hex.length() != 6 || ! hex.containsOnly ("0123456789ABCDEFabcdef"))
+    {
+        status.setText ("Enter a six-digit hex colour for the score grid.", juce::dontSendNotification);
+        return false;
+    }
+    scoreView.setPlotTint (juce::Colour ((juce::uint32) hex.getHexValue32()).withAlpha (1.0f));
+    return true;
 }
 
 void CompositionLabComponent::showPitchInformation()
@@ -3860,6 +3899,7 @@ void CompositionLabComponent::resized()
             dynamicsMatrixButton.setBounds (row.take (140, false));
             polyphonyButton.setBounds (row.take (100, false));
             pitchInformationButton.setBounds (row.take (142, false));
+            screenColourButton.setBounds (row.take (118, false));
             firstMeasureButton.setBounds (row.take (120, false));
             jumpSlotButton.setBounds (row.take (90, false));
             insertSlotButton.setBounds (row.take (104, false));

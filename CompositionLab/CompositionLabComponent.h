@@ -225,6 +225,7 @@ public:
     bool insertAtSlotForTest (guerrero::VoiceId voice, std::uint32_t slot,
                               std::uint32_t length, int pitch)
     { return insertAtSlot (voice, slot, length, pitch, 0, 0.8); }
+    bool setScreenColourForTest (const juce::String& text) { return setScreenColour (text); }
     bool setFirstMeasureForTest (const juce::String& text) { return setFirstMeasure (text); }
     bool copyScoreSelectionForTest() { return copyScoreSelection(); }
     bool pasteScoreAtSlotForTest (guerrero::VoiceId voice, std::uint32_t slot,
@@ -317,6 +318,8 @@ private:
     void showCompositionData();
     void showScoreMatrix (bool showDynamics);
     void showPolyphonyReview();
+    void showScreenColourEditor();
+    bool setScreenColour (const juce::String& value);
     void showPitchInformation();
     void showTextReport (const juce::String& title, const juce::String& text);
     void showInstrumentEditor();
@@ -414,6 +417,7 @@ private:
     juce::TextButton dynamicsMatrixButton {"Dynamics matrix..."};
     juce::TextButton polyphonyButton {"Polyphony..."};
     juce::TextButton pitchInformationButton {"Pitch information..."};
+    juce::TextButton screenColourButton {"Screen colour..."};
     juce::TextButton firstMeasureButton {"First measure..."};
     juce::TextButton insertSlotButton {"Insert note..."};
     juce::TextButton copyScoreButton {"Copy"};
