@@ -14,10 +14,19 @@
 
 #include <algorithm>
 #include <charconv>
+#include <iterator>
 #include <set>
 #include <type_traits>
 
 namespace {
+
+void sortClipboardEvents (std::vector<guerrero::MusicalEvent>& events)
+{
+    std::stable_sort (events.begin(), events.end(), [] (const auto& a, const auto& b)
+    {
+        return std::tie (a.startTime, a.voiceId, a.id) < std::tie (b.startTime, b.voiceId, b.id);
+    });
+}
 
 class ScoreMatrixView final : public juce::Component, private juce::TableListBoxModel
 {
@@ -1070,6 +1079,9 @@ CompositionLabComponent::CompositionLabComponent()
     copyScoreButton.setTooltip ("Copy selected score events");
     pasteScoreButton.setTooltip ("Paste at the chosen voice and slot");
     pasteModifyButton.setTooltip ("Transpose the copied events to a new pitch as they are pasted");
+    loadScoreClipboardButton.setTooltip ("Stage notes from a saved Lab composition or handoff");
+    loadScoreClipboardButton.onClick = [this] { chooseScoreClipboardFile(); };
+    addLab (loadScoreClipboardButton);
     copyScoreButton.onClick = [this] { copyScoreSelection(); };
     pasteScoreButton.onClick = [this]
     {
@@ -3186,10 +3198,7 @@ std::vector<guerrero::MusicalEvent> CompositionLabComponent::selectedScoreEvents
     };
     copyFrom (composition.events, firstIds);
     copyFrom (composition.secondLayer, secondIds);
-    std::stable_sort (copied.begin(), copied.end(), [] (const auto& a, const auto& b)
-    {
-        return std::tie (a.startTime, a.voiceId, a.id) < std::tie (b.startTime, b.voiceId, b.id);
-    });
+    sortClipboardEvents (copied);
     return copied;
 }
 
@@ -3210,6 +3219,50 @@ void CompositionLabComponent::setScoreClipboard (std::vector<guerrero::MusicalEv
     pasteScoreButton.setEnabled (! copiedScoreEvents.empty());
     pasteModifyButton.setEnabled (std::any_of (copiedScoreEvents.begin(), copiedScoreEvents.end(),
                                                [] (const auto& event) { return ! event.isRest(); }));
+}
+
+void CompositionLabComponent::chooseScoreClipboardFile()
+{
+    fileChooser = std::make_unique<juce::FileChooser> ("Load score events for pasting", juce::File(), "*.json");
+    const auto safe = juce::Component::SafePointer<CompositionLabComponent> (this);
+    fileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+        [safe] (const juce::FileChooser& chooser)
+        {
+            if (safe != nullptr && chooser.getResult() != juce::File())
+                safe->loadScoreClipboard (chooser.getResult());
+        });
+}
+
+bool CompositionLabComponent::loadScoreClipboard (const juce::File& file)
+{
+    const auto fail = [this] (const juce::String& reason)
+    {
+        status.setText ("Could not load score clipboard. " + reason, juce::dontSendNotification);
+        return false;
+    };
+    auto input = file.createInputStream();
+    if (input == nullptr || input->getTotalLength() > (juce::int64) guerrero::kMaxCompositionDocumentBytes)
+        return fail ("Choose a readable Lab composition or handoff file within the size limit.");
+    juce::MemoryBlock bytes;
+    input->readIntoMemoryBlock (bytes, guerrero::kMaxCompositionDocumentBytes + 1);
+    if (bytes.getSize() == 0 || bytes.getSize() > guerrero::kMaxCompositionDocumentBytes)
+        return fail ("The file is empty or too large.");
+    const auto text = juce::String::createStringFromData (bytes.getData(), (int) bytes.getSize());
+    auto loaded = guerrero::loadComposition (text.toStdString());
+    if (! loaded.success)
+        return fail (juce::String (loaded.error));
+
+    auto& first = loaded.composition.events;
+    auto& second = loaded.composition.secondLayer;
+    const auto count = first.size() + second.size();
+    if (count == 0 || count > guerrero::limits::kMaxEventsPerComposition)
+        return fail ("The file must contain at least one event and fit within one score layer.");
+    first.reserve (count);
+    first.insert (first.end(), std::make_move_iterator (second.begin()), std::make_move_iterator (second.end()));
+    sortClipboardEvents (first);    setScoreClipboard (std::move (first));
+    status.setText ("Loaded " + juce::String ((int) count) + " events for pasting from " + file.getFileName() + ".",
+                    juce::dontSendNotification);
+    return true;
 }
 
 void CompositionLabComponent::showPasteModify()
@@ -3903,6 +3956,7 @@ void CompositionLabComponent::resized()
             firstMeasureButton.setBounds (row.take (120, false));
             jumpSlotButton.setBounds (row.take (90, false));
             insertSlotButton.setBounds (row.take (104, false));
+            loadScoreClipboardButton.setBounds (row.take (116, false));
             copyScoreButton.setBounds (row.take (58, false));
             pasteScoreButton.setBounds (row.take (63, false));
             pasteModifyButton.setBounds (row.take (115, false));

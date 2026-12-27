@@ -227,6 +227,7 @@ public:
     { return insertAtSlot (voice, slot, length, pitch, 0, 0.8); }
     bool setScreenColourForTest (const juce::String& text) { return setScreenColour (text); }
     bool setFirstMeasureForTest (const juce::String& text) { return setFirstMeasure (text); }
+    bool loadScoreClipboardForTest (const juce::File& file) { return loadScoreClipboard (file); }
     bool copyScoreSelectionForTest() { return copyScoreSelection(); }
     bool pasteScoreAtSlotForTest (guerrero::VoiceId voice, std::uint32_t slot,
                                   std::optional<int> pitch = {})
@@ -359,6 +360,8 @@ private:
     bool copyScoreSelection();
     void setScoreClipboard (std::vector<guerrero::MusicalEvent> events);
     std::vector<guerrero::MusicalEvent> selectedScoreEvents() const;
+    void chooseScoreClipboardFile();
+    bool loadScoreClipboard (const juce::File& file);
     void showPasteModify();
     bool pasteScoreAtSlot (guerrero::VoiceId voice, std::uint32_t slot,
                            std::optional<int> pitch);
@@ -420,6 +423,7 @@ private:
     juce::TextButton screenColourButton {"Screen colour..."};
     juce::TextButton firstMeasureButton {"First measure..."};
     juce::TextButton insertSlotButton {"Insert note..."};
+    juce::TextButton loadScoreClipboardButton {"Load for paste..."};
     juce::TextButton copyScoreButton {"Copy"};
     juce::TextButton pasteScoreButton {"Paste"};
     juce::TextButton pasteModifyButton {"Paste modify..."};

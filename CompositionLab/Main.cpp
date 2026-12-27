@@ -5068,6 +5068,29 @@ public:
             lab->setDocument (&document);
             const auto priorUndoCount = document.undoCount();
             const auto original = guerrero::saveComposition (source);
+            juce::TemporaryFile handoff (".json");
+            const auto& file = handoff.getFile();
+            const auto beforeLoad = document.identity();
+            bool handoffOk = original.success && file.replaceWithText (juce::String (original.text))
+                && lab->loadScoreClipboardForTest (file)
+                && file.replaceWithText ("{invalid!")
+                && ! lab->loadScoreClipboardForTest (file)
+                && document.identity() == beforeLoad && document.undoCount() == priorUndoCount
+                && lab->pasteScoreAtSlotForTest (8, 25);
+            if (handoffOk)
+            {
+                const auto& notes = document.composition().events;
+                handoffOk = notes.size() == 7 && notes[3].startTime == RationalBeatTime (6, 1)
+                    && notes[3].voiceId == 8 && notes[3].chord.size() == 2
+                    && notes[4].isRest() && notes[4].voiceId == 10
+                    && notes[5].isGraceNote() && notes[5].startTime == RationalBeatTime (27, 4)
+                    && document.composition().secondLayer.size() == 1
+                    && document.undoCount() == priorUndoCount + 1;
+                lab->undoDocument();
+                handoffOk = handoffOk && document.identity() == beforeLoad;
+            }
+            std::cout << (handoffOk ? "Load for paste: mixed layers, failed load preservation and slot paste"
+                                    : "FAIL load score clipboard") << '\n';
             bool ok = lab->selectEventInScoreForTest (false, 0)
                       && lab->selectEventInScoreForTest (false, 1, true)
                       && lab->selectEventInScoreForTest (false, 2, true)
@@ -5076,7 +5099,7 @@ public:
                       && document.undoCount() == priorUndoCount
                       && ! lab->pasteScoreAtSlotForTest (8, 25, 0)
                       && document.undoCount() == priorUndoCount
-                      && document.composition().events.size() == 3;
+                      && document.composition().events.size() == 3 && handoffOk;
 
             ok = ok && lab->pasteScoreAtSlotForTest (8, 25, 72)
                  && document.undoCount() == priorUndoCount + 1
