@@ -43,6 +43,7 @@ public:
     void setShowArchitecturalPhrases (bool on) { showArchitecturalPhrases = on; repaint(); }
     void setShowNoteNames (bool on)   { showNoteNames = on; repaint(); }
     void setShowTechniques (bool on)  { showTechniques = on; repaint(); }
+    void setShowArticulations (bool on) { showArticulations = on; repaint(); }
     void setShowTuplets (bool on)     { showTuplets = on; repaint(); }
     void setShowStaff (bool on)       { showStaff = on; repaint(); }
     void setShowVerticalStaff (bool on) { showVerticalStaff = on; repaint(); }
@@ -186,6 +187,8 @@ private:
     juce::Rectangle<float> eventRect (const guerrero::MusicalEvent& event) const;
     void drawGraceNote (juce::Graphics& g, const guerrero::MusicalEvent& event,
                         juce::Colour colour, bool selected) const;
+    void drawEventMarks (juce::Graphics& g, const guerrero::MusicalEvent& event,
+                         juce::Rectangle<float> bounds) const;
     juce::Colour eventColour (const guerrero::MusicalEvent& event,
                              juce::Colour fallback) const;
     void cacheMonoDynamics();
@@ -224,6 +227,7 @@ private:
     bool showArticulationPhrases = true;
     bool showNoteNames = true;
     bool showTechniques = true;
+    bool showArticulations = true;
     bool showGraceNotes = true;
     bool showTuplets = false;
     bool showTupletMesh = false;

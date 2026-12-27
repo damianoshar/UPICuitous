@@ -758,6 +758,21 @@ juce::Rectangle<float> ScoreView::eventRect (const guerrero::MusicalEvent& event
     return { x0, laneY + (laneHeight - height) * 0.5f, width, height };
 }
 
+void ScoreView::drawEventMarks (juce::Graphics& g, const guerrero::MusicalEvent& event,
+                                juce::Rectangle<float> bounds) const
+{
+    if (showArticulations && event.articulation != 0)
+    {
+        g.setColour (juce::Colour (0xffd0b080));
+        g.fillRect (bounds.getX(), bounds.getBottom() + 1.0f, bounds.getWidth(), 1.5f);
+    }
+    if (showTechniques && event.flags != 0)
+    {
+        g.setColour (juce::Colour (0xffa4cbee));
+        g.fillRect (bounds.getX(), bounds.getBottom() + 4.0f, bounds.getWidth(), 1.5f);
+    }
+}
+
 void ScoreView::drawGraceNote (juce::Graphics& g, const guerrero::MusicalEvent& event,
                                juce::Colour colour, bool selected) const
 {
@@ -793,6 +808,7 @@ void ScoreView::drawGraceNote (juce::Graphics& g, const guerrero::MusicalEvent& 
         g.setColour (juce::Colour (0xffffd060));
         g.drawRect (box, 1.0f);
     }
+    drawEventMarks (g, event, box);
 }
 
 juce::Colour ScoreView::eventColour (const guerrero::MusicalEvent& event,
@@ -941,6 +957,7 @@ void ScoreView::drawStaff (juce::Graphics& g) const
                 const float middle = bottom - 2.0f * gap;
                 g.setColour (juce::Colour (0xffa0a4b0));
                 g.fillRect (x - 3.0f, middle - 1.5f, 6.0f, 3.0f);
+                drawEventMarks (g, event, {x - 3.0f, middle - 1.5f, 6.0f, 3.0f});
                 continue;
             }
 
@@ -991,11 +1008,7 @@ void ScoreView::drawStaff (juce::Graphics& g) const
             for (const auto& chordPitch : event.chord)
                 drawHead (chordPitch.value, true);
 
-            if (showTechniques && (event.articulation != 0 || event.flags != 0))
-            {
-                g.setColour (juce::Colour (0xffd0b080));
-                g.fillEllipse (x - 1.5f, y - 7.0f, 3.0f, 3.0f);
-            }
+            drawEventMarks (g, event, {x - 4.0f, y - 2.5f, 9.0f, 5.0f});
             if (! hoveredSecondLayer && (int) i == hoveredEvent)
             {
                 g.setColour (juce::Colours::white);
@@ -1314,11 +1327,7 @@ void ScoreView::paint (juce::Graphics& g)
                     g.drawRect (chordRect, 0.5f);
                 }
             }
-            if (showTechniques && (event.articulation != 0 || event.flags != 0))
-            {
-                g.setColour (juce::Colour (0xffd0b080));
-                g.fillRect (r.getX(), r.getBottom() + 1.0f, r.getWidth(), 1.5f);
-            }
+            drawEventMarks (g, event, r);
             if (! hoveredSecondLayer && (int) i == hoveredEvent)
             {
                 g.setColour (juce::Colours::white);
@@ -1385,6 +1394,7 @@ void ScoreView::paint (juce::Graphics& g)
                     g.drawRect (x - 4.0f, middle - 2.0f, 8.0f, 4.0f,
                                 owned ? 1.8f : 1.2f);
                 }
+                drawEventMarks (g, event, eventRect (event));
                 continue;
             }
 
@@ -1404,6 +1414,7 @@ void ScoreView::paint (juce::Graphics& g)
                                     r.getX(), yForPitch (chordPitch.value) - 3.0f,
                                     r.getWidth(), 6.0f),
                                 1.0f);
+            drawEventMarks (g, event, r);
         }
     }
 

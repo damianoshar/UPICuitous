@@ -425,6 +425,7 @@ private:
     juce::ToggleButton articulationPhrasesBtn {"Articulation phrases"};
     juce::ToggleButton noteNamesBtn {"Note names"};
     juce::ToggleButton techniquesBtn {"Techniques"};
+    juce::ToggleButton articulationsBtn {"Articulations"};
     juce::ToggleButton graceNotesBtn {"Grace notes"};
     juce::ToggleButton tupletsBtn {"Tuplets"};
     juce::ToggleButton tupletMeshBtn {"Tuplet mesh"};

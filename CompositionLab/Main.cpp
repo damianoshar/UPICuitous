@@ -2308,6 +2308,7 @@ public:
             note.pitch = QuarterTonePitch {56};
             note.chord = {QuarterTonePitch {73}};
             note.duration = RationalBeatTime (2, 1);
+            note.articulation = 2;
             note.notationFlags = guerrero::MusicalEvent::kFlagPreferFlats;
             score.events.push_back (note);
             note.id = 2;
@@ -2315,11 +2316,15 @@ public:
             note.pitch = QuarterTonePitch {64};
             note.chord.clear();
             note.startTime = RationalBeatTime (1, 3);
+            note.articulation = 0;
+            note.flags = 1;
             note.notationFlags = 0;
             score.events.push_back (note);
             note.id = 3;
             note.pitch = QuarterTonePitch {82};
             note.duration = RationalBeatTime (0, 1);
+            note.articulation = 2;
+            note.flags = 0;
             note.notationFlags = guerrero::MusicalEvent::kFlagGraceNote;
             score.events.push_back (note);
             note.id = 4;
@@ -2335,6 +2340,33 @@ public:
             const auto time = RationalBeatTime (1, 3);
             bool ok = view.verticalStaffNotesAt (time) ==
                       Pitches {{56, true}, {64, false}, {73, true}, {82, false}, {92, false}};
+            const auto render = [&] { return view.createComponentSnapshot (view.getLocalBounds()); };
+            const auto differs = [&] (const juce::Image& a, const juce::Image& b,
+                                    juce::Rectangle<float> event)
+            {
+                const auto area = event.toNearestInt().expanded (0, 7).getIntersection (view.getLocalBounds());
+                for (int y = area.getY(); y < area.getBottom(); ++y)
+                    for (int x = area.getX(); x < area.getRight(); ++x)
+                        if (a.getPixelAt (x, y) != b.getPixelAt (x, y))
+                            return true;
+                return false;
+            };
+            const auto bothMarks = render();
+            view.setShowArticulations (false);
+            const auto techniquesOnly = render();
+            view.setShowArticulations (true);
+            view.setShowTechniques (false);
+            const auto articulationsOnly = render();
+            view.setShowTechniques (true);
+            const bool marksOk = differs (bothMarks, techniquesOnly, view.eventBounds (0))
+                && differs (bothMarks, techniquesOnly, view.eventBounds (2))
+                && differs (bothMarks, techniquesOnly, view.eventBounds (0, true))
+                && ! differs (bothMarks, techniquesOnly, view.eventBounds (1))
+                && differs (bothMarks, articulationsOnly, view.eventBounds (1))
+                && ! differs (bothMarks, articulationsOnly, view.eventBounds (0));
+            if (! marksOk)
+                std::cout << "FAIL independent articulation and technique marks\n";
+            ok = ok && marksOk;
             const auto hover = [&] (juce::Point<float> point)
             {
                 const auto now = juce::Time::getCurrentTime();

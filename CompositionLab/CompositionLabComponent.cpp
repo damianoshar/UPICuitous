@@ -294,7 +294,7 @@ CompositionLabComponent::CompositionLabComponent()
 
     for (auto* button : { &pitchBtn, &dynamicsBtn, &materialsBtn, &measuresBtn,
                           &massesBtn, &sectionsBtn, &densityBtn, &architecturalPhrasesBtn,
-                          &noteNamesBtn, &techniquesBtn, &tupletsBtn, &staffBtn, &verticalStaffBtn,
+                          &noteNamesBtn, &techniquesBtn, &articulationsBtn, &tupletsBtn, &staffBtn, &verticalStaffBtn,
                           &secondLayerBtn, &articulationPhrasesBtn, &segmentsBtn,
                           &tempiBtn, &tupletMeshBtn, &graceNotesBtn })
     {
@@ -313,6 +313,7 @@ CompositionLabComponent::CompositionLabComponent()
     segmentsBtn.setToggleState (true, juce::dontSendNotification);
     noteNamesBtn.setToggleState (true, juce::dontSendNotification);
     techniquesBtn.setToggleState (true, juce::dontSendNotification);
+    articulationsBtn.setToggleState (true, juce::dontSendNotification);
     graceNotesBtn.setToggleState (true, juce::dontSendNotification);
     tupletsBtn.setToggleState (false, juce::dontSendNotification);
     staffBtn.setToggleState (false, juce::dontSendNotification);
@@ -353,8 +354,10 @@ CompositionLabComponent::CompositionLabComponent()
                             "the score hides tempo changes");
     declareLayer (noteNamesBtn,  "the score names the notes",
                                 "the score names no notes");
-    declareLayer (techniquesBtn, "the score names the techniques",
-                                "the score names no techniques");
+    declareLayer (techniquesBtn, "the score shows legacy event marks",
+                                 "the score hides legacy event marks");
+    declareLayer (articulationsBtn, "the score shows articulation marks",
+                                    "the score hides articulation marks");
     declareLayer (graceNotesBtn, "the score shows grace notes",
                                  "the score hides grace notes");
     declareLayer (tupletsBtn,    "the score shows tuplet counts",
@@ -397,6 +400,7 @@ CompositionLabComponent::CompositionLabComponent()
     tempiBtn.onClick = [this] { scoreView.setShowTempi (tempiBtn.getToggleState()); };
     noteNamesBtn.onClick = [this] { scoreView.setShowNoteNames (noteNamesBtn.getToggleState()); };
     techniquesBtn.onClick = [this] { scoreView.setShowTechniques (techniquesBtn.getToggleState()); };
+    articulationsBtn.onClick = [this] { scoreView.setShowArticulations (articulationsBtn.getToggleState()); };
     graceNotesBtn.onClick = [this] { scoreView.setShowGraceNotes (graceNotesBtn.getToggleState()); };
     tupletsBtn.onClick = [this] { scoreView.setShowTuplets (tupletsBtn.getToggleState()); };
     tupletMeshBtn.onClick = [this] {
@@ -3438,6 +3442,7 @@ void CompositionLabComponent::resized()
             articulationPhrasesBtn.setBounds (row.take (147, false));
             noteNamesBtn.setBounds (row.take (90, false));
             techniquesBtn.setBounds (row.take (90, false));
+            articulationsBtn.setBounds (row.take (104, false));
             graceNotesBtn.setBounds (row.take (105, false));
             tupletsBtn.setBounds (row.take (72, false));
             tupletMeshBtn.setBounds (row.take (102, false));
