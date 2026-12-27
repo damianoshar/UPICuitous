@@ -116,6 +116,7 @@ struct FractalViewport
 {
     std::string mode;
     double x, y, span, juliaReal, juliaImag;
+    double verticalSpan; // Zero links the height to the width.
     int filterClass, filterPalette;
     std::string areaMode;
     double areaLeft, areaRight, areaLow, areaHigh;
@@ -131,14 +132,18 @@ public:
     {
         for (auto* button : {&back, &zoom, &julia, &isolate, &unfilter, &preserve, &exclude, &clearArea})
             addAndMakeVisible (*button);
+        for (auto* button : {&panLeft, &panRight, &panUp, &panDown, &zoomOut, &defaultView})
+            addAndMakeVisible (*button);
         addAndMakeVisible (details);
         back.onClick = [this]
         {
             if (update (history.back()))
             {
                 history.pop_back();
+                selected = {-1, -1};
                 pendingArea = {};
                 updateControls();
+                repaint();
             }
         };
         zoom.onClick = [this]
@@ -147,7 +152,26 @@ public:
             const auto [x, y] = selectedCoordinates();
             next.x = x;
             next.y = y;
-            next.span = std::max (0.01, view.span * 0.5);
+            scaleSpans (next, 0.5);
+            navigate (std::move (next));
+        };
+        panLeft.onClick = [this] { pan (-1.0, 0.0); };
+        panRight.onClick = [this] { pan (1.0, 0.0); };
+        panUp.onClick = [this] { pan (0.0, 1.0); };
+        panDown.onClick = [this] { pan (0.0, -1.0); };
+        zoomOut.onClick = [this]
+        {
+            auto next = view;
+            scaleSpans (next, 2.0);
+            navigate (std::move (next));
+        };
+        defaultView.onClick = [this]
+        {
+            auto next = view;
+            next.x = defaultCentreX();
+            next.y = 0.0;
+            next.span = 3.0;
+            next.verticalSpan = 0.0;
             navigate (std::move (next));
         };
         julia.onClick = [this]
@@ -207,6 +231,11 @@ public:
         preserve.setBounds (areas.removeFromLeft (108).reduced (2, 0));
         exclude.setBounds (areas.removeFromLeft (108).reduced (2, 0));
         clearArea.setBounds (areas.removeFromLeft (104).reduced (2, 0));
+        auto navigation = area.removeFromBottom (28);
+        for (auto* button : {&panLeft, &panRight, &panUp, &panDown})
+            button->setBounds (navigation.removeFromLeft (64).reduced (2, 0));
+        zoomOut.setBounds (navigation.removeFromLeft (86).reduced (2, 0));
+        defaultView.setBounds (navigation.removeFromLeft (112).reduced (2, 0));
         grid = area.reduced (2, 6);
     }
 
@@ -307,7 +336,7 @@ private:
     std::pair<double, double> selectedCoordinates() const
     {
         return {matrix.centreX + ((double) selected.x / (matrix.columns - 1) - 0.5) * matrix.span,
-                matrix.centreY + ((double) selected.y / (matrix.rows - 1) - 0.5) * matrix.span};
+                matrix.centreY + ((double) selected.y / (matrix.rows - 1) - 0.5) * matrix.verticalSpan};
     }
 
     bool update (const FractalViewport& next)
@@ -319,6 +348,11 @@ private:
             return false;
         }
         view = next;
+        view.x = replacement.centreX;
+        view.y = replacement.centreY;
+        view.span = replacement.span;
+        if (next.verticalSpan != 0.0)
+            view.verticalSpan = replacement.verticalSpan;
         matrix = std::move (replacement);
         updateControls();
         repaint();
@@ -340,6 +374,26 @@ private:
         update (next);
     }
 
+    double defaultCentreX() const
+    {
+        return view.mode == "mandelbrot" ? -0.5 : 0.0;
+    }
+
+    static void scaleSpans (FractalViewport& window, double factor)
+    {
+        window.span = std::clamp (window.span * factor, 0.01, 6.0);
+        if (window.verticalSpan != 0.0)
+            window.verticalSpan = std::clamp (window.verticalSpan * factor, 0.01, 6.0);
+    }
+
+    void pan (double dx, double dy)
+    {
+        auto next = view;
+        next.x = std::clamp (next.x + dx * next.span * 0.25, -2.0, 2.0);
+        next.y = std::clamp (next.y + dy * matrix.verticalSpan * 0.25, -2.0, 2.0);
+        navigate (std::move (next));
+    }
+
     void navigate (FractalViewport next)
     {
         auto previous = view;
@@ -359,7 +413,14 @@ private:
         const auto [x, y] = selectedCoordinates();
         const bool inRange = std::abs (x) <= 2.0 && std::abs (y) <= 2.0;
         back.setEnabled (! history.empty());
-        zoom.setEnabled (picked && inRange && view.span > 0.01);
+        zoom.setEnabled (picked && inRange && (view.span > 0.01 || matrix.verticalSpan > 0.01));
+        zoomOut.setEnabled (view.span < 6.0 || matrix.verticalSpan < 6.0);
+        panLeft.setEnabled (view.x > -2.0);
+        panRight.setEnabled (view.x < 2.0);
+        panUp.setEnabled (view.y < 2.0);
+        panDown.setEnabled (view.y > -2.0);
+        defaultView.setEnabled (view.x != defaultCentreX() || view.y != 0.0
+                                || view.span != 3.0 || view.verticalSpan != 0.0);
         julia.setEnabled (picked && inRange && view.mode == "mandelbrot");
         const auto sample = picked ? cell (selected) : Matrix::Cell {};
         const bool usesPalette = sample.paletteIndex >= 0;
@@ -402,6 +463,12 @@ private:
     juce::Rectangle<int> pendingArea;
     juce::TextButton back {"Back"};
     juce::TextButton zoom {"Zoom in"};
+    juce::TextButton zoomOut {"Zoom out"};
+    juce::TextButton panLeft {"Left"};
+    juce::TextButton panRight {"Right"};
+    juce::TextButton panUp {"Up"};
+    juce::TextButton panDown {"Down"};
+    juce::TextButton defaultView {"Default view"};
     juce::TextButton julia {"Julia at point"};
     juce::TextButton isolate {"Keep this class"};
     juce::TextButton unfilter {"Clear class filter"};
@@ -1250,6 +1317,11 @@ void GeneratorLabPanel::rebuildForGenerator()
                     interval = 0.001;
                 if (spec.key == "bulbEscape")
                     interval = 0.1;
+                if (selectedId() == "fractal-scape"
+                    && (spec.key == "centreX" || spec.key == "centreY" || spec.key == "span"
+                        || spec.key == "juliaReal" || spec.key == "juliaImag"
+                        || spec.key == "fractalVerticalSpan"))
+                    interval = 0.001;
                 decimals = interval >= 1.0 ? 0
                            : interval >= 0.1 ? 1
                            : interval >= 0.01 ? 2
@@ -1979,26 +2051,43 @@ bool GeneratorLabPanel::pickElement (int atomicNumber)
 
 void GeneratorLabPanel::showFractalMatrix()
 {
-    using guerrero::generator::FractalWorkMatrix;
-    FractalWorkMatrix matrix;
-    refreshPreviewNow (&matrix);
-    if (matrix.cells.empty())
+    auto matrixView = makeFractalMatrix();
+    if (matrixView == nullptr)
     {
         juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Work matrix",
             "Choose Mandelbrot, Julia, or Inverse Julia with its work matrix enabled, and check the parameters.");
         return;
     }
+    matrixView->setSize (530, 454);
+    juce::DialogWindow::LaunchOptions options;
+    options.content.setOwned (matrixView.release());
+    options.dialogTitle = "Fractal Scape Work Matrix";
+    options.componentToCentreAround = this;
+    options.escapeKeyTriggersCloseButton = true;
+    options.useNativeTitleBar = true;
+    options.resizable = false;
+    options.launchAsync();
+}
+
+std::unique_ptr<juce::Component> GeneratorLabPanel::makeFractalMatrix()
+{
+    using guerrero::generator::FractalWorkMatrix;
+    FractalWorkMatrix matrix;
+    refreshPreviewNow (&matrix);
+    if (matrix.cells.empty())
+        return {};
 
     const auto params = collectParams();
     FractalViewport initialView {matrix.mode, matrix.centreX, matrix.centreY, matrix.span,
                                  params.at ("juliaReal").number, params.at ("juliaImag").number,
+                                 params.at ("fractalVerticalSpan").number,
                                  (int) params.at ("matrixClass").integer,
                                  params.at ("matrixMaterials").boolean ? (int) params.at ("matrixPalette").integer : -1,
                                  params.at ("fractalArea").text,
                                  params.at ("areaLeft").number, params.at ("areaRight").number,
                                  params.at ("areaLow").number, params.at ("areaHigh").number};
     const auto safe = juce::Component::SafePointer<GeneratorLabPanel> (this);
-    auto matrixView = std::make_unique<FractalMatrixView> (std::move (matrix), std::move (initialView),
+    return std::make_unique<FractalMatrixView> (std::move (matrix), std::move (initialView),
         [safe] (const FractalViewport& next)
         {
             FractalWorkMatrix updated;
@@ -2009,6 +2098,7 @@ void GeneratorLabPanel::showFractalMatrix()
             safe->setParameterNumber ("centreX", next.x, false);
             safe->setParameterNumber ("centreY", next.y, false);
             safe->setParameterNumber ("span", next.span, false);
+            safe->setParameterNumber ("fractalVerticalSpan", next.verticalSpan, false);
             safe->setParameterNumber ("juliaReal", next.juliaReal, false);
             safe->setParameterNumber ("juliaImag", next.juliaImag, false);
             safe->setParameterNumber ("matrixClass", next.filterClass, false);
@@ -2021,15 +2111,6 @@ void GeneratorLabPanel::showFractalMatrix()
             safe->refreshPreviewNow (&updated);
             return updated;
         });
-    matrixView->setSize (530, 454);
-    juce::DialogWindow::LaunchOptions options;
-    options.content.setOwned (matrixView.release());
-    options.dialogTitle = "Fractal Scape Work Matrix";
-    options.componentToCentreAround = this;
-    options.escapeKeyTriggersCloseButton = true;
-    options.useNativeTitleBar = true;
-    options.resizable = false;
-    options.launchAsync();
 }
 
 namespace

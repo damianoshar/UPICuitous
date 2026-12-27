@@ -82,6 +82,7 @@ public:
     bool seeGraftForTest (size_t slot) { return seeGraft (slot); }
     bool saveGeneratorSettingsForTest (const juce::File& file) { return saveGeneratorSettings (file); }
     bool loadGeneratorSettingsForTest (const juce::File& file) { return loadGeneratorSettings (file); }
+    std::unique_ptr<juce::Component> makeFractalMatrixForTest() { return makeFractalMatrix(); }
     bool loadGrammarModelForTest (size_t index) { return loadGrammarModel (index); }
     bool removeGrammarModelForTest (size_t index) { return removeGrammarModel (index); }
     bool writeExpandedGrammarForTest (const juce::File& file);
@@ -162,6 +163,7 @@ private:
     void showSpectrumChart();
     bool pickElement (int atomicNumber);
     void showFractalMatrix();
+    std::unique_ptr<juce::Component> makeFractalMatrix();
     void showMosaicMenu();
     void chooseMosaicColour();
     bool addToMosaic (std::optional<guerrero::MaterialId> colour);

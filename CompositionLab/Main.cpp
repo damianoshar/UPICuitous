@@ -1694,6 +1694,32 @@ public:
             }
             GeneratorLabPanel settingsPanel;
             settingsPanel.selectGenerator ("fractal-scape");
+            bool navigationOk = settingsPanel.setParameterNumber ("fractalVerticalSpan", 1.5);
+            auto workMatrix = settingsPanel.makeFractalMatrixForTest();
+            const auto click = [&] (const juce::String& name)
+            {
+                if (workMatrix != nullptr)
+                    for (auto* child : workMatrix->getChildren())
+                        if (auto* button = dynamic_cast<juce::TextButton*> (child);
+                            button != nullptr && button->getButtonText() == name && button->isEnabled())
+                        {
+                            button->onClick();
+                            return true;
+                        }
+                return false;
+            };
+            const auto param = [&] (const std::string& key) { return settingsPanel.getParameterNumberForTest (key); };
+            navigationOk = navigationOk && click ("Up") && param ("centreY") == 0.375
+                && click ("Right") && param ("centreX") == 0.25
+                && click ("Zoom out") && param ("span") == 6.0 && param ("fractalVerticalSpan") == 3.0
+                && click ("Back") && param ("span") == 3.0 && param ("fractalVerticalSpan") == 1.5
+                && click ("Default view") && param ("centreX") == -0.5
+                && param ("centreY") == 0.0 && param ("fractalVerticalSpan") == 0.0
+                && click ("Back") && param ("centreY") == 0.375 && param ("fractalVerticalSpan") == 1.5;
+            if (! navigationOk)
+                std::cout << "FAIL Fractal Scape rectangular navigation\n";
+            workMatrix.reset();
+            ok = ok && navigationOk;
             juce::TemporaryFile fractalRecipe (".json");
             const auto settingsFile = fractalRecipe.getFile();
             bool settingsOk = settingsPanel.setParameterChoice ("mode", "inverse-julia")
@@ -1703,6 +1729,7 @@ public:
                 && settingsPanel.setParameterChoice ("mode", "mandelbrot")
                 && settingsPanel.loadGeneratorSettingsForTest (settingsFile)
                 && settingsPanel.getParameterNumberForTest ("fractalDurationBreaks") == 2
+                 && settingsPanel.getParameterNumberForTest ("fractalVerticalSpan") == 1.5
                 && settingsPanel.previewHashForTest() == expected;
             auto oldRecipe = juce::JSON::parse (settingsFile.loadFileAsString());
             if (auto* values = oldRecipe["parameters"].getDynamicObject())
