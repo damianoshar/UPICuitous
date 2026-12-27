@@ -849,6 +849,25 @@ public:
             panel->setComposition (&score);
             panel->selectGenerator ("spectra-to-pitch");
             const auto hydrogen = panel->previewHashForTest();
+            guerrero::Composition heard;
+            guerrero::OfflineRenderTimbre heardTimbre = guerrero::OfflineRenderTimbre::Sine;
+            std::vector<float> auditionSamples;
+            bool renderedAudition = false;
+            int stops = 0;
+            panel->onAuditionRequested = [&] (const guerrero::Composition& audition,
+                                               guerrero::OfflineRenderTimbre timbre)
+            {
+                heard = audition;
+                heardTimbre = timbre;
+                guerrero::OfflineRenderOptions options;
+                options.timbre = timbre;
+                auto rendered = guerrero::renderComposition (audition, options);
+                renderedAudition = rendered.success && std::any_of (rendered.samples.begin(), rendered.samples.end(),
+                    [] (float sample) { return std::abs (sample) > 1e-5f; });
+                auditionSamples = std::move (rendered.samples);
+                return renderedAudition ? juce::String() : juce::String ("Could not render audition.");
+            };
+            panel->onAuditionStopped = [&] { ++stops; };
             bool chartOk = false;
             for (auto* child : panel->getChildren())
                 if (auto* button = dynamic_cast<juce::TextButton*> (child);
@@ -859,64 +878,98 @@ public:
             {
                 juce::TextEditor* table = nullptr;
                 juce::Slider* filter = nullptr;
+                juce::TextButton* listen = nullptr;
+                juce::TextButton* stop = nullptr;
+                juce::TextButton* unfiltered = nullptr;
+                juce::ToggleButton* softest = nullptr;
+                juce::ToggleButton* loudest = nullptr;
+                juce::ComboBox* timbre = nullptr;
                 juce::ComboBox* firstLine = nullptr;
                 juce::ComboBox* secondLine = nullptr;
                 juce::Label* interval = nullptr;
-                juce::ToggleButton* strongestBand = nullptr;
-                juce::ToggleButton* weakestBand = nullptr;
-                juce::TextButton* reset = nullptr;
                 for (auto* child : dialog->getContentComponent()->getChildren())
                 {
                     if (auto* editor = dynamic_cast<juce::TextEditor*> (child))
                         table = editor;
                     if (auto* slider = dynamic_cast<juce::Slider*> (child))
                         filter = slider;
+                    if (auto* button = dynamic_cast<juce::TextButton*> (child))
+                    {
+                        if (button->getButtonText() == "Listen to") listen = button;
+                        if (button->getButtonText() == "Stop") stop = button;
+                        if (button->getButtonText() == "Unfiltered") unfiltered = button;
+                    }
+                    if (auto* toggle = dynamic_cast<juce::ToggleButton*> (child))
+                    {
+                        if (toggle->getButtonText() == "ppp") softest = toggle;
+                        if (toggle->getButtonText() == "fff") loudest = toggle;
+                    }
                     if (auto* box = dynamic_cast<juce::ComboBox*> (child))
                     {
-                        if (box->getTitle() == "First interval line")
-                            firstLine = box;
-                        if (box->getTitle() == "Second interval line")
-                            secondLine = box;
+                        if (box->getTitle() == "Audition sound") timbre = box;
+                        if (box->getTitle() == "First interval line") firstLine = box;
+                        if (box->getTitle() == "Second interval line") secondLine = box;
                     }
                     if (auto* label = dynamic_cast<juce::Label*> (child);
                         label != nullptr && label->getTitle() == "Spectral interval")
                         interval = label;
-                    if (auto* band = dynamic_cast<juce::ToggleButton*> (child))
-                    {
-                        if (band->getButtonText() == "fff")
-                            strongestBand = band;
-                        if (band->getButtonText() == "ppp")
-                            weakestBand = band;
-                    }
-                    if (auto* button = dynamic_cast<juce::TextButton*> (child);
-                        button != nullptr && button->getButtonText() == "Unfiltered")
-                        reset = button;
                 }
-                if (table != nullptr && filter != nullptr && firstLine != nullptr && secondLine != nullptr
-                    && interval != nullptr && strongestBand != nullptr && weakestBand != nullptr && reset != nullptr)
+                if (table != nullptr && filter != nullptr && listen != nullptr && stop != nullptr
+                    && unfiltered != nullptr && softest != nullptr && loudest != nullptr && timbre != nullptr
+                    && firstLine != nullptr && secondLine != nullptr && interval != nullptr)
                 {
                     const auto full = table->getText();
-                    firstLine->setSelectedItemIndex (0, juce::sendNotificationSync);
-                    secondLine->setSelectedItemIndex (3, juce::sendNotificationSync);
+                    firstLine->setSelectedId (1, juce::sendNotificationSync);
+                    secondLine->setSelectedId (4, juce::sendNotificationSync);
                     const auto measured = interval->getText();
-                    const auto ratio = 656.3 / 410.2;
-                    const auto expected = juce::String (ratio, 5) + ":1 · "
-                        + juce::String (1200.0 * std::log2 (ratio), 2) + " cents";
-                    strongestBand->setToggleState (true, juce::sendNotificationSync);
-                    const auto strongOnly = table->getText();
-                    const auto filteredSelection = firstLine->getSelectedId() == 0
-                        && secondLine->getSelectedId() == 4 && ! interval->getText().contains ("cents");
-                    weakestBand->setToggleState (true, juce::sendNotificationSync);
-                    const auto combinedCount = firstLine->getNumItems();
                     filter->setValue (100, juce::sendNotificationSync);
                     const auto strongest = table->getText();
-                    reset->onClick();
-                    chartOk = measured == expected && filteredSelection && combinedCount == 2
-                              && strongOnly == strongest && table->getText() == full
-                              && filter->getValue() == 0 && ! weakestBand->getToggleState()
-                              && ! strongestBand->getToggleState()
-                              && full.contains ("410.2000000") && ! strongest.contains ("410.2000000")
+                    chartOk = full.contains ("410.2000000") && ! strongest.contains ("410.2000000")
+                              && measured.contains ("1.59995:1") && measured.contains ("813.63 cents")
+                              && secondLine->getSelectedId() == 4 && firstLine->getSelectedId() == 0
+                              && interval->getText().contains ("Select two lines")
                               && strongest.contains ("656.3000000") && panel->previewHashForTest() == hydrogen;
+                    listen->onClick();
+                    const auto expected = spectra.generate ({
+                        {"wavelengths", GeneratorParam::makeText ("656.3")}}, 0);
+                    chartOk = chartOk && renderedAudition && score.events.empty()
+                              && heard.events.size() == 1 && expected.success
+                              && heard.events.front().pitch == expected.material.events.front().pitch
+                              && heard.events.front().startTime == RationalBeatTime (0, 1)
+                              && heard.events.front().duration == RationalBeatTime (4, 1)
+                              && panel->previewHashForTest() == hydrogen && stop->isEnabled();
+                    softest->setToggleState (true, juce::sendNotificationSync);
+                    chartOk = chartOk && stops == 1 && ! listen->isEnabled()
+                              && table->getText().contains ("No lines match");
+                    unfiltered->onClick();
+                    chartOk = chartOk && ! unfiltered->isEnabled() && filter->getValue() == 0
+                              && ! softest->getToggleState() && table->getText() == full;
+                    softest->setToggleState (true, juce::sendNotificationSync);
+                    chartOk = chartOk && table->getText().contains ("410.2000000")
+                              && ! table->getText().contains ("656.3000000");
+                    loudest->setToggleState (true, juce::sendNotificationSync);
+                    if (listen->isEnabled())
+                        listen->onClick();
+                    chartOk = chartOk && heard.events.size() == 2 && renderedAudition
+                              && table->getText().contains ("656.3000000")
+                              && ! table->getText().contains ("434.0000000")
+                              && score.events.empty() && panel->previewHashForTest() == hydrogen;
+                    const auto sineSamples = auditionSamples;
+                    stop->onClick();
+                    chartOk = chartOk && stops == 2;
+                    timbre->setSelectedId (2, juce::sendNotificationSync);
+                    listen->onClick();
+                    const auto pianoSamples = auditionSamples;
+                    chartOk = chartOk && heardTimbre == guerrero::OfflineRenderTimbre::Piano
+                              && renderedAudition && pianoSamples.size() == sineSamples.size()
+                              && pianoSamples != sineSamples;
+                    timbre->setSelectedId (3, juce::sendNotificationSync);
+                    chartOk = chartOk && stops == 3 && ! stop->isEnabled();
+                    listen->onClick();
+                    chartOk = chartOk && heardTimbre == guerrero::OfflineRenderTimbre::Bands
+                              && renderedAudition && auditionSamples.size() == sineSamples.size()
+                              && auditionSamples != sineSamples && auditionSamples != pianoSamples;
+                    stop->onClick();
                 }
                 dialog->exitModalState (0);
             }

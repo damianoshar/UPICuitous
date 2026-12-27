@@ -74,6 +74,7 @@ public:
         juce::String error;
     };
     std::function<void()> onPlayRequested;
+    std::function<juce::String (const guerrero::Composition&, guerrero::OfflineRenderTimbre)> onAuditionRequested;
     std::function<void()> onStopRequested;
     std::function<void (double)> onSeekRequested;   // 0..1 position in the host buffer
     std::function<PlaybackStatus()> onPlaybackState;
@@ -91,6 +92,8 @@ public:
     void chooseDocument();
     void importMidi();
     void togglePlayback();
+    juce::String startStandalonePlayback (const guerrero::Composition& composition,
+                                         guerrero::OfflineRenderTimbre timbre = guerrero::OfflineRenderTimbre::Sine);
     void stopPlayback();
     void updatePlayheadUi();
     void rememberRecent (const juce::File& file);

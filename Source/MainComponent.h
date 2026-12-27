@@ -88,6 +88,8 @@
 class LabWorkspace;
 
 #if GUERRERO_INTEGRATION && UPIC_LAB_WORKSPACE
+#include "guerrero/core/OfflineRender.h"
+
 // Phase 4: one lab audition buffer handed from the message thread to the
 // host audio callback through the same lock-free handover the model and the
 // Guerrero schedule use. An empty buffer is the stop publication.
@@ -1653,7 +1655,8 @@ private:
     // the only audio device; the lab's Play/Stop calls toggleLabPlayback(),
     // which renders the shared composition offline and streams the buffer
     // through the host's audio callback.
-    void startLabPlayback();
+    void startLabPlayback (const guerrero::Composition* audition = nullptr,
+                           guerrero::OfflineRenderTimbre timbre = guerrero::OfflineRenderTimbre::Sine);
     void stopLabPlayback();
     void toggleLabPlayback();
     void seekLabPlayback (double fraction);

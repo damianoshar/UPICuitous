@@ -1140,6 +1140,12 @@ void MainComponent::showLabWorkspace()
         // the lab never constructs a second audio device here.
         auto& labUi = labWorkspace->labComponent();
         labUi.onPlayRequested = [this] { toggleLabPlayback(); };
+        labUi.onAuditionRequested = [this] (const guerrero::Composition& audition,
+                                           guerrero::OfflineRenderTimbre timbre)
+        {
+            startLabPlayback (&audition, timbre);
+            return labPlaybackError;
+        };
         labUi.onStopRequested = [this] { stopLabPlayback(); };
         labUi.onSeekRequested = [this] (double fraction) { seekLabPlayback (fraction); };
         labUi.onPlaybackState = [this]

@@ -572,14 +572,40 @@ private:
     juce::Label details;
 };
 
+guerrero::generator::GeneratorResult generateVisibleSpectrum (
+    guerrero::generator::GeneratorParams params,
+    const std::vector<guerrero::generator::SpectralLine>& selected)
+{
+    std::string wavelengths;
+    for (const auto& line : selected)
+    {
+        char buffer[32];
+        const auto converted = std::to_chars (buffer, buffer + sizeof (buffer), line.wavelengthNm);
+        if (converted.ec != std::errc {})
+        {
+            guerrero::generator::GeneratorResult result;
+            result.error = "A wavelength could not be read.";
+            return result;
+        }
+        if (! wavelengths.empty())
+            wavelengths += ',';
+        wavelengths.append (buffer, converted.ptr);
+    }
+    params["wavelengths"] = guerrero::generator::GeneratorParam::makeText (std::move (wavelengths));
+    return guerrero::generator::SpectraToPitchGenerator().generate (params, 0);
+}
+
 class SpectrumChart final : public juce::Component
 {
 public:
     using Line = guerrero::generator::SpectralLine;
+    using Timbre = guerrero::OfflineRenderTimbre;
+    using PlayReading = std::function<juce::String (const std::vector<Line>&, Timbre)>;
     using SendReading = std::function<juce::String (const std::vector<Line>&, const char*)>;
 
-    SpectrumChart (std::vector<Line> source, SendReading send)
-        : lines (std::move (source)), sendVisible (std::move (send))
+    SpectrumChart (std::vector<Line> source, PlayReading play, std::function<void()> stop, SendReading send)
+        : lines (std::move (source)), playVisible (std::move (play)),
+          stopAudition (std::move (stop)), sendVisible (std::move (send))
     {
         std::stable_sort (lines.begin(), lines.end(), [] (const auto& a, const auto& b)
                           { return a.wavelengthNm < b.wavelengthNm; });
@@ -635,8 +661,34 @@ public:
         sendChord.onClick = [this] { sendReading ("chord-voice"); };
         sendVoices.onClick = [this] { sendReading ("chord-voices"); };
         addAndMakeVisible (sendStatus);
+        for (auto* button : {&listen, &stopButton})
+            addAndMakeVisible (*button);
+        listen.onClick = [this]
+        {
+            stopListening();
+            const auto selected = visibleLines();
+            if (selected.empty() || ! playVisible)
+                return;
+            const auto id = timbre.getSelectedId();
+            const auto sound = id == 2 ? Timbre::Piano : id == 3 ? Timbre::Bands : Timbre::Sine;
+            const auto error = playVisible (selected, sound);
+            auditionStarted = error.isEmpty();
+            stopButton.setEnabled (auditionStarted);
+            sendStatus.setText (auditionStarted ? "Audition started." : error, juce::dontSendNotification);
+        };
+        stopButton.setEnabled (false);
+        stopButton.onClick = [this] { stopListening(); };
+        timbre.setTitle ("Audition sound");
+        timbre.addItem ("Sine waves", 1);
+        timbre.addItem ("Piano", 2);
+        timbre.addItem ("Bands", 3);
+        timbre.setSelectedId (1, juce::dontSendNotification);
+        timbre.onChange = [this] { stopListening(); };
+        addAndMakeVisible (timbre);
         updateLines();
     }
+
+    ~SpectrumChart() override { stopListening(); }
 
     void resized() override
     {
@@ -657,6 +709,10 @@ public:
         intervalSecond.setBounds (interval.removeFromLeft (lineWidth).reduced (2, 0));
         intervalResult.setBounds (interval.reduced (4, 0));
         sendStatus.setBounds (area.removeFromBottom (24));
+        auto audition = area.removeFromBottom (28);
+        listen.setBounds (audition.removeFromLeft (108).reduced (2, 0));
+        stopButton.setBounds (audition.removeFromLeft (56).reduced (2, 0));
+        timbre.setBounds (audition.removeFromLeft (130).reduced (2, 0));
         auto transfer = area.removeFromBottom (28);
         sendLabel.setBounds (transfer.removeFromLeft (98));
         const auto buttonWidth = transfer.getWidth() / 3;
@@ -726,12 +782,28 @@ private:
                || 100.0 * line.relativeIntensity >= threshold.getValue() * strongest;
     }
 
-    void sendReading (const char* reading)
+    std::vector<Line> visibleLines() const
     {
         std::vector<Line> selected;
         for (const auto& line : lines)
             if (visible (line))
                 selected.push_back (line);
+        return selected;
+    }
+
+    void stopListening()
+    {
+        if (auditionStarted && stopAudition)
+            stopAudition();
+        auditionStarted = false;
+        stopButton.setEnabled (false);
+        sendStatus.setText ({}, juce::dontSendNotification);
+    }
+
+    void sendReading (const char* reading)
+    {
+        stopListening();
+        const auto selected = visibleLines();
         if (selected.empty() || ! sendVisible)
             return;
 
@@ -781,6 +853,7 @@ private:
 
     void updateLines()
     {
+        stopListening();
         hasSelectedBands = std::any_of (bands.begin(), bands.end(),
                                          [] (const auto& band) { return band.getToggleState(); });
         unfiltered.setEnabled (hasSelectedBands || threshold.getValue() > 0);
@@ -806,11 +879,14 @@ private:
         updateIntervalChoices();
         for (auto* button : {&sendHorizontal, &sendChord, &sendVoices})
             button->setEnabled (hasVisibleLines && sendVisible != nullptr);
-        sendStatus.setText ({}, juce::dontSendNotification);
+        listen.setEnabled (hasVisibleLines && playVisible != nullptr);
     }
 
     std::vector<Line> lines;
+    PlayReading playVisible;
+    std::function<void()> stopAudition;
     SendReading sendVisible;
+    bool auditionStarted = false;
     bool hasSelectedBands = false;
     int strongest = 0;
     juce::Rectangle<float> plot;
@@ -827,6 +903,9 @@ private:
     juce::TextButton sendChord {"Chord – Voice"};
     juce::TextButton sendVoices {"Chord – Voices"};
     juce::Label sendStatus;
+    juce::TextButton listen {"Listen to"};
+    juce::TextButton stopButton {"Stop"};
+    juce::ComboBox timbre;
 };
 
 class ElementPicker final : public juce::Component
@@ -2281,39 +2360,48 @@ void GeneratorLabPanel::showSpectrumChart()
         return;
     }
 
+    const auto safe = juce::Component::SafePointer<GeneratorLabPanel> (this);
+    auto play = [safe, params] (const auto& selected, guerrero::OfflineRenderTimbre timbre)
+    {
+        if (safe == nullptr || ! safe->onAuditionRequested)
+            return juce::String ("Playback is unavailable.");
+        using guerrero::generator::GeneratorParam;
+        auto auditionParams = params;
+        auditionParams["startBeat"] = GeneratorParam::makeNumber (0);
+        auditionParams["durationBeats"] = GeneratorParam::makeNumber (4);
+        auditionParams["voice"] = GeneratorParam::makeInteger (1);
+        auto result = generateVisibleSpectrum (std::move (auditionParams), selected);
+        if (! result.success)
+            return juce::String (result.error);
+        guerrero::Composition audition;
+        audition.name = "Elements spectrum";
+        audition.events = std::move (result.material.events);
+        return safe->onAuditionRequested (audition, timbre);
+    };
+    auto stop = [safe]
+    {
+        if (safe != nullptr && safe->onAuditionStopped)
+            safe->onAuditionStopped();
+    };
     SpectrumChart::SendReading send;
     if (composition != nullptr)
     {
-        const auto safe = juce::Component::SafePointer<GeneratorLabPanel> (this);
         const auto* targetScore = composition;
         send = [safe, targetScore, params = std::move (params)] (const auto& selected, const char* reading)
         {
             if (safe == nullptr || safe->composition != targetScore)
                 return juce::String ("Open the spectrum from the destination score.");
 
-            std::string wavelengths;
-            for (const auto& line : selected)
-            {
-                char buffer[32];
-                const auto converted = std::to_chars (buffer, buffer + sizeof (buffer), line.wavelengthNm);
-                if (converted.ec != std::errc {})
-                    return juce::String ("A wavelength could not be read.");
-                if (! wavelengths.empty())
-                    wavelengths += ',';
-                wavelengths.append (buffer, converted.ptr);
-            }
             auto transferParams = params;
-            using guerrero::generator::GeneratorParam;
-            transferParams["wavelengths"] = GeneratorParam::makeText (std::move (wavelengths));
-            transferParams["readingMode"] = GeneratorParam::makeText (reading);
-            const auto result = guerrero::generator::SpectraToPitchGenerator().generate (transferParams, 0);
+            transferParams["readingMode"] = guerrero::generator::GeneratorParam::makeText (reading);
+            const auto result = generateVisibleSpectrum (std::move (transferParams), selected);
             if (! result.success)
                 return juce::String (result.error);
             return safe->appendGeneratedEvents (result.material.events, "Send Elements spectrum");
         };
     }
-    auto chart = std::make_unique<SpectrumChart> (std::move (lines), std::move (send));
-    chart->setSize (590, 494);
+    auto chart = std::make_unique<SpectrumChart> (std::move (lines), std::move (play), std::move (stop), std::move (send));
+    chart->setSize (590, 522);
     juce::DialogWindow::LaunchOptions options;
     options.content.setOwned (chart.release());
     options.dialogTitle = "Spectrum";

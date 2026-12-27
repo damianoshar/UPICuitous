@@ -434,13 +434,27 @@ static int checkLabWorkspace (const juce::String&)
                                 && component.labPlaybackPositionForTest() > 0.0;
         labAudio.togglePlayback();
         const bool labStopped = ! component.labPlaybackActiveForTest();
+        const auto auditionRevision = doc.revision();
+        guerrero::Composition audition;
+        audition.events = { note };
+        audition.events.front().duration = guerrero::RationalBeatTime (4, 1);
+        const auto auditionError = labAudio.onAuditionRequested
+            ? labAudio.onAuditionRequested (audition, guerrero::OfflineRenderTimbre::Bands)
+            : juce::String ("Missing audition callback.");
+        audio.clear();
+        component.getNextAudioBlock (info);
+        const bool auditionOk = auditionError.isEmpty() && component.labPlaybackActiveForTest()
+            && std::abs (component.labPlaybackLengthForTest() - 2.5) < 0.001
+            && audio.getMagnitude (0, 0, 256) > 0.0f && doc.revision() == auditionRevision;
+        labAudio.stopPlayback();
         const bool noPrivateEngine = ! labAudio.isStandalonePlayback();
         std::cout << "audio: lab-playback=" << (labStarted ? "host" : "FAIL")
                   << " audible=" << (labAudible ? "yes" : "FAIL")
                   << " stopped=" << (labStopped ? "yes" : "FAIL")
+                  << " audition=" << (auditionOk ? "host" : "FAIL")
                   << " private-engine=" << (noPrivateEngine ? "no" : "FAIL")
                   << '\n';
-        ok = ok && labStarted && labAudible && labStopped && noPrivateEngine;
+        ok = ok && labStarted && labAudible && labStopped && auditionOk && noPrivateEngine;
     }
 
     std::cout << (ok ? "OK the unified lab workspace shares one document, history and audio owner\n"

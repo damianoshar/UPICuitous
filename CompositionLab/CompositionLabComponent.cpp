@@ -594,6 +594,16 @@ CompositionLabComponent::CompositionLabComponent()
         scoreView.setPreviewEvents (generatorPanel.previewEvents());
     };
     generatorPanel.getSelectedScoreEvents = [this] { return selectedScoreEvents(); };
+    generatorPanel.onAuditionRequested = [this] (const guerrero::Composition& audition,
+                                                 guerrero::OfflineRenderTimbre timbre)
+    {
+        stopPlayback();
+        if (standalonePlayback)
+            return startStandalonePlayback (audition, timbre);
+        return onAuditionRequested != nullptr ? onAuditionRequested (audition, timbre)
+                                              : juce::String ("Playback needs the shared host audio.");
+    };
+    generatorPanel.onAuditionStopped = [this] { stopPlayback(); };
     generatorPanel.onObjectOpened = [this] (const auto& points, const auto& source)
     {
         stationPanel.loadGeometryPoints (points, source);
@@ -2157,23 +2167,11 @@ void CompositionLabComponent::togglePlayback()
         return;
     }
 
-    if (playback == nullptr)
-    {
-        playback = std::make_unique<PlaybackEngine>();
-        if (! playback->open())
-        {
-            status.setText ("No audio device: " + playback->lastError(),
-                            juce::dontSendNotification);
-            playback.reset();
-            return;
-        }
-    }
-
     auto& composition = document->composition();
-    if (! playback->play (composition))
+    const auto error = startStandalonePlayback (composition);
+    if (error.isNotEmpty())
     {
-        status.setText ("Playback failed: " + playback->lastError(),
-                        juce::dontSendNotification);
+        status.setText (error, juce::dontSendNotification);
         return;
     }
     playButton.setButtonText ("Stop");
@@ -2181,6 +2179,25 @@ void CompositionLabComponent::togglePlayback()
     startTimer (100);
     status.setText ("Playing " + juce::String (composition.name) + ".",
                     juce::dontSendNotification);
+}
+
+juce::String CompositionLabComponent::startStandalonePlayback (const guerrero::Composition& composition,
+                                                              guerrero::OfflineRenderTimbre timbre)
+{
+    if (playback == nullptr)
+    {
+        playback = std::make_unique<PlaybackEngine>();
+        if (! playback->open())
+        {
+            const auto error = "No audio device: " + playback->lastError();
+            playback.reset();
+            return error;
+        }
+    }
+
+    if (! playback->play (composition, timbre))
+        return "Playback failed: " + playback->lastError();
+    return {};
 }
 
 bool CompositionLabComponent::isPlaybackActive() const

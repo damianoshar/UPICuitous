@@ -48,7 +48,8 @@ public:
     ~PlaybackEngine();
 
     bool open();
-    bool play (const guerrero::Composition& composition);
+    bool play (const guerrero::Composition& composition,
+               guerrero::OfflineRenderTimbre timbre = guerrero::OfflineRenderTimbre::Sine);
     void stop();
 
     bool isPlaying() const;

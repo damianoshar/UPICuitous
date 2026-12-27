@@ -8,6 +8,7 @@
 #include <JuceHeader.h>
 
 #include "LabControls.h"
+#include "guerrero/core/OfflineRender.h"
 #include "guerrero/core/Types.h"
 #include "guerrero/generator/Generator.h"
 
@@ -95,6 +96,8 @@ public:
     std::function<void()> onPreviewChanged;
     std::function<std::vector<guerrero::MusicalEvent>()> getSelectedScoreEvents;
     std::function<void (const juce::String&)> onDocumentChanged;
+    std::function<juce::String (const guerrero::Composition&, guerrero::OfflineRenderTimbre)> onAuditionRequested;
+    std::function<void()> onAuditionStopped;
     std::function<void (const std::vector<guerrero::geometry::Point3>&,
                         const juce::String&)> onObjectOpened;
 

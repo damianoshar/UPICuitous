@@ -1,4 +1,4 @@
-﻿#include "MainComponent.h"
+#include "MainComponent.h"
 #include <atomic>
 #include <cmath>
 #include <memory>
@@ -1772,7 +1772,7 @@ void MainComponent::closeAudioSettings()
 //==============================================================================
 #if GUERRERO_INTEGRATION && UPIC_LAB_WORKSPACE
 
-void MainComponent::startLabPlayback()
+void MainComponent::startLabPlayback (const guerrero::Composition* audition, guerrero::OfflineRenderTimbre timbre)
 {
     labPlaybackError.clear();
 
@@ -1790,7 +1790,7 @@ void MainComponent::startLabPlayback()
         fail ("No audio device is open.");
         return;
     }
-    if (! guerreroDocument.hasDocument())
+    if (audition == nullptr && ! guerreroDocument.hasDocument())
     {
         fail ("Load a composition first.");
         return;
@@ -1804,7 +1804,9 @@ void MainComponent::startLabPlayback()
     guerrero::OfflineRenderOptions options;
     options.sampleRate = rate;
     options.channels = 2;
-    const auto rendered = guerrero::renderComposition (guerreroDocument.composition(), options);
+    options.timbre = timbre;
+    const auto& composition = audition != nullptr ? *audition : guerreroDocument.composition();
+    const auto rendered = guerrero::renderComposition (composition, options);
     if (! rendered.success || rendered.samples.empty())
     {
         fail (rendered.success ? juce::String ("Nothing to play.")
