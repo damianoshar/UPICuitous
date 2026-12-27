@@ -1752,8 +1752,32 @@ public:
                 && click ("Back") && param ("centreY") == 0.375 && param ("fractalVerticalSpan") == 1.5;
             if (! navigationOk)
                 std::cout << "FAIL Fractal Scape rectangular navigation\n";
+            bool linesOk = workMatrix != nullptr && click ("Default view")
+                && settingsPanel.previewEvents() != nullptr;
+            if (linesOk)
+            {
+                workMatrix->setSize (530, 454);
+                const auto beforeLine = settingsPanel.previewHashForTest();
+                const auto count = settingsPanel.previewEvents()->size();
+                const auto now = juce::Time::getCurrentTime();
+                const auto mouse = juce::Desktop::getInstance().getMainMouseSource();
+                const juce::Point<float> start {20.0f, 290.0f}, end {510.0f, 35.0f};
+                auto* view = workMatrix.get();
+                view->mouseDown ({mouse, start, juce::ModifierKeys::leftButtonModifier,
+                    1.0f, 0.0f, 0.0f, 0.0f, 0.0f, view, view, now, start, now, 1, false});
+                view->mouseDrag ({mouse, end, juce::ModifierKeys::leftButtonModifier,
+                    1.0f, 0.0f, 0.0f, 0.0f, 0.0f, view, view, now, start, now, 1, true});
+                linesOk = click ("Add exclusion line")
+                    && settingsPanel.getParameterListForTest ("fractalExclusionLines").size() == 1
+                    && settingsPanel.previewEvents() != nullptr && ! settingsPanel.previewEvents()->empty()
+                    && settingsPanel.previewEvents()->size() < count
+                    && click ("Clear lines") && settingsPanel.getParameterListForTest ("fractalExclusionLines").isEmpty()
+                    && settingsPanel.previewHashForTest() == beforeLine && click ("Back");
+            }
+            if (! linesOk)
+                std::cout << "FAIL Fractal Scape exclusion-line gestures\n";
             workMatrix.reset();
-            ok = ok && navigationOk;
+            ok = ok && navigationOk && linesOk;
             juce::TemporaryFile fractalRecipe (".json");
             const auto settingsFile = fractalRecipe.getFile();
             bool settingsOk = settingsPanel.setParameterChoice ("mode", "inverse-julia")

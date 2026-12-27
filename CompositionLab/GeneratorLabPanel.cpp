@@ -119,6 +119,7 @@ struct FractalViewport
     double verticalSpan; // Zero links the height to the width.
     int filterClass, filterPalette;
     std::string areaMode;
+    juce::StringArray exclusionLines;
     double areaLeft, areaRight, areaLow, areaHigh;
 };
 
@@ -134,6 +135,30 @@ public:
             addAndMakeVisible (*button);
         for (auto* button : {&panLeft, &panRight, &panUp, &panDown, &zoomOut, &defaultView})
             addAndMakeVisible (*button);
+        addAndMakeVisible (addLine);
+        addAndMakeVisible (clearLines);
+        addLine.setTooltip ("Keep cells to the left of the drag direction");
+        addLine.onClick = [this]
+        {
+            if (pendingArea.isEmpty() || selected == dragEnd || view.exclusionLines.size() >= 16)
+                return;
+            auto next = view;
+            const auto x = [this] (int column) { return juce::String ((double) column / (matrix.columns - 1), 16); };
+            const auto y = [this] (int row) { return juce::String ((double) row / (matrix.rows - 1), 16); };
+            next.exclusionLines.add (x (selected.x) + "," + y (selected.y) + "," + x (dragEnd.x) + "," + y (dragEnd.y));
+            if (update (next))
+            {
+                pendingArea = {};
+                updateControls();
+                repaint();
+            }
+        };
+        clearLines.onClick = [this]
+        {
+            auto next = view;
+            next.exclusionLines.clear();
+            update (next);
+        };
         addAndMakeVisible (details);
         back.onClick = [this]
         {
@@ -231,6 +256,9 @@ public:
         preserve.setBounds (areas.removeFromLeft (108).reduced (2, 0));
         exclude.setBounds (areas.removeFromLeft (108).reduced (2, 0));
         clearArea.setBounds (areas.removeFromLeft (104).reduced (2, 0));
+        auto lineActions = area.removeFromBottom (28);
+        addLine.setBounds (lineActions.removeFromLeft (144).reduced (2, 0));
+        clearLines.setBounds (lineActions.removeFromLeft (108).reduced (2, 0));
         auto navigation = area.removeFromBottom (28);
         for (auto* button : {&panLeft, &panRight, &panUp, &panDown})
             button->setBounds (navigation.removeFromLeft (64).reduced (2, 0));
@@ -279,6 +307,33 @@ public:
                 g.drawRect (juce::Rectangle<int>::leftTopRightBottom (
                     corner.getX(), opposite.getY(), opposite.getRight(), corner.getBottom()), 2);
         }
+        const auto matrixPoint = [this] (double x, double y)
+        {
+            const auto first = cellBounds ({0, 0}).getCentre().toFloat();
+            const auto last = cellBounds ({matrix.columns - 1, matrix.rows - 1}).getCentre().toFloat();
+            return juce::Point<float> {first.x + (float) x * (last.x - first.x),
+                                       first.y + (float) y * (last.y - first.y)};
+        };
+        g.setColour (juce::Colours::white);
+        for (const auto& [x1, y1, x2, y2] : matrix.exclusionLines)
+            g.drawArrow ({matrixPoint (x1, y1), matrixPoint (x2, y2)}, 1.5f, 7.0f, 9.0f);
+        if (selected.x >= 0)
+        {
+            g.setColour (juce::Colours::white);
+            g.drawRect (cellBounds (selected), 2);
+        }
+        if (view.areaMode != "all")
+        {
+            const auto corner = cellBounds ({(int) std::ceil (view.areaLeft * (matrix.columns - 1) - 1e-10),
+                                            (int) std::ceil (view.areaLow * (matrix.rows - 1) - 1e-10)});
+            const auto opposite = cellBounds ({(int) std::floor (view.areaRight * (matrix.columns - 1) + 1e-10),
+                                              (int) std::floor (view.areaHigh * (matrix.rows - 1) + 1e-10)});
+            g.setColour (view.areaMode == "preserve" ? juce::Colour (0xff86dba7)
+                                                     : juce::Colour (0xfffba88f));
+            if (opposite.getRight() > corner.getX() && corner.getBottom() > opposite.getY())
+                g.drawRect (juce::Rectangle<int>::leftTopRightBottom (
+                    corner.getX(), opposite.getY(), opposite.getRight(), corner.getBottom()), 2);
+        }
         if (! pendingArea.isEmpty())
         {
             const auto corner = cellBounds (pendingArea.getPosition());
@@ -303,6 +358,7 @@ public:
         if (selected.x < 0 || ! grid.contains (event.getMouseDownPosition()))
             return;
         const auto end = cellAt (event.getPosition());
+        dragEnd = end;
         const auto left = std::min (selected.x, end.x);
         const auto low = std::min (selected.y, end.y);
         pendingArea = {left, low, std::abs (selected.x - end.x) + 1,
@@ -432,6 +488,8 @@ private:
         preserve.setEnabled (! pendingArea.isEmpty());
         exclude.setEnabled (! pendingArea.isEmpty());
         clearArea.setEnabled (view.areaMode != "all");
+        addLine.setEnabled (! pendingArea.isEmpty() && selected != dragEnd && view.exclusionLines.size() < 16);
+        clearLines.setEnabled (! view.exclusionLines.isEmpty());
         const auto mode = view.mode == "mandelbrot" ? "Mandelbrot"
                           : view.mode == "julia" ? "Julia" : "Inverse Julia";
         const auto filter = view.filterClass < 0 ? juce::String()
@@ -458,11 +516,14 @@ private:
     FractalViewport view;
     std::function<Matrix (const FractalViewport&)> rebuild;
     std::vector<FractalViewport> history;
+    juce::Point<int> dragEnd {-1, -1};
     juce::Point<int> selected {-1, -1};
     juce::Rectangle<int> grid;
     juce::Rectangle<int> pendingArea;
     juce::TextButton back {"Back"};
     juce::TextButton zoom {"Zoom in"};
+    juce::TextButton addLine {"Add exclusion line"};
+    juce::TextButton clearLines {"Clear lines"};
     juce::TextButton zoomOut {"Zoom out"};
     juce::TextButton panLeft {"Left"};
     juce::TextButton panRight {"Right"};
@@ -2084,6 +2145,7 @@ std::unique_ptr<juce::Component> GeneratorLabPanel::makeFractalMatrix()
                                  (int) params.at ("matrixClass").integer,
                                  params.at ("matrixMaterials").boolean ? (int) params.at ("matrixPalette").integer : -1,
                                  params.at ("fractalArea").text,
+                                 splitListItems (juce::String (params.at ("fractalExclusionLines").text), ';'),
                                  params.at ("areaLeft").number, params.at ("areaRight").number,
                                  params.at ("areaLow").number, params.at ("areaHigh").number};
     const auto safe = juce::Component::SafePointer<GeneratorLabPanel> (this);
@@ -2104,6 +2166,7 @@ std::unique_ptr<juce::Component> GeneratorLabPanel::makeFractalMatrix()
             safe->setParameterNumber ("matrixClass", next.filterClass, false);
             safe->setParameterNumber ("matrixPalette", next.filterPalette, false);
             safe->setParameterChoice ("fractalArea", juce::String (next.areaMode), false);
+            safe->setParameterList ("fractalExclusionLines", next.exclusionLines, false);
             safe->setParameterNumber ("areaLeft", next.areaLeft, false);
             safe->setParameterNumber ("areaRight", next.areaRight, false);
             safe->setParameterNumber ("areaLow", next.areaLow, false);
