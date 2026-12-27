@@ -119,6 +119,7 @@ struct FractalViewport
     double verticalSpan; // Zero links the height to the width.
     int filterClass, filterPalette;
     std::string areaMode;
+    juce::StringArray paletteIds;
     juce::StringArray exclusionLines;
     double areaLeft, areaRight, areaLow, areaHigh;
 };
@@ -131,7 +132,7 @@ public:
                        std::function<Matrix (const FractalViewport&)> redraw)
         : matrix (std::move (initial)), view (std::move (viewport)), rebuild (std::move (redraw))
     {
-        for (auto* button : {&back, &zoom, &julia, &isolate, &unfilter, &preserve, &exclude, &clearArea})
+        for (auto* button : {&back, &zoom, &julia, &isolate, &unfilter, &preserve, &exclude, &clearArea, &togglePalette})
             addAndMakeVisible (*button);
         for (auto* button : {&panLeft, &panRight, &panUp, &panDown, &zoomOut, &defaultView})
             addAndMakeVisible (*button);
@@ -210,6 +211,7 @@ public:
             next.y = 0.0;
             next.filterClass = -1;
             next.filterPalette = -1;
+            next.paletteIds.clear();
             navigate (std::move (next));
         };
         isolate.onClick = [this]
@@ -218,6 +220,26 @@ public:
             const auto& sample = cell (selected);
             next.filterClass = sample.paletteIndex < 0 ? sample.sourceClass : -1;
             next.filterPalette = sample.paletteIndex;
+            next.paletteIds.clear();
+            update (next);
+        };
+        togglePalette.onClick = [this]
+        {
+            if (selected.x < 0)
+                return;
+            const auto id = cell (selected).paletteIndex;
+            if (id < 0)
+                return;
+            auto next = view;
+            if (next.paletteIds.isEmpty() && next.filterPalette >= 0)
+                next.paletteIds.add (juce::String (next.filterPalette));
+            next.filterPalette = -1;
+            next.filterClass = -1;
+            const juce::String item (id);
+            if (next.paletteIds.contains (item))
+                next.paletteIds.removeString (item);
+            else
+                next.paletteIds.add (item);
             update (next);
         };
         unfilter.onClick = [this]
@@ -225,6 +247,7 @@ public:
             auto next = view;
             next.filterClass = -1;
             next.filterPalette = -1;
+            next.paletteIds.clear();
             update (next);
         };
         preserve.onClick = [this] { applyArea ("preserve"); };
@@ -256,6 +279,7 @@ public:
         preserve.setBounds (areas.removeFromLeft (108).reduced (2, 0));
         exclude.setBounds (areas.removeFromLeft (108).reduced (2, 0));
         clearArea.setBounds (areas.removeFromLeft (104).reduced (2, 0));
+        togglePalette.setBounds (areas.removeFromLeft (144).reduced (2, 0));
         auto lineActions = area.removeFromBottom (28);
         addLine.setBounds (lineActions.removeFromLeft (144).reduced (2, 0));
         clearLines.setBounds (lineActions.removeFromLeft (108).reduced (2, 0));
@@ -480,11 +504,16 @@ private:
         julia.setEnabled (picked && inRange && view.mode == "mandelbrot");
         const auto sample = picked ? cell (selected) : Matrix::Cell {};
         const bool usesPalette = sample.paletteIndex >= 0;
+        const auto id = juce::String (sample.paletteIndex);
+        const bool inPalette = view.paletteIds.isEmpty() ? view.filterPalette == sample.paletteIndex
+                                                        : view.paletteIds.contains (id);
+        togglePalette.setEnabled (usesPalette);
+        togglePalette.setButtonText (usesPalette && inPalette ? "Remove palette ID" : "Add palette ID");
         isolate.setButtonText (usesPalette ? "Keep palette ID" : "Keep this class");
         isolate.setEnabled (sample.sourceClass >= 0
-                            && (usesPalette ? sample.paletteIndex != view.filterPalette || view.filterClass >= 0
+                            && (usesPalette ? sample.paletteIndex != view.filterPalette || view.filterClass >= 0 || ! view.paletteIds.isEmpty()
                                             : sample.sourceClass != view.filterClass));
-        unfilter.setEnabled (view.filterClass >= 0 || view.filterPalette >= 0);
+        unfilter.setEnabled (view.filterClass >= 0 || view.filterPalette >= 0 || ! view.paletteIds.isEmpty());
         preserve.setEnabled (! pendingArea.isEmpty());
         exclude.setEnabled (! pendingArea.isEmpty());
         clearArea.setEnabled (view.areaMode != "all");
@@ -495,7 +524,9 @@ private:
         const auto filter = view.filterClass < 0 ? juce::String()
                                                  : " · Class " + juce::String (view.filterClass);
         juce::String message = juce::String (mode) + filter;
-        if (view.filterPalette >= 0)
+        if (! view.paletteIds.isEmpty())
+            message << " · Palette " << view.paletteIds.joinIntoString (", ");
+        else if (view.filterPalette >= 0)
             message << " · Palette " << view.filterPalette;
         if (! pendingArea.isEmpty())
             message << " · " << pendingArea.getWidth() << " × " << pendingArea.getHeight() << " cells";
@@ -522,6 +553,7 @@ private:
     juce::Rectangle<int> pendingArea;
     juce::TextButton back {"Back"};
     juce::TextButton zoom {"Zoom in"};
+    juce::TextButton togglePalette {"Add palette ID"};
     juce::TextButton addLine {"Add exclusion line"};
     juce::TextButton clearLines {"Clear lines"};
     juce::TextButton zoomOut {"Zoom out"};
@@ -2139,12 +2171,17 @@ std::unique_ptr<juce::Component> GeneratorLabPanel::makeFractalMatrix()
         return {};
 
     const auto params = collectParams();
+    juce::StringArray paletteIds;
+    if (params.at ("matrixMaterials").boolean)
+        for (const auto& entry : splitListItems (juce::String (params.at ("matrixPaletteIds").text), ','))
+            paletteIds.addIfNotAlreadyThere (juce::String (entry.getIntValue()));
     FractalViewport initialView {matrix.mode, matrix.centreX, matrix.centreY, matrix.span,
                                  params.at ("juliaReal").number, params.at ("juliaImag").number,
                                  params.at ("fractalVerticalSpan").number,
                                  (int) params.at ("matrixClass").integer,
                                  params.at ("matrixMaterials").boolean ? (int) params.at ("matrixPalette").integer : -1,
                                  params.at ("fractalArea").text,
+                                 std::move (paletteIds),
                                  splitListItems (juce::String (params.at ("fractalExclusionLines").text), ';'),
                                  params.at ("areaLeft").number, params.at ("areaRight").number,
                                  params.at ("areaLow").number, params.at ("areaHigh").number};
@@ -2166,6 +2203,7 @@ std::unique_ptr<juce::Component> GeneratorLabPanel::makeFractalMatrix()
             safe->setParameterNumber ("matrixClass", next.filterClass, false);
             safe->setParameterNumber ("matrixPalette", next.filterPalette, false);
             safe->setParameterChoice ("fractalArea", juce::String (next.areaMode), false);
+            safe->setParameterList ("matrixPaletteIds", next.paletteIds, false);
             safe->setParameterList ("fractalExclusionLines", next.exclusionLines, false);
             safe->setParameterNumber ("areaLeft", next.areaLeft, false);
             safe->setParameterNumber ("areaRight", next.areaRight, false);

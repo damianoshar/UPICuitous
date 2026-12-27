@@ -1611,6 +1611,21 @@ public:
                  && oneColour.material.events.size() < mapped.material.events.size()
                  && std::all_of (oneColour.material.events.begin(), oneColour.material.events.end(),
                                  [] (const auto& event) { return event.materialId == 20; });
+            const auto nextColour = std::find_if (transferredIds.begin(), transferredIds.end(),
+                                                [] (int palette) { return palette != 20; });
+            if (nextColour != transferredIds.end())
+            {
+                const int otherId = *nextColour;
+                paletteRecipe["matrixPaletteIds"] = GeneratorParam::makeText (std::to_string (otherId));
+                const auto group = FractalScapeGenerator().generate (paletteRecipe, 0);
+                ok = ok && group.success
+                    && group.material.events.size() == (size_t) std::count (transferredIds.begin(), transferredIds.end(), otherId);
+            }
+            else
+                ok = false;
+            paletteRecipe["matrixPaletteIds"] = GeneratorParam::makeText ("128");
+            ok = ok && ! FractalScapeGenerator().generate (paletteRecipe, 0).success;
+            paletteRecipe.erase ("matrixPaletteIds");
             paletteRecipe["paletteLast"] = GeneratorParam::makeInteger (19);
             ok = ok && ! FractalScapeGenerator().generate (paletteRecipe, 0).success;
 
@@ -1778,6 +1793,56 @@ public:
                 std::cout << "FAIL Fractal Scape exclusion-line gestures\n";
             workMatrix.reset();
             ok = ok && navigationOk && linesOk;
+            bool paletteOk = settingsPanel.setParameterNumber ("fractalVerticalSpan", 0)
+                && settingsPanel.setParameterNumber ("centreX", -0.5)
+                && settingsPanel.setParameterNumber ("centreY", 0)
+                && settingsPanel.setParameterBoolean ("matrixMaterials", true)
+                && settingsPanel.setParameterNumber ("paletteFirst", 20)
+                && settingsPanel.setParameterNumber ("paletteLast", 31);
+            workMatrix = settingsPanel.makeFractalMatrixForTest();
+            if (paletteOk && workMatrix != nullptr && nextColour != transferredIds.end())
+            {
+                workMatrix->setSize (530, 454);
+                const auto pick = [&] (int palette)
+                {
+                    const auto& cells = mapped.fractalMatrix.cells;
+                    const auto found = std::find_if (cells.begin(), cells.end(),
+                        [palette] (const auto& cell) { return cell.paletteIndex == palette; });
+                    if (found == cells.end())
+                        return false;
+                    const auto index = static_cast<int> (found - cells.begin());
+                    const auto x = index % matrix.columns;
+                    const auto y = index / matrix.columns;
+                    const juce::Point<float> point {12.0f + (x + 0.5f) * 506.0f / matrix.columns,
+                        324.0f - (y + 0.5f) * 280.0f / matrix.rows};
+                    const auto mouse = juce::Desktop::getInstance().getMainMouseSource();
+                    const auto now = juce::Time::getCurrentTime();
+                    auto* view = workMatrix.get();
+                    view->mouseDown ({mouse, point, juce::ModifierKeys::leftButtonModifier,
+                        1.0f, 0.0f, 0.0f, 0.0f, 0.0f, view, view, now, point, now, 1, false});
+                    return true;
+                };
+                const auto beforePalette = settingsPanel.previewHashForTest();
+                const int other = *nextColour;
+                paletteOk = pick (20) && click ("Keep palette ID")
+                    && pick (other) && click ("Add palette ID")
+                    && settingsPanel.getParameterListForTest ("matrixPaletteIds") == juce::StringArray {"20", juce::String (other)}
+                    && settingsPanel.previewEvents() != nullptr
+                    && settingsPanel.previewEvents()->size() == (size_t) std::count_if (
+                        transferredIds.begin(), transferredIds.end(), [other] (int id) { return id == 20 || id == other; })
+                    && click ("Remove palette ID")
+                    && settingsPanel.getParameterListForTest ("matrixPaletteIds") == juce::StringArray {"20"}
+                    && click ("Clear class filter") && settingsPanel.previewHashForTest() == beforePalette;
+            }
+            else
+                paletteOk = false;
+            if (! paletteOk)
+                std::cout << "FAIL Fractal Scape palette group controls\n";
+            workMatrix.reset();
+            ok = ok && paletteOk;
+            settingsPanel.selectGenerator ("l-system");
+            settingsPanel.selectGenerator ("fractal-scape");
+            settingsPanel.setParameterNumber ("fractalVerticalSpan", 1.5);
             juce::TemporaryFile fractalRecipe (".json");
             const auto settingsFile = fractalRecipe.getFile();
             bool settingsOk = settingsPanel.setParameterChoice ("mode", "inverse-julia")
