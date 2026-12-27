@@ -869,7 +869,7 @@ juce::String ScoreView::eventText (const guerrero::MusicalEvent& event) const
 
     if (const auto address = positionAtBeat (event.voiceId, event.startTime))
     {
-        s << "  m" << ((int) address->measure + 1) << " b" << (int) address->beat + 1
+        s << "  m" << composition->measureNumber (address->measure) << " b" << (int) address->beat + 1
           << " figu " << (int) address->subdivisions
           << " pos " << (int) address->subdivision + 1;
     }
@@ -1079,7 +1079,7 @@ void ScoreView::paint (juce::Graphics& g)
             {
                 g.setColour (juce::Colour (0xffaeb4c4));
                 g.setFont (juce::Font (juce::FontOptions (12.0f)));
-                g.drawText ("m" + juce::String ((int) i + 1),
+                g.drawText ("m" + juce::String (composition->measureNumber ((std::uint32_t) i)),
                             (int) x + 2, (int) plot.getY() + 2, 40, 14,
                             juce::Justification::centredLeft, false);
             }

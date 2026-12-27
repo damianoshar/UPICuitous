@@ -3393,6 +3393,55 @@ public:
             return;
         }
 
+        if (args.contains ("--first-measure-check"))
+        {
+            guerrero::Composition score;
+            guerrero::MusicalEvent note;
+            note.id = 1;
+            note.voiceId = 1;
+            note.startTime = {1, 1};
+            note.duration = {4, 1};
+            note.pitch = guerrero::QuarterTonePitch {80};
+            score.events.push_back (note);
+            upic::GuerreroDocument document;
+            document.setComposition (score);
+            auto lab = std::make_unique<CompositionLabComponent>();
+            lab->setDocument (&document);
+            auto& view = lab->scoreViewForTest();
+            view.setSize (600, 300);
+            const auto beforeImage = view.createComponentSnapshot (view.getLocalBounds());
+            const auto beforeSlot = view.positionForSlot (1, 1);
+            const auto priorIdentity = document.identity();
+            const auto priorUndo = document.undoCount();
+            bool ok = lab->setFirstMeasureForTest ("32") && document.identity() != priorIdentity
+                && ! lab->setFirstMeasureForTest ("0") && ! lab->setFirstMeasureForTest ("12.5")
+                && lab->setFirstMeasureForTest ("32") && document.undoCount() == priorUndo + 1;
+            const auto afterImage = view.createComponentSnapshot (view.getLocalBounds());
+            bool painted = false;
+            for (int y = 8; y < 28; ++y)
+                for (int x = 8; x < 74; ++x)
+                    painted = painted || beforeImage.getPixelAt (x, y) != afterImage.getPixelAt (x, y);
+            const auto slot = view.positionForSlot (1, 1);
+            const auto saved = guerrero::saveComposition (document.composition());
+            const auto loaded = guerrero::loadComposition (saved.text);
+            const auto xml = guerrero::exportCompositionMusicXml (document.composition());
+            const auto legacy = guerrero::loadComposition (guerrero::saveComposition (score).text);
+            ok = ok && painted && beforeSlot && slot && beforeSlot->start == slot->start
+                && beforeSlot->duration == slot->duration && lab->jumpToSlotForTest (1, 1)
+                && lab->statusTextForTest().contains ("measure 32")
+                && saved.success && loaded.success && loaded.composition.firstMeasureNumber == 32
+                && legacy.success && legacy.composition.firstMeasureNumber == 1
+                && xml.success && xml.text.find ("<measure number=\"32\">") != std::string::npos
+                && xml.text.find ("<measure number=\"33\">") != std::string::npos
+                && document.undo() && document.identity() == priorIdentity
+                && document.redo() && document.composition().firstMeasureNumber == 32;
+            std::cout << (ok ? "First measure: score ruler, slot, MusicXML, persistence and history"
+                             : "FAIL first measure numbering") << '\n';
+            setApplicationReturnValue (ok ? 0 : 1);
+            quit();
+            return;
+        }
+
         if (args.contains ("--staff-guide-check"))
         {
             using guerrero::RationalBeatTime;

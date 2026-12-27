@@ -182,6 +182,11 @@ namespace upic
 
             h.text (c.name);
             h.integer (c.version);
+            if (c.firstMeasureNumber != 1)
+            {
+                h.text ("firstMeasureNumber");
+                h.integer (c.firstMeasureNumber);
+            }
             h.integer (c.seed);
 
             h.integer ((std::uint64_t) c.envelopes.size());

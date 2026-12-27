@@ -225,6 +225,7 @@ public:
     bool insertAtSlotForTest (guerrero::VoiceId voice, std::uint32_t slot,
                               std::uint32_t length, int pitch)
     { return insertAtSlot (voice, slot, length, pitch, 0, 0.8); }
+    bool setFirstMeasureForTest (const juce::String& text) { return setFirstMeasure (text); }
     bool copyScoreSelectionForTest() { return copyScoreSelection(); }
     bool pasteScoreAtSlotForTest (guerrero::VoiceId voice, std::uint32_t slot,
                                   std::optional<int> pitch = {})
@@ -343,6 +344,8 @@ private:
                         const juce::String& materials = {});
     bool commitScorePosition();
     bool jumpToSlot (guerrero::VoiceId voice, std::uint32_t slot);
+    void showFirstMeasureEditor();
+    bool setFirstMeasure (const juce::String& text);
     void showInsertAtSlot();
     bool insertAtSlot (guerrero::VoiceId voice, std::uint32_t slot, std::uint32_t length,
                        int pitch, guerrero::MaterialId material, double dynamics);
@@ -403,6 +406,7 @@ private:
     compositionlab::ui::LabNumberField positionSlotField {
         "Slot", 1.0, (double) std::numeric_limits<std::uint32_t>::max(), 1.0, 0};
     juce::TextButton jumpSlotButton {"Go to slot"};
+    juce::TextButton firstMeasureButton {"First measure..."};
     juce::TextButton insertSlotButton {"Insert note..."};
     juce::TextButton copyScoreButton {"Copy"};
     juce::TextButton pasteScoreButton {"Paste"};

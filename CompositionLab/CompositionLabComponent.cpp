@@ -912,6 +912,8 @@ CompositionLabComponent::CompositionLabComponent()
             jumpToSlot ((guerrero::VoiceId) positionVoiceField.getValue(),
                         (std::uint32_t) positionSlotField.getValue());
     };
+    firstMeasureButton.onClick = [this] { showFirstMeasureEditor(); };
+    addLab (firstMeasureButton);
     insertSlotButton.onClick = [this] { showInsertAtSlot(); };
     copyScoreButton.setEnabled (false);
     pasteScoreButton.setEnabled (false);
@@ -1717,8 +1719,9 @@ void CompositionLabComponent::refreshMeasureBoxes()
     const int count = juce::jmax (1, (int) measureBeatStarts.size() - 1);
     for (int i = 1; i <= count; ++i)
     {
-        startMeasureBox.addItem ("m" + juce::String (i), i);
-        endMeasureBox.addItem ("m" + juce::String (i), i);
+        const auto label = "m" + juce::String (composition.measureNumber (static_cast<std::uint32_t> (i - 1)));
+        startMeasureBox.addItem (label, i);
+        endMeasureBox.addItem (label, i);
     }
     startMeasureBox.setSelectedId (1, juce::dontSendNotification);
     endMeasureBox.setSelectedId (count, juce::dontSendNotification);
@@ -2754,11 +2757,63 @@ bool CompositionLabComponent::jumpToSlot (guerrero::VoiceId voice, std::uint32_t
     scoreView.moveEditCursor (*position);
     status.setText ("Voice " + juce::String ((juce::int64) voice)
                         + ", slot " + juce::String ((juce::int64) slot)
-                        + " · measure " + juce::String ((int) position->measure + 1)
+                        + " · measure " + juce::String (document->composition().measureNumber (position->measure))
                         + ", beat " + juce::String ((int) position->beat + 1)
                         + ", position " + juce::String ((int) position->subdivision + 1)
                         + "/" + juce::String ((int) position->subdivisions),
                     juce::dontSendNotification);
+    return true;
+}
+
+void CompositionLabComponent::showFirstMeasureEditor()
+{
+    if (! hasComposition())
+        return;
+    auto* window = new juce::AlertWindow ("First measure number",
+        "Set the starting bar number for this score and its MusicXML export.",
+        juce::MessageBoxIconType::NoIcon, this);
+    window->addTextEditor ("number", juce::String (document->composition().firstMeasureNumber), "Number");
+    window->addButton ("Apply", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    window->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    const auto safe = juce::Component::SafePointer<CompositionLabComponent> (this);
+    const auto dialog = juce::Component::SafePointer<juce::AlertWindow> (window);
+    auto* openedDocument = document;
+    const auto identity = document->identity();
+    window->enterModalState (true, juce::ModalCallbackFunction::create (
+        [safe, dialog, openedDocument, identity] (int result)
+        {
+            if (result == 1 && safe != nullptr && dialog != nullptr && safe->hasComposition()
+                && safe->document == openedDocument && safe->document->identity() == identity)
+                safe->setFirstMeasure (dialog->getTextEditorContents ("number"));
+        }), true);
+}
+
+bool CompositionLabComponent::setFirstMeasure (const juce::String& text)
+{
+    if (! hasComposition())
+        return false;
+    const auto value = text.trim();
+    constexpr auto maxNumber = guerrero::limits::kMaxFirstMeasureNumber;
+    const int number = value.length() <= juce::String (maxNumber).length()
+        && value.containsOnly ("0123456789") ? value.getIntValue() : 0;
+    if (number < 1 || number > (int) maxNumber)
+    {
+        status.setText ("Enter a first measure number from 1 to " + juce::String (maxNumber) + ".",
+                        juce::dontSendNotification);
+        return false;
+    }
+    auto& composition = document->composition();
+    if (composition.firstMeasureNumber == (std::uint32_t) number)
+        return true;
+    composition.firstMeasureNumber = (std::uint32_t) number;
+    if (! recordDocumentChange ("Set first measure number"))
+        return false;
+    const int start = startMeasureBox.getSelectedId();
+    const int end = endMeasureBox.getSelectedId();
+    refreshMeasureBoxes();
+    startMeasureBox.setSelectedId (start, juce::dontSendNotification);
+    endMeasureBox.setSelectedId (end, juce::dontSendNotification);
+    status.setText ("First measure is now " + juce::String (number) + ".", juce::dontSendNotification);
     return true;
 }
 
@@ -3605,6 +3660,7 @@ void CompositionLabComponent::resized()
             resetViewButton.setBounds (row.take (90));
             positionVoiceField.setBounds (row.take (136, false));
             positionSlotField.setBounds (row.take (149, false));
+            firstMeasureButton.setBounds (row.take (120, false));
             jumpSlotButton.setBounds (row.take (90, false));
             insertSlotButton.setBounds (row.take (104, false));
             copyScoreButton.setBounds (row.take (58, false));
