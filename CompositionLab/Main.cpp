@@ -77,8 +77,11 @@ public:
 
         // Headless acceptance: load a document, print its counts, exit.
         const int check = args.indexOf ("--check");
-        if (check >= 0 && check + 1 < args.size())
+        if (check >= 0)
         {
+            if (! requireCheckFixture (args, check))
+                return;
+
             guerrero::Composition composition;
             juce::String error;
             if (! loadDocumentFile (juce::File (args[check + 1]), composition, error))
@@ -95,8 +98,11 @@ public:
         }
 
         const int scoreCheck = args.indexOf ("--score-check");
-        if (scoreCheck >= 0 && scoreCheck + 1 < args.size())
+        if (scoreCheck >= 0)
         {
+            if (! requireCheckFixture (args, scoreCheck))
+                return;
+
             guerrero::Composition composition;
             juce::String error;
             if (! loadDocumentFile (juce::File (args[scoreCheck + 1]), composition, error))
@@ -113,8 +119,11 @@ public:
         }
 
         const int segmentationCheck = args.indexOf ("--segmentation-check");
-        if (segmentationCheck >= 0 && segmentationCheck + 1 < args.size())
+        if (segmentationCheck >= 0)
         {
+            if (! requireCheckFixture (args, segmentationCheck))
+                return;
+
             guerrero::Composition composition;
             juce::String error;
             if (! loadDocumentFile (juce::File (args[segmentationCheck + 1]),
@@ -191,8 +200,11 @@ public:
         }
 
         const int secondLayerCheck = args.indexOf ("--second-layer-check");
-        if (secondLayerCheck >= 0 && secondLayerCheck + 1 < args.size())
+        if (secondLayerCheck >= 0)
         {
+            if (! requireCheckFixture (args, secondLayerCheck))
+                return;
+
             guerrero::Composition composition;
             juce::String error;
             if (! loadDocumentFile (juce::File (args[secondLayerCheck + 1]),
@@ -390,8 +402,11 @@ public:
         }
 
         const int modulationCheck = args.indexOf ("--modulation-check");
-        if (modulationCheck >= 0 && modulationCheck + 1 < args.size())
+        if (modulationCheck >= 0)
         {
+            if (! requireCheckFixture (args, modulationCheck))
+                return;
+
             guerrero::Composition composition;
             juce::String error;
             if (! loadDocumentFile (juce::File (args[modulationCheck + 1]),
@@ -627,8 +642,11 @@ public:
         }
 
         const int reversePitchCheck = args.indexOf ("--reverse-pitch-check");
-        if (reversePitchCheck >= 0 && reversePitchCheck + 1 < args.size())
+        if (reversePitchCheck >= 0)
         {
+            if (! requireCheckFixture (args, reversePitchCheck))
+                return;
+
             guerrero::Composition composition;
             juce::String error;
             if (! loadDocumentFile (juce::File (args[reversePitchCheck + 1]),
@@ -671,8 +689,11 @@ public:
         }
 
         const int reductionCheck = args.indexOf ("--reduction-check");
-        if (reductionCheck >= 0 && reductionCheck + 1 < args.size())
+        if (reductionCheck >= 0)
         {
+            if (! requireCheckFixture (args, reductionCheck))
+                return;
+
             guerrero::Composition composition;
             juce::String error;
             if (! loadDocumentFile (juce::File (args[reductionCheck + 1]),
@@ -2912,8 +2933,11 @@ public:
         }
 
         const int stationCheck = args.indexOf ("--station-check");
-        if (stationCheck >= 0 && stationCheck + 1 < args.size())
+        if (stationCheck >= 0)
         {
+            if (! requireCheckFixture (args, stationCheck))
+                return;
+
             guerrero::Composition composition;
             juce::String error;
             if (! loadDocumentFile (juce::File (args[stationCheck + 1]),
@@ -3164,8 +3188,11 @@ public:
         }
 
         const int exportCheck = args.indexOf ("--export-check");
-        if (exportCheck >= 0 && exportCheck + 1 < args.size())
+        if (exportCheck >= 0)
         {
+            if (! requireCheckFixture (args, exportCheck))
+                return;
+
             guerrero::Composition composition;
             juce::String error;
             if (! loadDocumentFile (juce::File (args[exportCheck + 1]),
@@ -4016,8 +4043,11 @@ public:
         }
 
         const int midiImportCheck = args.indexOf ("--midi-import-check");
-        if (midiImportCheck >= 0 && midiImportCheck + 1 < args.size())
+        if (midiImportCheck >= 0)
         {
+            if (! requireCheckFixture (args, midiImportCheck))
+                return;
+
             guerrero::Composition composition;
             juce::String error;
             bool ok = loadDocumentFile (juce::File (args[midiImportCheck + 1]),
@@ -5872,6 +5902,18 @@ public:
     };
 
 private:
+    bool requireCheckFixture (const juce::StringArray& args, int flagIndex)
+    {
+        if (flagIndex + 1 < args.size() && args[flagIndex + 1].isNotEmpty()
+            && ! args[flagIndex + 1].startsWith ("--"))
+            return true;
+
+        std::cerr << "Usage: CompositionLab " << args[flagIndex] << " <fixture.json>\n";
+        setApplicationReturnValue (2);
+        quit();
+        return false;
+    }
+
     std::unique_ptr<MainWindow> mainWindow;
 };
 
