@@ -1409,6 +1409,48 @@ public:
             horizontalOk = horizontalOk && ! vertical.success && vertical.error.find ("no horizontal") != std::string::npos
                 && rotated.success && rotated.material.objectPoints.size() == 2;
             ok = ok && horizontalOk;
+            GeneratorLabPanel projection;
+            projection.selectGenerator ("l-system");
+            bool projectionOk = projection.setParameterList ("rules", {})
+                      && projection.setParameterText ("axiom", "F(20)+F?60?PFQF")
+                      && projection.previewEvents() != nullptr && projection.previewEvents()->size() == 4;
+            const auto baseline = projection.previewEvents() != nullptr ? *projection.previewEvents()
+                                                                  : std::vector<guerrero::MusicalEvent> {};
+            const auto spread = [] (const auto& events)
+            {
+                return (events.back().startTime - events.front().startTime).toDouble();
+            };
+            projectionOk = projectionOk && projection.setParameterBoolean ("lsystemFitX", true)
+                 && projection.previewEvents() != nullptr && spread (*projection.previewEvents()) > spread (baseline)
+                 && projection.setParameterNumber ("lsystemRelocateY", 7)
+                 && projection.setParameterNumber ("lsystemLowDynamics", 0.2)
+                 && projection.setParameterNumber ("lsystemHighDynamics", 0.8)
+                 && projection.setParameterBoolean ("lsystemDynamicsZ", true);
+            projectionOk = projectionOk && projection.previewEvents() != nullptr;
+            if (const auto* events = projection.previewEvents(); projectionOk && events != nullptr)
+                for (const auto& event : *events)
+                {
+                    constexpr double expectedLevels[] {0.2, 0.2, 0.5, 0.8};
+                    const auto source = std::find_if (baseline.begin(), baseline.end(), [&] (const auto& original)
+                                                     { return original.id == event.id; });
+                    projectionOk = projectionOk && event.id >= 1 && event.id <= 4 && source != baseline.end()
+                         && event.pitch->value == source->pitch->value + 7
+                         && event.duration == source->duration
+                         && std::abs (event.dynamics - expectedLevels[event.id - 1]) < 1e-10;
+                }
+            projectionOk = projectionOk && projection.setParameterNumber ("lsystemLowDynamics", 0.9)
+                 && projection.statusTextForTest().contains ("ordered Z dynamics")
+                 && projection.setParameterNumber ("lsystemLowDynamics", 0.2)
+                 && projection.setParameterText ("axiom", "FFF")
+                 && projection.setParameterNumber ("lsystemRelocateY", -127)
+                 && projection.previewEvents() != nullptr && projection.previewEvents()->size() == 3
+                 && std::all_of (projection.previewEvents()->begin(), projection.previewEvents()->end(), [] (const auto& event)
+                    {
+                        return event.pitch->value == 0 && std::abs (event.dynamics - 0.5) < 1e-10;
+                    });
+            if (! projectionOk)
+                std::cout << "FAIL L-system time fit, pitch relocation or Z dynamics\n";
+            ok = ok && projectionOk;
             std::cout << (ok ? "L-system geometry: rotation, sizing, clipping, horizontal filtering and 3D exchange"
                              : "FAIL L-system 3D transfer or point export") << '\n';
             setApplicationReturnValue (ok ? 0 : 1);
