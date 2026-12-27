@@ -13,6 +13,7 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <set>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -115,6 +116,7 @@ public:
         return selection;
     }
     void clearSelection();
+    void selectTreeEvents (const std::vector<EventRef>& events, bool isolate);
 
     // The segment chosen in the Lab's segment list: its source/destination
     // bands and the second-layer events it poured are highlighted. 0 = none.
@@ -175,6 +177,7 @@ public:
 
 private:
     bool inSystem (guerrero::VoiceId voice) const;
+    bool eventIsVisible (const guerrero::MusicalEvent& event, bool secondLayer) const;
     bool voiceIsVisible (guerrero::VoiceId voice) const;
     std::optional<RhythmAddress> resolveRhythmAddress (
         guerrero::VoiceId voice, std::uint32_t slot,
@@ -261,6 +264,7 @@ private:
     double viewTimeZoom = 1.0, viewTimeOffset = 0.0;
     double viewPitchZoom = 1.0, viewPitchOffset = 0.0;
     std::vector<EventRef> selection;
+    std::set<std::pair<bool, guerrero::EventId>> treeFilter;
     guerrero::EventId selectedSegmentId = 0;
 
     // Gesture state: one-finger pan/tap/long-press and two-finger pan/pinch.

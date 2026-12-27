@@ -337,6 +337,13 @@ namespace upic
                     h.rational (*r.selectionEnd);
                 }
                 h.integer (r.outputHash);
+                if (! r.affectedEvents.empty())
+                {
+                    h.text ("affectedEvents");
+                    h.integer ((std::uint64_t) r.affectedEvents.size());
+                    for (const auto id : r.affectedEvents)
+                        h.integer (id);
+                }
             }
 
             h.integer ((std::uint64_t) c.modulations.size());
@@ -365,6 +372,13 @@ namespace upic
                 h.text (m.splineKind);
                 h.real (m.tension);
                 h.integer (m.outputHash);
+                if (! m.affectedEvents.empty())
+                {
+                    h.text ("affectedEvents");
+                    h.integer ((std::uint64_t) m.affectedEvents.size());
+                    for (const auto id : m.affectedEvents)
+                        h.integer (id);
+                }
             }
 
             if (! c.voiceInstruments.empty())

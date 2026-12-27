@@ -188,6 +188,8 @@ namespace upic
         uint64_t documentRevision = 0;   // its revision when the arc was baked
         int      projection = 0;         // which projection made it
         bool     frozen = false;         // the projection is kept as it stands
+        uint64_t sourceEventId = 0;      // zero when the arc has no score event link
+        bool     sourceIsSecondLayer = false;
     };
 
     // Which projection made an arc. The kind is what lets a stale projection

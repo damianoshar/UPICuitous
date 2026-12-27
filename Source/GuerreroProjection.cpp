@@ -323,7 +323,7 @@ GuerreroProjectionResult projectCompositionEvents (
     double furthest = 0.0;
     std::string conversionError;
 
-    auto projectEvent = [&] (const guerrero::MusicalEvent& event)
+    auto projectEvent = [&] (const guerrero::MusicalEvent& event, bool secondLayer)
     {
         if (event.isGraceNote())
             return;
@@ -376,6 +376,8 @@ GuerreroProjectionResult projectCompositionEvents (
         arc.points.push_back ({ startSeconds, frequency, pressure });
         arc.points.push_back ({ endSeconds, frequency, pressure });
         arc.intensity = pressure;
+        arc.documentBinding.sourceEventId = event.id;
+        arc.documentBinding.sourceIsSecondLayer = secondLayer;
         result.arcs.push_back (std::move (arc));
         ++result.projectedNotes;
     };
@@ -383,9 +385,9 @@ GuerreroProjectionResult projectCompositionEvents (
     // M42: the lab's second layer is part of the document, so it is projected
     // alongside the main events (same page, same identities/undo transaction).
     for (const auto& event : composition.events)
-        projectEvent (event);
+        projectEvent (event, false);
     for (const auto& event : composition.secondLayer)
-        projectEvent (event);
+        projectEvent (event, true);
 
     if (result.arcs.empty())
     {

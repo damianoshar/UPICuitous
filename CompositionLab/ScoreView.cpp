@@ -31,6 +31,7 @@ void ScoreView::setComposition (const guerrero::Composition* newComposition)
     hoveredEvent = -1;
     if (changed)
     {
+        treeFilter.clear();
         selection.clear();
         editCursor.reset();
         staffHoverX.reset();
@@ -91,7 +92,7 @@ void ScoreView::cacheMonoDynamics()
 
     std::vector<const guerrero::MusicalEvent*> notes;
     for (const auto& event : composition->events)
-        if (event.pitch && ! event.isGraceNote() && voiceIsVisible (event.voiceId)
+        if (event.pitch && ! event.isGraceNote() && eventIsVisible (event, false)
             && guerrero::RationalBeatTime (0, 1) < event.duration)
             notes.push_back (&event);
     std::sort (notes.begin(), notes.end(), [] (const auto* a, const auto* b)
@@ -288,6 +289,26 @@ bool ScoreView::isSelected (bool secondLayer, guerrero::EventId id) const
                         });
 }
 
+void ScoreView::selectTreeEvents (const std::vector<EventRef>& events, bool isolate)
+{
+    treeFilter.clear();
+    if (isolate)
+        for (const auto& event : events)
+            treeFilter.emplace (event.secondLayer, event.id);
+    selection = events;
+    hoveredEvent = -1;
+    cacheMonoDynamics();
+    if (onSelectionChanged)
+        onSelectionChanged();
+    repaint();
+}
+
+bool ScoreView::eventIsVisible (const guerrero::MusicalEvent& event, bool secondLayer) const
+{
+    return voiceIsVisible (event.voiceId)
+        && (treeFilter.empty() || treeFilter.count ({secondLayer, event.id}) != 0);
+}
+
 bool ScoreView::findEventAt (juce::Point<float> pos, bool& secondLayer,
                              int& index) const
 {
@@ -315,7 +336,7 @@ bool ScoreView::findEventAt (juce::Point<float> pos, bool& secondLayer,
         for (int i = (int) composition->secondLayer.size() - 1; i >= 0; --i)
         {
             const auto& event = composition->secondLayer[(size_t) i];
-            if (! voiceIsVisible (event.voiceId))
+            if (! eventIsVisible (event, true))
                 continue;
             if (contains (event))
             {
@@ -328,7 +349,7 @@ bool ScoreView::findEventAt (juce::Point<float> pos, bool& secondLayer,
     for (int i = (int) composition->events.size() - 1; i >= 0; --i)
     {
         const auto& event = composition->events[(size_t) i];
-        if (! voiceIsVisible (event.voiceId))
+        if (! eventIsVisible (event, false))
             continue;
         if (contains (event))
         {
@@ -577,11 +598,11 @@ std::vector<std::pair<int, bool>> ScoreView::verticalStaffNotesAt (guerrero::Rat
     std::set<std::pair<int, bool>> notes;
     if (composition == nullptr)
         return {};
-    const auto collect = [&] (const auto& events)
+    const auto collect = [&] (const auto& events, bool secondLayer)
     {
         for (const auto& event : events)
         {
-            if (! event.pitch || ! voiceIsVisible (event.voiceId) || beat < event.startTime)
+            if (! event.pitch || ! eventIsVisible (event, secondLayer) || beat < event.startTime)
                 continue;
             const bool active = event.isGraceNote()
                 ? showGraceNotes && event.startTime == beat
@@ -594,9 +615,9 @@ std::vector<std::pair<int, bool>> ScoreView::verticalStaffNotesAt (guerrero::Rat
                 notes.emplace (tone.value, spelling);
         }
     };
-    collect (composition->events);
+    collect (composition->events, false);
     if (showSecondLayer)
-        collect (composition->secondLayer);
+        collect (composition->secondLayer, true);
     return {notes.begin(), notes.end()};
 }
 
@@ -943,7 +964,7 @@ void ScoreView::drawStaff (juce::Graphics& g) const
         for (size_t i = 0; i < composition->events.size(); ++i)
         {
             const auto& event = composition->events[i];
-            if (static_cast<int> (event.voiceId) != voice)
+            if (static_cast<int> (event.voiceId) != voice || ! eventIsVisible (event, false))
                 continue;
 
             if (event.isGraceNote())
@@ -1291,7 +1312,7 @@ void ScoreView::paint (juce::Graphics& g)
         for (size_t i = 0; i < composition->events.size(); ++i)
         {
             const auto& event = composition->events[i];
-            if (! voiceIsVisible (event.voiceId))
+            if (! eventIsVisible (event, false))
                 continue;
 
             if (event.isGraceNote())
@@ -1369,7 +1390,7 @@ void ScoreView::paint (juce::Graphics& g)
         };
         for (const auto& event : composition->secondLayer)
         {
-            if (! voiceIsVisible (event.voiceId))
+            if (! eventIsVisible (event, true))
                 continue;
             const bool owned = ownedBySelected (event.id);
             const auto ink = owned ? juce::Colour (0xffffc060)
@@ -1425,7 +1446,7 @@ void ScoreView::paint (juce::Graphics& g)
         }
     }
 
-    if (previewEvents != nullptr)
+    if (previewEvents != nullptr && treeFilter.empty())
     {
         const juce::Colour previewColour (0xffff78c8);
         for (const auto& event : *previewEvents)

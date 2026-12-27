@@ -600,6 +600,11 @@ namespace upic
             o->setProperty ("documentRevision", u64ToString (b.documentRevision));
             o->setProperty ("projection", b.projection);
             o->setProperty ("frozen", b.frozen);
+            if (b.projection == (int) GuerreroProjectionKind::events && b.sourceEventId != 0)
+            {
+                o->setProperty ("sourceEvent", u64ToString (b.sourceEventId));
+                o->setProperty ("sourceIsSecondLayer", b.sourceIsSecondLayer);
+            }
             return juce::var (o);
         }
 
@@ -625,6 +630,14 @@ namespace upic
             // An identity of zero means "the identity could not be computed".
             // Such an arc is not bound: nothing can be said about it.
             if (identity == 0) return b;
+
+            const auto source = readU64 (v, "sourceEvent", b.sourceEventId);
+            const auto layer = readBoolStrict (v, "sourceIsSecondLayer", b.sourceIsSecondLayer);
+            if (source == ReadStatus::Invalid || layer == BoolRead::Invalid
+                || ((source == ReadStatus::Ok) != (layer == BoolRead::Ok))
+                || (source == ReadStatus::Ok
+                    && (kind != (int) GuerreroProjectionKind::events || b.sourceEventId == 0)))
+                return {};
 
             b.bound = true;
             b.documentIdentity = identity;

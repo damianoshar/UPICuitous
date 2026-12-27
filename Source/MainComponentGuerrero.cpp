@@ -12,6 +12,7 @@
 #endif
 
 #include <algorithm>
+#include <set>
 
 //==============================================================================
 // P0.2b: the message-thread half of the audio handoff.
@@ -1139,6 +1140,28 @@ void MainComponent::showLabWorkspace()
         // Phase 4: lab Play/Stop is served by the host's own audio callback;
         // the lab never constructs a second audio device here.
         auto& labUi = labWorkspace->labComponent();
+        labUi.onCompositionTreeSelection = [this] (const auto& events)
+        {
+            std::set<std::pair<bool, std::uint64_t>> selectedEvents;
+            for (const auto& event : events)
+                selectedEvents.emplace (event.secondLayer, event.id);
+            const auto identity = guerreroDocument.identity();
+            std::vector<int> selectedArcs;
+            for (const auto& arc : curPage().arcs)
+            {
+                const auto& binding = arc.documentBinding;
+                if (binding.bound && binding.documentIdentity == identity
+                    && binding.projection == (int) upic::GuerreroProjectionKind::events
+                    && selectedEvents.count ({binding.sourceIsSecondLayer, binding.sourceEventId}) != 0)
+                    selectedArcs.push_back (arc.id);
+            }
+            score.setSelectedArcs (selectedArcs);
+            document.selection().arcSelection = selectedArcs;
+            document.selection().arc = selectedArcs.empty() ? -1 : selectedArcs.front();
+            if (arcListDirty)
+                rebuildArcList();
+            arcListPanel.setSelectedArcs (currentPage, selectedArcs);
+        };
         labUi.onPlayRequested = [this] { toggleLabPlayback(); };
         labUi.onAuditionRequested = [this] (const guerrero::Composition& audition,
                                            guerrero::OfflineRenderTimbre timbre)

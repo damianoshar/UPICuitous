@@ -572,6 +572,13 @@ CompositionLabComponent::CompositionLabComponent()
     addScrollableTab ("3D station", stationPanel);
     addScrollableTab ("Export", exportPanel);
     addScrollableTab ("Voices", voicePanel);
+    addScrollableTab ("Composition", compositionTree);
+    compositionTree.onSelection = [this] (const auto& events, bool isolate)
+    {
+        scoreView.selectTreeEvents (events, isolate);
+        if (onCompositionTreeSelection)
+            onCompositionTreeSelection (events);
+    };
     addLab (tabs);
 
     addLab (startScreen);
@@ -949,6 +956,7 @@ void CompositionLabComponent::setDocument (upic::GuerreroDocument* newDocument)
         stationPanel.setComposition (nullptr);
         exportPanel.setComposition (nullptr);
         voicePanel.setComposition (nullptr);
+        compositionTree.setComposition (nullptr);
         scoreView.setComposition (nullptr);
         refreshScoreSystems();
         refreshMeasureBoxes();
@@ -1017,6 +1025,7 @@ void CompositionLabComponent::syncDocumentViews (bool clearPreview)
     stationPanel.setComposition (&composition);
     exportPanel.setComposition (&composition);
     voicePanel.setComposition (&composition);
+    compositionTree.setComposition (&composition);
     if (clearPreview)
         scoreView.setPreviewEvents (nullptr);
     refreshScoreSystems();
@@ -1324,6 +1333,7 @@ void CompositionLabComponent::layoutTabPages()
         { &stationPanel,    srf::labTabMinContentWidth, 1400 },
         { &exportPanel,     srf::labTabMinContentWidth, 680 },
         { &voicePanel,      srf::labTabMinContentWidth, 340 },
+        { &compositionTree, srf::labTabMinContentWidth, 420 },
     };
     const int count = juce::jmin ((int) tabViewports.size(),
                                   (int) juce::numElementsInArray (pages));
@@ -1780,6 +1790,7 @@ void CompositionLabComponent::refreshAfterEdit()
     if (hasSample && pendingSample.encapsulationSource)
         hasSample = false;
     voicePanel.setComposition (&composition);
+    compositionTree.setComposition (&composition);
     scoreView.setComposition (&composition);
     // A document change clears any preview: the stale pink outline must not
     // look like a second copy of the events that were just edited.

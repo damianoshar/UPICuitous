@@ -1,3 +1,4 @@
+#include "guerrero/core/EventHash.h"
 #include "ReductionPanel.h"
 #include "guerrero/geometry/PointCloudIO.h"
 #include "guerrero/geometry/Station3D.h"
@@ -568,6 +569,7 @@ void ReductionPanel::apply()
         return;
 
     auto record = makeRecord (result);
+    record.affectedEvents = guerrero::changedEventIds (composition->events, result.events);
     composition->events = std::move (result.events);
     composition->reductions.push_back (std::move (record));
     previewActive = false;

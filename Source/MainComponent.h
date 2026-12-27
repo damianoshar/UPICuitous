@@ -2367,6 +2367,7 @@ public:
 #if UPIC_ALLOW_TEST_HOOKS
     // Test hooks for the workspace self-test and --lab-workspace-check.
     LabWorkspace* labWorkspaceForTest() { return labWorkspace.get(); }
+    std::size_t selectedArcCountForTest() { return document.selection().arcSelection.size(); }
     bool isLabWorkspaceActiveForTest() const { return isLabWorkspaceActive(); }
     int  labWorkspaceCreatedCountForTest() const { return labWorkspaceCreatedCount; }
     bool labPlaybackActiveForTest() const { return labPlaybackIsPlaying(); }

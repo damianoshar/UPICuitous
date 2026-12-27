@@ -9,6 +9,7 @@
 #include "PlaybackEngine.h"
 #include "ReductionPanel.h"
 #include "ScoreView.h"
+#include "CompositionTreePanel.h"
 #include "StartScreen.h"
 #include "VoiceDashboardPanel.h"
 #include "Station3DPanel.h"
@@ -271,6 +272,8 @@ public:
     }
 
     // Voice dashboard hooks: select a row and invoke its Delete voice action.
+    std::function<void (const std::vector<ScoreView::EventRef>&)> onCompositionTreeSelection;
+    CompositionTreePanel& compositionTreeForTest() noexcept { return compositionTree; }
     VoiceDashboardPanel& voicePanelForTest() noexcept { return voicePanel; }
     int voiceRowCountForTest() const { return voicePanel.voiceCountForTest(); }
     bool selectVoiceRowForTest (int row) { return voicePanel.selectVoiceRowForTest (row); }
@@ -457,6 +460,7 @@ private:
     ReductionPanel reductionPanel;
     Station3DPanel stationPanel;
     VoiceDashboardPanel voicePanel;
+    CompositionTreePanel compositionTree;
     ExportPanel exportPanel;
     StartScreen startScreen;
     // One scrollable page per tab (vertical always, sideways when narrow),

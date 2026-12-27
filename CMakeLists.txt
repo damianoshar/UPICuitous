@@ -278,6 +278,8 @@ if (UPIC_BUILD_COMPOSITION_LAB AND GUERRERO_AVAILABLE)
     set(UPIC_LAB_UI_SOURCES
         "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/CompositionLabComponent.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/CompositionLabComponent.h"
+        "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/CompositionTreePanel.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/CompositionTreePanel.h"
         "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/CompositionLabDocument.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/CompositionLabDocument.h"
         "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/DocumentHistory.cpp"

@@ -455,6 +455,13 @@ static int checkLabWorkspace (const juce::String&)
                   << " private-engine=" << (noPrivateEngine ? "no" : "FAIL")
                   << '\n';
         ok = ok && labStarted && labAudible && labStopped && auditionOk && noPrivateEngine;
+
+        const auto projectedNotes = component.projectGuerreroEventsForTest();
+        const auto treeSelected = lab.compositionTreeForTest().selectPathForTest (
+            {"Curves and threads", "Notes without a source curve", "Note 20"});
+        const bool linkedArc = projectedNotes == 1 && treeSelected && component.selectedArcCountForTest() == 1;
+        std::cout << "composition tree: projected note selection=" << (linkedArc ? "ok" : "FAIL") << '\n';
+        ok = ok && linkedArc;
     }
 
     std::cout << (ok ? "OK the unified lab workspace shares one document, history and audio owner\n"

@@ -1,3 +1,4 @@
+#include "guerrero/core/EventHash.h"
 #include "ModulationPanel.h"
 
 #include "ScoreColours.h"
@@ -550,8 +551,6 @@ void ModulationPanel::apply()
         return;
     }
 
-    composition->events = result.events;
-
     guerrero::ModulationRecord record;
     record.id = 1;
     for (const auto& existing : composition->modulations)
@@ -572,7 +571,9 @@ void ModulationPanel::apply()
     record.resampleSteps = result.provenance.resampleSteps;
     record.splineKind = result.provenance.splineKind;
     record.tension = result.provenance.tension;
-    composition->modulations.push_back (record);
+    record.affectedEvents = guerrero::changedEventIds (composition->events, result.events);
+    composition->events = result.events;
+    composition->modulations.push_back (std::move (record));
 
     previewActive = false;
     previewResult = {};

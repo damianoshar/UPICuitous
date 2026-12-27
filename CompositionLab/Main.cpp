@@ -43,6 +43,7 @@ juce::int64 processPeakWorkingSet()
 #include "guerrero/core/Modulation.h"
 #include "guerrero/core/OfflineRender.h"
 #include "guerrero/core/Segmentation.h"
+#include "guerrero/core/RhythmicRealization.h"
 #include "guerrero/geometry/Station3D.h"
 #include "guerrero/geometry/PointCloudIO.h"
 #include "guerrero/reduction/Reduction.h"
@@ -511,6 +512,116 @@ public:
                     }
                 }
             }
+            quit();
+            return;
+        }
+
+        if (args.contains ("--composition-tree-check"))
+        {
+            using namespace guerrero;
+            Composition source;
+            EnvelopeCurve lower;
+            lower.id = 1;
+            lower.knots = {{0.0, std::log2 (110.0), 0.6, 0}, {2.0, std::log2 (110.0), 0.6, 0}};
+            source.envelopes.push_back (lower);
+            SeedCurve seed;
+            seed.id = 2;
+            seed.lowerEnvelopeId = lower.id;
+            seed.parentId = lower.id;
+            seed.knots = {{0.0, std::log2 (220.0), 0.6, 0}, {2.0, std::log2 (440.0), 0.6, 0}};
+            source.seeds.push_back (seed);
+            guerrero::Thread thread;
+            thread.id = 3;
+            thread.sourceSeedId = seed.id;
+            thread.parentId = seed.id;
+            thread.voiceId = 1;
+            thread.materialId = 1;
+            thread.knots = seed.knots;
+            source.threads.push_back (thread);
+            thread.id = 4;
+            thread.voiceId = 2;
+            source.threads.push_back (thread);
+
+            constexpr EventId editedSequence = 9007199254740993ULL;
+            constexpr EventId otherSequence = editedSequence + 20;
+            DurationSequence durations;
+            durations.durations = {{1}, {1}, {1}, {1}};
+            const auto realise = [&] (ThreadId id, VoiceId voice, EventId firstId)
+            {
+                return realizeThreadToEvents (source, id, {voice, {{0, {4, 4, 4, 4}}}},
+                                              durations, {firstId, {220.0, 60},
+                                                          {0, 127, InstrumentRangePolicy::Reject}});
+            };
+            const auto line = realise (3, 1, editedSequence);
+            const auto other = realise (4, 2, otherSequence);
+            if (! line.success || ! other.success)
+            {
+                std::cout << "FAIL rhythmic fixture: " << line.error << other.error << '\n';
+                setApplicationReturnValue (1);
+                quit();
+                return;
+            }
+            source.events = line.events;
+            source.events.insert (source.events.end(), other.events.begin(), other.events.end());
+            const auto initial = saveComposition (source);
+            if (! initial.success)
+            {
+                std::cout << "FAIL rhythmic fixture: " << initial.error << '\n';
+                setApplicationReturnValue (1);
+                quit();
+                return;
+            }
+
+            upic::GuerreroDocument document;
+            document.setComposition (source);
+            auto lab = std::make_unique<CompositionLabComponent>();
+            lab->setDocument (&document);
+            auto& modulation = lab->modulationPanelForTest();
+            const auto priorUndoCount = document.undoCount();
+            bool ok = modulation.setOperationForTest ((int) ModulationKind::TransposePitch)
+                && modulation.setAmountForTest (2, false)
+                && modulation.setVoicesForTest ({"1"}) && modulation.hasPreview();
+            modulation.applyForTest();
+            auto& generator = lab->generatorPanelForTest();
+            generator.selectGenerator ("chord-stack");
+            ok = ok && generator.setParameterNumber ("startBeat", 6);
+            generator.sendToDocumentForTest();
+            const auto saved = saveComposition (document.composition());
+            const auto restored = saved.success ? loadComposition (saved.text) : CompositionLoadResult {};
+            ok = ok && document.undoCount() == priorUndoCount + 2 && restored.success
+                && restored.composition.generatorPassages.size() == 1
+                && restored.composition.modulations.size() == 1;
+            if (ok)
+            {
+                const auto& affected = restored.composition.modulations.front().affectedEvents;
+                ok = affected == std::vector<EventId> {editedSequence, editedSequence + 1,
+                                                       editedSequence + 2, editedSequence + 3};
+                document.setComposition (restored.composition);
+                lab->setDocument (&document);
+                const auto identity = document.identity();
+                auto& view = lab->scoreViewForTest();
+                auto& tree = lab->compositionTreeForTest();
+                tree.setIsolationForTest (true);
+                ok = ok && tree.selectPathForTest ({"Curves and threads", "Thread 4"})
+                    && view.selectedEventCount() == 4
+                    && tree.selectPathForTest ({"Rhythmic sequences", "Sequence " + juce::String (std::to_string (editedSequence))})
+                    && view.selectedEventCount() == 4
+                    && tree.selectPathForTest ({"Operations", "Modulation 1, transpose-pitch"})
+                    && view.selectedEventCount() == 4
+                    && view.selectedEvents().front().id == editedSequence
+                    && view.verticalStaffNotesAt ({0, 1}).size() == 1;
+
+                const auto& passage = restored.composition.generatorPassages.front();
+                const auto title = "chord-stack, event " + juce::String (std::to_string (passage.firstEventId));
+                ok = ok && tree.selectPathForTest ({"Generated passages", title})
+                    && view.selectedEventCount() == (int) passage.eventCount
+                    && view.verticalStaffNotesAt ({0, 1}).empty();
+                tree.setIsolationForTest (false);
+                ok = ok && ! view.verticalStaffNotesAt ({0, 1}).empty() && document.identity() == identity;
+            }
+            std::cout << (ok ? "Composition tree: threads, rhythmic sequences, operation notes and saved passages"
+                             : "FAIL composition tree selection, isolation or reload") << '\n';
+            setApplicationReturnValue (ok ? 0 : 1);
             quit();
             return;
         }
@@ -5209,7 +5320,7 @@ public:
 
             // Every tab page scrolls vertically when the panel is short.
             lab.setTabsView (true);
-            for (int tab = 0; tab < 6; ++tab)
+            for (int tab = 0; tab < 7; ++tab)
             {
                 lab.selectTab (tab);
                 auto* viewport = lab.currentTabViewport();
@@ -5228,7 +5339,7 @@ public:
             }
 
             std::cout << (ok ? "layout: Tabs/Grid switch, wrapped rows, grid at 560x420, "
-                               "six vertically scrollable tab pages"
+                               "seven vertically scrollable tab pages"
                              : "FAIL the layout check")
                       << std::endl;
             if (! ok)
