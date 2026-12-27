@@ -60,6 +60,18 @@ public:
     void setPlotPointerForTest (juce::Point<float> point) { plotPointer = point; }
     juce::String pointerPitchText() const;
     juce::String selectedPitchInformation() const;
+    juce::String polyphonySummary() const;
+    using ScoreMatrixColumn = std::pair<guerrero::VoiceId, bool>;
+    struct ScoreMatrixCell
+    {
+        double low = 0.0, high = 0.0;
+        std::size_t count = 0, unmarked = 0;
+        std::size_t rests = 0;
+        std::vector<int> pitches;
+        std::vector<guerrero::RationalBeatTime> durations;
+    };
+    using ScoreMatrixRow = std::map<ScoreMatrixColumn, ScoreMatrixCell>;
+    std::map<guerrero::RationalBeatTime, ScoreMatrixRow> scoreMatrix() const;
     juce::String eventReadoutForTest() const;
     juce::Colour eventColourForTest (const guerrero::MusicalEvent& event) const
     {

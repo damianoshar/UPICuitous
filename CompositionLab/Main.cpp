@@ -3393,6 +3393,74 @@ public:
             return;
         }
 
+        if (args.contains ("--score-matrix-check"))
+        {
+            guerrero::Composition score;
+            guerrero::MusicalEvent note;
+            note.id = 1;
+            note.voiceId = 1;
+            note.startTime = {1, 3};
+            note.duration = {1, 2};
+            note.pitch = guerrero::QuarterTonePitch {80};
+            note.chord = {{90}};
+            note.dynamics = 0.25;
+            score.events.push_back (note);
+            note.id = 2;
+            note.pitch.reset();
+            note.chord.clear();
+            note.duration = {1, 3};
+            score.events.push_back (note);
+            note.id = 3;
+            note.voiceId = 2;
+            note.pitch = guerrero::QuarterTonePitch {100};
+            note.duration = {1, 2};
+            note.dynamics = 0.5;
+            score.secondLayer.push_back (note);
+            note.id = 4;
+            note.voiceId = 1;
+            note.pitch = guerrero::QuarterTonePitch {91};
+            note.duration = {0, 1};
+            note.notationFlags = guerrero::MusicalEvent::kFlagGraceNote
+                               | guerrero::MusicalEvent::kFlagHideDynamicMark;
+            note.dynamics = 0.75;
+            score.events.push_back (note);
+
+            ScoreView view;
+            view.setComposition (&score);
+            view.setShowSecondLayer (true);
+            view.setShowGraceNotes (true);
+            const auto matrix = view.scoreMatrix();
+            bool ok = matrix.size() == 1 && matrix.begin()->first == guerrero::RationalBeatTime (1, 3)
+                && matrix.begin()->second.count ({1, false}) == 1 && matrix.begin()->second.count ({2, true}) == 1;
+            if (ok)
+            {
+                const auto& cell = matrix.begin()->second.at ({1, false});
+                ok = cell.pitches == std::vector<int> {80, 90, 91}
+                    && cell.durations == std::vector<guerrero::RationalBeatTime> {{0, 1}, {1, 3}, {1, 2}}
+                    && cell.rests == 1 && cell.count == 2 && cell.unmarked == 1
+                    && cell.low == 0.25 && cell.high == 0.75;
+            }
+            const auto peak = view.polyphonySummary();
+            ok = ok && peak.contains ("Score peak: 2 events / 3 pitches")
+                && peak.contains ("Voice 1: 1 events / 2 pitches")
+                && peak.contains ("Voice 2: 1 events / 1 pitches");
+            view.setShowSecondLayer (false);
+            view.setShowGraceNotes (false);
+            view.selectTreeEvents ({{false, 1}}, true);
+            const auto filtered = view.scoreMatrix();
+            ok = ok && filtered.size() == 1 && filtered.begin()->second.size() == 1
+                && filtered.begin()->second.begin()->second.pitches == std::vector<int> {80, 90}
+                && filtered.begin()->second.begin()->second.rests == 0
+                && view.polyphonySummary().contains ("Score peak: 1 events / 2 pitches");
+            view.setVoiceFilter (2);
+            ok = ok && view.scoreMatrix().empty() && view.polyphonySummary().isEmpty();
+            std::cout << (ok ? "Score matrices and polyphony: exact times, chords, rests, dynamics and filters"
+                             : "FAIL score matrices or polyphony") << '\n';
+            setApplicationReturnValue (ok ? 0 : 1);
+            quit();
+            return;
+        }
+
         if (args.contains ("--pitch-information-check"))
         {
             guerrero::Composition score;

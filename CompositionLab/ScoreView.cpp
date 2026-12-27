@@ -1,6 +1,8 @@
 #include "ScoreView.h"
 #include "guerrero/core/PieceLimits.h"
 
+#include "guerrero/geometry/Station3D.h"
+
 #include <algorithm>
 #include <cmath>
 #include <queue>
@@ -126,6 +128,89 @@ void ScoreView::cacheMonoDynamics()
                 monoDynamics.emplace (notes[i]->id, active.top().dynamics);
         first = end;
     }
+}
+
+std::map<guerrero::RationalBeatTime, ScoreView::ScoreMatrixRow> ScoreView::scoreMatrix() const
+{
+    std::map<guerrero::RationalBeatTime, ScoreMatrixRow> rows;
+    if (composition == nullptr)
+        return rows;
+    const auto collect = [&] (const auto& events, bool secondLayer)
+    {
+        for (const auto& event : events)
+        {
+            if (! eventIsVisible (event, secondLayer)
+                || (event.isGraceNote() && ! showGraceNotes))
+                continue;
+            auto& cell = rows[event.startTime.canonical()][{event.voiceId, secondLayer}];
+            cell.durations.push_back (event.duration.canonical());
+            if (! event.pitch)
+            {
+                ++cell.rests;
+                continue;
+            }
+            cell.pitches.push_back (event.pitch->value);
+            for (const auto& pitch : event.chord)
+                cell.pitches.push_back (pitch.value);
+            cell.low = cell.count == 0 ? event.dynamics : std::min (cell.low, event.dynamics);
+            cell.high = cell.count == 0 ? event.dynamics : std::max (cell.high, event.dynamics);
+            ++cell.count;
+            if (! event.hasDynamicMark())
+                ++cell.unmarked;
+        }
+    };
+    collect (composition->events, false);
+    if (showSecondLayer)
+        collect (composition->secondLayer, true);
+    const auto sortAndDeduplicate = [] (auto& values)
+    {
+        std::sort (values.begin(), values.end());
+        values.erase (std::unique (values.begin(), values.end()), values.end());
+    };
+    for (auto& row : rows)
+        for (auto& column : row.second)
+        {
+            sortAndDeduplicate (column.second.pitches);
+            sortAndDeduplicate (column.second.durations);
+        }
+    return rows;
+}
+
+juce::String ScoreView::polyphonySummary() const
+{
+    if (composition == nullptr)
+        return {};
+    std::vector<guerrero::MusicalEvent> notes;
+    const auto collect = [&] (const auto& events, bool secondLayer)
+    {
+        for (const auto& event : events)
+        {
+            if (! event.pitch || event.isGraceNote() || ! eventIsVisible (event, secondLayer))
+                continue;
+            auto& note = notes.emplace_back();
+            note.voiceId = event.voiceId;
+            note.startTime = event.startTime;
+            note.duration = event.duration;
+            note.pitch = event.pitch;
+            note.chord = event.chord;
+        }
+    };
+    collect (composition->events, false);
+    if (showSecondLayer)
+        collect (composition->secondLayer, true);
+
+    using namespace guerrero::station;
+    const auto events = polyphonyOf (notes);
+    if (events.eventCount == 0)
+        return {};
+    const auto pitches = polyphonyOf (notes, PolyphonyUnit::Pitches);
+    juce::String result = "Score peak: " + juce::String (events.peakPolyphony)
+        + " events / " + juce::String (pitches.peakPolyphony) + " pitches\n\n";
+    for (size_t i = 0; i < events.voices.size(); ++i)
+        result << "Voice " << juce::String (events.voices[i].voiceId) << ": "
+               << juce::String (events.voices[i].peakPolyphony) << " events / "
+               << juce::String (pitches.voices[i].peakPolyphony) << " pitches\n";
+    return result;
 }
 
 void ScoreView::cacheInferredMesh()

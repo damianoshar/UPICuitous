@@ -19,6 +19,135 @@
 
 namespace {
 
+class ScoreMatrixView final : public juce::Component, private juce::TableListBoxModel
+{
+public:
+    ScoreMatrixView (std::map<guerrero::RationalBeatTime, ScoreView::ScoreMatrixRow> matrix, bool showDynamics)
+    {
+        std::set<ScoreView::ScoreMatrixColumn> found;
+        rows.reserve (matrix.size());
+        for (auto& [onset, cells] : matrix)
+        {
+            for (const auto& entry : cells)
+                found.insert (entry.first);
+            rows.emplace_back (onset, std::move (cells));
+        }
+        columns.assign (found.begin(), found.end());
+
+        view.setName ("Score matrix view");
+        view.addItem ("Pitches", pitches);
+        view.addItem ("Durations", durations);
+        view.addItem ("Dynamics", dynamics);
+        view.setSelectedId (showDynamics ? dynamics : pitches, juce::dontSendNotification);
+        view.onChange = [this] { updateDetails(); table.repaint(); };
+        updateDetails();
+        addAndMakeVisible (view);
+        addAndMakeVisible (details);
+        auto& header = table.getHeader();
+        header.addColumn ("Onset (beats)", 1, 120, 80, -1, juce::TableHeaderComponent::visible);
+        for (size_t i = 0; i < columns.size(); ++i)
+        {
+            const auto [voice, secondLayer] = columns[i];
+            header.addColumn ("Voice " + juce::String (voice) + (secondLayer ? " · L2" : " · L1"),
+                              (int) i + 2, 136, 90, -1,
+                              juce::TableHeaderComponent::visible | juce::TableHeaderComponent::resizable);
+        }
+        table.setModel (this);
+        addAndMakeVisible (table);
+    }
+
+    ~ScoreMatrixView() override { table.setModel (nullptr); }
+
+    void resized() override
+    {
+        auto area = getLocalBounds().reduced (8);
+        auto heading = area.removeFromTop (28);
+        view.setBounds (heading.removeFromLeft (108));
+        details.setBounds (heading.withTrimmedLeft (8));
+        table.setBounds (area);
+    }
+
+private:
+    int getNumRows() override { return (int) rows.size(); }
+
+    void updateDetails()
+    {
+        const auto mode = view.getSelectedId();
+        details.setText (mode == pitches ? "Quarter-tone pitches at each onset."
+                         : mode == durations ? "Exact durations in beats, including rests."
+                         : "Levels at note onsets. * includes an unmarked note.", juce::dontSendNotification);
+    }
+
+    void paintRowBackground (juce::Graphics& g, int row, int, int, bool selected) override
+    {
+        auto colour = table.findColour (juce::ListBox::backgroundColourId);
+        if (row % 2 != 0 || selected)
+            colour = colour.interpolatedWith (table.findColour (juce::ListBox::textColourId), selected ? 0.18f : 0.06f);
+        g.fillAll (colour);
+    }
+
+    static juce::String beatText (const guerrero::RationalBeatTime& time)
+    {
+        auto text = juce::String ((juce::int64) time.numerator);
+        if (time.denominator != 1)
+            text << "/" << (juce::int64) time.denominator;
+        return text;
+    }
+
+    juce::String cellText (int row, int column) const
+    {
+        if (row < 0 || (size_t) row >= rows.size() || column < 1 || (size_t) column > columns.size() + 1)
+            return {};
+        const auto& [onset, cells] = rows[(size_t) row];
+        if (column == 1)
+            return beatText (onset);
+        const auto entry = cells.find (columns[(size_t) column - 2]);
+        if (entry == cells.end())
+            return {};
+        const auto& cell = entry->second;
+        if (view.getSelectedId() == dynamics)
+        {
+            if (cell.count == 0)
+                return {};
+            auto text = juce::String (cell.low, 3);
+            if (cell.low < cell.high)
+                text << "–" << juce::String (cell.high, 3);
+            if (cell.unmarked != 0)
+                text << " *";
+            return text;
+        }
+        juce::StringArray values;
+        if (view.getSelectedId() == pitches)
+        {
+            for (const auto pitch : cell.pitches)
+                values.add (juce::String (pitch));
+            if (cell.rests != 0)
+                values.add ("rest");
+        }
+        else
+        {
+            for (const auto& duration : cell.durations)
+                values.add (beatText (duration));
+        }
+        return values.joinIntoString (", ");
+    }
+
+    juce::String getCellTooltip (int row, int column) override { return cellText (row, column); }
+
+    void paintCell (juce::Graphics& g, int row, int column, int width, int height, bool) override
+    {
+        g.setColour (table.findColour (juce::ListBox::textColourId));
+        g.drawText (cellText (row, column), 6, 0, std::max (0, width - 12), height, juce::Justification::centredLeft);
+    }
+
+    enum { pitches = 1, durations, dynamics };
+    std::vector<std::pair<guerrero::RationalBeatTime, ScoreView::ScoreMatrixRow>> rows;
+    std::vector<ScoreView::ScoreMatrixColumn> columns;
+    juce::ComboBox view;
+    juce::Label details;
+    juce::TableListBox table;
+};
+
 bool readUnsignedPair (const juce::String& token, std::uint32_t& first, std::uint32_t& second)
 {
     const auto text = token.toStdString();
@@ -914,6 +1043,12 @@ CompositionLabComponent::CompositionLabComponent()
             jumpToSlot ((guerrero::VoiceId) positionVoiceField.getValue(),
                         (std::uint32_t) positionSlotField.getValue());
     };
+    dynamicsMatrixButton.onClick = [this] { showScoreMatrix (true); };
+    addLab (dynamicsMatrixButton);
+    scoreMatrixButton.onClick = [this] { showScoreMatrix (false); };
+    addLab (scoreMatrixButton);
+    polyphonyButton.onClick = [this] { showPolyphonyReview(); };
+    addLab (polyphonyButton);
     firstMeasureButton.onClick = [this] { showFirstMeasureEditor(); };
     addLab (firstMeasureButton);
     pitchInformationButton.onClick = [this] { showPitchInformation(); };
@@ -1654,6 +1789,38 @@ void CompositionLabComponent::showTextReport (const juce::String& title, const j
     options.useNativeTitleBar = true;
     options.resizable = true;
     options.launchAsync();
+}
+
+void CompositionLabComponent::showScoreMatrix (bool showDynamics)
+{
+    auto matrix = scoreView.scoreMatrix();
+    if (matrix.empty())
+    {
+        status.setText ("No visible events to review.", juce::dontSendNotification);
+        return;
+    }
+    auto view = std::make_unique<ScoreMatrixView> (std::move (matrix), showDynamics);
+    view->setSize (juce::jlimit (340, 900, getWidth() - 48),
+                   juce::jlimit (220, 640, getHeight() - 48));
+    juce::DialogWindow::LaunchOptions options;
+    options.content.setOwned (view.release());
+    options.dialogTitle = showDynamics ? "Dynamics matrix" : "Total matrix";
+    options.componentToCentreAround = this;
+    options.escapeKeyTriggersCloseButton = true;
+    options.useNativeTitleBar = true;
+    options.resizable = true;
+    options.launchAsync();
+}
+
+void CompositionLabComponent::showPolyphonyReview()
+{
+    const auto report = scoreView.polyphonySummary();
+    if (report.isEmpty())
+    {
+        status.setText ("No visible sounding notes to review.", juce::dontSendNotification);
+        return;
+    }
+    showTextReport ("Score polyphony", report);
 }
 
 void CompositionLabComponent::refreshVoiceFilter()
@@ -3681,6 +3848,9 @@ void CompositionLabComponent::resized()
             resetViewButton.setBounds (row.take (90));
             positionVoiceField.setBounds (row.take (136, false));
             positionSlotField.setBounds (row.take (149, false));
+            scoreMatrixButton.setBounds (row.take (120, false));
+            dynamicsMatrixButton.setBounds (row.take (140, false));
+            polyphonyButton.setBounds (row.take (100, false));
             pitchInformationButton.setBounds (row.take (142, false));
             firstMeasureButton.setBounds (row.take (120, false));
             jumpSlotButton.setBounds (row.take (90, false));

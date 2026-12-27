@@ -315,6 +315,8 @@ private:
     void showSystemEditor (std::uint32_t id);
     void removeSelectedSystem();
     void showCompositionData();
+    void showScoreMatrix (bool showDynamics);
+    void showPolyphonyReview();
     void showPitchInformation();
     void showTextReport (const juce::String& title, const juce::String& text);
     void showInstrumentEditor();
@@ -408,6 +410,9 @@ private:
     compositionlab::ui::LabNumberField positionSlotField {
         "Slot", 1.0, (double) std::numeric_limits<std::uint32_t>::max(), 1.0, 0};
     juce::TextButton jumpSlotButton {"Go to slot"};
+    juce::TextButton scoreMatrixButton {"Total matrix..."};
+    juce::TextButton dynamicsMatrixButton {"Dynamics matrix..."};
+    juce::TextButton polyphonyButton {"Polyphony..."};
     juce::TextButton pitchInformationButton {"Pitch information..."};
     juce::TextButton firstMeasureButton {"First measure..."};
     juce::TextButton insertSlotButton {"Insert note..."};
