@@ -1170,8 +1170,57 @@ public:
                      && station.importObjectForTest (temp.getFile())
                      && station.basePointCountForTest() == 128;
             }
+            bool polygonOk = panel.setParameterChoice ("mode", "point-cloud")
+                && panel.setParameterChoice ("chaosCloudZ", "vertex")
+                && panel.setParameterBoolean ("chaosIterationX", true);
+            const auto* baseCloud = panel.preview();
+            const auto basePoints = baseCloud != nullptr ? baseCloud->objectPoints
+                                                         : std::vector<guerrero::geometry::Point3> {};
+            polygonOk = polygonOk && basePoints.size() == 128
+                && basePoints.front().x == -1.0 && basePoints.back().x == 1.0
+                && std::all_of (basePoints.begin(), basePoints.end(), [] (const auto& p)
+                                { return p.z == -1.0 || p.z == 0.0 || p.z == 1.0; })
+                && panel.setParameterNumber ("chaosCloudScale", 2)
+                && panel.setParameterNumber ("chaosDivX", 2)
+                && panel.setParameterNumber ("chaosDivY", 4)
+                && panel.setParameterNumber ("chaosDivZ", 8)
+                && panel.setParameterNumber ("chaosDelta", 3);
+            const auto* globalCloud = panel.preview();
+            polygonOk = polygonOk && globalCloud && globalCloud->objectPoints.size() == 128
+                && std::equal (basePoints.begin(), basePoints.end(), globalCloud->objectPoints.begin(),
+                    [] (const auto& a, const auto& b)
+                    { return b.x == a.x + 3 && b.y == a.y / 2 + 3 && b.z == a.z / 4 + 3; })
+                && panel.setParameterNumber ("chaosDeltaX", 1)
+                && panel.setParameterNumber ("chaosDeltaY", -2)
+                && panel.setParameterNumber ("chaosDeltaZ", 4)
+                && panel.setParameterChoice ("chaosDeltaMode", "axes");
+            const auto* axisCloud = panel.preview();
+            polygonOk = polygonOk && axisCloud && axisCloud->objectPoints.size() == 128
+                && std::equal (basePoints.begin(), basePoints.end(), axisCloud->objectPoints.begin(),
+                    [] (const auto& a, const auto& b)
+                    { return b.x == a.x + 1 && b.y == a.y / 2 - 2 && b.z == a.z / 4 + 4; })
+                && panel.openObjectForTest() && station.basePointCountForTest() == 128;
+            GeneratorParams polygonRecipe {
+                {"mode", GeneratorParam::makeText ("point-cloud")},
+                {"iterations", GeneratorParam::makeInteger (20000)},
+                {"chaosCloudZ", GeneratorParam::makeText ("iteration")},
+                {"durationBeats", GeneratorParam::makeNumber (0.001)}
+            };
+            const auto denseCloud = engine.generate (polygonRecipe, 17);
+            const auto denseReplay = engine.generate (denseCloud.provenance.params, 17);
+            polygonRecipe["chaosDivX"] = GeneratorParam::makeNumber (0);
+            const auto invalidPolygon = engine.generate (polygonRecipe, 17);
+            polygonOk = polygonOk && denseCloud.success && denseCloud.material.events.empty()
+                && denseCloud.material.objectPoints.size() == 20000
+                && denseCloud.material.objectPoints.front().z == -1.0
+                && denseCloud.material.objectPoints.back().z == 1.0
+                && denseReplay.success && denseReplay.provenance.outputHash == denseCloud.provenance.outputHash
+                && ! invalidPolygon.success && invalidPolygon.material.empty();
             std::cout << (ok ? "IFS: affine maps, seeded replay, sphere and pseudosphere, station and OBJ/PLY"
-                             : "FAIL IFS object generation or station transfer") << '\n';
+                             : "FAIL IFS object generation or station transfer") << '\n'
+                      << (polygonOk ? "Chaos polygon: iteration X, vertex Z, axis division, scale, deltas and station"
+                                    : "FAIL Chaos polygon point cloud") << '\n';
+            ok = ok && polygonOk;
             setApplicationReturnValue (ok ? 0 : 1);
             quit();
             return;

@@ -1766,6 +1766,8 @@ void GeneratorLabPanel::rebuildForGenerator()
                     || spec.key == "lsystemFitXExtent" || spec.key == "lsystemMinY"
                     || spec.key == "lsystemMaxY" || spec.key == "lsystemMinZ" || spec.key == "lsystemMaxZ")
                     interval = 0.001;
+                if (spec.key == "chaosCloudScale" || spec.key.compare (0, 8, "chaosDiv") == 0)
+                    interval = 0.01;
                 if (spec.key.compare (0, 7, "bulbMin") == 0 || spec.key.compare (0, 7, "bulbMax") == 0)
                     interval = 0.001;
                 if (spec.key == "bulbEscape")
@@ -3078,6 +3080,16 @@ void GeneratorLabPanel::leaveMosaic()
     }
 }
 
+namespace
+{
+bool isPolygonCloud (const guerrero::generator::GeneratorResult& result)
+{
+    const auto& params = result.provenance.params;
+    const auto mode = params.find ("mode");
+    return mode != params.end() && mode->second.text == "point-cloud";
+}
+}
+
 void GeneratorLabPanel::chooseObjectFile()
 {
     if (previewScheduler.isPending())
@@ -3089,7 +3101,8 @@ void GeneratorLabPanel::chooseObjectFile()
         return;
     }
     const auto id = selectedId();
-    const auto name = id == "l-system" ? "l-system.obj" : id == "chaos-game" ? "ifs.obj"
+    const auto name = id == "l-system" ? "l-system.obj"
+                    : id == "chaos-game" ? (isPolygonCloud (previewResult) ? "chaos-polygon.obj" : "ifs.obj")
                     : id == "image-contours" ? "image-contours.obj" : "mandelbulb.obj";
     fileChooser = std::make_unique<juce::FileChooser> (
         "Save the 3D object", juce::File (name), "*.obj;*.ply");
@@ -3115,7 +3128,8 @@ bool GeneratorLabPanel::openObject()
         return false;
     }
     const auto id = selectedId();
-    onObjectOpened (points, id == "l-system" ? "L-system" : id == "chaos-game" ? "I.F.S. object"
+    onObjectOpened (points, id == "l-system" ? "L-system"
+                          : id == "chaos-game" ? (isPolygonCloud (previewResult) ? "Chaos polygon" : "I.F.S. object")
                           : id == "image-contours" ? "Image contours" : "Mandelbulb");
     return true;
 }
