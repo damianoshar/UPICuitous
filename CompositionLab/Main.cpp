@@ -1327,6 +1327,24 @@ public:
             }, 0);
             ok = ok && ! oversized.success && oversized.material.empty()
                  && oversized.error.find ("20,000-point limit") != std::string::npos;
+            guerrero::generator::GeneratorParams orientation {
+                {"rules", GeneratorParam::makeText ("")}, {"axiom", GeneratorParam::makeText ("F(90)+AF")},
+                {"graftA", GeneratorParam::makeText ("F")}, {"lsystemOutput", GeneratorParam::makeText ("point-cloud")}
+            };
+            const auto inherited = LSystemGenerator().generate (orientation, 0);
+            orientation["graftRestartAngles"] = GeneratorParam::makeBoolean (true);
+            const auto restarted = LSystemGenerator().generate (orientation, 0);
+            const auto& restartedPoints = restarted.material.objectPoints;
+            orientation["axiom"] = GeneratorParam::makeText ("F(90)+aF");
+            const auto silentGraft = LSystemGenerator().generate (orientation, 0);
+            const auto& silentPoints = silentGraft.material.objectPoints;
+            ok = ok && inherited.success && inherited.material.objectPoints.size() == 4
+                 && std::abs (inherited.material.objectPoints.back().x + 0.2) < 1e-10
+                 && restarted.success && restartedPoints.size() == 4
+                 && std::abs (restartedPoints[2].x) < 1e-10 && std::abs (restartedPoints[2].y - 0.2) < 1e-10
+                 && std::abs (restartedPoints.back().x + 0.1) < 1e-10 && std::abs (restartedPoints.back().y - 0.2) < 1e-10
+                 && silentGraft.success && silentPoints.size() == 4
+                 && silentPoints.back().x == restartedPoints.back().x && silentPoints.back().y == restartedPoints.back().y;
             std::cout << (ok ? "L-system 3D: rotated geometry, silent gaps, filling and OBJ/PLY interchange"
                              : "FAIL L-system 3D transfer or point export") << '\n';
             setApplicationReturnValue (ok ? 0 : 1);
@@ -1486,13 +1504,65 @@ public:
                  && panel.setParameterText ("axiom", "B")
                  && panel.preview() != nullptr && panel.preview()->objectPoints.size() == 6;
 
+            const auto raisedCloud = panel.preview() != nullptr ? panel.preview()->objectPoints
+                                                               : std::vector<guerrero::geometry::Point3> {};
+            ok = ok && panel.setParameterBoolean ("graftDynamicsAtZero", true);
+            const auto* flattened = panel.preview();
+            ok = ok && flattened != nullptr && raisedCloud.size() == 6
+                 && flattened->objectPoints.size() == raisedCloud.size()
+                 && std::equal (raisedCloud.begin(), raisedCloud.end(), flattened->objectPoints.begin(),
+                     [] (const auto& a, const auto& b)
+                     { return a.x == b.x && a.y == b.y && a.z > 0.0 && b.z == 0.0; });
+            const auto flatPoints = flattened != nullptr ? flattened->objectPoints
+                                                         : std::vector<guerrero::geometry::Point3> {};
+            const auto flatHash = panel.previewHashForTest();
+            ok = ok && panel.setParameterNumber ("thetaNoise", 25)
+                 && panel.setParameterNumber ("phiNoise", 15)
+                 && panel.previewHashForTest() == flatHash
+                 && panel.setParameterBoolean ("scoreGraftNoise", true)
+                 && panel.previewHashForTest() != flatHash;
+            const auto noisyHash = panel.previewHashForTest();
+            if (const auto* noisy = panel.preview(); ok && noisy && noisy->objectPoints.size() == flatPoints.size())
+            {
+                const auto distance = [] (const auto& a, const auto& b)
+                { return std::hypot (a.x - b.x, a.y - b.y, a.z - b.z); };
+                for (size_t i = 0; i < flatPoints.size(); ++i)
+                    for (size_t j = i + 1; j < flatPoints.size(); ++j)
+                        ok = ok && std::abs (distance (flatPoints[i], flatPoints[j])
+                               - distance (noisy->objectPoints[i], noisy->objectPoints[j])) < 1e-10;
+            }
+            else
+            {
+                ok = false;
+            }
+            ok = ok && panel.seeGraftForTest (1) && panel.previewHashForTest() == noisyHash
+                 && panel.setParameterBoolean ("scoreGraftNoise", false)
+                 && panel.previewHashForTest() == flatHash;
+            ok = ok && panel.setParameterNumber ("graftScaleA", 0.5)
+                 && panel.previewHashForTest() == flatHash
+                 && panel.setParameterNumber ("graftScaleB", 1.5);
+            const auto* scaled = panel.preview();
+            ok = ok && scaled != nullptr && scaled->objectPoints.size() == flatPoints.size()
+                 && std::equal (flatPoints.begin(), flatPoints.end(), scaled->objectPoints.begin(),
+                     [] (const auto& a, const auto& b)
+                     { return std::abs (b.x - 1.5 * a.x) < 1e-10 && std::abs (b.y - 1.5 * a.y) < 1e-10 && b.z == a.z; })
+                 && panel.setParameterNumber ("graftScaleB", 1);
+            ok = ok && panel.setParameterNumber ("graftScaleB", 1.25)
+                 && panel.saveGeneratorSettingsForTest (graftRecipe.getFile())
+                 && recipeReader.loadGeneratorSettingsForTest (graftRecipe.getFile())
+                 && recipeReader.getParameterNumberForTest ("graftScaleB") == 1.25
+                 && recipeReader.previewHashForTest() == panel.previewHashForTest()
+                 && panel.setParameterNumber ("graftScaleB", 1)
+                 && panel.setParameterChoice ("lsystemOutput", "score")
+                 && panel.previewHashForTest() == frozen;
+
             const auto replay = LSystemGenerator().generate ({
                 {"rules", GeneratorParam::makeText ("")},
                 {"axiom", GeneratorParam::makeText ("B")},
                 {"graftB", GeneratorParam::makeText (captured.joinIntoString ("").toStdString())}
             }, 12345);
             ok = ok && replay.success && replay.provenance.outputHash == frozen;
-            std::cout << (ok ? "From Campos: mixed-layer capture, isolated previews, recipe round-trip and replay"
+            std::cout << (ok ? "From Campos: mixed-layer capture, isolated previews, graft placement, recipes and replay"
                              : "FAIL From Campos score-graft capture or replay") << '\n';
             setApplicationReturnValue (ok ? 0 : 1);
             quit();

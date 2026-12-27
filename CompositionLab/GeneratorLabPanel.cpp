@@ -1404,6 +1404,8 @@ void GeneratorLabPanel::rebuildForGenerator()
                                          std::max (0.001, span / 10.0));
                 if (spec.key == "branchContractor")
                     interval = 0.001; // The reference uses three decimal places (e.g. 0.618).
+                if (spec.key.compare (0, 10, "graftScale") == 0 && spec.key != "graftScale")
+                    interval = 0.01;
                 if (spec.key == "lsystemFillGap")
                     interval = 0.001;
                 if (spec.key.compare (0, 7, "bulbMin") == 0 || spec.key.compare (0, 7, "bulbMax") == 0)
