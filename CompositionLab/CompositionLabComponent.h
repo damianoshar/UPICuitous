@@ -282,6 +282,7 @@ public:
     Station3DPanel& stationPanelForTest() noexcept { return stationPanel; }
     ExportPanel& exportPanelForTest() noexcept { return exportPanel; }
     ScoreView& scoreViewForTest() noexcept { return scoreView; }
+    bool setVoiceInstrumentsForTest (const juce::String& text) { return setVoiceInstruments (text); }
     bool saveScoreSystem (guerrero::ScoreSystem system);
     void selectScoreSystem (std::uint32_t id);
     juce::String compositionData() const;
@@ -307,6 +308,9 @@ private:
     void showSystemEditor (std::uint32_t id);
     void removeSelectedSystem();
     void showCompositionData();
+    void showInstrumentEditor();
+    bool setVoiceInstruments (const juce::String& text);
+    void redrawScore (bool pitches);
     void refreshMeasureBoxes();
     void refreshSegments();
     void refreshEvents();
@@ -440,6 +444,8 @@ private:
     juce::TextButton seeDataButton { "See data..." };
     std::uint32_t selectedSystemId = 0;
     juce::ComboBox colourBox;
+    juce::TextButton editInstrumentsButton {"Instruments…"};
+    juce::TextButton redrawScoreButton {"Redraw score…"};
     juce::ComboBox recentBox;
     juce::Label status;
     ScoreView scoreView;

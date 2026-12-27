@@ -818,11 +818,16 @@ juce::Colour ScoreView::eventColour (const guerrero::MusicalEvent& event,
     if (colourMode == compositionlab::ScoreColourMode::DynamicsMono)
         if (const auto level = monoDynamics.find (event.id); level != monoDynamics.end())
             dynamics = level->second;
+    std::uint32_t instrument = 0;
+    if (colourMode == compositionlab::ScoreColourMode::Instrument && composition != nullptr)
+        if (const auto assigned = composition->voiceInstruments.find (event.voiceId);
+            assigned != composition->voiceInstruments.end())
+            instrument = assigned->second;
     return compositionlab::scoreEventColour (
         colourMode, (int) event.materialId,
         event.pitch.has_value() ? (int) event.pitch->value : -1,
         (int) event.voiceId, dynamics, event.duration.toDouble(),
-        showMaterials, fallback);
+        showMaterials, fallback, instrument);
 }
 
 juce::String ScoreView::eventText (const guerrero::MusicalEvent& event) const
@@ -1367,10 +1372,12 @@ void ScoreView::paint (juce::Graphics& g)
             if (! voiceIsVisible (event.voiceId))
                 continue;
             const bool owned = ownedBySelected (event.id);
+            const auto ink = owned ? juce::Colour (0xffffc060)
+                : colourMode == compositionlab::ScoreColourMode::Instrument ? eventColour (event, layerColour)
+                                                                            : layerColour;
             if (event.isGraceNote())
             {
-                drawGraceNote (g, event, owned ? juce::Colour (0xffffc060) : layerColour,
-                               isSelected (true, event.id));
+                drawGraceNote (g, event, ink, isSelected (true, event.id));
                 continue;
             }
 
@@ -1383,14 +1390,14 @@ void ScoreView::paint (juce::Graphics& g)
                 if (event.pitch.has_value())
                 {
                     const float y = staffY (event.pitch->value, voice, event.prefersFlats());
-                    g.setColour (owned ? juce::Colour (0xffffc060) : layerColour);
+                    g.setColour (ink);
                     g.drawEllipse (x - 4.5f, y - 3.0f, 10.0f, 6.0f,
                                    owned ? 2.0f : 1.4f);
                 }
                 else
                 {
                     const float middle = staffBottomLine (voice) - 2.0f * staffLineGap();
-                    g.setColour (owned ? juce::Colour (0xffffc060) : layerColour);
+                    g.setColour (ink);
                     g.drawRect (x - 4.0f, middle - 2.0f, 8.0f, 4.0f,
                                 owned ? 1.8f : 1.2f);
                 }
@@ -1401,7 +1408,7 @@ void ScoreView::paint (juce::Graphics& g)
             const auto r = eventRect (event);
             if (r.isEmpty())
                 continue;
-            g.setColour (owned ? juce::Colour (0xffffc060) : layerColour);
+            g.setColour (ink);
             g.drawRect (r, owned ? 2.5f : 1.5f);
             if (isSelected (true, event.id))
             {
@@ -1849,6 +1856,15 @@ void ScoreView::mouseWheelMove (const juce::MouseEvent& e,
 bool ScoreView::keyPressed (const juce::KeyPress& key)
 {
     const int code = key.getKeyCode();
+    const auto mods = key.getModifiers().getRawFlags() & juce::ModifierKeys::allKeyboardModifiers;
+    if (mods == juce::ModifierKeys::ctrlModifier && onRedrawScore != nullptr)
+    {
+        if (code == 'R' || code == 'r' || code == 'A' || code == 'a')
+        {
+            onRedrawScore (code == 'A' || code == 'a');
+            return true;
+        }
+    }
     if (key.getModifiers().isCommandDown())
     {
         if ((code == 'C' || code == 'c') && hasSelection() && onCopySelection != nullptr)

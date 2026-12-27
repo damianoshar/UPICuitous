@@ -2428,7 +2428,7 @@ public:
                                          duration, showMaterials, fallback);
             };
 
-            bool ok = kScoreColourModeCount == 6
+            bool ok = kScoreColourModeCount == 7
                 && scoreColourModeName (ScoreColourMode::Material) == "Material"
                 && scoreColourModeName (ScoreColourMode::Pitch) == "Pitch"
                 && scoreColourModeName (ScoreColourMode::Voice) == "Voice"
@@ -2465,9 +2465,9 @@ public:
             ok = ok && shortNote != longNote;
 
             std::set<juce::uint32> colours;
-            for (int mode = 0; mode < kScoreColourModeCount - 1; ++mode)
+            for (int mode = 0; mode < (int) ScoreColourMode::DynamicsMono; ++mode)
                 colours.insert (colour ((ScoreColourMode) mode).getARGB());
-            ok = ok && colours.size() == (size_t) (kScoreColourModeCount - 1);
+            ok = ok && colours.size() == (size_t) ScoreColourMode::DynamicsMono;
 
             guerrero::Composition score;
             const auto note = [] (guerrero::EventId id, guerrero::VoiceId voice,
@@ -2507,7 +2507,60 @@ public:
             ok = ok && view.eventColourForTest (score.events[0])
                             == colour (ScoreColourMode::DynamicsMono, 1, 60, 1, 0.4);
 
-            std::cout << (ok ? "score colours: palettes, dynamics onset peaks, filters and score edits"
+            score.events.push_back (note (7, 3, 3, 1, 0.5));
+            upic::GuerreroDocument document;
+            document.setComposition (score);
+            auto lab = std::make_unique<CompositionLabComponent>();
+            lab->setDocument (&document);
+            const auto before = document.identity();
+            const bool assigned = lab->setVoiceInstrumentsForTest ("1:12, 2:12, 3:900");
+            auto& coloured = lab->scoreViewForTest();
+            const auto& events = document.composition().events;
+            const bool grouped = coloured.eventColourForTest (events.front()) == instrumentColour (12)
+                && coloured.eventColourForTest (events[1]) == instrumentColour (12)
+                && coloured.eventColourForTest (events.back()) == instrumentColour (900)
+                && instrumentColour (12) != instrumentColour (900);
+            const auto identity = document.identity();
+            const bool refused = ! lab->setVoiceInstrumentsForTest ("1:12, 1:15")
+                && document.identity() == identity;
+            juce::String text, error;
+            upic::GuerreroDocument reopened;
+            const bool reloaded = document.saveToText (text, error)
+                && reopened.loadFromText (text, error)
+                && reopened.identity() == identity
+                && reopened.composition().voiceInstruments == document.composition().voiceInstruments;
+            coloured.setSize (640, 380);
+            const bool selected = lab->selectEventInScoreForTest (false, 0);
+            const auto pitchBounds = coloured.eventBounds (0);
+            const auto undoCount = document.undoCount();
+            const auto ctrl = juce::ModifierKeys::ctrlModifier;
+            lab->setScoreColourMode ((int) ScoreColourMode::Material + 1);
+            const bool durationShortcut = coloured.keyPressed (juce::KeyPress ('R', ctrl, 0));
+            const auto durationBounds = coloured.eventBounds (0);
+            const auto redrawColour = coloured.eventColourForTest (events.front());
+            const bool pitchShortcut = coloured.keyPressed (juce::KeyPress ('A', ctrl, 0));
+            const bool redrawOk = selected && durationShortcut && pitchShortcut
+                && durationBounds.getX() == pitchBounds.getX()
+                && durationBounds.getWidth() == pitchBounds.getWidth()
+                && durationBounds.getHeight() > pitchBounds.getHeight()
+                && redrawColour == instrumentColour (12)
+                && coloured.eventBounds (0) == pitchBounds
+                && coloured.selectedEvents().size() == 1
+                && coloured.selectedEvents().front().id == events.front().id
+                && document.identity() == identity && document.undoCount() == undoCount;
+            if (! redrawOk)
+                std::cout << "FAIL score redraw shortcuts, geometry or selection\n";
+            ok = ok && redrawOk;
+            const bool undone = document.undo() && document.identity() == before
+                && document.composition().voiceInstruments.empty();
+            const bool instrumentOk = assigned && grouped && refused && reloaded && undone;
+            if (! instrumentOk)
+                std::cout << "FAIL instrument groups: " << error << " assigned=" << assigned
+                          << " grouped=" << grouped << " refused=" << refused
+                          << " reloaded=" << reloaded << " undone=" << undone << '\n';
+            ok = ok && instrumentOk;
+
+            std::cout << (ok ? "score colours: palettes, dynamics, filters, instrument save and redraw shortcuts"
                              : "FAIL the score colour mappings")
                       << std::endl;
             if (! ok)

@@ -159,6 +159,7 @@ public:
     std::function<void()> onDeleteSelection;
     std::function<void()> onCopySelection;
     std::function<void()> onPasteSelection;
+    std::function<void (bool pitches)> onRedrawScore;
     std::function<void (bool secondLayer, guerrero::EventId id)> onLongPressEvent;
 
     void paint (juce::Graphics& g) override;

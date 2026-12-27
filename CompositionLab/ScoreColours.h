@@ -4,6 +4,7 @@
 // be checked headlessly; the view supplies the event fields.
 
 #include <JuceHeader.h>
+#include <cstdint>
 
 namespace compositionlab {
 
@@ -14,10 +15,11 @@ enum class ScoreColourMode
     Voice,
     Dynamics,
     Duration,
-    DynamicsMono
+    DynamicsMono,
+    Instrument
 };
 
-constexpr int kScoreColourModeCount = 6;
+constexpr int kScoreColourModeCount = 7;
 
 constexpr bool usesDynamicsColour (ScoreColourMode mode) noexcept
 {
@@ -26,6 +28,7 @@ constexpr bool usesDynamicsColour (ScoreColourMode mode) noexcept
 
 // The six-colour material palette used by the score and the palette picker.
 juce::Colour materialColour (int material);
+juce::Colour instrumentColour (std::uint32_t instrument);
 
 juce::String scoreColourModeName (ScoreColourMode mode);
 
@@ -33,6 +36,7 @@ juce::String scoreColourModeName (ScoreColourMode mode);
 // materials layer is switched off (the roll and staff use different neutrals).
 juce::Colour scoreEventColour (ScoreColourMode mode, int materialId, int pitch,
                                int voiceId, double dynamics, double duration,
-                               bool showMaterials, juce::Colour fallback);
+                               bool showMaterials, juce::Colour fallback,
+                               std::uint32_t instrumentId = 0);
 
 } // namespace compositionlab

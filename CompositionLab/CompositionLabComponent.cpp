@@ -19,6 +19,20 @@
 
 namespace {
 
+bool readUnsignedPair (const juce::String& token, std::uint32_t& first, std::uint32_t& second)
+{
+    const auto text = token.toStdString();
+    const auto* begin = text.data();
+    const auto* end = begin + text.size();
+    const auto* colon = std::find (begin, end, ':');
+    if (colon == end)
+        return false;
+    const auto left = std::from_chars (begin, colon, first);
+    const auto right = std::from_chars (colon + 1, end, second);
+    return left.ec == std::errc {} && left.ptr == colon
+        && right.ec == std::errc {} && right.ptr == end;
+}
+
 // A poured second-layer event is a visual copy of a main event; for documents
 // written before a segment recorded its poured-event ids, fall back to
 // matching the segment's embedded events by their shape in the second layer.
@@ -469,7 +483,7 @@ CompositionLabComponent::CompositionLabComponent()
                 (compositionlab::ScoreColourMode) mode),
             mode + 1);
     colourBox.setSelectedId (1, juce::dontSendNotification);
-    colourBox.setTooltip ("Colour by material, pitch, voice, duration or dynamics. "
+    colourBox.setTooltip ("Colour by material, pitch, voice, instrument, duration or dynamics. "
                           "Poly uses each note's level. Mono uses the strongest visible note sounding at its onset.");
     colourBox.onChange = [this]
     {
@@ -479,6 +493,29 @@ CompositionLabComponent::CompositionLabComponent()
         scoreView.setColourMode ((compositionlab::ScoreColourMode) mode);
     };
     addLab (colourBox);
+    redrawScoreButton.onClick = [this]
+    {
+        juce::PopupMenu menu;
+        juce::PopupMenu::Item durations ("Redraw Instruments–Durations");
+        durations.itemID = 1;
+        durations.shortcutKeyDescription = "Ctrl+R";
+        menu.addItem (durations);
+        juce::PopupMenu::Item pitches ("Redraw Pitches");
+        pitches.itemID = 2;
+        pitches.shortcutKeyDescription = "Ctrl+A";
+        menu.addItem (pitches);
+        auto safe = juce::Component::SafePointer<CompositionLabComponent> (this);
+        menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&redrawScoreButton),
+                           [safe] (int item)
+        {
+            if (safe != nullptr && item != 0)
+                safe->redrawScore (item == 2);
+        });
+    };
+    scoreView.onRedrawScore = [this] (bool pitches) { redrawScore (pitches); };
+    addLab (redrawScoreButton);
+    editInstrumentsButton.onClick = [this] { showInstrumentEditor(); };
+    addLab (editInstrumentsButton);
 
     voicePanel.onVoiceSelected = [this] (int voice)
     {
@@ -1185,6 +1222,14 @@ void CompositionLabComponent::setScoreColourMode (int mode)
         juce::sendNotificationSync);
 }
 
+void CompositionLabComponent::redrawScore (bool pitches)
+{
+    staffBtn.setToggleState (false, juce::sendNotificationSync);
+    pitchBtn.setToggleState (pitches, juce::sendNotificationSync);
+    if (! pitches)
+        setScoreColourMode ((int) compositionlab::ScoreColourMode::Instrument + 1);
+}
+
 void CompositionLabComponent::applyStationExtra (const juce::String& name)
 {
     if (name == "golden")
@@ -1475,6 +1520,72 @@ juce::String CompositionLabComponent::compositionData() const
         return {};
     const auto saved = guerrero::saveComposition (document->composition());
     return saved.success ? juce::String (saved.text) : juce::String();
+}
+
+void CompositionLabComponent::showInstrumentEditor()
+{
+    if (! hasComposition())
+        return;
+    juce::StringArray entries;
+    for (const auto& [voice, instrument] : document->composition().voiceInstruments)
+        entries.add (juce::String (voice) + ":" + juce::String (instrument));
+    auto* window = new juce::AlertWindow ("Score instruments",
+        "Enter voice:instrument pairs, such as 1:5, 2:5. Voices assigned the same "
+        "instrument share a colour. Leave blank to clear all assignments.",
+        juce::MessageBoxIconType::NoIcon, this);
+    window->addTextEditor ("assignments", entries.joinIntoString (", "), "Assignments");
+    window->getTextEditor ("assignments")->setMultiLine (true);
+    window->addButton ("Apply", 1);
+    window->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    auto safe = juce::Component::SafePointer<CompositionLabComponent> (this);
+    auto dialog = juce::Component::SafePointer<juce::AlertWindow> (window);
+    auto* openedDocument = document;
+    const auto identity = document->identity();
+    window->enterModalState (true, juce::ModalCallbackFunction::create (
+        [safe, dialog, openedDocument, identity] (int result)
+        {
+            if (result == 1 && safe != nullptr && dialog != nullptr && safe->hasComposition()
+                && safe->document == openedDocument && safe->document->identity() == identity)
+                safe->setVoiceInstruments (dialog->getTextEditorContents ("assignments"));
+        }), true);
+}
+
+bool CompositionLabComponent::setVoiceInstruments (const juce::String& text)
+{
+    if (! hasComposition())
+        return false;
+    std::map<guerrero::VoiceId, std::uint32_t> assignments;
+    for (const auto& token : juce::StringArray::fromTokens (text, ", \t\r\n", {}))
+    {
+        if (token.isEmpty())
+            continue;
+        std::uint32_t voice = 0, instrument = 0;
+        if (! readUnsignedPair (token, voice, instrument) || instrument == 0
+            || ! assignments.emplace (voice, instrument).second)
+        {
+            status.setText ("Enter one positive instrument ID per voice. Check " + token + ".",
+                            juce::dontSendNotification);
+            return false;
+        }
+    }
+    if (assignments.size() > guerrero::limits::kMaxVoicesPerComposition)
+    {
+        status.setText ("Too many instrument assignments.", juce::dontSendNotification);
+        return false;
+    }
+    auto& current = document->composition().voiceInstruments;
+    if (current != assignments)
+    {
+        current = std::move (assignments);
+        if (! recordDocumentChange ("Assign score instruments"))
+            return false;
+        refreshAfterEdit();
+    }
+    const auto mode = compositionlab::ScoreColourMode::Instrument;
+    colourBox.setSelectedId ((int) mode + 1, juce::dontSendNotification);
+    scoreView.setColourMode (mode);
+    status.setText ("Score coloured by instrument.", juce::dontSendNotification);
+    return true;
 }
 
 void CompositionLabComponent::showCompositionData()
@@ -3430,6 +3541,8 @@ void CompositionLabComponent::resized()
             sectionsBtn.setBounds (row.take (76, false));
             row.gapBefore (met::wideGap - met::rowGap);
             colourBox.setBounds (row.take (150));
+            editInstrumentsButton.setBounds (row.take (110));
+            redrawScoreButton.setBounds (row.take (126));
             y += row.finish();
         }
 

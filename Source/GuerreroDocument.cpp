@@ -365,6 +365,17 @@ namespace upic
                 h.integer (m.outputHash);
             }
 
+            if (! c.voiceInstruments.empty())
+            {
+                h.text ("voiceInstruments");
+                h.integer ((std::uint64_t) c.voiceInstruments.size());
+                for (const auto& [voice, instrument] : c.voiceInstruments)
+                {
+                    h.integer ((std::uint64_t) voice);
+                    h.integer ((std::uint64_t) instrument);
+                }
+            }
+
             // Zero means "the identity could not be computed", so a hash of
             // zero is moved out of the way.
             return h.h != 0 ? h.h : 1u;
