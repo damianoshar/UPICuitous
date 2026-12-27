@@ -232,6 +232,7 @@ private:
     juce::TextButton cancelButton {"Cancel"};
     juce::Label status;
     std::unique_ptr<juce::FileChooser> fileChooser;
+    std::unique_ptr<juce::TemporaryFile> recipeImage;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (GeneratorLabPanel)
 };

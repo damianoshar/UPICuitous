@@ -4,6 +4,7 @@
 #include "ScoreColours.h"
 #include "guerrero/geometry/PointCloudIO.h"
 #include "guerrero/generator/ElementSpectra.h"
+#include "guerrero/image/Pgm.h"
 
 #include <algorithm>
 #include <charconv>
@@ -1536,7 +1537,7 @@ void GeneratorLabPanel::rebuildForGenerator()
     copyTerritoryContourButton.setVisible (imageContours);
     mosaicButton.setVisible (selectedId() == "fractal-scape");
     matrixButton.setVisible (mosaicButton.isVisible());
-    generatorSettingsButton.setVisible (mosaicButton.isVisible());
+    generatorSettingsButton.setVisible (mosaicButton.isVisible() || imageContours);
     showingMosaic = false;
     elementsButton.setVisible (selectedId() == "spectra-to-pitch");
     spectrumButton.setVisible (elementsButton.isVisible());
@@ -1994,9 +1995,10 @@ void GeneratorLabPanel::resized()
     if (copyTerritoryColourButton.isVisible())
     {
         auto territories = area.removeFromTop (26);
-        const auto width = juce::jmin (136, territories.getWidth() / 2);
+        const auto width = juce::jmin (136, territories.getWidth() / 3);
         copyTerritoryColourButton.setBounds (territories.removeFromLeft (width).withTrimmedRight (4));
-        copyTerritoryContourButton.setBounds (territories.removeFromLeft (width));
+        copyTerritoryContourButton.setBounds (territories.removeFromLeft (width).withTrimmedRight (4));
+        generatorSettingsButton.setBounds (territories.removeFromLeft (width));
         area.removeFromTop (4);
     }
     if (matrixButton.isVisible())
@@ -2712,6 +2714,7 @@ size_t settingsSizeLimit (const std::string& id)
 {
     if (id == "l-system") return 4 * 1024 * 1024;
     if (id == "fractal-scape") return 65536;
+    if (id == "image-contours") return 4 * ((guerrero::image::kMaxPgmFileBytes + 2) / 3) + 65536;
     return 0;
 }
 }
@@ -2719,15 +2722,16 @@ size_t settingsSizeLimit (const std::string& id)
 void GeneratorLabPanel::showGeneratorSettingsMenu()
 {
     const auto safe = juce::Component::SafePointer<GeneratorLabPanel> (this);
+    const auto id = selectedId();
     juce::PopupMenu menu;
-    menu.addItem ("Save Fractal Scape settings…", [safe]
+    menu.addItem ("Save settings…", [safe, id]
     {
-        if (safe != nullptr && safe->selectedId() == "fractal-scape")
+        if (safe != nullptr && safe->selectedId() == id)
             safe->chooseGeneratorSettingsFile (true);
     });
-    menu.addItem ("Load Fractal Scape settings…", [safe]
+    menu.addItem ("Load settings…", [safe, id]
     {
-        if (safe != nullptr && safe->selectedId() == "fractal-scape")
+        if (safe != nullptr && safe->selectedId() == id)
             safe->chooseGeneratorSettingsFile (false);
     });
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&generatorSettingsButton));
@@ -2736,7 +2740,7 @@ void GeneratorLabPanel::showGeneratorSettingsMenu()
 void GeneratorLabPanel::chooseGeneratorSettingsFile (bool save)
 {
     const auto id = selectedId();
-    const juce::String name = id == "l-system" ? "L-system" : "Fractal Scape";
+    const juce::String name = id == "l-system" ? "L-system" : id == "image-contours" ? "image contour" : "Fractal Scape";
     const auto folder = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory);
     fileChooser = std::make_unique<juce::FileChooser> (
         (save ? "Save " : "Load ") + name + " settings",
@@ -2790,6 +2794,29 @@ bool GeneratorLabPanel::saveGeneratorSettings (const juce::File& file)
     root.getDynamicObject()->setProperty ("version", 1);
     root.getDynamicObject()->setProperty ("seed", (juce::int64) seedField.getValue());
     root.getDynamicObject()->setProperty ("parameters", params);
+    if (id == "image-contours")
+    {
+        const auto path = params["path"].toString().trim();
+        params.getDynamicObject()->setProperty ("path", "");
+        if (path.isNotEmpty())
+        {
+            const auto source = juce::File::getCurrentWorkingDirectory().getChildFile (path);
+            auto input = source.createInputStream();
+            juce::MemoryBlock bytes;
+            if (input != nullptr)
+                input->readIntoMemoryBlock (bytes, guerrero::image::kMaxPgmFileBytes + 1);
+            guerrero::image::PgmImage pgm;
+            std::string error;
+            if (bytes.getSize() == 0 || ! guerrero::image::parsePgm (
+                    static_cast<const std::uint8_t*> (bytes.getData()), bytes.getSize(), pgm, error))
+            {
+                status.setText ("Could not embed the contour image. " + juce::String (error),
+                                juce::dontSendNotification);
+                return false;
+            }
+            root.getDynamicObject()->setProperty ("imagePgm", juce::Base64::toBase64 (bytes.getData(), bytes.getSize()));
+        }
+    }
     const auto json = juce::JSON::toString (root, false, 17);
     if (json.getNumBytesAsUTF8() > sizeLimit)
     {
@@ -2874,6 +2901,35 @@ bool GeneratorLabPanel::loadGeneratorSettings (const juce::File& file)
             return fail ("invalid parameter " + juce::String (spec.label) + ".");
     }
 
+    std::unique_ptr<juce::TemporaryFile> restoredImage;
+    if (id == "image-contours")
+    {
+        auto& path = params.at ("path");
+        if (! path.text.empty())
+            return fail ("a portable image recipe uses an embedded image.");
+        if (root.hasProperty ("imagePgm"))
+        {
+            juce::MemoryOutputStream bytes;
+            guerrero::image::PgmImage pgm;
+            std::string error;
+            const auto payload = root["imagePgm"];
+            if (! payload.isString()
+                || ! juce::Base64::convertFromBase64 (bytes, payload.toString())
+                || ! guerrero::image::parsePgm (static_cast<const std::uint8_t*> (bytes.getData()),
+                                               bytes.getDataSize(), pgm, error))
+                return fail ("invalid embedded image.");
+
+            restoredImage = std::make_unique<juce::TemporaryFile> (".pgm");
+            const auto& source = restoredImage->getFile();
+            if (! source.replaceWithData (bytes.getData(), bytes.getDataSize()))
+                return fail ("could not restore the embedded image.");
+            path.text = source.getFullPathName().toStdString();
+        }
+        const auto candidate = registry.run (id, params, static_cast<std::uint64_t> ((juce::int64) seed));
+        if (! candidate.success)
+            return fail (juce::String (candidate.error));
+    }
+
     const juce::ScopedValueSetter<bool> guard (suppressPreview, true);
     for (const auto& spec : descriptor.params)
     {
@@ -2895,6 +2951,8 @@ bool GeneratorLabPanel::loadGeneratorSettings (const juce::File& file)
         }
     }
     seedField.setValue ((double) seed);
+    if (id == "image-contours")
+        recipeImage = std::move (restoredImage);
     refreshPreviewNow();
     status.setText ("Loaded " + file.getFileName() + ". " + status.getText(), juce::dontSendNotification);
     return true;

@@ -1360,7 +1360,34 @@ public:
                 && imagePanel.statusTextForTest().contains ("configured contour levels")
                 && imagePanel.setParameterNumber ("imageContourTerritory", 2)
                 && imagePanel.previewHashForTest() == copiedHash;
-            std::cout << (territoryOk ? "Image territories: colour and contour copy, score and 3D filters"
+            juce::TemporaryFile territorySettings (".json");
+            const auto territoryFile = territorySettings.getFile();
+            territoryOk = territoryOk && imagePanel.saveGeneratorSettingsForTest (territoryFile);
+            const auto contents = juce::JSON::parse (territoryFile.loadFileAsString());
+            territoryOk = territoryOk && contents["imagePgm"].isString()
+                && contents["parameters"]["path"].toString().isEmpty();
+            GeneratorLabPanel restored;
+            restored.selectGenerator ("image-contours");
+            territoryOk = territoryOk && pgm.deleteFile() && restored.loadGeneratorSettingsForTest (territoryFile)
+                && restored.previewHashForTest() == copiedHash
+                && restored.getParameterListForTest ("imageContourCopies") == juce::StringArray {"2,1"}
+                && restored.getParameterListForTest ("imageContourPalette") == juce::StringArray {"1,12", "2,17"};
+            const auto embedded = contents["imagePgm"];
+            if (auto* object = contents.getDynamicObject())
+                object->setProperty ("imagePgm", "invalid!");
+            territoryOk = territoryOk && territoryFile.replaceWithText (juce::JSON::toString (contents))
+                && ! restored.loadGeneratorSettingsForTest (territoryFile)
+                && restored.previewHashForTest() == copiedHash;
+            if (auto* parameters = contents["parameters"].getDynamicObject())
+                parameters->setProperty ("imageContourTerritory", 3);
+            if (auto* object = contents.getDynamicObject())
+                object->setProperty ("imagePgm", embedded);
+            territoryOk = territoryOk && territoryFile.replaceWithText (juce::JSON::toString (contents))
+                && ! restored.loadGeneratorSettingsForTest (territoryFile)
+                && restored.previewHashForTest() == copiedHash
+                && restored.saveGeneratorSettingsForTest (territoryFile)
+                && juce::JSON::parse (territoryFile.loadFileAsString())["imagePgm"] == embedded;
+            std::cout << (territoryOk ? "Image territories: colour and contour copy, filters and portable recipes"
                                      : "FAIL image contour territory workflow") << '\n';
             ok = ok && territoryOk;
 
