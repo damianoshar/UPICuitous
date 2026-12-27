@@ -859,19 +859,63 @@ public:
             {
                 juce::TextEditor* table = nullptr;
                 juce::Slider* filter = nullptr;
+                juce::ComboBox* firstLine = nullptr;
+                juce::ComboBox* secondLine = nullptr;
+                juce::Label* interval = nullptr;
+                juce::ToggleButton* strongestBand = nullptr;
+                juce::ToggleButton* weakestBand = nullptr;
+                juce::TextButton* reset = nullptr;
                 for (auto* child : dialog->getContentComponent()->getChildren())
                 {
                     if (auto* editor = dynamic_cast<juce::TextEditor*> (child))
                         table = editor;
                     if (auto* slider = dynamic_cast<juce::Slider*> (child))
                         filter = slider;
+                    if (auto* box = dynamic_cast<juce::ComboBox*> (child))
+                    {
+                        if (box->getTitle() == "First interval line")
+                            firstLine = box;
+                        if (box->getTitle() == "Second interval line")
+                            secondLine = box;
+                    }
+                    if (auto* label = dynamic_cast<juce::Label*> (child);
+                        label != nullptr && label->getTitle() == "Spectral interval")
+                        interval = label;
+                    if (auto* band = dynamic_cast<juce::ToggleButton*> (child))
+                    {
+                        if (band->getButtonText() == "fff")
+                            strongestBand = band;
+                        if (band->getButtonText() == "ppp")
+                            weakestBand = band;
+                    }
+                    if (auto* button = dynamic_cast<juce::TextButton*> (child);
+                        button != nullptr && button->getButtonText() == "Unfiltered")
+                        reset = button;
                 }
-                if (table != nullptr && filter != nullptr)
+                if (table != nullptr && filter != nullptr && firstLine != nullptr && secondLine != nullptr
+                    && interval != nullptr && strongestBand != nullptr && weakestBand != nullptr && reset != nullptr)
                 {
                     const auto full = table->getText();
+                    firstLine->setSelectedItemIndex (0, juce::sendNotificationSync);
+                    secondLine->setSelectedItemIndex (3, juce::sendNotificationSync);
+                    const auto measured = interval->getText();
+                    const auto ratio = 656.3 / 410.2;
+                    const auto expected = juce::String (ratio, 5) + ":1 · "
+                        + juce::String (1200.0 * std::log2 (ratio), 2) + " cents";
+                    strongestBand->setToggleState (true, juce::sendNotificationSync);
+                    const auto strongOnly = table->getText();
+                    const auto filteredSelection = firstLine->getSelectedId() == 0
+                        && secondLine->getSelectedId() == 4 && ! interval->getText().contains ("cents");
+                    weakestBand->setToggleState (true, juce::sendNotificationSync);
+                    const auto combinedCount = firstLine->getNumItems();
                     filter->setValue (100, juce::sendNotificationSync);
                     const auto strongest = table->getText();
-                    chartOk = full.contains ("410.2000000") && ! strongest.contains ("410.2000000")
+                    reset->onClick();
+                    chartOk = measured == expected && filteredSelection && combinedCount == 2
+                              && strongOnly == strongest && table->getText() == full
+                              && filter->getValue() == 0 && ! weakestBand->getToggleState()
+                              && ! strongestBand->getToggleState()
+                              && full.contains ("410.2000000") && ! strongest.contains ("410.2000000")
                               && strongest.contains ("656.3000000") && panel->previewHashForTest() == hydrogen;
                 }
                 dialog->exitModalState (0);
@@ -915,7 +959,7 @@ public:
             ok = ok && matches == 1 && loaded.success && loaded.composition.events.size() == 2
                  && 2 + loaded.composition.events[0].chord.size()
                       + loaded.composition.events[1].chord.size() == 3;
-            std::cout << (ok ? "Elements: periodic selections, line intensities, frequencies, three readings and reload"
+            std::cout << (ok ? "Elements: spectral intervals, intensity bands, periodic selections, three readings and reload"
                              : "FAIL Elements picker or spectrum readings") << '\n';
             setApplicationReturnValue (ok ? 0 : 1);
             quit();

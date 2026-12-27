@@ -589,6 +589,34 @@ public:
         threshold.setEnabled (strongest > 0);
         threshold.onValueChange = [this] { updateLines(); };
         addAndMakeVisible (threshold);
+        for (size_t i = 0; i < bands.size(); ++i)
+        {
+            auto& button = bands[i];
+            button.setButtonText (bandNames[i]);
+            button.setTooltip ("Include the " + juce::String (bandNames[i]) + " intensity band");
+            button.setEnabled (strongest > 0);
+            button.onClick = [this] { updateLines(); };
+            addAndMakeVisible (button);
+        }
+        unfiltered.onClick = [this]
+        {
+            for (auto& band : bands)
+                band.setToggleState (false, juce::dontSendNotification);
+            threshold.setValue (0, juce::dontSendNotification);
+            updateLines();
+        };
+        addAndMakeVisible (unfiltered);
+        intervalFirst.setTitle ("First interval line");
+        intervalFirst.setTextWhenNothingSelected ("First line");
+        intervalSecond.setTitle ("Second interval line");
+        intervalSecond.setTextWhenNothingSelected ("Second line");
+        for (auto* box : {&intervalFirst, &intervalSecond})
+        {
+            box->onChange = [this] { updateInterval(); };
+            addAndMakeVisible (*box);
+        }
+        intervalResult.setTitle ("Spectral interval");
+        addAndMakeVisible (intervalResult);
         table.setTitle ("Spectral line values");
         table.setMultiLine (true);
         table.setReadOnly (true);
@@ -604,8 +632,18 @@ public:
         auto controls = area.removeFromTop (28);
         thresholdLabel.setBounds (controls.removeFromLeft (168));
         threshold.setBounds (controls);
+        auto bandRow = area.removeFromTop (28);
+        unfiltered.setBounds (bandRow.removeFromRight (100).reduced (2, 0));
+        const auto bandWidth = bandRow.getWidth() / (int) bands.size();
+        for (auto& band : bands)
+            band.setBounds (bandRow.removeFromLeft (bandWidth));
         auto chart = area.removeFromTop (132);
         plot = chart.withTrimmedBottom (22).withTrimmedTop (8).reduced (20, 0).toFloat();
+        auto interval = area.removeFromTop (28);
+        const auto lineWidth = juce::jmin (130, interval.getWidth() / 4);
+        intervalFirst.setBounds (interval.removeFromLeft (lineWidth).reduced (2, 0));
+        intervalSecond.setBounds (interval.removeFromLeft (lineWidth).reduced (2, 0));
+        intervalResult.setBounds (interval.reduced (4, 0));
         table.setBounds (area.withTrimmedTop (4));
     }
 
@@ -640,47 +678,115 @@ public:
             const auto height = known ? juce::jmax (3.0f, strength * (plot.getHeight() - 3.0f)) : 8.0f;
             g.fillRect (axisX (line.wavelengthNm) - 1.0f, plot.getBottom() - height, 2.0f, height);
         }
+        g.setColour (juce::Colours::white);
+        for (const auto* box : {&intervalFirst, &intervalSecond})
+            if (const auto id = box->getSelectedId(); id > 0)
+            {
+                const auto x = axisX (lines[(size_t) id - 1].wavelengthNm);
+                g.fillRect (x - 3.0f, plot.getY(), 6.0f, 3.0f);
+            }
     }
 
 private:
     using Line = guerrero::generator::SpectralLine;
+    static constexpr std::array<const char*, 7> bandNames {"ppp", "pp", "p", "mf", "f", "ff", "fff"};
 
     float fraction (const Line& line) const
     {
         return strongest > 0 ? (float) line.relativeIntensity / (float) strongest : 0.0f;
     }
 
+    size_t bandFor (const Line& line) const
+    {
+        return std::min (bands.size() - 1, (size_t) (fraction (line) * (float) bands.size()));
+    }
+
     bool visible (const Line& line) const
     {
+        if (hasSelectedBands && (line.relativeIntensity == 0 || ! bands[bandFor (line)].getToggleState()))
+            return false;
         return line.relativeIntensity == 0
                || 100.0 * line.relativeIntensity >= threshold.getValue() * strongest;
     }
 
+    void updateIntervalChoices()
+    {
+        const auto first = intervalFirst.getSelectedId();
+        const auto second = intervalSecond.getSelectedId();
+        intervalFirst.clear (juce::dontSendNotification);
+        intervalSecond.clear (juce::dontSendNotification);
+        for (size_t i = 0; i < lines.size(); ++i)
+        {
+            if (! visible (lines[i]))
+                continue;
+            const auto label = juce::String (lines[i].wavelengthNm, 7).trimCharactersAtEnd ("0").trimCharactersAtEnd (".")
+                + " nm";
+            intervalFirst.addItem (label, (int) i + 1);
+            intervalSecond.addItem (label, (int) i + 1);
+        }
+        intervalFirst.setSelectedId (first, juce::dontSendNotification);
+        intervalSecond.setSelectedId (second, juce::dontSendNotification);
+        intervalFirst.setEnabled (intervalFirst.getNumItems() > 0);
+        intervalSecond.setEnabled (intervalSecond.getNumItems() > 0);
+        updateInterval();
+    }
+
+    void updateInterval()
+    {
+        const auto first = intervalFirst.getSelectedId();
+        const auto second = intervalSecond.getSelectedId();
+        juce::String message = "Select two lines to measure an interval.";
+        if (first > 0 && second > 0 && first != second)
+        {
+            const auto a = lines[(size_t) first - 1].frequencyHz();
+            const auto b = lines[(size_t) second - 1].frequencyHz();
+            const auto ratio = std::max (a, b) / std::min (a, b);
+            message = juce::String (ratio, 5) + ":1 · "
+                      + juce::String (1200.0 * std::log2 (ratio), 2) + " cents";
+        }
+        intervalResult.setText (message, juce::dontSendNotification);
+        repaint();
+    }
+
     void updateLines()
     {
-        juce::String values = "Wavelength (nm)    Frequency (THz)    Relative intensity\n";
+        hasSelectedBands = std::any_of (bands.begin(), bands.end(),
+                                         [] (const auto& band) { return band.getToggleState(); });
+        unfiltered.setEnabled (hasSelectedBands || threshold.getValue() > 0);
+        bool hasVisibleLines = false;
+        juce::String values = "Wavelength (nm)    Frequency (THz)    Relative intensity  Band\n";
         for (const auto& line : lines)
         {
             if (! visible (line))
                 continue;
+            hasVisibleLines = true;
             const auto intensity = line.relativeIntensity > 0
                 ? juce::String (line.relativeIntensity) + " (" + juce::String (100.0f * fraction (line), 1) + "%)"
                 : juce::String ("Unknown");
             values << juce::String (line.wavelengthNm, 7).paddedRight (' ', 19)
                    << juce::String (line.frequencyHz() / 1.0e12, 3).paddedRight (' ', 19)
-                   << intensity << "\n";
+                   << intensity.paddedRight (' ', 20)
+                   << (line.relativeIntensity > 0 ? bandNames[bandFor (line)] : "—") << "\n";
         }
+        if (! hasVisibleLines)
+            values << "\nNo lines match the selected filters.\n";
         table.setText (values, false);
         table.moveCaretToTop (false);
-        repaint();
+        updateIntervalChoices();
     }
 
     std::vector<Line> lines;
+    bool hasSelectedBands = false;
     int strongest = 0;
     juce::Rectangle<float> plot;
     juce::Label thresholdLabel;
     juce::Slider threshold;
+    std::array<juce::ToggleButton, bandNames.size()> bands;
+    juce::TextButton unfiltered {"Unfiltered"};
     juce::TextEditor table;
+    juce::ComboBox intervalFirst;
+    juce::ComboBox intervalSecond;
+    juce::Label intervalResult;
 };
 
 class ElementPicker final : public juce::Component
@@ -2135,7 +2241,7 @@ void GeneratorLabPanel::showSpectrumChart()
     }
 
     auto chart = std::make_unique<SpectrumChart> (std::move (lines));
-    chart->setSize (510, 386);
+    chart->setSize (590, 442);
     juce::DialogWindow::LaunchOptions options;
     options.content.setOwned (chart.release());
     options.dialogTitle = "Spectrum";
