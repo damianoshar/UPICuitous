@@ -642,9 +642,12 @@ GeneratorLabPanel::GeneratorLabPanel()
     grammarModelsButton.onClick = [this] { showGrammarModels(); };
     grammarModelsButton.setTooltip ("Add, load or remove grammar models for this Lab session");
     addChildComponent (grammarModelsButton);
-    captureGraftButton.onClick = [this] { showGraftSlots(); };
+    captureGraftButton.onClick = [this] { showGraftSlots (true); };
     captureGraftButton.setTooltip ("Capture the selected score notes into an L-system graft slot");
     addChildComponent (captureGraftButton);
+    seeGraftButton.onClick = [this] { showGraftSlots (false); };
+    seeGraftButton.setTooltip ("Preview one graft using the current output and drawing settings");
+    addChildComponent (seeGraftButton);
     saveGrammarButton.onClick = [this] { chooseExpandedGrammarFile(); };
     saveGrammarButton.setTooltip ("Write the expanded axiom as UTF-8 text");
     addChildComponent (saveGrammarButton);
@@ -1013,6 +1016,7 @@ void GeneratorLabPanel::rebuildForGenerator()
     restoreRulesButton.setVisible (lSystem);
     grammarModelsButton.setVisible (lSystem);
     captureGraftButton.setVisible (lSystem);
+    seeGraftButton.setVisible (lSystem);
     saveGrammarButton.setVisible (lSystem);
     grammarReport.setVisible (lSystem);
     const bool producesObjects = lSystem || selectedId() == "fractal-scape" || selectedId() == "chaos-game";
@@ -1496,8 +1500,10 @@ void GeneratorLabPanel::resized()
         auto modelRow = area.removeFromTop (28).reduced (0, 1);
         const auto sideWidth = juce::jmin (112, modelRow.getWidth() / 3);
         grammarModelsButton.setBounds (modelRow.removeFromLeft (sideWidth).reduced (2, 0));
-        captureGraftButton.setBounds (modelRow.removeFromRight (sideWidth).reduced (2, 0));
         saveGrammarButton.setBounds (modelRow.removeFromLeft (juce::jmin (154, modelRow.getWidth())).reduced (2, 0));
+        auto graftRow = area.removeFromTop (28).reduced (0, 1);
+        captureGraftButton.setBounds (graftRow.removeFromLeft (sideWidth).reduced (2, 0));
+        seeGraftButton.setBounds (graftRow.removeFromLeft (sideWidth).reduced (2, 0));
         grammarReport.setBounds (area.removeFromTop (32));
         area.removeFromTop (4);
     }
@@ -1653,24 +1659,35 @@ void GeneratorLabPanel::applyRules (const guerrero::generator::GeneratorParams& 
     refreshPreviewNow();
 }
 
-void GeneratorLabPanel::showGraftSlots()
+namespace
+{
+constexpr std::array<const char*, 4> graftKeys {"graftA", "graftB", "graftC", "graftD"};
+}
+
+void GeneratorLabPanel::showGraftSlots (bool capture)
 {
     const auto safe = juce::Component::SafePointer<GeneratorLabPanel> (this);
+    const auto params = collectParams();
     juce::PopupMenu menu;
-    for (int slot = 0; slot < 4; ++slot)
-        menu.addItem (slot + 1, "Graft " + juce::String::charToString ('A' + slot));
-    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&captureGraftButton),
-        [safe] (int item)
+    for (size_t slot = 0; slot < graftKeys.size(); ++slot)
+        menu.addItem ((int) slot + 1, "Graft " + juce::String::charToString ('A' + (int) slot),
+                      capture || ! juce::String (params.at (graftKeys[slot]).text).trim().isEmpty());
+    auto& button = capture ? captureGraftButton : seeGraftButton;
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&button),
+        [safe, capture] (int item)
         {
-            if (safe != nullptr && item > 0)
+            if (safe == nullptr || item <= 0)
+                return;
+            if (capture)
                 safe->captureGraft ((size_t) item - 1);
+            else
+                safe->seeGraft ((size_t) item - 1);
         });
 }
 
 bool GeneratorLabPanel::captureGraft (size_t slot)
 {
-    constexpr std::array<const char*, 4> keys {"graftA", "graftB", "graftC", "graftD"};
-    if (selectedId() != "l-system" || slot >= keys.size())
+    if (selectedId() != "l-system" || slot >= graftKeys.size())
         return false;
     std::string text;
     const auto selected = getSelectedScoreEvents ? getSelectedScoreEvents()
@@ -1683,13 +1700,22 @@ bool GeneratorLabPanel::captureGraft (size_t slot)
         grammarReport.setText (juce::String (error), juce::dontSendNotification);
         return false;
     }
-    if (! setParameterList (keys[slot], {juce::String (text)}, false))
+    if (! setParameterList (graftKeys[slot], {juce::String (text)}, false))
         return false;
     refreshPreviewNow();
     grammarReport.setText ("Captured selection in graft "
                               + juce::String::charToString ((int) slot + 'A') + ".",
                            juce::dontSendNotification);
     return true;
+}
+
+bool GeneratorLabPanel::seeGraft (size_t slot)
+{
+    if (selectedId() != "l-system" || slot >= graftKeys.size()
+        || juce::String (collectParams().at (graftKeys[slot]).text).trim().isEmpty())
+        return false;
+    refreshPreviewNow (nullptr, slot);
+    return previewValid;
 }
 
 void GeneratorLabPanel::showGrammarModels()
@@ -1800,7 +1826,8 @@ bool GeneratorLabPanel::writeExpandedGrammarForTest (const juce::File& file)
     return collectExpandedGrammar (text) && writeExpandedGrammar (file, text);
 }
 
-void GeneratorLabPanel::refreshPreviewNow (guerrero::generator::FractalWorkMatrix* matrix)
+void GeneratorLabPanel::refreshPreviewNow (guerrero::generator::FractalWorkMatrix* matrix,
+                                           std::optional<size_t> graftSlot)
 {
     previewScheduler.cancel();
     leaveMosaic();
@@ -1821,6 +1848,16 @@ void GeneratorLabPanel::refreshPreviewNow (guerrero::generator::FractalWorkMatri
     if (seed < 0)
         seed = 0;
     auto params = collectParams();
+    if (graftSlot)
+    {
+        using guerrero::generator::GeneratorParam;
+        params["axiom"] = GeneratorParam::makeText (std::string (1, (char) ('A' + *graftSlot)));
+        params["iterations"] = GeneratorParam::makeInteger (1);
+        for (const auto* key : {"rules", "localRulesW", "localRulesX", "localRulesY", "localRulesZ",
+                                "lsystemMaterialFilter"})
+            params[key] = GeneratorParam::makeText ("");
+        params["seedFromDocument"] = GeneratorParam::makeBoolean (false);
+    }
     guerrero::generator::GeneratorResult result;
     const auto seedFromScore = params.find ("seedFromDocument");
     const auto lsystemOutput = params.find ("lsystemOutput");
@@ -1853,6 +1890,7 @@ void GeneratorLabPanel::refreshPreviewNow (guerrero::generator::FractalWorkMatri
     previewResult = std::move (result);
     previewActive = true;
     previewValid = true;
+    previewGraftSlot = graftSlot;
     const auto points = previewResult.material.objectPoints.size();
     status.setText (points != 0
                         ? "3D object: " + juce::String ((int) points)
@@ -1861,6 +1899,9 @@ void GeneratorLabPanel::refreshPreviewNow (guerrero::generator::FractalWorkMatri
                               + " events, hash " + juce::String (static_cast<juce::int64> (
                                     previewResult.provenance.outputHash)),
                     juce::dontSendNotification);
+    if (previewGraftSlot)
+        status.setText ("Graft " + juce::String::charToString ('A' + (int) *previewGraftSlot)
+                            + " · " + status.getText(), juce::dontSendNotification);
     notifyPreviewChanged();
 }
 
@@ -2176,6 +2217,12 @@ void GeneratorLabPanel::sendToDocument()
 {
     if (previewScheduler.isPending())
         refreshPreviewNow();
+    if (previewActive && previewGraftSlot)
+    {
+        status.setText ("Refresh the full grammar preview before sending it to the score.",
+                        juce::dontSendNotification);
+        return;
+    }
     if (! showingMosaic && previewValid && ! previewResult.material.objectPoints.empty())
     {
         status.setText ("Open the 3D object in the 3D Station to map it to score events.",

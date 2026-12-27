@@ -79,6 +79,7 @@ public:
     void restoreRulesForTest() { restoreRules(); }
     bool addGrammarModelForTest() { return addGrammarModel(); }
     bool captureGraftForTest (size_t slot) { return captureGraft (slot); }
+    bool seeGraftForTest (size_t slot) { return seeGraft (slot); }
     bool loadGrammarModelForTest (size_t index) { return loadGrammarModel (index); }
     bool removeGrammarModelForTest (size_t index) { return removeGrammarModel (index); }
     bool writeExpandedGrammarForTest (const juce::File& file);
@@ -124,7 +125,8 @@ private:
     void rebuildForGenerator();
     void layoutRows();
     void requestPreview();
-    void refreshPreviewNow (guerrero::generator::FractalWorkMatrix* matrix = nullptr);
+    void refreshPreviewNow (guerrero::generator::FractalWorkMatrix* matrix = nullptr,
+                            std::optional<size_t> graftSlot = {});
     void cancelPreview();
     void notifyPreviewChanged();
     void sendToDocument();
@@ -138,8 +140,9 @@ private:
     void restoreRules();
     void applyRules (const guerrero::generator::GeneratorParams& params, bool includeAxiom = false);
     void showGrammarModels();
-    void showGraftSlots();
+    void showGraftSlots (bool capture);
     bool captureGraft (size_t slot);
+    bool seeGraft (size_t slot);
     bool addGrammarModel();
     bool loadGrammarModel (size_t index);
     bool removeGrammarModel (size_t index);
@@ -170,6 +173,7 @@ private:
     guerrero::generator::GeneratedMaterial mosaic;
     bool showingMosaic = false;
     bool previewActive = false;
+    std::optional<size_t> previewGraftSlot;
     bool previewValid = false;
     bool autoPreview = true;
     bool suppressPreview = false;
@@ -187,6 +191,7 @@ private:
     juce::TextButton restoreRulesButton {"Return to reserved"};
     juce::TextButton grammarModelsButton {"Models..."};
     juce::TextButton captureGraftButton {"From Campos..."};
+    juce::TextButton seeGraftButton {"See graft…"};
     juce::TextButton saveGrammarButton {"Save resulting text..."};
     juce::Label grammarReport;
     juce::TextButton saveObjectButton {"Save 3D object..."};

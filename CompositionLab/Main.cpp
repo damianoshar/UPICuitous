@@ -1454,9 +1454,20 @@ public:
             ok = ok && ! panel.captureGraftForTest (1) && panel.getParameterListForTest ("graftB") == captured
                  && panel.previewHashForTest() == frozen
                  && panel.setParameterText ("axiom", "bF") && panel.previewEvents() != nullptr
-                 && panel.previewEvents()->size() == 1
-                 && panel.setParameterText ("axiom", "B")
+                 && panel.previewEvents()->size() == 1;
+            const auto priorIdentity = document.identity();
+            const auto grammarHash = panel.previewHashForTest();
+            ok = ok && ! panel.seeGraftForTest (0) && panel.previewHashForTest() == grammarHash
+                 && panel.seeGraftForTest (1) && panel.previewHashForTest() == frozen
+                 && panel.getParameterListForTest ("graftB") == captured;
+            panel.sendToDocumentForTest();
+            ok = ok && document.identity() == priorIdentity && document.undoCount() == priorUndoCount;
+            panel.flushPreviewForTest();
+            ok = ok && panel.previewHashForTest() == grammarHash
                  && panel.setParameterChoice ("lsystemOutput", "point-cloud")
+                 && panel.seeGraftForTest (1)
+                 && panel.preview() != nullptr && panel.preview()->objectPoints.size() == 6
+                 && panel.setParameterText ("axiom", "B")
                  && panel.preview() != nullptr && panel.preview()->objectPoints.size() == 6;
 
             const auto replay = LSystemGenerator().generate ({
@@ -1465,7 +1476,7 @@ public:
                 {"graftB", GeneratorParam::makeText (captured.joinIntoString ("").toStdString())}
             }, 12345);
             ok = ok && replay.success && replay.provenance.outputHash == frozen;
-            std::cout << (ok ? "From Campos: mixed-layer selection, chords, gaps, replay and 3D geometry"
+            std::cout << (ok ? "From Campos: mixed-layer capture, isolated score and 3D previews, chords, gaps and replay"
                              : "FAIL From Campos score-graft capture or replay") << '\n';
             setApplicationReturnValue (ok ? 0 : 1);
             quit();
