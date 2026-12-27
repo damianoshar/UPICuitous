@@ -133,6 +133,8 @@ private:
     void cancelPreview();
     void notifyPreviewChanged();
     void sendToDocument();
+    juce::String appendGeneratedEvents (const std::vector<guerrero::MusicalEvent>& events,
+                                        const juce::String& editName);
     void clearPreview();
     void syncMatrixPreset();
     void applyMatrixPresetIndex (int index, bool flush);

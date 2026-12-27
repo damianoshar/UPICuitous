@@ -9,6 +9,7 @@
 #include <charconv>
 #include <cmath>
 #include <cstdlib>
+#include <iterator>
 #include <limits>
 
 namespace {
@@ -574,8 +575,11 @@ private:
 class SpectrumChart final : public juce::Component
 {
 public:
-    explicit SpectrumChart (std::vector<guerrero::generator::SpectralLine> source)
-        : lines (std::move (source))
+    using Line = guerrero::generator::SpectralLine;
+    using SendReading = std::function<juce::String (const std::vector<Line>&, const char*)>;
+
+    SpectrumChart (std::vector<Line> source, SendReading send)
+        : lines (std::move (source)), sendVisible (std::move (send))
     {
         std::stable_sort (lines.begin(), lines.end(), [] (const auto& a, const auto& b)
                           { return a.wavelengthNm < b.wavelengthNm; });
@@ -623,6 +627,14 @@ public:
         table.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(),
                                                        14.0f, juce::Font::plain)));
         addAndMakeVisible (table);
+        sendLabel.setText ("Send to score", juce::dontSendNotification);
+        addAndMakeVisible (sendLabel);
+        for (auto* button : {&sendHorizontal, &sendChord, &sendVoices})
+            addAndMakeVisible (*button);
+        sendHorizontal.onClick = [this] { sendReading ("horizontal"); };
+        sendChord.onClick = [this] { sendReading ("chord-voice"); };
+        sendVoices.onClick = [this] { sendReading ("chord-voices"); };
+        addAndMakeVisible (sendStatus);
         updateLines();
     }
 
@@ -644,6 +656,12 @@ public:
         intervalFirst.setBounds (interval.removeFromLeft (lineWidth).reduced (2, 0));
         intervalSecond.setBounds (interval.removeFromLeft (lineWidth).reduced (2, 0));
         intervalResult.setBounds (interval.reduced (4, 0));
+        sendStatus.setBounds (area.removeFromBottom (24));
+        auto transfer = area.removeFromBottom (28);
+        sendLabel.setBounds (transfer.removeFromLeft (98));
+        const auto buttonWidth = transfer.getWidth() / 3;
+        for (auto* button : {&sendHorizontal, &sendChord, &sendVoices})
+            button->setBounds (transfer.removeFromLeft (buttonWidth).reduced (2, 0));
         table.setBounds (area.withTrimmedTop (4));
     }
 
@@ -688,7 +706,6 @@ public:
     }
 
 private:
-    using Line = guerrero::generator::SpectralLine;
     static constexpr std::array<const char*, 7> bandNames {"ppp", "pp", "p", "mf", "f", "ff", "fff"};
 
     float fraction (const Line& line) const
@@ -707,6 +724,20 @@ private:
             return false;
         return line.relativeIntensity == 0
                || 100.0 * line.relativeIntensity >= threshold.getValue() * strongest;
+    }
+
+    void sendReading (const char* reading)
+    {
+        std::vector<Line> selected;
+        for (const auto& line : lines)
+            if (visible (line))
+                selected.push_back (line);
+        if (selected.empty() || ! sendVisible)
+            return;
+
+        const auto error = sendVisible (selected, reading);
+        sendStatus.setText (error.isEmpty() ? "Sent visible lines to the score." : error,
+                            juce::dontSendNotification);
     }
 
     void updateIntervalChoices()
@@ -773,9 +804,13 @@ private:
         table.setText (values, false);
         table.moveCaretToTop (false);
         updateIntervalChoices();
+        for (auto* button : {&sendHorizontal, &sendChord, &sendVoices})
+            button->setEnabled (hasVisibleLines && sendVisible != nullptr);
+        sendStatus.setText ({}, juce::dontSendNotification);
     }
 
     std::vector<Line> lines;
+    SendReading sendVisible;
     bool hasSelectedBands = false;
     int strongest = 0;
     juce::Rectangle<float> plot;
@@ -787,6 +822,11 @@ private:
     juce::ComboBox intervalFirst;
     juce::ComboBox intervalSecond;
     juce::Label intervalResult;
+    juce::Label sendLabel;
+    juce::TextButton sendHorizontal {"Horizontal reading"};
+    juce::TextButton sendChord {"Chord – Voice"};
+    juce::TextButton sendVoices {"Chord – Voices"};
+    juce::Label sendStatus;
 };
 
 class ElementPicker final : public juce::Component
@@ -2232,7 +2272,8 @@ void GeneratorLabPanel::showElementPicker()
 void GeneratorLabPanel::showSpectrumChart()
 {
     std::string error;
-    auto lines = guerrero::generator::SpectraToPitchGenerator::resolveLines (collectParams(), error);
+    auto params = collectParams();
+    auto lines = guerrero::generator::SpectraToPitchGenerator::resolveLines (params, error);
     if (lines.empty())
     {
         juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon,
@@ -2240,8 +2281,39 @@ void GeneratorLabPanel::showSpectrumChart()
         return;
     }
 
-    auto chart = std::make_unique<SpectrumChart> (std::move (lines));
-    chart->setSize (590, 442);
+    SpectrumChart::SendReading send;
+    if (composition != nullptr)
+    {
+        const auto safe = juce::Component::SafePointer<GeneratorLabPanel> (this);
+        const auto* targetScore = composition;
+        send = [safe, targetScore, params = std::move (params)] (const auto& selected, const char* reading)
+        {
+            if (safe == nullptr || safe->composition != targetScore)
+                return juce::String ("Open the spectrum from the destination score.");
+
+            std::string wavelengths;
+            for (const auto& line : selected)
+            {
+                char buffer[32];
+                const auto converted = std::to_chars (buffer, buffer + sizeof (buffer), line.wavelengthNm);
+                if (converted.ec != std::errc {})
+                    return juce::String ("A wavelength could not be read.");
+                if (! wavelengths.empty())
+                    wavelengths += ',';
+                wavelengths.append (buffer, converted.ptr);
+            }
+            auto transferParams = params;
+            using guerrero::generator::GeneratorParam;
+            transferParams["wavelengths"] = GeneratorParam::makeText (std::move (wavelengths));
+            transferParams["readingMode"] = GeneratorParam::makeText (reading);
+            const auto result = guerrero::generator::SpectraToPitchGenerator().generate (transferParams, 0);
+            if (! result.success)
+                return juce::String (result.error);
+            return safe->appendGeneratedEvents (result.material.events, "Send Elements spectrum");
+        };
+    }
+    auto chart = std::make_unique<SpectrumChart> (std::move (lines), std::move (send));
+    chart->setSize (590, 494);
     juce::DialogWindow::LaunchOptions options;
     options.content.setOwned (chart.release());
     options.dialogTitle = "Spectrum";
@@ -2751,38 +2823,45 @@ void GeneratorLabPanel::sendToDocument()
         return;
     }
 
-    const auto& events = showingMosaic ? mosaic.events : previewResult.material.events;
+    const auto error = appendGeneratedEvents (showingMosaic ? mosaic.events : previewResult.material.events,
+                                              showingMosaic ? "Send Fractal Scape mosaic"
+                                                           : "Generate " + generatorField.getText());
+    if (error.isNotEmpty())
+        status.setText (error, juce::dontSendNotification);
+}
+
+juce::String GeneratorLabPanel::appendGeneratedEvents (const std::vector<guerrero::MusicalEvent>& events,
+                                                       const juce::String& editName)
+{
+    if (composition == nullptr || events.empty())
+        return "Load a document and generate events before sending.";
+
     auto lastId = guerrero::EventId {0};
     for (const auto& event : composition->events)
         lastId = std::max (lastId, event.id);
     for (const auto& event : composition->secondLayer)
         lastId = std::max (lastId, event.id);
-    if (events.size() > guerrero::limits::kMaxEventsPerComposition - composition->events.size()
+    const auto limit = guerrero::limits::kMaxEventsPerComposition;
+    if (composition->events.size() > limit || events.size() > limit - composition->events.size()
         || events.size() > std::numeric_limits<guerrero::EventId>::max() - lastId)
-    {
-        status.setText ("Sending would exceed the score's event limit or available IDs.",
-                        juce::dontSendNotification);
-        return;
-    }
+        return "Sending would exceed the score's event limit or available IDs.";
 
-    int added = 0;
-    for (auto event : events)
-    {
+    auto added = events;
+    for (auto& event : added)
         event.id = ++lastId;
-        composition->events.push_back (std::move (event));
-        ++added;
-    }
+    composition->events.insert (composition->events.end(),
+                                std::make_move_iterator (added.begin()), std::make_move_iterator (added.end()));
 
     // The preview has been applied: clear it so the pink outline does not
     // stay on the score as a misleading duplicate of the document events.
     previewActive = false;
-    const bool sendingMosaic = showingMosaic;
     showingMosaic = false;
     previewValid = false;
     previewResult = {};
-    status.setText ("Added " + juce::String (added) + " events to the document.",
+    status.setText ("Added " + juce::String ((int) added.size()) + " events to the document.",
                     juce::dontSendNotification);
     notifyPreviewChanged();
     if (onDocumentChanged)
-        onDocumentChanged (sendingMosaic ? "Send Fractal Scape mosaic" : "Generate " + generatorField.getText());
+        onDocumentChanged (editName);
+    return {};
 }

@@ -966,6 +966,94 @@ public:
             return;
         }
 
+        if (args.contains ("--elements-transfer-check"))
+        {
+            using guerrero::RationalBeatTime;
+            upic::GuerreroDocument document;
+            guerrero::Composition source;
+            source.name = "Elements transfer check";
+            document.setComposition (source);
+            auto lab = std::make_unique<CompositionLabComponent>();
+            lab->setStandalonePlayback (false);
+            lab->setDocument (&document);
+            auto& panel = lab->generatorPanelForTest();
+            panel.selectGenerator ("spectra-to-pitch");
+            const auto priorUndoCount = document.undoCount();
+            bool ok = panel.setParameterNumber ("startBeat", 6)
+                      && panel.setParameterNumber ("durationBeats", 2)
+                      && panel.setParameterNumber ("voice", 4)
+                      && panel.setParameterNumber ("material", 19);
+            for (auto* child : panel.getChildren())
+                if (auto* button = dynamic_cast<juce::TextButton*> (child);
+                    button != nullptr && button->getButtonText() == "Spectrum...")
+                    button->onClick();
+            auto* dialog = dynamic_cast<juce::DialogWindow*> (
+                juce::ModalComponentManager::getInstance()->getModalComponent (0));
+            ok = ok && dialog != nullptr;
+            if (dialog != nullptr)
+            {
+                juce::Slider* threshold = nullptr;
+                juce::ToggleButton* strongest = nullptr;
+                for (auto* child : dialog->getContentComponent()->getChildren())
+                {
+                    if (auto* slider = dynamic_cast<juce::Slider*> (child))
+                        threshold = slider;
+                    if (auto* toggle = dynamic_cast<juce::ToggleButton*> (child);
+                        toggle != nullptr)
+                    {
+                        if (toggle->getButtonText() == "ppp")
+                            toggle->setToggleState (true, juce::sendNotificationSync);
+                        if (toggle->getButtonText() == "fff")
+                            strongest = toggle;
+                    }
+                }
+                const auto send = [dialog] (const juce::String& reading)
+                {
+                    for (auto* child : dialog->getContentComponent()->getChildren())
+                        if (auto* button = dynamic_cast<juce::TextButton*> (child);
+                            button != nullptr && button->getButtonText() == reading && button->isEnabled())
+                        {
+                            button->onClick();
+                            return true;
+                        }
+                    return false;
+                };
+                const auto& events = document.composition().events;
+                ok = ok && threshold != nullptr && strongest != nullptr;
+                if (threshold != nullptr && strongest != nullptr)
+                {
+                    threshold->setValue (100, juce::sendNotificationSync);
+                    ok = ok && ! send ("Horizontal reading") && events.empty()
+                         && document.undoCount() == priorUndoCount;
+                    threshold->setValue (0, juce::sendNotificationSync);
+                    strongest->setToggleState (true, juce::sendNotificationSync);
+                }
+                ok = ok && send ("Chord – Voice") && events.size() == 1
+                     && events[0].startTime == RationalBeatTime (6, 1)
+                     && events[0].duration == RationalBeatTime (2, 1)
+                     && events[0].voiceId == 4 && events[0].chord.size() == 1
+                     && send ("Chord – Voices") && events.size() == 3
+                     && events[1].voiceId == 4 && events[2].voiceId == 5
+                     && events[1].startTime == events[2].startTime
+                     && send ("Horizontal reading") && events.size() == 5
+                     && events[3].voiceId == 4 && events[4].voiceId == 4
+                     && events[3].startTime < events[4].startTime
+                     && std::all_of (events.begin(), events.end(), [] (const auto& event)
+                                     { return event.materialId == 19; })
+                     && document.undoCount() == priorUndoCount + 3;
+                dialog->exitModalState (0);
+                lab->undoDocument();
+                ok = ok && document.composition().events.size() == 3;
+                lab->redoDocument();
+                ok = ok && document.composition().events.size() == 5;
+            }
+            std::cout << (ok ? "Elements transfer: filtered chord and horizontal readings, destination and undo"
+                             : "FAIL Elements filtered transfer") << '\n';
+            setApplicationReturnValue (ok ? 0 : 1);
+            quit();
+            return;
+        }
+
         if (args.contains ("--ifs-object-check"))
         {
             using guerrero::generator::ChaosGameGenerator;
