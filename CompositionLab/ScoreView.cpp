@@ -288,30 +288,6 @@ bool ScoreView::isSelected (bool secondLayer, guerrero::EventId id) const
                         });
 }
 
-int ScoreView::hitEventAt (float x, float y) const
-{
-    if (composition == nullptr) return -1;
-    const juce::Point<float> pos (x, y);
-    if (showSecondLayer)
-    {
-        for (int i = (int) composition->secondLayer.size() - 1; i >= 0; --i)
-        {
-            const auto& event = composition->secondLayer[(size_t) i];
-            if (! voiceIsVisible (event.voiceId)) continue;
-            const auto bounds = eventRect (event);
-            if (! bounds.isEmpty() && bounds.expanded (2.0f).contains (pos)) return i;
-        }
-    }
-    for (int i = (int) composition->events.size() - 1; i >= 0; --i)
-    {
-        const auto& event = composition->events[(size_t) i];
-        if (! voiceIsVisible (event.voiceId)) continue;
-        const auto bounds = eventRect (event);
-        if (! bounds.isEmpty() && bounds.expanded (2.0f).contains (pos)) return i;
-    }
-    return -1;
-}
-
 bool ScoreView::findEventAt (juce::Point<float> pos, bool& secondLayer,
                              int& index) const
 {
@@ -319,6 +295,21 @@ bool ScoreView::findEventAt (juce::Point<float> pos, bool& secondLayer,
     index = -1;
     if (composition == nullptr)
         return false;
+    const auto contains = [this, pos] (const guerrero::MusicalEvent& event)
+    {
+        const auto bounds = eventRect (event);
+        if (bounds.isEmpty())
+            return false;
+        if (bounds.expanded (4.0f).contains (pos))
+            return true;
+        if (showStaff || ! showPitch)
+            return false;
+        return std::any_of (event.chord.begin(), event.chord.end(), [&] (const auto& pitch)
+        {
+            return bounds.withCentre ({bounds.getCentreX(), yForPitch (pitch.value)})
+                .expanded (4.0f).contains (pos);
+        });
+    };
     if (showSecondLayer)
     {
         for (int i = (int) composition->secondLayer.size() - 1; i >= 0; --i)
@@ -326,8 +317,7 @@ bool ScoreView::findEventAt (juce::Point<float> pos, bool& secondLayer,
             const auto& event = composition->secondLayer[(size_t) i];
             if (! voiceIsVisible (event.voiceId))
                 continue;
-            const auto bounds = eventRect (event);
-            if (! bounds.isEmpty() && bounds.expanded (4.0f).contains (pos))
+            if (contains (event))
             {
                 secondLayer = true;
                 index = i;
@@ -340,8 +330,7 @@ bool ScoreView::findEventAt (juce::Point<float> pos, bool& secondLayer,
         const auto& event = composition->events[(size_t) i];
         if (! voiceIsVisible (event.voiceId))
             continue;
-        const auto bounds = eventRect (event);
-        if (! bounds.isEmpty() && bounds.expanded (4.0f).contains (pos))
+        if (contains (event))
         {
             secondLayer = false;
             index = i;
@@ -822,37 +811,78 @@ juce::Colour ScoreView::eventColour (const guerrero::MusicalEvent& event,
 
 juce::String ScoreView::eventText (const guerrero::MusicalEvent& event) const
 {
-    juce::String s;
-    s << "v" << static_cast<int> (event.voiceId) << "  ";
-    if (event.isGraceNote())
-        s << "grace  ";
-    if (event.pitch.has_value())
+    const auto exact = [] (guerrero::RationalBeatTime time)
     {
-        s << noteName (event.pitch->value, event.prefersFlats()) << " (" << (int) event.pitch->value << ")";
-        for (const auto& chordPitch : event.chord)
-            s << " + " << noteName (chordPitch.value, event.prefersFlats())
-              << " (" << (int) chordPitch.value << ")";
-        s << "  ";
-    }
-    else
-        s << "rest  ";
-    s << "start " << juce::String (event.startTime.toDouble(), 3)
-      << "  dur " << juce::String (event.duration.toDouble(), 3)
+        return time.denominator == 1 ? juce::String (time.numerator)
+            : juce::String (time.numerator) + "/" + juce::String (time.denominator);
+    };
+    juce::String s;
+    s << "Start " << exact (event.startTime)
+      << "  dur " << exact (event.duration)
       << "  dyn " << juce::String (event.dynamics, 2);
     if (! event.hasDynamicMark())
         s << " (unmarked)";
-    s << "  mat " << (int) event.materialId;
     if (event.articulation != 0 || event.flags != 0)
         s << "  art " << (int) event.articulation << " flags " << (int) event.flags;
 
     if (const auto address = positionAtBeat (event.voiceId, event.startTime))
     {
-        s << "  m" << (int) address->measure + 1 << " b" << (int) address->beat + 1
+        s << "  m" << ((int) address->measure + 1) << " b" << (int) address->beat + 1
           << " figu " << (int) address->subdivisions
-          << " pos " << (int) address->subdivision + 1
-          << "  gral " << (int) address->slot;
+          << " pos " << (int) address->subdivision + 1;
     }
+    for (const auto& pitch : event.chord)
+        s << "  + " << noteName (pitch.value, event.prefersFlats()) << " (" << pitch.value << ")";
     return s;
+}
+
+juce::String ScoreView::eventSummary (const guerrero::MusicalEvent& event, bool secondLayer) const
+{
+    juce::String text;
+    text << "Voice " << juce::String (event.voiceId);
+    if (const auto address = positionAtBeat (event.voiceId, event.startTime))
+        text << "  Slot " << juce::String (address->slot);
+    if (event.isGraceNote())
+        text << "  Grace";
+    if (event.pitch)
+        text << "  " << noteName (event.pitch->value, event.prefersFlats()) << " (" << event.pitch->value << ")";
+    else
+        text << "  Rest";
+    if (! event.chord.empty())
+        text << "  Chord (" << (int) event.chord.size() + 1 << ")";
+    text << "  Material " << juce::String (event.materialId);
+    if (secondLayer)
+        text << "  Layer 2";
+    return text;
+}
+
+const guerrero::MusicalEvent* ScoreView::inspectedEvent (bool& secondLayer) const
+{
+    if (composition == nullptr)
+        return nullptr;
+    if (hoveredEvent >= 0 && (! hoveredSecondLayer || showSecondLayer))
+    {
+        secondLayer = hoveredSecondLayer;
+        const auto& events = secondLayer ? composition->secondLayer : composition->events;
+        if ((size_t) hoveredEvent < events.size()
+            && voiceIsVisible (events[(size_t) hoveredEvent].voiceId))
+            return &events[(size_t) hoveredEvent];
+    }
+    if (selection.size() != 1)
+        return nullptr;
+    const auto& ref = selection.front();
+    secondLayer = ref.secondLayer;
+    const auto& events = secondLayer ? composition->secondLayer : composition->events;
+    const auto found = std::find_if (events.begin(), events.end(),
+                                    [&] (const auto& event) { return event.id == ref.id; });
+    return found == events.end() ? nullptr : &*found;
+}
+
+juce::String ScoreView::eventReadoutForTest() const
+{
+    bool secondLayer = false;
+    const auto* event = inspectedEvent (secondLayer);
+    return event == nullptr ? juce::String() : eventSummary (*event, secondLayer);
 }
 
 void ScoreView::drawStaff (juce::Graphics& g) const
@@ -966,7 +996,7 @@ void ScoreView::drawStaff (juce::Graphics& g) const
                 g.setColour (juce::Colour (0xffd0b080));
                 g.fillEllipse (x - 1.5f, y - 7.0f, 3.0f, 3.0f);
             }
-            if ((int) i == hoveredEvent)
+            if (! hoveredSecondLayer && (int) i == hoveredEvent)
             {
                 g.setColour (juce::Colours::white);
                 g.drawEllipse (x - 6.0f, y - 4.5f, 13.0f, 9.0f, 1.2f);
@@ -1270,6 +1300,9 @@ void ScoreView::paint (juce::Graphics& g)
             {
                 g.setColour (colour.darker (0.6f));
                 g.drawRect (r, 0.5f);
+            }
+            if (showPitch)
+            {
                 for (const auto& chordPitch : event.chord)
                 {
                     const juce::Rectangle<float> chordRect (
@@ -1286,7 +1319,7 @@ void ScoreView::paint (juce::Graphics& g)
                 g.setColour (juce::Colour (0xffd0b080));
                 g.fillRect (r.getX(), r.getBottom() + 1.0f, r.getWidth(), 1.5f);
             }
-            if ((int) i == hoveredEvent)
+            if (! hoveredSecondLayer && (int) i == hoveredEvent)
             {
                 g.setColour (juce::Colours::white);
                 g.drawRect (r.expanded (2.0f), 1.5f);
@@ -1365,7 +1398,7 @@ void ScoreView::paint (juce::Graphics& g)
                 g.setColour (juce::Colour (0xffffd060));
                 g.drawRect (r.expanded (3.0f), 2.0f);
             }
-            if (event.pitch.has_value())
+            if (showPitch)
                 for (const auto& chordPitch : event.chord)
                     g.drawRect (juce::Rectangle<float> (
                                     r.getX(), yForPitch (chordPitch.value) - 3.0f,
@@ -1408,7 +1441,7 @@ void ScoreView::paint (juce::Graphics& g)
                 continue;
             g.setColour (previewColour);
             g.drawRect (r, 1.0f);
-            if (event.pitch.has_value())
+            if (showPitch)
                 for (const auto& chordPitch : event.chord)
                     g.drawRect (juce::Rectangle<float> (
                                     r.getX(), yForPitch (chordPitch.value) - 3.0f,
@@ -1460,33 +1493,17 @@ void ScoreView::paint (juce::Graphics& g)
     g.setFont (juce::Font (juce::FontOptions (13.0f)));
 
     juce::String text;
-    if (hoveredEvent >= 0 && hoveredEvent < (int) composition->events.size())
-        text = eventText (composition->events[(size_t) hoveredEvent]);
-    else if (! selection.empty())
+    bool secondLayer = false;
+    const auto* inspected = inspectedEvent (secondLayer);
+    if (inspected != nullptr)
+        text = eventSummary (*inspected, secondLayer);
+    else if (selection.size() > 1)
     {
-        if (selection.size() == 1)
-        {
-            const auto& ref = selection.back();
-            const auto& list = ref.secondLayer ? composition->secondLayer
-                                               : composition->events;
-            for (const auto& event : list)
-            {
-                if (event.id != ref.id) continue;
-                text = (ref.secondLayer ? "2nd layer  " : juce::String())
-                       + eventText (event)
-                       + "   [Del: delete, Shift/Ctrl+tap: add, drag: pan, wheel: zoom]";
-                break;
-            }
-        }
-        else
-        {
-            int secondCount = 0;
-            for (const auto& ref : selection)
-                if (ref.secondLayer) ++secondCount;
-            text = juce::String ((int) selection.size())
-                   + " events selected (" + juce::String (secondCount)
-                   + " in the 2nd layer)   [Del: delete selection, Esc: clear]";
-        }
+        const auto secondCount = std::count_if (selection.begin(), selection.end(),
+                                               [] (const auto& ref) { return ref.secondLayer; });
+        text = juce::String ((int) selection.size())
+               + " events selected (" + juce::String (secondCount)
+               + " in layer 2)   [Del: delete selection, Esc: clear]";
     }
     else if (const auto* segment = findSelectedSegment())
     {
@@ -1513,29 +1530,23 @@ void ScoreView::paint (juce::Graphics& g)
                       : juce::String())
                + juce::String ((int) voices.size()) + " voices, "
                + juce::String ((int) measureStarts.size()) + " measures";
-    g.drawText (text, readout.reduced (4.0f, 0.0f).toNearestInt(),
-                juce::Justification::centredLeft, true);
+    auto readoutText = readout.reduced (4.0f, 0.0f).toNearestInt();
+    if (inspected != nullptr)
+    {
+        g.drawFittedText (text, readoutText.removeFromTop (readoutText.getHeight() / 2),
+                          juce::Justification::centredLeft, 1, 0.75f);
+        g.drawText (eventText (*inspected), readoutText, juce::Justification::centredLeft, true);
+    }
+    else
+        g.drawText (text, readoutText, juce::Justification::centredLeft, true);
 }
 
 void ScoreView::mouseMove (const juce::MouseEvent& e)
 {
     staffHoverX = plotArea().contains (e.position) ? std::optional<float> (e.position.x) : std::nullopt;
     hoveredEvent = -1;
-    if (composition != nullptr && staffHoverX)
-    {
-        const auto pos = e.getPosition().toFloat();
-        for (size_t i = 0; i < composition->events.size(); ++i)
-        {
-            const auto& event = composition->events[i];
-            if (! voiceIsVisible (event.voiceId))
-                continue;
-            if (eventRect (event).contains (pos))
-            {
-                hoveredEvent = (int) i;
-                break;
-            }
-        }
-    }
+    if (staffHoverX)
+        findEventAt (e.position, hoveredSecondLayer, hoveredEvent);
     repaint();
 }
 

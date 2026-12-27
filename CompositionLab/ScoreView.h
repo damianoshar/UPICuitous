@@ -54,6 +54,7 @@ public:
     void setShowGraceNotes (bool on)  { showGraceNotes = on; repaint(); }
 
     void setColourMode (compositionlab::ScoreColourMode mode);
+    juce::String eventReadoutForTest() const;
     juce::Colour eventColourForTest (const guerrero::MusicalEvent& event) const
     {
         return eventColour (event, juce::Colours::grey);
@@ -181,7 +182,6 @@ private:
     float xForTime (double beats) const;
     float yForPitch (int quarterTone) const;
     void clampView();
-    int hitEventAt (float x, float y) const;
     int voiceIndex (int voice) const;
     juce::Rectangle<float> eventRect (const guerrero::MusicalEvent& event) const;
     void drawGraceNote (juce::Graphics& g, const guerrero::MusicalEvent& event,
@@ -190,6 +190,8 @@ private:
                              juce::Colour fallback) const;
     void cacheMonoDynamics();
     juce::String eventText (const guerrero::MusicalEvent& event) const;
+    juce::String eventSummary (const guerrero::MusicalEvent& event, bool secondLayer) const;
+    const guerrero::MusicalEvent* inspectedEvent (bool& secondLayer) const;
     void computeExtents();
     void timerCallback() override;
     bool findEventAt (juce::Point<float> pos, bool& secondLayer, int& index) const;
@@ -237,6 +239,7 @@ private:
     int voiceFilter = -1;
     std::optional<std::vector<guerrero::VoiceId>> systemVoices;
     int hoveredEvent = -1;
+    bool hoveredSecondLayer = false;
     std::optional<float> staffHoverX;
     double playhead = -1.0;
     std::optional<RhythmAddress> editCursor;

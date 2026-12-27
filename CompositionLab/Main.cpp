@@ -2335,6 +2335,23 @@ public:
             const auto time = RationalBeatTime (1, 3);
             bool ok = view.verticalStaffNotesAt (time) ==
                       Pitches {{56, true}, {64, false}, {73, true}, {82, false}, {92, false}};
+            const auto hover = [&] (juce::Point<float> point)
+            {
+                const auto now = juce::Time::getCurrentTime();
+                view.mouseMove (juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(),
+                    point, {}, 0, 0, 0, 0, 0, &view, &view, now, point, now, 0, false));
+                return view.eventReadoutForTest();
+            };
+            const auto root = view.eventBounds (0).getCentre();
+            const auto other = view.eventBounds (1).getCentre();
+            const auto chord = hover ({root.x, root.y + (other.y - root.y) * (17.0f / 8.0f)});
+            const auto second = hover (view.eventBounds (0, true).getCentre());
+            const bool inspectorOk = chord.contains ("Voice 1") && chord.contains ("Slot 1")
+                && chord.contains ("Chord (2)") && chord.contains ("Material 0")
+                && second.contains ("Voice 2") && second.contains ("Layer 2");
+            if (! inspectorOk)
+                std::cout << "FAIL score event inspector: " << chord << " | " << second << '\n';
+            ok = ok && inspectorOk;
             ok = ok && view.verticalStaffNotesAt (RationalBeatTime (2, 1)) == Pitches {{64, false}};
             view.setShowSecondLayer (false);
             view.setShowGraceNotes (false);
@@ -2357,7 +2374,7 @@ public:
             ok = ok && view.eventBounds (1).getY() != withGuide.getY()
                  && view.createComponentSnapshot (view.getLocalBounds()).getPixelAt (622, 60)
                       == side.getPixelAt (622, 60);
-            std::cout << (ok ? "staff guides: voice timeline, vertical snapshot, chord tones, layers and filtering"
+            std::cout << (ok ? "staff guides and inspector: timeline, snapshots, chord tones, layers and filtering"
                              : "FAIL staff guide display or snapshot") << '\n';
             setApplicationReturnValue (ok ? 0 : 1);
             quit();
