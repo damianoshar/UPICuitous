@@ -1450,6 +1450,22 @@ public:
                  && (*notes)[2].materialId == 17 && (*notes)[2].dynamics == 0.75
                  && document.undoCount() == priorUndoCount;
             const auto frozen = panel.previewHashForTest();
+            juce::TemporaryFile graftRecipe (".json");
+            GeneratorLabPanel recipeReader;
+            recipeReader.selectGenerator ("l-system");
+            ok = ok && panel.saveGeneratorSettingsForTest (graftRecipe.getFile())
+                 && recipeReader.loadGeneratorSettingsForTest (graftRecipe.getFile())
+                 && recipeReader.getParameterListForTest ("graftB") == captured
+                 && recipeReader.previewHashForTest() == frozen;
+            auto invalidRecipe = juce::JSON::parse (graftRecipe.getFile().loadFileAsString());
+            if (auto* values = invalidRecipe["parameters"].getDynamicObject())
+                values->setProperty ("graftB", 3);
+            else
+                ok = false;
+            ok = ok && graftRecipe.getFile().replaceWithText (juce::JSON::toString (invalidRecipe))
+                 && ! recipeReader.loadGeneratorSettingsForTest (graftRecipe.getFile())
+                 && recipeReader.getParameterListForTest ("graftB") == captured
+                 && recipeReader.previewHashForTest() == frozen;
             lab->scoreViewForTest().clearSelection();
             ok = ok && ! panel.captureGraftForTest (1) && panel.getParameterListForTest ("graftB") == captured
                  && panel.previewHashForTest() == frozen
@@ -1476,7 +1492,7 @@ public:
                 {"graftB", GeneratorParam::makeText (captured.joinIntoString ("").toStdString())}
             }, 12345);
             ok = ok && replay.success && replay.provenance.outputHash == frozen;
-            std::cout << (ok ? "From Campos: mixed-layer capture, isolated score and 3D previews, chords, gaps and replay"
+            std::cout << (ok ? "From Campos: mixed-layer capture, isolated previews, recipe round-trip and replay"
                              : "FAIL From Campos score-graft capture or replay") << '\n';
             setApplicationReturnValue (ok ? 0 : 1);
             quit();
@@ -1676,7 +1692,31 @@ public:
                      && press ("Clear area") && panel.previewHashForTest() == baseline.provenance.outputHash;
                 dialog->exitModalState (0);
             }
-            std::cout << (ok ? "Fractal matrix: class and palette transfer, navigation and drag area filters"
+            GeneratorLabPanel settingsPanel;
+            settingsPanel.selectGenerator ("fractal-scape");
+            juce::TemporaryFile fractalRecipe (".json");
+            const auto settingsFile = fractalRecipe.getFile();
+            bool settingsOk = settingsPanel.setParameterChoice ("mode", "inverse-julia")
+                && settingsPanel.setParameterNumber ("fractalDurationBreaks", 2);
+            const auto expected = settingsPanel.previewHashForTest();
+            settingsOk = settingsOk && expected != 0 && settingsPanel.saveGeneratorSettingsForTest (settingsFile)
+                && settingsPanel.setParameterChoice ("mode", "mandelbrot")
+                && settingsPanel.loadGeneratorSettingsForTest (settingsFile)
+                && settingsPanel.getParameterNumberForTest ("fractalDurationBreaks") == 2
+                && settingsPanel.previewHashForTest() == expected;
+            auto oldRecipe = juce::JSON::parse (settingsFile.loadFileAsString());
+            if (auto* values = oldRecipe["parameters"].getDynamicObject())
+                values->removeProperty ("fractalDurationBreaks");
+            else
+                settingsOk = false;
+            settingsOk = settingsOk && settingsFile.replaceWithText (juce::JSON::toString (oldRecipe))
+                && settingsPanel.loadGeneratorSettingsForTest (settingsFile)
+                && settingsPanel.getParameterNumberForTest ("fractalDurationBreaks") == 0
+                && settingsPanel.previewHashForTest() != expected;
+            if (! settingsOk)
+                std::cout << "FAIL Fractal Scape settings round-trip or legacy defaults\n";
+            ok = ok && settingsOk;
+            std::cout << (ok ? "Fractal matrix: class and palette transfer, navigation, area filters and settings round-trip"
                              : "FAIL Fractal work-matrix inspection or navigation") << '\n';
             setApplicationReturnValue (ok ? 0 : 1);
             quit();

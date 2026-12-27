@@ -669,6 +669,8 @@ GeneratorLabPanel::GeneratorLabPanel()
     mosaicButton.onClick = [this] { showMosaicMenu(); };
     mosaicButton.setTooltip ("Collect Fractal Scape score tiles into a mosaic");
     addChildComponent (mosaicButton);
+    generatorSettingsButton.onClick = [this] { showGeneratorSettingsMenu(); };
+    addChildComponent (generatorSettingsButton);
     matrixButton.onClick = [this] { showFractalMatrix(); };
     matrixButton.setTooltip ("Inspect sampled cells and choose which class to transfer");
     addChildComponent (matrixButton);
@@ -1024,6 +1026,7 @@ void GeneratorLabPanel::rebuildForGenerator()
     openObjectButton.setVisible (producesObjects);
     mosaicButton.setVisible (selectedId() == "fractal-scape");
     matrixButton.setVisible (mosaicButton.isVisible());
+    generatorSettingsButton.setVisible (mosaicButton.isVisible());
     showingMosaic = false;
     elementsButton.setVisible (selectedId() == "spectra-to-pitch");
     spectrumButton.setVisible (elementsButton.isVisible());
@@ -1468,10 +1471,12 @@ void GeneratorLabPanel::resized()
     if (matrixButton.isVisible())
     {
         auto views = area.removeFromTop (26);
-        const auto width = juce::jmin (142, (views.getWidth() - 4) / 2);
+        const auto width = juce::jmin (142, (views.getWidth() - 8) / 3);
         matrixButton.setBounds (views.removeFromLeft (width));
         views.removeFromLeft (4);
         mosaicButton.setBounds (views.removeFromLeft (width));
+        views.removeFromLeft (4);
+        generatorSettingsButton.setBounds (views.removeFromLeft (width));
         area.removeFromTop (4);
     }
     if (elementsButton.isVisible())
@@ -1733,6 +1738,17 @@ void GeneratorLabPanel::showGrammarModels()
     }
     menu.addSubMenu ("Load model", load, ! grammarModels.empty());
     menu.addSubMenu ("Remove model", remove, ! grammarModels.empty());
+    menu.addSeparator();
+    menu.addItem ("Save L-system settings…", [safe]
+    {
+        if (safe != nullptr && safe->selectedId() == "l-system")
+            safe->chooseGeneratorSettingsFile (true);
+    });
+    menu.addItem ("Load L-system settings…", [safe]
+    {
+        if (safe != nullptr && safe->selectedId() == "l-system")
+            safe->chooseGeneratorSettingsFile (false);
+    });
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&grammarModelsButton));
 }
 
@@ -2014,6 +2030,200 @@ void GeneratorLabPanel::showFractalMatrix()
     options.useNativeTitleBar = true;
     options.resizable = false;
     options.launchAsync();
+}
+
+namespace
+{
+size_t settingsSizeLimit (const std::string& id)
+{
+    if (id == "l-system") return 4 * 1024 * 1024;
+    if (id == "fractal-scape") return 65536;
+    return 0;
+}
+}
+
+void GeneratorLabPanel::showGeneratorSettingsMenu()
+{
+    const auto safe = juce::Component::SafePointer<GeneratorLabPanel> (this);
+    juce::PopupMenu menu;
+    menu.addItem ("Save Fractal Scape settings…", [safe]
+    {
+        if (safe != nullptr && safe->selectedId() == "fractal-scape")
+            safe->chooseGeneratorSettingsFile (true);
+    });
+    menu.addItem ("Load Fractal Scape settings…", [safe]
+    {
+        if (safe != nullptr && safe->selectedId() == "fractal-scape")
+            safe->chooseGeneratorSettingsFile (false);
+    });
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&generatorSettingsButton));
+}
+
+void GeneratorLabPanel::chooseGeneratorSettingsFile (bool save)
+{
+    const auto id = selectedId();
+    const juce::String name = id == "l-system" ? "L-system" : "Fractal Scape";
+    const auto folder = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory);
+    fileChooser = std::make_unique<juce::FileChooser> (
+        (save ? "Save " : "Load ") + name + " settings",
+        save ? folder.getChildFile (juce::String (id) + ".json") : folder, "*.json");
+    const auto safe = juce::Component::SafePointer<GeneratorLabPanel> (this);
+    const auto chooserFlags = juce::FileBrowserComponent::canSelectFiles |
+        (save ? juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::warnAboutOverwriting
+              : juce::FileBrowserComponent::openMode);
+    fileChooser->launchAsync (chooserFlags, [safe, save, id] (const juce::FileChooser& chooser)
+    {
+        const auto file = chooser.getResult();
+        if (safe == nullptr || file == juce::File() || safe->selectedId() != id)
+            return;
+        if (save)
+            safe->saveGeneratorSettings (file);
+        else
+            safe->loadGeneratorSettings (file);
+    });
+}
+
+bool GeneratorLabPanel::saveGeneratorSettings (const juce::File& file)
+{
+    using Kind = guerrero::generator::GeneratorParam::Kind;
+    const auto id = selectedId();
+    const auto sizeLimit = settingsSizeLimit (id);
+    if (sizeLimit == 0 || ! seedField.commit())
+        return false;
+    const juce::ScopedValueSetter<bool> guard (suppressPreview, true);
+    for (const auto& row : rows)
+        if (row.number != nullptr && ! row.number->commit())
+        {
+            status.setText ("Settings not saved: " + row.number->getValidationError(),
+                            juce::dontSendNotification);
+            return false;
+        }
+    auto params = juce::var (new juce::DynamicObject());
+    for (const auto& [key, value] : collectParams())
+    {
+        juce::var encoded;
+        switch (value.kind)
+        {
+            case Kind::Number:  encoded = value.number; break;
+            case Kind::Integer: encoded = (juce::int64) value.integer; break;
+            case Kind::Boolean: encoded = value.boolean; break;
+            case Kind::Text:    encoded = juce::String (value.text); break;
+        }
+        params.getDynamicObject()->setProperty (juce::Identifier (key), encoded);
+    }
+    auto root = juce::var (new juce::DynamicObject());
+    root.getDynamicObject()->setProperty ("format", juce::String (id));
+    root.getDynamicObject()->setProperty ("version", 1);
+    root.getDynamicObject()->setProperty ("seed", (juce::int64) seedField.getValue());
+    root.getDynamicObject()->setProperty ("parameters", params);
+    const auto json = juce::JSON::toString (root, false, 17);
+    if (json.getNumBytesAsUTF8() > sizeLimit)
+    {
+        status.setText ("The settings exceed the file size limit.", juce::dontSendNotification);
+        return false;
+    }
+    const auto saved = file.replaceWithText (json);
+    status.setText (saved ? "Saved settings to " + file.getFileName()
+                          : "Could not write " + file.getFullPathName(), juce::dontSendNotification);
+    return saved;
+}
+
+bool GeneratorLabPanel::loadGeneratorSettings (const juce::File& file)
+{
+    using guerrero::generator::GeneratorParam;
+    using Kind = GeneratorParam::Kind;
+    const auto id = selectedId();
+    const auto sizeLimit = settingsSizeLimit (id);
+    if (sizeLimit == 0)
+        return false;
+    const auto fail = [this] (const juce::String& reason)
+    {
+        status.setText ("Settings not loaded: " + reason, juce::dontSendNotification);
+        return false;
+    };
+    auto input = file.createInputStream();
+    if (input == nullptr || input->getTotalLength() > (juce::int64) sizeLimit)
+        return fail ("choose a settings file for the selected generator.");
+    juce::MemoryBlock json;
+    input->readIntoMemoryBlock (json, sizeLimit + 1);
+    if (json.getSize() == 0 || json.getSize() > sizeLimit)
+        return fail ("the settings file is empty or too large.");
+    juce::var root;
+    const auto parsed = juce::JSON::parse (juce::String::createStringFromData (json.getData(), (int) json.getSize()), root);
+    if (parsed.failed() || ! root.isObject() || root["format"].toString() != juce::String (id)
+        || ! root["version"].isInt() || (int) root["version"] != 1)
+        return fail ("unsupported settings format for the selected generator.");
+    const auto seed = root["seed"];
+    if ((! seed.isInt64() && ! seed.isInt()) || (juce::int64) seed < 0
+        || (double) seed > seedField.getMaximum())
+        return fail ("invalid seed.");
+    const auto values = root["parameters"];
+    if (! values.isObject())
+        return fail ("missing parameters.");
+
+    guerrero::generator::GeneratorParams params;
+    const auto descriptor = registry.find (id)->describe();
+    const auto& parameterProperties = values.getDynamicObject()->getProperties();
+    for (const auto& property : parameterProperties)
+        if (std::none_of (descriptor.params.begin(), descriptor.params.end(), [&] (const auto& spec)
+                         { return juce::String (spec.key) == property.name.toString(); }))
+            return fail ("unsupported parameter " + property.name.toString() + ".");
+    for (const auto& spec : descriptor.params)
+    {
+        const juce::Identifier key (spec.key);
+        // Settings written before a control was added use its descriptor default.
+        if (! values.hasProperty (key))
+        {
+            const auto fallback = spec.kind == Kind::Boolean ? GeneratorParam::makeBoolean (spec.defaultBoolean)
+                : spec.kind == Kind::Integer ? GeneratorParam::makeInteger ((std::int64_t) spec.defaultValue)
+                : spec.kind == Kind::Text ? GeneratorParam::makeText (spec.defaultText)
+                                          : GeneratorParam::makeNumber (spec.defaultValue);
+            params.emplace (spec.key, fallback);
+            continue;
+        }
+        const auto value = values.getProperty (key, {});
+        const bool integer = value.isInt() || value.isInt64();
+        const auto number = (double) value;
+        const bool inRange = number >= spec.minimum && number <= spec.maximum;
+        if (spec.kind == Kind::Boolean && value.isBool())
+            params.emplace (spec.key, GeneratorParam::makeBoolean ((bool) value));
+        else if (spec.kind == Kind::Integer && integer && inRange)
+            params.emplace (spec.key, GeneratorParam::makeInteger ((juce::int64) value));
+        else if (spec.kind == Kind::Number && (integer || value.isDouble()) && inRange)
+            params.emplace (spec.key, GeneratorParam::makeNumber (number));
+        else if (spec.kind == Kind::Text && value.isString()
+                 && (spec.choices.empty()
+                     || std::any_of (spec.choices.begin(), spec.choices.end(), [&] (const auto& choice)
+                                     { return juce::String (choice.value) == value.toString(); })))
+            params.emplace (spec.key, GeneratorParam::makeText (value.toString().toStdString()));
+        else
+            return fail ("invalid parameter " + juce::String (spec.label) + ".");
+    }
+
+    const juce::ScopedValueSetter<bool> guard (suppressPreview, true);
+    for (const auto& spec : descriptor.params)
+    {
+        const auto& key = spec.key;
+        const auto& param = params.at (key);
+        switch (param.kind)
+        {
+            case Kind::Number:  setParameterNumber (key, param.number, false); break;
+            case Kind::Integer: setParameterNumber (key, (double) param.integer, false); break;
+            case Kind::Boolean: setParameterBoolean (key, param.boolean, false); break;
+            case Kind::Text:
+                if (! spec.choices.empty())
+                    setParameterChoice (key, juce::String (param.text), false);
+                else if (spec.isList)
+                    setParameterList (key, splitListItems (juce::String (param.text), spec.listSeparator), false);
+                else
+                    setParameterText (key, juce::String (param.text), false);
+                break;
+        }
+    }
+    seedField.setValue ((double) seed);
+    refreshPreviewNow();
+    status.setText ("Loaded " + file.getFileName() + ". " + status.getText(), juce::dontSendNotification);
+    return true;
 }
 
 void GeneratorLabPanel::showMosaicMenu()

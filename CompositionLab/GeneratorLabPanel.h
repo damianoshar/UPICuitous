@@ -80,6 +80,8 @@ public:
     bool addGrammarModelForTest() { return addGrammarModel(); }
     bool captureGraftForTest (size_t slot) { return captureGraft (slot); }
     bool seeGraftForTest (size_t slot) { return seeGraft (slot); }
+    bool saveGeneratorSettingsForTest (const juce::File& file) { return saveGeneratorSettings (file); }
+    bool loadGeneratorSettingsForTest (const juce::File& file) { return loadGeneratorSettings (file); }
     bool loadGrammarModelForTest (size_t index) { return loadGrammarModel (index); }
     bool removeGrammarModelForTest (size_t index) { return removeGrammarModel (index); }
     bool writeExpandedGrammarForTest (const juce::File& file);
@@ -140,6 +142,10 @@ private:
     void restoreRules();
     void applyRules (const guerrero::generator::GeneratorParams& params, bool includeAxiom = false);
     void showGrammarModels();
+    void showGeneratorSettingsMenu();
+    void chooseGeneratorSettingsFile (bool save);
+    bool saveGeneratorSettings (const juce::File& file);
+    bool loadGeneratorSettings (const juce::File& file);
     void showGraftSlots (bool capture);
     bool captureGraft (size_t slot);
     bool seeGraft (size_t slot);
@@ -192,6 +198,7 @@ private:
     juce::TextButton grammarModelsButton {"Models..."};
     juce::TextButton captureGraftButton {"From Campos..."};
     juce::TextButton seeGraftButton {"See graft…"};
+    juce::TextButton generatorSettingsButton {"Settings…"};
     juce::TextButton saveGrammarButton {"Save resulting text..."};
     juce::Label grammarReport;
     juce::TextButton saveObjectButton {"Save 3D object..."};
