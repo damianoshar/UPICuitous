@@ -1454,6 +1454,212 @@ void upic::runScoreRenderChecks (SelfTest& t)
                    juce::String (sheetFile.getSize()) + " bytes -> "
                        + sheetFile.getFullPathName());
         }
+
+        // --- U12b: the sheet paginates instead of shrinking -------------------
+        {
+            // A page from the machine is as wide as the window that drew it, and
+            // a long page used to be squeezed into one band: printed at a
+            // fraction of its scale, its steps cannot be read off the paper. The
+            // fix cuts the drawing into bands at its own scale and hands each
+            // band a sheet, and lets a listing too long for the last band run
+            // onto paper of its own.
+            //
+            // A sheet is eight megabytes of pixels, and the run's memory ceiling
+            // is measured against the whole process, so most of this row is
+            // checked on the count - the same arithmetic the sheets are painted
+            // from - and one run only is painted: a page too wide for the paper
+            // with a listing too long for it, which needs three sheets and
+            // answers every pixel question at once.
+            const juce::Colour stripe[2] = { juce::Colour (0xffe8362a),
+                                             juce::Colour (0xff2ad24a) };
+            struct Band
+            {
+                int of[2] = { 0, 0 };
+                int sTop = 1 << 24, sBottom = -1;    // the drawing's stripes only
+            };
+            // This JUCE's Colour getters hand back bytes, not 0..1 floats.
+            const auto scan = [&stripe] (const juce::Image& img)
+            {
+                Band b;
+                for (int y = 0; y < img.getHeight(); y += 3)
+                {
+                    for (int x = 0; x < img.getWidth(); x += 3)
+                    {
+                        const juce::Colour c = img.getPixelAt (x, y);
+                        for (int k = 0; k < 2; ++k)
+                            if (std::abs ((int) c.getRed()   - (int) stripe[k].getRed())   < 40
+                                && std::abs ((int) c.getGreen() - (int) stripe[k].getGreen()) < 40
+                                && std::abs ((int) c.getBlue()  - (int) stripe[k].getBlue())  < 40)
+                            { ++b.of[k]; if (y < b.sTop) b.sTop = y; if (y > b.sBottom) b.sBottom = y;
+                              break; }
+                    }
+                }
+                return b;
+            };
+            // The foot line is ink too, so the body of the paper is scanned
+            // between the band and the foot: a listing that filled the sheet
+            // reaches far down it, one that fit does not.
+            const auto listingBottom = [] (const juce::Image& img)
+            {
+                for (int y = 1640; y > 520; y -= 2)
+                    for (int x = 60; x < img.getWidth() - 60; x += 2)
+                        if (img.getPixelAt (x, y) != juce::Colours::white) return y;
+                return 0;
+            };
+            const auto arcsOn = [] (upic::Page& p, int count, double step)
+            {
+                for (int i = 0; i < count; ++i)
+                {
+                    upic::Arc arc;
+                    arc.id = i + 1; arc.envelopeId = (i % 8) + 1; arc.channelId = (i % 16) + 1;
+                    arc.intensity = 0.5f;
+                    arc.points = { { (double) i * step, 220.0 }, { (double) i * step + 0.3, 880.0 } };
+                    p.arcs.push_back (arc);
+                }
+            };
+
+            // Two stripes, one per band, say which band went where.
+            const int slice = 900;
+            juce::Image wide (juce::Image::ARGB, 2 * slice, 500, true);
+            {
+                juce::Graphics wg (wide);
+                wg.fillAll (juce::Colours::white);
+                for (int k = 0; k < 2; ++k)
+                {
+                    wg.setColour (stripe[k]);
+                    wg.fillRect (k * slice, 0, slice, 500);
+                }
+            }
+
+            // The count first, since it costs nothing: the widths and the lengths
+            // that used to be squeezed are the ones that now need more paper, and
+            // the ones that fitted must still need exactly one sheet.
+            check (MainComponent::scoreSheetCount (page, drawing) == 1,
+                   "U12b a page that fits is counted as one sheet",
+                   juce::String (MainComponent::scoreSheetCount (page, drawing)) + " sheet(s)");
+            check (MainComponent::scoreSheetCount (page, wide) == 2,
+                   "U12b a page wider than the paper is counted as several sheets",
+                   juce::String (MainComponent::scoreSheetCount (page, wide))
+                       + " sheets for a " + juce::String (wide.getWidth()) + " px drawing");
+            {
+                upic::Page longPage;
+                longPage.durationSec = 100.0;
+                arcsOn (longPage, 200, 0.5);
+                check (MainComponent::scoreSheetCount (longPage, drawing) >= 2,
+                       "U12b a listing longer than the paper is counted onto more sheets",
+                       juce::String (MainComponent::scoreSheetCount (longPage, drawing))
+                           + " sheets for " + juce::String ((int) longPage.arcs.size()) + " arcs");
+                check (MainComponent::scoreSheetCount (longPage, juce::Image()) >= 2,
+                       "U12b a long listing on plain paper is counted onto sheets too",
+                       juce::String (MainComponent::scoreSheetCount (longPage, juce::Image()))
+                           + " sheets with no drawing");
+            }
+            {
+                upic::Page bare;
+                bare.durationSec = 4.0;
+                check (MainComponent::scoreSheetCount (bare, juce::Image()) == 1,
+                       "U12b a page with nothing on it is still one sheet");
+            }
+
+            // Now the run itself: too wide for the paper and too long for the bands,
+            // so its sheets have to show both halves of the fix. Every sheet is read
+            // and encoded while it is in the painter's hands, because the run paints
+            // one sheet of paper over and over - which is what keeps a four-sheet
+            // page from costing four sheets of memory.
+            upic::Page longPage;
+            longPage.durationSec = 100.0;
+            arcsOn (longPage, 200, 0.5);
+            int painted = 0, bandH = 0, filled = 0, rows = 0;
+            int own[2] = { 0, 0 }, other[2] = { 0, 0 };
+            bool lastIsPlain = false;
+            long long snapBytes = 0;
+            bool snapWrote = false;
+#if JUCE_WINDOWS
+            const juce::int64 beforeRun = peakWorkingSet();
+#endif
+            MainComponent::forEachScoreSheet (longPage, wide,
+                [&] (const juce::Image& sheet, int index, int total) -> bool
+                {
+                    ++painted;
+                    const Band b = scan (sheet);
+                    if (index >= 1 && index <= 2)
+                    {
+                        own[index - 1] = b.of[index - 1];
+                        other[index - 1] = b.of[index == 1 ? 1 : 0];
+                    }
+                    if (index == 1) filled = listingBottom (sheet);
+                    if (index == 2) bandH = b.sBottom >= 0 ? b.sBottom - b.sTop + 1 : 0;
+                    if (index == total)
+                    {
+                        // The run's last sheet is the one that carried on without the
+                        // drawing: counted here, while the paper is still the painter's
+                        // to hand over, because after this call it is painted again.
+                        lastIsPlain = b.of[0] == 0 && b.of[1] == 0;
+                        // Rows of type in the body of the sheet, above its foot: a
+                        // continuation that printed nothing leaves only its heads.
+                        for (int y = 200; y < 1630; y += 2)
+                        {
+                            bool row = false;
+                            for (int x = 60; x < sheet.getWidth() - 60; x += 3)
+                                if (sheet.getPixelAt (x, y) != juce::Colours::white)
+                                    { row = true; break; }
+                            if (row) ++rows;
+                        }
+                        // Written here, while the paper is still in hand: this is the
+                        // export path's own shape, and the run's painter clears the
+                        // sheet it handed over before painting the next one.
+                        auto sheetFile = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                                             .getChildFile ("upic_snapshot_sheet_continued.png");
+                        sheetFile.deleteFile();
+                        if (auto os = sheetFile.createOutputStream())
+                        {
+                            juce::PNGImageFormat fmt;
+                            snapWrote = fmt.writeImageToStream (sheet, *os);
+                            os->flush();
+                        }
+                        snapBytes = sheetFile.getSize();
+                    }
+                    return true;
+                });
+#if JUCE_WINDOWS
+            if (const juce::int64 afterRun = peakWorkingSet(); afterRun > 0 && beforeRun > 0)
+                t.note ("BENCH  U12b " + juce::String (painted)
+                        + " sheets of a run painted on one sheet of paper: process peak "
+                        + juce::String ((double) beforeRun / (1024.0 * 1024.0), 0)
+                        + " MB before, "
+                        + juce::String ((double) afterRun / (1024.0 * 1024.0), 0) + " MB after");
+#endif
+            check (painted == MainComponent::scoreSheetCount (longPage, wide) && painted >= 3,
+                   "U12b the painted run is the count it promised",
+                   juce::String (painted) + " sheets painted, "
+                       + juce::String (MainComponent::scoreSheetCount (longPage, wide))
+                       + " counted");
+            for (int k = 0; k < 2; ++k)
+                check (own[k] > 400 && other[k] == 0,
+                       "U12b sheet " + juce::String (k + 1) + " carries the "
+                           + juce::String (k + 1) + " band of the drawing and no other",
+                       juce::String (own[k]) + " own, " + juce::String (other[k]) + " foreign");
+            // The old shrink-to-fit painted 500 px of drawing in about 300, because
+            // the width decided the scale. The band's own height on the paper is the
+            // read-out this row asked for.
+            check (bandH >= 460,
+                   "U12b a band prints at the drawing's own scale, not shrunk to fit",
+                   juce::String (bandH) + " px of a 500 px drawing");
+            check (filled > 1500,
+                   "U12b the first sheet is filled before the listing continues",
+                   juce::String (filled) + " px down with "
+                       + juce::String ((int) longPage.arcs.size()) + " arcs");
+            check (lastIsPlain, "U12b a continued sheet carries the listing, not the drawing",
+                   juce::String (painted) + " sheets, its last one plain");
+            check (rows >= 12, "U12b the continuation sheet carries rows of the listing",
+                   juce::String (rows) + " inked rows");
+
+            // The bytes were taken inside the run, which is where the export path
+            // takes them too: see the callback above.
+            check (snapWrote && snapBytes > 15000,
+                   "U12b a continued sheet writes as a picture",
+                   juce::String (snapBytes) + " bytes, encoded while the sheet was in hand");
+        }
     }
 
     // --- U12: the banks on a sheet -------------------------------------------
@@ -1610,18 +1816,48 @@ void upic::runScoreRenderChecks (SelfTest& t)
                juce::String (stHigh.mean, 1) + " against " + juce::String (stLow.mean, 1));
 
         // The machine's bank held eight waves; a piece can hold more than one
-        // sheet's grid. The sheet has to stop at the foot of the page and say
-        // how much it left out, rather than grow or run under the footer.
+        // sheet's grid. Since U12c the overflow continues on the next sheet rather
+        // than being counted in a sentence, so the first sheet still has to stop
+        // above its footer - and the run has to carry what it left off.
         std::vector<upic::Waveform> many;
         std::vector<juce::Colour> manyPalette;
-        for (int i = 0; i < 40; ++i)
         {
-            const juce::uint32 argb = 0xff000000u
-                                      | (juce::uint32) (0xa0 + (i * 7) % 0x60) << 16
-                                      | (juce::uint32) ((i * 37) % 0x100) << 8
-                                      | (juce::uint32) ((i * 53) % 0x100);
-            many.push_back (waveWith (i + 1, "W" + juce::String (i + 1), argb, i % 4));
-            manyPalette.push_back (juce::Colour (argb));
+            // The lead sheet is counted by the loose scan that reads the rest of the page,
+            // and that scan stops at the first palette colour within 24 of a pixel's bytes -
+            // so colours that sit near one another, or near the white paper, report one chip
+            // twice and lose another. The first palette here (red over the bytes of the index)
+            // put three chips near the paper, the second spread hues nine degrees apart and
+            // lost twenty-three items to its own neighbours. So walk a grid at 48-byte steps
+            // and take a colour only when it is 24 clear, in at least one channel, of every
+            // colour the sheet already spends pixels on: the paper, the type, the two rules,
+            // the ink, and the two envelope chips.
+            const std::vector<juce::Colour> structural {
+                juce::Colour (0xffffffff), juce::Colour (0xff000000),
+                juce::Colour (0xffb7b7b7), juce::Colour (0xffcccccc),
+                juce::Colour (0xff22252b), palette[4], palette[5] };
+            const auto near = [] (const juce::Colour& a, const juce::Colour& b)
+            {
+                return std::abs ((int) a.getRed()   - (int) b.getRed())   < 24
+                    && std::abs ((int) a.getGreen() - (int) b.getGreen()) < 24
+                    && std::abs ((int) a.getBlue()  - (int) b.getBlue())  < 24;
+            };
+            for (int i = 0; i < 125 && (int) manyPalette.size() < 40; ++i)
+            {
+                const juce::Colour c = juce::Colour::fromRGB (
+                    (juce::uint8) (40 + 48 * (i % 5)),
+                    (juce::uint8) (40 + 48 * ((i / 5) % 5)),
+                    (juce::uint8) (40 + 48 * (i / 25)));
+                bool taken = false;
+                for (const juce::Colour& p : structural)
+                    taken = taken || near (c, p);
+                for (const juce::Colour& p : manyPalette)
+                    taken = taken || near (c, p);
+                if (taken)
+                    continue;
+                const int n = (int) manyPalette.size() + 1;
+                many.push_back (waveWith (n, "W" + juce::String (n), c.getARGB(), (n - 1) % 4));
+                manyPalette.push_back (c);
+            }
         }
         juce::Image over = MainComponent::bankSheetImage (many, envs);
         const Stats stOver = scan (over, manyPalette);
@@ -1629,15 +1865,110 @@ void upic::runScoreRenderChecks (SelfTest& t)
         for (const int n : stOver.chips) if (n > 8) ++seen;
         check (over.getWidth() == bankW && over.getHeight() == bankH
                    && seen >= 6 && seen < (int) many.size(),
-               "U12 a bank too big for the sheet still makes one page",
+               "U12 an overfull bank leads with one sheet of the grid",
                juce::String (seen) + " of " + juce::String ((int) many.size()) + " drawn");
         check (stOver.chips.back() <= 2 && stOver.bottom < over.getHeight() - 100,
                "U12 the bank sheet stops above its footer",
                juce::String (stOver.chips.back()) + " chips of the last wave, ink to row "
                    + juce::String (stOver.bottom));
-        check (stOver.foot > full.foot + 20, "U12 the bank sheet says what did not fit",
-               juce::String (stOver.foot) + " pixels of footer against "
+
+        // U12c: the rest of the bank is on paper, not in a footnote. Every item is
+        // looked for across the whole run by its own chip, so a sheet that carried
+        // an item twice (the reused paper showing through) or lost one fails here.
+        // Telling the sheets apart cannot use the tolerant scan: a chip is a rounded
+        // thirteen-pixel square, so its rim is a blend of the item's colour with the
+        // paper, and a blend of one chip can fall inside 24 bytes of a different
+        // chip that is not on that sheet - which reported three items on two sheets
+        // each while losing none. The sheet is a lossless image held in memory here,
+        // so the honest count is the byte-exact one: an item's own colour appears on
+        // one sheet and nowhere else on the page.
+        const auto exactChips = [] (const juce::Image& img,
+                                    const std::vector<juce::Colour>& colours)
+        {
+            std::vector<int> hits (colours.size(), 0);
+            for (int y = 0; y < img.getHeight(); y += 2)
+                for (int x = 0; x < img.getWidth(); x += 2)
+                {
+                    const juce::uint32 argb = img.getPixelAt (x, y).getARGB();
+                    for (size_t k = 0; k < colours.size(); ++k)
+                        if (argb == colours[k].getARGB()) ++hits[k];
+                }
+            return hits;
+        };
+        const int need = MainComponent::bankSheetCount (many, envs);
+        check (need >= 2 && MainComponent::bankSheetCount (waves, envs) == 1
+                   && MainComponent::bankSheetCount ({}, {}) == 1,
+               "U12c the banks count their sheets before painting them",
+               juce::String (need) + " for 40 waves, 1 for four");
+
+        std::vector<juce::Colour> allPalette (manyPalette);
+        allPalette.push_back (palette[4]);
+        allPalette.push_back (palette[5]);
+
+        int painted = 0, sized = 0, footed = 0, wrongTotal = 0;
+        int firstFoot = 0, lastBottom = 0;
+        std::vector<int> onSheets (allPalette.size(), 0);
+        std::vector<juce::String> onWhich (allPalette.size());
+        const juce::int64 beforeBank = peakWorkingSet();
+        MainComponent::forEachBankSheet (many, envs,
+            [&] (const juce::Image& sheet, int index, int total) -> bool
+            {
+                ++painted;
+                if (total != need) ++wrongTotal;
+                if (sheet.getWidth() == bankW && sheet.getHeight() == bankH) ++sized;
+                const Stats st = scan (sheet, {});
+                const std::vector<int> hits = exactChips (sheet, allPalette);
+                for (size_t k = 0; k < hits.size() && k < onSheets.size(); ++k)
+                {
+                    if (hits[k] <= 6) continue;
+                    ++onSheets[k];
+                    onWhich[k] = onWhich[k].isEmpty() ? juce::String (index)
+                                                      : onWhich[k] + ", " + juce::String (index);
+                }
+                if (st.foot > 0) ++footed;
+                if (index == 1) firstFoot = st.foot;
+                if (index == total) lastBottom = st.bottom;
+                return true;
+            });
+        const juce::int64 afterBank = peakWorkingSet();
+
+        int once = 0, twice = 0, missed = 0;
+        juce::String whichTwice;
+        for (size_t k = 0; k < onSheets.size(); ++k)
+        {
+            if (onSheets[k] == 1) ++once;
+            else if (onSheets[k] > 1)
+            {
+                ++twice;
+                if (whichTwice.isEmpty())
+                    whichTwice = "item " + juce::String ((int) k) + " on sheets "
+                               + onWhich[k];
+            }
+            else ++missed;
+        }
+        check (painted == need && wrongTotal == 0 && sized == painted,
+               "U12c the bank run paints the sheets it counted",
+               juce::String (painted) + " painted of " + juce::String (need)
+                   + " counted, " + juce::String (sized) + " of them A4");
+        check (once == (int) allPalette.size() && twice == 0 && missed == 0,
+               "U12c every bank item is drawn on exactly one sheet",
+               juce::String (once) + " once, " + juce::String (twice) + " twice, "
+                   + juce::String (missed) + " missing"
+                   + (whichTwice.isNotEmpty() ? " - " + whichTwice : juce::String()));
+        check (footed == painted && lastBottom < bankH - 100,
+               "U12c every bank sheet foots itself and stops short of the edge",
+               juce::String (footed) + " footed, last ink to row " + juce::String (lastBottom));
+
+        // The footline grew by "sheet 1 of n", which is what a stack on the desk
+        // needs and the old single sheet did not have: more type in the foot band.
+        check (firstFoot > full.foot + 20, "U12c the first sheet's foot says which sheet it is",
+               juce::String (firstFoot) + " pixels of footer against "
                    + juce::String (full.foot));
+
+        t.note ("BENCH  U12c " + juce::String (painted)
+                + " bank sheets painted on one sheet of paper: process peak "
+                + juce::String ((double) beforeBank / (1024.0 * 1024.0), 1) + " -> "
+                + juce::String ((double) afterBank / (1024.0 * 1024.0), 1) + " MB");
 
         over = {};
         {

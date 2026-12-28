@@ -664,11 +664,44 @@ public:
     // one sheet the user sends to any printer.
     static juce::Image scoreSheetImage (const upic::Page& page,
                                         const juce::Image& pageDrawing);
+    // U12b: more than one sheet. The imager copied the screen at its own size,
+    // so a page wider than the sheet's band was two sheets of paper, not one
+    // shrunken page - and a listing longer than the space under the last band
+    // went on. One sheet of paper is painted, handed over, cleared and painted
+    // again, so a run of twenty costs the same memory as one. The sheet is the
+    // painter's: read or encode it inside the call, and return false to stop,
+    // which is how scoreSheetImage takes the sheet it leads with.
+    static void forEachScoreSheet (const upic::Page& page, const juce::Image& pageDrawing,
+                                   const std::function<bool (const juce::Image&, int, int)>& onSheet);
+    // How many sheets a page needs, without painting any of them. A sheet is
+    // eight megabytes of pixels, so the count that answers "across how many
+    // sheets" is kept in the same arithmetic the sheets are painted from.
+    static int scoreSheetCount (const upic::Page& page, const juce::Image& pageDrawing);
+    // More than one sheet cannot go through a save dialog, which names one
+    // file: a run of sheets goes to a folder, the way the stems do - painted,
+    // encoded and written one sheet at a time on the job thread.
+    void saveSheetRun (const upic::Page& page, const juce::Image& pageDrawing,
+                       const juce::String& stem, const juce::String& writtenLine);
+    // U12c: a run is a run, whoever painted it. The folder, the job and the
+    // copy into a picked document tree belong here; the sheets come from a
+    // driver that hands each one over while the paper is still in hand.
+    using SheetDriver = std::function<void (
+                            const std::function<bool (const juce::Image&, int, int)>&)>;
+    void saveSheetRun (int count, const juce::String& stem, const juce::String& writtenLine,
+                       const SheetDriver& run);
     // U12: the banks too. The machine printed its waveform and envelope tables
     // as well as the page drawn on them, and a workshop reads a bank better on
     // paper than by clicking through eight slots.
     static juce::Image bankSheetImage (const std::vector<upic::Waveform>& waves,
                                        const std::vector<upic::Envelope>& envs);
+    // U12c: banks beyond what one sheet holds continue on the next instead of
+    // being counted in a sentence that says they were left out. Same streamed,
+    // reused paper as the page's run: the first sheet leads, the rest follow.
+    static void forEachBankSheet (const std::vector<upic::Waveform>& waves,
+                                  const std::vector<upic::Envelope>& envs,
+                                  const std::function<bool (const juce::Image&, int, int)>& onSheet);
+    static int bankSheetCount (const std::vector<upic::Waveform>& waves,
+                               const std::vector<upic::Envelope>& envs);
     // Both sheets leave the app the same way: encoded here on the message
     // thread, written on the job thread, with the caller's own line in the
     // flash that finishes it.
