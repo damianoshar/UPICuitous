@@ -3741,17 +3741,23 @@ public:
             auto& pastePanel = lab->generatorPanelForTest();
             pastePanel.selectGenerator ("fractal-scape");
             bool pasteOk = pastePanel.setParameterNumber ("material", 19);
-            auto pasteMatrix = pastePanel.makeFractalMatrixForTest();
-            auto* copyReading = pasteMatrix != nullptr ? findLabButton (*pasteMatrix, "Copy for paste") : nullptr;
+            if (auto* openMatrix = findLabButton (pastePanel, "Work matrix..."))
+                openMatrix->onClick();
+            auto* pasteMatrix = dynamic_cast<juce::DialogWindow*> (
+                juce::ModalComponentManager::getInstance()->getModalComponent (0));
+            auto* copyReading = pasteMatrix != nullptr
+                ? findLabButton (*pasteMatrix->getContentComponent(), "Copy for paste") : nullptr;
             const auto destination = lab->scoreViewForTest().positionForSlot (8, 41);
             const auto pasteIdentity = pasteDocument.identity();
             const auto undoCount = pasteDocument.undoCount();
-            pasteOk = pasteOk && copyReading != nullptr && copyReading->isEnabled()
+            pasteOk = pasteOk && pasteMatrix != nullptr && pasteMatrix->getName() == "Fractal Scape Work Matrix"
+                && copyReading != nullptr && copyReading->isEnabled()
                 && destination.has_value() && pastePanel.setParameterNumber ("material", 27);
             if (pasteOk)
             {
                 copyReading->onClick();
-                pasteOk = pasteDocument.identity() == pasteIdentity && pasteDocument.undoCount() == undoCount
+                pasteOk = juce::ModalComponentManager::getInstance()->getModalComponent (0) != pasteMatrix
+                    && pasteDocument.identity() == pasteIdentity && pasteDocument.undoCount() == undoCount
                     && lab->pasteScoreAtSlotForTest (8, 41);
                 const auto& events = pasteDocument.composition().events;
                 pasteOk = pasteOk && ! events.empty() && events.size() == baseline.material.events.size()
@@ -3761,6 +3767,8 @@ public:
                 lab->undoDocument();
                 pasteOk = pasteOk && pasteDocument.identity() == pasteIdentity;
             }
+            if (pasteMatrix != nullptr && juce::ModalComponentManager::getInstance()->getModalComponent (0) == pasteMatrix)
+                pasteMatrix->exitModalState (0);
             pasteOk = pasteOk && pastePanel.setParameterNumber ("matrixClass", 512);
             auto emptyMatrix = pastePanel.makeFractalMatrixForTest();
             auto* copyEmpty = emptyMatrix != nullptr ? findLabButton (*emptyMatrix, "Copy for paste") : nullptr;

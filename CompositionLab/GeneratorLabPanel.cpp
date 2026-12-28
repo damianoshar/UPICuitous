@@ -330,8 +330,11 @@ public:
         copy.setTooltip ("Copy the score reading of the displayed matrix for pasting at a score slot");
         copy.onClick = [this]
         {
-            if (stage && ! events.empty())
-                stage (events);
+            if (! stage || events.empty())
+                return;
+            stage (events);
+            if (auto* dialog = findParentComponentOfClass<juce::DialogWindow>())
+                dialog->exitModalState (1);
         };
         addLine.setTooltip ("Keep cells to the left of the drag direction");
         addLine.onClick = [this]
