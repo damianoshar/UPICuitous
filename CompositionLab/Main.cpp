@@ -979,6 +979,7 @@ public:
             {
                 juce::TextEditor* table = nullptr;
                 juce::Slider* filter = nullptr;
+                juce::Slider* auditionFilter = nullptr;
                 juce::TextButton* listen = nullptr;
                 juce::TextButton* stop = nullptr;
                 juce::TextButton* unfiltered = nullptr;
@@ -993,7 +994,10 @@ public:
                     if (auto* editor = dynamic_cast<juce::TextEditor*> (child))
                         table = editor;
                     if (auto* slider = dynamic_cast<juce::Slider*> (child))
-                        filter = slider;
+                    {
+                        if (slider->getTitle() == "Chart minimum intensity") filter = slider;
+                        if (slider->getTitle() == "Audition minimum intensity") auditionFilter = slider;
+                    }
                     if (auto* button = dynamic_cast<juce::TextButton*> (child))
                     {
                         if (button->getButtonText() == "Listen to") listen = button;
@@ -1015,7 +1019,8 @@ public:
                         label != nullptr && label->getTitle() == "Spectral interval")
                         interval = label;
                 }
-                if (table != nullptr && filter != nullptr && listen != nullptr && stop != nullptr
+                if (table != nullptr && filter != nullptr && auditionFilter != nullptr
+                    && listen != nullptr && stop != nullptr
                     && unfiltered != nullptr && softest != nullptr && loudest != nullptr && timbre != nullptr
                     && firstLine != nullptr && secondLine != nullptr && interval != nullptr)
                 {
@@ -1071,12 +1076,25 @@ public:
                               && renderedAudition && auditionSamples.size() == sineSamples.size()
                               && auditionSamples != sineSamples && auditionSamples != pianoSamples;
                     stop->onClick();
+                    unfiltered->onClick();
+                    auditionFilter->setValue (100, juce::sendNotificationSync);
+                    listen->onClick();
+                    const bool independentFilter = heard.events.size() == 1 && table->getText() == full
+                        && filter->getValue() == 0 && panel->previewHashForTest() == hydrogen;
+                    if (! independentFilter)
+                        std::cout << "FAIL Elements audition filter changed the chart or auditioned "
+                                  << heard.events.size() << " events\n";
+                    chartOk = chartOk && independentFilter;
+                    auditionFilter->setValue (0, juce::sendNotificationSync);
+                    chartOk = chartOk && ! stop->isEnabled() && table->getText() == full;
                 }
                 dialog->exitModalState (0);
             }
             bool ok = catalogOk && presetCount == 98 && chartOk
                       && panel->pickElementForTest (29) && panel->previewEvents() != nullptr
                       && panel->previewHashForTest() != hydrogen;
+            if (! catalogOk || ! chartOk)
+                std::cout << "FAIL Elements catalog or spectrum chart controls\n";
             const auto* horizontal = panel->previewEvents();
             const auto lines = horizontal == nullptr ? 0u : horizontal->size();
             ok = ok && lines >= 2 && horizontal->front().startTime < horizontal->back().startTime
@@ -1106,10 +1124,63 @@ public:
             ok = ok && duplicates != nullptr && duplicates->size() == 2;
             int matches = 0;
             panel->onDocumentChanged = [&matches] (const juce::String&) { ++matches; };
-            panel->sendToDocumentForTest();
+            for (auto* child : panel->getChildren())
+                if (auto* button = dynamic_cast<juce::TextButton*> (child);
+                    button != nullptr && button->getButtonText() == "Spectrum...")
+                    button->onClick();
+            if (auto* dialog = dynamic_cast<juce::DialogWindow*> (
+                    juce::ModalComponentManager::getInstance()->getModalComponent (0)))
+            {
+                juce::ToggleButton* uniqueSend = nullptr;
+                juce::ToggleButton* uniqueAudition = nullptr;
+                juce::TextButton* listen = nullptr;
+                juce::TextButton* send = nullptr;
+                for (auto* child : dialog->getContentComponent()->getChildren())
+                {
+                    if (auto* toggle = dynamic_cast<juce::ToggleButton*> (child))
+                    {
+                        if (toggle->getButtonText() == "Unique pitches on send") uniqueSend = toggle;
+                        if (toggle->getButtonText() == "Unique pitches in audition") uniqueAudition = toggle;
+                    }
+                    if (auto* button = dynamic_cast<juce::TextButton*> (child))
+                    {
+                        if (button->getButtonText() == "Listen to") listen = button;
+                        if (button->getName() == "spectrum-send-chord-voice") send = button;
+                    }
+                }
+                if (uniqueSend != nullptr && uniqueAudition != nullptr && listen != nullptr && send != nullptr)
+                {
+                    ok = ok && ! uniqueSend->getToggleState() && ! uniqueAudition->getToggleState();
+                    uniqueAudition->setToggleState (true, juce::sendNotificationSync);
+                    listen->onClick();
+                    const bool independentRepeats = heard.events.size() == 1 && heard.events.front().chord.size() == 1
+                        && ! uniqueSend->getToggleState() && score.events.empty();
+                    if (! independentRepeats)
+                        std::cout << "FAIL Elements audition did not isolate its duplicate setting\n";
+                    ok = ok && independentRepeats;
+                    send->onClick();
+                }
+                else
+                {
+                    ok = false;
+                    std::cout << "FAIL Elements duplicate controls missing from " << dialog->getName()
+                              << " (send toggle " << (uniqueSend != nullptr) << ", audition toggle "
+                              << (uniqueAudition != nullptr) << ", Listen " << (listen != nullptr)
+                              << ", Send " << (send != nullptr) << ")\n";
+                }
+                dialog->exitModalState (0);
+            }
+            else
+            {
+                ok = false;
+                std::cout << "FAIL Elements custom spectrum dialog did not open: " << panel->statusTextForTest() << '\n';
+            }
             const auto saved = guerrero::saveComposition (score);
             const auto loaded = saved.success ? guerrero::loadComposition (saved.text)
                                               : guerrero::CompositionLoadResult{};
+            if (matches != 1 || ! loaded.success || loaded.composition.events.size() != 2)
+                std::cout << "FAIL Elements duplicate transfer: " << matches << " edits, "
+                          << loaded.composition.events.size() << " events\n";
             ok = ok && matches == 1 && loaded.success && loaded.composition.events.size() == 2
                  && 2 + loaded.composition.events[0].chord.size()
                       + loaded.composition.events[1].chord.size() == 3;
@@ -1147,11 +1218,15 @@ public:
             if (dialog != nullptr)
             {
                 juce::Slider* threshold = nullptr;
+                juce::Slider* auditionThreshold = nullptr;
                 juce::ToggleButton* strongest = nullptr;
                 for (auto* child : dialog->getContentComponent()->getChildren())
                 {
                     if (auto* slider = dynamic_cast<juce::Slider*> (child))
-                        threshold = slider;
+                    {
+                        if (slider->getTitle() == "Chart minimum intensity") threshold = slider;
+                        if (slider->getTitle() == "Audition minimum intensity") auditionThreshold = slider;
+                    }
                     if (auto* toggle = dynamic_cast<juce::ToggleButton*> (child);
                         toggle != nullptr)
                     {
@@ -1173,13 +1248,14 @@ public:
                     return false;
                 };
                 const auto& events = document.composition().events;
-                ok = ok && threshold != nullptr && strongest != nullptr;
-                if (threshold != nullptr && strongest != nullptr)
+                ok = ok && threshold != nullptr && auditionThreshold != nullptr && strongest != nullptr;
+                if (threshold != nullptr && auditionThreshold != nullptr && strongest != nullptr)
                 {
                     threshold->setValue (100, juce::sendNotificationSync);
                     ok = ok && ! send ("Horizontal reading") && events.empty()
                          && document.undoCount() == priorUndoCount;
                     threshold->setValue (0, juce::sendNotificationSync);
+                    auditionThreshold->setValue (100, juce::sendNotificationSync);
                     strongest->setToggleState (true, juce::sendNotificationSync);
                 }
                 ok = ok && send ("Chord – Voice") && events.size() == 1

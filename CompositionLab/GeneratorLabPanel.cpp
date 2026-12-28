@@ -719,10 +719,11 @@ class SpectrumChart final : public juce::Component
 public:
     using Line = guerrero::generator::SpectralLine;
     using Timbre = guerrero::OfflineRenderTimbre;
-    using PlayReading = std::function<juce::String (const std::vector<Line>&, Timbre)>;
-    using SendReading = std::function<juce::String (const std::vector<Line>&, const char*)>;
+    using PlayReading = std::function<juce::String (const std::vector<Line>&, Timbre, bool)>;
+    using SendReading = std::function<juce::String (const std::vector<Line>&, const char*, bool)>;
 
-    SpectrumChart (std::vector<Line> source, PlayReading play, std::function<void()> stop, SendReading send)
+    SpectrumChart (std::vector<Line> source, PlayReading play, std::function<void()> stop,
+                   SendReading send, bool eliminateRepeated)
         : lines (std::move (source)), playVisible (std::move (play)),
           stopAudition (std::move (stop)), sendVisible (std::move (send))
     {
@@ -733,6 +734,7 @@ public:
 
         thresholdLabel.setText ("Minimum intensity (%)", juce::dontSendNotification);
         addAndMakeVisible (thresholdLabel);
+        threshold.setTitle ("Chart minimum intensity");
         threshold.setRange (0.0, 100.0, 1.0);
         threshold.setTextBoxStyle (juce::Slider::TextBoxRight, false, 52, 22);
         threshold.setEnabled (strongest > 0);
@@ -777,20 +779,37 @@ public:
         for (auto* button : {&sendHorizontal, &sendChord, &sendVoices})
             addAndMakeVisible (*button);
         sendHorizontal.onClick = [this] { sendReading ("horizontal"); };
+        sendChord.setName ("spectrum-send-chord-voice");
         sendChord.onClick = [this] { sendReading ("chord-voice"); };
         sendVoices.onClick = [this] { sendReading ("chord-voices"); };
+        uniqueSend.setToggleState (eliminateRepeated, juce::dontSendNotification);
+        uniqueSend.setTooltip ("Merge repeated mapped pitches when sending visible lines to the score.");
+        uniqueSend.setEnabled (sendVisible != nullptr);
+        addAndMakeVisible (uniqueSend);
+        uniqueAudition.setToggleState (eliminateRepeated, juce::dontSendNotification);
+        uniqueAudition.setTooltip ("Merge repeated mapped pitches in the audition.");
+        uniqueAudition.onClick = [this] { stopListening(); };
+        addAndMakeVisible (uniqueAudition);
+        auditionThresholdLabel.setText ("Audition minimum (%)", juce::dontSendNotification);
+        addAndMakeVisible (auditionThresholdLabel);
+        auditionThreshold.setTitle ("Audition minimum intensity");
+        auditionThreshold.setRange (0.0, 100.0, 1.0);
+        auditionThreshold.setTextBoxStyle (juce::Slider::TextBoxRight, false, 52, 22);
+        auditionThreshold.setEnabled (strongest > 0);
+        auditionThreshold.onValueChange = [this] { updateAudition(); };
+        addAndMakeVisible (auditionThreshold);
         addAndMakeVisible (sendStatus);
         for (auto* button : {&listen, &stopButton})
             addAndMakeVisible (*button);
         listen.onClick = [this]
         {
             stopListening();
-            const auto selected = visibleLines();
+            const auto selected = auditionLines();
             if (selected.empty() || ! playVisible)
                 return;
             const auto id = timbre.getSelectedId();
             const auto sound = id == 2 ? Timbre::Piano : id == 3 ? Timbre::Bands : Timbre::Sine;
-            const auto error = playVisible (selected, sound);
+            const auto error = playVisible (selected, sound, uniqueAudition.getToggleState());
             auditionStarted = error.isEmpty();
             stopButton.setEnabled (auditionStarted);
             sendStatus.setText (auditionStarted ? "Audition started." : error, juce::dontSendNotification);
@@ -832,6 +851,12 @@ public:
         listen.setBounds (audition.removeFromLeft (108).reduced (2, 0));
         stopButton.setBounds (audition.removeFromLeft (56).reduced (2, 0));
         timbre.setBounds (audition.removeFromLeft (130).reduced (2, 0));
+        auto auditionFilter = area.removeFromBottom (28);
+        auditionThresholdLabel.setBounds (auditionFilter.removeFromLeft (168));
+        auditionThreshold.setBounds (auditionFilter);
+        auto repeats = area.removeFromBottom (28);
+        uniqueSend.setBounds (repeats.removeFromLeft (repeats.getWidth() / 2));
+        uniqueAudition.setBounds (repeats);
         auto transfer = area.removeFromBottom (28);
         sendLabel.setBounds (transfer.removeFromLeft (98));
         const auto buttonWidth = transfer.getWidth() / 3;
@@ -897,8 +922,26 @@ private:
     {
         if (hasSelectedBands && (line.relativeIntensity == 0 || ! bands[bandFor (line)].getToggleState()))
             return false;
-        return line.relativeIntensity == 0
-               || 100.0 * line.relativeIntensity >= threshold.getValue() * strongest;
+        return passesMinimum (line, threshold.getValue());
+    }
+
+    bool passesMinimum (const Line& line, double minimum) const
+    {
+        return line.relativeIntensity == 0 || 100.0 * line.relativeIntensity >= minimum * strongest;
+    }
+
+    std::vector<Line> auditionLines() const
+    {
+        auto selected = visibleLines();
+        selected.erase (std::remove_if (selected.begin(), selected.end(), [this] (const auto& line)
+                        { return ! passesMinimum (line, auditionThreshold.getValue()); }), selected.end());
+        return selected;
+    }
+
+    void updateAudition()
+    {
+        stopListening();
+        listen.setEnabled (playVisible != nullptr && ! auditionLines().empty());
     }
 
     std::vector<Line> visibleLines() const
@@ -926,7 +969,7 @@ private:
         if (selected.empty() || ! sendVisible)
             return;
 
-        const auto error = sendVisible (selected, reading);
+        const auto error = sendVisible (selected, reading, uniqueSend.getToggleState());
         sendStatus.setText (error.isEmpty() ? "Sent visible lines to the score." : error,
                             juce::dontSendNotification);
     }
@@ -972,7 +1015,6 @@ private:
 
     void updateLines()
     {
-        stopListening();
         hasSelectedBands = std::any_of (bands.begin(), bands.end(),
                                          [] (const auto& band) { return band.getToggleState(); });
         unfiltered.setEnabled (hasSelectedBands || threshold.getValue() > 0);
@@ -998,7 +1040,7 @@ private:
         updateIntervalChoices();
         for (auto* button : {&sendHorizontal, &sendChord, &sendVoices})
             button->setEnabled (hasVisibleLines && sendVisible != nullptr);
-        listen.setEnabled (hasVisibleLines && playVisible != nullptr);
+        updateAudition();
     }
 
     std::vector<Line> lines;
@@ -1025,6 +1067,10 @@ private:
     juce::TextButton listen {"Listen to"};
     juce::TextButton stopButton {"Stop"};
     juce::ComboBox timbre;
+    juce::ToggleButton uniqueSend {"Unique pitches on send"};
+    juce::ToggleButton uniqueAudition {"Unique pitches in audition"};
+    juce::Label auditionThresholdLabel;
+    juce::Slider auditionThreshold;
 };
 
 class ElementPicker final : public juce::Component
@@ -2512,7 +2558,8 @@ void GeneratorLabPanel::showSpectrumChart()
     }
 
     const auto safe = juce::Component::SafePointer<GeneratorLabPanel> (this);
-    auto play = [safe, params] (const auto& selected, guerrero::OfflineRenderTimbre timbre)
+    const bool eliminateRepeated = params.at ("eliminateRepeated").boolean;
+    auto play = [safe, params] (const auto& selected, guerrero::OfflineRenderTimbre timbre, bool unique)
     {
         if (safe == nullptr || ! safe->onAuditionRequested)
             return juce::String ("Playback is unavailable.");
@@ -2521,6 +2568,7 @@ void GeneratorLabPanel::showSpectrumChart()
         auditionParams["startBeat"] = GeneratorParam::makeNumber (0);
         auditionParams["durationBeats"] = GeneratorParam::makeNumber (4);
         auditionParams["voice"] = GeneratorParam::makeInteger (1);
+        auditionParams["eliminateRepeated"] = GeneratorParam::makeBoolean (unique);
         auto result = generateVisibleSpectrum (std::move (auditionParams), selected);
         if (! result.success)
             return juce::String (result.error);
@@ -2538,21 +2586,23 @@ void GeneratorLabPanel::showSpectrumChart()
     if (composition != nullptr)
     {
         const auto* targetScore = composition;
-        send = [safe, targetScore, params = std::move (params)] (const auto& selected, const char* reading)
+        send = [safe, targetScore, params = std::move (params)] (const auto& selected, const char* reading, bool unique)
         {
             if (safe == nullptr || safe->composition != targetScore)
                 return juce::String ("Open the spectrum from the destination score.");
 
             auto transferParams = params;
             transferParams["readingMode"] = guerrero::generator::GeneratorParam::makeText (reading);
+            transferParams["eliminateRepeated"] = guerrero::generator::GeneratorParam::makeBoolean (unique);
             const auto result = generateVisibleSpectrum (std::move (transferParams), selected);
             if (! result.success)
                 return juce::String (result.error);
             return safe->appendGeneratedEvents (result.material.events, "Send Elements spectrum", &result.provenance);
         };
     }
-    auto chart = std::make_unique<SpectrumChart> (std::move (lines), std::move (play), std::move (stop), std::move (send));
-    chart->setSize (590, 522);
+    auto chart = std::make_unique<SpectrumChart> (std::move (lines), std::move (play), std::move (stop),
+                                                  std::move (send), eliminateRepeated);
+    chart->setSize (590, 578);
     juce::DialogWindow::LaunchOptions options;
     options.content.setOwned (chart.release());
     options.dialogTitle = "Spectrum";
