@@ -3434,6 +3434,44 @@ public:
                 const auto group = FractalScapeGenerator().generate (paletteRecipe, 0);
                 ok = ok && group.success
                     && group.material.events.size() == (size_t) std::count (transferredIds.begin(), transferredIds.end(), otherId);
+
+                auto mergeRecipe = paletteRecipe;
+                mergeRecipe["matrixPaletteIds"] = GeneratorParam::makeText ("44");
+                const auto mergeRule = "20,44;" + std::to_string (otherId) + ",44";
+                mergeRecipe["matrixPaletteMerge"] = GeneratorParam::makeText (mergeRule);
+                const auto fused = FractalScapeGenerator().generate (mergeRecipe, 0);
+                bool fusionOk = fused.success && fused.fractalMatrix.cells.size() == mapped.fractalMatrix.cells.size();
+                if (fusionOk)
+                    for (size_t i = 0; i < fused.fractalMatrix.cells.size(); ++i)
+                    {
+                        const auto& original = mapped.fractalMatrix.cells[i];
+                        const auto& cell = fused.fractalMatrix.cells[i];
+                        const bool member = original.paletteIndex == 20 || original.paletteIndex == otherId;
+                        fusionOk = fusionOk && cell.sourceClass == original.sourceClass
+                            && cell.sourceRgb == original.sourceRgb && cell.transferred == member
+                            && cell.paletteIndex == (member ? 44 : original.paletteIndex);
+                    }
+                fusionOk = fusionOk && std::all_of (fused.material.events.begin(), fused.material.events.end(),
+                    [] (const auto& event) { return event.materialId == 44; });
+                mergeRecipe["matrixPaletteMerge"] = GeneratorParam::makeText ("20,44;20,45");
+                fusionOk = fusionOk && ! FractalScapeGenerator().generate (mergeRecipe, 0).success;
+
+                GeneratorLabPanel mergePanel;
+                mergePanel.selectGenerator ("fractal-scape");
+                juce::TemporaryFile mergedSettings (".json");
+                fusionOk = fusionOk && mergePanel.setParameterNumber ("paletteFirst", 20)
+                    && mergePanel.setParameterNumber ("paletteLast", 20)
+                    && mergePanel.setParameterBoolean ("matrixMaterials", true)
+                    && mergePanel.setParameterList ("matrixPaletteMerge", {"20,44"});
+                const auto mergedHash = mergePanel.previewHashForTest();
+                fusionOk = fusionOk && mergePanel.saveGeneratorSettingsForTest (mergedSettings.getFile())
+                    && mergePanel.setParameterList ("matrixPaletteMerge", {})
+                    && mergePanel.previewHashForTest() != mergedHash
+                    && mergePanel.loadGeneratorSettingsForTest (mergedSettings.getFile())
+                    && mergePanel.previewHashForTest() == mergedHash;
+                if (! fusionOk)
+                    std::cout << "FAIL Fractal Scape palette merge, filtering or settings\n";
+                ok = ok && fusionOk;
             }
             else
                 ok = false;
