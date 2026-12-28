@@ -1555,19 +1555,35 @@ void ScoreView::paint (juce::Graphics& g)
 
     if (showMeasures)
     {
+        const juce::Font font (juce::FontOptions (12.0f));
+        g.setFont (font);
         for (size_t i = 0; i < measureStarts.size(); ++i)
         {
             const float x = xForTime (measureStarts[i]);
+            if (x < plot.getX())
+                continue;
+            if (x >= plot.getRight())
+                break;
             g.setColour (juce::Colour (i % 4 == 0 ? 0xff50525e : 0xff262832));
             g.drawVerticalLine ((int) x, plot.getY(), plot.getBottom());
-            if (i % 4 == 0)
-            {
-                g.setColour (juce::Colour (0xffaeb4c4));
-                g.setFont (juce::Font (juce::FontOptions (12.0f)));
-                g.drawText ("m" + juce::String (composition->measureNumber ((std::uint32_t) i)),
-                            (int) x + 2, (int) plot.getY() + 2, 40, 14,
-                            juce::Justification::centredLeft, false);
-            }
+            const auto barRight = i + 1 < measureStarts.size()
+                ? std::min (plot.getRight(), xForTime (measureStarts[i + 1]))
+                : plot.getRight();
+            const int labelWidth = (int) barRight - (int) x - 4;
+            if (labelWidth <= 0)
+                continue;
+            const auto measure = (std::uint32_t) i;
+            const auto number = "m" + juce::String (composition->measureNumber (measure));
+            const auto meter = composition->meterForMeasure (measure);
+            auto label = number + "  " + juce::String (meter.numerator)
+                                + "/" + juce::String (meter.denominator);
+            if (juce::GlyphArrangement::getStringWidthInt (font, label) > labelWidth)
+                label = number;
+            if (juce::GlyphArrangement::getStringWidthInt (font, label) > labelWidth)
+                continue;
+            g.setColour (juce::Colour (0xffaeb4c4));
+            g.drawText (label, (int) x + 2, (int) plot.getY() + 2, labelWidth, 14,
+                        juce::Justification::centredLeft, false);
         }
     }
 

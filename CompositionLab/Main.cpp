@@ -5480,6 +5480,26 @@ public:
                 && xml.text.find ("<measure number=\"33\">") != std::string::npos
                 && document.undo() && document.identity() == priorIdentity
                 && document.redo() && document.composition().firstMeasureNumber == 32;
+
+            auto meterScore = score;
+            meterScore.events.front().duration = {7, 1};
+            auto meterView = std::make_unique<ScoreView>();
+            meterView->setSize (600, 300);
+            meterView->setShowDynamics (false);
+            meterView->setComposition (&meterScore);
+            // Bar two begins at beat four in both renders.
+            const juce::Rectangle<int> secondBarLabel (302, 8, 70, 18);
+            const auto regularMeter = meterView->createComponentSnapshot (secondBarLabel);
+            meterScore.meters = {{1, 5, 8}};
+            meterView->setComposition (&meterScore);
+            const auto changedMeter = meterView->createComponentSnapshot (secondBarLabel);
+            bool meterPainted = false;
+            for (int y = 0; y < secondBarLabel.getHeight() && ! meterPainted; ++y)
+                for (int x = 0; x < secondBarLabel.getWidth() && ! meterPainted; ++x)
+                    meterPainted = regularMeter.getPixelAt (x, y) != changedMeter.getPixelAt (x, y);
+            if (! meterPainted)
+                std::cout << "FAIL second bar meter paint\n";
+            ok = ok && meterPainted;
             const auto priorTempoIdentity = document.identity();
             const auto priorTempoUndo = document.undoCount();
             const auto& tempos = document.composition().tempoMap;
