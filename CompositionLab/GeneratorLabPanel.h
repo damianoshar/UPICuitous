@@ -169,6 +169,8 @@ private:
     bool loadGeneratorSettings (const juce::File& file);
     void showGraftSlots (bool capture);
     bool captureGraft (size_t slot);
+    std::string readScoreGraftSelection();
+    bool storeCapturedGraft (size_t slot, const std::string& text);
     void captureScoreSeeds();
     bool seeGraft (size_t slot);
     bool addGrammarModel();

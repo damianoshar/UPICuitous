@@ -3169,7 +3169,13 @@ public:
                  && recipeReader.getParameterListForTest ("graftB") == captured
                  && recipeReader.previewHashForTest() == frozen;
             lab->scoreViewForTest().clearSelection();
-            ok = ok && ! panel.captureGraftForTest (1) && panel.getParameterListForTest ("graftB") == captured
+            auto* fromCampos = findLabButton (panel, "From Campos...");
+            const auto priorModal = juce::ModalComponentManager::getInstance()->getModalComponent (0);
+            if (fromCampos != nullptr)
+                fromCampos->onClick();
+            ok = ok && fromCampos != nullptr
+                 && juce::ModalComponentManager::getInstance()->getModalComponent (0) == priorModal
+                 && ! panel.captureGraftForTest (1) && panel.getParameterListForTest ("graftB") == captured
                  && panel.previewHashForTest() == frozen
                  && panel.setParameterText ("axiom", "bF") && panel.previewEvents() != nullptr
                  && panel.previewEvents()->size() == 1;
@@ -3283,6 +3289,13 @@ public:
             if (! seedsOk)
                 std::cout << "FAIL L-system score selection seed capture\n";
             ok = ok && seedsOk;
+            ok = ok && lab->selectEventInScoreForTest (true, 0)
+                && panel.captureGraftForTest (1)
+                && panel.getParameterListForTest ("graftB") != captured
+                && panel.getParameterListForTest ("graftA").isEmpty()
+                && panel.getParameterListForTest ("graftC").isEmpty()
+                && panel.getParameterListForTest ("graftD").isEmpty()
+                && document.identity() == beforeSeeds;
             std::cout << (ok ? "From Campos: graft and seed capture, isolated previews, graft placement, recipes and replay"
                              : "FAIL From Campos score-graft capture or replay") << '\n';
             setApplicationReturnValue (ok ? 0 : 1);

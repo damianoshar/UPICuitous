@@ -3323,20 +3323,28 @@ constexpr std::array<const char*, 4> graftKeys {"graftA", "graftB", "graftC", "g
 
 void GeneratorLabPanel::showGraftSlots (bool capture)
 {
+    auto selection = capture ? readScoreGraftSelection() : std::string {};
+    if (capture && selection.empty())
+        return;
     const auto safe = juce::Component::SafePointer<GeneratorLabPanel> (this);
+    const auto* sourceScore = composition;
     const auto params = collectParams();
     juce::PopupMenu menu;
     for (size_t slot = 0; slot < graftKeys.size(); ++slot)
-        menu.addItem ((int) slot + 1, "Graft " + juce::String::charToString ('A' + (int) slot),
-                      capture || ! juce::String (params.at (graftKeys[slot]).text).trim().isEmpty());
+    {
+        const bool occupied = ! juce::String (params.at (graftKeys[slot]).text).trim().isEmpty();
+        const auto label = capture && occupied ? "Replace graft " : "Graft ";
+        menu.addItem ((int) slot + 1, label + juce::String::charToString ('A' + (int) slot),
+                      capture || occupied);
+    }
     auto& button = capture ? captureGraftButton : seeGraftButton;
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&button),
-        [safe, capture] (int item)
+        [safe, capture, sourceScore, selection = std::move (selection)] (int item)
         {
-            if (safe == nullptr || item <= 0)
+            if (safe == nullptr || item <= 0 || safe->composition != sourceScore)
                 return;
             if (capture)
-                safe->captureGraft ((size_t) item - 1);
+                safe->storeCapturedGraft ((size_t) item - 1, selection);
             else
                 safe->seeGraft ((size_t) item - 1);
         });
@@ -3346,6 +3354,11 @@ bool GeneratorLabPanel::captureGraft (size_t slot)
 {
     if (selectedId() != "l-system" || slot >= graftKeys.size())
         return false;
+    return storeCapturedGraft (slot, readScoreGraftSelection());
+}
+
+std::string GeneratorLabPanel::readScoreGraftSelection()
+{
     std::string text;
     const auto selected = getSelectedScoreEvents ? getSelectedScoreEvents()
                                                 : std::vector<guerrero::MusicalEvent> {};
@@ -3355,8 +3368,15 @@ bool GeneratorLabPanel::captureGraft (size_t slot)
     if (! error.empty())
     {
         grammarReport.setText (juce::String (error), juce::dontSendNotification);
-        return false;
+        return {};
     }
+    return text;
+}
+
+bool GeneratorLabPanel::storeCapturedGraft (size_t slot, const std::string& text)
+{
+    if (selectedId() != "l-system" || slot >= graftKeys.size() || text.empty())
+        return false;
     if (! setParameterList (graftKeys[slot], {juce::String (text)}, false))
         return false;
     refreshPreviewNow();
