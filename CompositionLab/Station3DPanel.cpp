@@ -328,7 +328,7 @@ Station3DPanel::Station3DPanel()
     importButton.onClick = [this] { importPassage(); };
     loadButton.onClick = [this] { loadFile(); };
     saveButton.onClick = [this] { saveFile(); };
-    geometryButton.setTooltip ("Import or export OBJ, ASCII PLY or Max coll station points");
+    geometryButton.setTooltip ("Import or export OBJ, ASCII PLY, Max coll or OpenMusic station points");
     geometryButton.onClick = [this]
     {
         juce::PopupMenu menu;
@@ -336,6 +336,8 @@ Station3DPanel::Station3DPanel()
         menu.addItem (2, "Export 3D file (OBJ/PLY)...");
         menu.addItem (3, "Import Max coll...");
         menu.addItem (4, "Export Max coll...");
+        menu.addItem (6, "Import OpenMusic XYZ rows...");
+        menu.addItem (7, "Export OpenMusic XYZ rows...");
         menu.addItem (5, "Remove Station model from score", savedWorkspace != nullptr);
         menu.showMenuAsync (
             juce::PopupMenu::Options().withTargetComponent (&geometryButton),
@@ -351,6 +353,10 @@ Station3DPanel::Station3DPanel()
                     saveFile (true);
                 else if (result == 5)
                     removeWorkspace();
+                else if (result == 6)
+                    importGeometryFile (true);
+                else if (result == 7)
+                    exportGeometryFile (true);
             });
     };
     addAndMakeVisible (geometryButton);
@@ -1298,10 +1304,11 @@ void Station3DPanel::saveFile (bool coll)
         });
 }
 
-void Station3DPanel::importGeometryFile()
+void Station3DPanel::importGeometryFile (bool openMusic)
 {
     chooser = std::make_unique<juce::FileChooser> (
-        "Import a 3D point cloud", juce::File(), "*.obj;*.ply");
+        openMusic ? "Import OpenMusic XYZ rows" : "Import a 3D point cloud",
+        juce::File(), openMusic ? "*.txt;*.xyz" : "*.obj;*.ply");
     chooser->launchAsync (
         juce::FileBrowserComponent::openMode
             | juce::FileBrowserComponent::canSelectFiles,
@@ -1315,10 +1322,27 @@ void Station3DPanel::importGeometryFile()
 
 bool Station3DPanel::loadGeometryFile (const juce::File& file)
 {
-    const auto text = file.loadFileAsString().toStdString();
+    const bool openMusic = file.hasFileExtension ("txt;xyz");
+    std::string text;
+    if (openMusic)
+    {
+        juce::FileInputStream stream (file);
+        if (! stream.openedOk())
+        {
+            status.setText ("Could not open " + file.getFileName(), juce::dontSendNotification);
+            return false;
+        }
+        juce::MemoryBlock bytes;
+        stream.readIntoMemoryBlock (bytes, guerrero::geometry::kMaxOpenMusicPointBytes + 1);
+        if (bytes.getSize() > 0)
+            text.assign (static_cast<const char*> (bytes.getData()), bytes.getSize());
+    }
+    else
+        text = file.loadFileAsString().toStdString();
     std::vector<guerrero::geometry::Point3> points;
     std::string error;
-    const bool ok = file.hasFileExtension ("ply")
+    const bool ok = openMusic ? guerrero::geometry::parseOpenMusicPoints (text, points, error)
+        : file.hasFileExtension ("ply")
         ? guerrero::geometry::parsePlyPoints (text, points, error)
         : guerrero::geometry::parseObjPoints (text, points, error);
     if (! ok)
@@ -1357,7 +1381,7 @@ void Station3DPanel::loadGeometryPoints (const std::vector<guerrero::geometry::P
     requestPreview();
 }
 
-void Station3DPanel::exportGeometryFile()
+void Station3DPanel::exportGeometryFile (bool openMusic)
 {
     if (! hasModel)
     {
@@ -1366,8 +1390,9 @@ void Station3DPanel::exportGeometryFile()
     }
 
     chooser = std::make_unique<juce::FileChooser> (
-        "Export the station points", juce::File ("station.obj"),
-        "*.obj;*.ply");
+        openMusic ? "Export OpenMusic XYZ rows" : "Export the station points",
+        juce::File (openMusic ? "station.txt" : "station.obj"),
+        openMusic ? "*.txt;*.xyz" : "*.obj;*.ply");
     chooser->launchAsync (
         juce::FileBrowserComponent::saveMode
             | juce::FileBrowserComponent::canSelectFiles
@@ -1375,22 +1400,33 @@ void Station3DPanel::exportGeometryFile()
         [this] (const juce::FileChooser& fileChooser)
         {
             const auto file = fileChooser.getResult();
-            if (file == juce::File())
-                return;
-            const auto points = guerrero::station::pointsOfModel (model);
-            const auto text = file.hasFileExtension ("ply")
-                ? guerrero::geometry::writePlyPoints (points)
-                : guerrero::geometry::writeObjPoints (points);
-            if (! file.replaceWithText (juce::String::fromUTF8 (text.c_str())))
-            {
-                status.setText ("Could not write " + file.getFullPathName(),
-                                juce::dontSendNotification);
-                return;
-            }
-            status.setText ("Exported " + juce::String ((int) points.size())
-                                + " points to " + file.getFileName(),
-                            juce::dontSendNotification);
+            if (file != juce::File())
+                writeGeometryFile (file);
         });
+}
+
+bool Station3DPanel::writeGeometryFile (const juce::File& file)
+{
+    if (! hasModel)
+        return false;
+    const auto points = guerrero::station::pointsOfModel (model);
+    const bool openMusic = file.hasFileExtension ("txt;xyz");
+    if (openMusic && points.empty())
+    {
+        status.setText ("No points to export.", juce::dontSendNotification);
+        return false;
+    }
+    const auto text = openMusic ? guerrero::geometry::writeOpenMusicPoints (points)
+        : file.hasFileExtension ("ply") ? guerrero::geometry::writePlyPoints (points)
+                                        : guerrero::geometry::writeObjPoints (points);
+    if (! file.replaceWithText (juce::String::fromUTF8 (text.c_str())))
+    {
+        status.setText ("Could not write " + file.getFullPathName(), juce::dontSendNotification);
+        return false;
+    }
+    status.setText ("Exported " + juce::String ((int) points.size())
+                        + " points to " + file.getFileName(), juce::dontSendNotification);
+    return true;
 }
 
 //==============================================================================

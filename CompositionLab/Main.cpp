@@ -3097,6 +3097,24 @@ public:
                 stationError)
                 && cloudBack.size() == cloud.size();
 
+            juce::TemporaryFile openMusicFile (".txt");
+            juce::TemporaryFile invalidRows (".xyz");
+            auto stationPanel = std::make_unique<Station3DPanel>();
+            bool openMusicOk = openMusicFile.getFile().replaceWithText ("1.25d0 50 0.125\n2 60 0.75\n")
+                && stationPanel->importObjectForTest (openMusicFile.getFile())
+                && stationPanel->displayedPointCountForTest() == 2
+                && invalidRows.getFile().replaceWithText ("7 8 9\ninvalid row\n")
+                && ! stationPanel->importObjectForTest (invalidRows.getFile())
+                && stationPanel->displayedPointCountForTest() == 2
+                && stationPanel->exportObjectForTest (openMusicFile.getFile());
+            std::vector<guerrero::geometry::Point3> exportedRows;
+            openMusicOk = openMusicOk && guerrero::geometry::parseOpenMusicPoints (
+                openMusicFile.getFile().loadFileAsString().toStdString(), exportedRows, stationError)
+                && exportedRows.size() == 2 && exportedRows[0].x == 1.25
+                && exportedRows[0].z == 0.125 && exportedRows[1].y == 60.0;
+            if (! openMusicOk)
+                std::cout << "FAIL OpenMusic Station import, export or refusal: " << stationError << '\n';
+
             guerrero::station::StationModel extra = model;
             guerrero::geometry::Bounds3 frame;
             frame.empty = false;
@@ -3123,7 +3141,7 @@ public:
 
             bool ok = exported && projected.success && reloaded
                       && objectEvents.success && ! model.points.empty()
-                      && extrasOk
+                      && extrasOk && openMusicOk
                       && projected.events.size() == model.points.size()
                       && loaded.points.size() == model.points.size()
                       && objectEvents.events.size() == 3;
