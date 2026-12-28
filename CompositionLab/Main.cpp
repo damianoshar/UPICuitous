@@ -3147,14 +3147,14 @@ public:
             const auto* notes = panel.previewEvents();
             ok = ok && captured.size() == 1 && captured[0].startsWith ("score:")
                  && panel.getParameterListForTest ("graftA").isEmpty()
-                 && notes != nullptr && notes->size() == 3
+                 && notes != nullptr && notes->size() == 2
                  && (*notes)[0].startTime == RationalBeatTime (0, 1)
                  && (*notes)[0].duration == RationalBeatTime (1, 1)
                  && (*notes)[0].materialId == 9 && (*notes)[0].dynamics == 0.25
-                 && (*notes)[0].startTime == (*notes)[1].startTime && (*notes)[0].pitch != (*notes)[1].pitch
-                 && (*notes)[2].startTime == RationalBeatTime (2, 1)
-                 && (*notes)[2].duration == RationalBeatTime (2, 1)
-                 && (*notes)[2].materialId == 17 && (*notes)[2].dynamics == 0.75
+                 && (*notes)[0].chord.size() == 1 && (*notes)[0].chord.front() != (*notes)[0].pitch
+                 && (*notes)[1].startTime == RationalBeatTime (2, 1)
+                 && (*notes)[1].duration == RationalBeatTime (2, 1)
+                 && (*notes)[1].materialId == 17 && (*notes)[1].dynamics == 0.75
                  && document.undoCount() == priorUndoCount;
             const auto frozen = panel.previewHashForTest();
             auto* copyGraftPassage = findLabButton (panel, "Copy for paste");
@@ -3170,10 +3170,11 @@ public:
                 if (pasteOk)
                 {
                     const auto& pasted = document.composition().events;
-                    pasteOk = pasted.size() == 5 && pasted[2].startTime == graftPasteSlot->start
+                    pasteOk = pasted.size() == 4 && pasted[2].startTime == graftPasteSlot->start
                         && pasted[2].voiceId == 8 && pasted[2].materialId == 9 && pasted[2].dynamics == 0.25
-                        && pasted[4].startTime == graftPasteSlot->start + RationalBeatTime (2, 1)
-                        && pasted[4].materialId == 17 && pasted[4].dynamics == 0.75
+                        && pasted[2].chord.size() == 1
+                        && pasted[3].startTime == graftPasteSlot->start + RationalBeatTime (2, 1)
+                        && pasted[3].materialId == 17 && pasted[3].dynamics == 0.75
                         && document.undoCount() == priorUndoCount + 1;
                     lab->undoDocument();
                     pasteOk = pasteOk && document.identity() == graftPasteIdentity;
@@ -3284,6 +3285,35 @@ public:
                 {"graftB", GeneratorParam::makeText (captured.joinIntoString ("").toStdString())}
             }, 12345);
             ok = ok && replay.success && replay.provenance.outputHash == frozen;
+
+            auto triad = source.events.front();
+            triad.chord.push_back ({72});
+            std::string triadText;
+            bool chordVoicesOk = LSystemGenerator::captureScoreGraft ({triad}, triadText).empty();
+            guerrero::generator::GeneratorParams triadRecipe {
+                {"rules", GeneratorParam::makeText ("")}, {"axiom", GeneratorParam::makeText ("B")},
+                {"lsystemTwoVoices", GeneratorParam::makeBoolean (true)},
+                {"graftB", GeneratorParam::makeText (triadText)}};
+            const auto limited = LSystemGenerator().generate (triadRecipe, 12345);
+            chordVoicesOk = chordVoicesOk && limited.success && limited.material.events.size() == 1
+                && limited.material.events.front().voiceId == 1 && limited.material.events.front().chord.size() == 2;
+            triadRecipe["manualSeedPoints"] = GeneratorParam::makeText ("2,90");
+            const auto seededChord = LSystemGenerator().generate (triadRecipe, 12345);
+            chordVoicesOk = chordVoicesOk && seededChord.success && seededChord.material.events.size() == 1
+                && seededChord.material.events.front().startTime == RationalBeatTime (2, 1)
+                && seededChord.material.events.front().chord.size() == 2
+                && seededChord.material.events.front().chord.back().value
+                    == limited.material.events.front().chord.back().value + 24;
+            triadRecipe.erase ("manualSeedPoints");
+            triadRecipe["lsystemTwoVoices"] = GeneratorParam::makeBoolean (false);
+            triadRecipe["graftB"] = GeneratorParam::makeText ("score:0,1,0,0.25,9;0,1,0.5,0.25,9;0,1,1,0.25,9");
+            const auto legacyGraft = LSystemGenerator().generate (triadRecipe, 12345);
+            chordVoicesOk = chordVoicesOk && legacyGraft.success && legacyGraft.material.events.size() == 3
+                && std::all_of (legacyGraft.material.events.begin(), legacyGraft.material.events.end(),
+                                [] (const auto& note) { return note.chord.empty(); });
+            if (! chordVoicesOk)
+                std::cout << "FAIL captured chord allocation or legacy graft replay\n";
+            ok = ok && chordVoicesOk;
 
             const auto beforeSeeds = document.identity();
             const auto undoBeforeSeeds = document.undoCount();
