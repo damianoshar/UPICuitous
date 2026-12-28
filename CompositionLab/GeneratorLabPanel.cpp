@@ -1552,10 +1552,10 @@ public:
     using PitchMapping = guerrero::generator::SpectrumPitchMapping;
     using Timbre = guerrero::OfflineRenderTimbre;
     using PlayReading = std::function<juce::String (const std::vector<Line>&, const PitchMapping&, Timbre, bool)>;
-    using SendReading = std::function<juce::String (const std::vector<Line>&, const PitchMapping&, const char*, bool)>;
+    using SendReading = std::function<juce::String (const std::vector<Line>&, const PitchMapping&, const char*, bool, bool)>;
 
     SpectrumChart (std::vector<Line> source, PitchMapping mapping, PlayReading play, std::function<void()> stop,
-                   SendReading send, bool eliminateRepeated)
+                   SendReading send, bool eliminateRepeated, bool allowCopy)
         : lines (std::move (source)), playVisible (std::move (play)),
           stopAudition (std::move (stop)), sendVisible (std::move (send))
     {
@@ -1618,6 +1618,9 @@ public:
         addAndMakeVisible (table);
         sendLabel.setText ("Send to score", juce::dontSendNotification);
         addAndMakeVisible (sendLabel);
+        addChildComponent (copyForPaste);
+        copyForPaste.setVisible (allowCopy);
+        copyForPaste.setTooltip ("Stage the chosen reading for a destination voice and slot");
         for (auto* button : {&sendHorizontal, &sendChord, &sendVoices})
             addAndMakeVisible (*button);
         sendHorizontal.onClick = [this] { sendReading ("horizontal"); };
@@ -1714,6 +1717,8 @@ public:
         const auto buttonWidth = transfer.getWidth() / 3;
         for (auto* button : {&sendHorizontal, &sendChord, &sendVoices})
             button->setBounds (transfer.removeFromLeft (buttonWidth).reduced (2, 0));
+        if (copyForPaste.isVisible())
+            copyForPaste.setBounds (area.removeFromBottom (26).removeFromLeft (160));
         table.setBounds (area.withTrimmedTop (4));
     }
 
@@ -1893,7 +1898,14 @@ private:
         if (selected.empty() || ! sendVisible)
             return;
 
-        const auto error = sendVisible (selected, pitchMapping(), reading, uniqueSend.getToggleState());
+        const bool copy = copyForPaste.getToggleState();
+        const auto error = sendVisible (selected, pitchMapping(), reading, uniqueSend.getToggleState(), copy);
+        if (copy && error.isEmpty())
+        {
+            if (auto* dialog = findParentComponentOfClass<juce::DialogWindow>())
+                dialog->exitModalState (1);
+            return;
+        }
         sendStatus.setText (error.isEmpty() ? "Sent visible lines to the score." : error,
                             juce::dontSendNotification);
     }
@@ -1991,6 +2003,7 @@ private:
     juce::ComboBox intervalSecond;
     juce::Label intervalResult;
     juce::Label sendLabel;
+    juce::ToggleButton copyForPaste {"Copy for paste"};
     juce::TextButton sendHorizontal {"Horizontal reading"};
     juce::TextButton sendChord {"Chord – Voice"};
     juce::TextButton sendVoices {"Chord – Voices"};
@@ -3772,7 +3785,7 @@ void GeneratorLabPanel::showSpectrumChart()
     {
         const auto* targetScore = composition;
         send = [safe, targetScore, params = std::move (params)] (const auto& selected, const auto& pitchMapping,
-                                                                 const char* reading, bool unique)
+                                                                 const char* reading, bool unique, bool copy)
         {
             if (safe == nullptr || safe->composition != targetScore)
                 return juce::String ("Open the spectrum from the destination score.");
@@ -3780,15 +3793,23 @@ void GeneratorLabPanel::showSpectrumChart()
             auto transferParams = params;
             transferParams["readingMode"] = guerrero::generator::GeneratorParam::makeText (reading);
             transferParams["eliminateRepeated"] = guerrero::generator::GeneratorParam::makeBoolean (unique);
-            const auto result = generateVisibleSpectrum (std::move (transferParams), selected, pitchMapping);
+            auto result = generateVisibleSpectrum (std::move (transferParams), selected, pitchMapping);
             if (! result.success)
                 return juce::String (result.error);
+            if (copy)
+            {
+                if (! safe->onCopyForPaste)
+                    return juce::String ("Score clipboard is unavailable.");
+                safe->onCopyForPaste (std::move (result.material.events), "Elements spectrum");
+                return juce::String();
+            }
             return safe->appendGeneratedEvents (result.material.events, "Send Elements spectrum", &result.provenance);
         };
     }
+    const bool allowCopy = send != nullptr && onCopyForPaste != nullptr;
     auto chart = std::make_unique<SpectrumChart> (std::move (lines), mapping, std::move (play), std::move (stop),
-                                                  std::move (send), eliminateRepeated);
-    chart->setSize (590, 636);
+                                                  std::move (send), eliminateRepeated, allowCopy);
+    chart->setSize (590, allowCopy ? 662 : 636);
     juce::DialogWindow::LaunchOptions options;
     options.content.setOwned (chart.release());
     options.dialogTitle = "Spectrum";

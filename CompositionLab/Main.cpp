@@ -1517,6 +1517,46 @@ public:
                 lab->redoDocument();
                 ok = ok && document.composition().events.size() == 6;
             }
+            const auto priorCopy = document.identity();
+            const auto priorCopyUndo = document.undoCount();
+            const auto slot = lab->scoreViewForTest().positionForSlot (8, 41);
+            if (auto* open = findLabButton (panel, "Spectrum..."))
+                open->onClick();
+            auto* copyDialog = dynamic_cast<juce::DialogWindow*> (
+                juce::ModalComponentManager::getInstance()->getModalComponent (0));
+            bool copyOk = copyDialog != nullptr && slot.has_value();
+            if (copyDialog != nullptr)
+            {
+                auto& chart = *copyDialog->getContentComponent();
+                auto* copy = findLabButton (chart, "Copy for paste");
+                auto* horizontal = findLabButton (chart, "Horizontal reading");
+                for (auto* child : chart.getChildren())
+                    if (auto* slider = dynamic_cast<juce::Slider*> (child);
+                        slider != nullptr && slider->getTitle() == "Chart minimum intensity")
+                        slider->setValue (100, juce::sendNotificationSync);
+                copyOk = copyOk && copy != nullptr && copy->isVisible()
+                    && horizontal != nullptr && horizontal->isEnabled();
+                if (copyOk)
+                {
+                    copy->setToggleState (true, juce::sendNotificationSync);
+                    horizontal->onClick();
+                    copyOk = juce::ModalComponentManager::getInstance()->getModalComponent (0) != copyDialog
+                        && document.identity() == priorCopy && document.undoCount() == priorCopyUndo
+                        && lab->pasteScoreAtSlotForTest (8, 41);
+                    const auto& pasted = document.composition().events;
+                    copyOk = copyOk && pasted.size() == 7 && pasted.back().voiceId == 8
+                        && pasted.back().startTime == slot->start && pasted.back().materialId == 19
+                        && pasted.back().duration == RationalBeatTime (2, 1)
+                        && document.composition().generatorPassages.size() == 4;
+                    lab->undoDocument();
+                    copyOk = copyOk && document.identity() == priorCopy;
+                }
+                if (juce::ModalComponentManager::getInstance()->getModalComponent (0) == copyDialog)
+                    copyDialog->exitModalState (0);
+            }
+            if (! copyOk)
+                std::cout << "FAIL Elements spectrum clipboard and slot handoff\n";
+            ok = ok && copyOk;
             std::cout << (ok ? "Elements transfer: filtered readings, chart pitch mapping, destination and undo"
                              : "FAIL Elements filtered transfer") << '\n';
             setApplicationReturnValue (ok ? 0 : 1);
