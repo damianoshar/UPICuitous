@@ -227,7 +227,7 @@ void UpicEngine::addToMix (int n, float v)
         scratch[(size_t) n] += v;
 }
 
-void UpicEngine::render(const upic::Page& page, double playhead, const std::vector<upic::Waveform>& waves, const std::vector<upic::Envelope>& envs, const std::vector<upic::SampleSlot>& slots, float* left, float* right, int numSamples, float masterGain, double rate, bool freeze, const upic::PageLutSet* luts, const std::vector<upic::Envelope>* ampTables, const std::vector<upic::ArcRenderOverride>* overrides, const std::vector<upic::ChannelMix>* mix)
+void UpicEngine::render(const upic::Page& page, double playhead, const std::vector<upic::Waveform>& waves, const std::vector<upic::Envelope>& envs, const std::vector<upic::SampleSlot>& slots, float* left, float* right, int numSamples, float masterGain, double rate, bool freeze, const upic::PageLutSet* luts, const std::vector<upic::Envelope>* ampTables, const std::vector<upic::ArcRenderOverride>* overrides, const std::vector<upic::ChannelMix>* mix, float* const* routedOutputs, int routedChannelCount)
 {
         if (numSamples <= 0) return;
         if (! freeze && std::abs(rate) < 1e-6) return; // stopped transport: silence
@@ -574,13 +574,14 @@ void UpicEngine::render(const upic::Page& page, double playhead, const std::vect
         }
 
         // soft clip + master gain, accumulate into output (buffer was zeroed by caller)
+        const bool routeToHost = routedOutputs != nullptr && routedChannelCount > 2;
         if (! chanRoutingActive)
         {
             for (int n = 0; n < numSamples; ++n)
             {
                 const float out = (float) std::tanh(scratch[(size_t) n] * 0.6) * masterGain * 0.9f;
                 left[n] += out;
-                if (right != nullptr) right[n] += out;
+                if (! routeToHost && right != nullptr) right[n] += out;
             }
         }
         else
@@ -612,7 +613,44 @@ void UpicEngine::render(const upic::Page& page, double playhead, const std::vect
                 weights[mixCount] = g;
                 ++mixCount;
             }
-            for (int n = 0; n < numSamples; ++n)
+            if (routeToHost)
+            {
+                // Output 1 carries Main and any mixer channels beyond the
+                // negotiated layout. Each available mixer channel has its
+                // own output in bank order, independent of its saved ID.
+                std::array<const float*, upic::limits::kMaxChannels> source {};
+                std::array<float, upic::limits::kMaxChannels> gain {};
+                for (int ci = 0; ci < mixCount; ++ci)
+                {
+                    const int output = mixBuckets[ci] - 1;
+                    if (output >= routedChannelCount)
+                        continue;
+                    source[(size_t) output] = chanBuf.data() + mixBuckets[ci] * chanStride;
+                    gain[(size_t) output] = weights[ci];
+                }
+                for (int n = 0; n < numSamples; ++n)
+                {
+                    float main = anySolo ? 0.0f : chanBuf[(size_t) n];
+                    if (source[0] != nullptr)
+                        main += source[0][n] * gain[0];
+                    for (int ci = 0; ci < mixCount; ++ci)
+                        if (mixBuckets[ci] > routedChannelCount)
+                            main += chanBuf[(size_t) mixBuckets[ci] * (size_t) chanStride + (size_t) n]
+                                  * weights[ci];
+                    left[n] += (float) std::tanh(main * 0.6) * masterGain * 0.9f;
+                }
+                for (int output = 1; output < routedChannelCount; ++output)
+                {
+                    if (source[(size_t) output] == nullptr)
+                        continue;
+                    const auto* samples = source[(size_t) output];
+                    const float weight = gain[(size_t) output];
+                    auto* dest = routedOutputs[output];
+                    for (int n = 0; n < numSamples; ++n)
+                        dest[n] += (float) std::tanh(samples[n] * weight * 0.6) * masterGain * 0.9f;
+                }
+            }
+            else for (int n = 0; n < numSamples; ++n)
             {
                 float acc = anySolo ? 0.0f : chanBuf[(size_t) n];
                 for (int ci = 0; ci < mixCount; ++ci)

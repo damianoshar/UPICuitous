@@ -202,7 +202,8 @@ public:
                 const upic::PageLutSet* luts = nullptr,
                 const std::vector<upic::Envelope>* ampTables = nullptr,
                 const std::vector<upic::ArcRenderOverride>* overrides = nullptr,
-                const std::vector<upic::ChannelMix>* mix = nullptr);
+                const std::vector<upic::ChannelMix>* mix = nullptr,
+                float* const* routedOutputs = nullptr, int routedChannelCount = 0);
 
     // v1.33.4 (H8): the offline render, in blocks.
     //

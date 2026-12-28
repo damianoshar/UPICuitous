@@ -3242,6 +3242,7 @@ void MainComponent::rebuildArcList()
             r.time = juce::String (a.startTime(), 1) + "-" + juce::String (a.endTime(), 1);
             r.pageText = "p" + juce::String (f.first + 1);
             r.spaceText = "S" + juce::String (a.space + 1);
+            r.channelText = a.channelId > 0 ? juce::String (a.channelId) : "Main";
             rows.push_back (r);
         }
     }

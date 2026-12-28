@@ -188,8 +188,8 @@ public:
     // caller can fade it when the block cannot be rendered).
     // v1.18 (wave 15): the render comes from the lock-free snapshot, so the
     // audio thread never takes dataLock any more.
-    void renderScoreBlock(const ModelSnapshot& snap, float* left, float* right, int numSamples,
-                          double sampleRate);
+    void renderScoreBlock(const ModelSnapshot& snap, float* const* scoreChannels,
+                          int channelCount, int numSamples, double sampleRate);
 
     // v1.30 (5.3 refactor): the parts of the audio block that were inlined
     // in getNextAudioBlock() are their own methods. They all run on the
@@ -213,15 +213,15 @@ public:
     };
 
     void mixMonitorInput (float* left, float* right, int numSamples);
-    void applyScoreFade (float* scoreLeft, float* scoreRight, int numSamples,
+    void applyScoreFade (float* const* scoreChannels, int channelCount, int numSamples,
                          int fadeSamples, bool rendered, bool modelChanged,
                          bool transportStarting);
-    void mixMasterGain (float* left, float* right, const float* scoreLeft,
-                        const float* scoreRight, int numSamples);
+    void mixMasterGain (const juce::AudioSourceChannelInfo& output,
+                        float* const* scoreChannels, int channelCount);
     // F1: one gain envelope for both transport edges (start and stop). It is
     // applied to the score, not the monitor input: stopping the transport
     // must not fade a live microphone.
-    void applyTransportGain (float* scoreLeft, float* scoreRight, int numSamples,
+    void applyTransportGain (float* const* scoreChannels, int channelCount, int numSamples,
                              double sampleRate, bool scoreAudible);
     void renderScrubPreview (const ModelSnapshot& snap, AudioBlock& block,
                              double previewGain, std::uint64_t routeGeneration);
@@ -1407,7 +1407,7 @@ private:
     // WP7: the extraction preview never borrows the score or freeze scratch.
     juce::AudioBuffer<float> sampleExtractBuf;
     float scoreGain = 1.0f;   // the score's fade gain (audio thread)
-    float scoreTail = 0.0f;   // the score's last sample (for the fade-out)
+    std::array<float, upic::limits::kMaxChannels> scoreTail {}; // last samples for the fade-out
     float masterSmoothed = 0.8f;
     float inGainSmoothed = 0.8f;
     static constexpr int kScoreFadeSamples = 96; // ~2 ms at 48 kHz
@@ -2686,7 +2686,8 @@ public:
     void setPluginOutputChannelCount(int numChannels)
     {
         if (! pluginMode_) return;
-        outChannels.store (juce::jlimit (1, 2, numChannels), std::memory_order_relaxed);
+        outChannels.store (juce::jlimit (1, upic::limits::kMaxChannels, numChannels),
+                           std::memory_order_relaxed);
     }
 
 private:

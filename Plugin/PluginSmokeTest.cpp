@@ -281,6 +281,80 @@ int main()
                      + " R " + juce::String (SelfTestAccess::inputTapPeak (main2, 1), 4));
         }
 
+        // M74: the host negotiates four outputs, then plays four simultaneous
+        // pitched arcs assigned to non-consecutive mixer channel IDs.
+        {
+            UpicuitousAudioProcessor p;
+            juce::AudioProcessor::BusesLayout layout;
+            layout.inputBuses.add (juce::AudioChannelSet::stereo());
+            layout.outputBuses.add (juce::AudioChannelSet::quadraphonic());
+            const bool quadAccepted = p.setBusesLayout (layout);
+            check (quadAccepted && p.getTotalNumOutputChannels() == 4,
+                   "the host can negotiate four plugin outputs");
+
+            layout.outputBuses.set (0, juce::AudioChannelSet::create9point1point6());
+            check (p.checkBusesLayoutSupported (layout), "16 output channels are supported");
+            layout.outputBuses.set (0, juce::AudioChannelSet::discreteChannels (17));
+            check (! p.checkBusesLayoutSupported (layout), "output layouts above 16 are refused");
+
+            if (quadAccepted)
+            {
+                const std::array<int, 4> bins { 4, 7, 11, 17 };
+                const std::array<int, 4> channelIds { 9, 2, 14, 6 };
+                juce::String channelJson;
+                juce::String arcJson;
+                for (int c = 0; c < 4; ++c)
+                {
+                    if (c != 0)
+                    {
+                        channelJson << ",";
+                        arcJson << ",";
+                    }
+                    const auto channelId = channelIds[(size_t) c];
+                    const auto pitch = sr * (double) bins[(size_t) c] / (double) blockSize;
+                    channelJson << "{\"id\":" << channelId << ",\"name\":\"Bus " << c + 1 << "\"}";
+                    arcJson << "{\"id\":" << c + 1 << ",\"mode\":0,\"waveformId\":1,"
+                            << "\"envelopeId\":0,\"intensity\":0.6,\"ch\":" << channelId
+                            << ",\"points\":[{\"t\":0,\"f\":" << pitch
+                            << "},{\"t\":4,\"f\":" << pitch << "}]}";
+                }
+                const juce::String piece = "{\"master\":1,\"channels\":[" + channelJson
+                    + "],\"pages\":[{\"duration\":4,\"nextArcId\":5,\"arcs\":[" + arcJson + "]}]}";
+                auto& m = SelfTestAccess::mainComponent (p.getSession());
+                p.prepareToPlay (sr, blockSize);
+                m.loadFromVar (juce::JSON::parse (piece));
+                SelfTestAccess::startPlayback (m);
+                juce::MidiBuffer midi;
+                juce::AudioBuffer<float> buffer (4, blockSize);
+                for (int block = 0; block < 12; ++block)
+                {
+                    buffer.clear();
+                    p.processBlock (buffer, midi);
+                }
+                for (int output = 0; output < 4; ++output)
+                {
+                    const float* samples = buffer.getReadPointer (output);
+                    for (int input = 0; input < 4; ++input)
+                    {
+                        double sine = 0.0, cosine = 0.0;
+                        for (int i = 0; i < blockSize; ++i)
+                        {
+                            const double phase = juce::MathConstants<double>::twoPi
+                                * (double) bins[(size_t) input] * (double) i / (double) blockSize;
+                            sine += samples[i] * std::sin (phase);
+                            cosine += samples[i] * std::cos (phase);
+                        }
+                        const double amplitude = 2.0 * std::hypot (sine, cosine) / (double) blockSize;
+                        check (output == input ? amplitude > 0.03 : amplitude < 0.005,
+                               "output " + juce::String (output + 1) + " / mixer channel "
+                                   + juce::String (channelIds[(size_t) input]),
+                               juce::String (amplitude, 5));
+                    }
+                }
+                SelfTestAccess::stopPlayback (m);
+            }
+        }
+
         // 11) R7.1: repeated preparation and release with no editor. A
         //     released processor is silent; a re-prepared one renders again.
         {

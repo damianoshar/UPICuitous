@@ -1,5 +1,6 @@
 ﻿#include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include "PieceLimits.h"
 
 //==============================================================================
 // v1.33.4 (M18): the VST3 wrapper only declares a MIDI input bus when the
@@ -56,7 +57,8 @@ void UpicuitousAudioProcessor::releaseResources()
 bool UpicuitousAudioProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const
 {
     const auto& out = layouts.getMainOutputChannelSet();
-    if (out != juce::AudioChannelSet::mono() && out != juce::AudioChannelSet::stereo())
+    if (out.size() < 1 || out.size() > upic::limits::kMaxChannels
+        || out.getAmbisonicOrder() >= 0)
         return false;
     const auto& in = layouts.getMainInputChannelSet();
     return in == juce::AudioChannelSet::disabled()
