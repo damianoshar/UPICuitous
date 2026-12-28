@@ -168,6 +168,78 @@ bool areLinkedFractals (const std::string& active, const std::string& companion)
     return (active == "mandelbrot" && companion == "julia") || (active == "julia" && companion == "mandelbrot");
 }
 
+struct FractalIterationRange
+{
+    bool enabled;
+    int first, last;
+};
+
+class FractalIterationPicker final : public juce::Component
+{
+public:
+    FractalIterationPicker (FractalIterationRange range, std::function<bool (FractalIterationRange)> apply)
+    {
+        first.setCaptionWidth (112);
+        last.setCaptionWidth (112);
+        first.setValue (range.first);
+        last.setValue (range.last);
+        enabled.setToggleState (range.enabled, juce::dontSendNotification);
+        enabled.onClick = [this] { updateFields(); };
+        updateFields();
+        addAndMakeVisible (enabled);
+        addAndMakeVisible (first);
+        addAndMakeVisible (last);
+        addAndMakeVisible (status);
+        addAndMakeVisible (applyButton);
+        applyButton.onClick = [this, apply = std::move (apply), range]
+        {
+            auto next = range;
+            next.enabled = enabled.getToggleState();
+            if (next.enabled)
+            {
+                if (! first.commit() || ! last.commit() || first.getValue() > last.getValue())
+                {
+                    status.setText ("Enter an ordered range from 0 to 511.", juce::dontSendNotification);
+                    return;
+                }
+                next.first = (int) first.getValue();
+                next.last = (int) last.getValue();
+            }
+            if (! apply (next))
+            {
+                status.setText ("Could not update the work matrix.", juce::dontSendNotification);
+                return;
+            }
+            if (auto* dialog = findParentComponentOfClass<juce::DialogWindow>())
+                dialog->exitModalState (1);
+        };
+        setSize (318, 156);
+    }
+
+    void resized() override
+    {
+        auto area = getLocalBounds().reduced (8);
+        enabled.setBounds (area.removeFromTop (28));
+        first.setBounds (area.removeFromTop (28).reduced (2));
+        last.setBounds (area.removeFromTop (28).reduced (2));
+        status.setBounds (area.removeFromTop (24));
+        applyButton.setBounds (area.removeFromTop (28).removeFromRight (84));
+    }
+
+private:
+    void updateFields()
+    {
+        first.setEnabled (enabled.getToggleState());
+        last.setEnabled (enabled.getToggleState());
+    }
+
+    juce::ToggleButton enabled {"Filter by iteration"};
+    compositionlab::ui::LabNumberField first {"First iteration", 0, 511, 1};
+    compositionlab::ui::LabNumberField last {"Last iteration", 0, 511, 1};
+    juce::Label status;
+    juce::TextButton applyButton {"Apply"};
+};
+
 class FractalMatrixView final : public juce::Component
 {
 public:
@@ -181,18 +253,43 @@ public:
     struct Comparison { FractalViewport viewport; Matrix matrix; };
 
     FractalMatrixView (Reading initial, FractalViewport viewport,
-                       std::function<Reading (const FractalViewport&)> redraw,
+                       std::function<Reading (const FractalViewport&, std::optional<FractalIterationRange>)> redraw,
                        std::function<void (Events)> copyReading, std::optional<Comparison> companion,
-                       std::function<void (const FractalViewport&)> rememberCompanion)
+                       std::function<void (const FractalViewport&)> rememberCompanion,
+                       std::array<FractalIterationRange, 2> filters)
         : matrix (std::move (initial.matrix)), comparison (std::move (companion)),
           comparisonVisible (comparison.has_value()), events (std::move (initial.events)),
           view (std::move (viewport)), rebuild (std::move (redraw)), stage (std::move (copyReading)),
-          remember (std::move (rememberCompanion))
+          remember (std::move (rememberCompanion)), iterationRanges (filters)
     {
         for (auto* button : {&back, &zoom, &julia, &isolate, &unfilter, &preserve, &exclude, &clearArea, &togglePalette})
             addAndMakeVisible (*button);
         for (auto* button : {&panLeft, &panRight, &panUp, &panDown, &zoomOut, &defaultView})
             addAndMakeVisible (*button);
+        addAndMakeVisible (iterationFilter);
+        iterationFilter.onClick = [this]
+        {
+            const auto mode = view.mode;
+            const size_t index = mode == "julia" ? 1 : 0;
+            const juce::Component::SafePointer<FractalMatrixView> safe (this);
+            auto picker = std::make_unique<FractalIterationPicker> (iterationRanges[index],
+                [safe, mode, index] (FractalIterationRange range)
+                {
+                    if (safe == nullptr || safe->view.mode != mode || ! safe->update (safe->view, std::nullopt, range))
+                        return false;
+                    safe->iterationRanges[index] = range;
+                    safe->updateControls();
+                    return true;
+                });
+            juce::DialogWindow::LaunchOptions options;
+            options.content.setOwned (picker.release());
+            options.dialogTitle = mode == "julia" ? "Julia iteration filter" : "Mandelbrot iteration filter";
+            options.componentToCentreAround = this;
+            options.escapeKeyTriggersCloseButton = true;
+            options.useNativeTitleBar = true;
+            options.resizable = false;
+            options.launchAsync();
+        };
         addAndMakeVisible (addLine);
         addAndMakeVisible (clearLines);
         addAndMakeVisible (copy);
@@ -364,9 +461,10 @@ public:
         switchMatrix.setBounds (lineActions.reduced (2, 0));
         auto navigation = area.removeFromBottom (28);
         for (auto* button : {&panLeft, &panRight, &panUp, &panDown})
-            button->setBounds (navigation.removeFromLeft (64).reduced (2, 0));
-        zoomOut.setBounds (navigation.removeFromLeft (86).reduced (2, 0));
-        defaultView.setBounds (navigation.removeFromLeft (112).reduced (2, 0));
+            button->setBounds (navigation.removeFromLeft (54).reduced (2, 0));
+        zoomOut.setBounds (navigation.removeFromLeft (76).reduced (2, 0));
+        defaultView.setBounds (navigation.removeFromLeft (96).reduced (2, 0));
+        iterationFilter.setBounds (navigation.reduced (2, 0));
         grid = area.reduced (2, 6);
         comparisonGrid = {};
         if (comparisonVisible && comparison)
@@ -558,9 +656,10 @@ private:
         return coordinates (selected, matrix);
     }
 
-    bool update (const FractalViewport& next, std::optional<bool> showComparison = std::nullopt)
+    bool update (const FractalViewport& next, std::optional<bool> showComparison = std::nullopt,
+                 std::optional<FractalIterationRange> range = std::nullopt)
     {
-        auto replacement = rebuild (next);
+        auto replacement = rebuild (next, range);
         if (replacement.matrix.cells.empty())
         {
             details.setText ("The requested view has no work matrix.", juce::dontSendNotification);
@@ -644,6 +743,11 @@ private:
         back.setEnabled (! history.empty());
         switchMatrix.setVisible (comparison.has_value());
         switchMatrix.setButtonText (view.mode == "julia" ? "Work on Mandelbrot" : "Work on Julia");
+        iterationFilter.setEnabled (view.mode != "inverse-julia");
+        const auto& range = iterationRanges[view.mode == "julia" ? 1 : 0];
+        iterationFilter.setButtonText (range.enabled && iterationFilter.isEnabled()
+            ? "Iterations " + juce::String (range.first) + "–" + juce::String (range.last)
+            : juce::String ("Iteration filter"));
         zoom.setEnabled (picked && inRange && (view.span > 0.01 || matrix.verticalSpan > 0.01));
         zoomOut.setEnabled (view.span < 6.0 || matrix.verticalSpan < 6.0);
         panLeft.setEnabled (view.x > -2.0);
@@ -707,9 +811,10 @@ private:
     bool comparisonVisible = false;
     Events events;
     FractalViewport view;
-    std::function<Reading (const FractalViewport&)> rebuild;
+    std::function<Reading (const FractalViewport&, std::optional<FractalIterationRange>)> rebuild;
     std::function<void (Events)> stage;
     std::function<void (const FractalViewport&)> remember;
+    std::array<FractalIterationRange, 2> iterationRanges;
     std::vector<HistoryEntry> history;
     juce::Point<int> dragEnd {-1, -1};
     juce::Point<int> selected {-1, -1};
@@ -723,6 +828,7 @@ private:
     juce::TextButton clearLines {"Clear lines"};
     juce::TextButton copy {"Copy for paste"};
     juce::TextButton switchMatrix;
+    juce::TextButton iterationFilter;
     juce::TextButton zoomOut {"Zoom out"};
     juce::TextButton panLeft {"Left"};
     juce::TextButton panRight {"Right"};
@@ -3829,6 +3935,14 @@ std::unique_ptr<juce::Component> GeneratorLabPanel::makeFractalMatrix()
 
     const auto params = collectParams();
     auto initialView = FractalViewport::fromMatrix (reading.matrix, params);
+    const auto iterationRange = [&params] (const std::string& prefix)
+    {
+        return FractalIterationRange {params.at (prefix + "Enabled").boolean,
+                                     (int) params.at (prefix + "Min").integer,
+                                     (int) params.at (prefix + "Max").integer};
+    };
+    const std::array<FractalIterationRange, 2> filters {
+        iterationRange ("mandelbrotFilter"), iterationRange ("juliaFilter")};
     std::optional<FractalMatrixView::Comparison> companion;
     if (! linkedFractalViewport.empty()
         && areLinkedFractals (initialView.mode, linkedFractalViewport.at ("mode").text))
@@ -3850,7 +3964,7 @@ std::unique_ptr<juce::Component> GeneratorLabPanel::makeFractalMatrix()
                 safe->onCopyForPaste (std::move (events), "Fractal Scape matrix");
         };
     return std::make_unique<FractalMatrixView> (std::move (reading), std::move (initialView),
-        [safe, refreshReading] (const FractalViewport& next)
+        [safe, refreshReading] (const FractalViewport& next, std::optional<FractalIterationRange> range)
         {
             if (safe == nullptr || safe->selectedId() != "fractal-scape")
                 return Reading {};
@@ -3871,12 +3985,19 @@ std::unique_ptr<juce::Component> GeneratorLabPanel::makeFractalMatrix()
             safe->setParameterNumber ("areaRight", next.areaRight, false);
             safe->setParameterNumber ("areaLow", next.areaLow, false);
             safe->setParameterNumber ("areaHigh", next.areaHigh, false);
+            if (range)
+            {
+                const std::string prefix = next.mode == "julia" ? "juliaFilter" : "mandelbrotFilter";
+                safe->setParameterNumber (prefix + "Min", range->first, false);
+                safe->setParameterNumber (prefix + "Max", range->last, false);
+                safe->setParameterBoolean (prefix + "Enabled", range->enabled, false);
+            }
             return refreshReading (*safe);
         }, std::move (copyReading), std::move (companion), [safe] (const FractalViewport& inactive)
         {
             if (safe != nullptr && safe->selectedId() == "fractal-scape")
                 safe->linkedFractalViewport = inactive.parameters();
-        });
+        }, filters);
 }
 
 namespace

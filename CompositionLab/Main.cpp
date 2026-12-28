@@ -3838,14 +3838,55 @@ public:
                       && inverse.success && inverseWithRanges.success
                       && inverseWithRanges.provenance.outputHash == inverse.provenance.outputHash
                       && ! invalid.success && invalid.error.find ("iteration range") != std::string::npos;
-            rangesOk = rangesOk && settingsPanel.setParameterNumber ("mandelbrotFilterMax", 2)
-                 && settingsPanel.setParameterNumber ("mandelbrotFilterMin", 2)
-                 && settingsPanel.setParameterBoolean ("mandelbrotFilterEnabled", true)
+            const auto editWorkRange = [&] (int start, int end, bool checkReversed)
+            {
+                auto matrixView = settingsPanel.makeFractalMatrixForTest();
+                auto* editRange = matrixView != nullptr ? findLabButton (*matrixView, "Iteration filter") : nullptr;
+                if (editRange == nullptr || ! editRange->isEnabled())
+                    return false;
+                editRange->onClick();
+                auto* dialog = dynamic_cast<juce::DialogWindow*> (
+                    juce::ModalComponentManager::getInstance()->getModalComponent (0));
+                if (dialog == nullptr)
+                    return false;
+                auto& picker = *dialog->getContentComponent();
+                auto* enable = findLabButton (picker, "Filter by iteration");
+                auto* apply = findLabButton (picker, "Apply");
+                compositionlab::ui::LabNumberField* first = nullptr;
+                compositionlab::ui::LabNumberField* last = nullptr;
+                for (auto* child : picker.getChildren())
+                    if (auto* field = dynamic_cast<compositionlab::ui::LabNumberField*> (child))
+                    {
+                        if (field->getCaption() == "First iteration") first = field;
+                        if (field->getCaption() == "Last iteration") last = field;
+                    }
+                if (enable == nullptr || apply == nullptr || first == nullptr || last == nullptr)
+                {
+                    dialog->exitModalState (0);
+                    return false;
+                }
+                enable->setToggleState (true, juce::sendNotificationSync);
+                bool rejected = true;
+                if (checkReversed)
+                {
+                    const auto prior = settingsPanel.previewHashForTest();
+                    first->setValue (end + 1);
+                    last->setValue (start);
+                    apply->onClick();
+                    rejected = settingsPanel.previewHashForTest() == prior && dialog->isCurrentlyModal();
+                    if (! rejected)
+                        return false;
+                }
+                first->setValue (start);
+                last->setValue (end);
+                apply->onClick();
+                return rejected && editRange->getButtonText()
+                    == "Iterations " + juce::String (start) + "–" + juce::String (end);
+            };
+            rangesOk = rangesOk && editWorkRange (2, 2, true)
                  && settingsPanel.previewHashForTest() == mandelbrot.provenance.outputHash
                  && settingsPanel.setParameterChoice ("mode", "julia")
-                 && settingsPanel.setParameterNumber ("juliaFilterMin", 1)
-                 && settingsPanel.setParameterNumber ("juliaFilterMax", 3)
-                 && settingsPanel.setParameterBoolean ("juliaFilterEnabled", true)
+                 && editWorkRange (1, 3, false)
                  && settingsPanel.previewHashForTest() == julia.provenance.outputHash
                  && settingsPanel.setParameterChoice ("mode", "mandelbrot")
                  && settingsPanel.previewHashForTest() == mandelbrot.provenance.outputHash;
