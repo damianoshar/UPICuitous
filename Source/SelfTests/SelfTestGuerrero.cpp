@@ -3920,6 +3920,8 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
             pm->onClick();
             host->showLabWorkspace();
             auto& lab = host->labWorkspaceForTest()->labComponent();
+            lab.setTabsView (true);
+            lab.selectTab (5); // Voices
             auto* assign = findButton (lab, "Use draw material");
             auto* clear = findButton (lab, "Use default");
             t.check (assign != nullptr && clear != nullptr && ! assign->isEnabled()
