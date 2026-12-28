@@ -1793,6 +1793,90 @@ public:
                 && imagePanel.statusTextForTest().contains ("configured contour levels")
                 && imagePanel.setParameterNumber ("imageContourTerritory", 2)
                 && imagePanel.previewHashForTest() == copiedHash;
+
+            GeneratorLabPanel territoryGrid;
+            territoryGrid.selectGenerator ("image-contours");
+            bool gridOk = territoryGrid.setParameterText ("path", pgm.getFullPathName())
+                && territoryGrid.setParameterNumber ("levels", 128)
+                && territoryGrid.setParameterList ("imageContourPalette", {"1,12", "2,19", "128,17"})
+                && territoryGrid.copyTerritoryColourForTest (1, 128)
+                && territoryGrid.copyTerritoryContourForTest (1, 128);
+            for (auto* child : territoryGrid.getChildren())
+                if (auto* button = dynamic_cast<juce::TextButton*> (child);
+                    button != nullptr && button->getButtonText() == "Territories...")
+                    button->onClick();
+            auto* gridDialog = dynamic_cast<juce::DialogWindow*> (
+                juce::ModalComponentManager::getInstance()->getModalComponent (0));
+            gridOk = gridOk && gridDialog != nullptr;
+            if (gridDialog != nullptr)
+            {
+                juce::TextButton* apply = nullptr;
+                int count = 0;
+                for (auto* child : gridDialog->getContentComponent()->getChildren())
+                    if (auto* toggle = dynamic_cast<juce::ToggleButton*> (child))
+                    {
+                        ++count;
+                        const auto number = toggle->getButtonText().getIntValue();
+                        toggle->setToggleState (number == 2 || number == 128, juce::dontSendNotification);
+                    }
+                    else if (auto* button = dynamic_cast<juce::TextButton*> (child);
+                             button != nullptr && button->getButtonText() == "Apply")
+                        apply = button;
+                gridOk = gridOk && count == 128 && apply != nullptr;
+                if (apply != nullptr)
+                    apply->onClick();
+                else
+                    gridDialog->exitModalState (0);
+            }
+            const auto* gridNotes = territoryGrid.previewEvents();
+            gridOk = gridOk && gridNotes != nullptr && gridNotes->size() == 16
+                && territoryGrid.getParameterListForTest ("imageContourActiveTerritories") == juce::StringArray {"2", "128"}
+                && std::count_if (gridNotes->begin(), gridNotes->end(),
+                                  [] (const auto& event) { return event.materialId == 12; }) == 8
+                && std::count_if (gridNotes->begin(), gridNotes->end(),
+                                  [] (const auto& event) { return event.materialId == 19; }) == 8
+                && territoryGrid.setParameterChoice ("imageContourOutput", "point-cloud");
+            const auto* gridCloud = territoryGrid.preview();
+            gridOk = gridOk && gridCloud != nullptr && gridCloud->objectPoints.size() == 16
+                && std::count_if (gridCloud->objectPoints.begin(), gridCloud->objectPoints.end(), [] (const auto& point)
+                { return point.z == 127.5 / 128 && std::abs (point.y - (1.0 - (1.0 + 0.5 / 128) / 3)) < 1e-10; }) == 8;
+            const auto gridHash = territoryGrid.previewHashForTest();
+            gridOk = gridOk && territoryGrid.setParameterList ("imageContourActiveTerritories", {"129"})
+                && territoryGrid.statusTextForTest().contains ("configured contour levels")
+                && territoryGrid.previewHashForTest() == gridHash
+                && territoryGrid.setParameterList ("imageContourActiveTerritories", {"2", "128"});
+            juce::TemporaryFile gridSettings (".json");
+            gridOk = gridOk && territoryGrid.saveGeneratorSettingsForTest (gridSettings.getFile())
+                && territoryGrid.setParameterList ("imageContourActiveTerritories", {"2"})
+                && territoryGrid.previewHashForTest() != gridHash
+                && territoryGrid.loadGeneratorSettingsForTest (gridSettings.getFile())
+                && territoryGrid.previewHashForTest() == gridHash;
+
+            std::string checkerboard = "32 32";
+            for (int y = 0; y < 32; ++y)
+                for (int x = 0; x < 32; ++x)
+                    checkerboard += (x + y) % 2 == 0 ? " 0" : " 1";
+            using guerrero::generator::GeneratorParam;
+            guerrero::generator::GeneratorParams denseTerritories {
+                {"levels", GeneratorParam::makeInteger (128)},
+                {"contourGrid", GeneratorParam::makeText (std::move (checkerboard))},
+                {"imageContourOutput", GeneratorParam::makeText ("point-cloud")}
+            };
+            const guerrero::generator::ImageContoursGenerator imageContours;
+            const auto denseCloud = imageContours.generate (denseTerritories, 0);
+            denseTerritories["imageContourOutput"] = GeneratorParam::makeText ("score");
+            const auto denseScore = imageContours.generate (denseTerritories, 0);
+            denseTerritories["imageContourActiveTerritories"] = GeneratorParam::makeText ("128");
+            const auto isolated = imageContours.generate (denseTerritories, 0);
+            gridOk = gridOk && ! denseCloud.success && denseCloud.material.empty()
+                && denseCloud.error.find ("point limit") != std::string::npos
+                && ! denseScore.success && denseScore.material.empty()
+                && denseScore.error.find ("event limit") != std::string::npos
+                && isolated.success && ! isolated.material.events.empty();
+            if (! gridOk)
+                std::cout << "FAIL 128-territory selection, copy, settings or output limits\n";
+            territoryOk = territoryOk && gridOk;
+
             juce::TemporaryFile territorySettings (".json");
             const auto territoryFile = territorySettings.getFile();
             territoryOk = territoryOk && imagePanel.saveGeneratorSettingsForTest (territoryFile);

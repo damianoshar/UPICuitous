@@ -606,6 +606,82 @@ guerrero::generator::GeneratorResult generateVisibleSpectrum (
     return guerrero::generator::SpectraToPitchGenerator().generate (params, 0);
 }
 
+class TerritoryPicker final : public juce::Component
+{
+public:
+    TerritoryPicker (int levels, const juce::StringArray& selected,
+                     std::function<void (const juce::StringArray&)> apply)
+    {
+        for (int i = 1; i <= levels; ++i)
+        {
+            const auto number = juce::String (i);
+            auto button = std::make_unique<juce::ToggleButton>();
+            button->setButtonText (number);
+            button->setTitle ("Territory " + number);
+            button->setToggleState (selected.contains (number), juce::dontSendNotification);
+            button->onClick = [this]
+            {
+                applyButton.setEnabled (std::any_of (territories.begin(), territories.end(),
+                    [] (const auto& territory) { return territory->getToggleState(); }));
+            };
+            addAndMakeVisible (*button);
+            territories.push_back (std::move (button));
+        }
+        addAndMakeVisible (allButton);
+        addAndMakeVisible (clearButton);
+        addAndMakeVisible (applyButton);
+        applyButton.setEnabled (! selected.isEmpty());
+        allButton.onClick = [this]
+        {
+            for (auto& territory : territories)
+                territory->setToggleState (true, juce::dontSendNotification);
+            applyButton.setEnabled (true);
+        };
+        clearButton.onClick = [this]
+        {
+            for (auto& territory : territories)
+                territory->setToggleState (false, juce::dontSendNotification);
+            applyButton.setEnabled (false);
+        };
+        applyButton.onClick = [this, apply = std::move (apply)]
+        {
+            juce::StringArray active;
+            for (const auto& territory : territories)
+                if (territory->getToggleState())
+                    active.add (territory->getButtonText());
+            if (static_cast<size_t> (active.size()) == territories.size())
+                active.clear();
+            apply (active);
+            if (auto* dialog = findParentComponentOfClass<juce::DialogWindow>())
+                dialog->exitModalState (1);
+        };
+        setSize (540, 52 + static_cast<int> ((territories.size() + 9) / 10) * 28);
+    }
+
+    void resized() override
+    {
+        auto area = getLocalBounds().reduced (8);
+        auto buttons = area.removeFromBottom (28);
+        allButton.setBounds (buttons.removeFromLeft (108).reduced (2, 0));
+        clearButton.setBounds (buttons.removeFromLeft (88).reduced (2, 0));
+        applyButton.setBounds (buttons.removeFromRight (100).reduced (2, 0));
+        const auto width = area.getWidth() / 10;
+        auto row = area.removeFromTop (28);
+        for (size_t i = 0; i < territories.size(); ++i)
+        {
+            if (i > 0 && i % 10 == 0)
+                row = area.removeFromTop (28);
+            territories[i]->setBounds (row.removeFromLeft (width));
+        }
+    }
+
+private:
+    std::vector<std::unique_ptr<juce::ToggleButton>> territories;
+    juce::TextButton allButton {"Select all"};
+    juce::TextButton clearButton {"Clear"};
+    juce::TextButton applyButton {"Apply"};
+};
+
 class ImageContourView final : public juce::Component
 {
 public:
@@ -1261,6 +1337,8 @@ GeneratorLabPanel::GeneratorLabPanel()
     openObjectButton.setTooltip ("Load this point cloud into the 3D Station");
     imageContourViewButton.onClick = [this] { showImageContourView(); };
     addChildComponent (imageContourViewButton);
+    territoryPickerButton.onClick = [this] { showTerritoryPicker(); };
+    addChildComponent (territoryPickerButton);
     copyTerritoryColourButton.onClick = [this] { showTerritoryCopyMenu (false); };
     copyTerritoryColourButton.setTooltip ("Copy the material assignment between luminance territories");
     addChildComponent (copyTerritoryColourButton);
@@ -1640,6 +1718,7 @@ void GeneratorLabPanel::rebuildForGenerator()
     saveObjectButton.setVisible (producesObjects);
     openObjectButton.setVisible (producesObjects);
     imageContourViewButton.setVisible (imageContours);
+    territoryPickerButton.setVisible (imageContours);
     copyTerritoryColourButton.setVisible (imageContours);
     copyTerritoryContourButton.setVisible (imageContours);
     mosaicButton.setVisible (selectedId() == "fractal-scape");
@@ -2112,7 +2191,8 @@ void GeneratorLabPanel::resized()
     if (copyTerritoryColourButton.isVisible())
     {
         auto territories = area.removeFromTop (26);
-        const auto width = juce::jmin (136, territories.getWidth() / 3);
+        const auto width = juce::jmin (136, territories.getWidth() / 4);
+        territoryPickerButton.setBounds (territories.removeFromLeft (width).withTrimmedRight (4));
         copyTerritoryColourButton.setBounds (territories.removeFromLeft (width).withTrimmedRight (4));
         copyTerritoryContourButton.setBounds (territories.removeFromLeft (width).withTrimmedRight (4));
         generatorSettingsButton.setBounds (territories.removeFromLeft (width));
@@ -2676,6 +2756,42 @@ void GeneratorLabPanel::showSpectrumChart()
     options.launchAsync();
 }
 
+void GeneratorLabPanel::showTerritoryPicker()
+{
+    const auto params = collectParams();
+    const auto levels = static_cast<int> (params.at ("levels").integer);
+    auto active = splitListItems (juce::String (params.at ("imageContourActiveTerritories").text), ',');
+    if (active.isEmpty())
+    {
+        const auto territory = (int) params.at ("imageContourTerritory").integer;
+        if (territory > 0)
+            active.add (juce::String (territory));
+        else
+            for (int i = 1; i <= levels; ++i)
+                active.add (juce::String (i));
+    }
+    const auto safe = juce::Component::SafePointer<GeneratorLabPanel> (this);
+    auto picker = std::make_unique<TerritoryPicker> (levels, active, [safe] (const auto& selected)
+    {
+        if (safe == nullptr || safe->selectedId() != "image-contours")
+            return;
+        {
+            const juce::ScopedValueSetter<bool> guard (safe->suppressPreview, true);
+            safe->setParameterNumber ("imageContourTerritory", 0, false);
+            safe->setParameterList ("imageContourActiveTerritories", selected, false);
+        }
+        safe->refreshPreviewNow();
+    });
+    juce::DialogWindow::LaunchOptions options;
+    options.content.setOwned (picker.release());
+    options.dialogTitle = "Image territories";
+    options.componentToCentreAround = this;
+    options.escapeKeyTriggersCloseButton = true;
+    options.useNativeTitleBar = true;
+    options.resizable = false;
+    options.launchAsync();
+}
+
 void GeneratorLabPanel::showTerritoryCopyMenu (bool contour)
 {
     const auto levels = collectParams().at ("levels").integer;
@@ -2684,22 +2800,25 @@ void GeneratorLabPanel::showTerritoryCopyMenu (bool contour)
         status.setText ("Set at least two contour levels to copy between territories.", juce::dontSendNotification);
         return;
     }
+    juce::StringArray territories;
+    for (int i = 1; i <= levels; ++i)
+        territories.add (juce::String (i));
     const auto safe = juce::Component::SafePointer<GeneratorLabPanel> (this);
-    juce::PopupMenu menu;
-    for (int source = 1; source <= levels; ++source)
+    auto* alert = new juce::AlertWindow (contour ? "Copy contour" : "Copy colour", {},
+                                        juce::MessageBoxIconType::NoIcon, this);
+    alert->addComboBox ("source", territories, "Source territory");
+    alert->addComboBox ("destination", territories, "Destination territory");
+    alert->getComboBoxComponent ("source")->setSelectedId (1, juce::dontSendNotification);
+    alert->getComboBoxComponent ("destination")->setSelectedId (2, juce::dontSendNotification);
+    alert->addButton ("Copy", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    alert->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    const auto dialog = juce::Component::SafePointer<juce::AlertWindow> (alert);
+    alert->enterModalState (true, juce::ModalCallbackFunction::create ([safe, dialog, contour] (int item)
     {
-        juce::PopupMenu destinations;
-        for (int destination = 1; destination <= levels; ++destination)
-            if (source != destination)
-                destinations.addItem ("To territory " + juce::String (destination), [safe, source, destination, contour]
-                {
-                    if (safe != nullptr)
-                        safe->copyTerritory (source, destination, contour);
-                });
-        menu.addSubMenu ("From territory " + juce::String (source), destinations);
-    }
-    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (
-        contour ? &copyTerritoryContourButton : &copyTerritoryColourButton));
+        if (item == 1 && safe != nullptr && dialog != nullptr && safe->selectedId() == "image-contours")
+            safe->copyTerritory (dialog->getComboBoxComponent ("source")->getSelectedId(),
+                                 dialog->getComboBoxComponent ("destination")->getSelectedId(), contour);
+    }), true);
 }
 
 bool GeneratorLabPanel::copyTerritory (int source, int destination, bool contour)

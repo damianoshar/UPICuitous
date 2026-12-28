@@ -175,6 +175,7 @@ private:
     void showElementPicker();
     void showSpectrumChart();
     void showImageContourView();
+    void showTerritoryPicker();
     void showTerritoryCopyMenu (bool contour);
     bool copyTerritory (int source, int destination, bool contour);
     bool pickElement (int atomicNumber);
@@ -229,6 +230,7 @@ private:
     juce::Label grammarReport;
     juce::TextButton saveObjectButton {"Save 3D object..."};
     juce::TextButton imageContourViewButton {"Inspect contours..."};
+    juce::TextButton territoryPickerButton {"Territories..."};
     juce::TextButton copyTerritoryColourButton {"Copy colour..."};
     juce::TextButton copyTerritoryContourButton {"Copy contour..."};
     juce::TextButton openObjectButton {"Open in 3D Station"};
