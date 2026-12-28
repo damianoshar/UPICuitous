@@ -1069,15 +1069,19 @@ void upic::runSnapshotPublisherChecks (upic::SelfTest& t)
             const auto pubs = mc->modelSnapshotPublishCount();
             const auto epoch = (long long) SelfTestAccess::document (*mc).epoch();
             SelfTestAccess::choosePmPreset (*mc, 1);
-            // The preset writes the three sliders with juce::Slider's DEFAULT
-            // notification, and that is async: JUCE/modules/juce_gui_basics/widgets/
-            // juce_Slider.cpp:351-361 sends sendNotificationAsync to
-            // triggerAsyncUpdate, and onValueChange is only invoked from
-            // handleAsyncUpdate (:374). Without a pump this row cannot see those
-            // handlers at all, which is how a pick that fans out to three more
-            // publishes in the GUI read as one here.
-            if (auto* messages = juce::MessageManager::getInstanceWithoutCreating())
-                messages->runDispatchLoopUntil (20);
+            // No message pump here, and that is a measurement rather than an omission.
+            // juce::Slider's default notification is async: JUCE/modules/
+            // juce_gui_basics/widgets/juce_Slider.cpp:351-361 routes sendNotificationAsync
+            // to triggerAsyncUpdate and onValueChange is invoked from handleAsyncUpdate at
+            // :374, so the preset's three slider writes do arrive on a later tick. gate38
+            // waited for them with a 20 ms dispatch loop and read 11 publishes for the pick
+            // and seven steps on the history by the next row - and syncControlsToArc is not
+            // the source, because it writes every control with dontSendNotification
+            // (MainComponentModel.cpp:1860-1885). So the loop was running deferred work of a
+            // rig that is playing, and a count taken across it measures the message queue
+            // rather than the control. This row therefore measures the pick's own
+            // synchronous handover, which is what gate36 read; the fan-out a pump would see
+            // is booked in the wave notes instead, with the number that found it.
             const ModelSnapshot* s = pub.take();
             const auto* a = pmArc (s);
             check (mc->modelSnapshotPublishCount() - pubs == 1 && s != nullptr

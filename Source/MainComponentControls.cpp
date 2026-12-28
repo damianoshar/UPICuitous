@@ -2817,17 +2817,30 @@ void MainComponent::buildPmControls()
     pmFeedbackSlider.setNormalisableRange (juce::NormalisableRange<double> (pm::kFeedbackMin, pm::kFeedbackMax,
                                                                              pm::kFeedbackInterval, pm::kFeedbackSkew));
     pmFeedbackSlider.setValue (pm::kDefaultFeedback, juce::dontSendNotification);
+    // U7e: the mark comes first and the stamp says continuous. The feedback tap is
+    // re-derived from the snapshot's arc on every render (UpicEngine.cpp:476), so the
+    // handover needs no engine restart, and this handler runs on every tick of a drag -
+    // where a restart is a dropout on a control the ear is holding. The lock closes
+    // before the mark, the shape applyStepToSelection ships at :532-545.
     pmFeedbackSlider.onValueChange = [this]{
-        if (! score.getSelectedArcs().empty())
-        {
-            const juce::ScopedLock sl (dataLock);
-            for (auto& a : curPage().arcs)
-                if (std::find (score.getSelectedArcs().begin(), score.getSelectedArcs().end(), a.id) != score.getSelectedArcs().end())
-                    a.pmFeedback = pmFeedbackSlider.getValue();
-            publishModelSnapshot();
-        }
-        pushVoice();
+        runEdit ("PM feedback", [this]{
+            const auto ids = score.getSelectedArcs();
+            if (! ids.empty())
+            {
+                {
+                    const juce::ScopedLock sl (dataLock);
+                    for (auto& a : curPage().arcs)
+                        if (std::find (ids.begin(), ids.end(), a.id) != ids.end())
+                            a.pmFeedback = pmFeedbackSlider.getValue();
+                }
+                markModelChanged();
+                publishModelSnapshot (true);
+            }
+            pushVoice();
+        });
     };
+    pmFeedbackSlider.onDragStart = [this]{ beginEdit ("PM feedback"); };
+    pmFeedbackSlider.onDragEnd = [this]{ endEdit(); };
     pmPresetBox.addItem (pm::manualName(), pm::kManualItemId);
     for (auto& preset : pm::presets())
         pmPresetBox.addItem (preset.name, preset.itemId);
@@ -2841,19 +2854,29 @@ void MainComponent::buildPmControls()
     pmOpsBox.setName ("pmOpsBox");
     pmPresetBox.setName ("pmPresetBox");
     pmFeedbackSlider.setName ("pmFeedbackSlider");
+    // U7e: same order, and continuous for a reason the engine gives rather than by
+    // analogy - the chain's topology is built per render from the snapshot's arc
+    // (UpicEngine.cpp:466 reads pmOps, :518 and :537 build the chain from the local
+    // ops), and the voice's own ops latch (UpicEngine.h:356, written at :475) is read
+    // by nobody, so a new count is in force without a restart.
     pmOpsBox.onChange = [this]
     {
-        const int ops = pm::opsCountForItemId (pmOpsBox.getSelectedId());
-        const auto ids = score.getSelectedArcs();
-        if (! ids.empty())
-        {
-            const juce::ScopedLock sl (dataLock);
-            for (auto& a : curPage().arcs)
-                if (std::find (ids.begin(), ids.end(), a.id) != ids.end() && a.mode == 3)
-                    a.pmOps = ops;
-            publishModelSnapshot();
-        }
-        pushVoice();
+        runEdit ("PM operators", [this]{
+            const int ops = pm::opsCountForItemId (pmOpsBox.getSelectedId());
+            const auto ids = score.getSelectedArcs();
+            if (! ids.empty())
+            {
+                {
+                    const juce::ScopedLock sl (dataLock);
+                    for (auto& a : curPage().arcs)
+                        if (std::find (ids.begin(), ids.end(), a.id) != ids.end() && a.mode == 3)
+                            a.pmOps = ops;
+                }
+                markModelChanged();
+                publishModelSnapshot (true);
+            }
+            pushVoice();
+        });
     };
     pmImportBtn.onClick = [this]{
         // R7.3: the picker keeps the chooser alive; the safe pointer covers
@@ -2903,56 +2926,93 @@ void MainComponent::buildPmControls()
         });
     };
 
+    // U7e: one pick, one step, one snapshot. The four widget writes move to
+    // dontSendNotification because the preset writes the arcs itself, just below: as
+    // they were they left the ratio, index and feedback sliders' own handlers queued on
+    // the message thread (juce::Slider's default notification is async -
+    // JUCE/modules/juce_gui_basics/widgets/juce_Slider.cpp:351-361, with onValueChange
+    // invoked from handleAsyncUpdate at :374), and now that those handlers mark as well,
+    // each deferred call would open a command of its own and undo would need four steps
+    // for one pick. refreshLibraryBoxes used to arrive through the envelope box's
+    // handler; the pick still needs it, so the preset says it itself. The two guards
+    // stay outside the command: picking "Manual" is not an edit and must not leave an
+    // empty step on the history.
     pmPresetBox.onChange = [this]
     {
         const int sel = pmPresetBox.getSelectedId();
         if (pm::isManualItem (sel)) return;
         const auto* preset = pm::presetForItemId (sel);
         if (preset == nullptr) return;
-        const double ratio = preset->ratio, idx = preset->index, fb = preset->feedback;
-        const int envId = preset->indexEnv;
-        // the preset also sets the current voice, so the next PM arc drawn
-        // is born with it (whether or not an arc is selected)
-        pmRatioSlider.setValue (ratio);
-        pmIndexSlider.setValue (idx);
-        { int ei = 1; for (size_t j = 0; j < envelopes.size(); ++j) if (envelopes[j].id == envId) { ei = (int) j + 2; break; } pmIndexEnvBox.setSelectedId (ei); }
-        pmFeedbackSlider.setValue (fb);
-        const auto ids = score.getSelectedArcs();
-        if (! ids.empty())
-        {
-            const juce::ScopedLock sl (dataLock);
-            for (auto& a : curPage().arcs)
+        runEdit ("PM preset", [this, preset]{
+            const double ratio = preset->ratio, idx = preset->index, fb = preset->feedback;
+            const int envId = preset->indexEnv;
+            // the preset also sets the current voice, so the next PM arc drawn
+            // is born with it (whether or not an arc is selected)
+            pmRatioSlider.setValue (ratio, juce::dontSendNotification);
+            pmIndexSlider.setValue (idx, juce::dontSendNotification);
+            { int ei = 1; for (size_t j = 0; j < envelopes.size(); ++j) if (envelopes[j].id == envId) { ei = (int) j + 2; break; } pmIndexEnvBox.setSelectedId (ei, juce::dontSendNotification); }
+            pmFeedbackSlider.setValue (fb, juce::dontSendNotification);
+            const auto ids = score.getSelectedArcs();
+            if (! ids.empty())
             {
-                if (std::find (ids.begin(), ids.end(), a.id) == ids.end()) continue;
-                if (a.mode != 3) continue;
-                a.pmRatio = ratio; a.pmIndex = idx; a.pmIndexEnv = envId; a.pmFeedback = fb;
+                {
+                    const juce::ScopedLock sl (dataLock);
+                    for (auto& a : curPage().arcs)
+                    {
+                        if (std::find (ids.begin(), ids.end(), a.id) == ids.end()) continue;
+                        if (a.mode != 3) continue;
+                        a.pmRatio = ratio; a.pmIndex = idx; a.pmIndexEnv = envId; a.pmFeedback = fb;
+                    }
+                }
+                markModelChanged();
+                publishModelSnapshot (true);
             }
-            publishModelSnapshot();
-        }
-        pushVoice();
+            pushVoice();
+            refreshLibraryBoxes();
+        });
     };
+    // U7e: the ratio is read from the snapshot's arc every render
+    // (UpicEngine.cpp:478-485), so continuous is the right stamp, and the drag hooks
+    // keep a sweep of the knob as one step instead of one step per tick.
     pmRatioSlider.onValueChange = [this]{
-        if (! score.getSelectedArcs().empty())
-        {
-            const juce::ScopedLock sl (dataLock);
-            for (auto& a : curPage().arcs)
-                if (std::find (score.getSelectedArcs().begin(), score.getSelectedArcs().end(), a.id) != score.getSelectedArcs().end())
-                    a.pmRatio = pmRatioSlider.getValue();
-            publishModelSnapshot();
-        }
-        pushVoice();
+        runEdit ("PM ratio", [this]{
+            const auto ids = score.getSelectedArcs();
+            if (! ids.empty())
+            {
+                {
+                    const juce::ScopedLock sl (dataLock);
+                    for (auto& a : curPage().arcs)
+                        if (std::find (ids.begin(), ids.end(), a.id) != ids.end())
+                            a.pmRatio = pmRatioSlider.getValue();
+                }
+                markModelChanged();
+                publishModelSnapshot (true);
+            }
+            pushVoice();
+        });
     };
+    pmRatioSlider.onDragStart = [this]{ beginEdit ("PM ratio"); };
+    pmRatioSlider.onDragEnd = [this]{ endEdit(); };
+    // U7e: the index is re-derived the same way (UpicEngine.cpp:478-485).
     pmIndexSlider.onValueChange = [this]{
-        if (! score.getSelectedArcs().empty())
-        {
-            const juce::ScopedLock sl (dataLock);
-            for (auto& a : curPage().arcs)
-                if (std::find (score.getSelectedArcs().begin(), score.getSelectedArcs().end(), a.id) != score.getSelectedArcs().end())
-                    a.pmIndex = pmIndexSlider.getValue();
-            publishModelSnapshot();
-        }
-        pushVoice();
+        runEdit ("PM index", [this]{
+            const auto ids = score.getSelectedArcs();
+            if (! ids.empty())
+            {
+                {
+                    const juce::ScopedLock sl (dataLock);
+                    for (auto& a : curPage().arcs)
+                        if (std::find (ids.begin(), ids.end(), a.id) != ids.end())
+                            a.pmIndex = pmIndexSlider.getValue();
+                }
+                markModelChanged();
+                publishModelSnapshot (true);
+            }
+            pushVoice();
+        });
     };
+    pmIndexSlider.onDragStart = [this]{ beginEdit ("PM index"); };
+    pmIndexSlider.onDragEnd = [this]{ endEdit(); };
 }
 
 void MainComponent::buildSampleControls()

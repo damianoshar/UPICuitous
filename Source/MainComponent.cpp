@@ -1509,21 +1509,30 @@ void MainComponent::buildToolbarControls()
     };
     waveBox.onChange = applyWaveToSelection;
     envBox.onChange = applyEnvToSelection;
+    // U7e: the sixth handler of the class, and the one the controls-file sweep could
+    // not see because it is wired here rather than in MainComponentControls.cpp. The
+    // envelope is fetched from the snapshot's arc per render (UpicEngine.cpp:467), so
+    // the handover stays continuous.
     pmIndexEnvBox.onChange = [this]{
-        const int id = pmIndexEnvBox.getSelectedId();
-        const int envId = (id >= 2 && id - 2 < (int) envelopes.size())
-                              ? envelopes[(size_t)(id - 2)].id : 0;
-        const auto ids = score.getSelectedArcs();
-        if (! ids.empty())
-        {
-            const juce::ScopedLock sl (dataLock);
-            for (auto& a : curPage().arcs)
-                if (std::find (ids.begin(), ids.end(), a.id) != ids.end())
-                    a.pmIndexEnv = envId;
-    publishModelSnapshot();
-        }
-        pushVoice();
-        refreshLibraryBoxes(); // F3: a PM-index reference is a use too
+        runEdit ("PM index envelope", [this]{
+            const int id = pmIndexEnvBox.getSelectedId();
+            const int envId = (id >= 2 && id - 2 < (int) envelopes.size())
+                                  ? envelopes[(size_t)(id - 2)].id : 0;
+            const auto ids = score.getSelectedArcs();
+            if (! ids.empty())
+            {
+                {
+                    const juce::ScopedLock sl (dataLock);
+                    for (auto& a : curPage().arcs)
+                        if (std::find (ids.begin(), ids.end(), a.id) != ids.end())
+                            a.pmIndexEnv = envId;
+                }
+                markModelChanged();
+                publishModelSnapshot (true);
+            }
+            pushVoice();
+            refreshLibraryBoxes(); // F3: a PM-index reference is a use too
+        });
     };
 
     waveEditBox.onChange = [this]{
