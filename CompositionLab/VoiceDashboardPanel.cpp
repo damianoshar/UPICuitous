@@ -194,13 +194,15 @@ bool VoiceDashboardPanel::selectVoiceRowForTest (int row)
 {
     if (row < 0 || row >= (int) stats.size())
         return false;
-    const int voice = stats[(size_t) row].voice;
-    selectedVoice = voice;
-    if (auto* rows = dynamic_cast<VoiceRows*> (viewport.getViewedComponent()))
-        rows->setStats (stats, selectedVoice);
-    updateDeleteButton();
-    if (onVoiceSelected)
-        onVoiceSelected (voice);
+    auto* rows = viewport.getViewedComponent();
+    if (rows == nullptr)
+        return false;
+    const auto voice = stats[(size_t) row].voice;
+    const juce::Point<float> centre (10.0f, (float) (row * kRowHeight + kRowHeight / 2));
+    const auto now = juce::Time::getCurrentTime();
+    rows->mouseDown (juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), centre,
+        juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier), 0, 0, 0, 0, 0,
+        rows, rows, now, centre, now, 1, false));
     return selectedVoice == voice;
 }
 

@@ -84,6 +84,8 @@ public:
     juce::String lossTableHeaderForTest (int column) const;
     juce::String lossTableCellForTest (int row, int column) const;
     bool lossTableViewportShownForTest() const noexcept;
+    juce::Component* lossTableComponentForTest() const noexcept { return lossViewport.getViewedComponent(); }
+    juce::Rectangle<float> lossTableCellBoundsForTest (int row, int column) const;
 
 private:
     class LossTable;

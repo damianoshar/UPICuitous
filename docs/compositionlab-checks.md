@@ -64,4 +64,5 @@ usage and exit with code 2.
 | `--staff-guide-check` | None |
 | `--station-check` | `<fixture.json>` |
 | `--systems-check` | None |
+| `--visual-contract-check` | None |
 | `--voice-check` | None |

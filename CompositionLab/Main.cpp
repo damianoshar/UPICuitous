@@ -5601,6 +5601,13 @@ public:
             return;
         }
 
+        if (args.contains ("--visual-contract-check"))
+        {
+            setApplicationReturnValue (checkVisualContracts() ? 0 : 1);
+            quit();
+            return;
+        }
+
         const int layoutCheck = args.indexOf ("--layout-check");
         if (layoutCheck >= 0)
         {
@@ -5972,6 +5979,211 @@ public:
     };
 
 private:
+    static juce::Button* findLabButton (juce::Component& parent, const juce::String& text)
+    {
+        for (auto* child : parent.getChildren())
+        {
+            if (auto* button = dynamic_cast<juce::Button*> (child); button != nullptr && button->getButtonText() == text)
+                return button;
+            if (auto* button = findLabButton (*child, text))
+                return button;
+        }
+        return nullptr;
+    }
+
+    static bool checkVisualContracts()
+    {
+        using namespace guerrero;
+        Composition score;
+        MusicalEvent note;
+        note.id = 1;
+        note.voiceId = 1;
+        note.pitch = QuarterTonePitch {61};
+        note.duration = {1, 2};
+        score.events.push_back (note);
+        note.id = 2;
+        note.voiceId = 2;
+        note.startTime = {1, 1};
+        note.pitch = QuarterTonePitch {76};
+        score.events.push_back (note);
+        note.id = 3;
+        note.startTime = {2, 1};
+        note.pitch = QuarterTonePitch {89};
+        score.secondLayer.push_back (note);
+
+        upic::GuerreroDocument document;
+        document.setComposition (score);
+        auto lab = std::make_unique<CompositionLabComponent>();
+        lab->setSize (1280, 900);
+        lab->setDocument (&document);
+        bool ok = true;
+        const auto check = [&ok] (bool condition, const juce::String& message)
+        {
+            if (! condition)
+            {
+                std::cout << "FAIL " << message << '\n';
+                ok = false;
+            }
+        };
+
+        using Mod = ModulationKind;
+        const std::pair<Mod, juce::StringArray> modulationFields[] = {
+            {Mod::TransposePitch, {"Amount"}}, {Mod::InvertPitch, {"Invert centre"}},
+            {Mod::RetrogradeTime, {}}, {Mod::ScaleDurations, {"Amount"}}, {Mod::OffsetTime, {"Amount"}},
+            {Mod::DynamicTranspose, {"Amount"}}, {Mod::DynamicScale, {"Amount"}},
+            {Mod::ReassignMaterial, {"Material"}}, {Mod::Fractalize, {"Amount"}},
+            {Mod::CycleMaterial, {"Amount", "Material palette"}},
+            {Mod::RandomWeightedPitch, {"Amount", "Seed", "Weight"}},
+            {Mod::SplineResample, {"Resample steps", "Spline", "Tension"}}, {Mod::ReversePitch, {}},
+        };
+        auto& modulate = lab->modulationPanelForTest();
+        for (const auto& [kind, fields] : modulationFields)
+            check (modulate.setOperationForTest ((int) kind) && modulate.enabledOperationFieldsForTest() == fields,
+                   "Modulate controls for " + juce::String (modulationKindName (kind)));
+
+        const juce::StringArray reductionFields[] = {
+            {"Keep source voices", "Max polyphony", "Target voices"},
+            {"Destination duration", "Destination start"},
+            {"Attraction beats", "Attraction force", "Attraction semitones", "Basins factor"},
+            {"Destination start", "Destination voice", "Remap voices 1..N", "Remove the source"},
+        };
+        auto& reduce = lab->reductionPanelForTest();
+        for (int id = 1; id <= 4; ++id)
+            check (reduce.setOperationForTest (id, false) && reduce.enabledOperationFieldsForTest() == reductionFields[id - 1],
+                   "Reduce controls for operation " + juce::String (id));
+        check (reduce.setNumberForTest ("destinationVoice", 3, false)
+                   && reduce.enabledOperationFieldsForTest() == juce::StringArray {"Destination start", "Destination voice", "Remove the source"},
+               "choosing a destination voice disables sequential voice remapping");
+
+        auto& view = lab->scoreViewForTest();
+        auto* layer = dynamic_cast<juce::ToggleButton*> (findLabButton (*lab, "2nd layer"));
+        check (layer != nullptr, "the score toolbar shows the second-layer switch");
+        if (layer != nullptr)
+        {
+            const auto selectAt = [&view] (juce::Point<float> centre)
+            {
+                view.clearSelection();
+                view.pointerDown (0, centre);
+                view.pointerUp (0, centre);
+                return view.selectedEvent();
+            };
+            layer->setToggleState (true, juce::sendNotificationSync);
+            const auto second = view.eventBounds (0, true).getCentre();
+            check (selectAt (second) == 3, "the second-layer switch makes the overlay selectable");
+            layer->setToggleState (false, juce::sendNotificationSync);
+            check (selectAt (second) != 3, "hiding the second layer removes its hit target");
+            check (lab->selectVoiceRowForTest (1) && lab->selectedVoiceForTest() == 2
+                       && selectAt (view.eventBounds (0).getCentre()) != 1
+                       && selectAt (view.eventBounds (1).getCentre()) == 2,
+                   "clicking the second voice filters score hit testing to that voice");
+            auto* all = findLabButton (lab->voicePanelForTest(), "Show all voices");
+            if (all != nullptr && all->onClick)
+                all->onClick();
+            check (all != nullptr && lab->selectedVoiceForTest() == -1
+                       && selectAt (view.eventBounds (0).getCentre()) == 1,
+                   "Show all voices restores selection from the first voice");
+        }
+
+        StartScreen start;
+        start.setSize (840, 480);
+        std::optional<compositionlab::StarterOptions> created;
+        start.onCreate = [&created] (const auto& value) { created = value; };
+        auto* create = findLabButton (start, "Create");
+        check (create != nullptr && ! create->getBounds().isEmpty() && create->onClick != nullptr,
+               "the StartScreen lays out a working Create button");
+        if (create != nullptr && create->onClick)
+        {
+            start.setNameForTest ("  Visual study  ");
+            start.chooseTemplateForTest (4);
+            start.setDenominatorForTest (3);
+            create->onClick();
+            check (! created && start.errorForTest().isNotEmpty(), "the StartScreen reports an invalid meter");
+            start.chooseTemplateForTest (3);
+            create->onClick();
+            check (created && created->name == "Visual study" && created->numerator == 3 && created->denominator == 4
+                       && created->bpm == 60.0 && ! created->twoVoiceStudy && start.errorForTest().isEmpty(),
+                   "the StartScreen applies a template and submits the validated inputs");
+        }
+        bool cancelled = false;
+        start.onCancel = [&cancelled] { cancelled = true; };
+        const juce::KeyPress escape (juce::KeyPress::escapeKey);
+        check (! start.keyPressed (escape) && ! cancelled, "the StartScreen cannot close on an empty workspace");
+        start.setCanCancel (true);
+        check (start.keyPressed (escape) && cancelled, "Escape closes the StartScreen over an existing document");
+
+        auto& exportPanel = lab->exportPanelForTest();
+        exportPanel.setSize (850, 700);
+        const auto expected = compositionlab::buildExportLossDiff (score);
+        check (expected.valid && expected.rows.size() >= 2 && exportPanel.lossTableViewportShownForTest()
+                   && exportPanel.lossTableRowCountForTest() == (int) expected.rows.size(),
+               "the export viewport loads both layers' loss rows");
+        const char* headers[] = {"Event", "MIDI", "MIDI q.t.", "MusicXML", "Handoff"};
+        for (int column = 0; column < compositionlab::kExportLossColumnCount; ++column)
+        {
+            check (exportPanel.lossTableHeaderForTest (column) == headers[column], "the export column is labelled correctly");
+            for (size_t row = 0; row < expected.rows.size(); ++row)
+                check (exportPanel.lossTableCellForTest ((int) row, column) == expected.rows[row].cells[(size_t) column],
+                       "the export cell agrees with the engine loss list");
+        }
+        if (auto* table = exportPanel.lossTableComponentForTest())
+        {
+            using namespace compositionlab::ui;
+            const juce::SoftwareImageType renderer;
+            const auto image = table->createComponentSnapshot (table->getLocalBounds(), true, 1.0f, renderer);
+            juce::Image reference (juce::Image::ARGB, image.getWidth(), image.getHeight(), true, renderer);
+            for (size_t row = 0; row < expected.rows.size(); ++row)
+                for (int col = 0; col < compositionlab::kExportLossColumnCount; ++col)
+            {
+                const auto bounds = exportPanel.lossTableCellBoundsForTest ((int) row, col);
+                const auto& text = expected.rows[row].cells[(size_t) col];
+                const auto colour = col == 0 ? labTextColour()
+                    : (col == 4 || text == "ok" ? labDimTextColour() : labErrorColour());
+                {
+                    juce::Graphics graphics (reference);
+                    graphics.setFont (labFont (11.5f));
+                    graphics.setColour (row % 2 == 0 ? labPanelColour() : labFieldColour());
+                    graphics.fillRect (bounds.getSmallestIntegerContainer());
+                    graphics.setColour (colour);
+                    graphics.drawText (text, bounds, juce::Justification::centredLeft, true);
+                }
+                const auto pixels = bounds.getSmallestIntegerContainer().reduced (1).getIntersection (image.getBounds());
+                int differences = 0;
+                for (int y = pixels.getY(); y < pixels.getBottom(); ++y)
+                    for (int x = pixels.getX(); x < pixels.getRight(); ++x)
+                        differences += image.getPixelAt (x, y) != reference.getPixelAt (x, y);
+                check (! pixels.isEmpty() && differences == 0,
+                       "export row " + juce::String ((int) row + 1) + " painted under " + headers[col]
+                           + " (" + juce::String (differences) + " differing pixels)");
+            }
+        }
+        else
+            check (false, "the export viewport has no loss table");
+
+        auto& station = lab->stationPanelForTest();
+        station.setSize (450, 1400);
+        station.importCurrentSelection();
+        auto& viewport = station.viewForTest();
+        const auto identity = document.identity();
+        viewport.pointerDown (0, {60.0f, 60.0f});
+        viewport.pointerMove (0, {100.0f, 70.0f});
+        viewport.pointerUp (0, {100.0f, 70.0f});
+        check (station.getNumberForTest ("rotX") == 5.0 && station.getNumberForTest ("rotY") == 20.0
+                   && viewport.activePointerCountForTest() == 0 && document.identity() == identity,
+               "dragging the Station viewport rotates the preview without editing the score");
+        viewport.pointerDown (0, {100.0f, 60.0f});
+        viewport.pointerDown (1, {200.0f, 60.0f});
+        viewport.pointerMove (1, {300.0f, 60.0f});
+        viewport.pointerUp (0, {100.0f, 60.0f});
+        viewport.pointerUp (1, {300.0f, 60.0f});
+        check (std::abs (viewport.zoomForTest() - 2.0) < 0.05 && viewport.activePointerCountForTest() == 0
+                   && document.identity() == identity,
+               "pinching the Station viewport zooms without editing the score");
+
+        if (ok)
+            std::cout << "Visual contracts: score layers, voice clicks, StartScreen, export table, operation fields and Station gestures\n";
+        return ok;
+    }
+
     static bool checkSavedStationWorkspace (guerrero::Composition source)
     {
         using namespace guerrero;

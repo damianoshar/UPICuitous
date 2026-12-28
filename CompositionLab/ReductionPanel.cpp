@@ -815,6 +815,21 @@ bool ReductionPanel::setOperationForTest (int operationId, bool flush)
     return true;
 }
 
+juce::StringArray ReductionPanel::enabledOperationFieldsForTest() const
+{
+    juce::StringArray fields;
+    for (const auto* field : {&targetVoicesField, &maxPolyphonyField, &destinationStartField,
+                              &destinationDurationField, &destinationVoiceField, &factorField,
+                              &attractionBeatsField, &attractionSemitonesField, &attractionForceField})
+        if (field->isEnabled())
+            fields.add (field->getCaption());
+    for (const auto* toggle : {&preserveVoicesToggle, &removeSourceToggle, &remapVoicesToggle})
+        if (toggle->isEnabled())
+            fields.add (toggle->getButtonText());
+    fields.sort (false);
+    return fields;
+}
+
 bool ReductionPanel::setNumberForTest (const juce::String& key, double value,
                                        bool flush)
 {

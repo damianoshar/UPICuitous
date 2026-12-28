@@ -97,6 +97,21 @@ public:
         return headerHeight + juce::jmax (1, rows) * rowHeight + 4;
     }
 
+    juce::Rectangle<float> cellBounds (int row, int column) const
+    {
+        const float weights[] = {2.2f, 2.6f, 1.8f, 2.6f, 1.4f};
+        float total = 0.0f;
+        for (const float weight : weights)
+            total += weight;
+        const auto usable = (float) juce::jmax (1, getWidth());
+        float x = 0.0f;
+        for (int i = 0; i < column; ++i)
+            x += usable * weights[i] / total;
+        const auto width = usable * weights[(size_t) column] / total;
+        return juce::Rectangle<float> (x, row < 0 ? 0.0f : (float) (headerHeight + row * rowHeight),
+                                       width, (float) (row < 0 ? headerHeight : rowHeight)).reduced (5.0f, 0.0f);
+    }
+
     void paint (juce::Graphics& g) override
     {
         using namespace compositionlab::ui;
@@ -129,26 +144,10 @@ public:
         g.drawHorizontalLine (headerHeight - 1, 0.0f,
                               (float) getWidth());
 
-        const float weights[] = { 2.2f, 2.6f, 1.8f, 2.6f, 1.4f };
-
-        auto columnBounds = [this, &weights] (int column)
-        {
-            float total = 0.0f;
-            for (float w : weights)
-                total += w;
-            const float usable = (float) juce::jmax (1, getWidth());
-            float x = 0.0f;
-            for (int i = 0; i < column; ++i)
-                x += usable * weights[i] / total;
-            const float width = usable * weights[(size_t) column] / total;
-            return juce::Rectangle<float> (x, 0.0f, width, 0.0f);
-        };
-
         g.setFont (labFont (11.5f, true));
         for (int c = 0; c < compositionlab::kExportLossColumnCount; ++c)
         {
-            auto bounds = columnBounds (c).withHeight ((float) headerHeight)
-                              .reduced (5.0f, 0.0f);
+            auto bounds = cellBounds (-1, c);
             g.setColour (labTextColour());
             g.drawText (headerFor (c), bounds,
                         juce::Justification::centredLeft, true);
@@ -163,7 +162,6 @@ public:
         g.setFont (labFont (11.5f));
         for (int r = 0; r < (int) diff->rows.size(); ++r)
         {
-            const auto& row = diff->rows[(size_t) r];
             const int y = headerHeight + r * rowHeight;
             auto rowBounds = juce::Rectangle<int> (0, y, getWidth(), rowHeight);
 
@@ -172,11 +170,8 @@ public:
 
             for (int c = 0; c < compositionlab::kExportLossColumnCount; ++c)
             {
-                auto bounds = columnBounds (c)
-                                  .withY ((float) y)
-                                  .withHeight ((float) rowHeight)
-                                  .reduced (5.0f, 0.0f);
-                const auto text = row.cells[(size_t) c];
+                auto bounds = cellBounds (r, c);
+                const auto text = cellFor (r, c);
                 const bool isLoss = c != (int) compositionlab::ExportLossColumn::Event
                     && c != (int) compositionlab::ExportLossColumn::Handoff
                     && text != "ok";
@@ -435,6 +430,14 @@ bool ExportPanel::lossTableViewportShownForTest() const noexcept
 {
     return lossViewport.isVisible() && lossViewport.getWidth() > 0
         && lossViewport.getHeight() > 0;
+}
+
+juce::Rectangle<float> ExportPanel::lossTableCellBoundsForTest (int row, int column) const
+{
+    if (lossTable == nullptr || column < 0 || column >= compositionlab::kExportLossColumnCount
+        || row < 0 || row >= lossTable->rowCount())
+        return {};
+    return lossTable->cellBounds (row, column);
 }
 
 void ExportPanel::setComposition (guerrero::Composition* newComposition)

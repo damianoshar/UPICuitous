@@ -698,14 +698,28 @@ void ModulationPanel::undo()
 //==============================================================================
 // Headless test hooks: drive the same fields/callbacks the UI uses.
 
+juce::StringArray ModulationPanel::enabledOperationFieldsForTest() const
+{
+    juce::StringArray fields;
+    for (const auto* field : {&amountField, &centreField, &materialField, &seedField,
+                              &weightField, &resampleStepsField, &tensionField})
+        if (field->isEnabled())
+            fields.add (field->getCaption());
+    if (paletteField.isEnabled())
+        fields.add ("Material palette");
+    if (splineField.isEnabled())
+        fields.add ("Spline");
+    fields.sort (false);
+    return fields;
+}
+
 bool ModulationPanel::setOperationForTest (int kindIndex)
 {
     const int operationCount = operationField.getComboBox().getNumItems();
     if (kindIndex < 0 || kindIndex >= operationCount)
         return false;
     operationField.setSelectedId (kindIndex + 1, false);
-    updateFields();
-    requestPreview();
+    operationField.onChange();
     previewScheduler.flush();
     return true;
 }

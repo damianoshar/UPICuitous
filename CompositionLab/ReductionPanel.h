@@ -42,6 +42,7 @@ public:
 
     // Headless checks drive the same controls the UI uses.
     bool setOperationForTest (int operationId, bool flush = true);
+    juce::StringArray enabledOperationFieldsForTest() const;
     bool setNumberForTest (const juce::String& key, double value,
                            bool flush = true);
     bool setToggleForTest (const juce::String& key, bool value,

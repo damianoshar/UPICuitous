@@ -39,6 +39,7 @@ public:
 
     // Headless checks drive the same controls the UI uses.
     bool setOperationForTest (int kindIndex);
+    juce::StringArray enabledOperationFieldsForTest() const;
     bool setAmountForTest (double value, bool flush = true);
     bool setCentreForTest (double value, bool flush = true);
     bool setMaterialForTest (double value, bool flush = true);
