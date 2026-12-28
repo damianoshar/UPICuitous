@@ -4522,6 +4522,77 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
                      juce::String (parseError));
         }
 
+        {
+            auto constant = document.composition();
+            auto& thread = constant.threads.front();
+            thread.rhythmicMaterial = {};
+            for (auto& knot : thread.knots)
+                knot.log2Hz = std::log2 (180.0);
+            const auto threadId = thread.id;
+            upic::GuerreroDocument rhythmDoc;
+            rhythmDoc.setComposition (constant);
+            auto rhythm = std::make_unique<upic::GuerreroWorkbench>();
+            rhythm->setDocument (&rhythmDoc);
+            const auto initialIdentity = rhythmDoc.identity();
+            juce::String status;
+            const bool realizedA = rhythm->realiseSelectedThreadToEvents (status);
+            const auto baseEvents = rhythmDoc.composition().events;
+            t.check (realizedA && baseEvents.size() == 2 && baseEvents[0].rhythmicProvenance.has_value()
+                         && baseEvents[1].rhythmicProvenance.has_value(),
+                     "Assigned rhythm: A keeps the two original attacks and cell provenance", status);
+            if (realizedA && baseEvents.size() == 2)
+            {
+                const auto end = baseEvents.back().startTime + baseEvents.back().duration;
+                const auto beforeB = rhythmDoc.identity();
+                const bool assignedB = rhythm->setMaterialAssignment (0, 1)
+                                    && rhythmDoc.identity() != beforeB
+                                    && rhythmDoc.nextUndoLabel() == "Assign rhythmic material";
+                const bool undoB = rhythmDoc.undo() && rhythmDoc.identity() == beforeB;
+                const bool redoB = rhythmDoc.redo();
+                const bool realizedB = rhythm->realiseSelectedThreadToEvents (status);
+                const auto& heldEvents = rhythmDoc.composition().events;
+                t.check (assignedB && undoB && redoB && realizedB && heldEvents.size() == 1
+                             && heldEvents.front().startTime == baseEvents.front().startTime
+                             && heldEvents.front().startTime + heldEvents.front().duration == end
+                             && ! heldEvents.front().rhythmicProvenance.has_value(),
+                         "Assigned rhythm: B assignment undoes and redoes, then joins adjacent equal pitches", status);
+
+                const bool assignedC = rhythm->setMaterialAssignment (0, 2, 3);
+                const auto scoreAsText = guerrero::saveComposition (rhythmDoc.composition());
+                const auto loaded = scoreAsText.success ? guerrero::loadComposition (scoreAsText.text)
+                                                       : guerrero::CompositionLoadResult {};
+                t.check (assignedC && loaded.success && ! loaded.composition.threads.empty()
+                             && loaded.composition.threads.front().rhythmicMaterial.kind == guerrero::MaterialType::RepeatedNotes
+                             && loaded.composition.threads.front().rhythmicMaterial.repeats == 3,
+                         "Assigned rhythm: C survives V8 reload with its explicit attack count");
+
+                if (loaded.success)
+                {
+                    rhythmDoc.setComposition (loaded.composition);
+                    rhythm->setDocument (&rhythmDoc);
+                    const auto preview = rhythm->previewAssignedMaterial (0);
+                    const bool realizedC = rhythm->realiseSelectedThreadToEvents (status);
+                    const auto& repeated = rhythmDoc.composition().events;
+                    bool exact = realizedC && repeated.size() == 6;
+                    if (exact)
+                        for (std::size_t n = 0; n < repeated.size(); ++n)
+                        {
+                            const auto& original = baseEvents[n / 3];
+                            const auto beat = original.duration / guerrero::RationalBeatTime (3, 1);
+                            const auto& attack = repeated[n];
+                            exact = exact && attack.duration == beat
+                                && attack.startTime == original.startTime + beat * guerrero::RationalBeatTime ((int) (n % 3), 1)
+                                && attack.pitch == original.pitch && attack.sourceCurveId == threadId
+                                && attack.voiceId == original.voiceId && ! attack.rhythmicProvenance.has_value();
+                        }
+                    const auto schedule = upic::buildGuerreroSchedule (rhythmDoc.composition(), {48000.0});
+                    t.check (exact && preview.contains ("6 event(s)") && schedule.success
+                                 && schedule.commands.size() == 12 && rhythmDoc.identity() != initialIdentity,
+                             "Assigned rhythm: reopening C produces the previewed six exact attacks in the schedule", status);
+                }
+            }
+        }
+
         // --- M3: a transform, one revision, undo ---------------------------
         t.check (workbench.threadListText().contains ("Thread 3"),
                  "Guerrero workbench: the thread list is the document",

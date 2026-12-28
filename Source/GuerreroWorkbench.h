@@ -24,7 +24,6 @@
 #include "guerrero/core/RhythmicRealization.h"
 
 #include <functional>
-#include <map>
 
 namespace upic
 {
@@ -352,8 +351,8 @@ namespace upic
         bool realiseSelectedThreadToEvents (juce::String& error);
 
         // Per-line material kind: 0 counterpoint A, 1 held B, 2 repeated C.
-        // Transient composer data (the provenance sidecar carries it; V7 does not).
-        bool setMaterialAssignment (int threadIndex, int kind);
+        // Saved with the thread. For C, zero derives repeats from rhythmic units.
+        bool setMaterialAssignment (int threadIndex, int kind, int repeats = 0);
         juce::String materialAssignmentText() const;
         juce::String previewAssignedMaterial (int threadIndex);
 
@@ -394,6 +393,7 @@ namespace upic
         void layoutLayers (juce::Rectangle<int> area);
         void updatePlaceholder();
         void loadKnotsForCurve (int curveIndex);
+        void loadMaterialAssignment();
         void loadEventForm (int index);
         void loadMassForm (int index);
         void loadSectionForm (int index);
@@ -490,8 +490,6 @@ namespace upic
         juce::TextButton addEventButton, editEventButton, deleteEventButton,
                         realiseEventsButton, assignButton;
         juce::Label eventResult, materialResult;
-        std::vector<guerrero::MusicalEvent> lastPreviewEvents;
-        std::map<guerrero::ThreadId, guerrero::MaterialType> materialAssignments;
 
         // Rhythm (structured grid/yacente/policy controls)
         juce::ComboBox threadBox;

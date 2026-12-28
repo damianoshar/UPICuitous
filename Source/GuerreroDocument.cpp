@@ -227,6 +227,12 @@ namespace upic
                 h.integer ((std::uint64_t) t.transformMode);
                 h.integer (t.voiceId);
                 h.integer (t.materialId);
+                if (t.rhythmicMaterial.kind != guerrero::MaterialType::Counterpoint)
+                {
+                    h.text ("thread rhythmic material");
+                    h.integer ((std::uint64_t) t.rhythmicMaterial.kind);
+                    h.integer ((std::uint64_t) t.rhythmicMaterial.repeats);
+                }
             }
 
             h.integer ((std::uint64_t) c.events.size());

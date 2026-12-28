@@ -39,6 +39,33 @@ namespace upic
 
     namespace
     {
+        guerrero::MaterialBehaviourOptions materialOptions (const guerrero::RhythmicMaterialAssignment& assignment)
+        {
+            guerrero::MaterialBehaviourOptions options;
+            options.kind = assignment.kind;
+            options.repeatCount = assignment.repeats;
+            return options;
+        }
+
+        const char* materialLetter (guerrero::MaterialType kind)
+        {
+            if (kind == guerrero::MaterialType::SustainedNotes)
+                return "B";
+            if (kind == guerrero::MaterialType::RepeatedNotes)
+                return "C";
+            return "A";
+        }
+
+        juce::String assignedMaterialPreview (const guerrero::RhythmicMaterialAssignment& assignment,
+                                              const std::vector<guerrero::MusicalEvent>& events)
+        {
+            const auto result = guerrero::applyMaterialBehaviour (events, materialOptions (assignment));
+            if (! result.success)
+                return "Assigned: " + juce::String (result.message);
+            return "Assigned (" + juce::String (materialLetter (assignment.kind))
+                 + "): " + juce::String ((int) result.events.size()) + " event(s)";
+        }
+
         bool parseKnots (const juce::String& text, std::vector<guerrero::CurveKnot>& knots,
                          juce::String& error)
         {
@@ -758,11 +785,7 @@ namespace upic
 
         // Rhythm (structured inputs: grid list, yacente list, repeat/policy/seed).
         threadBox.setTextWhenNothingSelected ("No thread selected");
-        threadBox.onChange = [this]
-        {
-            if (auto* c = getDocument(); c != nullptr && c->hasDocument())
-                previewButton.setTooltip ("Preview thread realisation and materials");
-        };
+        threadBox.onChange = [this] { loadMaterialAssignment(); };
         addAndMakeVisible (threadBox);
 
         gridField.setValidator ([] (const juce::String& text)
@@ -783,7 +806,7 @@ namespace upic
 
         repeatField.setValue (3.0, false);
         repeatField.setCaptionWidth (58);
-        repeatField.setTooltip ("Repeated material: repeats per event (0 = the rhythmic units)");
+        repeatField.setTooltip ("Repeated material: repeats per event (0 = the rhythmic units). Assign material saves this count.");
         addAndMakeVisible (repeatField);
 
         durationPolicyField.setOptions ({ "Explicit", "Random", "Weighted" }, 1);
@@ -1019,8 +1042,13 @@ namespace upic
         assignButton.setButtonText ("Assign material");
         assignButton.onClick = [this]
         {
-            if (! setMaterialAssignment (threadBox.getSelectedItemIndex(),
-                                         materialBox.getSelectedItemIndex()))
+            const int kind = materialBox.getSelectedItemIndex();
+            if (kind == (int) guerrero::MaterialType::RepeatedNotes && ! repeatField.commit())
+            {
+                materialResult.setText (repeatField.getValidationError(), juce::dontSendNotification);
+                return;
+            }
+            if (! setMaterialAssignment (threadBox.getSelectedItemIndex(), kind, repeatCount()))
             {
                 materialResult.setText ("Assign: no thread selected", juce::dontSendNotification);
                 return;
@@ -1972,6 +2000,7 @@ namespace upic
     {
         updateActionStates();
 
+        const auto previousThread = threadBox.getText();
         curveBox.clear (juce::dontSendNotification);
         threadBox.clear (juce::dontSendNotification);
         voiceBox.clear (juce::dontSendNotification);
@@ -1994,6 +2023,7 @@ namespace upic
             gridsTable.setLines ({});
             segmentsTable.setLines ({});
             knotsTable.setLines ({});
+            loadMaterialAssignment();
             resized();
             return;
         }
@@ -2040,7 +2070,17 @@ namespace upic
             knotsTable.setLines ({});
         }
         if (threadBox.getNumItems() > 0)
-            threadBox.setSelectedItemIndex (0, juce::dontSendNotification);
+        {
+            int selected = 0;
+            for (int i = 0; i < threadBox.getNumItems(); ++i)
+                if (threadBox.getItemText (i) == previousThread)
+                {
+                    selected = i;
+                    break;
+                }
+            threadBox.setSelectedItemIndex (selected, juce::dontSendNotification);
+        }
+        loadMaterialAssignment();
         if (voiceBox.getNumItems() > 0)
             voiceBox.setSelectedItemIndex (0, juce::dontSendNotification);
         if (sectionBox.getNumItems() > 0)
@@ -2892,8 +2932,6 @@ namespace upic
                                 realised, error, &address))
             return "Resultant: " + error;
 
-        lastPreviewEvents = realised.events;
-
         auto build = [&realised] (guerrero::MaterialType kind, int repeats)
         {
             guerrero::MaterialBehaviourOptions o;
@@ -2920,6 +2958,8 @@ namespace upic
              << "held: " << (int) held.events.size() << " event(s)\n"
              << "repeated (x" << juce::String (juce::jmax (0, repeatCount)) << "): "
              << (int) repeated.events.size() << " event(s)";
+        const auto& assignment = document->composition().threads[(size_t) threadIndex].rhythmicMaterial;
+        text << "\n" << assignedMaterialPreview (assignment, realised.events);
         text << "\npolicy: " << (policy == 2 ? "weighted" : policy == 1 ? "random" : "explicit");
         if (address.tuplet > 0)
             text << "\naddress: m" << (int) address.measure
@@ -3145,17 +3185,39 @@ namespace upic
             error = rhythmFieldsError;
             return false;
         }
+        const int threadIndex = threadBox.getSelectedItemIndex();
         guerrero::RhythmicRealizationResult realised;
-        if (! buildRealisation (threadBox.getSelectedItemIndex(), gridText(),
+        if (! buildRealisation (threadIndex, gridText(),
                                 yacenteText(), durationPolicyIndex(),
                                 durationSeedField.getText(), realised, error))
             return false;
+
+        const auto assignment = document->composition().threads[(size_t) threadIndex].rhythmicMaterial;
+        if (assignment.kind != guerrero::MaterialType::Counterpoint)
+        {
+            auto result = guerrero::applyMaterialBehaviour (realised.events, materialOptions (assignment));
+            if (! result.success)
+            {
+                error = "Material " + juce::String (materialLetter (assignment.kind))
+                      + ": " + juce::String (result.message);
+                return false;
+            }
+
+            // A merge or split invalidates the original sequence's per-cell
+            // provenance. Exact beat times and the thread/voice links survive.
+            if (result.events.size() != realised.events.size())
+            {
+                for (auto& event : result.events)
+                    event.rhythmicProvenance.reset();
+                realised.events = std::move (result.events);
+            }
+        }
 
         std::string failure;
         const bool ok = document->editComposition (
             [&] (guerrero::Composition& c, std::string& reason)
             {
-                c.events = realised.events;
+                c.events = std::move (realised.events);
                 std::stable_sort (c.events.begin(), c.events.end(),
                                   [] (const guerrero::MusicalEvent& a,
                                       const guerrero::MusicalEvent& b)
@@ -3163,7 +3225,7 @@ namespace upic
                 (void) reason;
                 return true;
             },
-            failure);
+            failure, "Realise thread with rhythmic material");
 
         if (! ok)
         {
@@ -3171,28 +3233,61 @@ namespace upic
             return false;
         }
 
-        lastPreviewEvents = realised.events;
         refreshFromDocument();
         if (onDocumentEdited != nullptr)
             onDocumentEdited();
         return true;
     }
 
-    bool GuerreroWorkbench::setMaterialAssignment (int threadIndex, int kind)
+    bool GuerreroWorkbench::setMaterialAssignment (int threadIndex, int kind, int repeats)
     {
-        if (document == nullptr || ! document->hasDocument())
-            return false;
-        if (threadIndex < 0 || threadIndex >= (int) document->composition().threads.size())
-            return false;
-        if (kind < 0 || kind > 2)
+        if (document == nullptr || ! document->hasDocument()
+            || threadIndex < 0 || threadIndex >= (int) document->composition().threads.size()
+            || kind < 0 || kind > (int) guerrero::MaterialType::RepeatedNotes)
             return false;
 
-        const auto type = kind == 0 ? guerrero::MaterialType::Counterpoint
-                        : kind == 1 ? guerrero::MaterialType::SustainedNotes
-                                    : guerrero::MaterialType::RepeatedNotes;
+        const auto type = static_cast<guerrero::MaterialType> (kind);
+        const guerrero::RhythmicMaterialAssignment assignment {
+            type, type == guerrero::MaterialType::RepeatedNotes ? repeats : 0 };
+        if (! assignment.isValid())
+            return false;
 
-        materialAssignments[document->composition().threads[(size_t) threadIndex].id] = type;
+        const auto& current = document->composition().threads[(size_t) threadIndex].rhythmicMaterial;
+        if (current.kind == assignment.kind && current.repeats == assignment.repeats)
+            return true;
+
+        std::string failure;
+        if (! document->editComposition ([&] (guerrero::Composition& c, std::string&)
+            {
+                c.threads[(size_t) threadIndex].rhythmicMaterial = assignment;
+                return true;
+            }, failure, "Assign rhythmic material"))
+            return false;
+
+        loadMaterialAssignment();
+        if (onDocumentEdited != nullptr)
+            onDocumentEdited();
         return true;
+    }
+
+    void GuerreroWorkbench::loadMaterialAssignment()
+    {
+        const int index = threadBox.getSelectedItemIndex();
+        const bool available = document != nullptr && document->hasDocument()
+                            && index >= 0 && index < (int) document->composition().threads.size();
+        materialBox.setEnabled (available);
+        assignButton.setEnabled (available);
+        if (! available)
+        {
+            materialBox.setSelectedItemIndex (-1, juce::dontSendNotification);
+            materialResult.setText ({}, juce::dontSendNotification);
+            return;
+        }
+        const auto& assignment = document->composition().threads[(size_t) index].rhythmicMaterial;
+        materialBox.setSelectedItemIndex ((int) assignment.kind, juce::dontSendNotification);
+        if (assignment.kind == guerrero::MaterialType::RepeatedNotes)
+            repeatField.setValue ((double) assignment.repeats, false);
+        materialResult.setText (materialAssignmentText(), juce::dontSendNotification);
     }
 
     juce::String GuerreroWorkbench::materialAssignmentText() const
@@ -3201,41 +3296,28 @@ namespace upic
             return {};
 
         juce::StringArray parts;
-        for (const auto& t : document->composition().threads)
+        for (const auto& thread : document->composition().threads)
         {
-            auto it = materialAssignments.find (t.id);
-            const auto type = it != materialAssignments.end()
-                ? it->second : guerrero::MaterialType::Counterpoint;
-            const char* name = type == guerrero::MaterialType::SustainedNotes ? "B"
-                             : type == guerrero::MaterialType::RepeatedNotes ? "C" : "A";
-            parts.add ("Thread " + juce::String (t.id) + ": " + juce::String (name));
+            const auto& assignment = thread.rhythmicMaterial;
+            auto text = "Thread " + juce::String (thread.id) + ": " + juce::String (materialLetter (assignment.kind));
+            if (assignment.kind == guerrero::MaterialType::RepeatedNotes)
+                text += assignment.repeats == 0 ? " (rhythmic units)"
+                                                : " (x" + juce::String (assignment.repeats) + ")";
+            parts.add (text);
         }
+
         return parts.joinIntoString (" | ");
     }
 
     juce::String GuerreroWorkbench::previewAssignedMaterial (int threadIndex)
     {
-        if (lastPreviewEvents.empty())
-            return "Assigned: run the rhythm preview first";
-        if (document == nullptr || ! document->hasDocument()
-            || threadIndex < 0 || threadIndex >= (int) document->composition().threads.size())
-            return "Assigned: no thread selected";
-
-        const auto id = document->composition().threads[(size_t) threadIndex].id;
-        auto it = materialAssignments.find (id);
-        const auto type = it != materialAssignments.end()
-            ? it->second : guerrero::MaterialType::Counterpoint;
-
-        guerrero::MaterialBehaviourOptions options;
-        options.kind = type;
-        const auto r = guerrero::applyMaterialBehaviour (lastPreviewEvents, options);
-        if (! r.success)
-            return "Assigned: " + juce::String (r.message);
-
-        const char* name = type == guerrero::MaterialType::SustainedNotes ? "B"
-                         : type == guerrero::MaterialType::RepeatedNotes ? "C" : "A";
-        return "Assigned (" + juce::String (name) + "): "
-               + juce::String ((int) r.events.size()) + " event(s)";
+        guerrero::RhythmicRealizationResult realised;
+        juce::String error;
+        if (! buildRealisation (threadIndex, gridText(), yacenteText(), durationPolicyIndex(),
+                                durationSeedField.getText(), realised, error))
+            return "Assigned: " + error;
+        return assignedMaterialPreview (document->composition().threads[(size_t) threadIndex].rhythmicMaterial,
+                                        realised.events);
     }
 
     juce::String GuerreroWorkbench::threadListText() const
@@ -3639,17 +3721,9 @@ namespace upic
         provenance.schedule = schedule;
         provenance.texture = guerrero::oleadaTextureOptions();
 
-        // The assignments come from the workbench's map; an unassigned line
-        // defaults to counterpoint (M). V7 has no assignment field until the
-        // schema revision, so the record is the sidecar that carries it.
         if (document != nullptr && document->hasDocument())
             for (const auto& thread : document->composition().threads)
-            {
-                auto it = materialAssignments.find (thread.id);
-                provenance.assignments.push_back (
-                    { thread.id, it != materialAssignments.end()
-                          ? it->second : guerrero::MaterialType::Counterpoint });
-            }
+                provenance.assignments.push_back ({thread.id, thread.rhythmicMaterial.kind});
 
         provenance.materials.kind = guerrero::MaterialType::Counterpoint;
         provenance.contentHash = guerrero::generationProvenanceHash (provenance);
