@@ -3464,6 +3464,54 @@ public:
                         view, view, time, point, time, 1, false});
                 };
                 const auto pick = [&] { pickAt ({(float) view->getWidth() / 2.0f, 50.0f}); };
+                bool boundsOk = false;
+                if (press ("Bounds..."))
+                {
+                    auto* boundsDialog = dynamic_cast<juce::DialogWindow*> (
+                        juce::ModalComponentManager::getInstance()->getModalComponent (0));
+                    if (boundsDialog != nullptr && boundsDialog != dialog)
+                    {
+                        auto& editor = *boundsDialog->getContentComponent();
+                        const std::array<std::pair<juce::String, juce::String>, 4> inputs {{
+                            {"Minimum real", "-1.314"}, {"Maximum real", "-1.194"},
+                            {"Minimum imaginary", "0.2928"}, {"Maximum imaginary", "0.4328"}}};
+                        const auto setField = [&editor] (const juce::String& name, const juce::String& value)
+                        {
+                            for (auto* child : editor.getChildren())
+                                if (auto* field = dynamic_cast<juce::TextEditor*> (child);
+                                    field != nullptr && field->getName() == name)
+                                {
+                                    field->setText (value, false);
+                                    return true;
+                                }
+                            return false;
+                        };
+                        auto* apply = dynamic_cast<juce::TextButton*> (findLabButton (editor, "Apply"));
+                        if (apply != nullptr && setField ("Minimum real", "bad"))
+                        {
+                            apply->onClick();
+                            boundsOk = boundsDialog->isCurrentlyModal()
+                                && panel.previewHashForTest() == baseline.provenance.outputHash;
+                            for (const auto& [name, value] : inputs)
+                                boundsOk = setField (name, value) && boundsOk;
+                            apply->onClick();
+                            const auto near = [&panel] (const auto* key, double wanted)
+                            {
+                                return std::abs (panel.getParameterNumberForTest (key) - wanted) < 1e-12;
+                            };
+                            boundsOk = boundsOk && near ("centreX", -1.254)
+                                && near ("centreY", 0.3628) && near ("span", 0.12)
+                                && near ("fractalVerticalSpan", 0.14);
+                        }
+                        if (boundsDialog->isCurrentlyModal())
+                            boundsDialog->exitModalState (0);
+                    }
+                }
+                boundsOk = boundsOk && press ("Back")
+                    && panel.previewHashForTest() == baseline.provenance.outputHash;
+                if (! boundsOk)
+                    std::cout << "FAIL Fractal Scape direct matrix bounds and history\n";
+                ok = ok && boundsOk;
                 pick();
                 ok = ok && press ("Keep this class");
                 const auto selectedClass = (int) panel.getParameterNumberForTest ("matrixClass");
