@@ -36,6 +36,7 @@ ParamMeta paramMeta (const std::string& key)
     if (key == "contractor") return {"Contractor", ""};
     if (key == "rotationDegrees") return {"Rotation", "deg"};
     if (key == "angleDegrees") return {"Angle", "deg"};
+    if (key == "iterationAngleDegrees") return {"Angle growth per iteration", "deg"};
     if (key == "stepLength") return {"Step length", ""};
     if (key == "threshold") return {"Threshold", ""};
     if (key == "columns") return {"Columns", ""};
@@ -2835,6 +2836,7 @@ bool GeneratorLabPanel::loadGrammarPreset (bool example)
         grammar["iterations"] = GeneratorParam::makeInteger (1);
         const juce::ScopedValueSetter<bool> guard (suppressPreview, true);
         setParameterNumber ("angleDegrees", 45, false);
+        setParameterNumber ("iterationAngleDegrees", 0, false);
         setParameterNumber ("branchContractor", 0.618, false);
     }
     applyRules (grammar, true);

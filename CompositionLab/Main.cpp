@@ -2149,7 +2149,49 @@ public:
             const auto overflow = LSystemGenerator::growRules (recipe);
             ok = ok && overflow.find ("expands beyond the limit") != std::string::npos
                  && recipe.at ("rules").text == "F=FF";
-            std::cout << (ok ? "L-system growth: per-axis alternation and starting turns, branch limits, reserve and return"
+
+            recipe = {{"rules", GeneratorParam::makeText ("")},
+                      {"axiom", GeneratorParam::makeText ("F+W")},
+                      {"localRulesW", GeneratorParam::makeText ("F+X")},
+                      {"localRulesX", GeneratorParam::makeText ("F+F")},
+                      {"angleDegrees", GeneratorParam::makeNumber (30)},
+                      {"iterationAngleDegrees", GeneratorParam::makeNumber (-10)},
+                      {"iterations", GeneratorParam::makeInteger (2)}};
+            guerrero::generator::LSystemDrawing drawing;
+            const LSystemGenerator engine;
+            const auto headingMatches = [&] (size_t index, double degrees)
+            {
+                const auto& segment = drawing.segments[index];
+                const auto heading = std::atan2 (segment.to.y - segment.from.y, segment.to.x - segment.from.x);
+                return std::abs (heading * 180.0 / juce::MathConstants<double>::pi - degrees) < 1e-8;
+            };
+            bool anglesOk = engine.draw (recipe, 0, drawing).empty() && drawing.segments.size() == 4
+                && headingMatches (0, 90) && headingMatches (1, 120)
+                && headingMatches (2, 140) && headingMatches (3, 150);
+            recipe["localRulesX"] = GeneratorParam::makeText ("[(60)+F]-F");
+            anglesOk = anglesOk && engine.draw (recipe, 0, drawing).empty() && drawing.segments.size() == 4
+                && headingMatches (2, -160) && headingMatches (3, 130);
+            recipe["localRulesX"] = GeneratorParam::makeText ("A");
+            recipe["graftA"] = GeneratorParam::makeText ("+F");
+            recipe["graftRestartAngles"] = GeneratorParam::makeBoolean (true);
+            anglesOk = anglesOk && engine.draw (recipe, 0, drawing).empty() && drawing.segments.size() == 3
+                && headingMatches (2, 100);
+            recipe["iterationAngleDegrees"] = GeneratorParam::makeNumber (181);
+            anglesOk = anglesOk && ! engine.draw (recipe, 0, drawing).empty();
+
+            juce::TemporaryFile angleSettings (".json");
+            anglesOk = anglesOk && panel->setParameterNumber ("iterationAngleDegrees", -10);
+            const auto angleHash = panel->previewHashForTest();
+            anglesOk = anglesOk && panel->saveGeneratorSettingsForTest (angleSettings.getFile())
+                && panel->setParameterNumber ("iterationAngleDegrees", 10)
+                && panel->previewHashForTest() != angleHash
+                && panel->loadGeneratorSettingsForTest (angleSettings.getFile())
+                && panel->getParameterNumberForTest ("iterationAngleDegrees") == -10
+                && panel->previewHashForTest() == angleHash;
+            if (! anglesOk)
+                std::cout << "FAIL L-system angle growth per rewrite generation\n";
+            ok = ok && anglesOk;
+            std::cout << (ok ? "L-system growth: per-axis branches, rule recovery and angle growth per generation"
                              : "FAIL L-system tree growth or rule recovery") << '\n';
             setApplicationReturnValue (ok ? 0 : 1);
             quit();
