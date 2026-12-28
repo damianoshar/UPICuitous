@@ -5,6 +5,7 @@
 #include "guerrero/core/CompositionIO.h"
 
 #include "guerrero/generator/Generator.h"
+#include "guerrero/geometry/Station3D.h"
 
 #include "PickedFile.h"
 
@@ -418,6 +419,58 @@ namespace upic
                 }
             }
 
+            if (c.stationWorkspace)
+            {
+                const auto& station = *c.stationWorkspace;
+                auto point = [&h] (const guerrero::geometry::Point3& p)
+                {
+                    h.real (p.x);
+                    h.real (p.y);
+                    h.real (p.z);
+                };
+                auto bound = [&h] (const std::optional<double>& value)
+                {
+                    h.integer (value.has_value());
+                    if (value)
+                        h.real (*value);
+                };
+                h.text ("stationWorkspace");
+                h.integer ((std::uint64_t) station.source.points.size());
+                for (const auto& source : station.source.points)
+                {
+                    point (source.position);
+                    h.integer (source.voiceId);
+                    h.integer (source.materialId);
+                    h.rational (source.duration.canonical());
+                    h.integer (source.sourceId);
+                }
+                point (station.rotationDegrees);
+                point (station.translation);
+                h.real (station.scale);
+                const auto& filter = station.filter;
+                h.integer ((std::uint64_t) filter.voices.size());
+                for (const auto voice : filter.voices)
+                    h.integer (voice);
+                h.integer ((std::uint64_t) filter.materials.size());
+                for (const auto material : filter.materials)
+                    h.integer (material);
+                h.integer (filter.colour.has_value());
+                if (filter.colour)
+                    h.integer (*filter.colour);
+                bound (filter.zone.minX);
+                bound (filter.zone.maxX);
+                bound (filter.zone.minY);
+                bound (filter.zone.maxY);
+                bound (filter.zone.minZ);
+                bound (filter.zone.maxZ);
+                const auto& projection = station.projection;
+                h.real (projection.minBeat);
+                h.real (projection.maxBeat);
+                h.signedInteger (projection.minPitch);
+                h.signedInteger (projection.maxPitch);
+                h.integer (projection.compressOutOfRange);
+                h.integer (projection.scaleDurations);
+            }
             if (! c.stationImports.empty())
             {
                 h.text ("stationImports");

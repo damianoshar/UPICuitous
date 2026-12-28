@@ -3119,6 +3119,7 @@ public:
                                    : "FAIL station score clipboard handoff") << '\n';
             ok = ok && filterOk && zoneOk && noMatchRefused && badZoneRefused
                  && polyWarningOk && polyCleanOk && handoff;
+            ok = checkSavedStationWorkspace (composition) && ok;
 
             if (ok)
                 for (const auto& event : projected.events)
@@ -5869,6 +5870,97 @@ public:
     };
 
 private:
+    static bool checkSavedStationWorkspace (guerrero::Composition source)
+    {
+        using namespace guerrero;
+        source.stationWorkspace.reset();
+        const auto firstNote = std::find_if (source.events.begin(), source.events.end(),
+            [] (const auto& event) { return ! event.isGraceNote() && event.pitch.has_value(); });
+        if (firstNote == source.events.end())
+            return false;
+
+        upic::GuerreroDocument document;
+        document.setComposition (source);
+        auto lab = std::make_unique<CompositionLabComponent>();
+        lab->setDocument (&document);
+        auto& panel = lab->stationPanelForTest();
+        const auto initialIdentity = document.identity();
+        const auto initialUndoCount = document.undoCount();
+        const auto originalVoice = juce::String (firstNote->voiceId);
+        if (! panel.importSelectionForTest()
+            || ! panel.setNumberForTest ("rotX", 7.5, false)
+            || ! panel.setNumberForTest ("scale", 1.25, false)
+            || ! panel.setNumberForTest ("moveX", 3, false)
+            || ! panel.setNumberForTest ("beatMin", 2, false)
+            || ! panel.setNumberForTest ("beatMax", 8, false)
+            || ! panel.setToggleForTest ("scaleDurations", true, false)
+            || ! panel.setFilterListsForTest ({originalVoice}, {}, true)
+            || panel.previewEvents() == nullptr)
+        {
+            std::cout << "FAIL saved Station fixture: " << panel.statusTextForTest() << '\n';
+            return false;
+        }
+        const auto basePoints = panel.basePointCountForTest();
+        const auto visiblePoints = panel.displayedPointCountForTest();
+        const auto projectedHash = hashEventList (*panel.previewEvents());
+        const auto originalEventHash = hashEventList (source.events);
+        const auto sourceId = firstNote->id;
+        lab->refreshFromDocument();
+        if (document.identity() != initialIdentity || ! panel.keepWorkspaceForTest()
+            || document.undoCount() != initialUndoCount + 1 || ! document.composition().stationWorkspace
+            || document.composition().stationWorkspace->source.points.front().sourceId != sourceId
+            || hashEventList (document.composition().events) != originalEventHash)
+        {
+            std::cout << "FAIL keeping Station model: " << panel.statusTextForTest() << '\n';
+            return false;
+        }
+
+        const auto savedIdentity = document.identity();
+        const auto checkView = [&]
+        {
+            panel.previewBackForTest();
+            return panel.basePointCountForTest() == basePoints && panel.displayedPointCountForTest() == visiblePoints
+                && panel.getNumberForTest ("rotX") == 7.5 && panel.getNumberForTest ("scale") == 1.25
+                && panel.getNumberForTest ("moveX") == 3 && panel.getNumberForTest ("beatMin") == 2
+                && panel.getNumberForTest ("beatMax") == 8 && panel.previewEvents() != nullptr
+                && hashEventList (*panel.previewEvents()) == projectedHash;
+        };
+        const juce::TemporaryFile file (".json");
+        juce::String error;
+        bool ok = document.saveToURL (juce::URL (file.getFile()), error)
+            && panel.keepWorkspaceForTest() && document.undoCount() == initialUndoCount + 1
+            && panel.setNumberForTest ("beatMax", 1, false) && ! panel.keepWorkspaceForTest()
+            && document.identity() == savedIdentity && document.undoCount() == initialUndoCount + 1;
+
+        lab->undoDocument();
+        ok = ok && document.identity() == initialIdentity && panel.basePointCountForTest() == 0;
+        lab->redoDocument();
+        ok = ok && document.identity() == savedIdentity && checkView();
+
+        document.setComposition (source);
+        lab->refreshFromDocument (true);
+        ok = ok && panel.basePointCountForTest() == 0;
+        if (ok && document.loadFromURL (juce::URL (file.getFile()), error))
+        {
+            lab->refreshFromDocument (true);
+            ok = document.identity() == savedIdentity && checkView();
+        }
+        else
+            ok = false;
+
+        if (ok)
+        {
+            panel.removeWorkspaceForTest();
+            ok = ! document.composition().stationWorkspace && panel.basePointCountForTest() == 0;
+            lab->undoDocument();
+            ok = ok && document.identity() == savedIdentity && checkView();
+        }
+
+        std::cout << (ok ? "Station workspace: source IDs, transform, filter, projection, reload, removal and undo/redo"
+                         : "FAIL Station workspace save, reload or undo/redo") << ' ' << error << '\n';
+        return ok;
+    }
+
     static constexpr guerrero::EventId firstRealisedSequence = 9007199254740993ULL;
     static constexpr guerrero::EventId secondRealisedSequence = firstRealisedSequence + 20;
 

@@ -725,7 +725,7 @@ bool MainComponent::restoreGuerreroDocumentAutosave()
     guerreroAutosaveError.clear();
     publishGuerreroSchedule();
     refreshGuerreroWorkbench();
-    refreshLabWorkspaceFromDocument();
+    refreshLabWorkspaceFromDocument (true);
     updateStatus();
     return true;
 }
@@ -794,7 +794,7 @@ void MainComponent::loadGuerreroDocumentWithDialog()
             // workspace, when it exists, resyncs to the same document.
             sp->guerreroWorkbench.setDocument (&sp->guerreroDocument);
             sp->refreshGuerreroWorkbench();
-            sp->refreshLabWorkspaceFromDocument();
+            sp->refreshLabWorkspaceFromDocument (true);
             sp->updateStatus();
             sp->flash ("Loaded the Guerrero composition: "
                        + juce::String ((int) c.envelopes.size()) + " envelopes, "
@@ -912,7 +912,7 @@ void MainComponent::loadGuerreroDocumentFromFile (const juce::File& file)
     // workspace, when it exists, resyncs to the same document.
     guerreroWorkbench.setDocument (&guerreroDocument);
     refreshGuerreroWorkbench();
-    refreshLabWorkspaceFromDocument();
+    refreshLabWorkspaceFromDocument (true);
     updateStatus();
     rememberRecentGuerreroDocument (file);
     flash ("Loaded the Guerrero composition: "
@@ -1099,15 +1099,17 @@ void MainComponent::openLabFromWorkbench()
 #endif
 }
 
-void MainComponent::refreshLabWorkspaceFromDocument()
+void MainComponent::refreshLabWorkspaceFromDocument (bool reopenStation)
 {
 #if UPIC_LAB_WORKSPACE
     if (labWorkspace != nullptr)
     {
         // A host-side edit, undo/redo or load ends any lab audition.
         labWorkspace->stopLabPlayback();
-        labWorkspace->labComponent().refreshFromDocument();
+        labWorkspace->labComponent().refreshFromDocument (reopenStation);
     }
+#else
+    juce::ignoreUnused (reopenStation);
 #endif
 }
 

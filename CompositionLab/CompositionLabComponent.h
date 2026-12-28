@@ -84,7 +84,7 @@ public:
     // (the workbench, the host's document commands, a test hook). Unlike
     // setDocument it keeps the same document pointer; an empty document
     // leaves the start screen in place.
-    void refreshFromDocument();
+    void refreshFromDocument (bool reopenStation = false);
 
     void loadDocument (const juce::File& file);
     void showStartScreen();
@@ -373,7 +373,7 @@ private:
     bool makeSample (guerrero::Segmentation& sample);
     void encapsulateArea (bool instant);
     bool recordDocumentChange (const juce::String& label);
-    void syncDocumentViews (bool clearPreview);
+    void syncDocumentViews (bool clearPreview, bool reopenStation = false);
     void refreshAfterHistory (const juce::String& message);
     void syncHistoryButtons();
     bool isPlaybackActive() const;

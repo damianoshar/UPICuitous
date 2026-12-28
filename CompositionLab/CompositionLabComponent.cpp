@@ -791,6 +791,33 @@ CompositionLabComponent::CompositionLabComponent()
     reductionPanel.getScoreCopy = [this] { return copiedScoreEvents; };
     reductionPanel.onCopyForPaste = [this] (auto events) { setScoreClipboard (std::move (events)); };
     stationPanel.onDocumentChanged = refreshDocument;
+    stationPanel.onWorkspaceChange = [this] (std::shared_ptr<const guerrero::station::Workspace> workspace,
+                                              std::string& error)
+    {
+        if (! hasComposition())
+        {
+            error = "Open a composition first.";
+            return false;
+        }
+        const auto& previous = document->composition().stationWorkspace;
+        if (previous && workspace && guerrero::station::saveWorkspace (*previous) == guerrero::station::saveWorkspace (*workspace))
+            return true;
+        const auto label = workspace ? "Keep Station model" : "Remove Station model";
+        if (! document->editComposition ([&] (auto& score, std::string& failure)
+            {
+                score.stationWorkspace = std::move (workspace);
+                if (! score.stationWorkspace)
+                    return true;
+                const auto saved = guerrero::saveComposition (score);
+                failure = saved.error;
+                return saved.success;
+            }, error, label))
+            return false;
+        refreshAfterEdit();
+        if (onDocumentEdited != nullptr)
+            onDocumentEdited();
+        return true;
+    };
     stationPanel.onCopyForPaste = [this] (const auto& events)
     {
         setScoreClipboard (events);
@@ -1143,7 +1170,7 @@ void CompositionLabComponent::setDocument (upic::GuerreroDocument* newDocument)
         return;
     }
 
-    syncDocumentViews (true);
+    syncDocumentViews (true, true);
     playButton.setEnabled (true);
     exportButton.setEnabled (true);
     saveButton.setEnabled (true);
@@ -1155,7 +1182,7 @@ void CompositionLabComponent::setDocument (upic::GuerreroDocument* newDocument)
                     juce::dontSendNotification);
 }
 
-void CompositionLabComponent::refreshFromDocument()
+void CompositionLabComponent::refreshFromDocument (bool reopenStation)
 {
     if (! hasComposition())
         return;
@@ -1164,7 +1191,7 @@ void CompositionLabComponent::refreshFromDocument()
         stopPlayback();
     hasSample = false;
 
-    syncDocumentViews (true);
+    syncDocumentViews (true, reopenStation);
     playButton.setEnabled (true);
     exportButton.setEnabled (true);
     saveButton.setEnabled (true);
@@ -1180,7 +1207,7 @@ void CompositionLabComponent::refreshFromDocument()
                     juce::dontSendNotification);
 }
 
-void CompositionLabComponent::syncDocumentViews (bool clearPreview)
+void CompositionLabComponent::syncDocumentViews (bool clearPreview, bool reopenStation)
 {
     if (! hasComposition())
         return;
@@ -1191,7 +1218,7 @@ void CompositionLabComponent::syncDocumentViews (bool clearPreview)
     generatorPanel.setComposition (&composition);
     modulationPanel.setComposition (&composition);
     reductionPanel.setComposition (&composition);
-    stationPanel.setComposition (&composition);
+    stationPanel.setComposition (&composition, reopenStation);
     exportPanel.setComposition (&composition);
     voicePanel.setComposition (&composition);
     compositionTree.setComposition (&composition);
@@ -1248,7 +1275,7 @@ void CompositionLabComponent::createStarter (
     document->setComposition (std::move (fresh), "New composition");
     hasSample = false;
     stopPlayback();
-    syncDocumentViews (true);
+    syncDocumentViews (true, true);
     playButton.setEnabled (true);
     exportButton.setEnabled (true);
     saveButton.setEnabled (true);
@@ -1317,7 +1344,7 @@ void CompositionLabComponent::importMidi()
             document->setComposition (std::move (imported.composition),
                                       "Import MIDI");
             hasSample = false;
-            syncDocumentViews (true);
+            syncDocumentViews (true, true);
             exportButton.setEnabled (true);
             saveButton.setEnabled (true);
             hideStartScreen();
@@ -1545,7 +1572,7 @@ void CompositionLabComponent::loadDocument (const juce::File& file)
 
     const auto& composition = document->composition();
     hasSample = false;
-    syncDocumentViews (true);
+    syncDocumentViews (true, true);
     rememberRecent (file);
     stopPlayback();
     playButton.setEnabled (true);

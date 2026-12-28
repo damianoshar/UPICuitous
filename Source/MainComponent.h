@@ -2356,7 +2356,7 @@ public:
 
     // Phase 3: resync the lab workspace (when it exists) after a change made
     // outside the laboratory. A no-op when the lab workspace is not built.
-    void refreshLabWorkspaceFromDocument();
+    void refreshLabWorkspaceFromDocument (bool reopenStation = false);
 
 #if UPIC_LAB_WORKSPACE
     // Phase 3: the unified workspace. Performance is the host shell; Lab is

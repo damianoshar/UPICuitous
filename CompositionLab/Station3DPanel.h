@@ -26,7 +26,7 @@ class Station3DPanel : public juce::Component
 public:
     Station3DPanel();
 
-    void setComposition (guerrero::Composition* composition);
+    void setComposition (guerrero::Composition* composition, bool reopen = false);
     void importCurrentSelection();
     const std::vector<guerrero::MusicalEvent>* previewEvents() const;
     bool hasPreview() const noexcept { return previewActive; }
@@ -55,6 +55,7 @@ public:
 
     std::function<void()> onPreviewChanged;
     std::function<void (const juce::String&)> onDocumentChanged;
+    std::function<bool (std::shared_ptr<const guerrero::station::Workspace>, std::string&)> onWorkspaceChange;
     std::function<void (const std::vector<guerrero::MusicalEvent>&)> onCopyForPaste;
     std::function<void()> onUndoRequested;
 
@@ -103,6 +104,8 @@ public:
     void flushPreviewForTest() { previewScheduler.flush(); }
     void sendToDocumentForTest() { sendToDocument(); }
     bool copyForPasteForTest() { return copyForPaste(); }
+    bool keepWorkspaceForTest() { return keepWorkspace(); }
+    void removeWorkspaceForTest() { removeWorkspace(); }
     void pressUndoForTest() { undo(); }
     void cancelPreviewForTest() { cancelPreview(); }
     juce::String statusTextForTest() const { return status.getText(); }
@@ -133,6 +136,10 @@ private:
     void previewBack();
     void sendToDocument();
     bool copyForPaste();
+    bool keepWorkspace();
+    void removeWorkspace();
+    void restoreWorkspace();
+    void setProjection (const guerrero::station::ProjectionOptions& projection);
     void cancelPreview();
     void undo();
     void updateInfo();
@@ -227,11 +234,13 @@ private:
     juce::TextButton previewButton {"Preview back"};
     juce::TextButton sendButton {"Send to document"};
     juce::TextButton copyForPasteButton {"Copy for paste"};
+    juce::TextButton keepWorkspaceButton {"Keep with score"};
     juce::TextButton undoButton {"Undo"};
     juce::TextButton cancelButton {"Cancel"};
     juce::Label status;
 
     guerrero::Composition* composition = nullptr;
+    std::shared_ptr<const guerrero::station::Workspace> savedWorkspace;
     guerrero::station::StationModel baseModel;
     guerrero::station::StationModel model;
     bool hasModel = false;
