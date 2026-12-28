@@ -3464,6 +3464,18 @@ public:
                         view, view, time, point, time, 1, false});
                 };
                 const auto pick = [&] { pickAt ({(float) view->getWidth() / 2.0f, 50.0f}); };
+                const auto setField = [] (juce::Component& editor, const juce::String& name,
+                                          const juce::String& value)
+                {
+                    for (auto* child : editor.getChildren())
+                        if (auto* field = dynamic_cast<juce::TextEditor*> (child);
+                            field != nullptr && field->getName() == name)
+                        {
+                            field->setText (value, false);
+                            return true;
+                        }
+                    return false;
+                };
                 bool boundsOk = false;
                 if (press ("Bounds..."))
                 {
@@ -3475,25 +3487,14 @@ public:
                         const std::array<std::pair<juce::String, juce::String>, 4> inputs {{
                             {"Minimum real", "-1.314"}, {"Maximum real", "-1.194"},
                             {"Minimum imaginary", "0.2928"}, {"Maximum imaginary", "0.4328"}}};
-                        const auto setField = [&editor] (const juce::String& name, const juce::String& value)
-                        {
-                            for (auto* child : editor.getChildren())
-                                if (auto* field = dynamic_cast<juce::TextEditor*> (child);
-                                    field != nullptr && field->getName() == name)
-                                {
-                                    field->setText (value, false);
-                                    return true;
-                                }
-                            return false;
-                        };
                         auto* apply = dynamic_cast<juce::TextButton*> (findLabButton (editor, "Apply"));
-                        if (apply != nullptr && setField ("Minimum real", "bad"))
+                        if (apply != nullptr && setField (editor, "Minimum real", "bad"))
                         {
                             apply->onClick();
                             boundsOk = boundsDialog->isCurrentlyModal()
                                 && panel.previewHashForTest() == baseline.provenance.outputHash;
                             for (const auto& [name, value] : inputs)
-                                boundsOk = setField (name, value) && boundsOk;
+                                boundsOk = setField (editor, name, value) && boundsOk;
                             apply->onClick();
                             const auto near = [&panel] (const auto* key, double wanted)
                             {
@@ -3531,6 +3532,50 @@ public:
                      && panel.getParameterNumberForTest ("juliaImag") == 1.5
                      && press ("Right") && panel.getParameterNumberForTest ("centreX") == 0.75;
                 const auto originalJulia = panel.previewHashForTest();
+                bool parameterOk = false;
+                if (linkedOk && press ("Bounds..."))
+                {
+                    auto* boundsDialog = dynamic_cast<juce::DialogWindow*> (
+                        juce::ModalComponentManager::getInstance()->getModalComponent (0));
+                    if (boundsDialog != nullptr && boundsDialog != dialog)
+                    {
+                        auto& editor = *boundsDialog->getContentComponent();
+                        auto* apply = dynamic_cast<juce::TextButton*> (findLabButton (editor, "Apply"));
+                        if (apply != nullptr && setField (editor, "Julia real", "-0.606")
+                            && setField (editor, "Julia imaginary", "0.648"))
+                        {
+                            const auto renderMatrix = [view]
+                            {
+                                return view->createComponentSnapshot ({280, 65, 220, 200});
+                            };
+                            const auto before = renderMatrix();
+                            apply->onClick();
+                            const auto after = renderMatrix();
+                            bool changedMatrix = false;
+                            for (int y = 0; y < before.getHeight() && ! changedMatrix; ++y)
+                                for (int x = 0; x < before.getWidth() && ! changedMatrix; ++x)
+                                    changedMatrix = before.getPixelAt (x, y) != after.getPixelAt (x, y);
+                            const auto real = panel.getParameterNumberForTest ("juliaReal");
+                            const auto imag = panel.getParameterNumberForTest ("juliaImag");
+                            const auto centre = panel.getParameterNumberForTest ("centreX");
+                            const auto height = panel.getParameterNumberForTest ("fractalVerticalSpan");
+                            const bool restored = press ("Back") && panel.previewHashForTest() == originalJulia
+                                && std::abs (panel.getParameterNumberForTest ("juliaReal") - expectedJuliaX) < 1e-12
+                                && panel.getParameterNumberForTest ("juliaImag") == 1.5;
+                            parameterOk = real == -0.606 && imag == 0.648 && centre == 0.75
+                                && height == 0.0 && changedMatrix && restored;
+                            if (! parameterOk)
+                                std::cout << "Julia parameter result: " << real << ", " << imag
+                                          << ", centre " << centre << ", height " << height
+                                          << ", changed " << changedMatrix << ", restored " << restored << '\n';
+                        }
+                        if (boundsDialog->isCurrentlyModal())
+                            boundsDialog->exitModalState (0);
+                    }
+                }
+                if (! parameterOk)
+                    std::cout << "FAIL editable Julia parameter and viewport preservation\n";
+                ok = ok && parameterOk;
                 pickAt ({174.0f, 193.0f});
                 linkedOk = linkedOk && panel.getParameterChoiceTextForTest ("mode") == "Julia"
                     && panel.getParameterNumberForTest ("centreX") == 0.75

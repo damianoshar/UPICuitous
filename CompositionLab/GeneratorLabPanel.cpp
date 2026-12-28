@@ -254,32 +254,35 @@ class FractalBoundsEditor final : public juce::Component
 {
 public:
     FractalBoundsEditor (const FractalViewport& view, double verticalSize,
-                         std::function<bool (double, double, double, double)> apply)
+                         std::function<bool (FractalViewport)> apply)
+        : fieldCount (view.mode == "mandelbrot" ? 4 : 6)
     {
-        const std::array<double, 4> bounds {
+        const std::array<double, 6> initial {
             view.x - view.span / 2.0, view.x + view.span / 2.0,
-            view.y - verticalSize / 2.0, view.y + verticalSize / 2.0};
-        for (size_t i = 0; i < fields.size(); ++i)
+            view.y - verticalSize / 2.0, view.y + verticalSize / 2.0,
+            view.juliaReal, view.juliaImag};
+        for (size_t i = 0; i < fieldCount; ++i)
         {
             auto& field = fields[i];
             field.setName (labels[i].getText());
-            field.setText (juce::String (bounds[i], 12), false);
+            field.setText (juce::String (initial[i], 12), false);
             addAndMakeVisible (labels[i]);
             addAndMakeVisible (field);
         }
         addAndMakeVisible (status);
         addAndMakeVisible (applyButton);
-        applyButton.onClick = [this, apply = std::move (apply)]
+        applyButton.onClick = [this, view, initial, apply = std::move (apply)]
         {
-            std::array<double, 4> values {};
-            for (size_t i = 0; i < values.size(); ++i)
+            auto values = initial;
+            for (size_t i = 0; i < fieldCount; ++i)
             {
                 const auto text = fields[i].getText().trim().toStdString();
                 const auto* end = text.data() + text.size();
                 const auto parsed = std::from_chars (text.data(), end, values[i]);
                 if (parsed.ec != std::errc {} || parsed.ptr != end || ! std::isfinite (values[i]))
                 {
-                    status.setText ("Enter four finite numbers.", juce::dontSendNotification);
+                    status.setText ("Enter a finite number for " + labels[i].getText() + ".",
+                                    juce::dontSendNotification);
                     return;
                 }
             }
@@ -294,7 +297,27 @@ public:
                 status.setText ("Use spans of 0.01 to 6 and centres from -2 to 2.", juce::dontSendNotification);
                 return;
             }
-            if (! apply (x, y, std::clamp (width, 0.01, 6.0), std::clamp (height, 0.01, 6.0)))
+            if (std::abs (values[4]) > 2.0 || std::abs (values[5]) > 2.0)
+            {
+                status.setText ("Use Julia parameters from -2 to 2.", juce::dontSendNotification);
+                return;
+            }
+            auto next = view;
+            const bool sameBounds = std::equal (values.begin(), values.begin() + 4, initial.begin(),
+                [] (double value, double original)
+                {
+                    return juce::String (value, 12) == juce::String (original, 12);
+                });
+            if (! sameBounds)
+            {
+                next.x = x;
+                next.y = y;
+                next.span = std::clamp (width, 0.01, 6.0);
+                next.verticalSpan = std::clamp (height, 0.01, 6.0);
+            }
+            next.juliaReal = values[4];
+            next.juliaImag = values[5];
+            if (! apply (std::move (next)))
             {
                 status.setText ("Could not update the work matrix.", juce::dontSendNotification);
                 return;
@@ -302,13 +325,13 @@ public:
             if (auto* dialog = findParentComponentOfClass<juce::DialogWindow>())
                 dialog->exitModalState (1);
         };
-        setSize (350, 182);
+        setSize (350, 70 + (int) fieldCount * 28);
     }
 
     void resized() override
     {
         auto area = getLocalBounds().reduced (8);
-        for (size_t i = 0; i < fields.size(); ++i)
+        for (size_t i = 0; i < fieldCount; ++i)
         {
             auto row = area.removeFromTop (28).reduced (2);
             labels[i].setBounds (row.removeFromLeft (122));
@@ -319,9 +342,11 @@ public:
     }
 
 private:
-    juce::Label labels[4] {{"", "Minimum real"}, {"", "Maximum real"},
-                          {"", "Minimum imaginary"}, {"", "Maximum imaginary"}};
-    std::array<juce::TextEditor, 4> fields;
+    const size_t fieldCount;
+    juce::Label labels[6] {{"", "Minimum real"}, {"", "Maximum real"},
+                          {"", "Minimum imaginary"}, {"", "Maximum imaginary"},
+                          {"", "Julia real"}, {"", "Julia imaginary"}};
+    std::array<juce::TextEditor, 6> fields;
     juce::Label status;
     juce::TextButton applyButton {"Apply"};
 };
@@ -357,23 +382,16 @@ public:
         addAndMakeVisible (editBounds);
         editBounds.onClick = [this]
         {
-            const auto mode = view.mode;
             const auto safe = juce::Component::SafePointer<FractalMatrixView> (this);
             auto editor = std::make_unique<FractalBoundsEditor> (view, matrix.verticalSpan,
-                [safe, mode] (double x, double y, double width, double height)
+                [safe] (FractalViewport next)
                 {
-                    if (safe == nullptr || safe->view.mode != mode)
-                        return false;
-                    auto next = safe->view;
-                    next.x = x;
-                    next.y = y;
-                    next.span = width;
-                    next.verticalSpan = height;
-                    return safe->navigate (std::move (next));
+                    return safe != nullptr && safe->view.mode == next.mode
+                        && safe->navigate (std::move (next));
                 });
             juce::DialogWindow::LaunchOptions options;
             options.content.setOwned (editor.release());
-            options.dialogTitle = "Matrix bounds";
+            options.dialogTitle = view.mode == "mandelbrot" ? "Matrix bounds" : "Matrix bounds and Julia parameter";
             options.componentToCentreAround = this;
             options.escapeKeyTriggersCloseButton = true;
             options.useNativeTitleBar = true;
