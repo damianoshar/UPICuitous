@@ -396,6 +396,97 @@ public:
                           << " events, hash " << first.provenance.outputHash
                           << ", document ok\n";
             }
+            using guerrero::generator::GeneratorParam;
+            using guerrero::generator::GeneratorParams;
+            const auto brownian = [&] (const GeneratorParams& params, std::uint64_t seed = 41)
+            {
+                return registry.run ("brownian-3d", params, seed);
+            };
+            const auto moving = brownian ({});
+            const auto otherSeed = brownian ({}, 42);
+            GeneratorParams brownianParams {
+                {"brownianAnchors", GeneratorParam::makeText ("0,0,0; 0,1,1; 1,2,0")},
+                {"brownianSigma", GeneratorParam::makeNumber (0.25)},
+                {"brownianRetention", GeneratorParam::makeNumber (1)},
+                {"iterations", GeneratorParam::makeInteger (1)}
+            };
+            const auto fixed = brownian (brownianParams);
+            bool brownianOk = moving.success && otherSeed.success
+                && moving.provenance.outputHash != otherSeed.provenance.outputHash
+                && moving.material.objectPoints.front().x != 0 && fixed.success
+                && fixed.material.objectPoints.size() == 5
+                && fixed.material.objectPoints[0].x == 0 && fixed.material.objectPoints[2].y == 1
+                && fixed.material.objectPoints[4].x == 1 && fixed.material.objectPoints[4].z == 0;
+            brownianParams["brownianSigma"] = GeneratorParam::makeNumber (0);
+            brownianParams["brownianReading"] = GeneratorParam::makeText ("y");
+            const auto ordered = brownian (brownianParams);
+            brownianOk = brownianOk && ordered.success && ordered.material.events.size() == 5
+                && ordered.material.events.front().pitch->value == 48
+                && ordered.material.events.back().pitch->value == 84;
+            brownianParams["brownianReading"] = GeneratorParam::makeText ("xy");
+            brownianParams["brownianSlots"] = GeneratorParam::makeInteger (2);
+            const auto quantized = brownian (brownianParams);
+            brownianOk = brownianOk && quantized.success && quantized.material.events.size() == 2
+                && quantized.material.events[0].chord.size() == 2
+                && quantized.material.events[1].chord.size() == 1
+                && quantized.material.events[1].startTime == guerrero::RationalBeatTime (2, 1);
+            brownianParams["brownianAnchors"] = GeneratorParam::makeText ("0,0,0; 1,,2,0");
+            const auto invalid = brownian (brownianParams);
+            brownianOk = brownianOk && ! invalid.success && invalid.material.empty();
+            if (! brownianOk)
+                std::cout << "FAIL Brownian model points or score readings\n";
+
+            upic::GuerreroDocument brownianDocument;
+            guerrero::Composition emptyBrownianScore;
+            emptyBrownianScore.name = "Brownian check";
+            brownianDocument.setComposition (emptyBrownianScore);
+            auto lab = std::make_unique<CompositionLabComponent>();
+            lab->setDocument (&brownianDocument);
+            auto& panel = lab->generatorPanelForTest();
+            lab->selectGenerator ("brownian-3d");
+            juce::TemporaryFile brownianRecipe (".json");
+            juce::TemporaryFile brownianObject (".obj");
+            std::vector<guerrero::geometry::Point3> objectPoints;
+            std::string objectError;
+            const auto originalHash = panel.previewHashForTest();
+            const bool objectOk = originalHash != 0
+                && panel.openObjectForTest() && lab->stationPanelForTest().basePointCountForTest() == 33
+                && panel.saveObjectForTest (brownianObject.getFile())
+                && guerrero::geometry::parseObjPoints (brownianObject.getFile().loadFileAsString().toStdString(),
+                                                       objectPoints, objectError)
+                && objectPoints.size() == 33;
+            const bool settingsOk = panel.saveGeneratorSettingsForTest (brownianRecipe.getFile())
+                && panel.setParameterNumber ("brownianSigma", 0.35)
+                && panel.previewHashForTest() != originalHash
+                && panel.loadGeneratorSettingsForTest (brownianRecipe.getFile())
+                && panel.previewHashForTest() == originalHash;
+            lab->stationPanelForTest().flushPreviewForTest();
+            if (! objectOk || lab->stationPanelForTest().previewEventCount() != 33 || ! settingsOk)
+            {
+                std::cout << "FAIL Brownian object, Station or settings: "
+                          << objectOk << '/' << lab->stationPanelForTest().previewEventCount()
+                          << '/' << settingsOk << ' ' << objectError << '\n';
+                brownianOk = false;
+            }
+            const auto pitchReading = panel.setParameterChoice ("brownianReading", "y");
+            const auto sentHash = panel.previewHashForTest();
+            panel.sendToDocumentForTest();
+            const auto savedBrownian = guerrero::saveComposition (brownianDocument.composition());
+            auto loadedBrownian = savedBrownian.success ? guerrero::loadComposition (savedBrownian.text)
+                                                       : guerrero::CompositionLoadResult {};
+            GeneratorLabPanel replay;
+            replay.setComposition (&loadedBrownian.composition);
+            if (! pitchReading || ! loadedBrownian.success || loadedBrownian.composition.events.size() != 33
+                || ! replay.replayPassageForTest (0) || replay.previewHashForTest() != sentHash)
+            {
+                std::cout << "FAIL Brownian score and replay: " << panel.statusTextForTest() << ' '
+                          << savedBrownian.error << loadedBrownian.error << replay.statusTextForTest() << '\n';
+                brownianOk = false;
+            }
+            if (! brownianOk)
+                ++failures;
+            std::cout << (brownianOk ? "3D Brownian: model points, score readings and replay, Station transfer and settings"
+                                    : "FAIL 3D Brownian generator or Lab workflow") << '\n';
             if (failures > 0)
                 setApplicationReturnValue (1);
             quit();

@@ -1585,7 +1585,9 @@ void GeneratorLabPanel::rebuildForGenerator()
     saveGrammarButton.setVisible (lSystem);
     grammarReport.setVisible (lSystem);
     const bool imageContours = selectedId() == "image-contours";
-    const bool producesObjects = lSystem || imageContours || selectedId() == "fractal-scape" || selectedId() == "chaos-game";
+    const bool brownian = selectedId() == "brownian-3d";
+    const bool producesObjects = lSystem || imageContours || brownian
+        || selectedId() == "fractal-scape" || selectedId() == "chaos-game";
     saveObjectButton.setVisible (producesObjects);
     openObjectButton.setVisible (producesObjects);
     imageContourViewButton.setVisible (imageContours);
@@ -1593,7 +1595,7 @@ void GeneratorLabPanel::rebuildForGenerator()
     copyTerritoryContourButton.setVisible (imageContours);
     mosaicButton.setVisible (selectedId() == "fractal-scape");
     matrixButton.setVisible (mosaicButton.isVisible());
-    generatorSettingsButton.setVisible (mosaicButton.isVisible() || imageContours);
+    generatorSettingsButton.setVisible (mosaicButton.isVisible() || imageContours || brownian);
     showingMosaic = false;
     elementsButton.setVisible (selectedId() == "spectra-to-pitch");
     spectrumButton.setVisible (elementsButton.isVisible());
@@ -1688,6 +1690,8 @@ void GeneratorLabPanel::rebuildForGenerator()
             row.list = std::make_unique<compositionlab::ui::LabListField>();
             row.list->setInputRestrictions (200, "");
             row.list->setTooltip (juce::String (spec.description));
+            if (spec.key == "brownianAnchors")
+                row.list->setAllowDuplicates (true);
             if (spec.key == "rules")
             {
                 row.list->setValidator (
@@ -2049,6 +2053,11 @@ void GeneratorLabPanel::resized()
         openObjectButton.setBounds (objects.removeFromLeft (132));
         if (imageContourViewButton.isVisible())
             imageContourViewButton.setBounds (objects.removeFromLeft (136).withTrimmedLeft (4));
+        if (selectedId() == "brownian-3d")
+        {
+            area.removeFromTop (4);
+            generatorSettingsButton.setBounds (area.removeFromTop (26).removeFromLeft (104));
+        }
         area.removeFromTop (4);
     }
     if (copyTerritoryColourButton.isVisible())
@@ -2780,7 +2789,7 @@ namespace
 size_t settingsSizeLimit (const std::string& id)
 {
     if (id == "l-system") return 4 * 1024 * 1024;
-    if (id == "fractal-scape") return 65536;
+    if (id == "fractal-scape" || id == "brownian-3d") return 65536;
     if (id == "image-contours") return 4 * ((guerrero::image::kMaxPgmFileBytes + 2) / 3) + 65536;
     return 0;
 }
@@ -2807,7 +2816,9 @@ void GeneratorLabPanel::showGeneratorSettingsMenu()
 void GeneratorLabPanel::chooseGeneratorSettingsFile (bool save)
 {
     const auto id = selectedId();
-    const juce::String name = id == "l-system" ? "L-system" : id == "image-contours" ? "image contour" : "Fractal Scape";
+    const juce::String name = id == "l-system" ? "L-system"
+                            : id == "image-contours" ? "image contour"
+                            : id == "brownian-3d" ? "3D Brownian" : "Fractal Scape";
     const auto folder = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory);
     fileChooser = std::make_unique<juce::FileChooser> (
         (save ? "Save " : "Load ") + name + " settings",
@@ -2992,6 +3003,9 @@ bool GeneratorLabPanel::loadGeneratorSettings (const juce::File& file)
                 return fail ("could not restore the embedded image.");
             path.text = source.getFullPathName().toStdString();
         }
+    }
+    if (id == "image-contours" || id == "brownian-3d")
+    {
         const auto candidate = registry.run (id, params, static_cast<std::uint64_t> ((juce::int64) seed));
         if (! candidate.success)
             return fail (juce::String (candidate.error));
@@ -3188,6 +3202,7 @@ bool GeneratorLabPanel::openObject()
     const auto id = selectedId();
     onObjectOpened (points, id == "l-system" ? "L-system"
                           : id == "chaos-game" ? (isPolygonCloud (previewResult) ? "Chaos polygon" : "I.F.S. object")
+                          : id == "brownian-3d" ? "3D Brownian"
                           : id == "image-contours" ? "Image contours" : "Mandelbulb");
     return true;
 }
