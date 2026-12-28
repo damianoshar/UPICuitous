@@ -3863,7 +3863,7 @@ public:
                 return;
             }
             fixture->firstMeasureNumber = 12;
-            fixture->meters = {{0, 4, 4}, {1, 3, 8}};
+            fixture->meters = {{0, 4, 4}, {1, 3, 8}, {2, 4, 4}};
             DurationSequence duration;
             duration.durations = {{1}, {1}, {1}, {1}};
             fixture->events.erase (std::remove_if (fixture->events.begin(), fixture->events.end(),
@@ -3911,7 +3911,55 @@ public:
                 ok = ok && document.identity() == editedIdentity
                     && view.subdivisionsForMeasure (1, 1) == std::vector<std::uint32_t> {4, 7, 32};
             }
-            std::cout << (ok ? "Rhythm grid: voice isolation, changing meter, inferred beats, slots, validation, reload and history"
+            const auto beforeFill = document.identity();
+            const auto beforeFillUndo = document.undoCount();
+            ok = ok && ! lab->fillRhythmGridForTest ("1, 2", 12, 14)
+                && ! lab->fillRhythmGridForTest ("1, 1", 14, 14)
+                && ! lab->fillRhythmGridForTest ("1, 2", 15, 14)
+                && document.identity() == beforeFill && document.undoCount() == beforeFillUndo
+                && lab->fillRhythmGridForTest ("1, 2, 3, 4", 14, 37)
+                && document.undoCount() == beforeFillUndo + 1
+                && lab->fillRhythmGridForTest ("1, 2, 3, 4", 14, 37)
+                && document.undoCount() == beforeFillUndo + 1
+                && view.subdivisionsForMeasure (1, 1) == std::vector<std::uint32_t> {4, 7, 32}
+                && view.subdivisionsForMeasure (5, 2) == std::vector<std::uint32_t> {4, 4, 4, 4}
+                && hashEventList (document.composition().events) == eventHash;
+
+            std::set<std::vector<std::uint32_t>> orders;
+            for (std::uint32_t measure = 2; measure < 26; ++measure)
+            {
+                std::array<std::set<std::uint32_t>, 4> beatCounts;
+                for (VoiceId voice = 1; voice <= 4; ++voice)
+                {
+                    auto row = view.subdivisionsForMeasure (voice, measure);
+                    if (row.size() != beatCounts.size())
+                    {
+                        ok = false;
+                        continue;
+                    }
+                    if (voice == 1)
+                        orders.insert (row);
+                    for (size_t beat = 0; beat < row.size(); ++beat)
+                        beatCounts[beat].insert (row[beat]);
+                    std::sort (row.begin(), row.end());
+                    ok = ok && row == std::vector<std::uint32_t> {4, 5, 6, 7};
+                }
+                ok = ok && std::all_of (beatCounts.begin(), beatCounts.end(),
+                    [] (const auto& counts) { return counts.size() == 4; });
+            }
+            const auto filledIdentity = document.identity();
+            const auto filled = saveComposition (document.composition());
+            const auto reopened = filled.success ? loadComposition (filled.text) : CompositionLoadResult {};
+            ok = ok && orders.size() == 24 && reopened.success
+                && document.undo() && document.identity() == beforeFill
+                && document.redo() && document.identity() == filledIdentity;
+            if (reopened.success)
+            {
+                document.setComposition (reopened.composition);
+                lab->refreshFromDocument();
+                ok = ok && document.identity() == filledIdentity;
+            }
+            std::cout << (ok ? "Rhythm grid: manual editing, 24 permutations, voice isolation, changing meter, validation, reload and history"
                              : "FAIL rhythm grid edit") << ' ' << realised.error << saved.error << loaded.error << '\n';
             setApplicationReturnValue (ok ? 0 : 1);
             quit();

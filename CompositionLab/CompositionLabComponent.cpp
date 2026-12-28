@@ -3301,13 +3301,14 @@ void CompositionLabComponent::chooseRhythmGridMeasure()
     window->addTextEditor ("voice", juce::String ((int) positionVoiceField.getValue()), "Voice");
     window->addTextEditor ("bar", juce::String (bar), "Bar");
     window->addButton ("Edit subdivisions", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    window->addButton ("Fill 4/4 bars...", 2);
     window->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
     window->enterModalState (true, juce::ModalCallbackFunction::create (
         [safe = juce::Component::SafePointer<CompositionLabComponent> (this),
          dialog = juce::Component::SafePointer<juce::AlertWindow> (window),
          owner = document, revision = document->revision()] (int result)
         {
-            if (result != 1 || safe == nullptr || dialog == nullptr || ! safe->hasComposition()
+            if (result == 0 || safe == nullptr || dialog == nullptr || ! safe->hasComposition()
                 || safe->document != owner || owner->revision() != revision)
                 return;
             std::uint32_t voice = 0, printedBar = 0;
@@ -3317,8 +3318,151 @@ void CompositionLabComponent::chooseRhythmGridMeasure()
                 safe->status.setText ("Enter a whole voice ID and bar number.", juce::dontSendNotification);
                 return;
             }
-            safe->showRhythmGridEditor (voice, printedBar);
+            if (result == 2)
+                safe->showRhythmGridFill (voice, printedBar);
+            else
+                safe->showRhythmGridEditor (voice, printedBar);
         }), true);
+}
+
+void CompositionLabComponent::showRhythmGridFill (guerrero::VoiceId voice, std::uint32_t firstBar)
+{
+    auto* window = new juce::AlertWindow ("Fill 4/4 rhythm grid",
+        "Set the subdivisions of each bar to a permutation of 4, 5, 6, and 7. "
+        "This replaces existing subdivisions in the chosen voices and bars.",
+        juce::MessageBoxIconType::NoIcon, this);
+    window->addTextEditor ("voices", juce::String (voice), "Voice IDs (comma-separated)");
+    window->addTextEditor ("first", juce::String (firstBar), "First bar");
+    window->addTextEditor ("last", juce::String (firstBar), "Last bar");
+    window->addButton ("Fill grid", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    window->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    window->enterModalState (true, juce::ModalCallbackFunction::create (
+        [safe = juce::Component::SafePointer<CompositionLabComponent> (this),
+         dialog = juce::Component::SafePointer<juce::AlertWindow> (window),
+         owner = document, revision = document->revision()] (int result)
+        {
+            if (result != 1 || safe == nullptr || dialog == nullptr || ! safe->hasComposition()
+                || safe->document != owner || owner->revision() != revision)
+                return;
+            std::uint32_t first = 0, last = 0;
+            if (! readUnsignedNumber (dialog->getTextEditorContents ("first"), first)
+                || ! readUnsignedNumber (dialog->getTextEditorContents ("last"), last))
+            {
+                safe->status.setText ("Enter whole numbers for the first and last bars.",
+                                      juce::dontSendNotification);
+                return;
+            }
+            safe->fillRhythmGrid (dialog->getTextEditorContents ("voices"), first, last);
+        }), true);
+}
+
+bool CompositionLabComponent::fillRhythmGrid (const juce::String& text,
+                                              std::uint32_t firstBar, std::uint32_t lastBar)
+{
+    if (! hasComposition())
+        return false;
+
+    auto& score = document->composition();
+    if (firstBar < score.firstMeasureNumber || lastBar < firstBar
+        || lastBar - score.firstMeasureNumber >= guerrero::limits::kMaxRhythmMeasures)
+    {
+        status.setText ("Choose an ordered range of printed bars within the rhythm-grid limit.",
+                        juce::dontSendNotification);
+        return false;
+    }
+
+    std::vector<guerrero::VoiceId> voices;
+    std::set<guerrero::VoiceId> seen;
+    for (const auto& token : juce::StringArray::fromTokens (text, ", \t\r\n", {}))
+    {
+        if (token.isEmpty())
+            continue;
+        guerrero::VoiceId voice = 0;
+        if (! readUnsignedNumber (token, voice) || voice == 0
+            || voice > (std::uint32_t) std::numeric_limits<int>::max() || ! seen.insert (voice).second
+            || voices.size() >= guerrero::limits::kMaxVoicesPerComposition)
+        {
+            status.setText ("Enter a list of distinct positive voice IDs.", juce::dontSendNotification);
+            return false;
+        }
+        voices.push_back (voice);
+    }
+    if (voices.empty())
+    {
+        status.setText ("Enter at least one voice ID.", juce::dontSendNotification);
+        return false;
+    }
+
+    const auto firstMeasure = firstBar - score.firstMeasureNumber;
+    const auto lastMeasure = lastBar - score.firstMeasureNumber;
+    for (auto measure = firstMeasure; measure <= lastMeasure; ++measure)
+    {
+        const auto meter = score.meterForMeasure (measure);
+        if (meter.numerator != 4 || meter.denominator != 4)
+        {
+            status.setText ("Bar " + juce::String (score.measureNumber (measure)) + " is outside 4/4.",
+                            juce::dontSendNotification);
+            return false;
+        }
+    }
+
+    auto grids = score.rhythmGrids;
+    bool changed = false;
+    for (size_t voiceIndex = 0; voiceIndex < voices.size(); ++voiceIndex)
+    {
+        const auto voice = voices[voiceIndex];
+        auto grid = std::find_if (grids.begin(), grids.end(),
+                                  [voice] (const auto& entry) { return entry.voiceId == voice; });
+        if (grid == grids.end())
+        {
+            if (grids.size() >= guerrero::limits::kMaxVoicesPerComposition)
+            {
+                status.setText ("The score is at its rhythm-grid voice limit.", juce::dontSendNotification);
+                return false;
+            }
+            grids.push_back ({voice, {}});
+            grid = std::prev (grids.end());
+        }
+        while (grid->measures.size() < firstMeasure)
+        {
+            const auto barIndex = (std::uint32_t) grid->measures.size();
+            grid->measures.push_back ({barIndex, scoreView.subdivisionsForMeasure (voice, barIndex)});
+        }
+        for (auto measure = firstMeasure; measure <= lastMeasure; ++measure)
+        {
+            // Six orders of 5–7, each with four rotations of the full row.
+            // A group of four adjacent voices uses distinct counts on each beat.
+            std::vector<std::uint32_t> row {4, 5, 6, 7};
+            const auto permutation = (measure + voiceIndex / 4) % 6;
+            for (size_t i = 0; i < permutation; ++i)
+                std::next_permutation (row.begin() + 1, row.end());
+            const auto rotation = (measure / 6 + voiceIndex % 4) % 4;
+            std::rotate (row.begin(), row.begin() + (std::ptrdiff_t) rotation, row.end());
+            if (measure == grid->measures.size())
+            {
+                grid->measures.push_back ({measure, std::move (row)});
+                changed = true;
+            }
+            else if (grid->measures[measure].subdivisions != row)
+            {
+                grid->measures[measure].subdivisions = std::move (row);
+                changed = true;
+            }
+        }
+    }
+
+    if (changed)
+    {
+        score.rhythmGrids = std::move (grids);
+        if (! recordDocumentChange ("Fill 4/4 rhythm grid"))
+            return false;
+        refreshAfterEdit();
+    }
+    tupletMeshBtn.setToggleState (true, juce::dontSendNotification);
+    scoreView.setShowTupletMesh (true);
+    status.setText ("Filled the rhythm grid for the selected voices and bars.",
+                    juce::dontSendNotification);
+    return true;
 }
 
 void CompositionLabComponent::showRhythmGridEditor (guerrero::VoiceId voice, std::uint32_t bar)

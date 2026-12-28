@@ -234,6 +234,8 @@ public:
     bool repeatSelectedNotesForTest (int repeats) { return repeatSelectedNotes (repeats); }
     bool setRhythmGridForTest (guerrero::VoiceId voice, std::uint32_t bar, const juce::String& text)
     { return setRhythmGrid (voice, bar, text); }
+    bool fillRhythmGridForTest (const juce::String& voices, std::uint32_t firstBar, std::uint32_t lastBar)
+    { return fillRhythmGrid (voices, firstBar, lastBar); }
     bool insertAtSlotForTest (guerrero::VoiceId voice, std::uint32_t slot,
                               std::uint32_t length, int pitch)
     { return insertAtSlot (voice, slot, length, pitch, 0, 0.8); }
@@ -377,6 +379,8 @@ private:
     bool repeatSelectedNotes (int repeats);
     void chooseRhythmGridMeasure();
     void showRhythmGridEditor (guerrero::VoiceId voice, std::uint32_t bar);
+    void showRhythmGridFill (guerrero::VoiceId voice, std::uint32_t firstBar);
+    bool fillRhythmGrid (const juce::String& voices, std::uint32_t firstBar, std::uint32_t lastBar);
     bool setRhythmGrid (guerrero::VoiceId voice, std::uint32_t bar, const juce::String& text);
     void showFirstMeasureEditor();
     bool setFirstMeasure (const juce::String& text);
