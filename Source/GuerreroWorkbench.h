@@ -300,8 +300,7 @@ namespace upic
         // M4 doors: Form, textures and provenance.
         //--------------------------------------------------------------------------
 
-        // Preview the formal plan (transient: the plan's weights are not V7
-        // data) from the total and the weights.
+        // Preview the formal plan from the total and the transient weights.
         juce::String planSections (int totalMeasures, const juce::String& weights);
 
         // Replace a section's name/window/references from
@@ -312,7 +311,7 @@ namespace upic
         juce::String oleadaScheduleText() const;
 
         // Parse and validate a schedule against the accepted policy and the
-        // form's total. Transient: the schedule is not V7 data.
+        // form's total. Transient: the schedule is not saved with the score.
         juce::String validateSchedule (const juce::String& scheduleText, int totalMeasures);
 
         // The versioned generation-provenance record for the schedule (JSON).

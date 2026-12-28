@@ -4573,7 +4573,7 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
                  "Guerrero workbench: an overlapping event is refused", eventError);
 
         // Technique metadata: the model's articulation/flags slots are editable
-        // and listed (V7 persists both).
+        // and listed (the composition codec persists both).
         {
             const auto& firstEvent = document.composition().events.front();
             const juce::String technique = juce::String (firstEvent.startTime.toDouble(), 3)

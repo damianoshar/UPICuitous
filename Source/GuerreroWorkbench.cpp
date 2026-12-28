@@ -300,7 +300,7 @@ namespace upic
                 (int64_t) std::llround (duration * 1.0e6), 1000000);
             event.dynamics = juce::jlimit (0.0, 1.0, tokens[3].getDoubleValue());
 
-            // The model's technique slots (V7 persists both): articulation is
+            // The model's persisted technique slots: articulation is
             // the per-event technique bitfield, flags the event's own bits.
             if (tokens.size() > 4)
             {

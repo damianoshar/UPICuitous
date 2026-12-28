@@ -7,7 +7,7 @@
 // The Guerrero `Composition` is the authoritative musical document: envelopes,
 // seeds, threads, exact events, masses, formal sections and provenance. This
 // wrapper owns that document on the message thread and loads/saves it through
-// the engine's V8 JSON codec. Native piece files reference a sibling
+// the engine's composition JSON codec. Native piece files reference a sibling
 // composition file. Document-provider saves carry the score in the piece.
 //
 // The class is only compiled when the Guerrero engine is integrated. A build
