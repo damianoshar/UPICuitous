@@ -266,6 +266,31 @@ std::optional<ScoreView::RhythmAddress> ScoreView::positionForSlot (
     return resolveRhythmAddress (voice, slot, std::nullopt);
 }
 
+std::uint32_t ScoreView::subdivisionCount (const guerrero::RhythmGrid* grid, guerrero::VoiceId voice,
+                                          std::uint32_t measure, std::uint32_t beat) const
+{
+    if (grid != nullptr && measure < grid->measures.size()
+        && beat < grid->measures[measure].subdivisions.size())
+        return grid->measures[measure].subdivisions[beat];
+    const auto inferred = inferredMesh.find ({voice, measure, beat});
+    return inferred != inferredMesh.end() && inferred->second != 0 ? inferred->second : 4;
+}
+
+std::vector<std::uint32_t> ScoreView::subdivisionsForMeasure (guerrero::VoiceId voice, std::uint32_t measure) const
+{
+    if (composition == nullptr || measure >= guerrero::limits::kMaxRhythmMeasures)
+        return {};
+
+    const auto& grids = composition->rhythmGrids;
+    const auto grid = std::find_if (grids.begin(), grids.end(), [voice] (const auto& g) { return g.voiceId == voice; });
+    const auto count = composition->meterForMeasure (measure).numerator;
+    std::vector<std::uint32_t> result;
+    result.reserve (count);
+    for (std::uint32_t beat = 0; beat < count; ++beat)
+        result.push_back (subdivisionCount (grid != grids.end() ? &*grid : nullptr, voice, measure, beat));
+    return result;
+}
+
 std::optional<ScoreView::RhythmAddress> ScoreView::positionAtBeat (
     guerrero::VoiceId voice, guerrero::RationalBeatTime time) const
 {
@@ -284,9 +309,7 @@ std::optional<ScoreView::RhythmAddress> ScoreView::resolveRhythmAddress (
     const auto grid = std::find_if (composition->rhythmGrids.begin(),
                                    composition->rhythmGrids.end(),
                                    [voice] (const auto& candidate) { return candidate.voiceId == voice; });
-    const auto firstInferred = inferredMesh.lower_bound ({voice, 0, 0});
-    const bool inferVoice = firstInferred != inferredMesh.end()
-                            && std::get<0> (firstInferred->first) == voice;
+    const auto* explicitGrid = grid != composition->rhythmGrids.end() ? &*grid : nullptr;
     RationalBeatTime measureStart (0, 1);
     std::uint32_t firstSlot = 1;
     for (std::uint32_t measure = 0; measure < guerrero::limits::kMaxRhythmMeasures; ++measure)
@@ -297,16 +320,7 @@ std::optional<ScoreView::RhythmAddress> ScoreView::resolveRhythmAddress (
         const bool timeInMeasure = time && *time < measureEnd;
         for (std::uint32_t beat = 0; beat < meter.numerator; ++beat)
         {
-            std::uint32_t count = 4;
-            if (grid != composition->rhythmGrids.end() && measure < grid->measures.size()
-                && beat < grid->measures[measure].subdivisions.size())
-                count = grid->measures[measure].subdivisions[beat];
-            else if (inferVoice)
-            {
-                const auto inferred = inferredMesh.find ({voice, measure, beat});
-                if (inferred != inferredMesh.end() && inferred->second != 0)
-                    count = inferred->second;
-            }
+            const auto count = subdivisionCount (explicitGrid, voice, measure, beat);
 
             if (timeInMeasure || (! time && slot < firstSlot + count))
             {
@@ -625,15 +639,18 @@ void ScoreView::computeExtents()
     voices = std::move (seen);
 
     const auto& targets = composition->densityTargets;
+    size_t plannedMeasures = targets.empty() ? 0 : (size_t) targets.rbegin()->first + 1;
+    for (const auto& grid : composition->rhythmGrids)
+        plannedMeasures = std::max (plannedMeasures, grid.measures.size());
     double t = 0.0;
     for (uint32_t measure = 0; measure < guerrero::limits::kMaxRhythmMeasures
-            && (t < timeEnd + 1.0e-9 || (! targets.empty() && measure <= targets.rbegin()->first)); ++measure)
+            && (t < timeEnd + 1.0e-9 || measure < plannedMeasures); ++measure)
     {
         measureStarts.push_back (t);
         const guerrero::ResolvedMeter meter = composition->meterForMeasure (measure);
         t += 4.0 * static_cast<double> (meter.numerator)
              / static_cast<double> (meter.denominator);
-        if (! targets.empty() && measure == targets.rbegin()->first)
+        if (measure + 1 == plannedMeasures)
             addTime (t);
     }
 
@@ -1428,7 +1445,7 @@ void ScoreView::paint (juce::Graphics& g)
         };
 
         for (const auto& grid : composition->rhythmGrids)
-            if (inSystem (grid.voiceId))
+            if (voiceIsVisible (grid.voiceId))
                 for (const auto& measureGrid : grid.measures)
                     for (size_t beat = 0; beat < measureGrid.subdivisions.size(); ++beat)
                         drawBeat (measureGrid.measure, (uint32_t) beat,
@@ -1436,7 +1453,7 @@ void ScoreView::paint (juce::Graphics& g)
 
         for (const auto& event : composition->events)
         {
-            if (! inSystem (event.voiceId) || ! event.rhythmicProvenance.has_value())
+            if (! voiceIsVisible (event.voiceId) || ! event.rhythmicProvenance.has_value())
                 continue;
             for (const auto& component : event.rhythmicProvenance->components)
                 drawBeat (component.measure, component.beat,

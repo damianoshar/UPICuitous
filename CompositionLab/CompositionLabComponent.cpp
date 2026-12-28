@@ -171,6 +171,14 @@ bool readUnsignedPair (const juce::String& token, std::uint32_t& first, std::uin
         && right.ec == std::errc {} && right.ptr == end;
 }
 
+bool readUnsignedNumber (const juce::String& value, std::uint32_t& number)
+{
+    const auto text = value.trim().toStdString();
+    const auto* end = text.data() + text.size();
+    const auto result = std::from_chars (text.data(), end, number);
+    return result.ec == std::errc {} && result.ptr == end;
+}
+
 // A poured second-layer event is a visual copy of a main event; for documents
 // written before a segment recorded its poured-event ids, fall back to
 // matching the segment's embedded events by their shape in the second layer.
@@ -1084,6 +1092,9 @@ CompositionLabComponent::CompositionLabComponent()
     jumpSectionButton.onClick = [this] { showSectionJumpList(); };
     jumpSectionButton.setTooltip ("Frame a formal section in the score");
     addLab (jumpSectionButton);
+    rhythmGridButton.onClick = [this] { chooseRhythmGridMeasure(); };
+    rhythmGridButton.setTooltip ("Edit beat subdivisions for a voice and measure");
+    addLab (rhythmGridButton);
 
     positionVoiceField.setCaptionWidth (40);
     positionVoiceField.setTooltip ("Voice whose rhythmic grid defines the slot");
@@ -3201,6 +3212,124 @@ bool CompositionLabComponent::jumpToSection (guerrero::SectionId id)
     return true;
 }
 
+void CompositionLabComponent::chooseRhythmGridMeasure()
+{
+    if (! hasComposition())
+        return;
+
+    const auto position = scoreView.editPosition();
+    const auto bar = document->composition().measureNumber (position ? position->measure : 0);
+    auto* window = new juce::AlertWindow ("Rhythm grid", "Choose a voice and a printed bar number.",
+        juce::MessageBoxIconType::NoIcon, this);
+    window->addTextEditor ("voice", juce::String ((int) positionVoiceField.getValue()), "Voice");
+    window->addTextEditor ("bar", juce::String (bar), "Bar");
+    window->addButton ("Edit subdivisions", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    window->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    window->enterModalState (true, juce::ModalCallbackFunction::create (
+        [safe = juce::Component::SafePointer<CompositionLabComponent> (this),
+         dialog = juce::Component::SafePointer<juce::AlertWindow> (window),
+         owner = document, revision = document->revision()] (int result)
+        {
+            if (result != 1 || safe == nullptr || dialog == nullptr || ! safe->hasComposition()
+                || safe->document != owner || owner->revision() != revision)
+                return;
+            std::uint32_t voice = 0, printedBar = 0;
+            if (! readUnsignedNumber (dialog->getTextEditorContents ("voice"), voice)
+                || ! readUnsignedNumber (dialog->getTextEditorContents ("bar"), printedBar))
+            {
+                safe->status.setText ("Enter a whole voice ID and bar number.", juce::dontSendNotification);
+                return;
+            }
+            safe->showRhythmGridEditor (voice, printedBar);
+        }), true);
+}
+
+void CompositionLabComponent::showRhythmGridEditor (guerrero::VoiceId voice, std::uint32_t bar)
+{
+    const auto firstBar = document->composition().firstMeasureNumber;
+    if (voice == 0 || voice > (std::uint32_t) std::numeric_limits<int>::max()
+        || bar < firstBar || bar - firstBar >= guerrero::limits::kMaxRhythmMeasures)
+    {
+        status.setText ("Choose a valid voice and bar for the rhythm grid.", juce::dontSendNotification);
+        return;
+    }
+
+    const auto counts = scoreView.subdivisionsForMeasure (voice, bar - firstBar);
+    juce::StringArray beats;
+    for (const auto count : counts)
+        beats.add (juce::String (count));
+    auto* window = new juce::AlertWindow ("Voice " + juce::String (voice) + " · bar " + juce::String (bar),
+        "Enter " + juce::String ((int) counts.size()) + " subdivision counts, one per beat. Each count is 4–32.",
+        juce::MessageBoxIconType::NoIcon, this);
+    window->addTextEditor ("subdivisions", beats.joinIntoString (" "), "Subdivisions");
+    window->addButton ("Apply", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    window->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    window->enterModalState (true, juce::ModalCallbackFunction::create (
+        [safe = juce::Component::SafePointer<CompositionLabComponent> (this),
+         dialog = juce::Component::SafePointer<juce::AlertWindow> (window), voice, bar,
+         owner = document, revision = document->revision()] (int result)
+        {
+            if (result == 1 && safe != nullptr && dialog != nullptr && safe->hasComposition()
+                && safe->document == owner && owner->revision() == revision)
+                safe->setRhythmGrid (voice, bar, dialog->getTextEditorContents ("subdivisions"));
+        }), true);
+}
+
+bool CompositionLabComponent::setRhythmGrid (guerrero::VoiceId voice, std::uint32_t bar, const juce::String& text)
+{
+    if (! hasComposition())
+        return false;
+    auto& score = document->composition();
+    if (voice == 0 || voice > (std::uint32_t) std::numeric_limits<int>::max()
+        || bar < score.firstMeasureNumber || bar - score.firstMeasureNumber >= guerrero::limits::kMaxRhythmMeasures)
+        return false;
+
+    const auto measure = bar - score.firstMeasureNumber;
+    const auto beatCount = score.meterForMeasure (measure).numerator;
+    std::vector<std::uint32_t> subdivisions;
+    for (const auto& token : juce::StringArray::fromTokens (text, ", \t\r\n", {}))
+    {
+        if (token.isEmpty())
+            continue;
+        std::uint32_t count = 0;
+        if (! readUnsignedNumber (token, count) || count < 4 || count > 32)
+        {
+            status.setText ("Each beat needs a whole subdivision count from 4 to 32.", juce::dontSendNotification);
+            return false;
+        }
+        subdivisions.push_back (count);
+    }
+    if (subdivisions.size() != beatCount)
+    {
+        status.setText ("This bar needs " + juce::String (beatCount) + " subdivision counts.", juce::dontSendNotification);
+        return false;
+    }
+    if (subdivisions != scoreView.subdivisionsForMeasure (voice, measure))
+    {
+        const auto existing = std::find_if (score.rhythmGrids.begin(), score.rhythmGrids.end(),
+            [voice] (const auto& grid) { return grid.voiceId == voice; });
+        auto grid = existing != score.rhythmGrids.end() ? *existing : guerrero::RhythmGrid {voice, {}};
+        while (grid.measures.size() <= measure)
+        {
+            const auto barIndex = (std::uint32_t) grid.measures.size();
+            grid.measures.push_back ({barIndex, scoreView.subdivisionsForMeasure (voice, barIndex)});
+        }
+        grid.measures[measure].subdivisions = std::move (subdivisions);
+        if (existing == score.rhythmGrids.end())
+            score.rhythmGrids.push_back (std::move (grid));
+        else
+            *existing = std::move (grid);
+        if (! recordDocumentChange ("Edit rhythm grid"))
+            return false;
+        refreshAfterEdit();
+    }
+    tupletMeshBtn.setToggleState (true, juce::dontSendNotification);
+    scoreView.setShowTupletMesh (true);
+    status.setText ("Rhythm grid set for voice " + juce::String (voice) + " · bar " + juce::String (bar) + ".",
+                    juce::dontSendNotification);
+    return true;
+}
+
 void CompositionLabComponent::showFirstMeasureEditor()
 {
     if (! hasComposition())
@@ -4148,6 +4277,7 @@ void CompositionLabComponent::resized()
             densityMapButton.setBounds (row.take (120, false));
             jumpSlotButton.setBounds (row.take (90, false));
             jumpSectionButton.setBounds (row.take (124, false));
+            rhythmGridButton.setBounds (row.take (116, false));
             insertSlotButton.setBounds (row.take (104, false));
             loadScoreClipboardButton.setBounds (row.take (116, false));
             copyScoreButton.setBounds (row.take (58, false));

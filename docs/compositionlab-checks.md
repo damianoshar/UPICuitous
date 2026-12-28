@@ -55,6 +55,7 @@ usage and exit with code 2.
 | `--recent-check` | None |
 | `--reduction-check` | `<fixture.json>` |
 | `--reverse-pitch-check` | `<fixture.json>` |
+| `--rhythm-grid-check` | None |
 | `--score-check` | `<fixture.json>` |
 | `--score-matrix-check` | None |
 | `--screen-colour-check` | None |

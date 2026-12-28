@@ -3691,6 +3691,72 @@ public:
             return;
         }
 
+        if (args.contains ("--rhythm-grid-check"))
+        {
+            using namespace guerrero;
+            auto fixture = makeRealisedScoreFixture();
+            if (! fixture)
+            {
+                setApplicationReturnValue (1);
+                quit();
+                return;
+            }
+            fixture->firstMeasureNumber = 12;
+            fixture->meters = {{0, 4, 4}, {1, 3, 8}};
+            DurationSequence duration;
+            duration.durations = {{1}, {1}, {1}, {1}};
+            fixture->events.erase (std::remove_if (fixture->events.begin(), fixture->events.end(),
+                [] (const auto& event) { return event.voiceId == 1; }), fixture->events.end());
+            const auto realised = realizeThreadToEvents (*fixture, fixture->threads.front().id, {1, {{0, {5, 4, 4, 4}}}},
+                duration, {firstRealisedSequence, {220.0, 60}, {0, 127, InstrumentRangePolicy::Reject}});
+            fixture->events.insert (fixture->events.begin(), realised.events.begin(), realised.events.end());
+
+            upic::GuerreroDocument document;
+            document.setComposition (*fixture);
+            auto lab = std::make_unique<CompositionLabComponent>();
+            lab->setSize (1280, 900);
+            lab->setDocument (&document);
+            auto& view = lab->scoreViewForTest();
+            const auto identity = document.identity();
+            const auto undo = document.undoCount();
+            const auto eventHash = hashEventList (document.composition().events);
+            const auto* button = findLabButton (*lab, "Rhythm grid...");
+            bool ok = realised.success && fixture->validate() && button != nullptr && ! button->getBounds().isEmpty()
+                && view.subdivisionsForMeasure (1, 0) == std::vector<std::uint32_t> {5, 4, 4, 4}
+                && ! lab->setRhythmGridForTest (1, 13, "4 5")
+                && ! lab->setRhythmGridForTest (1, 13, "4 3 6")
+                && ! lab->setRhythmGridForTest (1, 13, "4 33 6")
+                && ! lab->setRhythmGridForTest (1, 11, "4 5 6")
+                && document.identity() == identity && document.undoCount() == undo
+                && lab->setRhythmGridForTest (1, 13, "4, 7, 32")
+                && document.undoCount() == undo + 1
+                && lab->setRhythmGridForTest (1, 13, "4 7 32") && document.undoCount() == undo + 1;
+            const auto address = view.positionForSlot (1, 22);
+            ok = ok && address && address->measure == 1 && address->beat == 1
+                && address->start == RationalBeatTime (9, 2) && address->duration == RationalBeatTime (1, 14)
+                && view.subdivisionsForMeasure (1, 0) == std::vector<std::uint32_t> {5, 4, 4, 4}
+                && view.subdivisionsForMeasure (2, 1) == std::vector<std::uint32_t> {4, 4, 4}
+                && hashEventList (document.composition().events) == eventHash
+                && document.composition().events.front().rhythmicProvenance.has_value();
+            const auto editedIdentity = document.identity();
+            const auto saved = saveComposition (document.composition());
+            const auto loaded = saved.success ? loadComposition (saved.text) : CompositionLoadResult {};
+            ok = ok && loaded.success && document.undo() && document.identity() == identity
+                && document.redo() && document.identity() == editedIdentity;
+            if (loaded.success)
+            {
+                document.setComposition (loaded.composition);
+                lab->refreshFromDocument();
+                ok = ok && document.identity() == editedIdentity
+                    && view.subdivisionsForMeasure (1, 1) == std::vector<std::uint32_t> {4, 7, 32};
+            }
+            std::cout << (ok ? "Rhythm grid: voice isolation, changing meter, inferred beats, slots, validation, reload and history"
+                             : "FAIL rhythm grid edit") << ' ' << realised.error << saved.error << loaded.error << '\n';
+            setApplicationReturnValue (ok ? 0 : 1);
+            quit();
+            return;
+        }
+
         if (args.contains ("--section-navigation-check"))
         {
             using namespace guerrero;

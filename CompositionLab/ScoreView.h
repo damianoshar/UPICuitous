@@ -103,6 +103,7 @@ public:
                                                   std::uint32_t slot) const;
     std::optional<RhythmAddress> positionAtBeat (guerrero::VoiceId voice,
                                                  guerrero::RationalBeatTime time) const;
+    std::vector<std::uint32_t> subdivisionsForMeasure (guerrero::VoiceId voice, std::uint32_t measure) const;
     void moveEditCursor (const RhythmAddress& position);
     std::optional<RhythmAddress> editPosition() const { return editCursor; }
 
@@ -206,6 +207,8 @@ private:
         guerrero::VoiceId voice, std::uint32_t slot,
         std::optional<guerrero::RationalBeatTime> time) const;
     void cacheInferredMesh();
+    std::uint32_t subdivisionCount (const guerrero::RhythmGrid* grid, guerrero::VoiceId voice,
+                                    std::uint32_t measure, std::uint32_t beat) const;
     juce::Rectangle<float> plotArea() const;
     float xForTime (double beats) const;
     float yForPitch (int quarterTone) const;
