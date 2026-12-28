@@ -249,8 +249,9 @@ public:
     bool loadScoreClipboardForTest (const juce::File& file) { return loadScoreClipboard (file); }
     bool copyScoreSelectionForTest() { return copyScoreSelection(); }
     bool pasteScoreAtSlotForTest (guerrero::VoiceId voice, std::uint32_t slot,
-                                  std::optional<int> pitch = {})
-    { return pasteScoreAtSlot (voice, slot, pitch); }
+                                  std::optional<int> pitch = {}, guerrero::RationalBeatTime scale = {1, 1},
+                                  bool retrograde = false, bool invert = false)
+    { return pasteScoreAtSlot (voice, slot, pitch, scale, retrograde, invert); }
     bool selectSecondLayerEventInScoreForTest (int index)
     {
         if (! hasComposition() || index < 0
@@ -413,7 +414,8 @@ private:
     bool loadScoreClipboard (const juce::File& file);
     void showPasteModify();
     bool pasteScoreAtSlot (guerrero::VoiceId voice, std::uint32_t slot,
-                           std::optional<int> pitch);
+                           std::optional<int> pitch, guerrero::RationalBeatTime scale = {1, 1},
+                           bool retrograde = false, bool invert = false);
     void removeSelectedFirstLayerEvents();
     void clearFirstLayerEvents();
     void deleteVoice (int voice);
@@ -491,6 +493,7 @@ private:
     juce::TextButton pasteScoreButton {"Paste"};
     juce::TextButton pasteModifyButton {"Paste modify..."};
     std::vector<guerrero::MusicalEvent> copiedScoreEvents;
+    std::uint64_t scoreClipboardRevision = 0;
     juce::TextButton zoomPitchOutButton {"P -"};
     juce::TextButton zoomPitchInButton {"P +"};
     juce::TextButton resetViewButton {"Reset view"};

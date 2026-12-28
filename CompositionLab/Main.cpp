@@ -7313,6 +7313,29 @@ public:
             }
             lab->undoDocument();
             lab->undoDocument();
+            const auto beforeTransform = document.identity();
+            bool transformOk = ! lab->pasteScoreAtSlotForTest (8, 25, 72, {1, 0}, true, true)
+                && document.identity() == beforeTransform && document.undoCount() == priorUndoCount
+                && lab->pasteScoreAtSlotForTest (8, 25, 72, {3, 2}, true, true);
+            if (transformOk)
+            {
+                const auto& events = document.composition().events;
+                transformOk = events.size() == 7 && document.undoCount() == priorUndoCount + 1
+                    && events[3].startTime == RationalBeatTime (6, 1)
+                    && events[3].duration == RationalBeatTime (3, 4)
+                    && events[3].pitch == QuarterTonePitch {68} && events[3].voiceId == 10
+                    && events[4].isRest() && events[4].startTime == RationalBeatTime (27, 4)
+                    && events[5].isGraceNote() && events[5].pitch == QuarterTonePitch {75}
+                    && events[5].startTime == RationalBeatTime (57, 8)
+                    && events[6].startTime == RationalBeatTime (15, 2)
+                    && events[6].pitch == QuarterTonePitch {64}
+                    && events[6].chord == std::vector<QuarterTonePitch> {{67}, {72}};
+                lab->undoDocument();
+                transformOk = transformOk && document.identity() == beforeTransform;
+            }
+            if (! transformOk)
+                std::cout << "FAIL modified paste scaling, retrograde, inversion or undo\n";
+            ok = ok && transformOk;
             const auto restored = guerrero::saveComposition (document.composition());
             ok = ok && original.success && restored.success && original.text == restored.text
                  && document.undoCount() == priorUndoCount;

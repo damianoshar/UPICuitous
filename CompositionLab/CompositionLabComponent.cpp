@@ -1126,7 +1126,7 @@ CompositionLabComponent::CompositionLabComponent()
     pasteModifyButton.setEnabled (false);
     copyScoreButton.setTooltip ("Copy selected score events");
     pasteScoreButton.setTooltip ("Paste at the chosen voice and slot");
-    pasteModifyButton.setTooltip ("Transpose the copied events to a new pitch as they are pasted");
+    pasteModifyButton.setTooltip ("Transpose, scale, reverse in time or invert the copied events while pasting");
     loadScoreClipboardButton.setTooltip ("Stage notes from a saved Lab composition or handoff");
     loadScoreClipboardButton.onClick = [this] { chooseScoreClipboardFile(); };
     addLab (loadScoreClipboardButton);
@@ -4030,9 +4030,9 @@ bool CompositionLabComponent::copyScoreSelection()
 void CompositionLabComponent::setScoreClipboard (std::vector<guerrero::MusicalEvent> events)
 {
     copiedScoreEvents = std::move (events);
+    ++scoreClipboardRevision;
     pasteScoreButton.setEnabled (! copiedScoreEvents.empty());
-    pasteModifyButton.setEnabled (std::any_of (copiedScoreEvents.begin(), copiedScoreEvents.end(),
-                                               [] (const auto& event) { return ! event.isRest(); }));
+    pasteModifyButton.setEnabled (! copiedScoreEvents.empty());
 }
 
 void CompositionLabComponent::chooseScoreClipboardFile()
@@ -4085,48 +4085,68 @@ void CompositionLabComponent::showPasteModify()
         return;
     const auto pitched = std::find_if (copiedScoreEvents.begin(), copiedScoreEvents.end(),
                                        [] (const auto& event) { return ! event.isRest(); });
-    if (pitched == copiedScoreEvents.end())
-        return;
+    const bool hasPitches = pitched != copiedScoreEvents.end();
     const auto voice = (guerrero::VoiceId) positionVoiceField.getValue();
     const auto slot = (std::uint32_t) positionSlotField.getValue();
     if (! jumpToSlot (voice, slot))
         return;
 
     auto* window = new juce::AlertWindow (
-        "Paste modify", "Set the pitch of the first copied pitched event at the destination.",
+        "Paste modify", "Scale time by a whole number or fraction, such as 3/2. "
+                        "Pitch changes use the first copied pitched event as the anchor.",
         juce::MessageBoxIconType::NoIcon, this);
-    window->addTextEditor ("pitch", juce::String (pitched->pitch->value), "Pitch (quarter tones)");
+    if (hasPitches)
+        window->addTextEditor ("pitch", juce::String (pitched->pitch->value), "Anchor pitch (quarter tones)");
+    window->addTextEditor ("scale", "1", "Time scale");
+    juce::StringArray transforms {"Original order", "Retrograde"};
+    if (hasPitches)
+        transforms.addArray (juce::StringArray {"Pitch inversion", "Retrograde and pitch inversion"});
+    window->addComboBox ("transform", transforms, "Transformation");
+    window->getComboBoxComponent ("transform")->setSelectedId (1, juce::dontSendNotification);
     window->addButton ("Paste", 1, juce::KeyPress (juce::KeyPress::returnKey));
     window->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
     auto safe = juce::Component::SafePointer<CompositionLabComponent> (this);
     auto dialog = juce::Component::SafePointer<juce::AlertWindow> (window);
     auto* openedDocument = document;
     const auto revision = document->revision();
+    const auto copyRevision = scoreClipboardRevision;
     window->enterModalState (true, juce::ModalCallbackFunction::create (
-        [safe, dialog, openedDocument, revision, voice, slot] (int result)
+        [safe, dialog, openedDocument, revision, copyRevision, voice, slot, hasPitches] (int result)
         {
             if (result != 1 || safe == nullptr || dialog == nullptr || ! safe->hasComposition()
-                || safe->document != openedDocument || safe->document->revision() != revision)
+                || safe->document != openedDocument || safe->document->revision() != revision
+                || safe->scoreClipboardRevision != copyRevision)
                 return;
-            const auto text = dialog->getTextEditorContents ("pitch").trim().toStdString();
-            const auto* end = text.data() + text.size();
-            int pitch = 0;
-            const auto parsed = std::from_chars (text.data(), end, pitch);
-            if (parsed.ec != std::errc{} || parsed.ptr != end || pitch < 0)
+            std::optional<int> pitch;
+            if (hasPitches)
             {
-                safe->status.setText ("Enter a non-negative quarter-tone pitch.",
-                                      juce::dontSendNotification);
-                return;
+                std::uint32_t number = 0;
+                if (! readUnsignedNumber (dialog->getTextEditorContents ("pitch"), number)
+                    || number > (std::uint32_t) std::numeric_limits<int>::max())
+                {
+                    safe->status.setText ("Enter a non-negative quarter-tone pitch.",
+                                          juce::dontSendNotification);
+                    return;
+                }
+                pitch = (int) number;
             }
-            safe->pasteScoreAtSlot (voice, slot, pitch);
+            const auto scale = guerrero::rational::parse (dialog->getTextEditorContents ("scale").trim().toStdString());
+            const auto transform = dialog->getComboBoxComponent ("transform")->getSelectedId();
+            safe->pasteScoreAtSlot (voice, slot, pitch, scale, transform == 2 || transform == 4, transform >= 3);
         }), true);
 }
 
 bool CompositionLabComponent::pasteScoreAtSlot (guerrero::VoiceId voice, std::uint32_t slot,
-                                                std::optional<int> pitch)
+                                                std::optional<int> pitch, guerrero::RationalBeatTime scale,
+                                                bool retrograde, bool invert)
 {
     if (! hasComposition() || copiedScoreEvents.empty())
         return false;
+    if (! (guerrero::RationalBeatTime {} < scale))
+    {
+        status.setText ("Enter a positive time scale, such as 1 or 3/2.", juce::dontSendNotification);
+        return false;
+    }
     const auto destination = scoreView.positionForSlot (voice, slot);
     if (! destination)
     {
@@ -4134,14 +4154,15 @@ bool CompositionLabComponent::pasteScoreAtSlot (guerrero::VoiceId voice, std::ui
         return false;
     }
 
-    std::int64_t transpose = 0;
-    if (pitch)
+    std::int64_t pitchOffset = 0;
+    if (pitch || invert)
     {
         const auto firstNote = std::find_if (copiedScoreEvents.begin(), copiedScoreEvents.end(),
                                              [] (const auto& event) { return ! event.isRest(); });
-        if (*pitch < 0 || firstNote == copiedScoreEvents.end())
+        if ((pitch && *pitch < 0) || firstNote == copiedScoreEvents.end())
             return false;
-        transpose = (std::int64_t) *pitch - firstNote->pitch->value;
+        const auto anchor = firstNote->pitch->value;
+        pitchOffset = (std::int64_t) pitch.value_or (anchor) + (invert ? anchor : -anchor);
     }
 
     auto& events = document->composition().events;
@@ -4157,13 +4178,17 @@ bool CompositionLabComponent::pasteScoreAtSlot (guerrero::VoiceId voice, std::ui
     }
 
     const auto sourceStart = copiedScoreEvents.front().startTime;
+    auto sourceEnd = sourceStart;
+    if (retrograde)
+        for (const auto& event : copiedScoreEvents)
+            sourceEnd = std::max (sourceEnd, event.startTime + event.duration);
     const auto sourceVoice = std::min_element (copiedScoreEvents.begin(), copiedScoreEvents.end(),
         [] (const auto& a, const auto& b) { return a.voiceId < b.voiceId; })->voiceId;
     std::vector<guerrero::MusicalEvent> pasted;
     pasted.reserve (copiedScoreEvents.size());
-    const auto shiftPitch = [transpose] (guerrero::QuarterTonePitch& value)
+    const auto transformPitch = [pitchOffset, invert] (guerrero::QuarterTonePitch& value)
     {
-        const auto shifted = value.value + transpose;
+        const auto shifted = pitchOffset + (invert ? -(std::int64_t) value.value : value.value);
         if (shifted < 0 || shifted > std::numeric_limits<std::int32_t>::max())
             return false;
         value.value = (std::int32_t) shifted;
@@ -4172,15 +4197,25 @@ bool CompositionLabComponent::pasteScoreAtSlot (guerrero::VoiceId voice, std::ui
     for (auto event : copiedScoreEvents)
     {
         const auto mappedVoice = (std::uint64_t) voice + (event.voiceId - sourceVoice);
-        event.startTime = destination->start + (event.startTime - sourceStart);
+        const auto offset = retrograde ? sourceEnd - (event.startTime + event.duration)
+                                       : event.startTime - sourceStart;
+        event.startTime = destination->start + offset * scale;
+        event.duration = event.duration * scale;
         if (mappedVoice > (std::uint64_t) std::numeric_limits<int>::max()
-            || ! event.startTime.isValid() || ! (event.startTime + event.duration).isValid()
-            || (event.pitch && ! shiftPitch (*event.pitch))
-            || ! std::all_of (event.chord.begin(), event.chord.end(), shiftPitch))
+            || ! event.startTime.isValid() || ! event.duration.isValid()
+            || ! (event.startTime + event.duration).isValid()
+            || (event.pitch && ! transformPitch (*event.pitch))
+            || ! std::all_of (event.chord.begin(), event.chord.end(), transformPitch))
         {
             status.setText ("The pasted passage would exceed the score's pitch, voice or time limits.",
                             juce::dontSendNotification);
             return false;
+        }
+        if (invert && ! event.chord.empty())
+        {
+            std::reverse (event.chord.begin(), event.chord.end());
+            std::swap (*event.pitch, event.chord.front());
+            std::rotate (event.chord.begin(), event.chord.begin() + 1, event.chord.end());
         }
         event.id = ++lastId;
         event.voiceId = (guerrero::VoiceId) mappedVoice;
@@ -4189,7 +4224,8 @@ bool CompositionLabComponent::pasteScoreAtSlot (guerrero::VoiceId voice, std::ui
         pasted.push_back (std::move (event));
     }
 
-    const juce::String label = pitch ? "Paste modified score events" : "Paste score events";
+    const bool modified = pitch.has_value() || scale != guerrero::RationalBeatTime (1, 1) || retrograde || invert;
+    const juce::String label = modified ? "Paste modified score events" : "Paste score events";
     events.insert (events.end(), pasted.begin(), pasted.end());
     std::stable_sort (events.begin(), events.end(), [] (const auto& a, const auto& b)
     {
