@@ -451,7 +451,6 @@ void UpicEngine::render(const upic::Page& page, double playhead, const std::vect
             //     serial chain: mod_top -> ... -> mod_1 -> carrier. ----
             if (arc.mode == 3)
             {
-                const int ops = (arc.pmOps == 4) ? 4 : 2;
                 const upic::Envelope* idxEnv = (arc.pmIndexEnv > 0)
                     ? findEnv (envs, arc.pmIndexEnv) : e;
                 // v1.33.4 (M21): the PM voice comes from the pool - no map
@@ -459,18 +458,10 @@ void UpicEngine::render(const upic::Page& page, double playhead, const std::vect
                 PmSlot* pslot = pmSlotFor (pmVoices, arc.id);
                 if (pslot == nullptr) pslot = acquirePmSlot (arc.id);
                 if (pslot == nullptr) continue; // the pool is full (impossible in practice)
-                PmVoice& v = pslot->voice;
-                if (! v.prepared) { v.prepare (sampleRate); v.prepared = true; v.ops = ops; }
-                const double fb = juce::jlimit (0.0, 1.0, arc.pmFeedback);
-                // per-stage ratios (ops>=2: carrier uses pmRatio for stage 1)
-                const double r[4] = { 1.0,
-                                      juce::jlimit (0.1,32.0,arc.pmRatio),
-                                      juce::jlimit (0.1,32.0,arc.pmR2),
-                                      juce::jlimit (0.1,32.0,arc.pmR3), } ;
-                const double id[4] = { 0.0,
-                                      juce::jlimit (0.0,20.0,arc.pmIndex),
-                                      juce::jlimit (0.0,20.0,arc.pmI2),
-                                      juce::jlimit (0.0,20.0,arc.pmI3), } ;
+                auto& voice = pslot->voice;
+                const auto settings = upic::phase_modulation::voiceSettings (
+                    arc.pmOps, arc.pmFeedback, arc.pmRatio, arc.pmR2, arc.pmR3,
+                    arc.pmIndex, arc.pmI2, arc.pmI3);
                 const upic::Waveform* carW = findWave (waves, waveformId);
 
                 // v1.33.4 (U6-C): the cursors. The loop walks the samples in
@@ -501,31 +492,7 @@ void UpicEngine::render(const upic::Page& page, double playhead, const std::vect
                     const float idxE = (idxEnv != nullptr ? idxEnv->valueAt (arc.lifeAt (t), iec) : 1.0f);
                     const float edge = edgeFade (t, arcStart, arcEnd);
 
-                    // advance topology (serial): top modulator ... -> carrier
-                    // phases indexed 0=carrier, 1..ops-1 modulators
-                    const int top = ops - 1;
-                    double phTop = v.ph[top] + 2.0 * juce::MathConstants<double>::pi * fb * v.prev[top];
-                    float modTop = std::sin ((float) phTop);
-                    v.prev[top] = modTop;
-                    v.ph[top] += 2.0 * juce::MathConstants<double>::pi * (cFreq * r[top]) * invSr;
-                    float carry = modTop;
-                    for (int k = top - 1; k >= 1; --k)
-                    {
-                        float m = std::sin ((float) (v.ph[k] + (double) id[k+1] * (double) idxE * carry));
-                        carry = m;
-                        v.ph[k] += 2.0 * juce::MathConstants<double>::pi * (cFreq * r[k]) * invSr;
-                    }
-                    const float carPhaseMod = (float) (v.ph[0] + (double) id[1] * (double) idxE * carry);
-                    const float carPhase01 = (carPhaseMod >= 0.0f)
-                        ? (carPhaseMod / (float)(2.0*juce::MathConstants<double>::pi) - std::floor (carPhaseMod / (float)(2.0*juce::MathConstants<double>::pi)))
-                        : 0.0f;
-                    const float osc = (carW != nullptr) ? carW->valueAt (carPhase01) : std::sin (carPhaseMod);
-
-                    v.ph[0] += 2.0 * juce::MathConstants<double>::pi * cFreq * invSr;
-                    for (int k = 0; k < ops; ++k)
-                        while (v.ph[k] >= 2.0 * juce::MathConstants<double>::pi) v.ph[k] -= 2.0 * juce::MathConstants<double>::pi;
-
-                    // 2-op legacy single-mod path unused when ops==2? keep for compat:
+                    const float osc = voice.nextSample (settings, cFreq, invSr, idxE, carW);
 
                     addToMix (n, osc * env * edge * (float) arc.intensity * arc.intensityAt (t, pc) * g);
                 }

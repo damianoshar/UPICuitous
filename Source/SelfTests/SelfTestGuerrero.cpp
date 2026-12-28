@@ -2990,6 +2990,53 @@ void upic::runGuerreroScheduleChecks (SelfTest& t)
         t.check (maxDifference (twoOp, fourOp) > 1.0e-4,
                  "Guerrero renderer: the 4-op chain is not the 2-op approximation");
 
+        // A detuned chain driven through the real arc and event entry points
+        // should agree after accounting for the two mixers' gain stages.
+        constexpr int paritySamples = 256;
+        constexpr double parityRate = 8000.0;
+        upic::Page page;
+        upic::Arc arc;
+        arc.id = 1;
+        arc.mode = 3;
+        arc.waveformId = 7;
+        arc.envelopeId = 9;
+        arc.intensity = 1.0f;
+        arc.pmOps = 4;
+        arc.pmRatio = 1.414;
+        arc.pmR2 = 2.37;
+        arc.pmR3 = 3.13;
+        arc.pmFeedback = 0.13;
+        arc.points = {{0.0, 256.0, 1.0f}, {0.5, 256.0, 1.0f}};
+        page.arcs.push_back (arc);
+
+        upic::GuerreroScheduleSnapshot detunedSchedule;
+        detunedSchedule.generation = 1;
+        detunedSchedule.material = pm4;
+        detunedSchedule.material.pmRatio = arc.pmRatio;
+        detunedSchedule.material.pmR2 = arc.pmR2;
+        detunedSchedule.material.pmR3 = arc.pmR3;
+        detunedSchedule.material.pmFeedback = arc.pmFeedback;
+        detunedSchedule.commands.push_back ({0, 4000, upic::GuerreroCommandKind::NoteOn, 1, 1, 256.0, 1.0f});
+        std::array<float, paritySamples> drawn {}, scheduled {};
+        auto arcEngine = std::make_unique<UpicEngine>();
+        arcEngine->prepare (parityRate, paritySamples);
+        arcEngine->render (page, 0.0, bank.waveforms, bank.envelopes, bank.slots,
+                           drawn.data(), nullptr, paritySamples, 1.0f);
+        upic::GuerreroEventRenderer eventEngine;
+        eventEngine.prepare (parityRate);
+        eventEngine.render (&detunedSchedule, &bank, true, paritySamples, scheduled.data(), nullptr);
+        float parityError = 0.0f, signal = 0.0f;
+        for (int n = 100; n < paritySamples; ++n)
+        {
+            const float eventCarrier = scheduled[(size_t) n] / 0.2f;
+            const float expectedArc = (float) std::tanh (eventCarrier * 0.6) * 0.9f;
+            parityError = std::max (parityError, std::abs (expectedArc - drawn[(size_t) n]));
+            signal = std::max (signal, std::abs (expectedArc));
+        }
+        t.check (parityError < 1.0e-5f && signal > 0.1f,
+                 "PM path parity: drawn arcs and scheduled notes agree for a detuned chain",
+                 juce::String (parityError, 8));
+
         // No index depth: the chain reduces to the bare carrier. The Osc
         // branch is the reference - same carrier, same note, same envelope.
         juce::AudioBuffer<float> bare (2, 100), silentChain (2, 100);

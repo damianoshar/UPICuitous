@@ -25,6 +25,7 @@
 #include "GuerreroImport.h"
 #include "GuerreroSchedule.h"
 #include "ModelSnapshot.h"
+#include "PhaseModulation.h"
 
 #include <array>
 #include <cstddef>
@@ -116,15 +117,9 @@ namespace upic
             // GENDYN (mode 4): one oscillator per voice, created in prepare.
             std::unique_ptr<gendynbridge::GendynOscillator> gendyn;
 
-            // The PM chain: one phase per operator (in radians, as in the
-            // host engine), the feedback's previous output, the per-stage
-            // ratios and the per-stage depths. Index 0 is the carrier.
-            double pmPhase[4] = { 0.0, 0.0, 0.0, 0.0 };
-            double pmPrev[4] = { 0.0, 0.0, 0.0, 0.0 };
-            double pmRatios[4] = { 1.0, 2.0, 2.0, 3.0 };
-            double pmDepths[4] = { 0.0, 1.5, 1.0, 1.0 };
-            double pmFeedback = 0.0;
-            int pmOps = 2;
+            phase_modulation::VoiceState pmVoice;
+            phase_modulation::VoiceSettings pmSettings {};
+            double pmFrequency = 0.0;
             int pmIndexEnvId = 0;
             const upic::Envelope* indexEnvelope = nullptr;
         };
@@ -140,6 +135,7 @@ namespace upic
         std::array<Voice, kMaxVoices> voices {};
         std::unique_ptr<gendynbridge::GendynBackend> gendynBackend;
         double sampleRate = 44100.0;
+        double inverseSampleRate = 1.0 / 44100.0;
         double attackStep = 1.0;
         double releaseStep = 1.0;
 

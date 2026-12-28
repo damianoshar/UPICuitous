@@ -2,6 +2,7 @@
 #include <JuceHeader.h>
 #include "UpicModel.h"
 #include "LivePitch.h"
+#include "PhaseModulation.h"
 #include <map>
 #include <algorithm>
 #include <atomic>
@@ -353,9 +354,8 @@ private:
     static constexpr int kPrebuiltVoices = 64;
 
     struct PhaseSlot { int id = -1; double phase = 0.0; };
-    struct PmVoice { double carPhase = 0.0, modPhase = 0.0, prevModOut = 0.0; double ph[4] = {}; double prev[4] = {}; int ops = 2; bool prepared = false; void prepare(double){} };
     struct SampleSlot { int id = -1; upic::SampleVoice voice; };
-    struct PmSlot { int id = -1; PmVoice voice; };
+    struct PmSlot { int id = -1; upic::phase_modulation::VoiceState voice; };
     struct LiveSlot { int id = -1; upic::LiveShifter shifter; };
 
     std::vector<PhaseSlot> phases;

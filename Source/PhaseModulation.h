@@ -25,6 +25,9 @@
 // The header is free of JUCE on purpose: the description is data, and the
 // data can be checked without a window.
 
+#include <algorithm>
+#include <array>
+#include <cmath>
 #include <vector>
 
 namespace upic::phase_modulation
@@ -75,6 +78,68 @@ namespace upic::phase_modulation
     constexpr double kFeedbackInterval = 0.001;
     constexpr double kFeedbackSkew = 0.4;
     constexpr double kDefaultFeedback = 0.0;
+
+    struct VoiceSettings
+    {
+        int operators;
+        double feedback;
+        std::array<double, 4> ratios;
+        std::array<double, 4> depths;
+    };
+
+    inline VoiceSettings voiceSettings (int operators, double feedback,
+                                        double ratio, double ratio2, double ratio3,
+                                        double index, double index2, double index3) noexcept
+    {
+        return {
+            operators == 4 ? 4 : 2,
+            std::clamp (feedback, kFeedbackMin, kFeedbackMax),
+            {1.0, std::clamp (ratio, kRatioMin, kRatioMax),
+                  std::clamp (ratio2, kRatioMin, kRatioMax),
+                  std::clamp (ratio3, kRatioMin, kRatioMax)},
+            {0.0, std::clamp (index, kIndexMin, kIndexMax),
+                  std::clamp (index2, kIndexMin, kIndexMax),
+                  std::clamp (index3, kIndexMin, kIndexMax)}
+        };
+    }
+
+    struct VoiceState
+    {
+        std::array<double, 4> phase {};
+        std::array<double, 4> feedbackSample {};
+
+        // Advance the serial chain in radians using the drawn voice's
+        // float sine and phase conversion for both forms of playback.
+        template <typename Waveform>
+        float nextSample (const VoiceSettings& settings, double frequency, double inverseSampleRate,
+                          float indexEnvelope, const Waveform* carrier) noexcept
+        {
+            constexpr double twoPi = 6.283185307179586476925286766559;
+            const int top = settings.operators - 1;
+            const double topPhase = phase[top] + twoPi * settings.feedback * feedbackSample[top];
+            const float topOutput = std::sin ((float) topPhase);
+            feedbackSample[top] = topOutput;
+            phase[top] += twoPi * (frequency * settings.ratios[top]) * inverseSampleRate;
+
+            float carry = topOutput;
+            for (int k = top - 1; k >= 1; --k)
+            {
+                carry = std::sin ((float) (phase[k] + settings.depths[k + 1] * (double) indexEnvelope * carry));
+                phase[k] += twoPi * (frequency * settings.ratios[k]) * inverseSampleRate;
+            }
+
+            const float carrierPhase = (float) (phase[0] + settings.depths[1] * (double) indexEnvelope * carry);
+            const float turns = carrierPhase / (float) twoPi;
+            const float phase01 = carrierPhase >= 0.0f ? turns - std::floor (turns) : 0.0f;
+            const float output = carrier != nullptr ? carrier->valueAt (phase01) : std::sin (carrierPhase);
+
+            phase[0] += twoPi * frequency * inverseSampleRate;
+            for (int k = 0; k < settings.operators; ++k)
+                while (phase[k] >= twoPi)
+                    phase[k] -= twoPi;
+            return output;
+        }
+    };
 
     //---------------------------------------------------------------------------
     // The operator counts. The box's item ids are 1 and 2; the counts they
