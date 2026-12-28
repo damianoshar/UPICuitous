@@ -1531,6 +1531,11 @@ static void closeAmpTableEditor (MainComponent& mc)           { mc.closeAmpTable
     {
         mc.durSlider.setValue (seconds, juce::sendNotificationSync);
     }
+    // U7c: the acceleration knob, driven the way a drag drives it.
+    static void editPageWarp (MainComponent& mc, double warp)
+    {
+        mc.warpSlider.setValue (warp, juce::sendNotificationSync);
+    }
     static int pageArcCount (const MainComponent& mc, int page)
     {
         if (page < 0 || page >= (int) mc.pages.size()) return -1;

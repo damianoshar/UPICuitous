@@ -732,5 +732,71 @@ void upic::runSnapshotPublisherChecks (upic::SelfTest& t)
                    "U7b a duration edit is heard without a reload",
                    after.text() + " against " + before.text());
         }
+
+        // U7c: the acceleration knob, the third control in the same card and the
+        // one that is dragged. The host's own rule is that a drag in place is a
+        // continuous handover (MainComponentAudio.cpp:865-867), and the warp needs
+        // no reset to be heard: the block loop re-derives the page's whole time map
+        // from the snapshot's page every block (MainComponentAudio.cpp:1582-1593),
+        // and the playhead it advances is in score time, which a warp does not
+        // move. This control published an ordinary snapshot before it marked, so
+        // the epoch test discarded its own handover and the reload came from the
+        // publisher's policy instead - a dropout on a knob the ear is holding.
+        {
+            auto mc = makeRig();
+            auto& pub = SelfTestAccess::snapshotPublisher (*mc);
+            const auto pageIdx = (size_t) SelfTestAccess::currentPage (*mc);
+            const auto pubsBefore = mc->modelSnapshotPublishCount();
+            const auto epochBefore = SelfTestAccess::document (*mc).epoch();
+
+            SelfTestAccess::editPageWarp (*mc, 0.5);
+
+            const ModelSnapshot* snap = pub.take();
+            check (snap != nullptr && snap->continuous
+                       && mc->modelSnapshotPublishCount() == pubsBefore + 1,
+                   "U7c a warp edit goes out as a continuous handover",
+                   juce::String (mc->modelSnapshotPublishCount() - pubsBefore)
+                       + " publish(es), "
+                       + (snap == nullptr ? juce::String ("no snapshot")
+                             : (snap->continuous ? juce::String ("continuous")
+                                                 : juce::String ("a reload"))));
+            check (snap != nullptr && snap->epoch != epochBefore
+                       && snap->epoch == SelfTestAccess::document (*mc).epoch()
+                       && pageIdx < snap->pages.size()
+                       && std::abs (snap->pages[pageIdx].warp - 0.5) < 1e-9,
+                   "U7c a warp edit reaches the snapshot that sounds",
+                   juce::String ((long long) epochBefore) + " -> "
+                       + (snap == nullptr ? juce::String ("no snapshot")
+                             : juce::String ((long long) snap->epoch) + ", the sounding page at "
+                                 + juce::String (pageIdx < snap->pages.size()
+                                                     ? snap->pages[pageIdx].warp : -99.0, 3)));
+        }
+        {
+            // A drag is the case the continuous bit exists for, so it is measured
+            // as a drag: several ticks, every one of them a handover that sounds
+            // without a reload. One reload in three is still two dropouts short of
+            // the promise, which is why this row counts every tick rather than the
+            // last one.
+            auto mc = makeRig();
+            auto& pub = SelfTestAccess::snapshotPublisher (*mc);
+            const auto pubsBefore = mc->modelSnapshotPublishCount();
+            bool allContinuous = true;
+            const double ticks[3] = { 0.25, 0.5, 0.75 };
+            for (const double w : ticks)
+            {
+                SelfTestAccess::editPageWarp (*mc, w);
+                const ModelSnapshot* snap = pub.take();
+                if (snap == nullptr || ! snap->continuous) allContinuous = false;
+            }
+            const ModelSnapshot* last = pub.take();
+            const auto pageIdx = (size_t) SelfTestAccess::currentPage (*mc);
+            check (allContinuous && last != nullptr
+                       && mc->modelSnapshotPublishCount() == pubsBefore + 3
+                       && pageIdx < last->pages.size()
+                       && std::abs (last->pages[pageIdx].warp - 0.75) < 1e-9,
+                   "U7c a drag of the acceleration knob never reloads the engine",
+                   juce::String (mc->modelSnapshotPublishCount() - pubsBefore)
+                       + " publish(es) across 3 ticks");
+        }
     }
 }

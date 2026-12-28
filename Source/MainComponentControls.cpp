@@ -2437,6 +2437,24 @@ void MainComponent::pushAmbitus()
 }
 
 // The page's acceleration -> the model.
+//
+// U7c: the ambitus's order, for the knob that is held while it changes.
+// publishModelSnapshot stamps the snapshot with the epoch the document holds at
+// that moment (MainComponentAudio.cpp:237-239), so publishing before the mark
+// sent the epoch from before the edit: the handover carried the new warp and the
+// old epoch, and the audio thread decides from the epoch (MainComponentAudio.cpp:869),
+// so it took the numbers without treating them as a change - and then the 30 Hz
+// policy saw the epoch move under it, published again a tick later as an
+// ordinary snapshot, and the fade and engine reset arrived there instead. Not
+// twice the sound: one dropout, from the publisher rather than from the control.
+// Continuous is the host's own rule for exactly this case - "a drag in place
+// swaps the model without the model-change fade/reset, so it sounds while it is
+// drawn" (MainComponentAudio.cpp:865-867) - and this is a drag: the slider opens
+// its gesture on press and closes the command on release (:590-592). A reset
+// would buy nothing anyway. The block loop re-derives the page's whole time map
+// from the snapshot's page every block (MainComponentAudio.cpp:1582-1593 reading
+// snap.pages at :1382), and the playhead it advances is in score time (:1613),
+// which a warp does not move.
 void MainComponent::pushWarp()
 {
     runEdit ("Page acceleration", [this]{
@@ -2446,8 +2464,8 @@ void MainComponent::pushWarp()
                                           upic::frequency_inspector::kMaxWarp,
                                           warpSlider.getValue());
         }
-        publishModelSnapshot();
         markModelChanged();
+        publishModelSnapshot (true);
     });
 }
 
