@@ -56,6 +56,12 @@ else()
 endif()
 
 # --- App ----------------------------------------------------------------
+# Keep MSVC's source and execution character sets aligned with the
+# repository's UTF-8 text.
+if (MSVC)
+    add_compile_options($<$<COMPILE_LANGUAGE:CXX>:/utf-8>)
+endif()
+
 juce_add_gui_app(UPICuitous
     VERSION ${PROJECT_VERSION}
     COMPANY_NAME "UPICuitous"

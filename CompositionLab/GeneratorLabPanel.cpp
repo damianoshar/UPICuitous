@@ -532,10 +532,10 @@ public:
                 juce::roundToInt (((juliaView.juliaReal - source.centreX) / source.span + 0.5) * (source.columns - 1)),
                 juce::roundToInt (((juliaView.juliaImag - source.centreY) / source.verticalSpan + 0.5) * (source.rows - 1))};
             g.setColour (findColour (juce::Label::textColourId));
-            g.drawText (juliaActive ? "Mandelbrot · click to change Julia" : "Julia · click to work here",
+            g.drawText (juce::String (juliaActive ? L"Mandelbrot \u00b7 click to change Julia" : L"Julia \u00b7 click to work here"),
                         comparisonGrid.withY (comparisonGrid.getY() - 18).withHeight (18),
                         juce::Justification::centredLeft);
-            g.drawText (juliaActive ? "Julia · active matrix" : "Mandelbrot · active matrix",
+            g.drawText (juce::String (juliaActive ? L"Julia \u00b7 active matrix" : L"Mandelbrot \u00b7 active matrix"),
                         grid.withY (grid.getY() - 18).withHeight (18),
                         juce::Justification::centredLeft);
             if (juce::Rectangle<int> (source.columns, source.rows).contains (origin))
@@ -817,7 +817,7 @@ private:
         iterationFilter.setEnabled (view.mode != "inverse-julia");
         const auto& range = iterationRanges[view.mode == "julia" ? 1 : 0];
         iterationFilter.setButtonText (range.enabled && iterationFilter.isEnabled()
-            ? "Iterations " + juce::String (range.first) + "–" + juce::String (range.last)
+            ? "Iterations " + juce::String (range.first) + juce::String::charToString (0x2013) + juce::String (range.last)
             : juce::String ("Iteration filter"));
         zoom.setEnabled (picked && inRange && (view.span > 0.01 || matrix.verticalSpan > 0.01));
         zoomOut.setEnabled (view.span < 6.0 || matrix.verticalSpan < 6.0);
@@ -852,31 +852,33 @@ private:
         saveCloud.setEnabled (hasCloud);
         const auto mode = view.mode == "mandelbrot" ? "Mandelbrot"
                           : view.mode == "julia" ? "Julia" : "Inverse Julia";
-        const auto filter = view.filterClass < 0 ? juce::String()
-                                                 : " · Class " + juce::String (view.filterClass);
-        juce::String message = juce::String (mode) + filter;
+        const juce::String separator (L" \u00b7 ");
+        juce::String message (mode);
+        if (view.filterClass >= 0)
+            message << separator << "Class " << view.filterClass;
         if (! view.paletteIds.isEmpty())
-            message << " · Palette " << view.paletteIds.joinIntoString (", ");
+            message << separator << "Palette " << view.paletteIds.joinIntoString (", ");
         else if (view.filterPalette >= 0)
-            message << " · Palette " << view.filterPalette;
+            message << separator << "Palette " << view.filterPalette;
         if (! pendingArea.isEmpty())
-            message << " · " << pendingArea.getWidth() << " × " << pendingArea.getHeight() << " cells";
+            message << separator << pendingArea.getWidth() << juce::String (L" \u00d7 ")
+                    << pendingArea.getHeight() << " cells";
         else if (picked)
         {
-            message << " · " << juce::String (x, 5) << ", " << juce::String (y, 5)
-                    << " · " << (sample.sourceClass < 0 ? juce::String ("Background")
+            message << separator << juce::String (x, 5) << ", " << juce::String (y, 5)
+                    << separator << (sample.sourceClass < 0 ? juce::String ("Background")
                                                           : "Class " + juce::String (sample.sourceClass));
             if (sample.sourceClass >= 0)
-                message << " · RGB #" << juce::String::toHexString ((int) (sample.sourceRgb & 0x00ffffffu))
+                message << separator << "RGB #" << juce::String::toHexString ((int) (sample.sourceRgb & 0x00ffffffu))
                                                  .paddedLeft ('0', 6).toUpperCase();
             if (usesPalette)
-                message << " · Palette ID " << sample.paletteIndex;
+                message << separator << "Palette ID " << sample.paletteIndex;
         }
         else if (view.mode == "julia" && ! comparisonGrid.isEmpty())
-            message << " · c = (" << juce::String (view.juliaReal, 5) << ", "
+            message << separator << "c = (" << juce::String (view.juliaReal, 5) << ", "
                     << juce::String (view.juliaImag, 5) << ")";
         else
-            message << " · Select a cell or drag an area";
+            message << separator << "Select a cell or drag an area";
         details.setText (message, juce::dontSendNotification);
     }
 
@@ -3401,12 +3403,12 @@ void GeneratorLabPanel::showGrammarModels()
     menu.addSubMenu ("Load model", load, ! grammarModels.empty());
     menu.addSubMenu ("Remove model", remove, ! grammarModels.empty());
     menu.addSeparator();
-    menu.addItem ("Save L-system settings…", [safe]
+    menu.addItem (juce::String (L"Save L-system settings\u2026"), [safe]
     {
         if (safe != nullptr && safe->selectedId() == "l-system")
             safe->chooseGeneratorSettingsFile (true);
     });
-    menu.addItem ("Load L-system settings…", [safe]
+    menu.addItem (juce::String (L"Load L-system settings\u2026"), [safe]
     {
         if (safe != nullptr && safe->selectedId() == "l-system")
             safe->chooseGeneratorSettingsFile (false);
@@ -4133,12 +4135,12 @@ void GeneratorLabPanel::showGeneratorSettingsMenu()
     const auto safe = juce::Component::SafePointer<GeneratorLabPanel> (this);
     const auto id = selectedId();
     juce::PopupMenu menu;
-    menu.addItem ("Save settings…", [safe, id]
+    menu.addItem (juce::String (L"Save settings\u2026"), [safe, id]
     {
         if (safe != nullptr && safe->selectedId() == id)
             safe->chooseGeneratorSettingsFile (true);
     });
-    menu.addItem ("Load settings…", [safe, id]
+    menu.addItem (juce::String (L"Load settings\u2026"), [safe, id]
     {
         if (safe != nullptr && safe->selectedId() == id)
             safe->chooseGeneratorSettingsFile (false);

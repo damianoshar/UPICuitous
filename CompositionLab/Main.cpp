@@ -3944,7 +3944,7 @@ public:
                 last->setValue (end);
                 apply->onClick();
                 return rejected && editRange->getButtonText()
-                    == "Iterations " + juce::String (start) + "–" + juce::String (end);
+                    == "Iterations " + juce::String (start) + juce::String::charToString (0x2013) + juce::String (end);
             };
             rangesOk = rangesOk && editWorkRange (2, 2, true)
                  && settingsPanel.previewHashForTest() == mandelbrot.provenance.outputHash
@@ -7881,6 +7881,11 @@ private:
                "choosing a destination voice disables sequential voice remapping");
 
         auto& view = lab->scoreViewForTest();
+        const auto ellipsis = juce::String::charToString (0x2026);
+        check (findLabButton (*lab, "Score view" + ellipsis) != nullptr
+                   && findLabButton (*lab, "Instruments" + ellipsis) != nullptr,
+               "score view controls do not decode their UTF-8 labels");
+
         auto* segments = dynamic_cast<juce::ToggleButton*> (findLabButton (*lab, "Segments"));
         check (segments != nullptr && segments->getToggleState(), "the Segments switch starts enabled");
         if (segments != nullptr)

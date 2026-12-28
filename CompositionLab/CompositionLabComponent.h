@@ -528,8 +528,8 @@ private:
     juce::TextButton seeDataButton { "See data..." };
     std::uint32_t selectedSystemId = 0;
     juce::ComboBox colourBox;
-    juce::TextButton editInstrumentsButton {"Instruments…"};
-    juce::TextButton redrawScoreButton {"Score view…"};
+    juce::TextButton editInstrumentsButton {juce::String (L"Instruments\u2026")};
+    juce::TextButton redrawScoreButton {juce::String (L"Score view\u2026")};
     juce::ComboBox recentBox;
     juce::Label status;
     ScoreView scoreView;

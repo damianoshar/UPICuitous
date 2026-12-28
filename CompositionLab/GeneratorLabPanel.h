@@ -257,8 +257,8 @@ private:
     juce::TextButton lSystemWorkButton {"Work L-system..."};
     juce::TextButton lSystemCopyButton {"Copy for paste"};
     juce::TextButton captureGraftButton {"From Campos..."};
-    juce::TextButton seeGraftButton {"See graft…"};
-    juce::TextButton generatorSettingsButton {"Settings…"};
+    juce::TextButton seeGraftButton {juce::String (L"See graft\u2026")};
+    juce::TextButton generatorSettingsButton {juce::String (L"Settings\u2026")};
     juce::TextButton saveGrammarButton {"Save resulting text..."};
     juce::Label grammarReport;
     juce::TextButton saveObjectButton {"Save 3D object..."};
@@ -279,7 +279,7 @@ private:
     std::vector<ParamRow> rows;
     compositionlab::ui::LabChoiceField matrixPresetField {"Matrix preset"};
     juce::TextButton runButton {"Refresh preview"};
-    juce::TextButton replayButton {"Saved generations…"};
+    juce::TextButton replayButton {juce::String (L"Saved generations\u2026")};
     juce::TextButton sendButton {"Send to document"};
     juce::TextButton clearButton {"Clear preview"};
     juce::TextButton cancelButton {"Cancel"};
