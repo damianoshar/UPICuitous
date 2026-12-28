@@ -3125,6 +3125,21 @@ void MainComponent::bindWorkspacePages()
         all.push_back (c.get());
     workspace.setCanvases (all);
 
+    // U8: the band over the canvases is the piece, in the order the piece
+    // carries it. It is read from the same vector the canvases are bound to
+    // just below, so a page added, duplicated or dropped is on the axis the
+    // moment the model says so - and the band keeps no pointer into that
+    // vector, so the vector moving cannot leave it stale.
+    std::vector<double> pieceSeconds;
+    pieceSeconds.reserve (pages.size());
+    for (const auto& p : pages) pieceSeconds.push_back (p.durationSec);
+    workspace.setPieceDurations (pieceSeconds);
+    // the same playhead the canvases read, so the band cannot drift from the
+    // page that makes the sound
+    workspace.setPlayheadSource ([this]{ return transportActive()
+                                             ? playheadPublished.load (std::memory_order_relaxed)
+                                             : playheadSec; });
+
     for (int i = 0; i < workspace.canvasCount(); ++i)
     {
         auto* ed = workspace.canvas (i);

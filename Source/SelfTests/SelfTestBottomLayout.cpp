@@ -617,6 +617,12 @@ void upic::runBottomLayoutCharacterizationChecks (upic::SelfTest& t)
 
         auto* c0 = SelfTestAccess::workspaceCanvas (mc, 0);
         auto* c1 = SelfTestAccess::workspaceCanvas (mc, 1);
+        // U8: the piece's band sits above them, so the area is tiled by band +
+        // canvases. The tiling itself is unchanged - same width, same split, no
+        // gap, no overlap - and the band's rect is pinned rather than assumed.
+        // It travels into the same space the app places the canvases in, because
+        // the band is the workspace's own child and they are not.
+        const auto band = SelfTestAccess::workspaceOverviewBounds (mc).translated (ws.getX(), ws.getY());
         bool canvasesOk = c0 != nullptr && c1 != nullptr
                        && c0->isVisible() && c1->isVisible();
         if (canvasesOk)
@@ -624,15 +630,21 @@ void upic::runBottomLayoutCharacterizationChecks (upic::SelfTest& t)
             const auto a = c0->getBounds();
             const auto b = c1->getBounds();
             canvasesOk = ! a.isEmpty() && ! b.isEmpty()
-                       && a.getX() == ws.getX() && a.getY() == ws.getY()
-                       && a.getHeight() == ws.getHeight()
+                       && a.getX() == ws.getX()
+                       && a.getY() == ws.getY() + band.getHeight()
+                       && a.getHeight() == ws.getHeight() - band.getHeight()
                        && a.getRight() == b.getX()
                        && b.getRight() == ws.getRight()
-                       && b.getHeight() == ws.getHeight();
+                       && b.getHeight() == a.getHeight()
+                       && band.getX() == ws.getX() && band.getY() == ws.getY()
+                       && band.getWidth() == ws.getWidth()
+                       && band.getBottom() == a.getY()
+                       && band.getHeight() == TableauStrip::kIdealHeight;
         }
         check (canvasesOk, "R1.2 the workspace canvases tile its area",
                c0 != nullptr && c1 != nullptr
                  ? c0->getBounds().toString() + " / " + c1->getBounds().toString()
+                       + " / band " + band.toString()
                  : juce::String ("missing canvas"));
 
         SelfTestAccess::setWorkspaceSplit (mc, 0.3);

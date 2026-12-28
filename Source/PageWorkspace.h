@@ -2,6 +2,7 @@
 #include <JuceHeader.h>
 #include <vector>
 #include "ScoreEditor.h"
+#include "Tableau.h"
 #include "WindowTheme.h"
 
 //==============================================================================
@@ -19,6 +20,12 @@
 // playhead, and the workspace only arranges them and says which one is
 // playing.
 //
+// U8 added one thing to it: the piece as a band across the top, so the pages
+// are visible as parts of one continuous surface rather than as a row of
+// windows. That band is a view too - it owns nothing, takes no clicks, and
+// reads the transport the way a canvas does. The canvases keep their own zoom
+// and scroll; the band is the piece's axis, which has neither.
+//
 // The layout travels with the piece ("workspace": {pages, split}), so a
 // piece that was arranged on four canvases opens the same way.
 //==============================================================================
@@ -32,6 +39,8 @@ public:
     {
         // the workspace never takes the mouse away from the canvases
         setInterceptsMouseClicks (false, false);
+        addAndMakeVisible (overview);
+        overview.setVisible (false);   // until the app says how long the piece is
     }
 
     // The canvases, side by side. They belong to the app (the first one is
@@ -76,6 +85,33 @@ public:
 
     int getActivePage() const { return activePage; }
 
+    // U8: the piece, as one band over the canvases. The app knows the pages'
+    // lengths; the workspace neither measures nor stores them, it only hands
+    // them to the band and keeps room for it above the canvases.
+    void setPieceDurations (const std::vector<double>& seconds)
+    {
+        overview.setDurations (seconds);
+        const bool show = ! seconds.empty();
+        if (show != showOverview)
+        {
+            showOverview = show;
+            resized();
+        }
+        overview.setVisible (show);
+    }
+
+    /** The transport's playhead, in the playing page's seconds. */
+    void setPlayheadSource (std::function<double()> source)
+    {
+        overview.setLocalTimeSource (std::move (source));
+    }
+
+    TableauStrip& getOverview() { return overview; }
+    const TableauStrip& getOverview() const { return overview; }
+
+    /** The room the band takes off the top of the canvas area. */
+    int overviewHeight() const { return showOverview ? TableauStrip::kIdealHeight : 0; }
+
     // The canvas that shows the active page (-1 when it is not shown).
     int activeCanvas() const
     {
@@ -92,6 +128,10 @@ public:
         const int active = activeCanvas();
         const juce::String caption = juce::String ("playing page ")
                                     + juce::String (activePage + 1);
+        // The band marks the page by its place in the piece, not by which
+        // canvas happens to show it, so it is updated here rather than from
+        // activeCanvas().
+        overview.setPlayingPage (activePage);
         for (int i = 0; i < (int) canvases.size(); ++i)
             if (auto* c = canvases[(size_t) i])
                 c->setWorkspaceMarked (i == active, caption);
@@ -102,6 +142,7 @@ public:
     {
         for (auto* c : canvases)
             if (c != nullptr) c->setWorkspaceMarked (false);
+        overview.setPlayingPage (-1);
     }
 
     // The split: the first canvas's share of the width (0.2..0.8).
@@ -118,7 +159,7 @@ public:
     {
         const int n = (int) canvases.size();
         if (n <= 0 || index < 0 || index >= n) return {};
-        const auto area = getLocalBounds();
+        const auto area = getLocalBounds().withTrimmedTop (overviewHeight());
         if (n == 1) return area;
 
         const int firstWidth = juce::roundToInt ((double) area.getWidth() * split);
@@ -135,6 +176,8 @@ public:
 
     void resized() override
     {
+        const auto area = getLocalBounds();
+        overview.setBounds (area.withHeight (TableauStrip::kIdealHeight));
         repaint();
     }
 
@@ -149,10 +192,13 @@ public:
     // (Source/Piece.h) - the app captures it there, so the piece and the
     // worker thread that writes it agree.
 
-private:    std::vector<ScoreEditor*> canvases;
+private:
+    std::vector<ScoreEditor*> canvases;
     std::vector<int> pageOf;
     int activePage = 0;
     double split = 0.5;
+    TableauStrip overview;
+    bool showOverview = false;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PageWorkspace)
 };

@@ -1370,6 +1370,11 @@ struct SelfTestAccess
     static juce::Rectangle<int> voiceLabelBounds (const MainComponent& mc)      { return mc.voiceLab.getBounds(); }
     static juce::Rectangle<int> arcListPanelBounds (const MainComponent& mc)    { return mc.arcListPanel.getBounds(); }
     static juce::Rectangle<int> workspaceBounds (const MainComponent& mc)       { return mc.workspace.getBounds(); }
+    // U8: the piece's band, which takes its room off the top of that area.
+    static juce::Rectangle<int> workspaceOverviewBounds (const MainComponent& mc)
+    {
+        return mc.workspace.getOverview().getBounds();
+    }
     static juce::Rectangle<int> workspaceSplitterBounds (const MainComponent& mc)
     {
         return mc.workspaceSplitter.getBounds();

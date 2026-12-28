@@ -12,6 +12,8 @@
 #include "../UpicTheme.h"
 #include "../ArcListPanel.h"   // U12: the page listing
 #include "../MainComponent.h"  // U12: the sheet the listing and the drawing print on
+#include "../PageWorkspace.h"  // U8: the band lives above the workspace's canvases
+#include "../Tableau.h"        // U8: the piece as one continuous surface
 
 #include <cmath>
 #include <cstdint>
@@ -2287,5 +2289,194 @@ void upic::runScoreRenderChecks (SelfTest& t)
                     + juce::String ((double) afterBook / (1024.0 * 1024.0), 1) + " MB, "
                     + juce::String ((double) pdf.getSize() / 1024.0, 1) + " kB of file");
 #endif
+    }
+
+    // ------------------------------------------------------------ U8: the tableau
+    //
+    // The piece has never had a length. Every view asks one page how long it
+    // is; nothing asked the piece. U8's kernel is that question and the two
+    // that follow it - which page a moment of the piece falls in, and where
+    // that moment is on the screen - and the band is the first thing that draws
+    // them. These checks are the whole of the fidelity claim: the surface is
+    // continuous, the joins are said, and a moment keeps its place when it
+    // leaves the page it started in.
+    {
+        using upic::tableau::Tableau;
+
+        Tableau tb;
+        tb.setDurations ({ 12.0, 8.0, 5.0 });
+        check (tb.pageCount () == 3 && std::abs (tb.durationSec() - 25.0) < 1e-9,
+               "U8 the pages add up to one length",
+               juce::String (tb.pageCount ()) + " page(s), " + juce::String (tb.durationSec (), 2) + " s");
+
+        check (std::abs (tb.pageStartSec (1) - 12.0) < 1e-9
+                   && std::abs (tb.pageEndSec (2) - 25.0) < 1e-9,
+               "U8 a page begins where the piece says",
+               "page 2 at " + juce::String (tb.pageStartSec (1), 2)
+                   + " s, page 3 ends at " + juce::String (tb.pageEndSec (2), 2) + " s");
+
+        const auto early = tb.placementOf (3.0);
+        check (early.page == 0 && std::abs (early.localSec - 3.0) < 1e-9 && early.inside,
+               "U8 a moment says which page it is in",
+               "t=3 -> page " + juce::String (early.page + 1) + ", "
+                   + juce::String (early.localSec, 2) + " s into it");
+
+        const auto join = tb.placementOf (12.0);
+        check (join.page == 1 && std::abs (join.localSec) < 1e-9,
+               "U8 a join belongs to the page it opens",
+               "t=12 -> page " + juce::String (join.page + 1) + " at "
+                   + juce::String (join.localSec, 3) + " s");
+
+        const auto last = tb.placementOf (25.0);
+        check (last.page == 2 && std::abs (last.localSec - 5.0) < 1e-9 && last.inside,
+               "U8 the last page holds the piece's end",
+               "t=25 -> page " + juce::String (last.page + 1) + ", "
+                   + juce::String (last.localSec, 2) + " s in");
+
+        const auto past = tb.placementOf (26.0);
+        check (! past.inside && past.page == 2 && std::abs (past.localSec - 5.0) < 1e-9,
+               "U8 a moment past the piece is said past",
+               "t=26 inside=" + juce::String (past.inside ? "yes" : "no"));
+
+        double worst = 0.0;
+        for (double t = 0.0; t <= 25.0001; t += 0.25)
+        {
+            const auto pl = tb.placementOf (t);
+            worst = std::max (worst, std::abs (tb.pieceTime (pl.page, pl.localSec) - t));
+        }
+        check (worst < 1e-9, "U8 out of the piece into a page and back is the same moment",
+               juce::String (worst, 12) + " s adrift over 101 moments");
+
+        Tableau thin;
+        thin.setDurations ({ 10.0, 0.0, 10.0 });
+        check (std::abs (thin.durationSec () - 20.0) < 1e-9
+                   && thin.placementOf (10.0).page == 2 && thin.joinTimes ().size () == 1,
+               "U8 a page of no length takes no time and no join",
+               juce::String (thin.durationSec (), 1) + " s, "
+                   + juce::String ((int) thin.joinTimes ().size ()) + " join(s) of 2 boundaries");
+
+        const auto across = tb.pagesBetween (11.0, 21.0);
+        check (across.size () == 3 && across.front () == 0 && across.back () == 2,
+               "U8 a span names every page it runs over",
+               juce::String ((int) across.size ()) + " page(s) from 11 s to 21 s");
+
+        const auto insideOne = tb.pagesBetween (13.0, 14.0);
+        check (insideOne.size () == 1 && insideOne.front () == 1,
+               "U8 a span inside a page names one page",
+               juce::String ((int) insideOne.size ()) + " page");
+
+        Tableau bare;
+        check (bare.pageCount () == 0 && bare.durationSec () == 0.0
+                   && bare.placementOf (1.0).page == -1 && ! bare.placementOf (1.0).inside
+                   && std::isfinite (bare.timeToX (1.0, 0.0f, 100.0f)),
+               "U8 no pages is a piece of no length, not a broken axis",
+               juce::String (bare.durationSec (), 1) + " s, placement "
+                   + juce::String (bare.placementOf (1.0).page));
+
+        const float zoomed = tb.timeToX (9.0, 10.0f, 400.0f, 4.0, 5.0);
+        check (std::abs (tb.xToTime (zoomed, 10.0f, 400.0f, 4.0, 5.0) - 9.0) < 1e-6,
+               "U8 the axis round-trips through pixels at a zoom and a scroll",
+               juce::String (zoomed, 1) + " px back to "
+                   + juce::String (tb.xToTime (zoomed, 10.0f, 400.0f, 4.0, 5.0), 3) + " s");
+
+        // ---- the band, seen
+        const juce::Colour headInk = juce::Colour (upic::score_chrome_theme::look().playhead);
+        const juce::Colour joinInk = juce::Colour (upic::score_grid_theme::look().strongLine);
+        const juce::Colour markInk = juce::Colour (upic::score_chrome_theme::look().workspaceMark);
+
+        auto paintOf = [] (juce::Component& c) {
+            juce::Image img (juce::Image::RGB, std::max (1, c.getWidth ()),
+                             std::max (1, c.getHeight ()), true);
+            juce::Graphics g (img);
+            c.paint (g);
+            return img;
+        };
+
+        TableauStrip strip;
+        strip.setSize (300, TableauStrip::kIdealHeight);
+        strip.setDurations ({ 10.0, 10.0 });
+        strip.setPlayingPage (0);
+        double head = 0.0;
+        strip.setLocalTimeSource ([&head]{ return head; });
+        head = 15.0;   // the transport's own read-out, past the page it was on
+        const auto plot = strip.plotRect();
+        const float px = strip.playheadX();
+        check (px > plot.getX () + plot.getWidth () * 0.65f && px <= plot.getRight (),
+               "U8 the band keeps a moment in the page it crossed into",
+               "the canvas would drop this playhead (ScoreRenderer.cpp:903); the band put it at "
+                   + juce::String (px, 1) + " px of " + juce::String (plot.getWidth (), 0) + " px");
+
+        const juce::Image seen = paintOf (strip);
+        const int midY = (int) ((plot.getY () + plot.getBottom ()) * 0.5f);
+        check (at (seen, (int) px, midY) == headInk,
+               "U8 the band paints the moment where it placed it",
+               "pixel at " + juce::String ((int) px) + "," + juce::String (midY));
+
+        const auto joins = strip.joinXs ();
+        check (joins.size () == 1 && at (seen, (int) joins[0], (int) plot.getY () + 2) == joinInk,
+               "U8 the join between two pages is drawn once, on the axis",
+               juce::String ((int) joins.size ()) + " join(s) for 2 pages, at "
+                   + (joins.empty () ? juce::String ("nowhere") : juce::String (joins[0], 1)) + " px");
+
+        check (countColour (seen, markInk) > 0,
+               "U8 the page the transport plays is marked on the band",
+               juce::String (countColour (seen, markInk)) + " px of the workspace's own mark");
+
+        TableauStrip empty;
+        empty.setSize (300, TableauStrip::kIdealHeight);
+        const juce::Image blank = paintOf (empty);
+        check (countColour (blank, headInk) == 0 && countColour (blank, joinInk) == 0,
+               "U8 a band with no piece paints a surface and no axis",
+               juce::String (countColour (blank, headInk)) + " head, "
+                   + juce::String (countColour (blank, joinInk)) + " join px");
+
+        // The band drives its own repaints off the transport, so it has to stop
+        // when it has no room: the workspace collapses to an empty rect when it
+        // is closed, and a message-thread wake-up is a cost the app pays. A bare
+        // component is born invisible, and the strips above were sized in order
+        // to be painted, so this asks about its own.
+        TableauStrip roomless;
+        roomless.setVisible (true);
+        const bool roomlessAsked = roomless.isTimerRunning ();
+        roomless.setSize (300, TableauStrip::kIdealHeight);
+        const bool sizedAsked = roomless.isTimerRunning ();
+        roomless.setSize (0, 0);
+        const bool shrunkAsked = roomless.isTimerRunning ();
+        check (! roomlessAsked && sizedAsked && ! shrunkAsked,
+               "U8 a band asks for repaints only while it has a size",
+               juce::String (roomlessAsked ? "asked" : "quiet") + " shown with no room, "
+                   + (sizedAsked ? "asked" : "quiet") + " at 300x"
+                   + juce::String (TableauStrip::kIdealHeight) + ", "
+                   + (shrunkAsked ? "still asked" : "quiet") + " once shrunk");
+
+        strip.setVisible (true);
+        const bool stripAsked = strip.isTimerRunning ();
+        strip.setSize (0, 0);
+        check (stripAsked && ! strip.isTimerRunning (),
+               "U8 a band with no room stops asking",
+               juce::String (stripAsked ? "asked" : "quiet") + " painted at 300x"
+                   + juce::String (TableauStrip::kIdealHeight) + ", "
+                   + (strip.isTimerRunning () ? "still asking" : "quiet") + " at "
+                   + juce::String (strip.getWidth ()) + "x" + juce::String (strip.getHeight ()));
+
+        // ---- the room it takes
+        PageWorkspace ws;
+        ws.setSize (800, 400);
+        const std::vector<ScoreEditor*> two (2, nullptr);
+        ws.setCanvases (two);
+        ws.setPieceDurations ({ 5.0, 5.0 });
+        const auto firstCanvas = ws.boundsForCanvas (0);
+        check (firstCanvas.getY () == TableauStrip::kIdealHeight
+                   && ws.getOverview().getWidth () == 800
+                   && ws.getOverview().getHeight () == TableauStrip::kIdealHeight,
+               "U8 the band takes its room from above the canvases, not out of them",
+               "canvas top at " + juce::String (firstCanvas.getY ()) + " px, band "
+                   + juce::String (ws.getOverview().getWidth ()) + "x"
+                   + juce::String (ws.getOverview().getHeight ()));
+
+        ws.setPieceDurations ({});
+        check (ws.boundsForCanvas (0).getY () == 0,
+               "U8 a workspace with no piece gives the room back",
+               "canvas top at " + juce::String (ws.boundsForCanvas (0).getY ()) + " px");
     }
 }

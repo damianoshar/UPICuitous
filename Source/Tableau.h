@@ -1,0 +1,368 @@
+#pragma once
+
+//==============================================================================
+// U8: the tableau - the piece as one continuous surface.
+//
+// The UPIC did not hand you a stack of pages to flip through. A page was a
+// macroform - a set of arcs - and the pages were joined into one continuous
+// drawing surface, because the early machines had no mixing: a piece had to be
+// constructible and visible end to end on the tableau (Nelson ~:170;
+// ZKM-Robindoré :403). This clone grew `Page` as the unit instead: each page is
+// its own model, its own loop and its own render unit, and the workspace (WP9)
+// puts two to four of them side by side, each with its own zoom and its own
+// scroll. That is a row of windows, not a surface.
+//
+// U8's cheap version is a view, and this header is its arithmetic and nothing
+// else. `Tableau` holds the pages' lengths and answers the two questions a
+// continuous axis raises: where a moment of the piece falls (which page, and
+// how far into it) and where a moment of the piece is on the screen. It owns no
+// page, no transport and no clock, and it writes nothing: the piece stays
+// page-based and the join stays where the model has it.
+//
+// The arithmetic is separated from the drawing because of M9 (musical time:
+// beats, a ruler). A continuous surface built directly on a seconds-only axis
+// would have to be migrated twice; here the axis is decided in one place, and
+// `ScoreCoordinateMapper` (Source/ScoreCoordinateMapper.h) keeps its per-page
+// mapping untouched - the tableau reads the piece the way the canvas reads a
+// page, and neither reaches into the other.
+//
+// `TableauStrip` is the view: one band, every page of the piece end to end, the
+// joins marked, the page the transport plays outlined the way the workspace
+// outlines the canvas that shows it, and the playhead placed by the piece
+// rather than clipped to the page it started in. Clipping is what the canvas
+// does today (`ScoreRenderer.cpp:903`): a playhead outside the page simply
+// disappears. A band on a tableau cannot afford that, because the whole point
+// of the tableau is that the next page is in sight.
+//
+// The strip is deliberately read-only. It takes the mouse away from nothing
+// (like the workspace, it intercepts no clicks), so no gesture here can edit a
+// page: what it adds is a place to see the piece, not a second way to change
+// it.
+//==============================================================================
+
+#include <JuceHeader.h>
+
+#include <algorithm>
+#include <functional>
+#include <vector>
+
+#include "CanvasTheme.h"
+#include "ScoreChromeTheme.h"
+#include "ScoreGridTheme.h"
+
+namespace upic::tableau
+{
+    /** Where a moment of the piece falls. */
+    struct Placement
+    {
+        int page = -1;            // the page it lands in (-1 when there is none)
+        double localSec = 0.0;    // how far into that page
+        bool inside = false;      // the moment is within the piece at all
+    };
+
+    /** The piece's continuous time surface, as far as a view needs it.
+        A value: the pages' lengths in, the answers out, and nothing owned. */
+    class Tableau
+    {
+    public:
+        Tableau() = default;
+
+        /** The pages, in order, as seconds. A negative length is taken as no
+            length: a page that has not been timed yet is empty, not a way to
+            make the surface run backwards. */
+        void setDurations (const std::vector<double>& seconds)
+        {
+            lengths.clear();
+            starts.clear();
+            starts.push_back (0.0);
+            for (const auto d : seconds)
+            {
+                const double len = (d > 0.0) ? d : 0.0;
+                lengths.push_back (len);
+                starts.push_back (starts.back() + len);
+            }
+        }
+
+        int pageCount() const { return (int) lengths.size(); }
+
+        double pageDurationSec (int i) const { return valueAt (lengths, i, 0.0); }
+
+        /** Where a page begins on the piece's own axis. */
+        double pageStartSec (int i) const { return valueAt (starts, clamp (i, 0, (int) starts.size() - 1), 0.0); }
+
+        double pageEndSec (int i) const { return pageStartSec (i) + pageDurationSec (i); }
+
+        /** The whole piece, which is the one number this clone never had: no
+            page asks it and no view drew it. */
+        double durationSec() const { return starts.empty() ? 0.0 : starts.back(); }
+
+        // -- the piece's time -> a page --------------------------------------
+        /** A page owns the time from its own join up to the next one, so the
+            join belongs to the page it opens rather than the page it closes,
+            and the last page holds the piece's end as well as its start. */
+        Placement placementOf (double t) const
+        {
+            Placement p;
+            if (lengths.empty()) return p;
+            const double total = durationSec();
+            p.inside = (t >= 0.0 && t <= total);
+            const double at = juce::jlimit (0.0, total, t);
+            int i = (int) (std::upper_bound (starts.begin(), starts.end(), at) - starts.begin()) - 1;
+            i = clamp (i, 0, (int) lengths.size() - 1);
+            p.page = i;
+            p.localSec = at - starts[(size_t) i];
+            return p;
+        }
+
+        /** The way back: a page and a time inside it, as the piece's time. */
+        double pieceTime (int page, double localSec) const
+        {
+            if (lengths.empty()) return 0.0;
+            return juce::jlimit (0.0, durationSec(), pageStartSec (page) + localSec);
+        }
+
+        /** Every page a span of the piece runs over, in order. This is the
+            shape of the fidelity gap made countable: UPIC let a drawing cross
+            a join, and here the crossing shows up as the pages a moment spans,
+            while an arc still belongs to one page (`arcOfOnePage`, and the
+            model behind it). */
+        std::vector<int> pagesBetween (double t0, double t1) const
+        {
+            std::vector<int> out;
+            if (lengths.empty()) return out;
+            const double total = durationSec();
+            const double a = juce::jlimit (0.0, total, juce::jmin (t0, t1));
+            const double b = juce::jlimit (0.0, total, juce::jmax (t0, t1));
+            for (int i = placementOf (a).page; i <= placementOf (b).page; ++i)
+                out.push_back (i);
+            return out;
+        }
+
+        // -- the piece's time -> pixels --------------------------------------
+        // The same shape as the canvas mapper: a position outside the plot is
+        // allowed on the way out and clamped on the way in, so a playhead can
+        // be painted at the very edge without the read-out inventing time.
+        float timeToX (double t, float originX, float widthPx,
+                       double zoom = 1.0, double scrollSec = 0.0) const
+        {
+            const double f = (t - scrollSec) * zoom / juce::jmax (0.001, durationSec());
+            return originX + (float) f * widthPx;
+        }
+
+        double xToTime (float x, float originX, float widthPx,
+                        double zoom = 1.0, double scrollSec = 0.0) const
+        {
+            const double f = juce::jlimit (0.0, 1.0,
+                                           (double) (x - originX) / (double) juce::jmax (1.0f, widthPx));
+            return f * durationSec() / juce::jmax (0.0001, zoom) + scrollSec;
+        }
+
+        /** The joins a surface has to mark: every page boundary that is neither
+            the piece's beginning nor its end, with a page that has no length
+            collapsing into the join before it rather than drawing two ticks in
+            one place. */
+        std::vector<double> joinTimes() const
+        {
+            std::vector<double> out;
+            for (int i = 1; i < pageCount(); ++i)
+            {
+                const double t = starts[(size_t) i];
+                if (out.empty() || out.back() != t) out.push_back (t);
+            }
+            return out;
+        }
+
+    private:
+        static int clamp (int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v); }
+
+        static double valueAt (const std::vector<double>& v, int i, double fallback)
+        {
+            return (i >= 0 && i < (int) v.size()) ? v[(size_t) i] : fallback;
+        }
+
+        std::vector<double> lengths;
+        std::vector<double> starts;   // one more than the pages: the piece's end too
+    };
+}
+
+//==============================================================================
+// The strip: the piece's whole length in one band, read only.
+//
+// Fit to the width, always: the strip is the place that says how long the piece
+// is and where you are in it, so it never scrolls and never zooms. The kernel
+// takes both, because the surface is the same arithmetic either way.
+//
+// The timer is the transport's, not a second clock: the strip asks the app's own
+// read-out whenever it paints, so it can only be as late as the repaint, never
+// as late as a clock of its own. (This JUCE's Component is not a Timer; the
+// canvas derives from both for the same reason - ScoreEditor.h:96.)
+class TableauStrip : public juce::Component, public juce::Timer
+{
+public:
+    static constexpr int kIdealHeight = 34;
+
+    TableauStrip()
+    {
+        setInterceptsMouseClicks (false, false);   // the strip is not a way in
+    }
+
+    void setDurations (const std::vector<double>& seconds)
+    {
+        model.setDurations (seconds);
+        repaint();
+    }
+
+    /** The page the transport plays - the band the workspace would mark. */
+    void setPlayingPage (int page)
+    {
+        if (playingPage == page) return;
+        playingPage = page;
+        repaint();
+    }
+
+    int getPlayingPage() const { return playingPage; }
+
+    /** The transport's own read-out, in the playing page's seconds. The strip
+        asks for it while it paints, so it holds no second clock and cannot
+        drift from the one that makes the sound. */
+    void setLocalTimeSource (std::function<double()> source)
+    {
+        localTime = std::move (source);
+    }
+
+    double durationSec() const { return model.durationSec(); }
+    int pageCount() const { return model.pageCount(); }
+
+    /** The playhead, on the piece's axis rather than the page's. */
+    double piecePositionSec() const
+    {
+        const double local = (localTime != nullptr) ? localTime() : 0.0;
+        return model.pageStartSec (playingPage) + local;
+    }
+
+    /** A moment of the piece, as a pixel of this strip. */
+    float atTime (double t) const
+    {
+        const auto r = plotRect();
+        return model.timeToX (t, r.getX(), r.getWidth());
+    }
+
+    /** The playhead's pixel, and the joins' pixels, for the checks and for
+        nothing else: the geometry is the strip's own, not the canvas's. */
+    float playheadX() const { return atTime (piecePositionSec()); }
+
+    std::vector<float> joinXs() const
+    {
+        std::vector<float> out;
+        for (const auto t : model.joinTimes()) out.push_back (atTime (t));
+        return out;
+    }
+
+    // The band asks for repaints only while it has room to show anything. The
+    // workspace collapses to an empty rect when it is closed or a panel is
+    // focused, and a timer that wakes the message thread twenty times a second
+    // to paint nothing is not a view, it is a load.
+    void visibilityChanged() override { updateTimer(); }
+
+    void timerCallback() override { repaint(); }
+
+    void resized() override
+    {
+        updateTimer();
+        repaint();
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        const auto bounds = getLocalBounds().toFloat();
+        g.setColour (juce::Colour (upic::canvas_theme::look().inspector.fill));
+        g.fillRect (bounds);
+
+        const int n = model.pageCount();
+        const auto r = plotRect();
+        if (n <= 0 || model.durationSec() <= 0.0 || r.getWidth() <= 0.0f)
+        {
+            g.setColour (juce::Colour (upic::canvas_theme::look().inspector.border));
+            g.drawRect (bounds, upic::canvas_theme::look().borderWidth);
+            return;   // a piece with nothing timed has no axis to draw
+        }
+
+        // The bands: pages alternate in the grid's own colour, so a join is
+        // legible before anything is drawn on it. An empty page has no room,
+        // which is the truth about it.
+        const juce::Colour grid = juce::Colour (upic::score_grid_theme::look().grid);
+        for (int i = 0; i < n; ++i)
+        {
+            if ((i & 1) != 0) continue;
+            const float x0 = atTime (model.pageStartSec (i));
+            const float x1 = atTime (model.pageEndSec (i));
+            if (x1 <= x0) continue;
+            g.setColour (grid.withMultipliedAlpha (0.30f));
+            g.fillRect (x0, r.getY(), x1 - x0, r.getHeight());
+        }
+
+        // The joins.
+        g.setColour (juce::Colour (upic::score_grid_theme::look().strongLine));
+        for (const auto t : model.joinTimes())
+            g.drawVerticalLine ((int) atTime (t), r.getY(), r.getBottom());
+
+        // Which page is which, so a band on the strip is findable on the canvas.
+        const juce::Font number (juce::FontOptions (10.0f));
+        g.setFont (number);
+        g.setColour (juce::Colour (upic::score_grid_theme::look().label));
+        for (int i = 0; i < n; ++i)
+        {
+            const float x0 = atTime (model.pageStartSec (i));
+            const float x1 = atTime (model.pageEndSec (i));
+            if (x1 - x0 < 18.0f) continue;   // no room for a digit is no label
+            g.drawText (juce::String (i + 1), juce::Rectangle<float> (x0 + 3.0f, r.getY(),
+                                                                     x1 - x0 - 6.0f, r.getHeight()),
+                        juce::Justification (juce::Justification::left | juce::Justification::centred));
+        }
+
+        // The page the transport plays, marked the way the workspace marks its
+        // canvas - the same role, drawn where the piece is rather than where a
+        // window is.
+        if (playingPage >= 0 && playingPage < n)
+        {
+            const float x0 = atTime (model.pageStartSec (playingPage));
+            const float x1 = atTime (model.pageEndSec (playingPage));
+            g.setColour (juce::Colour (upic::score_chrome_theme::look().workspaceMark));
+            g.drawRect (juce::Rectangle<float> (x0, r.getY(),
+                                                juce::jmax (1.0f, x1 - x0), r.getHeight()), 2.0f);
+        }
+
+        // The playhead, placed by the piece. This is the line the canvas cannot
+        // draw: it stands wherever the moment falls, including in the next
+        // page's band.
+        const float x = atTime (piecePositionSec());
+        if (x >= r.getX() && x <= r.getRight())
+        {
+            g.setColour (juce::Colour (upic::score_chrome_theme::look().playhead));
+            g.drawVerticalLine ((int) x, r.getY(), r.getBottom());
+        }
+
+        g.setColour (juce::Colour (upic::canvas_theme::look().inspector.border));
+        g.drawRect (bounds, upic::canvas_theme::look().borderWidth);
+    }
+
+    /** The plot inside the frame, so a check places a pixel the way the strip
+        does instead of hard-coding its inset. */
+    juce::Rectangle<float> plotRect() const
+    {
+        return getLocalBounds().toFloat().reduced (3.0f, 3.0f);
+    }
+
+private:
+    void updateTimer()
+    {
+        if (isVisible() && getWidth() > 0 && getHeight() > 0) startTimerHz (20);
+        else stopTimer();
+    }
+
+    upic::tableau::Tableau model;
+    std::function<double()> localTime;
+    int playingPage = -1;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TableauStrip)
+};
