@@ -1123,10 +1123,14 @@ public:
                 juce::ComboBox* firstLine = nullptr;
                 juce::ComboBox* secondLine = nullptr;
                 juce::Label* interval = nullptr;
+                compositionlab::ui::LabNumberField* contractor = nullptr;
                 for (auto* child : dialog->getContentComponent()->getChildren())
                 {
                     if (auto* editor = dynamic_cast<juce::TextEditor*> (child))
                         table = editor;
+                    if (auto* field = dynamic_cast<compositionlab::ui::LabNumberField*> (child);
+                        field != nullptr && field->getCaption() == "Pitch contractor")
+                        contractor = field;
                     if (auto* slider = dynamic_cast<juce::Slider*> (child))
                     {
                         if (slider->getTitle() == "Chart minimum intensity") filter = slider;
@@ -1156,7 +1160,7 @@ public:
                 if (table != nullptr && filter != nullptr && auditionFilter != nullptr
                     && listen != nullptr && stop != nullptr
                     && unfiltered != nullptr && softest != nullptr && loudest != nullptr && timbre != nullptr
-                    && firstLine != nullptr && secondLine != nullptr && interval != nullptr)
+                    && firstLine != nullptr && secondLine != nullptr && interval != nullptr && contractor != nullptr)
                 {
                     const auto full = table->getText();
                     firstLine->setSelectedId (1, juce::sendNotificationSync);
@@ -1221,6 +1225,12 @@ public:
                     chartOk = chartOk && independentFilter;
                     auditionFilter->setValue (0, juce::sendNotificationSync);
                     chartOk = chartOk && ! stop->isEnabled() && table->getText() == full;
+                    contractor->setValue (0, true);
+                    listen->onClick();
+                    chartOk = chartOk && table->getText().contains ("Pitch (q.t.)")
+                        && table->getText() != full && heard.events.size() == 1
+                        && heard.events.front().pitch->value == 66 && score.events.empty()
+                        && panel->previewHashForTest() == hydrogen;
                 }
                 dialog->exitModalState (0);
             }
@@ -1354,8 +1364,17 @@ public:
                 juce::Slider* threshold = nullptr;
                 juce::Slider* auditionThreshold = nullptr;
                 juce::ToggleButton* strongest = nullptr;
+                compositionlab::ui::LabNumberField* pitchLow = nullptr;
+                compositionlab::ui::LabNumberField* pitchHigh = nullptr;
+                compositionlab::ui::LabNumberField* contractor = nullptr;
                 for (auto* child : dialog->getContentComponent()->getChildren())
                 {
+                    if (auto* field = dynamic_cast<compositionlab::ui::LabNumberField*> (child))
+                    {
+                        if (field->getCaption() == "Low pitch") pitchLow = field;
+                        if (field->getCaption() == "High pitch") pitchHigh = field;
+                        if (field->getCaption() == "Pitch contractor") contractor = field;
+                    }
                     if (auto* slider = dynamic_cast<juce::Slider*> (child))
                     {
                         if (slider->getTitle() == "Chart minimum intensity") threshold = slider;
@@ -1405,13 +1424,31 @@ public:
                      && std::all_of (events.begin(), events.end(), [] (const auto& event)
                                      { return event.materialId == 19; })
                      && document.undoCount() == priorUndoCount + 3;
+                ok = ok && pitchLow != nullptr && pitchHigh != nullptr && contractor != nullptr;
+                if (pitchLow != nullptr && pitchHigh != nullptr && contractor != nullptr)
+                {
+                    pitchLow->setValue (90, true);
+                    ok = ok && ! send ("Horizontal reading") && events.size() == 5;
+                    pitchHigh->setValue (100, true);
+                    contractor->setValue (0, true);
+                    ok = ok && send ("Horizontal reading") && events.size() == 6
+                        && events.back().pitch->value == 95 && document.undoCount() == priorUndoCount + 4;
+                    const auto& passages = document.composition().generatorPassages;
+                    ok = ok && passages.size() == 4;
+                    if (passages.size() == 4)
+                    {
+                        const auto& params = passages.back().recipe.params;
+                        ok = ok && params.at ("lowPitch").integer == 90 && params.at ("highPitch").integer == 100
+                            && params.at ("spectrumContractor").number == 0;
+                    }
+                }
                 dialog->exitModalState (0);
                 lab->undoDocument();
-                ok = ok && document.composition().events.size() == 3;
-                lab->redoDocument();
                 ok = ok && document.composition().events.size() == 5;
+                lab->redoDocument();
+                ok = ok && document.composition().events.size() == 6;
             }
-            std::cout << (ok ? "Elements transfer: filtered chord and horizontal readings, destination and undo"
+            std::cout << (ok ? "Elements transfer: filtered readings, chart pitch mapping, destination and undo"
                              : "FAIL Elements filtered transfer") << '\n';
             setApplicationReturnValue (ok ? 0 : 1);
             quit();
