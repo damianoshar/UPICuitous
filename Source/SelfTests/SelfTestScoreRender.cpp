@@ -2514,6 +2514,62 @@ void upic::runScoreRenderChecks (SelfTest& t)
                        && voice.reading().contains ("page 1 playing"),
                    "U8 the band's title is its sentence and follows the transport",
                    voice.reading());
+
+            // The join is a different sentence from the title: one page, said once, at the moment the
+            // transport crosses into it. What no check can reach is whether it says too much - that
+            // is a hand on the keys with Narrator on - so these pin the words, the edge they fire on,
+            // and the one thing about sound this suite can prove: a strip with no window makes no call.
+            const auto spokenPage = upic::tableau::pageAnnouncement (tb, 1);
+            check (spokenPage.contains ("Page 2 of 3") && spokenPage.contains ("8.0 seconds")
+                       && spokenPage.contains ("from 12.0"),
+                   "U8 the band says the page it crossed into, with its place and its own two numbers",
+                   spokenPage);
+
+            Tableau nothing;
+            check (upic::tableau::pageAnnouncement (nothing, 0).isEmpty ()
+                       && upic::tableau::pageAnnouncement (tb, -1).isEmpty ()
+                       && upic::tableau::pageAnnouncement (tb, 3).isEmpty (),
+                   "U8 the band keeps quiet about a page that is not there",
+                   upic::tableau::pageAnnouncement (tb, 3) + " / "
+                       + upic::tableau::pageAnnouncement (nothing, 0));
+
+            TableauStrip talker;
+            talker.setDurations ({ 12.0, 8.0, 5.0 });
+            talker.setPlayingPage (0);
+            const int once = talker.getAnnouncements ();
+            talker.setPlayingPage (0);            // the same page, as a tick hands it
+            const int repeated = talker.getAnnouncements ();
+            talker.setPlayingPage (2);
+            check (once == 1 && repeated == 1 && talker.getAnnouncements () == 2
+                       && talker.lastAnnouncement().contains ("Page 3 of 3"),
+                   "U8 a join is spoken once and a tick repeats nothing",
+                   juce::String (once) + ", " + juce::String (repeated) + ", "
+                       + juce::String (talker.getAnnouncements ()) + ": "
+                       + talker.lastAnnouncement());
+
+            talker.setPlayingPage (-1);           // the workspace closed
+            check (talker.getAnnouncements () == 2 && talker.announcement().isEmpty (),
+                   "U8 the band has nothing to say when the transport leaves the piece",
+                   juce::String (talker.getAnnouncements ()) + " said, now \""
+                       + talker.announcement() + "\"");
+
+            // One numbering, so the page named in the announcement is the page named in
+            // the piece's sentence, which is how the canvas counts it in its caption too.
+            check (talker.lastAnnouncement().contains ("Page 3")
+                       && upic::tableau::pieceReading (tb, 2).contains ("page 3 playing"),
+                   "U8 the announced page and the spoken piece name the same page",
+                   talker.lastAnnouncement() + " / " + upic::tableau::pieceReading (tb, 2));
+
+            // The guard that keeps an automated run from talking to the room is the window, not the
+            // listener: this machine reports SPI_GETSCREENREADER true, so a call made from a bare
+            // component would be spoken, and JUCE will not hand out a handler without a window either
+            // (juce_Component.cpp:3325). The strip still decides what it would say.
+            check (talker.getAnnouncements () == 2 && talker.getVoiced () == 0
+                       && talker.getWindowHandle() == nullptr,
+                   "U8 a band with no window chooses its sentence and keeps silent",
+                   juce::String (talker.getAnnouncements ()) + " chosen, "
+                       + juce::String (talker.getVoiced ()) + " voiced, handle "
+                       + (talker.getWindowHandle() == nullptr ? "none" : "present"));
         }
 
         // The band drives its own repaints off the transport, so it has to stop

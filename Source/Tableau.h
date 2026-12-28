@@ -37,9 +37,9 @@
 // The strip is deliberately read-only. It takes the mouse away from nothing
 // (like the workspace, it intercepts no clicks), so no gesture here can edit a
 // page: what it adds is a place to see the piece, not a second way to change
-// it. It does speak - the piece's length and playing page as a sentence, for
-// U11's workshops that ran without sight of the screen - because that is the
-// only fact here the canvas has no way to say.
+// it. It does speak - the piece's length and playing page as a sentence, and the
+// page it crosses into as an announcement - for U11's workshops that ran without
+// sight of the screen, because those are the facts here the canvas cannot say.
 //==============================================================================
 
 #include <JuceHeader.h>
@@ -210,6 +210,21 @@ namespace upic::tableau
                  + " seconds from " + juce::String (tb.pageStartSec (playing), 1);
         return out + ".";
     }
+
+    /** U8's voice on the move: what the band says once, at the moment the playing page changes.
+        One page, named by its place in the piece and its own two numbers - empty when there is
+        nothing to say, which is the same test the piece's sentence makes. Whether a musician wants
+        it said at all is a question for a hand on the keys with Narrator on: the words and the edge
+        they fire on are pinned by checks, the volume cannot be. */
+    inline juce::String pageAnnouncement (const Tableau& tb, int playing)
+    {
+        const int n = tb.pageCount();
+        if (n <= 0 || tb.durationSec() <= 0.0 || playing < 0 || playing >= n)
+            return {};
+        return "Page " + juce::String (playing + 1) + " of " + juce::String (n) + ", "
+             + juce::String (tb.pageDurationSec (playing), 1) + " seconds, from "
+             + juce::String (tb.pageStartSec (playing), 1) + ".";
+    }
 }
 
 //==============================================================================
@@ -247,6 +262,7 @@ public:
         if (playingPage == page) return;
         playingPage = page;
         updateReading();
+        announce();
         repaint();
     }
 
@@ -258,6 +274,20 @@ public:
     juce::String reading() const { return upic::tableau::pieceReading (model, playingPage); }
 
     std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
+
+    /** What the strip would say about the page it just crossed into - empty when the piece has
+        nothing timed or no page is playing, which is the same test its sentence makes. */
+    juce::String announcement() const { return upic::tableau::pageAnnouncement (model, playingPage); }
+
+    /** The last sentence the strip chose, whether or not a window let it be said. */
+    juce::String lastAnnouncement() const { return announced; }
+
+    /** How many joins the strip put a sentence to, and how many reached the screen reader. Both are
+        here for the checks: the count of decisions is the only headless witness that a join was said
+        once and not twenty times a second, and the count of voices is the witness that a strip with no
+        window stays silent whatever this machine's screen-reader flag says. */
+    int getAnnouncements() const { return spoken; }
+    int getVoiced() const { return voiced; }
 
     /** The transport's own read-out, in the playing page's seconds. The strip
         asks for it while it paints, so it holds no second clock and cannot
@@ -396,6 +426,28 @@ public:
 private:
     void updateReading() { setTitle (reading()); }
 
+    // Only ever called from the branch that changed the page, so a transport tick repeats nothing.
+    // The priority is the canvas's: a join is news, but not more urgent than where a note landed.
+    // Not gated on the band being shown - a reader who declined it to get the canvas back loses
+    // nothing by still hearing which page of the piece is playing.
+    //
+    // It is gated on having a window, which is the condition JUCE itself uses before it will hand
+    // out an accessibility handler (juce_Component.cpp:3325). The reason is not tidiness: whether
+    // `postAnnouncement` returns at once is a machine setting (`SPI_GETSCREENREADER`), not an intent,
+    // and a headless suite that spoke would be heard by the room. `spoken` counts the joins the strip
+    // put a sentence to; `voiced` counts what reached the API, which is what a window buys.
+    void announce()
+    {
+        const auto words = announcement();
+        if (words.isEmpty()) return;   // untimed piece, or no page playing: there is no join to name
+        announced = words;
+        ++spoken;
+        if (getWindowHandle() == nullptr) return;
+        ++voiced;
+        juce::AccessibilityHandler::postAnnouncement (
+            words, juce::AccessibilityHandler::AnnouncementPriority::medium);
+    }
+
     void updateTimer()
     {
         if (isVisible() && getWidth() > 0 && getHeight() > 0) startTimerHz (20);
@@ -405,6 +457,9 @@ private:
     upic::tableau::Tableau model;
     std::function<double()> localTime;
     int playingPage = -1;
+    juce::String announced;
+    int spoken = 0;
+    int voiced = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TableauStrip)
 };
