@@ -126,7 +126,47 @@ struct FractalViewport
     juce::StringArray paletteIds;
     juce::StringArray exclusionLines;
     double areaLeft, areaRight, areaLow, areaHigh;
+
+    guerrero::generator::GeneratorParams parameters() const
+    {
+        using P = guerrero::generator::GeneratorParam;
+        return {{"mode", P::makeText (mode)}, {"centreX", P::makeNumber (x)},
+                {"centreY", P::makeNumber (y)}, {"span", P::makeNumber (span)},
+                {"juliaReal", P::makeNumber (juliaReal)}, {"juliaImag", P::makeNumber (juliaImag)},
+                {"fractalVerticalSpan", P::makeNumber (verticalSpan)},
+                {"matrixClass", P::makeInteger (filterClass)}, {"matrixPalette", P::makeInteger (filterPalette)},
+                {"fractalArea", P::makeText (areaMode)},
+                {"matrixPaletteIds", P::makeText (joinListItems (paletteIds, ',').toStdString())},
+                {"fractalExclusionLines", P::makeText (joinListItems (exclusionLines, ';').toStdString())},
+                {"areaLeft", P::makeNumber (areaLeft)}, {"areaRight", P::makeNumber (areaRight)},
+                {"areaLow", P::makeNumber (areaLow)}, {"areaHigh", P::makeNumber (areaHigh)}};
+    }
+
+    static FractalViewport fromMatrix (const guerrero::generator::FractalWorkMatrix& matrix,
+                                       const guerrero::generator::GeneratorParams& params)
+    {
+        const bool usesPalette = params.at ("matrixMaterials").boolean
+            || params.at ("matrixPitchSource").text == "palette"
+            || ! params.at ("matrixRgbPalette").text.empty();
+        juce::StringArray ids;
+        if (usesPalette)
+            for (const auto& entry : splitListItems (juce::String (params.at ("matrixPaletteIds").text), ','))
+                ids.addIfNotAlreadyThere (juce::String (entry.getIntValue()));
+        return {matrix.mode, matrix.centreX, matrix.centreY, matrix.span,
+                params.at ("juliaReal").number, params.at ("juliaImag").number,
+                params.at ("fractalVerticalSpan").number, (int) params.at ("matrixClass").integer,
+                usesPalette ? (int) params.at ("matrixPalette").integer : -1,
+                params.at ("fractalArea").text, std::move (ids),
+                splitListItems (juce::String (params.at ("fractalExclusionLines").text), ';'),
+                params.at ("areaLeft").number, params.at ("areaRight").number,
+                params.at ("areaLow").number, params.at ("areaHigh").number};
+    }
 };
+
+bool areLinkedFractals (const std::string& active, const std::string& companion)
+{
+    return (active == "mandelbrot" && companion == "julia") || (active == "julia" && companion == "mandelbrot");
+}
 
 class FractalMatrixView final : public juce::Component
 {
@@ -138,12 +178,16 @@ public:
         Matrix matrix;
         Events events;
     };
+    struct Comparison { FractalViewport viewport; Matrix matrix; };
 
     FractalMatrixView (Reading initial, FractalViewport viewport,
                        std::function<Reading (const FractalViewport&)> redraw,
-                       std::function<void (Events)> copyReading)
-        : matrix (std::move (initial.matrix)), events (std::move (initial.events)),
-          view (std::move (viewport)), rebuild (std::move (redraw)), stage (std::move (copyReading))
+                       std::function<void (Events)> copyReading, std::optional<Comparison> companion,
+                       std::function<void (const FractalViewport&)> rememberCompanion)
+        : matrix (std::move (initial.matrix)), comparison (std::move (companion)),
+          comparisonVisible (comparison.has_value()), events (std::move (initial.events)),
+          view (std::move (viewport)), rebuild (std::move (redraw)), stage (std::move (copyReading)),
+          remember (std::move (rememberCompanion))
     {
         for (auto* button : {&back, &zoom, &julia, &isolate, &unfilter, &preserve, &exclude, &clearArea, &togglePalette})
             addAndMakeVisible (*button);
@@ -523,7 +567,10 @@ private:
             return false;
         }
         if (view.mode != next.mode)
+        {
             comparison = Comparison {view, std::move (matrix)};
+            remember (comparison->viewport);
+        }
         comparisonVisible = showComparison.value_or (comparisonVisible);
         view = next;
         view.x = replacement.matrix.centreX;
@@ -654,7 +701,6 @@ private:
         details.setText (message, juce::dontSendNotification);
     }
 
-    struct Comparison { FractalViewport viewport; Matrix matrix; };
     struct HistoryEntry { FractalViewport viewport; bool comparisonVisible; };
     Matrix matrix;
     std::optional<Comparison> comparison;
@@ -663,6 +709,7 @@ private:
     FractalViewport view;
     std::function<Reading (const FractalViewport&)> rebuild;
     std::function<void (Events)> stage;
+    std::function<void (const FractalViewport&)> remember;
     std::vector<HistoryEntry> history;
     juce::Point<int> dragEnd {-1, -1};
     juce::Point<int> selected {-1, -1};
@@ -3623,28 +3670,23 @@ std::unique_ptr<juce::Component> GeneratorLabPanel::makeFractalMatrix()
         return reading;
     };
     auto reading = refreshReading (*this);
-    const auto& matrix = reading.matrix;
-    if (matrix.cells.empty())
+    if (reading.matrix.cells.empty())
         return {};
 
     const auto params = collectParams();
-    const bool usesPalette = params.at ("matrixMaterials").boolean
-        || params.at ("matrixPitchSource").text == "palette"
-        || ! params.at ("matrixRgbPalette").text.empty();
-    juce::StringArray paletteIds;
-    if (usesPalette)
-        for (const auto& entry : splitListItems (juce::String (params.at ("matrixPaletteIds").text), ','))
-            paletteIds.addIfNotAlreadyThere (juce::String (entry.getIntValue()));
-    FractalViewport initialView {matrix.mode, matrix.centreX, matrix.centreY, matrix.span,
-                                 params.at ("juliaReal").number, params.at ("juliaImag").number,
-                                 params.at ("fractalVerticalSpan").number,
-                                 (int) params.at ("matrixClass").integer,
-                                 usesPalette ? (int) params.at ("matrixPalette").integer : -1,
-                                 params.at ("fractalArea").text,
-                                 std::move (paletteIds),
-                                 splitListItems (juce::String (params.at ("fractalExclusionLines").text), ';'),
-                                 params.at ("areaLeft").number, params.at ("areaRight").number,
-                                 params.at ("areaLow").number, params.at ("areaHigh").number};
+    auto initialView = FractalViewport::fromMatrix (reading.matrix, params);
+    std::optional<FractalMatrixView::Comparison> companion;
+    if (! linkedFractalViewport.empty()
+        && areLinkedFractals (initialView.mode, linkedFractalViewport.at ("mode").text))
+    {
+        auto companionParams = params;
+        for (const auto& [key, value] : linkedFractalViewport)
+            companionParams.insert_or_assign (key, value);
+        auto result = registry.run ("fractal-scape", companionParams, (std::uint64_t) seedField.getValue());
+        if (! result.fractalMatrix.cells.empty())
+            companion.emplace (FractalMatrixView::Comparison {
+                FractalViewport::fromMatrix (result.fractalMatrix, companionParams), std::move (result.fractalMatrix)});
+    }
     const auto safe = juce::Component::SafePointer<GeneratorLabPanel> (this);
     std::function<void (FractalMatrixView::Events)> copyReading;
     if (onCopyForPaste)
@@ -3676,7 +3718,11 @@ std::unique_ptr<juce::Component> GeneratorLabPanel::makeFractalMatrix()
             safe->setParameterNumber ("areaLow", next.areaLow, false);
             safe->setParameterNumber ("areaHigh", next.areaHigh, false);
             return refreshReading (*safe);
-        }, std::move (copyReading));
+        }, std::move (copyReading), std::move (companion), [safe] (const FractalViewport& inactive)
+        {
+            if (safe != nullptr && safe->selectedId() == "fractal-scape")
+                safe->linkedFractalViewport = inactive.parameters();
+        });
 }
 
 namespace
@@ -3687,6 +3733,25 @@ size_t settingsSizeLimit (const std::string& id)
     if (id == "fractal-scape" || id == "brownian-3d") return 65536;
     if (id == "image-contours") return 4 * ((guerrero::image::kMaxPgmFileBytes + 2) / 3) + 65536;
     return 0;
+}
+
+juce::var encodeSettingsParameters (const guerrero::generator::GeneratorParams& parameters)
+{
+    using Kind = guerrero::generator::GeneratorParam::Kind;
+    auto result = juce::var (new juce::DynamicObject());
+    for (const auto& [key, value] : parameters)
+    {
+        juce::var encoded;
+        switch (value.kind)
+        {
+            case Kind::Number:  encoded = value.number; break;
+            case Kind::Integer: encoded = (juce::int64) value.integer; break;
+            case Kind::Boolean: encoded = value.boolean; break;
+            case Kind::Text:    encoded = juce::String (value.text); break;
+        }
+        result.getDynamicObject()->setProperty (juce::Identifier (key), encoded);
+    }
+    return result;
 }
 }
 
@@ -3736,7 +3801,6 @@ void GeneratorLabPanel::chooseGeneratorSettingsFile (bool save)
 
 bool GeneratorLabPanel::saveGeneratorSettings (const juce::File& file)
 {
-    using Kind = guerrero::generator::GeneratorParam::Kind;
     const auto id = selectedId();
     const auto sizeLimit = settingsSizeLimit (id);
     if (sizeLimit == 0 || ! seedField.commit())
@@ -3749,24 +3813,16 @@ bool GeneratorLabPanel::saveGeneratorSettings (const juce::File& file)
                             juce::dontSendNotification);
             return false;
         }
-    auto params = juce::var (new juce::DynamicObject());
-    for (const auto& [key, value] : collectParams())
-    {
-        juce::var encoded;
-        switch (value.kind)
-        {
-            case Kind::Number:  encoded = value.number; break;
-            case Kind::Integer: encoded = (juce::int64) value.integer; break;
-            case Kind::Boolean: encoded = value.boolean; break;
-            case Kind::Text:    encoded = juce::String (value.text); break;
-        }
-        params.getDynamicObject()->setProperty (juce::Identifier (key), encoded);
-    }
+    const auto current = collectParams();
+    auto params = encodeSettingsParameters (current);
     auto root = juce::var (new juce::DynamicObject());
     root.getDynamicObject()->setProperty ("format", juce::String (id));
     root.getDynamicObject()->setProperty ("version", 1);
     root.getDynamicObject()->setProperty ("seed", (juce::int64) seedField.getValue());
     root.getDynamicObject()->setProperty ("parameters", params);
+    if (id == "fractal-scape" && ! linkedFractalViewport.empty()
+        && areLinkedFractals (current.at ("mode").text, linkedFractalViewport.at ("mode").text))
+        root.getDynamicObject()->setProperty ("linkedMatrix", encodeSettingsParameters (linkedFractalViewport));
     if (id == "image-contours")
     {
         const auto path = params["path"].toString().trim();
@@ -3837,6 +3893,27 @@ bool GeneratorLabPanel::loadGeneratorSettings (const juce::File& file)
 
     guerrero::generator::GeneratorParams params;
     const auto descriptor = registry.find (id)->describe();
+    const auto decodeValue = [] (const auto& spec, const juce::var& value,
+                                 guerrero::generator::GeneratorParams& decoded)
+    {
+        const bool integer = value.isInt() || value.isInt64();
+        const auto number = (double) value;
+        const bool inRange = number >= spec.minimum && number <= spec.maximum;
+        if (spec.kind == Kind::Boolean && value.isBool())
+            decoded.emplace (spec.key, GeneratorParam::makeBoolean ((bool) value));
+        else if (spec.kind == Kind::Integer && integer && inRange)
+            decoded.emplace (spec.key, GeneratorParam::makeInteger ((juce::int64) value));
+        else if (spec.kind == Kind::Number && (integer || value.isDouble()) && inRange)
+            decoded.emplace (spec.key, GeneratorParam::makeNumber (number));
+        else if (spec.kind == Kind::Text && value.isString()
+                 && (spec.choices.empty()
+                     || std::any_of (spec.choices.begin(), spec.choices.end(), [&] (const auto& choice)
+                                     { return juce::String (choice.value) == value.toString(); })))
+            decoded.emplace (spec.key, GeneratorParam::makeText (value.toString().toStdString()));
+        else
+            return false;
+        return true;
+    };
     const auto& parameterProperties = values.getDynamicObject()->getProperties();
     for (const auto& property : parameterProperties)
         if (std::none_of (descriptor.params.begin(), descriptor.params.end(), [&] (const auto& spec)
@@ -3853,25 +3930,29 @@ bool GeneratorLabPanel::loadGeneratorSettings (const juce::File& file)
                 : spec.kind == Kind::Text ? GeneratorParam::makeText (spec.defaultText)
                                           : GeneratorParam::makeNumber (spec.defaultValue);
             params.emplace (spec.key, fallback);
-            continue;
         }
-        const auto value = values.getProperty (key, {});
-        const bool integer = value.isInt() || value.isInt64();
-        const auto number = (double) value;
-        const bool inRange = number >= spec.minimum && number <= spec.maximum;
-        if (spec.kind == Kind::Boolean && value.isBool())
-            params.emplace (spec.key, GeneratorParam::makeBoolean ((bool) value));
-        else if (spec.kind == Kind::Integer && integer && inRange)
-            params.emplace (spec.key, GeneratorParam::makeInteger ((juce::int64) value));
-        else if (spec.kind == Kind::Number && (integer || value.isDouble()) && inRange)
-            params.emplace (spec.key, GeneratorParam::makeNumber (number));
-        else if (spec.kind == Kind::Text && value.isString()
-                 && (spec.choices.empty()
-                     || std::any_of (spec.choices.begin(), spec.choices.end(), [&] (const auto& choice)
-                                     { return juce::String (choice.value) == value.toString(); })))
-            params.emplace (spec.key, GeneratorParam::makeText (value.toString().toStdString()));
-        else
+        else if (! decodeValue (spec, values.getProperty (key, {}), params))
             return fail ("invalid parameter " + juce::String (spec.label) + ".");
+    }
+
+    guerrero::generator::GeneratorParams companion;
+    if (id == "fractal-scape" && root.hasProperty ("linkedMatrix"))
+    {
+        const auto linked = root["linkedMatrix"];
+        const auto viewportKeys = FractalViewport {}.parameters();
+        if (! linked.isObject() || ! areLinkedFractals (params.at ("mode").text, linked["mode"].toString().toStdString())
+            || (size_t) linked.getDynamicObject()->getProperties().size() != viewportKeys.size())
+            return fail ("invalid linked work matrix.");
+        for (const auto& spec : descriptor.params)
+            if (viewportKeys.count (spec.key) != 0
+                && ! decodeValue (spec, linked.getProperty (juce::Identifier (spec.key), {}), companion))
+                return fail ("invalid linked matrix parameter " + juce::String (spec.label) + ".");
+        auto companionParams = params;
+        for (const auto& [key, value] : companion)
+            companionParams.insert_or_assign (key, value);
+        const auto candidate = registry.run (id, companionParams, (std::uint64_t) (juce::int64) seed);
+        if (candidate.fractalMatrix.cells.empty())
+            return fail ("linked work matrix could not be rebuilt. " + juce::String (candidate.error));
     }
 
     std::unique_ptr<juce::TemporaryFile> restoredImage;
@@ -3927,6 +4008,8 @@ bool GeneratorLabPanel::loadGeneratorSettings (const juce::File& file)
         }
     }
     seedField.setValue ((double) seed);
+    if (id == "fractal-scape")
+        linkedFractalViewport = std::move (companion);
     if (id == "image-contours")
     {
         territoryHistory.clear();

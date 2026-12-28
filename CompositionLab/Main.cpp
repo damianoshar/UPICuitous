@@ -3380,6 +3380,48 @@ public:
                     std::cout << "FAIL Fractal Scape independent linked viewports and filters\n";
                 ok = ok && switchOk;
                 dialog->exitModalState (0);
+
+                juce::TemporaryFile pairedSettings (".json");
+                juce::TemporaryFile badSettings (".json");
+                juce::TemporaryFile singleSettings (".json");
+                GeneratorLabPanel restored;
+                restored.selectGenerator ("fractal-scape");
+                bool settingsOk = panel.saveGeneratorSettingsForTest (pairedSettings.getFile())
+                    && restored.loadGeneratorSettingsForTest (pairedSettings.getFile())
+                    && restored.previewHashForTest() == mandelbrotReading;
+                auto restoredView = restored.makeFractalMatrixForTest();
+                auto* workJulia = restoredView != nullptr ? findLabButton (*restoredView, "Work on Julia") : nullptr;
+                settingsOk = settingsOk && workJulia != nullptr && workJulia->isVisible();
+                if (settingsOk)
+                {
+                    workJulia->onClick();
+                    settingsOk = restored.getParameterChoiceTextForTest ("mode") == "Julia"
+                        && restored.getParameterChoiceTextForTest ("fractalArea") == "Preserve area"
+                        && restored.previewHashForTest() == juliaReading;
+                }
+                auto reopened = panel.makeFractalMatrixForTest();
+                const auto* reopenSwitch = reopened != nullptr ? findLabButton (*reopened, "Work on Julia") : nullptr;
+                settingsOk = settingsOk && reopenSwitch != nullptr && reopenSwitch->isVisible();
+                auto saved = juce::JSON::parse (pairedSettings.getFile().loadFileAsString());
+                if (auto* linked = saved["linkedMatrix"].getDynamicObject(); linked != nullptr)
+                {
+                    linked->setProperty ("mode", "mandelbrot");
+                    settingsOk = settingsOk && badSettings.getFile().replaceWithText (juce::JSON::toString (saved))
+                        && ! restored.loadGeneratorSettingsForTest (badSettings.getFile())
+                        && restored.previewHashForTest() == juliaReading;
+                    saved.getDynamicObject()->removeProperty ("linkedMatrix");
+                    settingsOk = settingsOk && singleSettings.getFile().replaceWithText (juce::JSON::toString (saved))
+                        && restored.loadGeneratorSettingsForTest (singleSettings.getFile())
+                        && restored.previewHashForTest() == mandelbrotReading;
+                    auto singleView = restored.makeFractalMatrixForTest();
+                    auto* singleSwitch = singleView != nullptr ? findLabButton (*singleView, "Work on Julia") : nullptr;
+                    settingsOk = settingsOk && (singleSwitch == nullptr || ! singleSwitch->isVisible());
+                }
+                else
+                    settingsOk = false;
+                if (! settingsOk)
+                    std::cout << "FAIL Fractal Scape linked matrix settings or reopen\n";
+                ok = ok && settingsOk;
             }
             guerrero::Composition transferredScore;
             GeneratorLabPanel settingsPanel;

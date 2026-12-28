@@ -215,6 +215,7 @@ private:
     guerrero::Composition* composition = nullptr;
     guerrero::generator::GeneratorResult previewResult;
     std::optional<guerrero::generator::GeneratorParams> reservedRules;
+    guerrero::generator::GeneratorParams linkedFractalViewport;
     std::vector<guerrero::generator::GeneratorParams> grammarModels;
     struct TerritoryEdit
     {
