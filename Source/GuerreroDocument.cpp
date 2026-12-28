@@ -384,6 +384,13 @@ namespace upic
                     for (const auto id : m.affectedEvents)
                         h.integer (id);
                 }
+                if (! m.detachedRhythmicSequences.empty())
+                {
+                    h.text ("detachedRhythmicSequences");
+                    h.integer ((std::uint64_t) m.detachedRhythmicSequences.size());
+                    for (const auto id : m.detachedRhythmicSequences)
+                        h.integer (id);
+                }
             }
 
             if (! c.voiceInstruments.empty())

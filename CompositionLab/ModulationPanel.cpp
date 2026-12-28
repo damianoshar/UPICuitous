@@ -510,16 +510,18 @@ void ModulationPanel::refreshPreviewNow()
 
     previewResult = std::move (result);
     previewActive = true;
-    status.setText ("Preview: would change "
+    auto message = "Preview: would change "
                         + juce::String ((int) previewResult.provenance.changedEvents)
                         + " of "
                         + juce::String ((int) previewResult.provenance.sourceEvents)
                         + " events (" + juce::String (previewResult.provenance.operation)
                         + "), hash "
                         + juce::String (static_cast<juce::int64> (
-                              previewResult.provenance.outputHash))
-                        + " - not applied",
-                    juce::dontSendNotification);
+                              previewResult.provenance.outputHash));
+    if (! previewResult.provenance.detachedRhythmicSequences.empty())
+        message << ". Applying detaches rhythmic provenance from "
+                << (int) previewResult.provenance.detachedRhythmicSequences.size() << " sequences.";
+    status.setText (message, juce::dontSendNotification);
     notifyPreviewChanged();
 }
 
@@ -572,19 +574,23 @@ void ModulationPanel::apply()
     record.splineKind = result.provenance.splineKind;
     record.tension = result.provenance.tension;
     record.affectedEvents = guerrero::changedEventIds (composition->events, result.events);
+    record.detachedRhythmicSequences = result.provenance.detachedRhythmicSequences;
     composition->events = result.events;
     composition->modulations.push_back (std::move (record));
 
     previewActive = false;
     previewResult = {};
-    status.setText ("Applied: changed "
+    auto message = "Applied: changed "
                         + juce::String ((int) result.provenance.changedEvents)
                         + " events (" + juce::String (result.provenance.operation)
                         + "), " + juce::String ((int) result.provenance.resultEvents)
                         + " total, hash "
                         + juce::String (static_cast<juce::int64> (
-                              result.provenance.outputHash)),
-                    juce::dontSendNotification);
+                              result.provenance.outputHash));
+    if (! result.provenance.detachedRhythmicSequences.empty())
+        message << ". Detached rhythmic provenance from "
+                << (int) result.provenance.detachedRhythmicSequences.size() << " sequences.";
+    status.setText (message, juce::dontSendNotification);
     notifyPreviewChanged();
     if (onDocumentChanged)
         onDocumentChanged ("Modulate");
