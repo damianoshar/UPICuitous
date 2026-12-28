@@ -2470,6 +2470,52 @@ void upic::runScoreRenderChecks (SelfTest& t)
                        + juce::String (band.getWidth ()) + "x" + juce::String (band.getHeight ()));
         }
 
+        // ---- the band, heard
+        //
+        // The strip is the only place that knows the piece has a length, and a
+        // reader cannot glance at a band. The headless suite cannot ask a
+        // component for its accessibility handler (the answer is nullptr without
+        // a window handle), so these test the sentence builder and the live
+        // title, exactly as U11's canvas checks do.
+        {
+            const auto said = upic::tableau::pieceReading (tb, 1);
+            check (said.contains ("3 pages") && said.contains ("25.0 seconds in all"),
+                   "U8 the band says how many pages the piece has and how long it is",
+                   said);
+
+            Tableau lone;
+            lone.setDurations ({ 6.0 });
+            const auto onePage = upic::tableau::pieceReading (lone, -1);
+            check (onePage.contains ("1 page,") && ! onePage.contains ("1 pages")
+                       && onePage.contains ("6.0 seconds in all"),
+                   "U8 a piece of one page is not called pages",
+                   onePage);
+
+            check (said.contains ("page 2 playing") && said.contains ("8.0 seconds from 12.0"),
+                   "U8 the band names the page that plays, with its length and its start",
+                   said);
+
+            Tableau quiet;
+            check (upic::tableau::pieceReading (quiet, -1) == "The piece: no pages timed."
+                       && upic::tableau::pieceReading (quiet, 3) == "The piece: no pages timed.",
+                   "U8 a band with nothing timed says so instead of guessing",
+                   upic::tableau::pieceReading (quiet, 3));
+
+            // The view says the kernel's sentence, and its title is that sentence:
+            // a plain component is read as its title alone, so the string has to
+            // live there too and not only behind a handler this suite cannot reach.
+            TableauStrip voice;
+            voice.setDurations ({ 12.0, 8.0, 5.0 });
+            voice.setPlayingPage (1);
+            const bool agrees = voice.reading() == upic::tableau::pieceReading (tb, 1);
+            const bool titled = voice.getTitle() == voice.reading();
+            voice.setPlayingPage (0);
+            check (agrees && titled && voice.getTitle() == voice.reading()
+                       && voice.reading().contains ("page 1 playing"),
+                   "U8 the band's title is its sentence and follows the transport",
+                   voice.reading());
+        }
+
         // The band drives its own repaints off the transport, so it has to stop
         // when it has no room: the workspace collapses to an empty rect when it
         // is closed, and a message-thread wake-up is a cost the app pays. A bare

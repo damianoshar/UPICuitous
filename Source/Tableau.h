@@ -37,7 +37,9 @@
 // The strip is deliberately read-only. It takes the mouse away from nothing
 // (like the workspace, it intercepts no clicks), so no gesture here can edit a
 // page: what it adds is a place to see the piece, not a second way to change
-// it.
+// it. It does speak - the piece's length and playing page as a sentence, for
+// U11's workshops that ran without sight of the screen - because that is the
+// only fact here the canvas has no way to say.
 //==============================================================================
 
 #include <JuceHeader.h>
@@ -183,6 +185,31 @@ namespace upic::tableau
         std::vector<double> lengths;
         std::vector<double> starts;   // one more than the pages: the piece's end too
     };
+
+    /** U11: the band as a reader hears it.
+        The strip's whole claim is that the piece has a length and that one of its
+        pages is playing, so that is the sentence. The moment is deliberately not
+        in it: the transport moves twenty times a second and already says where it
+        is, while nothing else in the app says how long the piece is. A reader who
+        asks the band gets the one fact the canvas cannot give.
+        (The headless self-test cannot ask for the handler -
+        `Component::getAccessibilityHandler()` answers nullptr without a window
+        handle - so it tests this builder, as the canvas tests its sentence
+        builder for the same reason: ScoreEditor.cpp:937.) */
+    inline juce::String pieceReading (const Tableau& tb, int playing)
+    {
+        const int n = tb.pageCount();
+        if (n <= 0 || tb.durationSec() <= 0.0)
+            return "The piece: no pages timed.";
+
+        auto out = "The piece: " + juce::String (n) + (n == 1 ? " page, " : " pages, ")
+                 + juce::String (tb.durationSec(), 1) + " seconds in all";
+        if (playing >= 0 && playing < n)
+            out += "; page " + juce::String (playing + 1) + " playing, "
+                 + juce::String (tb.pageDurationSec (playing), 1)
+                 + " seconds from " + juce::String (tb.pageStartSec (playing), 1);
+        return out + ".";
+    }
 }
 
 //==============================================================================
@@ -204,11 +231,13 @@ public:
     TableauStrip()
     {
         setInterceptsMouseClicks (false, false);   // the strip is not a way in
+        setTitle (reading());                      // say something before anything is timed
     }
 
     void setDurations (const std::vector<double>& seconds)
     {
         model.setDurations (seconds);
+        updateReading();
         repaint();
     }
 
@@ -217,10 +246,18 @@ public:
     {
         if (playingPage == page) return;
         playingPage = page;
+        updateReading();
         repaint();
     }
 
     int getPlayingPage() const { return playingPage; }
+
+    /** What the band knows, in words: the piece's length and the page playing.
+        The strip's title is kept to this string, and so is its handler, so a
+        reader hears the same sentence whichever way it arrives. */
+    juce::String reading() const { return upic::tableau::pieceReading (model, playingPage); }
+
+    std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
 
     /** The transport's own read-out, in the playing page's seconds. The strip
         asks for it while it paints, so it holds no second clock and cannot
@@ -357,6 +394,8 @@ public:
     }
 
 private:
+    void updateReading() { setTitle (reading()); }
+
     void updateTimer()
     {
         if (isVisible() && getWidth() > 0 && getHeight() > 0) startTimerHz (20);
@@ -369,3 +408,40 @@ private:
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TableauStrip)
 };
+
+//==============================================================================
+namespace upic::tableau
+{
+// U11, at the strip: the canvas handler puts its live sentence in the
+// description and keeps a short name as the title (ScoreEditor.cpp:941). Here
+// the live sentence is the name, because it *is* the band's one fact - and a
+// plain component with no handler is read as its title alone, which is why
+// TableauStrip keeps its title current through its setters rather than leaving
+// the handler to be the only place the sentence exists.
+struct StripHandler : juce::AccessibilityHandler
+{
+    explicit StripHandler (TableauStrip& s)
+        : juce::AccessibilityHandler (s, juce::AccessibilityRole::image), strip (s) {}
+
+    juce::String getTitle() const override { return strip.reading(); }
+
+    juce::String getDescription() const override
+    {
+        return "Every page of the piece in one band, the joins marked, the "
+               "playing page outlined, and the moment placed by the piece.";
+    }
+
+    juce::String getHelp() const override
+    {
+        return "Read only - the band changes nothing. A page is drawn on the "
+               "canvas, not here.";
+    }
+
+    TableauStrip& strip;
+};
+}
+
+inline std::unique_ptr<juce::AccessibilityHandler> TableauStrip::createAccessibilityHandler()
+{
+    return std::make_unique<upic::tableau::StripHandler> (*this);
+}
