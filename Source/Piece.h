@@ -1,11 +1,13 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include <map>
 #include <vector>
 
 #include "AmplitudeTable.h"
 #include "Channel.h"
 #include "Envelope.h"
+#include "GuerreroImport.h"
 #include "Page.h"
 #include "Performance.h"
 #include "Sample.h"
@@ -41,6 +43,7 @@ namespace upic
         int nextChannelId = 1;
         std::vector<SampleSlot> sampleSlots;
         std::vector<Page>       pages;
+        std::map<std::int64_t, GuerreroHostMaterial> guerreroVoiceMaterials;
         int  currentPage = 0;
         bool seqPages = false;
         bool recordPressure = false;

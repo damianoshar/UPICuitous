@@ -127,6 +127,62 @@ upic::GuerreroHostMaterial MainComponent::currentGuerreroMaterial() const
     return material;
 }
 
+juce::String MainComponent::describeGuerreroVoiceMaterial (int voice) const
+{
+    const auto found = guerreroVoiceMaterials.find (voice);
+    const auto heading = "Performance material for voice " + juce::String (voice) + " · ";
+    if (found == guerreroVoiceMaterials.end())
+        return heading + "Draw material";
+
+    const auto& material = found->second;
+    if (material.mode == 1)
+        return heading + "Sample " + juce::String (material.sampleId);
+    if (material.mode == 3)
+        return heading + "PM · " + juce::String (material.pmOps) + " operators";
+    return heading + "Oscillator · wave " + juce::String (material.waveformId);
+}
+
+juce::String MainComponent::editGuerreroVoiceMaterial (int voice, bool capture)
+{
+    if (voice <= 0 || ! guerreroDocument.hasDocument())
+        return "Select a score voice first.";
+
+    const auto found = guerreroVoiceMaterials.find (voice);
+    upic::GuerreroHostMaterial material;
+    if (capture)
+    {
+        if (found == guerreroVoiceMaterials.end()
+            && guerreroVoiceMaterials.size() == upic::kMaxGuerreroVoiceMaterials)
+            return "This piece has no free voice material slots.";
+
+        material = currentGuerreroMaterial();
+        if (material.mode == 2)
+            return "Live input is unavailable for Performance score voices.";
+        if (material.mode == 1)
+        {
+            const juce::ScopedLock l (dataLock);
+            const auto loaded = std::any_of (sampleSlots.begin(), sampleSlots.end(), [&] (const auto& slot)
+            {
+                return slot.id == material.sampleId && slot.loaded();
+            });
+            if (! loaded)
+                return "Load the selected sample before assigning it.";
+        }
+    }
+    else if (found == guerreroVoiceMaterials.end())
+        return {};
+
+    beginEdit (capture ? "Set score voice material" : "Clear score voice material");
+    if (capture)
+        guerreroVoiceMaterials[voice] = material;
+    else
+        guerreroVoiceMaterials.erase (found);
+    markModelChanged();
+    publishGuerreroSchedule();
+    endEdit();
+    return {};
+}
+
 void MainComponent::publishGuerreroSchedule()
 {
     auto* snapshot = new upic::GuerreroScheduleSnapshot();
@@ -1141,6 +1197,14 @@ void MainComponent::openLabFromWorkbench()
 #endif
 }
 
+#if UPIC_LAB_WORKSPACE
+void MainComponent::refreshLabVoiceMaterial()
+{
+    if (labWorkspace != nullptr)
+        labWorkspace->labComponent().refreshHostVoiceMaterial();
+}
+#endif
+
 void MainComponent::refreshLabWorkspaceFromDocument (bool reopenStation)
 {
 #if UPIC_LAB_WORKSPACE
@@ -1248,6 +1312,8 @@ void MainComponent::showLabWorkspace()
         // Phase 4: lab Play/Stop is served by the host's own audio callback;
         // the lab never constructs a second audio device here.
         auto& labUi = labWorkspace->labComponent();
+        labUi.setHostVoiceMaterials ([this] (int voice) { return describeGuerreroVoiceMaterial (voice); },
+                                     [this] (int voice, bool capture) { return editGuerreroVoiceMaterial (voice, capture); });
         labUi.setUpicProjectionLossPreview ([this] (const guerrero::Composition& composition)
         {
             const auto& page = curPage();

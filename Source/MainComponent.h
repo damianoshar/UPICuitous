@@ -2306,6 +2306,8 @@ public:
     // operator count, the first stage's ratio and index, the deeper stages
     // of the selected PM arc when there is one, and the index envelope.
     upic::GuerreroHostMaterial currentGuerreroMaterial() const;
+    juce::String describeGuerreroVoiceMaterial (int voice) const;
+    juce::String editGuerreroVoiceMaterial (int voice, bool capture);
 
     // P0.1b: project the loaded composition's threads into the current page as
     // arcs, in one undo transaction. Events/masses/sections are not projected
@@ -2365,6 +2367,7 @@ public:
     // Phase 3: resync the lab workspace (when it exists) after a change made
     // outside the laboratory. A no-op when the lab workspace is not built.
     void refreshLabWorkspaceFromDocument (bool reopenStation = false);
+    void refreshLabVoiceMaterial();
 
 #if UPIC_LAB_WORKSPACE
     // Phase 3: the unified workspace. Performance is the host shell; Lab is

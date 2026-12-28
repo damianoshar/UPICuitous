@@ -22,6 +22,7 @@
 #if GUERRERO_INTEGRATION
 
 #include "GendynBackend.h"
+#include "GuerreroImport.h"
 #include "GuerreroSchedule.h"
 #include "ModelSnapshot.h"
 
@@ -42,34 +43,6 @@ namespace upic
         return pageAfter != pageBefore
             || (rate >= 0.0 && playheadAfter < playheadBefore - 0.001);
     }
-
-    struct GuerreroHostMaterial
-    {
-        int waveformId = 0;
-        int envelopeId = 0;
-        int mode = 0;          // 0 = Osc, 1 = Sample, 2 = Live, 3 = PM, 4 = GENDYN
-        int sampleId = 0;
-        double refFreq = 0.0;
-
-        // PM material (mode 3). The event voice plays the HOST's chain: a
-        // serial stack of 2 or 4 operators, the top one carrying the
-        // feedback, each operator modulating the one below it. The depths
-        // are radians of phase deviation, as in the host engine, so an
-        // event note and a drawn PM arc are the same instrument.
-        //
-        // The first stage is the toolbar's ratio and index; the deeper
-        // stages are the host's per-stage values (the selected arc's, or
-        // the model's defaults).
-        double pmRatio = 2.0;    // stage 1 ratio
-        double pmIndex = 1.5;    // stage 1 depth
-        double pmR2 = 2.0;       // stage 2 ratio
-        double pmR3 = 3.0;       // stage 3 ratio
-        double pmI2 = 1.0;       // stage 2 depth
-        double pmI3 = 1.0;       // stage 3 depth
-        double pmFeedback = 0.0;
-        int pmOps = 2;
-        int pmIndexEnvId = 0;    // the envelope shaping the index (0 = the amp envelope)
-    };
 
     struct GuerreroVoiceMaterial
     {

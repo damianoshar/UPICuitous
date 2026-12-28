@@ -18,6 +18,9 @@ public:
 
     void setComposition (const guerrero::Composition* composition);
     void setSelectedVoice (int voice);
+    void setHostMaterials (std::function<juce::String (int)> describe,
+                           std::function<juce::String (int, bool)> edit);
+    void refreshHostMaterial();
 
     // Delete the selected voice: every event of that voice, its second-layer
     // copies and its rhythm grids are removed from the document.
@@ -47,6 +50,11 @@ private:
     juce::Viewport viewport;
     juce::TextButton allButton {"Show all voices"};
     juce::TextButton deleteButton {"Delete voice"};
+    juce::Label hostMaterial;
+    juce::TextButton assignHostMaterial {"Use draw material"};
+    juce::TextButton clearHostMaterial {"Use default"};
+    std::function<juce::String (int)> describeHostMaterial;
+    std::function<juce::String (int, bool)> editHostMaterial;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (VoiceDashboardPanel)
 };

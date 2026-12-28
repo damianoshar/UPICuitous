@@ -85,6 +85,12 @@ public:
     // setDocument it keeps the same document pointer; an empty document
     // leaves the start screen in place.
     void refreshFromDocument (bool reopenStation = false);
+    void setHostVoiceMaterials (std::function<juce::String (int)> describe,
+                                std::function<juce::String (int, bool)> edit)
+    {
+        voicePanel.setHostMaterials (std::move (describe), std::move (edit));
+    }
+    void refreshHostVoiceMaterial() { voicePanel.refreshHostMaterial(); }
     void setUpicProjectionLossPreview (
         std::function<compositionlab::UpicProjectionLossPreview (const guerrero::Composition&)> preview);
 

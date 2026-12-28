@@ -51,6 +51,12 @@ struct SelfTestAccess
         juce::ignoreUnused (mc);
 #endif
     }
+#if GUERRERO_INTEGRATION
+    static const upic::GuerreroScheduleSnapshot* currentGuerreroSchedule (const MainComponent& mc)
+    {
+        return mc.guerreroScheduleLive;
+    }
+#endif
     static bool envelopeEditorVisible (const MainComponent& mc)    { return mc.envEd.isVisible(); }
     static bool arcListPanelVisible (const MainComponent& mc)      { return mc.arcListPanel.isVisible(); }
     static bool workspaceSplitterVisible (const MainComponent& mc) { return mc.workspaceSplitter.isVisible(); }

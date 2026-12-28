@@ -48,6 +48,9 @@ upic::PieceModel MainComponent::capturePieceModel() const
         m.nextChannelId = nextChannelId;
         m.sampleSlots = sampleSlots;
         m.pages = pages;
+#if GUERRERO_INTEGRATION
+        m.guerreroVoiceMaterials = guerreroVoiceMaterials;
+#endif
         m.currentPage = currentPage;
     }
     m.seqPages = seqPages;
@@ -134,6 +137,9 @@ void MainComponent::commitPieceModel (const upic::PieceModel& m,
         document.selection().channel = channels.empty() ? -1 : channels.front().id;
         document.selection().sequence = sequences.empty() ? -1 : sequences.front().id;
         pages = m.pages;
+#if GUERRERO_INTEGRATION
+        guerreroVoiceMaterials = m.guerreroVoiceMaterials;
+#endif
         // P0.1f: every page of the piece carries an identity of its own. A
         // piece that was built by hand (or by an older version) may have
         // pages without one; they get the first free id.
@@ -262,6 +268,12 @@ void MainComponent::commitPieceModel (const upic::PieceModel& m,
     // v1.18: the next audio block must already render the loaded piece (the
     // timer alone would be up to 33 ms late - and a host may not run it).
     publishModelSnapshot();
+#if GUERRERO_INTEGRATION
+    publishGuerreroSchedule();
+#if UPIC_LAB_WORKSPACE
+    refreshLabVoiceMaterial();
+#endif
+#endif
     // v1.33.4 (H13): the piece was over one of the format's caps, so part of
     // it did not make it in. Say so instead of losing the music silently.
     if (! diag.notLoaded.isEmpty())

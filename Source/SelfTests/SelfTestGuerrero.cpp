@@ -3879,6 +3879,136 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
         }
     }
 
+#if UPIC_LAB_WORKSPACE
+    {
+        auto host = std::make_unique<MainComponent> (true);
+        host->setSize (1280, 900);
+        guerrero::Composition score;
+        score.tempoMap = {{{0, 1}, 120.0}};
+        guerrero::MusicalEvent event;
+        event.id = 1;
+        event.voiceId = 1;
+        event.pitch = guerrero::QuarterTonePitch {80};
+        event.duration = {1, 1};
+        score.events.push_back (event);
+        event.id = 2;
+        event.voiceId = 2;
+        score.events.push_back (event);
+        host->setGuerreroCompositionForTest (score);
+
+        auto findButton = [] (juce::Component& parent, const juce::String& text) -> juce::Button*
+        {
+            std::vector<juce::Component*> pending { &parent };
+            while (! pending.empty())
+            {
+                auto* next = pending.back();
+                pending.pop_back();
+                if (auto* button = dynamic_cast<juce::Button*> (next))
+                    if (button->getButtonText() == text)
+                        return button;
+                for (auto* child : next->getChildren())
+                    pending.push_back (child);
+            }
+            return nullptr;
+        };
+        auto* pm = findButton (*host, "PM");
+        auto* osc = findButton (*host, "Osc");
+        t.check (pm != nullptr && osc != nullptr,
+                 "Guerrero voice material: the normal Performance material tabs are available");
+        if (pm != nullptr && osc != nullptr)
+        {
+            pm->onClick();
+            host->showLabWorkspace();
+            auto& lab = host->labWorkspaceForTest()->labComponent();
+            auto* assign = findButton (lab, "Use draw material");
+            auto* clear = findButton (lab, "Use default");
+            t.check (assign != nullptr && clear != nullptr && ! assign->isEnabled()
+                         && lab.selectVoiceRowForTest (0) && assign->isEnabled(),
+                     "Guerrero voice material: choosing a Lab voice enables the assignment");
+            if (assign != nullptr && clear != nullptr)
+            {
+                assign->onClick();
+                osc->onClick();
+                lab.selectVoiceRowForTest (1);
+                assign->onClick();
+
+                const auto checkSchedule = [&]
+                {
+                    juce::AudioBuffer<float> buffer (2, 64);
+                    juce::AudioSourceChannelInfo info (&buffer, 0, 64);
+                    host->getNextAudioBlock (info);
+                    const auto* schedule = SelfTestAccess::currentGuerreroSchedule (*host);
+                    return schedule != nullptr && schedule->commands.size() == 4
+                        && schedule->voiceMaterials.size() == 2
+                        && schedule->voiceMaterials[0].voiceId == 1 && schedule->voiceMaterials[0].material.mode == 3
+                        && schedule->voiceMaterials[1].voiceId == 2 && schedule->voiceMaterials[1].material.mode == 0;
+                };
+
+                host->prepareToPlay (64, 8000.0);
+                t.check (checkSchedule(),
+                         "Guerrero voice material: the audio snapshot carries different materials for both voices");
+                if (const auto* schedule = SelfTestAccess::currentGuerreroSchedule (*host))
+                {
+                    auto renderVoice = [schedule] (int voice)
+                    {
+                        upic::GuerreroScheduleSnapshot part;
+                        part.generation = schedule->generation;
+                        part.material = schedule->material;
+                        part.voiceMaterials = schedule->voiceMaterials;
+                        for (const auto& command : schedule->commands)
+                            if (command.voiceId == voice)
+                                part.commands.push_back (command);
+                        std::array<float, 128> left {}, right {};
+                        upic::GuerreroEventRenderer renderer;
+                        renderer.prepare (8000.0);
+                        renderer.render (&part, nullptr, true, (int) left.size(), left.data(), right.data());
+                        return left;
+                    };
+                    const auto firstVoice = renderVoice (1);
+                    const auto secondVoice = renderVoice (2);
+                    float firstPeak = 0.0f, secondPeak = 0.0f, difference = 0.0f;
+                    for (std::size_t sample = 0; sample < firstVoice.size(); ++sample)
+                    {
+                        firstPeak = std::max (firstPeak, std::abs (firstVoice[sample]));
+                        secondPeak = std::max (secondPeak, std::abs (secondVoice[sample]));
+                        difference = std::max (difference, std::abs (firstVoice[sample] - secondVoice[sample]));
+                    }
+                    t.check (firstPeak > 0.01f && secondPeak > 0.01f && difference > 0.01f,
+                             "Guerrero voice material: equal-pitch voices produce distinct audible waveforms");
+                }
+
+
+                clear->onClick();
+                const auto saved = host->pieceToVar();
+                t.check (saved.getProperty ("guerreroVoiceMaterials", {}).getArray() != nullptr
+                             && saved.getProperty ("guerreroVoiceMaterials", {}).getArray()->size() == 1,
+                         "Guerrero voice material: Use default clears the selected piece binding");
+                host->undo();
+                t.check (checkSchedule(), "Guerrero voice material: piece undo restores the scheduled assignment");
+
+                const juce::TemporaryFile file (".upic.json");
+                auto fresh = std::make_unique<MainComponent> (true);
+                fresh->setSize (1280, 900);
+                const bool savedPiece = host->savePieceToFile (file.getFile())
+                                     && fresh->loadFromURLForTest (juce::URL (file.getFile()));
+                fresh->prepareToPlay (64, 8000.0);
+                juce::AudioBuffer<float> buffer (2, 64);
+                juce::AudioSourceChannelInfo info (&buffer, 0, 64);
+                fresh->getNextAudioBlock (info);
+                const auto* restored = SelfTestAccess::currentGuerreroSchedule (*fresh);
+                t.check (savedPiece && restored != nullptr && restored->voiceMaterials.size() == 2
+                             && restored->voiceMaterials[0].material.mode == 3
+                             && restored->voiceMaterials[1].material.mode == 0,
+                         "Guerrero voice material: saving and opening the piece restores both scheduled materials");
+                const auto attachment = juce::JSON::parse (file.getFile().loadFileAsString())
+                    .getProperty ("guerreroComposition", {}).getProperty ("file", {}).toString();
+                if (attachment.startsWith ("guerrero-") && attachment.endsWith (".json"))
+                    file.getFile().getSiblingFile (attachment).deleteFile();
+            }
+        }
+    }
+#endif
+
     // --- P2: shared document identity and staleness across lab edits -------
     {
         auto labMcOwner = std::make_unique<MainComponent>();
