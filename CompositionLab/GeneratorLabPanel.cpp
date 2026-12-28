@@ -909,6 +909,51 @@ private:
     juce::TextButton applyButton {"Apply"};
 };
 
+class LSystemGrammarGuide final : public juce::DocumentWindow
+{
+public:
+    explicit LSystemGrammarGuide (juce::Component& editor)
+        : juce::DocumentWindow ("L-system grammar guide", compositionlab::ui::labPanelColour(),
+                                juce::DocumentWindow::closeButton)
+    {
+        auto* guide = new juce::TextEditor();
+        guide->setTitle ("L-system grammar and symbols");
+        guide->setMultiLine (true, true);
+        guide->setReadOnly (true);
+        guide->setFont (juce::Font (juce::FontOptions (15.0f)));
+        guide->setText (
+            "Axiom and rules\n"
+            "The axiom is the starting string. Each iteration replaces symbols with their rule. "
+            "Enter one rule per row, such as F=F[+F]F[-F]. In the local W, X, Y and Z fields, "
+            "enter only the replacement string.\n\n"
+            "Drawing\n"
+            "F draws a step. f takes the same step in silence.\n"
+            "+ and - turn by the current theta angle. P and Q turn by phi. "
+            "R and S turn about the X axis.\n"
+            "(45) sets the theta turn to 45 degrees. ?30? sets phi to 30. "
+            "{-15} sets the X-axis turn to -15.\n\n"
+            "Branches and positions\n"
+            "[ saves the turtle state and opens a branch. ] ends the branch and restores the state. "
+            "> saves only the current position. < restores that position and keeps the current heading.\n\n"
+            "Grafts\n"
+            "A, B, C and D draw the corresponding graft slots. "
+            "a, b, c and d follow those grafts silently. "
+            "Use From Campos to capture selected score notes into a slot.\n\n"
+            "Try an axiom of F[+F]-F with no rules and zero iterations. "
+            "Open Work L-system to inspect the two trunk segments and the branch.",
+            false);
+        guide->moveCaretToTop (false);
+        guide->setSize (480, 420);
+        setUsingNativeTitleBar (true);
+        setContentOwned (guide, true);
+        setResizable (true, false);
+        setResizeLimits (320, 260, 1000, 900);
+        centreAroundComponent (&editor, getWidth(), getHeight());
+    }
+
+    void closeButtonPressed() override { setVisible (false); }
+};
+
 class LSystemWorkView final : public juce::Component
 {
 public:
@@ -1915,8 +1960,10 @@ GeneratorLabPanel::GeneratorLabPanel()
 
     validateRulesButton.onClick = [this] { validateGrammar (true); };
     validateAxiomButton.onClick = [this] { validateGrammar (false); };
+    grammarGuideButton.onClick = [this] { showLSystemGrammarGuide(); };
     addChildComponent (validateRulesButton);
     addChildComponent (validateAxiomButton);
+    addChildComponent (grammarGuideButton);
     growRulesButton.onClick = [this] { growRules(); };
     reserveRulesButton.onClick = [this] { reserveRules(); };
     restoreRulesButton.onClick = [this] { restoreRules(); };
@@ -2328,6 +2375,9 @@ void GeneratorLabPanel::rebuildForGenerator()
     const bool lSystem = selectedId() == "l-system";
     validateRulesButton.setVisible (lSystem);
     validateAxiomButton.setVisible (lSystem);
+    grammarGuideButton.setVisible (lSystem);
+    if (! lSystem && grammarGuideWindow != nullptr)
+        grammarGuideWindow->setVisible (false);
     growRulesButton.setVisible (lSystem);
     reserveRulesButton.setVisible (lSystem);
     restoreRulesButton.setVisible (lSystem);
@@ -2875,10 +2925,12 @@ void GeneratorLabPanel::resized()
     if (validateRulesButton.isVisible())
     {
         auto grammarRow = area.removeFromTop (26);
-        const auto buttonWidth = juce::jmin (118, (grammarRow.getWidth() - 4) / 2);
+        const auto buttonWidth = juce::jmin (118, (grammarRow.getWidth() - 8) / 3);
         validateRulesButton.setBounds (grammarRow.removeFromLeft (buttonWidth));
         grammarRow.removeFromLeft (4);
         validateAxiomButton.setBounds (grammarRow.removeFromLeft (buttonWidth));
+        grammarRow.removeFromLeft (4);
+        grammarGuideButton.setBounds (grammarRow.removeFromLeft (buttonWidth));
         auto growthRow = area.removeFromTop (28).reduced (0, 1);
         growRulesButton.setBounds (growthRow.removeFromLeft (54));
         growthRow.removeFromLeft (4);
@@ -3292,6 +3344,16 @@ void GeneratorLabPanel::showLSystemWork()
     options.useNativeTitleBar = true;
     options.resizable = true;
     options.launchAsync();
+}
+
+void GeneratorLabPanel::showLSystemGrammarGuide()
+{
+    if (selectedId() != "l-system")
+        return;
+    if (grammarGuideWindow == nullptr)
+        grammarGuideWindow = std::make_unique<LSystemGrammarGuide> (*this);
+    grammarGuideWindow->setVisible (true);
+    grammarGuideWindow->toFront (true);
 }
 
 void GeneratorLabPanel::showLSystemMaterialPicker()

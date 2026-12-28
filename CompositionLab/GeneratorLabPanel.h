@@ -162,6 +162,7 @@ private:
     bool loadGrammarPreset (bool example);
     void showLSystemWork();
     void showLSystemMaterialPicker();
+    void showLSystemGrammarGuide();
     void showGeneratorSettingsMenu();
     void chooseGeneratorSettingsFile (bool save);
     bool saveGeneratorSettings (const juce::File& file);
@@ -247,6 +248,8 @@ private:
                                                    9007199254740991.0, 1.0, 0};
     juce::TextButton validateRulesButton {"Validate rules"};
     juce::TextButton validateAxiomButton {"Validate axiom"};
+    juce::TextButton grammarGuideButton {"Grammar guide"};
+    std::unique_ptr<juce::DocumentWindow> grammarGuideWindow;
     juce::TextButton growRulesButton {"Grow"};
     juce::TextButton reserveRulesButton {"Reserve rules"};
     juce::TextButton restoreRulesButton {"Return to reserved"};

@@ -2353,7 +2353,32 @@ public:
                  && panel->validateGrammarForTest (false).contains ("restore without a save")
                  && panel->setParameterText ("axiom", "F{12")
                  && panel->validateGrammarForTest (false).contains ("unclosed angle");
-            std::cout << (ok ? "L-system: W–Z expansion, three angle axes, branch contraction and validation"
+
+            if (auto* guide = findLabButton (*panel, "Grammar guide"))
+                guide->onClick();
+            juce::DocumentWindow* guideWindow = nullptr;
+            for (int i = 0; i < juce::TopLevelWindow::getNumTopLevelWindows(); ++i)
+                if (auto* window = dynamic_cast<juce::DocumentWindow*> (juce::TopLevelWindow::getTopLevelWindow (i));
+                    window != nullptr && window->getName() == "L-system grammar guide")
+                    guideWindow = window;
+            const auto* guideText = guideWindow != nullptr
+                ? dynamic_cast<juce::TextEditor*> (guideWindow->getContentComponent()) : nullptr;
+            constexpr auto example = "F[+F]-F";
+            bool guideOk = guideWindow != nullptr && guideWindow->isVisible()
+                && guideText != nullptr && guideText->isReadOnly() && guideText->getText().contains (example)
+                && panel->validateGrammarForTest (false).contains ("unclosed angle")
+                && panel->setParameterNumber ("iterations", 0) && panel->setParameterText ("axiom", example)
+                && panel->previewEvents() != nullptr && panel->previewEvents()->size() == 3
+                && guideWindow->isVisible();
+            if (guideWindow != nullptr)
+            {
+                panel->selectGenerator ("fractal-scape");
+                guideOk = guideOk && ! guideWindow->isVisible();
+            }
+            if (! guideOk)
+                std::cout << "FAIL L-system grammar guide or its example\n";
+            ok = ok && guideOk;
+            std::cout << (ok ? "L-system: W–Z expansion, three angle axes, branch contraction, validation and grammar guide"
                              : "FAIL L-system local rules or angle controls") << '\n';
             setApplicationReturnValue (ok ? 0 : 1);
             quit();
