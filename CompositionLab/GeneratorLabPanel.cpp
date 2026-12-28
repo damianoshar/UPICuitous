@@ -256,11 +256,13 @@ public:
                        std::function<Reading (const FractalViewport&, std::optional<FractalIterationRange>)> redraw,
                        std::function<void (Events)> copyReading, std::optional<Comparison> companion,
                        std::function<void (const FractalViewport&)> rememberCompanion,
-                       std::array<FractalIterationRange, 2> filters)
+                       std::array<FractalIterationRange, 2> filters, int material,
+                       std::function<void (const guerrero::generator::GeneratedMaterial&)> openCloud)
         : matrix (std::move (initial.matrix)), comparison (std::move (companion)),
           comparisonVisible (comparison.has_value()), events (std::move (initial.events)),
           view (std::move (viewport)), rebuild (std::move (redraw)), stage (std::move (copyReading)),
-          remember (std::move (rememberCompanion)), iterationRanges (filters)
+          remember (std::move (rememberCompanion)), iterationRanges (filters),
+          fallbackMaterial (material), openInStation (std::move (openCloud))
     {
         for (auto* button : {&back, &zoom, &julia, &isolate, &unfilter, &preserve, &exclude, &clearArea, &togglePalette})
             addAndMakeVisible (*button);
@@ -293,6 +295,30 @@ public:
         addAndMakeVisible (addLine);
         addAndMakeVisible (clearLines);
         addAndMakeVisible (copy);
+        addAndMakeVisible (station);
+        station.setTooltip ("Open transferable cells as a point cloud with escape iterations or visit counts on Z");
+        station.onClick = [this]
+        {
+            if (! station.isEnabled())
+                return;
+            guerrero::generator::GeneratedMaterial cloud;
+            for (int row = 0; row < matrix.rows; ++row)
+                for (int column = 0; column < matrix.columns; ++column)
+                {
+                    const auto& sample = cell ({column, row});
+                    if (! sample.transferred)
+                        continue;
+                    const auto [x, y] = coordinates ({column, row}, matrix);
+                    cloud.objectPoints.push_back ({x, y, (double) sample.sourceClass});
+                    cloud.objectMaterials.push_back (static_cast<guerrero::MaterialId> (
+                        sample.paletteIndex >= 0 ? sample.paletteIndex : fallbackMaterial));
+                }
+            if (cloud.objectPoints.empty())
+                return;
+            openInStation (cloud);
+            if (auto* dialog = findParentComponentOfClass<juce::DialogWindow>())
+                dialog->exitModalState (1);
+        };
         addAndMakeVisible (switchMatrix);
         switchMatrix.onClick = [this]
         {
@@ -455,9 +481,10 @@ public:
         clearArea.setBounds (areas.removeFromLeft (104).reduced (2, 0));
         togglePalette.setBounds (areas.removeFromLeft (144).reduced (2, 0));
         auto lineActions = area.removeFromBottom (28);
-        addLine.setBounds (lineActions.removeFromLeft (144).reduced (2, 0));
-        clearLines.setBounds (lineActions.removeFromLeft (108).reduced (2, 0));
-        copy.setBounds (lineActions.removeFromRight (110).reduced (2, 0));
+        addLine.setBounds (lineActions.removeFromLeft (122).reduced (2, 0));
+        clearLines.setBounds (lineActions.removeFromLeft (74).reduced (2, 0));
+        copy.setBounds (lineActions.removeFromRight (104).reduced (2, 0));
+        station.setBounds (lineActions.removeFromRight (82).reduced (2, 0));
         switchMatrix.setBounds (lineActions.reduced (2, 0));
         auto navigation = area.removeFromBottom (28);
         for (auto* button : {&panLeft, &panRight, &panUp, &panDown})
@@ -775,6 +802,8 @@ private:
         addLine.setEnabled (! pendingArea.isEmpty() && selected != dragEnd && view.exclusionLines.size() < 16);
         clearLines.setEnabled (! view.exclusionLines.isEmpty());
         copy.setEnabled (stage && ! events.empty());
+        station.setEnabled (openInStation && std::any_of (matrix.cells.begin(), matrix.cells.end(),
+            [] (const auto& sample) { return sample.transferred; }));
         const auto mode = view.mode == "mandelbrot" ? "Mandelbrot"
                           : view.mode == "julia" ? "Julia" : "Inverse Julia";
         const auto filter = view.filterClass < 0 ? juce::String()
@@ -815,6 +844,8 @@ private:
     std::function<void (Events)> stage;
     std::function<void (const FractalViewport&)> remember;
     std::array<FractalIterationRange, 2> iterationRanges;
+    int fallbackMaterial;
+    std::function<void (const guerrero::generator::GeneratedMaterial&)> openInStation;
     std::vector<HistoryEntry> history;
     juce::Point<int> dragEnd {-1, -1};
     juce::Point<int> selected {-1, -1};
@@ -827,6 +858,7 @@ private:
     juce::TextButton addLine {"Add exclusion line"};
     juce::TextButton clearLines {"Clear lines"};
     juce::TextButton copy {"Copy for paste"};
+    juce::TextButton station {"3D Station"};
     juce::TextButton switchMatrix;
     juce::TextButton iterationFilter;
     juce::TextButton zoomOut {"Zoom out"};
@@ -3963,6 +3995,13 @@ std::unique_ptr<juce::Component> GeneratorLabPanel::makeFractalMatrix()
             if (safe != nullptr && safe->onCopyForPaste)
                 safe->onCopyForPaste (std::move (events), "Fractal Scape matrix");
         };
+    std::function<void (const guerrero::generator::GeneratedMaterial&)> openCloud;
+    if (onObjectOpened)
+        openCloud = [safe] (const auto& cloud)
+        {
+            if (safe != nullptr && safe->onObjectOpened)
+                safe->onObjectOpened (cloud, "Fractal Scape work matrix");
+        };
     return std::make_unique<FractalMatrixView> (std::move (reading), std::move (initialView),
         [safe, refreshReading] (const FractalViewport& next, std::optional<FractalIterationRange> range)
         {
@@ -3997,7 +4036,7 @@ std::unique_ptr<juce::Component> GeneratorLabPanel::makeFractalMatrix()
         {
             if (safe != nullptr && safe->selectedId() == "fractal-scape")
                 safe->linkedFractalViewport = inactive.parameters();
-        }, filters);
+        }, filters, (int) params.at ("material").integer, std::move (openCloud));
 }
 
 namespace

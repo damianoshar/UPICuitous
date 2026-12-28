@@ -3746,6 +3746,46 @@ public:
             auto emptyMatrix = pastePanel.makeFractalMatrixForTest();
             auto* copyEmpty = emptyMatrix != nullptr ? findLabButton (*emptyMatrix, "Copy for paste") : nullptr;
             pasteOk = pasteOk && copyEmpty != nullptr && ! copyEmpty->isEnabled();
+            auto* openEmpty = emptyMatrix != nullptr ? findLabButton (*emptyMatrix, "3D Station") : nullptr;
+            pasteOk = pasteOk && openEmpty != nullptr && ! openEmpty->isEnabled();
+
+            GeneratorLabPanel cloudPanel;
+            cloudPanel.selectGenerator ("fractal-scape");
+            guerrero::generator::GeneratedMaterial cloud;
+            cloudPanel.onObjectOpened = [&] (const auto& object, const juce::String& name)
+            {
+                if (name == "Fractal Scape work matrix")
+                    cloud = object;
+            };
+            const bool cloudConfigured = cloudPanel.setParameterBoolean ("matrixMaterials", true)
+                && cloudPanel.setParameterNumber ("paletteFirst", 20)
+                && cloudPanel.setParameterNumber ("paletteLast", 31)
+                && cloudPanel.setParameterNumber ("matrixPalette", 20);
+            auto cloudView = cloudPanel.makeFractalMatrixForTest();
+            auto* openCloud = cloudView != nullptr ? findLabButton (*cloudView, "3D Station") : nullptr;
+            bool cloudOk = cloudConfigured && openCloud != nullptr && openCloud->isEnabled();
+            if (cloudOk)
+            {
+                openCloud->onClick();
+                const auto& expected = oneColour.fractalMatrix;
+                cloudOk = cloud.objectPoints.size() == oneColour.material.events.size()
+                    && cloud.objectMaterials == std::vector<guerrero::MaterialId> (cloud.objectPoints.size(), 20);
+                size_t point = 0;
+                for (int row = 0; cloudOk && row < expected.rows; ++row)
+                    for (int col = 0; cloudOk && col < expected.columns; ++col)
+                    {
+                        const auto& cell = expected.cells[(size_t) (row * expected.columns + col)];
+                        if (! cell.transferred)
+                            continue;
+                        const auto& p = cloud.objectPoints.at (point++);
+                        cloudOk = p.z == cell.sourceClass
+                            && std::abs (p.x - (expected.centreX + ((double) col / (expected.columns - 1) - 0.5) * expected.span)) < 1e-10
+                            && std::abs (p.y - (expected.centreY + ((double) row / (expected.rows - 1) - 0.5) * expected.verticalSpan)) < 1e-10;
+                    }
+            }
+            if (! cloudOk)
+                std::cout << "FAIL Fractal Scape filtered work matrix point cloud\n";
+            ok = ok && cloudOk;
             if (! pasteOk)
                 std::cout << "FAIL Fractal Scape work matrix copy or slot paste\n";
             ok = ok && pasteOk;
