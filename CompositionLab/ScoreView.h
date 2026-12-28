@@ -85,6 +85,10 @@ public:
 
     // -1 = all voices.
     void setVoiceFilter (int voice);
+    using IdRanges = std::vector<std::pair<std::uint32_t, std::uint32_t>>;
+    void setScoreFilters (IdRanges voiceRanges, IdRanges materialRanges);
+    const IdRanges& scoreVoiceFilter() const noexcept { return scoreVoiceRanges; }
+    const IdRanges& scoreMaterialFilter() const noexcept { return scoreMaterialRanges; }
     void setSystemVoices (std::optional<std::vector<guerrero::VoiceId>> voices);
 
     // 0..1 across the score's time range; negative hides the playhead.
@@ -290,6 +294,8 @@ private:
         = compositionlab::ScoreColourMode::Material;
     std::map<guerrero::RationalBeatTime, double> monoDynamics;
     int voiceFilter = -1;
+    IdRanges scoreVoiceRanges;
+    IdRanges scoreMaterialRanges;
     std::optional<std::vector<guerrero::VoiceId>> systemVoices;
     int hoveredEvent = -1;
     bool hoveredSecondLayer = false;

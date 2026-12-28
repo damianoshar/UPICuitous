@@ -312,6 +312,10 @@ public:
     ScoreView& scoreViewForTest() noexcept { return scoreView; }
     juce::StringArray scoreLayerNamesForTest() const;
     bool setVoiceInstrumentsForTest (const juce::String& text) { return setVoiceInstruments (text); }
+    bool setScoreFiltersForTest (const juce::String& voices, const juce::String& materials)
+    {
+        return setScoreFilters (voices, materials);
+    }
     bool saveScoreSystem (guerrero::ScoreSystem system);
     void selectScoreSystem (std::uint32_t id);
     juce::String compositionData() const;
@@ -348,6 +352,8 @@ private:
     void showPitchInformation();
     void showTextReport (const juce::String& title, const juce::String& text);
     void showInstrumentEditor();
+    void showScoreFilterEditor();
+    bool setScoreFilters (const juce::String& voices, const juce::String& materials);
     bool setVoiceInstruments (const juce::String& text);
     void redrawScore (bool pitches);
     void refreshMeasureBoxes();

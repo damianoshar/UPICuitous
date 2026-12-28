@@ -81,6 +81,14 @@ juce::String pitchInformation (guerrero::QuarterTonePitch pitch, bool preferFlat
         + juce::String (pitch.toHz(), 2) + " Hz";
 }
 
+bool filterIncludes (const ScoreView::IdRanges& ranges, std::uint32_t id)
+{
+    return ranges.empty() || std::any_of (ranges.begin(), ranges.end(), [id] (const auto& range)
+    {
+        return range.first <= id && id <= range.second;
+    });
+}
+
 } // anonymous namespace
 
 class ScoreView::VerticalStaffWindow final : public juce::DocumentWindow
@@ -180,7 +188,8 @@ bool ScoreView::inSystem (guerrero::VoiceId voice) const
 
 bool ScoreView::voiceIsVisible (guerrero::VoiceId voice) const
 {
-    return inSystem (voice) && (voiceFilter < 0 || voice == (guerrero::VoiceId) voiceFilter);
+    return inSystem (voice) && (voiceFilter < 0 || voice == (guerrero::VoiceId) voiceFilter)
+        && filterIncludes (scoreVoiceRanges, voice);
 }
 
 void ScoreView::setColourMode (compositionlab::ScoreColourMode mode)
@@ -209,6 +218,21 @@ void ScoreView::setShowSecondLayer (bool on)
     showSecondLayer = on;
     cacheMonoDynamics();
     repaint();
+}
+
+void ScoreView::setScoreFilters (IdRanges voiceRanges, IdRanges materialRanges)
+{
+    if (scoreVoiceRanges == voiceRanges && scoreMaterialRanges == materialRanges)
+        return;
+    scoreVoiceRanges = std::move (voiceRanges);
+    scoreMaterialRanges = std::move (materialRanges);
+    verticalStaffFirstRow = 0;
+    hoveredEvent = -1;
+    cacheMonoDynamics();
+    clearSelection();
+    repaint();
+    if (verticalStaffWindow && verticalStaffWindow->isVisible())
+        verticalStaffWindow->getContentComponent()->repaint();
 }
 
 void ScoreView::cacheMonoDynamics()
@@ -570,6 +594,7 @@ void ScoreView::selectTreeEvents (const std::vector<EventRef>& events, bool isol
 bool ScoreView::eventIsVisible (const guerrero::MusicalEvent& event, bool secondLayer) const
 {
     return voiceIsVisible (event.voiceId)
+        && filterIncludes (scoreMaterialRanges, event.materialId)
         && (treeFilter.empty() || treeFilter.count ({secondLayer, event.id}) != 0);
 }
 
@@ -1396,7 +1421,7 @@ const guerrero::MusicalEvent* ScoreView::inspectedEvent (bool& secondLayer) cons
         secondLayer = hoveredSecondLayer;
         const auto& events = secondLayer ? composition->secondLayer : composition->events;
         if ((size_t) hoveredEvent < events.size()
-            && voiceIsVisible (events[(size_t) hoveredEvent].voiceId))
+            && eventIsVisible (events[(size_t) hoveredEvent], secondLayer))
             return &events[(size_t) hoveredEvent];
     }
     if (selection.size() != 1)
@@ -1708,7 +1733,7 @@ void ScoreView::paint (juce::Graphics& g)
 
         for (const auto& event : composition->events)
         {
-            if (! voiceIsVisible (event.voiceId) || ! event.rhythmicProvenance.has_value())
+            if (! eventIsVisible (event, false) || ! event.rhythmicProvenance.has_value())
                 continue;
             for (const auto& component : event.rhythmicProvenance->components)
                 drawBeat (component.measure, component.beat,
@@ -1991,7 +2016,7 @@ void ScoreView::paint (juce::Graphics& g)
         const juce::Colour previewColour (0xffff78c8);
         for (const auto& event : *previewEvents)
         {
-            if (! voiceIsVisible (event.voiceId))
+            if (! eventIsVisible (event, false))
                 continue;
 
             if (event.isGraceNote())

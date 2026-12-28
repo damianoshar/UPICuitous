@@ -624,6 +624,9 @@ CompositionLabComponent::CompositionLabComponent()
         menu.addItem (pitches);
         menu.addSeparator();
         menu.addItem (3, "Open vertical staff window", hasComposition());
+        menu.addItem (4, "Filter voices and materials...", hasComposition());
+        menu.addItem (5, "Clear voice and material filters",
+                      ! scoreView.scoreVoiceFilter().empty() || ! scoreView.scoreMaterialFilter().empty());
         auto safe = juce::Component::SafePointer<CompositionLabComponent> (this);
         menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&redrawScoreButton),
                            [safe] (int item)
@@ -632,7 +635,11 @@ CompositionLabComponent::CompositionLabComponent()
                 return;
             if (item == 3)
                 safe->scoreView.showVerticalStaffWindow();
-            else if (item != 0)
+            else if (item == 4)
+                safe->showScoreFilterEditor();
+            else if (item == 5)
+                safe->setScoreFilters ({}, {});
+            else if (item == 1 || item == 2)
                 safe->redrawScore (item == 2);
         });
     };
@@ -1745,6 +1752,76 @@ juce::String CompositionLabComponent::compositionData() const
         return {};
     const auto saved = guerrero::saveComposition (document->composition());
     return saved.success ? juce::String (saved.text) : juce::String();
+}
+
+void CompositionLabComponent::showScoreFilterEditor()
+{
+    if (! hasComposition())
+        return;
+    const auto format = [] (const ScoreView::IdRanges& ranges)
+    {
+        juce::StringArray entries;
+        for (const auto& [first, last] : ranges)
+            entries.add (first == last ? juce::String (first)
+                                       : juce::String (first) + "-" + juce::String (last));
+        return entries.joinIntoString (", ");
+    };
+    auto* window = new juce::AlertWindow ("Score filters",
+        "Enter IDs or inclusive ranges, such as 1, 5, 8-10. Leave a field blank to show every ID.",
+        juce::MessageBoxIconType::NoIcon, this);
+    window->addTextEditor ("voices", format (scoreView.scoreVoiceFilter()), "Voice IDs");
+    window->addTextEditor ("materials", format (scoreView.scoreMaterialFilter()), "Material IDs");
+    window->addButton ("Apply", 1);
+    window->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    window->enterModalState (true, juce::ModalCallbackFunction::create (
+        [safe = juce::Component::SafePointer<CompositionLabComponent> (this),
+         dialog = juce::Component::SafePointer<juce::AlertWindow> (window), owner = document] (int result)
+        {
+            if (result == 1 && safe != nullptr && dialog != nullptr && safe->document == owner)
+                safe->setScoreFilters (dialog->getTextEditorContents ("voices"),
+                                       dialog->getTextEditorContents ("materials"));
+        }), true);
+}
+
+bool CompositionLabComponent::setScoreFilters (const juce::String& voiceText,
+                                               const juce::String& materialText)
+{
+    ScoreView::IdRanges voices, materials;
+    const auto parse = [] (const juce::String& text, std::uint32_t minimum, ScoreView::IdRanges& ranges)
+    {
+        const auto readId = [minimum] (const std::string& value, std::uint32_t& id)
+        {
+            const auto* end = value.data() + value.size();
+            const auto parsed = std::from_chars (value.data(), end, id);
+            return parsed.ec == std::errc {} && parsed.ptr == end && id >= minimum;
+        };
+        for (const auto& token : juce::StringArray::fromTokens (text, ", \t\r\n", {}))
+        {
+            if (token.isEmpty())
+                continue;
+            const auto entry = token.toStdString();
+            const auto dash = entry.find ('-');
+            std::uint32_t first = 0, last = 0;
+            if (! readId (entry.substr (0, dash), first))
+                return false;
+            last = first;
+            if (dash != std::string::npos && (! readId (entry.substr (dash + 1), last) || last < first))
+                return false;
+            ranges.emplace_back (first, last);
+        }
+        std::sort (ranges.begin(), ranges.end());
+        ranges.erase (std::unique (ranges.begin(), ranges.end()), ranges.end());
+        return true;
+    };
+    if (! parse (voiceText, 1, voices) || ! parse (materialText, 0, materials))
+    {
+        status.setText ("Enter valid voice and material IDs or ascending ranges.", juce::dontSendNotification);
+        return false;
+    }
+    const bool active = ! voices.empty() || ! materials.empty();
+    scoreView.setScoreFilters (std::move (voices), std::move (materials));
+    status.setText (active ? "Score filters applied." : "Score filters cleared.", juce::dontSendNotification);
+    return true;
 }
 
 void CompositionLabComponent::showInstrumentEditor()

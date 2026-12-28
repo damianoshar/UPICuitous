@@ -5123,6 +5123,8 @@ public:
                 && view.polyphonySummary().contains ("Score peak: 1 events / 2 pitches");
             view.setVoiceFilter (2);
             ok = ok && view.scoreMatrix().empty() && view.polyphonySummary().isEmpty();
+
+            ok = checkScoreFilters (score) && ok;
             std::cout << (ok ? "Score matrices and polyphony: exact times, chords, rests, dynamics and filters"
                              : "FAIL score matrices or polyphony") << '\n';
             setApplicationReturnValue (ok ? 0 : 1);
@@ -8186,6 +8188,44 @@ private:
         return nullptr;
     }
 
+    static bool checkScoreFilters (guerrero::Composition score)
+    {
+        score.events[0].materialId = 7;
+        score.events[1].materialId = 9;
+        score.events[2].materialId = 11;
+        score.secondLayer[0].materialId = 7;
+        upic::GuerreroDocument document;
+        document.setComposition (score);
+        auto lab = std::make_unique<CompositionLabComponent>();
+        lab->setDocument (&document);
+        auto& filteredView = lab->scoreViewForTest();
+        filteredView.setSize (640, 300);
+        const auto priorIdentity = document.identity();
+        const auto priorUndo = document.undoCount();
+        bool filterOk = lab->setScoreFiltersForTest ("1,4-6", "7,10-12");
+        auto intersection = filteredView.scoreMatrix();
+        filterOk = filterOk && intersection.size() == 1 && intersection.begin()->second.size() == 1
+            && intersection.begin()->second.at ({1, false}).pitches == std::vector<int> {80, 90, 91}
+            && intersection.begin()->second.at ({1, false}).rests == 0;
+        const auto hiddenNote = filteredView.eventBounds (0, true).getCentre();
+        filteredView.pointerDown (0, hiddenNote);
+        filteredView.pointerUp (0, hiddenNote);
+        filterOk = filterOk && ! filteredView.hasSelection()
+            && ! lab->setScoreFiltersForTest ("6-4", "9")
+            && filteredView.scoreMatrix().begin()->second.size() == 1
+            && lab->setScoreFiltersForTest ("1-2", "7");
+        intersection = filteredView.scoreMatrix();
+        filterOk = filterOk && intersection.size() == 1 && intersection.begin()->second.size() == 2;
+        filteredView.pointerDown (0, hiddenNote);
+        filteredView.pointerUp (0, hiddenNote);
+        filterOk = filterOk && filteredView.hasSelection()
+            && lab->setScoreFiltersForTest ({}, {}) && ! filteredView.hasSelection()
+            && document.identity() == priorIdentity && document.undoCount() == priorUndo;
+        if (! filterOk)
+            std::cout << "FAIL score voice/material filters, hit testing or document state\n";
+        return filterOk;
+    }
+
     static bool checkVisualContracts()
     {
         using namespace guerrero;
@@ -8312,7 +8352,8 @@ private:
                    "Show all voices restores selection from the first voice");
         }
 
-        StartScreen start;
+        auto startStorage = std::make_unique<StartScreen>();
+        auto& start = *startStorage;
         start.setSize (840, 480);
         std::optional<compositionlab::StarterOptions> created;
         start.onCreate = [&created] (const auto& value) { created = value; };
