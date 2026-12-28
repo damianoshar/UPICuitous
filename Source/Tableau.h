@@ -307,6 +307,9 @@ public:
             g.drawVerticalLine ((int) atTime (t), r.getY(), r.getBottom());
 
         // Which page is which, so a band on the strip is findable on the canvas.
+        // Centred on the band, not at its left edge: a digit at the join reads as
+        // the join's, and the playhead is drawn after this, so where they meet the
+        // moment wins.
         const juce::Font number (juce::FontOptions (10.0f));
         g.setFont (number);
         g.setColour (juce::Colour (upic::score_grid_theme::look().label));
@@ -317,7 +320,7 @@ public:
             if (x1 - x0 < 18.0f) continue;   // no room for a digit is no label
             g.drawText (juce::String (i + 1), juce::Rectangle<float> (x0 + 3.0f, r.getY(),
                                                                      x1 - x0 - 6.0f, r.getHeight()),
-                        juce::Justification (juce::Justification::left | juce::Justification::centred));
+                        juce::Justification (juce::Justification::centred));
         }
 
         // The page the transport plays, marked the way the workspace marks its

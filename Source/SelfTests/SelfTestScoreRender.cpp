@@ -2383,6 +2383,7 @@ void upic::runScoreRenderChecks (SelfTest& t)
         const juce::Colour headInk = juce::Colour (upic::score_chrome_theme::look().playhead);
         const juce::Colour joinInk = juce::Colour (upic::score_grid_theme::look().strongLine);
         const juce::Colour markInk = juce::Colour (upic::score_chrome_theme::look().workspaceMark);
+        const juce::Colour labelInk = juce::Colour (upic::score_grid_theme::look().label);
 
         auto paintOf = [] (juce::Component& c) {
             juce::Image img (juce::Image::RGB, std::max (1, c.getWidth ()),
@@ -2429,6 +2430,45 @@ void upic::runScoreRenderChecks (SelfTest& t)
                "U8 a band with no piece paints a surface and no axis",
                juce::String (countColour (blank, headInk)) + " head, "
                    + juce::String (countColour (blank, joinInk)) + " join px");
+
+        // A band is read at a glance, not counted, so the run leaves one on disk
+        // the way the sheets do: unequal pages, the second one playing, the head
+        // six seconds into it. No pixel tally says whether the digits collide
+        // with the joins or whether the alternation reads as surfaces.
+        {
+            TableauStrip shown;
+            shown.setSize (632, TableauStrip::kIdealHeight);
+            shown.setDurations ({ 12.0, 8.0, 5.0 });
+            shown.setPlayingPage (1);
+            double intoPage = 0.0;
+            shown.setLocalTimeSource ([&intoPage]{ return intoPage; });
+            intoPage = 6.0;   // the source is the playing page's, so 18 s of the piece
+            const juce::Image band = paintOf (shown);
+            auto bandFile = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                                .getChildFile ("upic_snapshot_tableau.png");
+            bandFile.deleteFile();
+            bool wrote = false;
+            if (auto os = bandFile.createOutputStream())
+            {
+                juce::PNGImageFormat fmt;
+                wrote = fmt.writeImageToStream (band, *os);
+                os->flush();
+            }
+            // A ten-point digit is never fully opaque on one pixel, so the label's
+            // ink is counted within 48 rather than matched: the band's own fills sit
+            // further from it than that, and so do the mark's green and the head's red.
+            const int digits = countNear (band, labelInk, 48);
+            const int heads = countColour (band, headInk);
+            // A band is three flat rectangles and four lines, so its PNG is small on
+            // purpose - the ink counts are what prove it painted, the byte floor only
+            // proves the file is not a stub.
+            check (wrote && bandFile.getSize () > 300 && digits > 0 && heads > 0,
+                   "U8 the band writes as a picture with its page digits",
+                   juce::String ((long long) bandFile.getSize ()) + " bytes, "
+                       + juce::String (digits) + " px of digit ink, "
+                       + juce::String (heads) + " px of playhead at "
+                       + juce::String (band.getWidth ()) + "x" + juce::String (band.getHeight ()));
+        }
 
         // The band drives its own repaints off the transport, so it has to stop
         // when it has no room: the workspace collapses to an empty rect when it
