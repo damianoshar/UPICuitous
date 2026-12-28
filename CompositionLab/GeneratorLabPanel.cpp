@@ -1448,16 +1448,65 @@ private:
 
 class ElementPicker final : public juce::Component
 {
+    class ElementTile final : public juce::TextButton
+    {
+    public:
+        void setPreset (const guerrero::generator::ElementSpectrum& element)
+        {
+            using namespace guerrero::generator;
+            if (*element.wavelengthsNm == '\0')
+                return;
+            std::string error;
+            lines = SpectraToPitchGenerator::resolveLines (
+                {{"element", GeneratorParam::makeText (element.symbol)}}, error);
+            for (const auto& line : lines)
+                strongest = std::max (strongest, line.relativeIntensity);
+        }
+
+    private:
+        void paintButton (juce::Graphics& g, bool hovered, bool down) override
+        {
+            auto area = getLocalBounds().toFloat();
+            auto background = findColour (juce::TextButton::buttonColourId);
+            if (down || hovered || hasKeyboardFocus (false))
+                background = background.brighter (down ? 0.30f : 0.15f);
+            g.setColour (background);
+            g.fillRoundedRectangle (area, 3.0f);
+            g.setColour (findColour (juce::TextButton::textColourOffId));
+            g.setFont (13.0f);
+            g.drawText (getButtonText(), area.removeFromTop (19.0f), juce::Justification::centred);
+            const auto plot = area.reduced (3.0f, 3.0f);
+            g.setColour (juce::Colour (0xff171b24));
+            g.fillRect (plot);
+            for (const auto& line : lines)
+            {
+                const auto position = std::log (line.wavelengthNm / 100.0) / std::log (20.0);
+                const auto x = plot.getX() + (float) position * (plot.getWidth() - 1.0f);
+                const auto fraction = strongest > 0 ? (float) line.relativeIntensity / (float) strongest : 0.0f;
+                const auto known = line.relativeIntensity > 0;
+                const auto height = known ? juce::jmax (2.0f, fraction * plot.getHeight()) : 2.0f;
+                g.setColour (known ? juce::Colour (0xff418ee0).interpolatedWith (
+                                         juce::Colour (0xffff8c43), fraction)
+                                    : juce::Colour (0xffabb2bc));
+                g.fillRect (x, plot.getBottom() - height, 1.0f, height);
+            }
+        }
+
+        std::vector<guerrero::generator::SpectralLine> lines;
+        int strongest = 0;
+    };
+
 public:
     explicit ElementPicker (std::function<void (int)> select)
     {
-        hint.setText ("Choose an element. Dimmed entries require custom wavelengths.",
+        hint.setText ("Choose an element. Empty plots require custom wavelengths.",
                       juce::dontSendNotification);
         addAndMakeVisible (hint);
         for (size_t i = 0; i < buttons.size(); ++i)
         {
             const auto& element = guerrero::generator::elementSpectra[i];
             auto& button = buttons[i];
+            button.setPreset (element);
             button.setButtonText (element.symbol);
             button.setTitle (element.name);
             const auto description = *element.wavelengthsNm == '\0'
@@ -1506,7 +1555,7 @@ public:
 
 private:
     juce::Label hint;
-    std::array<juce::TextButton, guerrero::generator::elementSpectra.size()> buttons;
+    std::array<ElementTile, guerrero::generator::elementSpectra.size()> buttons;
 };
 
 } // anonymous namespace
@@ -3014,7 +3063,7 @@ void GeneratorLabPanel::showElementPicker()
     const auto display = juce::Desktop::getInstance().getDisplays().getDisplayForRect (getScreenBounds());
     const auto width = display != nullptr
         ? juce::jlimit (400, 710, juce::roundToInt (display->userBounds.getWidth()) - 32) : 710;
-    picker->setSize (width, 342);
+    picker->setSize (width, 432);
     juce::DialogWindow::LaunchOptions options;
     options.content.setOwned (picker.release());
     options.dialogTitle = "Elements";

@@ -1234,8 +1234,42 @@ public:
                 }
                 dialog->exitModalState (0);
             }
-            bool ok = catalogOk && presetCount == 98 && chartOk
-                      && panel->pickElementForTest (29) && panel->previewEvents() != nullptr
+            bool pickerOk = false;
+            if (auto* openPicker = findLabButton (*panel, "Periodic table..."))
+                openPicker->onClick();
+            if (auto* dialog = dynamic_cast<juce::DialogWindow*> (
+                    juce::ModalComponentManager::getInstance()->getModalComponent (0)))
+            {
+                auto& picker = *dialog->getContentComponent();
+                auto* hydrogenTile = findLabButton (picker, "H");
+                auto* copperTile = findLabButton (picker, "Cu");
+                auto* missingTile = findLabButton (picker, "Og");
+                if (hydrogenTile != nullptr && copperTile != nullptr && missingTile != nullptr)
+                {
+                    const auto showsStrongLine = [] (juce::Button& tile)
+                    {
+                        const auto image = tile.createComponentSnapshot (tile.getLocalBounds());
+                        const auto offset = std::log (656.3 / 100.0) / std::log (20.0);
+                        const auto x = (int) (3 + offset * (image.getWidth() - 7));
+                        for (int column : {x, x + 1})
+                        {
+                            const auto pixel = image.getPixelAt (column, 24);
+                            if (pixel.getRed() > 100 && pixel.getRed() > pixel.getGreen())
+                                return true;
+                        }
+                        return false;
+                    };
+                    pickerOk = showsStrongLine (*hydrogenTile) && ! showsStrongLine (*missingTile)
+                        && panel->previewHashForTest() == hydrogen;
+                    copperTile->onClick();
+                }
+                else
+                    dialog->exitModalState (0);
+            }
+            if (! pickerOk)
+                std::cout << "FAIL Elements periodic spectrum comparison\n";
+            bool ok = catalogOk && presetCount == 98 && chartOk && pickerOk
+                      && panel->previewEvents() != nullptr
                       && panel->previewHashForTest() != hydrogen;
             if (! catalogOk || ! chartOk)
                 std::cout << "FAIL Elements catalog or spectrum chart controls\n";
