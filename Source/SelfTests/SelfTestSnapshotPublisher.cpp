@@ -886,39 +886,42 @@ void upic::runSnapshotPublisherChecks (upic::SelfTest& t)
             {
                 const auto pubs = mc->modelSnapshotPublishCount();
                 const auto epoch = (long long) SelfTestAccess::document (*mc).epoch();
-                SelfTestAccess::editPageGrain (*mc, 16, 16);
+                SelfTestAccess::editPitchGrain (*mc, 16);
                 const ModelSnapshot* s = pub.take();
                 const bool has = s != nullptr && pageIdx < s->pages.size();
-                const bool landed = has && s->pages[pageIdx].pitchGrain == 16
-                                    && s->pages[pageIdx].ampGrain == 16;
                 check (s != nullptr && s->continuous
                            && mc->modelSnapshotPublishCount() == pubs + 1,
-                       "U7d a grain edit goes out as a continuous handover",
+                       "U7d a pitch grain edit goes out as a continuous handover",
                        handover (s, (long long) (mc->modelSnapshotPublishCount() - pubs)));
-                check (s != nullptr && s->epoch != epoch && landed,
-                       "U7d a grain edit reaches the page that sounds",
+                check (s != nullptr && s->epoch != epoch && has
+                           && s->pages[pageIdx].pitchGrain == 16,
+                       "U7d a pitch grain edit reaches the page that sounds",
                        epochText (epoch, s) + ", the page grained at "
-                           + juce::String (has ? s->pages[pageIdx].pitchGrain : -1)
-                           + "/" + juce::String (has ? s->pages[pageIdx].ampGrain : -1));
+                           + juce::String (has ? s->pages[pageIdx].pitchGrain : -1));
 
-                // Two ticks of the same knob are two handovers and no reload: the
-                // grain is read where the sound is made - the amplitude side per
-                // sample (UpicEngine.cpp:611-612) - so the second value is already
-                // sounding before a reset could be asked for.
-                bool bothContinuous = (s != nullptr && s->continuous);
-                int continuousTicks = bothContinuous ? 1 : 0;
-                SelfTestAccess::editPageGrain (*mc, 24, 24);
+                // A tick of the other knob is a second handover and no reload: the
+                // amplitude side is read per sample (UpicEngine.cpp:611-612), so the
+                // second value is already sounding before a reset could be asked for.
+                const auto pubs2 = mc->modelSnapshotPublishCount();
+                const auto epoch2 = (long long) SelfTestAccess::document (*mc).epoch();
+                SelfTestAccess::editAmpGrain (*mc, 24);
                 const ModelSnapshot* s2 = pub.take();
-                if (s2 == nullptr || ! s2->continuous) bothContinuous = false;
-                else ++continuousTicks;
-                check (bothContinuous
-                           && mc->modelSnapshotPublishCount() == pubs + 2
-                           && s2 != nullptr && pageIdx < s2->pages.size()
-                           && s2->pages[pageIdx].pitchGrain == 24,
-                       "U7d a drag of the grain knobs never reloads the engine",
-                       juce::String (mc->modelSnapshotPublishCount() - pubs)
-                           + " publish(es) across 2 ticks, "
-                           + juce::String (continuousTicks) + " of them continuous");
+                const bool has2 = s2 != nullptr && pageIdx < s2->pages.size();
+                check (s2 != nullptr && s2->continuous
+                           && mc->modelSnapshotPublishCount() == pubs2 + 1
+                           && s2->epoch != epoch2 && has2
+                           && s2->pages[pageIdx].ampGrain == 24,
+                       "U7d a further tick of the grain knob never reloads the engine",
+                       juce::String (mc->modelSnapshotPublishCount() - pubs2)
+                           + " publish(es) on the amplitude knob, "
+                           + (s2 == nullptr ? juce::String ("no snapshot")
+                                 : (s2->continuous ? juce::String ("continuous")
+                                                   : juce::String ("a reload")))
+                           + ", epoch " + juce::String (epoch2) + " -> "
+                           + (s2 == nullptr ? juce::String ("none")
+                                            : juce::String ((long long) s2->epoch))
+                           + ", the page at "
+                           + juce::String (has2 ? (int) s2->pages[pageIdx].ampGrain : -1));
             }
         }
     }

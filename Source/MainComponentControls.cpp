@@ -535,8 +535,14 @@ void MainComponent::applyStepToSelection()
                 if (std::find (ids.begin(), ids.end(), a.id) != ids.end())
                     a.stepDivisions = divs;
         }
-        publishModelSnapshot();
+        // U7d: the order U7b found, with the stamp U7c's. The temperament is
+        // applied per render inside arcPitch (Source/UpicEngine.cpp:145-146,
+        // :165-166), so a new division count is in force on the next block
+        // whether or not the engine restarts - and this handler runs on every
+        // tick of stepDivSlider's drag (:517-521), where a reset is a dropout
+        // on a knob the ear is holding.
         markModelChanged();
+        publishModelSnapshot (true);
         score.repaint();
     }
     // a new arc is born with the frequency space on show, even when there
@@ -961,8 +967,14 @@ void MainComponent::pushSpaceDefs()
                     (int) upic::freqSpacePresets().size() - 1,
                     spaceDefBox[i].getSelectedId() - 1);
         }
-        publishModelSnapshot();
+        // U7d: marked first, and continuous. The space an arc is played in is
+        // resolved per arc per render - page.spaceMap (arc.space, lut) at
+        // Source/UpicEngine.cpp:380 - and a drawn table's LUT is rebuilt on
+        // every publication (MainComponentAudio.cpp:208-221), so the continuous
+        // stamp cannot strand a stale table. The box is one decision, like the
+        // ambitus it sits beside.
         markModelChanged();
+        publishModelSnapshot (true);
     });
     refreshSpaceBox();
     score.repaint();
@@ -2352,8 +2364,12 @@ void MainComponent::applySpaceToSelection()
                 if (std::find (ids.begin(), ids.end(), a.id) != ids.end())
                     a.space = s;
         }
-        publishModelSnapshot();
+        // U7d: the assignment is a choice of map, not a change of content: the
+        // arc's own space index is what the per-render lookup reads
+        // (Source/UpicEngine.cpp:380) and the arcs keep their drawn hertz, so a
+        // fade and a reset would restart the voices that were not touched.
         markModelChanged();
+        publishModelSnapshot (true);
         score.repaint();
     });
     // a new arc is born in the space on show
@@ -2405,9 +2421,9 @@ void MainComponent::refreshSpaceBox()
 // U7b: marked before it is published, and published as a continuous handover.
 // The order is the mark's: publishModelSnapshot stamps the snapshot with the
 // epoch the document holds at that moment, so publishing first sent out the
-// *previous* epoch - and the audio thread compares epochs, not snapshots
-// (MainComponentAudio.cpp:869), so that publication was discarded rather than
-// heard. The mark then moved the epoch under it, the publisher's policy asked
+// *previous* epoch - and a change is decided from the epoch, not the
+// pointer (:869, :871), so it was heard unsigned - taken, rendered (:639,
+// :876), no fade - and the mark moved the epoch under it, so the policy asked
 // again on the next 30 Hz tick, and the reload the control had meant to avoid
 // arrived late and with the policy's continuous bit instead of this one's. Not
 // two dropouts: one, out of the control's order. Continuous is the machine's
@@ -2482,8 +2498,14 @@ void MainComponent::pushPageGrain()
             curPage().ampGrain = juce::jlimit (0, upic::frequency_inspector::maxGrainSteps(),
                                                (int) ampGrainKnob.getValue());
         }
-        publishModelSnapshot();
+        // U7d: the strongest case of the four. Both knobs are dragged (:610-611,
+        // :620-621) and the grain is read where the sound is actually made - the
+        // pitch side inside arcPitch (Source/UpicEngine.cpp:137-139), the
+        // amplitude side per sample (:611-612) - off the map the engine builds
+        // per arc per render (Source/Page.h:288, :297). The next block has the
+        // new steps already; a reset only interrupts the page.
         markModelChanged();
+        publishModelSnapshot (true);
     });
 }
 

@@ -1537,9 +1537,14 @@ static void closeAmpTableEditor (MainComponent& mc)           { mc.closeAmpTable
         mc.warpSlider.setValue (warp, juce::sendNotificationSync);
     }
     // U7d: the four controls that published before they marked, driven through
-    // their own handlers rather than behind the control's back.
+    // their own handlers rather than behind the control's back. gate31 added the
+    // toggle: applyStepToSelection (MainComponentControls.cpp:527-528) writes
+    // zero divisions unless stepBtn is on, so a bare slider setValue measured the
+    // control's disabled state instead of its handover. The toggle is set without
+    // a notification so it cannot publish inside the row's own window.
     static void editStepDivisions (MainComponent& mc, double divs)
     {
+        mc.stepBtn.setToggleState (true, juce::dontSendNotification);
         mc.stepDivSlider.setValue (divs, juce::sendNotificationSync);
     }
     static void chooseSpaceDef (MainComponent& mc, int i, int presetIndex)
@@ -1550,10 +1555,17 @@ static void closeAmpTableEditor (MainComponent& mc)           { mc.closeAmpTable
     {
         mc.spaceBox.setSelectedId (s + 1, juce::sendNotificationSync);
     }
-    static void editPageGrain (MainComponent& mc, int pitch, int amp)
+    // One grain knob per call, not the pair. gate31 measured what a pair does:
+    // two handovers in one tick, the second stamped with the epoch the first
+    // tick's mark had already moved - which passes an epoch assertion for a
+    // reason that has nothing to do with the ordering being tested.
+    static void editPitchGrain (MainComponent& mc, int steps)
     {
-        mc.pitchGrainKnob.setValue (pitch, juce::sendNotificationSync);
-        mc.ampGrainKnob.setValue (amp, juce::sendNotificationSync);
+        mc.pitchGrainKnob.setValue (steps, juce::sendNotificationSync);
+    }
+    static void editAmpGrain (MainComponent& mc, int steps)
+    {
+        mc.ampGrainKnob.setValue (steps, juce::sendNotificationSync);
     }
     static int pageArcCount (const MainComponent& mc, int page)
     {
