@@ -1545,6 +1545,9 @@ GeneratorLabPanel::GeneratorLabPanel()
     addChildComponent (grammarModelsButton);
     lSystemWorkButton.onClick = [this] { showLSystemWork(); };
     addChildComponent (lSystemWorkButton);
+    lSystemCopyButton.onClick = [this] { copyLSystemForPaste(); };
+    lSystemCopyButton.setTooltip ("Stage the generated score passage for pasting at a voice and slot");
+    addChildComponent (lSystemCopyButton);
     captureGraftButton.onClick = [this] { showGraftSlots (true); };
     captureGraftButton.setTooltip ("Capture the selected score notes into an L-system graft slot");
     addChildComponent (captureGraftButton);
@@ -1944,6 +1947,7 @@ void GeneratorLabPanel::rebuildForGenerator()
     restoreRulesButton.setVisible (lSystem);
     grammarModelsButton.setVisible (lSystem);
     lSystemWorkButton.setVisible (lSystem);
+    lSystemCopyButton.setVisible (lSystem);
     captureGraftButton.setVisible (lSystem);
     seeGraftButton.setVisible (lSystem);
     saveGrammarButton.setVisible (lSystem);
@@ -2484,6 +2488,7 @@ void GeneratorLabPanel::resized()
         const auto sideWidth = juce::jmin (112, modelRow.getWidth() / 3);
         grammarModelsButton.setBounds (modelRow.removeFromLeft (sideWidth).reduced (2, 0));
         saveGrammarButton.setBounds (modelRow.removeFromLeft (juce::jmin (154, modelRow.getWidth())).reduced (2, 0));
+        lSystemCopyButton.setBounds (modelRow.removeFromLeft (juce::jmin (114, modelRow.getWidth())).reduced (2, 0));
         auto graftRow = area.removeFromTop (28).reduced (0, 1);
         captureGraftButton.setBounds (graftRow.removeFromLeft (sideWidth).reduced (2, 0));
         seeGraftButton.setBounds (graftRow.removeFromLeft (sideWidth).reduced (2, 0));
@@ -3239,7 +3244,7 @@ void GeneratorLabPanel::showImageContourView (bool startInMatrix)
         copy = [safe] (auto events)
         {
             if (safe != nullptr && safe->onCopyForPaste)
-                safe->onCopyForPaste (std::move (events));
+                safe->onCopyForPaste (std::move (events), "Image matrix");
         };
     auto inspector = std::make_unique<ImageContourView> (std::move (cloud.material),
                                                         std::move (score.material.events), startInMatrix,
@@ -3904,6 +3909,25 @@ bool GeneratorLabPanel::regeneratePassage (std::size_t index)
                     juce::dontSendNotification);
     notifyPreviewChanged();
     return true;
+}
+
+void GeneratorLabPanel::copyLSystemForPaste()
+{
+    if (selectedId() != "l-system" || ! onCopyForPaste)
+        return;
+    if (previewScheduler.isPending())
+        refreshPreviewNow();
+    if (! previewActive || ! previewValid || previewGraftSlot
+        || previewResult.provenance.generatorId != "l-system" || previewResult.material.events.empty())
+    {
+        status.setText ("Generate a valid L-system score preview before copying.",
+                        juce::dontSendNotification);
+        return;
+    }
+
+    onCopyForPaste (previewResult.material.events, "L-system passage");
+    status.setText ("Copied the L-system passage. Choose a voice and slot, then Paste.",
+                    juce::dontSendNotification);
 }
 
 void GeneratorLabPanel::sendToDocument()

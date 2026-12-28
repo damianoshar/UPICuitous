@@ -104,7 +104,7 @@ public:
     std::function<void()> onAuditionStopped;
     std::function<void (const guerrero::generator::GeneratedMaterial&,
                         const juce::String&)> onObjectOpened;
-    std::function<void (std::vector<guerrero::MusicalEvent>)> onCopyForPaste;
+    std::function<void (std::vector<guerrero::MusicalEvent>, const juce::String&)> onCopyForPaste;
 
     void resized() override;
     void paint (juce::Graphics& g) override;
@@ -144,6 +144,7 @@ private:
     bool replayPassage (std::size_t index);
     bool regeneratePassage (std::size_t index);
     void sendToDocument();
+    void copyLSystemForPaste();
     juce::String appendGeneratedEvents (const std::vector<guerrero::MusicalEvent>& events,
                                         const juce::String& editName,
                                         const guerrero::generator::GeneratorProvenance* recipe,
@@ -248,6 +249,7 @@ private:
     juce::TextButton restoreRulesButton {"Return to reserved"};
     juce::TextButton grammarModelsButton {"Models..."};
     juce::TextButton lSystemWorkButton {"Work L-system..."};
+    juce::TextButton lSystemCopyButton {"Copy for paste"};
     juce::TextButton captureGraftButton {"From Campos..."};
     juce::TextButton seeGraftButton {"See graft…"};
     juce::TextButton generatorSettingsButton {"Settings…"};

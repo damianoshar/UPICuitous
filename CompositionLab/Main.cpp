@@ -2826,6 +2826,32 @@ public:
                  && (*notes)[2].materialId == 17 && (*notes)[2].dynamics == 0.75
                  && document.undoCount() == priorUndoCount;
             const auto frozen = panel.previewHashForTest();
+            auto* copyGraftPassage = findLabButton (panel, "Copy for paste");
+            const auto graftPasteSlot = lab->scoreViewForTest().positionForSlot (8, 41);
+            const auto graftPasteIdentity = document.identity();
+            bool pasteOk = ok && copyGraftPassage != nullptr && copyGraftPassage->isVisible()
+                && graftPasteSlot.has_value();
+            if (pasteOk)
+            {
+                copyGraftPassage->onClick();
+                pasteOk = document.identity() == graftPasteIdentity && document.undoCount() == priorUndoCount
+                    && panel.previewHashForTest() == frozen && lab->pasteScoreAtSlotForTest (8, 41);
+                if (pasteOk)
+                {
+                    const auto& pasted = document.composition().events;
+                    pasteOk = pasted.size() == 5 && pasted[2].startTime == graftPasteSlot->start
+                        && pasted[2].voiceId == 8 && pasted[2].materialId == 9 && pasted[2].dynamics == 0.25
+                        && pasted[4].startTime == graftPasteSlot->start + RationalBeatTime (2, 1)
+                        && pasted[4].materialId == 17 && pasted[4].dynamics == 0.75
+                        && document.undoCount() == priorUndoCount + 1;
+                    lab->undoDocument();
+                    pasteOk = pasteOk && document.identity() == graftPasteIdentity;
+                }
+                panel.setParameterText ("axiom", "B");
+            }
+            if (! pasteOk)
+                std::cout << "FAIL L-system score preview copy or slot paste\n";
+            ok = ok && pasteOk;
             juce::TemporaryFile graftRecipe (".json");
             GeneratorLabPanel recipeReader;
             recipeReader.selectGenerator ("l-system");
