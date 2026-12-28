@@ -2121,6 +2121,22 @@ public:
             panel.selectGenerator ("l-system");
             const juce::TemporaryFile destination (".txt");
             const auto file = destination.getFile();
+            const auto defaultHash = panel.previewHashForTest();
+            bool presetsOk = panel.setParameterText ("localRulesW", "F")
+                && panel.loadGrammarPresetForTest (true)
+                && panel.getParameterNumberForTest ("iterations") == 1
+                && panel.getParameterNumberForTest ("angleDegrees") == 45
+                && std::abs (panel.getParameterNumberForTest ("branchContractor") - 0.618) < 1e-8
+                && panel.writeExpandedGrammarForTest (file)
+                && file.loadFileAsString() == "F[+F[--F]-F]+[F[+F[--F]-F]-F[+F[--F]-F]]"
+                && panel.previewEvents() != nullptr && panel.previewEvents()->size() == 12
+                && panel.loadGrammarPresetForTest (false)
+                && panel.getParameterNumberForTest ("iterations") == 3
+                && panel.setParameterNumber ("angleDegrees", 25)
+                && panel.setParameterNumber ("branchContractor", 1)
+                && panel.previewHashForTest() == defaultHash;
+            if (! presetsOk)
+                std::cout << "FAIL Campos Example 1 or reset to Lab grammar defaults\n";
             bool ok = panel.setParameterText ("axiom", "W")
                       && panel.setParameterList ("rules", {"F=FF"})
                       && panel.setParameterText ("localRulesW", "?45?+F")
@@ -2147,7 +2163,8 @@ public:
                  && ! panel.loadGrammarModelForTest (1)
                  && panel.writeExpandedGrammarForTest (file)
                  && file.loadFileAsString() == "FF";
-            std::cout << (ok ? "L-system models: add, load, remove, and save validated expansion"
+            ok = ok && presetsOk;
+            std::cout << (ok ? "L-system models: Campos Example 1, grammar reset, session models and text export"
                              : "FAIL L-system models or expanded text export") << '\n';
             setApplicationReturnValue (ok ? 0 : 1);
             quit();

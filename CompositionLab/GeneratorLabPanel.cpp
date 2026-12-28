@@ -2641,6 +2641,9 @@ void GeneratorLabPanel::showGrammarModels()
 {
     const auto safe = juce::Component::SafePointer<GeneratorLabPanel> (this);
     juce::PopupMenu menu;
+    menu.addItem ("Campos Example 1", [safe] { if (safe != nullptr) safe->loadGrammarPreset (true); });
+    menu.addItem ("Reset grammar to Lab defaults", [safe] { if (safe != nullptr) safe->loadGrammarPreset (false); });
+    menu.addSeparator();
     menu.addItem ("Add current model", [safe] { if (safe != nullptr) safe->addGrammarModel(); });
     juce::PopupMenu load;
     juce::PopupMenu remove;
@@ -2664,6 +2667,37 @@ void GeneratorLabPanel::showGrammarModels()
             safe->chooseGeneratorSettingsFile (false);
     });
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&grammarModelsButton));
+}
+
+bool GeneratorLabPanel::loadGrammarPreset (bool example)
+{
+    const auto* generator = registry.find ("l-system");
+    if (selectedId() != "l-system" || generator == nullptr)
+        return false;
+
+    using guerrero::generator::GeneratorParam;
+    guerrero::generator::GeneratorParams grammar;
+    for (const auto& spec : generator->describe().params)
+    {
+        if (spec.key == "iterations")
+            grammar.emplace (spec.key, GeneratorParam::makeInteger (static_cast<std::int64_t> (spec.defaultValue)));
+        else if (spec.key == "rules" || spec.key == "axiom" || spec.key == "localRulesW"
+                 || spec.key == "localRulesX" || spec.key == "localRulesY" || spec.key == "localRulesZ")
+            grammar.emplace (spec.key, GeneratorParam::makeText (spec.defaultText));
+    }
+
+    if (example)
+    {
+        // Cygnus X-1 tutorial 09, reference frame 181312.
+        grammar["axiom"] = GeneratorParam::makeText ("F+[F-F]");
+        grammar["rules"] = GeneratorParam::makeText ("F=F[+F[--F]-F]");
+        grammar["iterations"] = GeneratorParam::makeInteger (1);
+        const juce::ScopedValueSetter<bool> guard (suppressPreview, true);
+        setParameterNumber ("angleDegrees", 45, false);
+        setParameterNumber ("branchContractor", 0.618, false);
+    }
+    applyRules (grammar, true);
+    return true;
 }
 
 bool GeneratorLabPanel::addGrammarModel()

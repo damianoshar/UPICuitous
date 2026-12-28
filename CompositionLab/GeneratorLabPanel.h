@@ -79,6 +79,7 @@ public:
     void reserveRulesForTest() { reserveRules(); }
     void restoreRulesForTest() { restoreRules(); }
     bool addGrammarModelForTest() { return addGrammarModel(); }
+    bool loadGrammarPresetForTest (bool example) { return loadGrammarPreset (example); }
     bool captureGraftForTest (size_t slot) { return captureGraft (slot); }
     bool seeGraftForTest (size_t slot) { return seeGraft (slot); }
     bool replayPassageForTest (std::size_t index) { return replayPassage (index); }
@@ -157,6 +158,7 @@ private:
     void restoreRules();
     void applyRules (const guerrero::generator::GeneratorParams& params, bool includeAxiom = false);
     void showGrammarModels();
+    bool loadGrammarPreset (bool example);
     void showLSystemWork();
     void showGeneratorSettingsMenu();
     void chooseGeneratorSettingsFile (bool save);
