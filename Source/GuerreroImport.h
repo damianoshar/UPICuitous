@@ -190,6 +190,8 @@ namespace upic
         bool     frozen = false;         // the projection is kept as it stands
         uint64_t sourceEventId = 0;      // zero when the arc has no score event link
         bool     sourceIsSecondLayer = false;
+        int      pageId = 0;            // absent in legacy bindings
+        double   pageDurationSec = 0.0; // the time range used for the projection
     };
 
     // Which projection made an arc. The kind is what lets a stale projection

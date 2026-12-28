@@ -600,6 +600,11 @@ namespace upic
             o->setProperty ("documentRevision", u64ToString (b.documentRevision));
             o->setProperty ("projection", b.projection);
             o->setProperty ("frozen", b.frozen);
+            if (b.pageId > 0 && b.pageDurationSec > 0.0)
+            {
+                o->setProperty ("pageId", b.pageId);
+                o->setProperty ("pageDuration", b.pageDurationSec);
+            }
             if (b.projection == (int) GuerreroProjectionKind::events && b.sourceEventId != 0)
             {
                 o->setProperty ("sourceEvent", u64ToString (b.sourceEventId));
@@ -638,6 +643,17 @@ namespace upic
                 || (source == ReadStatus::Ok
                     && (kind != (int) GuerreroProjectionKind::events || b.sourceEventId == 0)))
                 return {};
+
+            // Keep the document link in legacy files and when page metadata
+            // cannot be trusted. Re-baking supplies verified page metadata.
+            int pageId = 0;
+            double pageDuration = 0.0;
+            if (readIntStrict (v, "pageId", pageId) && pageId > 0
+                && readFiniteDoubleStrict (v, "pageDuration", pageDuration) && pageDuration > 0.0)
+            {
+                b.pageId = pageId;
+                b.pageDurationSec = pageDuration;
+            }
 
             b.bound = true;
             b.documentIdentity = identity;

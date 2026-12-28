@@ -3694,8 +3694,17 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
             const juce::var piece = staleMc.pieceToVar();
             upic::GuerreroDocumentBinding readBack;
             t.check (bindingOfFirstArc (piece, readBack) && readBack.bound
-                         && readBack.documentIdentity == binding.documentIdentity,
-                     "Guerrero stale: the binding survives the save");
+                         && readBack.documentIdentity == binding.documentIdentity
+                         && readBack.pageId == staleMc.pageForTest().id
+                         && readBack.pageDurationSec == staleMc.pageForTest().durationSec,
+                     "Guerrero stale: the document and page binding survive the save");
+            auto legacy = upic::guerreroio::bindingToVar (readBack);
+            legacy.getDynamicObject()->removeProperty ("pageId");
+            legacy.getDynamicObject()->removeProperty ("pageDuration");
+            const auto imported = upic::guerreroio::bindingFromVar (legacy);
+            t.check (imported.bound && imported.documentIdentity == binding.documentIdentity
+                         && imported.pageId == 0 && imported.pageDurationSec == 0.0,
+                     "Guerrero stale: a legacy binding retains its document link");
         }
 
         // the re-bake: the stale arc goes and the projection is made again
@@ -3713,6 +3722,72 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
         t.check (staleMc.staleGuerreroArcCount() == 1,
                  "Guerrero stale: one undo brings the stale arc back",
                  juce::String (staleMc.staleGuerreroArcCount()));
+    }
+
+    {
+        auto host = std::make_unique<MainComponent> (true);
+        host->setSize (1280, 800);
+        host->setGuerreroCompositionForTest (c);
+        std::function<juce::Component* (juce::Component&, const char*)> find = [&find] (auto& root, const char* name)
+            -> juce::Component*
+        {
+            if (root.getName() == name)
+                return &root;
+            for (auto* child : root.getChildren())
+                if (auto* match = find (*child, name))
+                    return match;
+            return nullptr;
+        };
+        auto* addPage = dynamic_cast<juce::Button*> (find (*host, "pageAddBtn"));
+        auto* duplicatePage = dynamic_cast<juce::Button*> (find (*host, "pageDupBtn"));
+        auto* duration = dynamic_cast<juce::Slider*> (find (*host, "durSlider"));
+        auto* pageBox = dynamic_cast<juce::ComboBox*> (find (*host, "pageBox"));
+        t.check (addPage != nullptr && duplicatePage != nullptr && duration != nullptr && pageBox != nullptr,
+                 "Guerrero multi-page re-bake: page and duration controls are available");
+        if (addPage != nullptr && duplicatePage != nullptr && duration != nullptr && pageBox != nullptr)
+        {
+            const bool first = host->projectGuerreroCompositionForTest() == 1;
+            duplicatePage->onClick();
+            t.check (first && host->pageForTest (0).id != host->pageForTest (1).id
+                         && host->staleGuerreroArcCount() == 1,
+                     "Guerrero multi-page re-bake: a copied projection is stale on its new page");
+            host->rebakeGuerreroDocument();
+            t.check (host->staleGuerreroArcCount() == 0,
+                     "Guerrero multi-page re-bake: baking a copy binds it to its own page");
+
+            duration->setValue (duration->getValue() + 1.0, juce::sendNotificationSync);
+            t.check (host->staleGuerreroArcCount() == 1,
+                     "Guerrero multi-page re-bake: the duration control marks only its page stale");
+            addPage->onClick();
+            const auto blankPageId = host->pageForTest().id;
+            auto changed = c;
+            changed.name = "two pages stale";
+            host->setGuerreroCompositionForTest (changed);
+            t.check (host->staleGuerreroArcCount() == 2 && host->pageForTest().arcs.empty(),
+                     "Guerrero multi-page re-bake: both stale projections are counted from a blank page");
+            host->rebakeGuerreroDocument();
+            t.check (host->staleGuerreroArcCount() == 0
+                         && host->pageForTest().id == blankPageId
+                         && host->pageForTest().arcs.empty(),
+                     "Guerrero multi-page re-bake: both pages re-bake without leaving the selected blank page");
+
+            host->undo();
+            t.check (host->staleGuerreroArcCount() == 2,
+                     "Guerrero multi-page re-bake: one undo restores both stale projections");
+            host->redo();
+            t.check (host->staleGuerreroArcCount() == 0,
+                     "Guerrero multi-page re-bake: one redo refreshes both projections");
+
+            pageBox->setSelectedId (2, juce::sendNotificationSync);
+            const auto& page = host->pageForTest();
+            const auto stamped = std::find_if (page.arcs.begin(), page.arcs.end(), [&page] (const auto& arc)
+            {
+                return arc.documentBinding.bound && arc.documentBinding.pageId == page.id
+                    && arc.documentBinding.pageDurationSec == page.durationSec;
+            });
+            t.check (stamped != page.arcs.end(),
+                     "Guerrero multi-page re-bake: the refreshed arc records its page and edited duration");
+        }
     }
 
     // --- P2: shared document identity and staleness across lab edits -------

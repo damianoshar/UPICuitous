@@ -1476,14 +1476,19 @@ void MainComponent::buildToolbarControls()
     durSlider.setNumDecimalPlacesToDisplay (3);
     durSlider.setTextValueSuffix (" s");
     durSlider.onValueChange = [this]{
-        juce::ScopedLock l(dataLock);
-        curPage().durationSec = durSlider.getValue();
-        // v1.18: the audio thread owns the playhead while playing, so clamp
-        // the value the UI shows and ask the audio thread to move with it
-        if (displayPlayhead() > curPage().durationSec)
-            seekPlayhead(curPage().durationSec);
-        // same page pointer: just repaint (a full rebind would drop the selection)
+        {
+            juce::ScopedLock l(dataLock);
+            curPage().durationSec = durSlider.getValue();
+            // The audio thread owns the playhead during playback.
+            if (displayPlayhead() > curPage().durationSec)
+                seekPlayhead(curPage().durationSec);
+        }
+        // The page pointer stays valid, so keep the score selection.
         score.repaint();
+#if GUERRERO_INTEGRATION
+        if (guerreroWorkbench.isVisible())
+            refreshGuerreroWorkbench();
+#endif
     };
     masterSlider.setRange(0.0, 1.5, 0.01); masterSlider.setValue(0.8, juce::dontSendNotification);
     masterSlider.onValueChange = [this]{ masterGain.store((float) masterSlider.getValue()); };

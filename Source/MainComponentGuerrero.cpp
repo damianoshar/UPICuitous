@@ -214,7 +214,7 @@ void MainComponent::projectGuerreroComposition()
         return;
     }
 
-    bindGuerreroProjection (projected.arcs, upic::GuerreroProjectionKind::threads);
+    bindGuerreroProjection (projected.arcs, upic::GuerreroProjectionKind::threads, curPage());
 
     const int added = insertGuerreroArcs (projected.arcs,
                                           "Project the Guerrero composition");
@@ -237,7 +237,7 @@ int MainComponent::projectGuerreroCompositionForTest()
     if (! projected.success)
         return -1;
 
-    bindGuerreroProjection (projected.arcs, upic::GuerreroProjectionKind::threads);
+    bindGuerreroProjection (projected.arcs, upic::GuerreroProjectionKind::threads, curPage());
 
     return insertGuerreroArcs (projected.arcs,
                                "Project the Guerrero composition");
@@ -261,7 +261,7 @@ void MainComponent::projectGuerreroForm()
         return;
     }
 
-    bindGuerreroProjection (projected.arcs, upic::GuerreroProjectionKind::form);
+    bindGuerreroProjection (projected.arcs, upic::GuerreroProjectionKind::form, curPage());
 
     const int added = insertGuerreroArcs (projected.arcs,
                                           "Project the Guerrero form");
@@ -284,7 +284,7 @@ int MainComponent::projectGuerreroFormForTest()
     if (! projected.success)
         return -1;
 
-    bindGuerreroProjection (projected.arcs, upic::GuerreroProjectionKind::form);
+    bindGuerreroProjection (projected.arcs, upic::GuerreroProjectionKind::form, curPage());
 
     return insertGuerreroArcs (projected.arcs,
                                "Project the Guerrero form");
@@ -309,7 +309,7 @@ void MainComponent::projectGuerreroEvents()
         return;
     }
 
-    bindGuerreroProjection (projected.arcs, upic::GuerreroProjectionKind::events);
+    bindGuerreroProjection (projected.arcs, upic::GuerreroProjectionKind::events, curPage());
 
     const int added = insertGuerreroArcs (
         projected.arcs, "Project the Guerrero events (approximate)");
@@ -343,7 +343,7 @@ int MainComponent::projectGuerreroEventsForTest()
     if (! projected.success)
         return -1;
 
-    bindGuerreroProjection (projected.arcs, upic::GuerreroProjectionKind::events);
+    bindGuerreroProjection (projected.arcs, upic::GuerreroProjectionKind::events, curPage());
 
     return insertGuerreroArcs (
         projected.arcs, "Project the Guerrero events (approximate)");
@@ -364,7 +364,8 @@ int MainComponent::projectGuerreroEventsForTest()
 // be baked then.
 //==============================================================================
 void MainComponent::bindGuerreroProjection (std::vector<upic::GuerreroImportArc>& arcs,
-                                            upic::GuerreroProjectionKind kind) const
+                                            upic::GuerreroProjectionKind kind,
+                                            const upic::Page& page) const
 {
     const auto identity = guerreroDocument.identity();
 
@@ -379,6 +380,8 @@ void MainComponent::bindGuerreroProjection (std::vector<upic::GuerreroImportArc>
         a.documentBinding.documentIdentity = identity;
         a.documentBinding.documentRevision = guerreroDocument.revision();
         a.documentBinding.projection = (int) kind;
+        a.documentBinding.pageId = page.id;
+        a.documentBinding.pageDurationSec = page.durationSec;
     }
 }
 
@@ -390,22 +393,25 @@ int MainComponent::staleGuerreroArcCount()
 
     int n = 0;
     const juce::ScopedLock l (dataLock);
-    for (const auto& a : curPage().arcs)
-        if (isStaleGuerreroBinding (a.documentBinding, identity))
-            ++n;
+    for (const auto& page : pages)
+        for (const auto& a : page.arcs)
+            if (isStaleGuerreroBinding (a.documentBinding, identity, page))
+                ++n;
     return n;
 }
 
-// A binding is stale when it was projected from a DIFFERENT document and the
-// caller has neither frozen it nor adopted it. An adopted arc has no
-// projection to re-run, so it is never stale; a frozen one is kept as it is.
+// A live projection must match the document and its target page.
+// Older bindings without a page stamp become fresh after a re-bake.
 bool MainComponent::isStaleGuerreroBinding (const upic::GuerreroDocumentBinding& binding,
-                                            std::uint64_t identity)
+                                            std::uint64_t identity,
+                                            const upic::Page& page)
 {
     return binding.bound
         && ! binding.frozen
         && binding.projection != (int) upic::GuerreroProjectionKind::adopted
-        && binding.documentIdentity != identity;
+        && (binding.documentIdentity != identity
+            || binding.pageId != page.id
+            || binding.pageDurationSec != page.durationSec);
 }
 
 int MainComponent::freezeGuerreroProjection (bool frozen)
@@ -461,14 +467,24 @@ int MainComponent::rebindGuerreroProjection()
     beginEdit ("Rebind the Guerrero projection to the current document");
     {
         const juce::ScopedLock l (dataLock);
-        for (auto& a : curPage().arcs)
+        auto& page = curPage();
+        for (auto& a : page.arcs)
         {
-            if (! a.documentBinding.bound) continue;
-            if (a.documentBinding.documentIdentity == identity
-                && a.documentBinding.documentRevision == guerreroDocument.revision())
+            auto& binding = a.documentBinding;
+            if (! binding.bound) continue;
+            const bool projected = binding.projection != (int) upic::GuerreroProjectionKind::adopted;
+            const bool matchesPage = ! projected
+                || (binding.pageId == page.id && binding.pageDurationSec == page.durationSec);
+            if (binding.documentIdentity == identity
+                && binding.documentRevision == guerreroDocument.revision() && matchesPage)
                 continue;
-            a.documentBinding.documentIdentity = identity;
-            a.documentBinding.documentRevision = guerreroDocument.revision();
+            binding.documentIdentity = identity;
+            binding.documentRevision = guerreroDocument.revision();
+            if (projected)
+            {
+                binding.pageId = page.id;
+                binding.pageDurationSec = page.durationSec;
+            }
             ++changed;
         }
     }
@@ -557,84 +573,90 @@ void MainComponent::rebakeGuerreroDocument()
         return;
     }
 
-    // The stale arcs of this page, and the projections that made them.
-    std::vector<int> staleIds;
-    std::vector<int> kinds;
-    double pageSeconds = 0.0;
+    struct StalePage
+    {
+        std::size_t index;
+        std::set<upic::GuerreroProjectionKind> kinds;
+    };
+    std::vector<StalePage> targets;
     {
         const juce::ScopedLock l (dataLock);
-        pageSeconds = curPage().durationSec;
-        for (const auto& a : curPage().arcs)
+        for (std::size_t index = 0; index < pages.size(); ++index)
         {
-            if (! isStaleGuerreroBinding (a.documentBinding, identity)) continue;
-            staleIds.push_back (a.id);
-            if (std::find (kinds.begin(), kinds.end(), a.documentBinding.projection)
-                == kinds.end())
-                kinds.push_back (a.documentBinding.projection);
+            const auto& page = pages[index];
+            StalePage target {index, {}};
+            for (const auto& arc : page.arcs)
+                if (isStaleGuerreroBinding (arc.documentBinding, identity, page))
+                    target.kinds.insert ((upic::GuerreroProjectionKind) arc.documentBinding.projection);
+            if (! target.kinds.empty())
+                targets.push_back (std::move (target));
         }
     }
 
-    if (staleIds.empty())
+    if (targets.empty())
     {
-        flash ("The Guerrero projection on this page is fresh");
+        flash ("The Guerrero projections in this piece are fresh");
         return;
     }
 
-    // The projections are run in a fixed order, so the same re-bake always
-    // produces the same page.
-    std::sort (kinds.begin(), kinds.end());
-
     beginEdit ("Re-bake the Guerrero projection");
 
-    int removed = 0;
-    {
-        const juce::ScopedLock l (dataLock);
-        auto& arcs = curPage().arcs;
-        arcs.erase (std::remove_if (arcs.begin(), arcs.end(),
-                                    [&staleIds] (const upic::Arc& a)
-                                    {
-                                        return std::find (staleIds.begin(), staleIds.end(), a.id)
-                                               != staleIds.end();
-                                    }),
-                    arcs.end());
-        removed = (int) staleIds.size();
-    }
-
     int added = 0;
+    int removed = 0;
     std::size_t capacitySkipped = 0;
-    for (const int kind : kinds)
+    std::size_t otherSkipped = 0;
+    juce::String firstFailure;
+    for (const auto& target : targets)
     {
-        auto projected = projectKind (guerreroDocument.composition(), pageSeconds,
-                                      (upic::GuerreroProjectionKind) kind,
-                                      remainingPageArcs (curPage().arcs.size()));
-        capacitySkipped += projected.capacitySkipped;
-        if (! projected.success)
-            continue;
+        auto& page = pages[target.index];
+        {
+            const juce::ScopedLock l (dataLock);
+            const auto stale = std::remove_if (page.arcs.begin(), page.arcs.end(), [&] (const upic::Arc& arc)
+            {
+                return isStaleGuerreroBinding (arc.documentBinding, identity, page);
+            });
+            removed += (int) (page.arcs.end() - stale);
+            page.arcs.erase (stale, page.arcs.end());
+        }
 
-        bindGuerreroProjection (projected.arcs, (upic::GuerreroProjectionKind) kind);
+        for (const auto kind : target.kinds)
+        {
+            auto projected = projectKind (guerreroDocument.composition(), page.durationSec,
+                                          kind, remainingPageArcs (page.arcs.size()));
+            capacitySkipped += projected.capacitySkipped;
+            otherSkipped += projected.skipped - projected.capacitySkipped;
+            if (! projected.success)
+            {
+                if (firstFailure.isEmpty())
+                    firstFailure = "Page " + juce::String ((int) target.index + 1)
+                                 + " — " + juce::String (projected.error);
+                continue;
+            }
 
-        int skipped = 0;
-        juce::String reason;
-        std::vector<int> ids;
-        added += insertGuerreroArcsInCommand (projected.arcs, &ids, skipped, reason);
+            bindGuerreroProjection (projected.arcs, kind, page);
+            int skipped = 0;
+            juce::String reason;
+            added += insertGuerreroArcsInCommand (page, projected.arcs, nullptr, skipped, reason);
+            otherSkipped += (std::size_t) skipped;
+        }
     }
 
-    if (removed > 0 || added > 0)
-    {
-        refreshBoxes();
-        updateStatus();
-        score.repaint();
-        markModelChanged();
-        publishModelSnapshot();
-    }
-
+    refreshBoxes();
+    updateStatus();
+    score.repaint();
+    markModelChanged();
+    publishModelSnapshot();
     endEdit();
 
-    auto message = "Re-baked the Guerrero projection: " + juce::String (removed)
+    auto message = "Re-baked " + juce::String ((int) targets.size()) + " page(s): " + juce::String (removed)
                  + " stale arc(s) replaced by " + juce::String (added);
     if (capacitySkipped > 0)
         message += "; " + juce::String ((int) capacitySkipped)
                  + " tones did not fit under the page arc limit";
+    if (otherSkipped > 0)
+        message += "; " + juce::String ((int) otherSkipped) + " other item(s) omitted";
+    if (firstFailure.isNotEmpty())
+        message += "; " + firstFailure;
     flash (message);
 }
 

@@ -2242,7 +2242,8 @@ public:
     // that does more than one thing (the re-bake removes arcs and projects
     // again) is still ONE undo step, and the dispatcher does not nest
     // transactions. The caller owns the transaction and the publishing.
-    int insertGuerreroArcsInCommand (const std::vector<upic::GuerreroImportArc>& arcs,
+    int insertGuerreroArcsInCommand (upic::Page& page,
+                                     const std::vector<upic::GuerreroImportArc>& arcs,
                                      std::vector<int>* insertedIds,
                                      int& skipped,
                                      juce::String& lastReason);
@@ -2321,7 +2322,7 @@ public:
     // the host can tell a fresh projection from a stale one - and bake the
     // stale arcs again from the current document.
     void bindGuerreroProjection (std::vector<upic::GuerreroImportArc>& arcs,
-                                 upic::GuerreroProjectionKind kind) const;
+                                 upic::GuerreroProjectionKind kind, const upic::Page& page) const;
     int staleGuerreroArcCount();
     void rebakeGuerreroDocument();
 
@@ -2329,7 +2330,7 @@ public:
     // current document without re-projecting, and adopt arcs that were saved
     // before the binding existed (the migration path).
     static bool isStaleGuerreroBinding (const upic::GuerreroDocumentBinding& binding,
-                                        std::uint64_t identity);
+                                        std::uint64_t identity, const upic::Page& page);
     int freezeGuerreroProjection (bool frozen);
     int rebindGuerreroProjection();
     int adoptUnboundGuerreroArcs();
