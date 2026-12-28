@@ -7894,8 +7894,44 @@ private:
         if (! shortcutOk)
             std::cout << "FAIL measure-bar shortcut or toggle synchronization\n";
         ok = ok && shortcutOk && inventory.isEmpty() && document.identity() == identity;
+
+        view.setComposition (&score);
+        view.setShowStaff (true);
+        view.setShowSecondLayer (true);
+        const auto plainLayer = render();
+        auto& overlay = score.secondLayer.front();
+        overlay.chord.push_back (*score.events.front().pitch);
+        const bool layerChordVisible = ! matches (plainLayer, render());
+        const juce::Point<float> chordHead (view.eventBounds (0, true).getCentreX(),
+                                           view.eventBounds (0).getCentreY());
+        view.pointerDown (0, chordHead);
+        view.pointerUp (0, chordHead);
+        const auto& selected = view.selectedEvents();
+        const bool chordSelectable = selected.size() == 1 && selected.front().secondLayer
+            && selected.front().id == overlay.id;
+
+        auto previewNote = overlay;
+        previewNote.startTime = {5, 1};
+        auto previewRest = previewNote;
+        previewRest.startTime = {6, 1};
+        previewRest.pitch.reset();
+        previewRest.chord.clear();
+        std::vector<MusicalEvent> preview {previewNote};
+        view.setPreviewEvents (&preview);
+        const auto previewWithChord = render();
+        preview.front().chord.clear();
+        const auto previewWithoutChord = render();
+        preview.push_back (previewRest);
+        const bool previewRestVisible = ! matches (previewWithoutChord, render());
+        view.setPreviewEvents (nullptr);
+        const bool staffOverlaysOk = layerChordVisible && chordSelectable && previewRestVisible
+            && ! matches (previewWithChord, previewWithoutChord);
+        if (! staffOverlaysOk)
+            std::cout << "FAIL voice staff layer chord selection or preview chord/rest paint\n";
+        ok = ok && staffOverlaysOk;
         if (ok)
-            std::cout << "Score layers: all " << std::size (cases) << " switches change and restore the expected paint\n";
+            std::cout << "Score layers: all " << std::size (cases)
+                      << " switches, voice staff chord selection and preview chord/rest paint\n";
         return ok;
     }
 

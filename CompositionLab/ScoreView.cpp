@@ -540,11 +540,14 @@ bool ScoreView::findEventAt (juce::Point<float> pos, bool& secondLayer,
             return false;
         if (bounds.expanded (4.0f).contains (pos))
             return true;
-        if (showStaff || ! showPitch)
+        if (! showStaff && ! showPitch)
             return false;
         return std::any_of (event.chord.begin(), event.chord.end(), [&] (const auto& pitch)
         {
-            return bounds.withCentre ({bounds.getCentreX(), yForPitch (pitch.value)})
+            const float y = showStaff
+                ? staffY (pitch.value, (int) event.voiceId, event.prefersFlats())
+                : yForPitch (pitch.value);
+            return bounds.withCentre ({bounds.getCentreX(), y})
                 .expanded (4.0f).contains (pos);
         });
     };
@@ -1249,6 +1252,28 @@ void ScoreView::drawGraceNote (juce::Graphics& g, const guerrero::MusicalEvent& 
     drawEventMarks (g, event, box);
 }
 
+void ScoreView::drawStaffOverlayEvent (juce::Graphics& g, const guerrero::MusicalEvent& event,
+                                       juce::Colour colour, float strokeWidth) const
+{
+    const auto bounds = eventRect (event);
+    g.setColour (colour);
+    if (event.isRest())
+    {
+        g.drawRect (bounds.reduced (1.0f, 2.0f), strokeWidth);
+        return;
+    }
+
+    const auto drawHead = [&] (guerrero::QuarterTonePitch pitch)
+    {
+        const float y = staffY (pitch.value, (int) event.voiceId, event.prefersFlats());
+        g.drawEllipse (bounds.withCentre ({bounds.getCentreX(), y}).reduced (0.0f, 1.0f),
+                       strokeWidth);
+    };
+    drawHead (*event.pitch);
+    for (const auto& pitch : event.chord)
+        drawHead (pitch);
+}
+
 juce::Colour ScoreView::eventColour (const guerrero::MusicalEvent& event,
                                      juce::Colour fallback) const
 {
@@ -1858,22 +1883,14 @@ void ScoreView::paint (juce::Graphics& g)
                 const float x = xForTime (event.startTime.toDouble());
                 if (x < plot.getX() - 10.0f || x > plot.getRight() + 10.0f)
                     continue;
-                const int voice = (int) event.voiceId;
-                if (event.pitch.has_value())
+                drawStaffOverlayEvent (g, event, ink, owned ? 2.0f : 1.4f);
+                const auto bounds = eventRect (event);
+                if (isSelected (true, event.id))
                 {
-                    const float y = staffY (event.pitch->value, voice, event.prefersFlats());
-                    g.setColour (ink);
-                    g.drawEllipse (x - 4.5f, y - 3.0f, 10.0f, 6.0f,
-                                   owned ? 2.0f : 1.4f);
+                    g.setColour (juce::Colour (0xffffd060));
+                    g.drawRect (bounds.expanded (3.0f), 1.5f);
                 }
-                else
-                {
-                    const float middle = staffBottomLine (voice) - 2.0f * staffLineGap();
-                    g.setColour (ink);
-                    g.drawRect (x - 4.0f, middle - 2.0f, 8.0f, 4.0f,
-                                owned ? 1.8f : 1.2f);
-                }
-                drawEventMarks (g, event, eventRect (event));
+                drawEventMarks (g, event, bounds);
                 continue;
             }
 
@@ -1916,13 +1933,7 @@ void ScoreView::paint (juce::Graphics& g)
                 const float x = xForTime (event.startTime.toDouble());
                 if (x < plot.getX() - 10.0f || x > plot.getRight() + 10.0f)
                     continue;
-                if (event.pitch.has_value())
-                {
-                    const float y = staffY (event.pitch->value,
-                                            (int) event.voiceId, event.prefersFlats());
-                    g.setColour (previewColour);
-                    g.drawEllipse (x - 4.5f, y - 3.0f, 10.0f, 6.0f, 1.2f);
-                }
+                drawStaffOverlayEvent (g, event, previewColour, 1.2f);
                 continue;
             }
 

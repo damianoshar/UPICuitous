@@ -219,6 +219,8 @@ private:
     juce::Rectangle<float> eventRect (const guerrero::MusicalEvent& event) const;
     void drawGraceNote (juce::Graphics& g, const guerrero::MusicalEvent& event,
                         juce::Colour colour, bool selected) const;
+    void drawStaffOverlayEvent (juce::Graphics& g, const guerrero::MusicalEvent& event,
+                                juce::Colour colour, float strokeWidth) const;
     void drawEventMarks (juce::Graphics& g, const guerrero::MusicalEvent& event,
                          juce::Rectangle<float> bounds) const;
     juce::Colour eventColour (const guerrero::MusicalEvent& event,
