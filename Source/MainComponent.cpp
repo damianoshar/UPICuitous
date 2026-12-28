@@ -428,6 +428,21 @@ void MainComponent::buildTransportControls()
         addAndMakeVisible (*button);
     }
     liveAuditionBtn.setEnabled (! pluginMode_);
+    // U8: the band is on until it is declined, because the piece's length is
+    // not in the toolbar, the status line or the sheet - seeing it is the only
+    // way to know it. Declining costs nothing but the band itself.
+    pieceBandBtn.setName ("pieceBandBtn");
+    pieceBandBtn.setTooltip ("Show the piece's whole length as a band above the workspace's "
+                             "canvases: one band per page, the joins marked, and the moment "
+                             "placed by the piece. Read only - it takes thirty-four units of "
+                             "canvas and changes no page.");
+    upic::buttonIcons::declareToggleRole (pieceBandBtn, upic::ui_metrics::control_roles::parameterSwitch,
+        "the piece's length band is above the canvases", "the canvases take the whole area");
+    pieceBandBtn.setColour (juce::ToggleButton::tickColourId,
+                            juce::Colour (upic::text_theme::look().accent));
+    pieceBandBtn.setToggleState (true, juce::dontSendNotification);
+    pieceBandBtn.onClick = [this] { applyBandVisibility(); };
+    addAndMakeVisible (pieceBandBtn);
 
     playBtn.onClick = [this]{ startPlayback(); };
     playBtn.setColour (juce::TextButton::buttonColourId,   juce::Colour (0xff2a6a3a));

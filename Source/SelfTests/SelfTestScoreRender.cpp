@@ -2564,5 +2564,28 @@ void upic::runScoreRenderChecks (SelfTest& t)
         check (ws.boundsForCanvas (0).getY () == 0,
                "U8 a workspace with no piece gives the room back",
                "canvas top at " + juce::String (ws.boundsForCanvas (0).getY ()) + " px");
+
+        // The band is the one readout that costs a row of canvas, so the choice to
+        // give it up belongs to the workspace - and it is a choice about the room,
+        // not about the piece: the durations stay with the band, so taking it back
+        // needs no rebind from the app.
+        ws.setPieceDurations ({ 12.0, 8.0, 5.0 });
+        const auto withBand = ws.boundsForCanvas (0);
+        ws.setBandShown (false);
+        const auto withoutBand = ws.boundsForCanvas (0);
+        check (withBand.getY () == TableauStrip::kIdealHeight
+                   && withoutBand.getY () == 0 && ! ws.getOverview().isVisible ()
+                   && withoutBand.getHeight () == withBand.getHeight () + TableauStrip::kIdealHeight,
+               "U8 a declined band hands its thirty-four units back to the canvases",
+               "canvas " + withBand.toString () + " -> " + withoutBand.toString ());
+
+        const auto kept = ws.getOverview().reading ();
+        check (kept.contains ("25.0 seconds in all") && ws.getOverview().pageCount () == 3,
+               "U8 a declined band still knows the piece it was showing", kept);
+
+        ws.setBandShown (true);
+        check (ws.getOverview().isVisible () && ws.boundsForCanvas (0) == withBand,
+               "U8 taking the decline back restores the band and the split exactly",
+               ws.boundsForCanvas (0).toString ());
     }
 }

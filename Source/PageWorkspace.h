@@ -91,14 +91,23 @@ public:
     void setPieceDurations (const std::vector<double>& seconds)
     {
         overview.setDurations (seconds);
-        const bool show = ! seconds.empty();
-        if (show != showOverview)
-        {
-            showOverview = show;
-            resized();
-        }
-        overview.setVisible (show);
+        pieceTimed = ! seconds.empty();
+        refreshOverview();
     }
+
+    /** U8: the band can be declined. A readout the wave's own rule asks to be
+        free cannot be free - thirty-four units of canvas is what seeing the
+        piece's length costs - so the choice is the next best thing. Declining
+        hides the band and gives the room back to the canvases; the durations
+        stay with it, so nothing measured, saved or played changes. */
+    void setBandShown (bool shown)
+    {
+        if (bandShown == shown) return;
+        bandShown = shown;
+        refreshOverview();
+    }
+
+    bool getBandShown() const { return bandShown; }
 
     /** The transport's playhead, in the playing page's seconds. */
     void setPlayheadSource (std::function<double()> source)
@@ -193,12 +202,30 @@ public:
     // worker thread that writes it agree.
 
 private:
+    // Both halves decide together: a piece with nothing timed has no band to
+    // show however much it was asked for, and a declined band has no room to
+    // take however long the piece is.
+    void refreshOverview()
+    {
+        const bool show = bandShown && pieceTimed;
+        if (show != showOverview)
+        {
+            showOverview = show;
+            overview.setVisible (show);
+            resized();
+        }
+        else
+            overview.setVisible (show);
+    }
+
     std::vector<ScoreEditor*> canvases;
     std::vector<int> pageOf;
     int activePage = 0;
     double split = 0.5;
     TableauStrip overview;
     bool showOverview = false;
+    bool bandShown = true;     // declined only by the user, and remembered
+    bool pieceTimed = false;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PageWorkspace)
 };

@@ -3290,6 +3290,11 @@ void MainComponent::applyDrawingFeedback()
     }
 }
 
+void MainComponent::applyBandVisibility()
+{
+    workspace.setBandShown (pieceBandBtn.getToggleState());
+}
+
 void MainComponent::wireDrawingFeedback (ScoreEditor& canvas)
 {
     canvas.setShowIntensity (intensityDisplayBtn.getToggleState());

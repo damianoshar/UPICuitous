@@ -1642,6 +1642,9 @@ private:
     juce::ToggleButton snapToGeoBtn{ "Snap to geometry" };
     juce::ToggleButton intensityDisplayBtn { "Show intensity" };
     juce::ToggleButton liveAuditionBtn { "Live audition" };
+    // U8: the band above the workspace's canvases, declined by choice - it is
+    // the one readout that takes room off the canvas.
+    juce::ToggleButton pieceBandBtn { "Show piece band" };
     juce::Component::SafePointer<ScoreEditor> drawingToneCanvas;
     // v1.8 one strip: each material is a tab AND its own canvas layer
     // (Osc = mode 0, Sample = mode 1, Live = mode 2, Hz grid)
@@ -2768,6 +2771,7 @@ private:
     // snapshot publication.
     void setSnapToGeometryUi (bool on);
     void applyDrawingFeedback();
+    void applyBandVisibility();
     void wireDrawingFeedback (ScoreEditor&);
     void updateDrawingTone (ScoreEditor&, double hz, float intensity);
     void showReferenceLayers();

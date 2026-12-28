@@ -236,6 +236,9 @@ juce::var MainComponent::sessionSettingsToVar() const
     o->setProperty ("snapToGeometry", score.getSnapToGeometry());
     o->setProperty ("intensityDisplay", intensityDisplayBtn.getToggleState());
     o->setProperty ("liveAudition", liveAuditionBtn.getToggleState());
+    // U8: the band's decline is a view preference, and it is read from the
+    // workspace, which is where the room is actually decided.
+    o->setProperty ("pieceBand", workspace.getBandShown());
     auto* reference = new juce::DynamicObject();
     reference->setProperty ("enabled", referenceLayer.onionEnabled);
     reference->setProperty ("source", (int) referenceLayer.source);
@@ -300,6 +303,10 @@ void MainComponent::sessionSettingsFromVar (const juce::var& v)
     intensityDisplayBtn.setToggleState ((bool) v.getProperty ("intensityDisplay", false), juce::dontSendNotification);
     liveAuditionBtn.setToggleState ((bool) v.getProperty ("liveAudition", false), juce::dontSendNotification);
     applyDrawingFeedback();
+    // U8: remembered decline. The default is shown, so a session written before
+    // the band existed keeps the band rather than losing it to an absent key.
+    pieceBandBtn.setToggleState ((bool) v.getProperty ("pieceBand", true), juce::dontSendNotification);
+    applyBandVisibility();
     const auto reference = v.getProperty ("referenceLayer", {});
     referenceLayer.onionEnabled = (bool) reference.getProperty ("enabled", false);
     referenceLayer.source = (upic::score_render::ReferenceLayer::Source)
@@ -1751,7 +1758,7 @@ void MainComponent::resized()
     // is its measured toggle role so the caption stays whole.
     groups.push_back ({ "tools", { F(&genBox, 220), F(&toolOptionsBtn, 96),
                                    F(&snapToGeoBtn, 0), F(&intensityDisplayBtn, 0),
-                                   F(&liveAuditionBtn, 0) } });
+                                   F(&liveAuditionBtn, 0), F(&pieceBandBtn, 0) } });
 
     // the scrub's parameters and the arc dragging
     groups.push_back ({ "scrub", { FK(&scrubLenLab, 60, &scrubLenSlider),

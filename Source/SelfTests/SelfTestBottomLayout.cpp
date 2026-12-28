@@ -647,6 +647,36 @@ void upic::runBottomLayoutCharacterizationChecks (upic::SelfTest& t)
                        + " / band " + band.toString()
                  : juce::String ("missing canvas"));
 
+        // U8: the band is the one readout that takes room off the canvas, so it
+        // can be declined - through the session rather than the button, because
+        // the property is what a reopened app reads and the room is what it
+        // either takes or gives back.
+        if (c0 != nullptr)
+        {
+            const auto shown = c0->getBounds();
+            auto settings = mc.sessionSettingsToVar();
+            const bool shownByDefault = (bool) settings.getProperty ("pieceBand", false);
+            settings.getDynamicObject()->setProperty ("pieceBand", false);
+            mc.sessionSettingsFromVar (settings);
+            mc.resized();
+            const auto declined = c0->getBounds();
+            const bool savedOff = ! (bool) mc.sessionSettingsToVar().getProperty ("pieceBand", true);
+            check (shownByDefault && savedOff
+                       && declined.getX() == shown.getX() && declined.getY() == shown.getY() - band.getHeight()
+                       && declined.getHeight() == shown.getHeight() + band.getHeight(),
+                   "U8 declining the band is a session property and its room goes to the canvas",
+                   "shown " + shown.toString() + " -> declined " + declined.toString()
+                       + " of band " + juce::String (band.getHeight ()) + " units");
+
+            settings = mc.sessionSettingsToVar();
+            settings.getDynamicObject()->setProperty ("pieceBand", true);
+            mc.sessionSettingsFromVar (settings);
+            mc.resized();
+            check (c0->getBounds() == shown,
+                   "U8 taking the decline back leaves the canvas where it was",
+                   c0->getBounds().toString());
+        }
+
         SelfTestAccess::setWorkspaceSplit (mc, 0.3);
         mc.resized();
         const auto splitter2 = SelfTestAccess::workspaceSplitterBounds (mc);
