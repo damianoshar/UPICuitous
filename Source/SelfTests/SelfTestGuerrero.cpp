@@ -4486,6 +4486,34 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
                  previewBefore + " -> " + previewAfter);
         threadBox.setSelectedItemIndex (0, juce::dontSendNotification);
 
+        // U11 asked whether the naming pass ever reached this region. It was only
+        // ever counted on the performance page, and countAnonymous ignores hidden
+        // controls, so a zero here has to be told apart from the zero a tree nobody
+        // made visible returns - hence the count of what is interactive at all.
+        std::vector<juce::Component*> wbTree;
+        upic::a11y::collect (workbench, wbTree);
+        int interactive = 0, nameless = 0;
+        juce::String namelessList;
+        for (auto* c : wbTree)
+        {
+            if (c == nullptr || ! upic::a11y::isInteractive (*c)) continue;
+            ++interactive;
+            if (c->getTitle().isNotEmpty() || ! c->isVisible()) continue;
+            ++nameless;
+            if (namelessList.isNotEmpty()) namelessList += ", ";
+            namelessList += (c->getName().isNotEmpty() ? c->getName()
+                             : (dynamic_cast<juce::Slider*> (c) != nullptr ? "a slider"
+                                : dynamic_cast<juce::ComboBox*> (c) != nullptr ? "a combo"
+                                                                               : "a button"))
+                          + " @" + juce::String (c->getX()) + "," + juce::String (c->getY());
+        }
+        t.note ("guerrero workbench: " + juce::String (interactive)
+                + " interactive controls under its own root, "
+                + juce::String (nameless) + " of them anonymous");
+        t.check (interactive > 0 && nameless == 0,
+                 "Guerrero workbench: the naming pass reaches its controls",
+                 juce::String (interactive) + " interactive / " + namelessList);
+
         workbench.setTab (0);
         t.check (workbench.curvePreviewBounds().getWidth() > 0
                      && workbench.curvePreviewBounds().getHeight() > 0,
