@@ -781,12 +781,14 @@ void upic::runSnapshotPublisherChecks (upic::SelfTest& t)
             auto& pub = SelfTestAccess::snapshotPublisher (*mc);
             const auto pubsBefore = mc->modelSnapshotPublishCount();
             bool allContinuous = true;
+            int continuousTicks = 0;
             const double ticks[3] = { 0.25, 0.5, 0.75 };
             for (const double w : ticks)
             {
                 SelfTestAccess::editPageWarp (*mc, w);
                 const ModelSnapshot* snap = pub.take();
                 if (snap == nullptr || ! snap->continuous) allContinuous = false;
+                else ++continuousTicks;
             }
             const ModelSnapshot* last = pub.take();
             const auto pageIdx = (size_t) SelfTestAccess::currentPage (*mc);
@@ -796,7 +798,8 @@ void upic::runSnapshotPublisherChecks (upic::SelfTest& t)
                        && std::abs (last->pages[pageIdx].warp - 0.75) < 1e-9,
                    "U7c a drag of the acceleration knob never reloads the engine",
                    juce::String (mc->modelSnapshotPublishCount() - pubsBefore)
-                       + " publish(es) across 3 ticks");
+                       + " publish(es) across 3 ticks, "
+                       + juce::String (continuousTicks) + " of them continuous");
         }
     }
 }
