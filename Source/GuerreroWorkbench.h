@@ -105,10 +105,10 @@ namespace upic
 
         // Trigger one action: 0 threads, 1 form, 2 events, 3 re-bake,
         // 4 export, 5 load, 6 save, 7 undo, 8 redo, 9 freeze/unfreeze,
-        // 10 adopt. Returns false when no action is bound.
+        // 10 adopt, 11 import Station. Returns false when no action is bound.
         bool triggerAction (int index);
 
-        static constexpr int kActionCount = 11;
+        static constexpr int kActionCount = 12;
 
         // The action bar's button, for the self-test's text and enable checks.
         juce::TextButton& actionButton (int index);

@@ -4324,14 +4324,15 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
                      && wb.staleGuerreroArcCount() == 0,
                  "Guerrero workbench: projecting threads inserts a fresh arc",
                  juce::String (SelfTestAccess::pageArcCount (wb, SelfTestAccess::currentPage (wb)) - arcsBefore));
-        t.check (! workbench.triggerAction (11),
+        t.check (! workbench.triggerAction (upic::GuerreroWorkbench::kActionCount),
                  "Guerrero workbench: an unknown action does nothing");
 
         // --- M6: the document row (the Guerrero file commands) --------------
         // The app's File menu used to keep these; the workbench now carries
         // them as buttons that call the host's own commands.
-        t.check (upic::GuerreroWorkbench::kActionCount == 11,
-                 "Guerrero workbench: the action bar has eleven actions");
+        t.check (upic::GuerreroWorkbench::kActionCount == 12
+                     && workbench.actionButton (11).getButtonText() == "Import station...",
+                 "Guerrero workbench: the action bar includes Station import");
 
         // The freeze button is the toggle, end to end: the freshly projected
         // arc is held, then released. (The real callbacks are bound here.)
