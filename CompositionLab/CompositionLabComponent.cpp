@@ -727,9 +727,9 @@ CompositionLabComponent::CompositionLabComponent()
                                               : juce::String ("Playback needs the shared host audio.");
     };
     generatorPanel.onAuditionStopped = [this] { stopPlayback(); };
-    generatorPanel.onObjectOpened = [this] (const auto& points, const auto& source)
+    generatorPanel.onObjectOpened = [this] (const auto& material, const auto& source)
     {
-        stationPanel.loadGeometryPoints (points, source);
+        stationPanel.loadGeometryPoints (material.objectPoints, source, material.objectVoices);
         selectTab (3);
     };
     modulationPanel.onPreviewChanged = [this]

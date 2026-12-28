@@ -101,7 +101,7 @@ public:
     std::function<void (const juce::String&)> onDocumentChanged;
     std::function<juce::String (const guerrero::Composition&, guerrero::OfflineRenderTimbre)> onAuditionRequested;
     std::function<void()> onAuditionStopped;
-    std::function<void (const std::vector<guerrero::geometry::Point3>&,
+    std::function<void (const guerrero::generator::GeneratedMaterial&,
                         const juce::String&)> onObjectOpened;
 
     void resized() override;

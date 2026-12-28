@@ -433,6 +433,28 @@ public:
             brownianParams["brownianAnchors"] = GeneratorParam::makeText ("0,0,0; 1,,2,0");
             const auto invalid = brownian (brownianParams);
             brownianOk = brownianOk && ! invalid.success && invalid.material.empty();
+            brownianParams["brownianAnchors"] = GeneratorParam::makeText (
+                "7,0,0,0; 11,0,2,0; 7,1,1,1; 11,1,3,1");
+            const auto multiScore = brownian (brownianParams);
+            brownianOk = brownianOk && multiScore.success && multiScore.material.events.size() == 4
+                && multiScore.material.events[0].voiceId == 7 && multiScore.material.events[0].pitch->value == 48
+                && multiScore.material.events[1].voiceId == 11 && multiScore.material.events[1].pitch->value == 72
+                && multiScore.material.events[3].chord.size() == 1
+                && multiScore.material.events[3].chord.front().value == 84;
+            brownianParams["brownianReading"] = GeneratorParam::makeText ("object");
+            brownianParams["brownianSigma"] = GeneratorParam::makeNumber (0.25);
+            const auto multiObject = brownian (brownianParams);
+            brownianParams["brownianAnchors"] = GeneratorParam::makeText ("11,0,2,0; 11,1,3,1");
+            const auto isolatedPath = brownian (brownianParams);
+            brownianOk = brownianOk && multiObject.success && isolatedPath.success
+                && multiObject.material.objectVoices == std::vector<guerrero::VoiceId> {7, 7, 7, 11, 11, 11}
+                && multiObject.material.objectPoints.size() == 6 && isolatedPath.material.objectPoints.size() == 3;
+            if (brownianOk)
+                brownianOk = std::equal (isolatedPath.material.objectPoints.begin(),
+                                         isolatedPath.material.objectPoints.end(),
+                                         multiObject.material.objectPoints.begin() + 3,
+                                         [] (const auto& a, const auto& b)
+                                         { return a.x == b.x && a.y == b.y && a.z == b.z; });
             if (! brownianOk)
                 std::cout << "FAIL Brownian model points or score readings\n";
 
@@ -468,6 +490,27 @@ public:
                           << '/' << settingsOk << ' ' << objectError << '\n';
                 brownianOk = false;
             }
+            const bool multiVoice = panel.setParameterList (
+                "brownianAnchors", {"7,0,0,0", "11,0,2,0", "7,1,1,1", "11,1,3,1"});
+            const auto multiHash = panel.previewHashForTest();
+            const bool transferred = multiVoice && panel.openObjectForTest();
+            auto& station = lab->stationPanelForTest();
+            station.flushPreviewForTest();
+            const auto* projected = station.previewEvents();
+            const bool voiceTransfer = transferred && projected != nullptr && projected->size() == 66
+                && std::count_if (projected->begin(), projected->end(),
+                                  [] (const auto& event) { return event.voiceId == 7; }) == 33
+                && std::count_if (projected->begin(), projected->end(),
+                                  [] (const auto& event) { return event.voiceId == 11; }) == 33;
+            const bool multiplePathsSaved = panel.saveGeneratorSettingsForTest (brownianRecipe.getFile())
+                && panel.setParameterList ("brownianAnchors", {"0,0,0", "1,1,1"})
+                && panel.loadGeneratorSettingsForTest (brownianRecipe.getFile())
+                && panel.previewHashForTest() == multiHash;
+            if (! voiceTransfer || ! multiplePathsSaved)
+            {
+                std::cout << "FAIL Brownian voice transfer or multiple-path settings\n";
+                brownianOk = false;
+            }
             const auto pitchReading = panel.setParameterChoice ("brownianReading", "y");
             const auto sentHash = panel.previewHashForTest();
             panel.sendToDocumentForTest();
@@ -476,7 +519,7 @@ public:
                                                        : guerrero::CompositionLoadResult {};
             GeneratorLabPanel replay;
             replay.setComposition (&loadedBrownian.composition);
-            if (! pitchReading || ! loadedBrownian.success || loadedBrownian.composition.events.size() != 33
+            if (! pitchReading || ! loadedBrownian.success || loadedBrownian.composition.events.size() != 66
                 || ! replay.replayPassageForTest (0) || replay.previewHashForTest() != sentHash)
             {
                 std::cout << "FAIL Brownian score and replay: " << panel.statusTextForTest() << ' '
@@ -485,7 +528,7 @@ public:
             }
             if (! brownianOk)
                 ++failures;
-            std::cout << (brownianOk ? "3D Brownian: model points, score readings and replay, Station transfer and settings"
+            std::cout << (brownianOk ? "3D Brownian: independent voice paths, score readings and replay, Station transfer and settings"
                                     : "FAIL 3D Brownian generator or Lab workflow") << '\n';
             if (failures > 0)
                 setApplicationReturnValue (1);
@@ -2061,10 +2104,10 @@ public:
 
             Station3DPanel station;
             int transferred = 0;
-            panel.onObjectOpened = [&transferred] (const std::vector<Point3>& points, const juce::String& name)
+            panel.onObjectOpened = [&transferred] (const auto& material, const juce::String& name)
             {
                 if (name == "L-system")
-                    transferred = (int) points.size();
+                    transferred = (int) material.objectPoints.size();
             };
             ok = ok && panel.openObjectForTest() && transferred == 8;
             for (const auto* suffix : {".obj", ".ply"})

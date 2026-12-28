@@ -3200,7 +3200,7 @@ bool GeneratorLabPanel::openObject()
         return false;
     }
     const auto id = selectedId();
-    onObjectOpened (points, id == "l-system" ? "L-system"
+    onObjectOpened (previewResult.material, id == "l-system" ? "L-system"
                           : id == "chaos-game" ? (isPolygonCloud (previewResult) ? "Chaos polygon" : "I.F.S. object")
                           : id == "brownian-3d" ? "3D Brownian"
                           : id == "image-contours" ? "Image contours" : "Mandelbulb");

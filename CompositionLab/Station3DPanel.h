@@ -50,7 +50,8 @@ public:
     void applyPerspectiveExtra();
     void importGeometryFile (bool openMusic = false);
     void loadGeometryPoints (const std::vector<guerrero::geometry::Point3>& points,
-                             const juce::String& source);
+                             const juce::String& source,
+                             const std::vector<guerrero::VoiceId>& pointVoices = {});
     void exportGeometryFile (bool openMusic = false);
 
     std::function<void()> onPreviewChanged;
