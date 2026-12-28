@@ -3356,6 +3356,43 @@ public:
                 std::cout << "FAIL Fractal Scape palette group controls\n";
             workMatrix.reset();
             ok = ok && paletteOk;
+
+            upic::GuerreroDocument pasteDocument;
+            pasteDocument.setComposition (guerrero::Composition {});
+            auto lab = std::make_unique<CompositionLabComponent>();
+            lab->setStandalonePlayback (false);
+            lab->setDocument (&pasteDocument);
+            auto& pastePanel = lab->generatorPanelForTest();
+            pastePanel.selectGenerator ("fractal-scape");
+            bool pasteOk = pastePanel.setParameterNumber ("material", 19);
+            auto pasteMatrix = pastePanel.makeFractalMatrixForTest();
+            auto* copyReading = pasteMatrix != nullptr ? findLabButton (*pasteMatrix, "Copy for paste") : nullptr;
+            const auto destination = lab->scoreViewForTest().positionForSlot (8, 41);
+            const auto pasteIdentity = pasteDocument.identity();
+            const auto undoCount = pasteDocument.undoCount();
+            pasteOk = pasteOk && copyReading != nullptr && copyReading->isEnabled()
+                && destination.has_value() && pastePanel.setParameterNumber ("material", 27);
+            if (pasteOk)
+            {
+                copyReading->onClick();
+                pasteOk = pasteDocument.identity() == pasteIdentity && pasteDocument.undoCount() == undoCount
+                    && lab->pasteScoreAtSlotForTest (8, 41);
+                const auto& events = pasteDocument.composition().events;
+                pasteOk = pasteOk && ! events.empty() && events.size() == baseline.material.events.size()
+                    && events.front().startTime == destination->start && pasteDocument.undoCount() == undoCount + 1
+                    && std::all_of (events.begin(), events.end(), [] (const auto& event)
+                        { return event.voiceId == 8 && event.materialId == 19; });
+                lab->undoDocument();
+                pasteOk = pasteOk && pasteDocument.identity() == pasteIdentity;
+            }
+            pasteOk = pasteOk && pastePanel.setParameterNumber ("matrixClass", 512);
+            auto emptyMatrix = pastePanel.makeFractalMatrixForTest();
+            auto* copyEmpty = emptyMatrix != nullptr ? findLabButton (*emptyMatrix, "Copy for paste") : nullptr;
+            pasteOk = pasteOk && copyEmpty != nullptr && ! copyEmpty->isEnabled();
+            if (! pasteOk)
+                std::cout << "FAIL Fractal Scape work matrix copy or slot paste\n";
+            ok = ok && pasteOk;
+
             settingsPanel.selectGenerator ("l-system");
             settingsPanel.selectGenerator ("fractal-scape");
             const auto countQuarterTones = [&] ()

@@ -131,9 +131,18 @@ class FractalMatrixView final : public juce::Component
 {
 public:
     using Matrix = guerrero::generator::FractalWorkMatrix;
-    FractalMatrixView (Matrix initial, FractalViewport viewport,
-                       std::function<Matrix (const FractalViewport&)> redraw)
-        : matrix (std::move (initial)), view (std::move (viewport)), rebuild (std::move (redraw))
+    using Events = std::vector<guerrero::MusicalEvent>;
+    struct Reading
+    {
+        Matrix matrix;
+        Events events;
+    };
+
+    FractalMatrixView (Reading initial, FractalViewport viewport,
+                       std::function<Reading (const FractalViewport&)> redraw,
+                       std::function<void (Events)> copyReading)
+        : matrix (std::move (initial.matrix)), events (std::move (initial.events)),
+          view (std::move (viewport)), rebuild (std::move (redraw)), stage (std::move (copyReading))
     {
         for (auto* button : {&back, &zoom, &julia, &isolate, &unfilter, &preserve, &exclude, &clearArea, &togglePalette})
             addAndMakeVisible (*button);
@@ -141,6 +150,13 @@ public:
             addAndMakeVisible (*button);
         addAndMakeVisible (addLine);
         addAndMakeVisible (clearLines);
+        addAndMakeVisible (copy);
+        copy.setTooltip ("Copy the score reading of the displayed matrix for pasting at a score slot");
+        copy.onClick = [this]
+        {
+            if (stage && ! events.empty())
+                stage (events);
+        };
         addLine.setTooltip ("Keep cells to the left of the drag direction");
         addLine.onClick = [this]
         {
@@ -286,6 +302,7 @@ public:
         auto lineActions = area.removeFromBottom (28);
         addLine.setBounds (lineActions.removeFromLeft (144).reduced (2, 0));
         clearLines.setBounds (lineActions.removeFromLeft (108).reduced (2, 0));
+        copy.setBounds (lineActions.removeFromRight (110).reduced (2, 0));
         auto navigation = area.removeFromBottom (28);
         for (auto* button : {&panLeft, &panRight, &panUp, &panDown})
             button->setBounds (navigation.removeFromLeft (64).reduced (2, 0));
@@ -427,18 +444,19 @@ private:
     bool update (const FractalViewport& next)
     {
         auto replacement = rebuild (next);
-        if (replacement.cells.empty())
+        if (replacement.matrix.cells.empty())
         {
             details.setText ("The requested view has no work matrix.", juce::dontSendNotification);
             return false;
         }
         view = next;
-        view.x = replacement.centreX;
-        view.y = replacement.centreY;
-        view.span = replacement.span;
+        view.x = replacement.matrix.centreX;
+        view.y = replacement.matrix.centreY;
+        view.span = replacement.matrix.span;
         if (next.verticalSpan != 0.0)
-            view.verticalSpan = replacement.verticalSpan;
-        matrix = std::move (replacement);
+            view.verticalSpan = replacement.matrix.verticalSpan;
+        matrix = std::move (replacement.matrix);
+        events = std::move (replacement.events);
         updateControls();
         repaint();
         return true;
@@ -524,6 +542,7 @@ private:
         clearArea.setEnabled (view.areaMode != "all");
         addLine.setEnabled (! pendingArea.isEmpty() && selected != dragEnd && view.exclusionLines.size() < 16);
         clearLines.setEnabled (! view.exclusionLines.isEmpty());
+        copy.setEnabled (stage && ! events.empty());
         const auto mode = view.mode == "mandelbrot" ? "Mandelbrot"
                           : view.mode == "julia" ? "Julia" : "Inverse Julia";
         const auto filter = view.filterClass < 0 ? juce::String()
@@ -552,8 +571,10 @@ private:
     }
 
     Matrix matrix;
+    Events events;
     FractalViewport view;
-    std::function<Matrix (const FractalViewport&)> rebuild;
+    std::function<Reading (const FractalViewport&)> rebuild;
+    std::function<void (Events)> stage;
     std::vector<FractalViewport> history;
     juce::Point<int> dragEnd {-1, -1};
     juce::Point<int> selected {-1, -1};
@@ -564,6 +585,7 @@ private:
     juce::TextButton togglePalette {"Add palette ID"};
     juce::TextButton addLine {"Add exclusion line"};
     juce::TextButton clearLines {"Clear lines"};
+    juce::TextButton copy {"Copy for paste"};
     juce::TextButton zoomOut {"Zoom out"};
     juce::TextButton panLeft {"Left"};
     juce::TextButton panRight {"Right"};
@@ -3293,9 +3315,17 @@ void GeneratorLabPanel::showFractalMatrix()
 
 std::unique_ptr<juce::Component> GeneratorLabPanel::makeFractalMatrix()
 {
-    using guerrero::generator::FractalWorkMatrix;
-    FractalWorkMatrix matrix;
-    refreshPreviewNow (&matrix);
+    using Reading = FractalMatrixView::Reading;
+    const auto refreshReading = [] (GeneratorLabPanel& panel)
+    {
+        Reading reading;
+        panel.refreshPreviewNow (&reading.matrix);
+        if (! reading.matrix.cells.empty() && panel.previewValid)
+            reading.events = panel.previewResult.material.events;
+        return reading;
+    };
+    auto reading = refreshReading (*this);
+    const auto& matrix = reading.matrix;
     if (matrix.cells.empty())
         return {};
 
@@ -3318,12 +3348,18 @@ std::unique_ptr<juce::Component> GeneratorLabPanel::makeFractalMatrix()
                                  params.at ("areaLeft").number, params.at ("areaRight").number,
                                  params.at ("areaLow").number, params.at ("areaHigh").number};
     const auto safe = juce::Component::SafePointer<GeneratorLabPanel> (this);
-    return std::make_unique<FractalMatrixView> (std::move (matrix), std::move (initialView),
-        [safe] (const FractalViewport& next)
+    std::function<void (FractalMatrixView::Events)> copyReading;
+    if (onCopyForPaste)
+        copyReading = [safe] (FractalMatrixView::Events events)
         {
-            FractalWorkMatrix updated;
+            if (safe != nullptr && safe->onCopyForPaste)
+                safe->onCopyForPaste (std::move (events), "Fractal Scape matrix");
+        };
+    return std::make_unique<FractalMatrixView> (std::move (reading), std::move (initialView),
+        [safe, refreshReading] (const FractalViewport& next)
+        {
             if (safe == nullptr || safe->selectedId() != "fractal-scape")
-                return updated;
+                return Reading {};
             const juce::ScopedValueSetter<bool> guard (safe->suppressPreview, true);
             safe->setParameterChoice ("mode", juce::String (next.mode), false);
             safe->setParameterNumber ("centreX", next.x, false);
@@ -3341,9 +3377,8 @@ std::unique_ptr<juce::Component> GeneratorLabPanel::makeFractalMatrix()
             safe->setParameterNumber ("areaRight", next.areaRight, false);
             safe->setParameterNumber ("areaLow", next.areaLow, false);
             safe->setParameterNumber ("areaHigh", next.areaHigh, false);
-            safe->refreshPreviewNow (&updated);
-            return updated;
-        });
+            return refreshReading (*safe);
+        }, std::move (copyReading));
 }
 
 namespace
