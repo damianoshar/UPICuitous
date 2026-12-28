@@ -1562,12 +1562,24 @@ void MainComponent::buildToolbarControls()
     durSlider.setNumDecimalPlacesToDisplay (3);
     durSlider.setTextValueSuffix (" s");
     durSlider.onValueChange = [this]{
-        juce::ScopedLock l(dataLock);
-        curPage().durationSec = durSlider.getValue();
+        {
+            const juce::ScopedLock l(dataLock);
+            curPage().durationSec = durSlider.getValue();
+        }
         // v1.18: the audio thread owns the playhead while playing, so clamp
         // the value the UI shows and ask the audio thread to move with it
         if (displayPlayhead() > curPage().durationSec)
             seekPlayhead(curPage().durationSec);
+        // U7b: the page's length goes out as a continuous handover. Nothing
+        // published before, so the sounding snapshot kept the old end until the
+        // publisher's 2 s safety net, and the page boundary the ear was
+        // approaching was the one from before the edit. Continuous because the
+        // machine did not reload for this either (McCormack p.131) - the engine
+        // re-reads the page's bounds per render block, so the new length is
+        // heard in the next block with the voices where they are. The epoch is
+        // deliberately not moved here: that is the undo and dirty-flag question,
+        // which this control did not raise before and this unit does not settle.
+        publishModelSnapshot (true);
         // same page pointer: just repaint (a full rebind would drop the selection)
         score.repaint();
     };

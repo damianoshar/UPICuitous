@@ -1518,6 +1518,19 @@ static void closeAmpTableEditor (MainComponent& mc)           { mc.closeAmpTable
     // --- the page, the banks and the selection ----------------------------
     static int pageCount (const MainComponent& mc)                { return (int) mc.pages.size(); }
     static double pageDuration (const MainComponent& mc)          { return mc.curPage().durationSec; }
+    // U7b: the page's two axes, driven through the controls that own them -
+    // the ambitus combo's own onChange (which is pushAmbitus) and the duration
+    // knob's synchronous notification (which is the handler the card's drag
+    // runs). Neither reaches into the model behind the control's back.
+    static void editAmbitus (MainComponent& mc, int presetIndex)
+    {
+        mc.ambitusBox.setSelectedId (presetIndex + 1, juce::dontSendNotification);
+        mc.ambitusBox.onChange();
+    }
+    static void editPageDuration (MainComponent& mc, double seconds)
+    {
+        mc.durSlider.setValue (seconds, juce::sendNotificationSync);
+    }
     static int pageArcCount (const MainComponent& mc, int page)
     {
         if (page < 0 || page >= (int) mc.pages.size()) return -1;

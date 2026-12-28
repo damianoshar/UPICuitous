@@ -2401,6 +2401,18 @@ void MainComponent::refreshSpaceBox()
 }
 
 // The page's ambitus -> the model.
+//
+// U7b: marked before it is published, and published as a continuous handover.
+// The order is the mark's: publishModelSnapshot stamps the snapshot with the
+// epoch the document holds at that moment, so publishing first sent out the
+// *previous* epoch and left the publisher's policy asking again on the next
+// tick - a reload that arrived a moment later. Continuous is the machine's
+// behaviour, not a convenience: McCormack p.131 has the pen changing a page's
+// ambitus without a reload, and on a page whose space is "the page's range"
+// the bounds cannot be heard at all - the arcs store hertz and Page::spaceMap
+// is identity - so a fade and an engine reset was a dropout bought with
+// silence. A page on a shifted or scaled space re-maps per render block, so
+// the new bounds take effect on the next block without one either.
 void MainComponent::pushAmbitus()
 {
     const auto& presets = upic::ambitusPresets();
@@ -2413,8 +2425,8 @@ void MainComponent::pushAmbitus()
             pg.pitchLo = presets[(size_t) id].lo;
             pg.pitchHi = presets[(size_t) id].hi;
         }
-        publishModelSnapshot();
         markModelChanged();
+        publishModelSnapshot (true);
         score.repaint();
     });
     flash (juce::String (presets[(size_t) id].name));

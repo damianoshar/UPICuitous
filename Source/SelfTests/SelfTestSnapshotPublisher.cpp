@@ -5,6 +5,7 @@
 #include "../ModelSnapshot.h"
 #include "../SnapshotPublisher.h"
 #include "../ScoreEditor.h"
+#include "../FreqSpace.h"
 #include "../AllocCounter.h"
 
 //==============================================================================
@@ -43,6 +44,37 @@ namespace
             if (destructions != nullptr) ++(*destructions);
         }
     };
+
+    // U7b: a rendered block measured by shape rather than by level. A model change
+    // replaces the score with a single-sign ramp to zero, so counting the sign
+    // changes separates "the tone went on sounding" from "the engine was reset"
+    // without an amplitude threshold that would belong to the machine.
+    struct BlockShape
+    {
+        int crossings = 0;
+        float peak = 0.0f;
+
+        juce::String text() const
+        {
+            return juce::String (crossings) + " crossings, peak " + juce::String (peak, 5);
+        }
+    };
+
+    inline BlockShape renderShape (MainComponent& mc, int blockSize = 512)
+    {
+        juce::AudioBuffer<float> out (2, blockSize);
+        out.clear();
+        juce::AudioSourceChannelInfo info (&out, 0, blockSize);
+        mc.getNextAudioBlock (info);
+        const float* ch = out.getReadPointer (0);
+        BlockShape s;
+        for (int i = 0; i < blockSize; ++i)
+        {
+            s.peak = juce::jmax (s.peak, std::abs (ch[i]));
+            if (i > 0 && ((ch[i - 1] < 0.0f) != (ch[i] < 0.0f))) ++s.crossings;
+        }
+        return s;
+    }
 }
 
 void upic::runSnapshotPublisherChecks (upic::SelfTest& t)
@@ -569,6 +601,136 @@ void upic::runSnapshotPublisherChecks (upic::SelfTest& t)
             check (releasedTail > 0.0005f,
                    "L2 the voice returns after the muted drag",
                    juce::String (releasedTail, 5) + " tail peak");
+        }
+    }
+
+    // --- U7b: the page's axes change while it sounds, without a reload -------
+    //
+    // McCormack p.131, as the backlog's U7 row records it: the hovering pen left
+    // "duration and ambitus changeable without a reload". The host had both halves
+    // wrong, in opposite directions. The ambitus published an ordinary snapshot, so
+    // the audio thread faded the block out and reset the engine for an axis change
+    // that cannot be heard at all on a page whose space is "the page's range" - the
+    // arcs store hertz and Page::spaceMap is identity whatever the bounds say. And
+    // because that publication went out before the mark, it carried the *previous*
+    // epoch, so the publisher's own policy asked again on the next tick and the
+    // dropout arrived a second time, as a reload. The duration knob was the other
+    // failure: it wrote the model and published nothing, so the new length reached
+    // the audio only when the 2 s safety net next ran - the boundary the ear was
+    // walking towards stayed the old one for up to two seconds after the drag.
+    //
+    // The discriminator is threshold-free because a model change is not a level, it
+    // is a shape: applyScoreFade's model-change branch replaces the whole block with
+    // one sign ramping to zero, so a block that carried a waveform before the edit
+    // and carries no sign change after it was reloaded, whatever its amplitude.
+    {
+        const juce::String sounding =
+            "{\"master\":1,\"pages\":[{\"duration\":4,\"nextArcId\":2,\"arcs\":["
+            "{\"id\":1,\"mode\":0,\"waveformId\":1,\"envelopeId\":1,\"intensity\":1,"
+            "\"points\":[{\"t\":0,\"f\":220},{\"t\":4,\"f\":220}]}]}]}";
+
+        auto makeRig = [&sounding]
+        {
+            auto mc = std::make_unique<MainComponent> (true);
+            mc->setSize (1280, 800);
+            mc->prepareToPlay (512, 44100.0);
+            mc->loadFromVar (juce::JSON::parse (sounding));
+            renderShape (*mc);                       // absorb the load
+            SelfTestAccess::clickPlay (*mc);
+            for (int i = 0; i < 10; ++i) renderShape (*mc);
+            return mc;
+        };
+
+        {
+            const auto& presets = upic::ambitusPresets();
+            auto mc = makeRig();
+            auto& pub = SelfTestAccess::snapshotPublisher (*mc);
+            const auto pageIdx = (size_t) SelfTestAccess::currentPage (*mc);
+            const auto& stored = mc->pageForTest();
+
+            // The card's own default may already be some preset; take one that
+            // moves the bounds, so the edit is an edit.
+            int idx = 0;
+            for (int i = 0; i < (int) presets.size(); ++i)
+                if (presets[(size_t) i].lo != stored.pitchLo
+                     || presets[(size_t) i].hi != stored.pitchHi)  { idx = i; break; }
+
+            const auto before = renderShape (*mc);
+            check (before.crossings > 0 && before.peak > 0.001f,
+                   "U7b the test piece sounds as a waveform before its ambitus moves",
+                   before.text());
+
+            const auto pubsBefore = mc->modelSnapshotPublishCount();
+            const auto epochBefore = SelfTestAccess::document (*mc).epoch();
+            const auto loBefore = stored.pitchLo;
+            SelfTestAccess::editAmbitus (*mc, idx);
+            check (mc->pageForTest().pitchLo == presets[(size_t) idx].lo
+                       && mc->pageForTest().pitchHi == presets[(size_t) idx].hi
+                       && mc->pageForTest().pitchLo != loBefore,
+                   "U7b the ambitus card moves the page's own bounds",
+                   juce::String (presets[(size_t) idx].name) + " -> "
+                       + juce::String (mc->pageForTest().pitchLo, 2) + ".."
+                       + juce::String (mc->pageForTest().pitchHi, 2));
+
+            const auto after = renderShape (*mc);
+            check (after.crossings > 0,
+                   "U7b an ambitus edit is heard without a reload",
+                   after.text() + " against " + before.text());
+
+            const ModelSnapshot* snap = pub.take();
+            check (snap != nullptr && snap->continuous
+                       && snap->epoch == SelfTestAccess::document (*mc).epoch()
+                       && snap->epoch != epochBefore
+                       && mc->modelSnapshotPublishCount() == pubsBefore + 1
+                       && pageIdx < snap->pages.size()
+                       && snap->pages[pageIdx].pitchLo == presets[(size_t) idx].lo,
+                   "U7b an ambitus edit goes out as a continuous handover",
+                   juce::String (mc->modelSnapshotPublishCount() - pubsBefore)
+                       + " publish(es), "
+                       + (snap == nullptr ? juce::String ("no snapshot")
+                             : (snap->continuous ? juce::String ("continuous")
+                                                 : juce::String ("a reload"))));
+        }
+
+        {
+            auto mc = makeRig();
+            auto& pub = SelfTestAccess::snapshotPublisher (*mc);
+            const auto pageIdx = (size_t) SelfTestAccess::currentPage (*mc);
+            const double oldLength = mc->pageForTest().durationSec;
+            const auto pubsBefore = mc->modelSnapshotPublishCount();
+            const auto epochBefore = SelfTestAccess::document (*mc).epoch();
+            const auto before = renderShape (*mc);
+
+            SelfTestAccess::editPageDuration (*mc, 3.0);
+            check (mc->pageForTest().durationSec == 3.0 && oldLength != 3.0,
+                   "U7b the duration card moves the page's own length",
+                   juce::String (oldLength, 3) + " -> "
+                       + juce::String (mc->pageForTest().durationSec, 3));
+
+            const ModelSnapshot* snap = pub.take();
+            check (snap != nullptr && snap->continuous
+                       && snap->epoch == SelfTestAccess::document (*mc).epoch()
+                       && mc->modelSnapshotPublishCount() == pubsBefore + 1
+                       && pageIdx < snap->pages.size()
+                       && snap->pages[pageIdx].durationSec == 3.0,
+                   "U7b a duration edit reaches the snapshot that sounds",
+                   juce::String (mc->modelSnapshotPublishCount() - pubsBefore)
+                       + " publish(es), the sounding page at "
+                       + (snap != nullptr && pageIdx < snap->pages.size()
+                            ? juce::String (snap->pages[pageIdx].durationSec, 3)
+                            : juce::String ("none")));
+            // The epoch is reported, not required to move: this control does not
+            // mark the model, and whether a page's length should be an undo step
+            // is a question this unit leaves where it found it.
+            check (snap != nullptr && snap->epoch == epochBefore,
+                   "U7b a duration edit leaves the document epoch where it was",
+                   juce::String ((long long) epochBefore) + " -> "
+                       + juce::String ((long long) SelfTestAccess::document (*mc).epoch()));
+
+            const auto after = renderShape (*mc);
+            check (after.crossings > 0,
+                   "U7b a duration edit is heard without a reload",
+                   after.text() + " against " + before.text());
         }
     }
 }
