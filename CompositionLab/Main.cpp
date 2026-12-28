@@ -2509,7 +2509,9 @@ public:
                      && press ("Clear area") && panel.previewHashForTest() == baseline.provenance.outputHash;
                 dialog->exitModalState (0);
             }
+            guerrero::Composition transferredScore;
             GeneratorLabPanel settingsPanel;
+            settingsPanel.setComposition (&transferredScore);
             settingsPanel.selectGenerator ("fractal-scape");
             bool readingOk = settingsPanel.setParameterChoice ("matrixReading", "top-down")
                 && settingsPanel.setParameterNumber ("matrixScanVoices", 1)
@@ -2545,6 +2547,7 @@ public:
             ok = ok && readingOk;
             bool rowPitchOk = settingsPanel.setParameterChoice ("matrixReading", "rows")
                 && settingsPanel.setParameterNumber ("matrixScanVoices", 2)
+                && settingsPanel.setParameterList ("matrixDestinationVoices", {"205", "9"})
                 && settingsPanel.setParameterNumber ("lowPitch", 0)
                 && settingsPanel.setParameterNumber ("highPitch", 127)
                 && settingsPanel.setParameterNumber ("material", 17)
@@ -2553,7 +2556,10 @@ public:
             const auto* heightEvents = settingsPanel.previewEvents();
             rowPitchOk = rowPitchOk && heightEvents != nullptr
                 && std::all_of (heightEvents->begin(), heightEvents->end(), [] (const auto& event)
-                    { return event.pitch && event.pitch->value == (event.voiceId == 1 ? 127 : 119); });
+                    {
+                        return event.pitch && ((event.voiceId == 205 && event.pitch->value == 127)
+                                               || (event.voiceId == 9 && event.pitch->value == 119));
+                    });
             rowPitchOk = rowPitchOk && settingsPanel.setParameterChoice ("matrixPitchSource", "palette")
                 && settingsPanel.previewEvents() != nullptr
                 && std::all_of (settingsPanel.previewEvents()->begin(), settingsPanel.previewEvents()->end(),
@@ -2566,7 +2572,17 @@ public:
                 && settingsPanel.setParameterChoice ("matrixPitchSource", "height")
                 && settingsPanel.previewHashForTest() != rowPitchHash
                 && settingsPanel.loadGeneratorSettingsForTest (rowPitchRecipe.getFile())
+                && settingsPanel.getParameterListForTest ("matrixDestinationVoices") == juce::StringArray {"205", "9"}
                 && settingsPanel.previewHashForTest() == rowPitchHash;
+            if (rowPitchOk)
+            {
+                settingsPanel.sendToDocumentForTest();
+                std::set<guerrero::VoiceId> destinationVoices;
+                for (const auto& event : transferredScore.events)
+                    destinationVoices.insert (event.voiceId);
+                rowPitchOk = transferredScore.validate() && transferredScore.generatorPassages.size() == 1
+                    && destinationVoices == std::set<guerrero::VoiceId> {9, 205};
+            }
             if (! rowPitchOk)
                 std::cout << "FAIL Fractal Scape row or palette pitch reading\n";
             ok = ok && rowPitchOk;
