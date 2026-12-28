@@ -188,6 +188,16 @@ namespace upic
                 h.text ("firstMeasureNumber");
                 h.integer (c.firstMeasureNumber);
             }
+            if (! c.densityTargets.empty())
+            {
+                h.text ("densityTargets");
+                h.integer ((std::uint64_t) c.densityTargets.size());
+                for (const auto& [measure, count] : c.densityTargets)
+                {
+                    h.integer (measure);
+                    h.integer (count);
+                }
+            }
             h.integer (c.seed);
 
             h.integer ((std::uint64_t) c.envelopes.size());

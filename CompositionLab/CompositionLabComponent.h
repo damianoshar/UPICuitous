@@ -227,6 +227,8 @@ public:
     { return insertAtSlot (voice, slot, length, pitch, 0, 0.8); }
     bool setScreenColourForTest (const juce::String& text) { return setScreenColour (text); }
     bool setFirstMeasureForTest (const juce::String& text) { return setFirstMeasure (text); }
+    bool setDensityTargetsForTest (const juce::String& text) { return setDensityTargets (text); }
+    juce::String densityComparisonForTest() const { return densityComparison(); }
     bool loadScoreClipboardForTest (const juce::File& file) { return loadScoreClipboard (file); }
     bool copyScoreSelectionForTest() { return copyScoreSelection(); }
     bool pasteScoreAtSlotForTest (guerrero::VoiceId voice, std::uint32_t slot,
@@ -318,6 +320,10 @@ private:
     void removeSelectedSystem();
     void showCompositionData();
     void showScoreMatrix (bool showDynamics);
+    void showDensityMenu();
+    void showDensityTargetEditor();
+    bool setDensityTargets (const juce::String& text);
+    juce::String densityComparison() const;
     void showPolyphonyReview();
     void showScreenColourEditor();
     bool setScreenColour (const juce::String& value);
@@ -422,6 +428,7 @@ private:
     juce::TextButton pitchInformationButton {"Pitch information..."};
     juce::TextButton screenColourButton {"Screen colour..."};
     juce::TextButton firstMeasureButton {"First measure..."};
+    juce::TextButton densityMapButton {"Density map..."};
     juce::TextButton insertSlotButton {"Insert note..."};
     juce::TextButton loadScoreClipboardButton {"Load for paste..."};
     juce::TextButton copyScoreButton {"Copy"};

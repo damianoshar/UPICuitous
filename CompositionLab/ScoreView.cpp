@@ -138,6 +138,26 @@ void ScoreView::cacheMonoDynamics()
     }
 }
 
+std::vector<std::uint32_t> ScoreView::densityCounts() const
+{
+    std::vector<std::uint32_t> counts (measureStarts.size(), 0);
+    if (composition == nullptr || counts.empty())
+        return counts;
+
+    const auto lastMeter = composition->meterForMeasure ((std::uint32_t) (counts.size() - 1));
+    const double end = measureStarts.back() + 4.0 * lastMeter.numerator / lastMeter.denominator;
+    for (const auto& event : composition->events)
+    {
+        if (! inSystem (event.voiceId))
+            continue;
+        const auto beat = event.startTime.toDouble();
+        const auto next = std::upper_bound (measureStarts.begin(), measureStarts.end(), beat);
+        if (next != measureStarts.begin() && beat < end)
+            ++counts[(size_t) (next - measureStarts.begin() - 1)];
+    }
+    return counts;
+}
+
 std::map<guerrero::RationalBeatTime, ScoreView::ScoreMatrixRow> ScoreView::scoreMatrix() const
 {
     std::map<guerrero::RationalBeatTime, ScoreMatrixRow> rows;
@@ -589,14 +609,17 @@ void ScoreView::computeExtents()
     seen.erase (std::unique (seen.begin(), seen.end()), seen.end());
     voices = std::move (seen);
 
+    const auto& targets = composition->densityTargets;
     double t = 0.0;
-    for (uint32_t measure = 0; t < timeEnd + 1.0e-9
-                              && measure < guerrero::limits::kMaxRhythmMeasures; ++measure)
+    for (uint32_t measure = 0; measure < guerrero::limits::kMaxRhythmMeasures
+            && (t < timeEnd + 1.0e-9 || (! targets.empty() && measure <= targets.rbegin()->first)); ++measure)
     {
         measureStarts.push_back (t);
         const guerrero::ResolvedMeter meter = composition->meterForMeasure (measure);
         t += 4.0 * static_cast<double> (meter.numerator)
              / static_cast<double> (meter.denominator);
+        if (! targets.empty() && measure == targets.rbegin()->first)
+            addTime (t);
     }
 
     // Drop selected events that disappeared after an edit.
@@ -1515,36 +1538,27 @@ void ScoreView::paint (juce::Graphics& g)
 
     if (showDensity)
     {
-        std::vector<size_t> counts (measureStarts.size(), 0);
-        size_t maxCount = 0;
-        for (const auto& event : composition->events)
+        const auto counts = densityCounts();
+        const auto& targets = composition->densityTargets;
+        std::uint32_t maxCount = 1;
+        for (const auto count : counts)
+            maxCount = std::max (maxCount, count);
+        for (const auto& target : targets)
+            maxCount = std::max (maxCount, target.second);
+        const auto heightPerEvent = plot.getHeight() * 0.18f / (float) maxCount;
+        for (size_t m = 0; m < counts.size(); ++m)
         {
-            if (! inSystem (event.voiceId))
+            const float x0 = xForTime (measureStarts[m]);
+            const float x1 = xForTime (m + 1 < measureStarts.size() ? measureStarts[m + 1] : timeEnd);
+            if (x1 <= x0 || x1 < plot.getX() || x0 > plot.getRight())
                 continue;
-            const double t = event.startTime.toDouble();
-            for (size_t m = 0; m < measureStarts.size(); ++m)
+            g.setColour (juce::Colour (0x5560a0ff));
+            g.fillRect (x0, plot.getY(), x1 - x0, (float) counts[m] * heightPerEvent);
+            if (const auto target = targets.find ((std::uint32_t) m); target != targets.end())
             {
-                const double next = (m + 1 < measureStarts.size())
-                                        ? measureStarts[m + 1] : timeEnd;
-                if (t >= measureStarts[m] && t < next)
-                {
-                    ++counts[m];
-                    maxCount = std::max (maxCount, counts[m]);
-                    break;
-                }
-            }
-        }
-        if (maxCount > 0)
-        {
-            for (size_t m = 0; m < counts.size(); ++m)
-            {
-                const float x0 = xForTime (measureStarts[m]);
-                const float x1 = xForTime ((m + 1 < measureStarts.size())
-                                               ? measureStarts[m + 1] : timeEnd);
-                const float h = (float) counts[m] / (float) maxCount
-                                * plot.getHeight() * 0.18f;
-                g.setColour (juce::Colour (0x5560a0ff));
-                g.fillRect (x0, plot.getY(), juce::jmax (1.0f, x1 - x0), h);
+                const float y = plot.getY() + (float) target->second * heightPerEvent;
+                g.setColour (juce::Colours::orange);
+                g.drawHorizontalLine (juce::roundToInt (y), x0, x1);
             }
         }
     }

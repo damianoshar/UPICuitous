@@ -3440,6 +3440,108 @@ public:
             return;
         }
 
+        if (args.contains ("--density-map-check"))
+        {
+            using namespace guerrero;
+            Composition score;
+            score.firstMeasureNumber = 12;
+            score.meters = {{0, 3, 4}, {1, 5, 8}};
+            MusicalEvent event;
+            event.id = 1;
+            event.voiceId = 1;
+            event.pitch = QuarterTonePitch {80};
+            event.duration = {1, 4};
+            score.events.push_back (event);
+            event.id = 2;
+            event.voiceId = 2;
+            event.startTime = {5, 2};
+            event.pitch.reset();
+            score.events.push_back (event);
+            event.id = 3;
+            event.voiceId = 1;
+            event.startTime = {3, 1};
+            event.pitch = QuarterTonePitch {84};
+            score.events.push_back (event);
+            event.id = 4;
+            event.startTime = {13, 4};
+            event.duration = {0, 1};
+            event.notationFlags = MusicalEvent::kFlagGraceNote;
+            score.events.push_back (event);
+            event.id = 5;
+            event.voiceId = 2;
+            event.startTime = {11, 2};
+            event.duration = {1, 2};
+            event.notationFlags = 0;
+            score.events.push_back (event);
+            event.id = 6;
+            event.startTime = {0, 1};
+            score.secondLayer.push_back (event);
+
+            const auto priorSave = saveComposition (score);
+            const auto legacy = priorSave.success ? loadComposition (priorSave.text) : CompositionLoadResult {};
+            upic::GuerreroDocument document;
+            document.setComposition (score);
+            auto lab = std::make_unique<CompositionLabComponent>();
+            lab->setDocument (&document);
+            const auto priorIdentity = document.identity();
+            const auto priorUndo = document.undoCount();
+            bool ok = legacy.success && legacy.composition.densityTargets.empty()
+                && lab->setDensityTargetsForTest ("12:1, 13:2\n15:0")
+                && document.undoCount() == priorUndo + 1 && document.identity() != priorIdentity;
+            if (! ok)
+                std::cout << "FAIL density fixture or first edit: " << priorSave.error << legacy.error
+                          << lab->statusTextForTest() << '\n';
+            const auto targetIdentity = document.identity();
+            auto& view = lab->scoreViewForTest();
+            const auto counts = view.densityCounts();
+            const bool counted = counts.size() >= 4 && counts[0] == 2 && counts[1] == 2 && counts[2] == 1 && counts[3] == 0
+                && lab->densityComparisonForTest().contains ("Bar 12    Actual 2    Target 1    Difference +1")
+                && lab->densityComparisonForTest().contains ("Bar 15    Actual 0    Target 0    Difference 0");
+            if (! counted)
+                std::cout << "FAIL density counts: " << lab->densityComparisonForTest() << '\n';
+            view.setSize (620, 300);
+            view.setShowDensity (false);
+            const auto hidden = view.createComponentSnapshot (view.getLocalBounds());
+            view.setShowDensity (true);
+            const auto shown = view.createComponentSnapshot (view.getLocalBounds());
+            bool painted = false;
+            for (int y = 0; y < shown.getHeight() && ! painted; ++y)
+                for (int x = 0; x < shown.getWidth() && ! painted; ++x)
+                    painted = shown.getPixelAt (x, y) == juce::Colours::orange
+                        && hidden.getPixelAt (x, y) != juce::Colours::orange;
+            if (! painted)
+                std::cout << "FAIL the density overlay did not paint a target\n";
+
+            view.setSystemVoices (std::vector<VoiceId> {1});
+            const bool filtered = lab->densityComparisonForTest().contains ("Bar 12    Actual 1    Target 1    Difference 0")
+                && ! lab->setDensityTargetsForTest ("12:1 12:2") && ! lab->setDensityTargetsForTest ("11:4")
+                && ! lab->setDensityTargetsForTest ("12:-1") && ! lab->setDensityTargetsForTest ("10012:0")
+                && document.identity() == targetIdentity && document.undoCount() == priorUndo + 1;
+            if (! filtered)
+                std::cout << "FAIL density System or refusal: " << lab->densityComparisonForTest() << '\n';
+
+            const auto saved = saveComposition (document.composition());
+            const auto loaded = saved.success ? loadComposition (saved.text) : CompositionLoadResult {};
+            const std::map<std::uint32_t, std::uint32_t> expected {{0, 1}, {1, 2}, {3, 0}};
+            const bool restored = loaded.success && loaded.composition.densityTargets == expected
+                && document.undo() && document.identity() == priorIdentity
+                && document.redo() && document.identity() == targetIdentity;
+            if (! restored)
+                std::cout << "FAIL density reload or history: " << saved.error << loaded.error << '\n';
+            lab->refreshFromDocument();
+            const bool renumbered = lab->setFirstMeasureForTest ("32") && document.composition().densityTargets == expected
+                && lab->densityComparisonForTest().contains ("Bar 35    Actual 0    Target 0")
+                && lab->setDensityTargetsForTest ("") && document.composition().densityTargets.empty();
+            if (! renumbered)
+                std::cout << "FAIL density renumber or clear: " << lab->densityComparisonForTest() << '\n';
+            ok = ok && counted && painted && filtered && restored && renumbered;
+            std::cout << (ok ? "Density map: meter boundaries, System counts, targets, clear, reload and undo/redo"
+                             : "FAIL density map targets or comparison") << '\n';
+            setApplicationReturnValue (ok ? 0 : 1);
+            quit();
+            return;
+        }
+
         if (args.contains ("--score-matrix-check"))
         {
             guerrero::Composition score;

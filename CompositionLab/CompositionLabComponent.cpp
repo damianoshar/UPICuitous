@@ -494,8 +494,8 @@ CompositionLabComponent::CompositionLabComponent()
                                 "the score draws no mass spans");
     declareLayer (sectionsBtn,   "the score draws the section spans",
                                 "the score draws no section spans");
-    declareLayer (densityBtn,    "the score draws the density curve",
-                                "the score draws no density curve");
+    declareLayer (densityBtn,    "show blue event counts and orange density targets",
+                                "show the score's density map");
     declareLayer (architecturalPhrasesBtn, "the score draws architectural phrases",
                                           "the score hides architectural phrases");
     declareLayer (articulationPhrasesBtn, "the score draws articulation phrases",
@@ -1103,6 +1103,9 @@ CompositionLabComponent::CompositionLabComponent()
     addLab (screenColourButton);
     firstMeasureButton.onClick = [this] { showFirstMeasureEditor(); };
     addLab (firstMeasureButton);
+    densityMapButton.onClick = [this] { showDensityMenu(); };
+    densityMapButton.setTooltip ("Edit measure targets or compare them with the current System");
+    addLab (densityMapButton);
     pitchInformationButton.onClick = [this] { showPitchInformation(); };
     addLab (pitchInformationButton);
     insertSlotButton.onClick = [this] { showInsertAtSlot(); };
@@ -1901,6 +1904,103 @@ void CompositionLabComponent::showScoreMatrix (bool showDynamics)
     options.useNativeTitleBar = true;
     options.resizable = true;
     options.launchAsync();
+}
+
+void CompositionLabComponent::showDensityMenu()
+{
+    if (! hasComposition())
+        return;
+    juce::PopupMenu menu;
+    menu.addItem (1, "Edit density targets...");
+    menu.addItem (2, "Compare with targets", ! document->composition().densityTargets.empty());
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&densityMapButton),
+        [safe = juce::Component::SafePointer<CompositionLabComponent> (this)] (int item)
+        {
+            if (safe == nullptr || ! safe->hasComposition())
+                return;
+            if (item == 1)
+                safe->showDensityTargetEditor();
+            else if (item == 2)
+                safe->showTextReport ("Density comparison", safe->densityComparison());
+        });
+}
+
+void CompositionLabComponent::showDensityTargetEditor()
+{
+    const auto& score = document->composition();
+    juce::StringArray entries;
+    for (const auto& [measure, count] : score.densityTargets)
+        entries.add (juce::String (score.measureNumber (measure)) + ":" + juce::String (count));
+
+    auto* window = new juce::AlertWindow ("Density targets",
+        "Enter bar:event count pairs such as 12:4, 13:0. Use the printed bar numbers. "
+        "Leave the list empty to clear the targets.", juce::MessageBoxIconType::NoIcon, this);
+    window->addTextEditor ("targets", entries.joinIntoString ("\n"), "Targets");
+    window->getTextEditor ("targets")->setMultiLine (true);
+    window->addButton ("Apply", 1);
+    window->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    const auto revision = document->revision();
+    window->enterModalState (true, juce::ModalCallbackFunction::create (
+        [safe = juce::Component::SafePointer<CompositionLabComponent> (this),
+         dialog = juce::Component::SafePointer<juce::AlertWindow> (window),
+         owner = document, revision] (int result)
+        {
+            if (result == 1 && safe != nullptr && dialog != nullptr && safe->hasComposition()
+                && safe->document == owner && owner->revision() == revision)
+                safe->setDensityTargets (dialog->getTextEditorContents ("targets"));
+        }), true);
+}
+
+bool CompositionLabComponent::setDensityTargets (const juce::String& text)
+{
+    if (! hasComposition())
+        return false;
+    auto& score = document->composition();
+    std::map<std::uint32_t, std::uint32_t> targets;
+    for (const auto& token : juce::StringArray::fromTokens (text, ", \t\r\n", {}))
+    {
+        if (token.isEmpty())
+            continue;
+        std::uint32_t bar = 0, count = 0;
+        if (! readUnsignedPair (token, bar, count) || bar < score.firstMeasureNumber
+            || bar - score.firstMeasureNumber >= guerrero::limits::kMaxRhythmMeasures
+            || count > guerrero::limits::kMaxEventsPerComposition
+            || ! targets.emplace (bar - score.firstMeasureNumber, count).second)
+        {
+            status.setText ("Enter one valid target per bar. Check " + token + ".", juce::dontSendNotification);
+            return false;
+        }
+    }
+    if (score.densityTargets != targets)
+    {
+        score.densityTargets = std::move (targets);
+        if (! recordDocumentChange ("Edit density targets"))
+            return false;
+        refreshAfterEdit();
+    }
+    densityBtn.setToggleState (true, juce::dontSendNotification);
+    scoreView.setShowDensity (true);
+    status.setText (score.densityTargets.empty() ? "Density targets cleared." : "Density targets saved in the score.",
+                    juce::dontSendNotification);
+    return true;
+}
+
+juce::String CompositionLabComponent::densityComparison() const
+{
+    if (! hasComposition())
+        return {};
+    const auto counts = scoreView.densityCounts();
+    const auto& score = document->composition();
+    juce::String report = "Primary-layer events in the current System, including rests and grace notes.\n\n";
+    for (const auto& [measure, target] : score.densityTargets)
+    {
+        const auto actual = measure < counts.size() ? counts[measure] : 0u;
+        const auto difference = (int) actual - (int) target;
+        report << "Bar " << juce::String (score.measureNumber (measure)) << "    Actual " << juce::String (actual)
+               << "    Target " << juce::String (target)
+               << "    Difference " << (difference > 0 ? "+" : "") << difference << "\n";
+    }
+    return report;
 }
 
 void CompositionLabComponent::showPolyphonyReview()
@@ -3987,6 +4087,7 @@ void CompositionLabComponent::resized()
             pitchInformationButton.setBounds (row.take (142, false));
             screenColourButton.setBounds (row.take (118, false));
             firstMeasureButton.setBounds (row.take (120, false));
+            densityMapButton.setBounds (row.take (120, false));
             jumpSlotButton.setBounds (row.take (90, false));
             insertSlotButton.setBounds (row.take (104, false));
             loadScoreClipboardButton.setBounds (row.take (116, false));

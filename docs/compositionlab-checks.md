@@ -16,6 +16,7 @@ usage and exit with code 2.
 | `--composition-tree-check` | None |
 | `--contour-modes-check` | None |
 | `--control-check` | None |
+| `--density-map-check` | None |
 | `--device-check` | None |
 | `--elements-check` | None |
 | `--elements-transfer-check` | None |

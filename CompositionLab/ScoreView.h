@@ -75,6 +75,7 @@ public:
     };
     using ScoreMatrixRow = std::map<ScoreMatrixColumn, ScoreMatrixCell>;
     std::map<guerrero::RationalBeatTime, ScoreMatrixRow> scoreMatrix() const;
+    std::vector<std::uint32_t> densityCounts() const;
     juce::String eventReadoutForTest() const;
     juce::Colour eventColourForTest (const guerrero::MusicalEvent& event) const
     {
