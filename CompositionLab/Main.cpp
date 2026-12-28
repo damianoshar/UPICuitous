@@ -3747,7 +3747,9 @@ public:
             auto* copyEmpty = emptyMatrix != nullptr ? findLabButton (*emptyMatrix, "Copy for paste") : nullptr;
             pasteOk = pasteOk && copyEmpty != nullptr && ! copyEmpty->isEnabled();
             auto* openEmpty = emptyMatrix != nullptr ? findLabButton (*emptyMatrix, "3D Station") : nullptr;
-            pasteOk = pasteOk && openEmpty != nullptr && ! openEmpty->isEnabled();
+            auto* saveEmpty = emptyMatrix != nullptr ? findLabButton (*emptyMatrix, "Save 3D file...") : nullptr;
+            pasteOk = pasteOk && openEmpty != nullptr && ! openEmpty->isEnabled()
+                && saveEmpty != nullptr && ! saveEmpty->isEnabled();
 
             GeneratorLabPanel cloudPanel;
             cloudPanel.selectGenerator ("fractal-scape");
@@ -3763,7 +3765,9 @@ public:
                 && cloudPanel.setParameterNumber ("matrixPalette", 20);
             auto cloudView = cloudPanel.makeFractalMatrixForTest();
             auto* openCloud = cloudView != nullptr ? findLabButton (*cloudView, "3D Station") : nullptr;
-            bool cloudOk = cloudConfigured && openCloud != nullptr && openCloud->isEnabled();
+            auto* saveCloud = cloudView != nullptr ? findLabButton (*cloudView, "Save 3D file...") : nullptr;
+            bool cloudOk = cloudConfigured && openCloud != nullptr && openCloud->isEnabled()
+                && saveCloud != nullptr && saveCloud->isEnabled();
             if (cloudOk)
             {
                 openCloud->onClick();

@@ -168,6 +168,16 @@ bool areLinkedFractals (const std::string& active, const std::string& companion)
     return (active == "mandelbrot" && companion == "julia") || (active == "julia" && companion == "mandelbrot");
 }
 
+juce::String writePointCloud (const juce::File& file, const std::vector<guerrero::geometry::Point3>& points)
+{
+    if (! file.hasFileExtension ("obj;ply"))
+        return "Choose an .obj or .ply filename.";
+    const auto text = file.hasFileExtension ("ply") ? guerrero::geometry::writePlyPoints (points)
+                                                    : guerrero::geometry::writeObjPoints (points);
+    return file.replaceWithText (juce::String::fromUTF8 (text.c_str()))
+        ? juce::String() : "Could not write " + file.getFullPathName();
+}
+
 struct FractalIterationRange
 {
     bool enabled;
@@ -296,23 +306,15 @@ public:
         addAndMakeVisible (clearLines);
         addAndMakeVisible (copy);
         addAndMakeVisible (station);
+        addAndMakeVisible (saveCloud);
+        saveCloud.setTooltip ("Save the active matrix's transferable cells as OBJ or PLY");
+        saveCloud.onClick = [this] { chooseCloudFile(); };
         station.setTooltip ("Open transferable cells as a point cloud with escape iterations or visit counts on Z");
         station.onClick = [this]
         {
             if (! station.isEnabled())
                 return;
-            guerrero::generator::GeneratedMaterial cloud;
-            for (int row = 0; row < matrix.rows; ++row)
-                for (int column = 0; column < matrix.columns; ++column)
-                {
-                    const auto& sample = cell ({column, row});
-                    if (! sample.transferred)
-                        continue;
-                    const auto [x, y] = coordinates ({column, row}, matrix);
-                    cloud.objectPoints.push_back ({x, y, (double) sample.sourceClass});
-                    cloud.objectMaterials.push_back (static_cast<guerrero::MaterialId> (
-                        sample.paletteIndex >= 0 ? sample.paletteIndex : fallbackMaterial));
-                }
+            const auto cloud = matrixCloud();
             if (cloud.objectPoints.empty())
                 return;
             openInStation (cloud);
@@ -474,7 +476,9 @@ public:
         julia.setBounds (actions.removeFromLeft (114).reduced (2, 0));
         isolate.setBounds (actions.removeFromLeft (112).reduced (2, 0));
         unfilter.setBounds (actions.removeFromLeft (120).reduced (2, 0));
-        details.setBounds (area.removeFromBottom (30));
+        auto readout = area.removeFromBottom (30);
+        saveCloud.setBounds (readout.removeFromRight (100).reduced (2, 1));
+        details.setBounds (readout);
         auto areas = area.removeFromBottom (28);
         preserve.setBounds (areas.removeFromLeft (108).reduced (2, 0));
         exclude.setBounds (areas.removeFromLeft (108).reduced (2, 0));
@@ -621,6 +625,46 @@ public:
     }
 
 private:
+    guerrero::generator::GeneratedMaterial matrixCloud() const
+    {
+        guerrero::generator::GeneratedMaterial cloud;
+        for (int row = 0; row < matrix.rows; ++row)
+            for (int column = 0; column < matrix.columns; ++column)
+            {
+                const auto& sample = cell ({column, row});
+                if (! sample.transferred)
+                    continue;
+                const auto [x, y] = coordinates ({column, row}, matrix);
+                cloud.objectPoints.push_back ({x, y, (double) sample.sourceClass});
+                cloud.objectMaterials.push_back (static_cast<guerrero::MaterialId> (
+                    sample.paletteIndex >= 0 ? sample.paletteIndex : fallbackMaterial));
+            }
+        return cloud;
+    }
+
+    void chooseCloudFile()
+    {
+        auto points = matrixCloud().objectPoints;
+        if (points.empty())
+            return;
+        const auto folder = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory);
+        cloudChooser = std::make_unique<juce::FileChooser> ("Save the matrix point cloud",
+            folder.getChildFile ("fractal-matrix.obj"), "*.obj;*.ply", true, false, this);
+        const juce::Component::SafePointer<FractalMatrixView> safe (this);
+        cloudChooser->launchAsync (juce::FileBrowserComponent::saveMode
+            | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::warnAboutOverwriting,
+            [safe, points = std::move (points)] (const juce::FileChooser& chooser)
+            {
+                const auto file = chooser.getResult();
+                if (safe == nullptr || file == juce::File())
+                    return;
+                const auto error = writePointCloud (file, points);
+                safe->details.setText (error.isEmpty()
+                    ? "Saved " + juce::String ((int) points.size()) + " points to " + file.getFileName()
+                    : error, juce::dontSendNotification);
+            });
+    }
+
     static juce::Point<int> cellAt (juce::Point<int> position, const Matrix& matrix, juce::Rectangle<int> grid)
     {
         const auto x = juce::jlimit (grid.getX(), grid.getRight() - 1, position.x);
@@ -802,8 +846,10 @@ private:
         addLine.setEnabled (! pendingArea.isEmpty() && selected != dragEnd && view.exclusionLines.size() < 16);
         clearLines.setEnabled (! view.exclusionLines.isEmpty());
         copy.setEnabled (stage && ! events.empty());
-        station.setEnabled (openInStation && std::any_of (matrix.cells.begin(), matrix.cells.end(),
-            [] (const auto& sample) { return sample.transferred; }));
+        const bool hasCloud = std::any_of (matrix.cells.begin(), matrix.cells.end(),
+            [] (const auto& sample) { return sample.transferred; });
+        station.setEnabled (openInStation && hasCloud);
+        saveCloud.setEnabled (hasCloud);
         const auto mode = view.mode == "mandelbrot" ? "Mandelbrot"
                           : view.mode == "julia" ? "Julia" : "Inverse Julia";
         const auto filter = view.filterClass < 0 ? juce::String()
@@ -859,6 +905,8 @@ private:
     juce::TextButton clearLines {"Clear lines"};
     juce::TextButton copy {"Copy for paste"};
     juce::TextButton station {"3D Station"};
+    juce::TextButton saveCloud {"Save 3D file..."};
+    std::unique_ptr<juce::FileChooser> cloudChooser;
     juce::TextButton switchMatrix;
     juce::TextButton iterationFilter;
     juce::TextButton zoomOut {"Zoom out"};
@@ -4513,18 +4561,11 @@ bool GeneratorLabPanel::saveObject (const juce::File& file)
                         juce::dontSendNotification);
         return false;
     }
-    if (! file.hasFileExtension ("obj;ply"))
-    {
-        status.setText ("Choose an .obj or .ply filename.", juce::dontSendNotification);
-        return false;
-    }
-    const auto text = file.hasFileExtension ("ply") ? guerrero::geometry::writePlyPoints (points)
-                                                    : guerrero::geometry::writeObjPoints (points);
-    const bool saved = file.replaceWithText (juce::String::fromUTF8 (text.c_str()));
-    status.setText (saved ? "Saved " + juce::String ((int) points.size()) + " points to " + file.getFileName()
-                          : "Could not write " + file.getFullPathName(),
+    const auto error = writePointCloud (file, points);
+    status.setText (error.isEmpty() ? "Saved " + juce::String ((int) points.size()) + " points to " + file.getFileName()
+                                    : error,
                     juce::dontSendNotification);
-    return saved;
+    return error.isEmpty();
 }
 
 void GeneratorLabPanel::cancelPreview()
