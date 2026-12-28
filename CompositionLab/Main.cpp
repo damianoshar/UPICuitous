@@ -2357,6 +2357,63 @@ public:
             ok = ok && geometry != nullptr && geometry->objectPoints.size() == 4
                  && panel.setParameterNumber ("lsystemFillGap", 0.05);
 
+            guerrero::generator::LSystemDrawing drawing;
+            const auto drawingError = LSystemGenerator().draw ({
+                {"rules", GeneratorParam::makeText ("")},
+                {"axiom", GeneratorParam::makeText ("FfF")},
+                {"globalRotateX", GeneratorParam::makeNumber (90)},
+                {"lsystemFillPoints", GeneratorParam::makeInteger (2)}
+            }, 0, drawing);
+            bool drawingOk = drawingError.empty() && drawing.segments.size() == 2
+                && std::abs (drawing.segments[0].to.z - 0.1) < 1e-10
+                && std::abs (drawing.segments[1].from.z - 0.2) < 1e-10;
+            const auto previewHash = panel.previewHashForTest();
+            for (auto* child : panel.getChildren())
+                if (auto* button = dynamic_cast<juce::TextButton*> (child);
+                    button != nullptr && button->getButtonText() == "Work L-system...")
+                    button->onClick();
+            auto* dialog = dynamic_cast<juce::DialogWindow*> (
+                juce::ModalComponentManager::getInstance()->getModalComponent (0));
+            drawingOk = drawingOk && dialog != nullptr;
+            if (dialog != nullptr)
+            {
+                Station3DView* shape = nullptr;
+                juce::ComboBox* choice = nullptr;
+                juce::ComboBox* plane = nullptr;
+                juce::TextEditor* text = nullptr;
+                for (auto* child : dialog->getContentComponent()->getChildren())
+                {
+                    if (auto* stationView = dynamic_cast<Station3DView*> (child)) shape = stationView;
+                    if (auto* box = dynamic_cast<juce::ComboBox*> (child))
+                    {
+                        if (box->getTitle() == "L-system work view") choice = box;
+                        if (box->getTitle() == "L-system drawing plane") plane = box;
+                    }
+                    if (auto* editor = dynamic_cast<juce::TextEditor*> (child)) text = editor;
+                }
+                drawingOk = drawingOk && shape != nullptr && plane != nullptr && choice != nullptr && text != nullptr;
+                if (drawingOk)
+                {
+                    plane->setSelectedId (2, juce::sendNotificationSync);
+                    const auto rendered = shape->createComponentSnapshot (shape->getLocalBounds());
+                    const auto inkAt = [&] (double z)
+                    {
+                        const auto pixel = shape->projectPointForTest ({0.0, 0.0, z}).roundToInt();
+                        return rendered.getPixelAt (pixel.x, pixel.y);
+                    };
+                    drawingOk = shape->isVisible() && ! text->isVisible()
+                        && shape->getAxisView() == Station3DView::AxisView::XZ
+                        && inkAt (0.05) == inkAt (0.25) && inkAt (0.05) != inkAt (0.15);
+                    choice->setSelectedId (2, juce::sendNotificationSync);
+                    drawingOk = drawingOk && text->isVisible() && text->isReadOnly()
+                        && text->getText() == "FfF" && ! shape->isVisible();
+                }
+                dialog->exitModalState (0);
+            }
+            if (! drawingOk || panel.previewHashForTest() != previewHash)
+                std::cout << "FAIL L-system work view, silent gap or expanded text\n";
+            ok = ok && drawingOk && panel.previewHashForTest() == previewHash;
+
             Station3DPanel station;
             int transferred = 0;
             panel.onObjectOpened = [&transferred] (const auto& material, const juce::String& name)

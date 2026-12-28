@@ -1,4 +1,5 @@
 #include "GeneratorLabPanel.h"
+#include "Station3DView.h"
 
 #include "ImageDecode.h"
 #include "ScoreColours.h"
@@ -682,6 +683,105 @@ private:
     juce::TextButton applyButton {"Apply"};
 };
 
+class LSystemWorkView final : public juce::Component
+{
+public:
+    LSystemWorkView (const guerrero::generator::LSystemDrawing& drawing, std::string text,
+                     const std::string& drawingError)
+    {
+        model.points.reserve (drawing.segments.size() * 2);
+        for (const auto& segment : drawing.segments)
+        {
+            guerrero::station::StationPoint point;
+            point.materialId = segment.material;
+            point.position = segment.from;
+            model.points.push_back (point);
+            point.position = segment.to;
+            model.points.push_back (point);
+        }
+        shape.setSegmentModel (&model);
+        shape.onRotate = [this] (double yaw, double pitch)
+        {
+            shape.setViewAngles (shape.getViewYawDegrees() + yaw, shape.getViewPitchDegrees() + pitch);
+        };
+        addChildComponent (shape);
+        expandedText.setTitle ("Expanded L-system text");
+        expandedText.setMultiLine (true, true);
+        expandedText.setReadOnly (true);
+        expandedText.setText (juce::String (text), false);
+        expandedText.moveCaretToTop (false);
+        addChildComponent (expandedText);
+        plane.setTitle ("L-system drawing plane");
+        plane.addItem ("XY", 1);
+        plane.addItem ("XZ", 2);
+        plane.addItem ("YZ", 3);
+        plane.addItem ("3D", 4);
+        plane.setSelectedId (1, juce::dontSendNotification);
+        plane.onChange = [this]
+        {
+            shape.setAxisView (static_cast<Station3DView::AxisView> (plane.getSelectedId() - 1));
+            resetDrawingView();
+        };
+        addChildComponent (plane);
+        resetView.onClick = [this]
+        {
+            resetDrawingView();
+        };
+        addChildComponent (resetView);
+        viewChoice.setTitle ("L-system work view");
+        viewChoice.addItem ("Drawing", 1);
+        viewChoice.addItem ("Expanded text", 2);
+        viewChoice.setItemEnabled (1, ! model.points.empty());
+        viewChoice.setSelectedId (model.points.empty() ? 2 : 1, juce::dontSendNotification);
+        viewChoice.onChange = [this] { updateView(); };
+        addAndMakeVisible (viewChoice);
+        summary.setText (drawingError.empty()
+            ? juce::String ((int) drawing.segments.size()) + " segments  ·  Branches 0–"
+                + juce::String (static_cast<juce::int64> (drawing.lastBranch))
+            : juce::String (drawingError), juce::dontSendNotification);
+        addAndMakeVisible (summary);
+        updateView();
+    }
+
+    void resized() override
+    {
+        auto bounds = getLocalBounds().reduced (8);
+        auto controls = bounds.removeFromTop (28);
+        viewChoice.setBounds (controls.removeFromLeft (152));
+        controls.removeFromLeft (8);
+        plane.setBounds (controls.removeFromLeft (76));
+        controls.removeFromLeft (8);
+        resetView.setBounds (controls.removeFromLeft (104));
+        summary.setBounds (bounds.removeFromBottom (25));
+        shape.setBounds (bounds);
+        expandedText.setBounds (bounds.reduced (0, 4));
+    }
+
+private:
+    void resetDrawingView()
+    {
+        const auto perspective = shape.getAxisView() == Station3DView::AxisView::Arbitrary;
+        shape.setViewAngles (perspective ? 28.0 : 0.0, perspective ? 22.0 : 0.0);
+        shape.resetView();
+    }
+
+    void updateView()
+    {
+        const auto drawing = viewChoice.getSelectedId() == 1;
+        shape.setVisible (drawing);
+        plane.setVisible (drawing);
+        resetView.setVisible (drawing);
+        expandedText.setVisible (! drawing);
+    }
+
+    guerrero::station::StationModel model;
+    Station3DView shape;
+    juce::TextEditor expandedText;
+    juce::ComboBox viewChoice, plane;
+    juce::TextButton resetView {"Reset view"};
+    juce::Label summary;
+};
+
 class ImageContourView final : public juce::Component
 {
 public:
@@ -1354,6 +1454,8 @@ GeneratorLabPanel::GeneratorLabPanel()
     grammarModelsButton.onClick = [this] { showGrammarModels(); };
     grammarModelsButton.setTooltip ("Add, load or remove grammar models for this Lab session");
     addChildComponent (grammarModelsButton);
+    lSystemWorkButton.onClick = [this] { showLSystemWork(); };
+    addChildComponent (lSystemWorkButton);
     captureGraftButton.onClick = [this] { showGraftSlots (true); };
     captureGraftButton.setTooltip ("Capture the selected score notes into an L-system graft slot");
     addChildComponent (captureGraftButton);
@@ -1752,6 +1854,7 @@ void GeneratorLabPanel::rebuildForGenerator()
     reserveRulesButton.setVisible (lSystem);
     restoreRulesButton.setVisible (lSystem);
     grammarModelsButton.setVisible (lSystem);
+    lSystemWorkButton.setVisible (lSystem);
     captureGraftButton.setVisible (lSystem);
     seeGraftButton.setVisible (lSystem);
     saveGrammarButton.setVisible (lSystem);
@@ -2295,6 +2398,7 @@ void GeneratorLabPanel::resized()
         auto graftRow = area.removeFromTop (28).reduced (0, 1);
         captureGraftButton.setBounds (graftRow.removeFromLeft (sideWidth).reduced (2, 0));
         seeGraftButton.setBounds (graftRow.removeFromLeft (sideWidth).reduced (2, 0));
+        lSystemWorkButton.setBounds (graftRow.removeFromLeft (juce::jmin (132, graftRow.getWidth())).reduced (2, 0));
         grammarReport.setBounds (area.removeFromTop (32));
         area.removeFromTop (4);
     }
@@ -2591,6 +2695,32 @@ bool GeneratorLabPanel::collectExpandedGrammar (std::string& text)
     grammarReport.setColour (juce::Label::textColourId, juce::Colour (0xffffa4a4));
     grammarReport.setText (juce::String (error), juce::dontSendNotification);
     return false;
+}
+
+void GeneratorLabPanel::showLSystemWork()
+{
+    std::string text;
+    if (! collectExpandedGrammar (text))
+        return;
+    if (! seedField.commit())
+    {
+        status.setText ("Work L-system: " + seedField.getValidationError(), juce::dontSendNotification);
+        return;
+    }
+    guerrero::generator::LSystemGenerator engine;
+    guerrero::generator::LSystemDrawing drawing;
+    const auto error = engine.draw (collectParams(), static_cast<std::uint64_t> (std::llround (seedField.getValue())),
+                                    drawing);
+    auto work = std::make_unique<LSystemWorkView> (drawing, std::move (text), error);
+    work->setSize (560, 426);
+    juce::DialogWindow::LaunchOptions options;
+    options.content.setOwned (work.release());
+    options.dialogTitle = "L-system work view";
+    options.componentToCentreAround = this;
+    options.escapeKeyTriggersCloseButton = true;
+    options.useNativeTitleBar = true;
+    options.resizable = true;
+    options.launchAsync();
 }
 
 void GeneratorLabPanel::chooseExpandedGrammarFile()

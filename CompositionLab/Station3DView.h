@@ -24,6 +24,8 @@ public:
     Station3DView() = default;
 
     void setModel (const guerrero::station::StationModel* newModel);
+    // Consecutive pairs of points are the endpoints of independent lines.
+    void setSegmentModel (const guerrero::station::StationModel* newModel);
     void setShowAxes (bool on) { showAxes = on; repaint(); }
     void setShowGrid (bool on) { showGrid = on; repaint(); }
 
@@ -90,6 +92,7 @@ private:
     void updatePinch();
 
     const guerrero::station::StationModel* model = nullptr;
+    bool drawSegments = false;
     bool showAxes = true;
     bool showGrid = true;
 

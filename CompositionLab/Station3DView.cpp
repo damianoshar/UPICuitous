@@ -1,4 +1,5 @@
 #include "Station3DView.h"
+#include "ScoreColours.h"
 
 #include <algorithm>
 #include <cmath>
@@ -41,6 +42,14 @@ void Station3DView::setModel (
     const guerrero::station::StationModel* newModel)
 {
     model = newModel;
+    drawSegments = false;
+    repaint();
+}
+
+void Station3DView::setSegmentModel (const guerrero::station::StationModel* newModel)
+{
+    model = newModel;
+    drawSegments = true;
     repaint();
 }
 
@@ -140,6 +149,19 @@ Station3DView::ProjectionFrame Station3DView::projectionFrame() const
             frame.maxV = std::max (frame.maxV, hv.second);
         }
     }
+    if (drawSegments && frame.plot.getWidth() > 0.0f && frame.plot.getHeight() > 0.0f)
+    {
+        const auto scale = std::max ({(frame.maxH - frame.minH) / frame.plot.getWidth(),
+                                     (frame.maxV - frame.minV) / frame.plot.getHeight(), 1.0e-9});
+        const auto middleH = (frame.minH + frame.maxH) * 0.5;
+        const auto middleV = (frame.minV + frame.maxV) * 0.5;
+        const auto halfH = scale * frame.plot.getWidth() * 0.5;
+        const auto halfV = scale * frame.plot.getHeight() * 0.5;
+        frame.minH = middleH - halfH;
+        frame.maxH = middleH + halfH;
+        frame.minV = middleV - halfV;
+        frame.maxV = middleV + halfV;
+    }
     return frame;
 }
 
@@ -235,6 +257,19 @@ void Station3DView::paint (juce::Graphics& g)
 
     const auto frame = projectionFrame();
     const auto plot = frame.plot;
+    if (drawSegments)
+    {
+        juce::Graphics::ScopedSaveState clip (g);
+        g.reduceClipRegion (area.toNearestInt());
+        for (size_t i = 1; i < model->points.size(); i += 2)
+        {
+            const auto& from = model->points[i - 1];
+            const auto& to = model->points[i];
+            g.setColour (compositionlab::materialColour (static_cast<int> (from.materialId)));
+            g.drawLine ({projectedPoint (frame, from.position), projectedPoint (frame, to.position)}, 1.5f);
+        }
+        return;
+    }
     const auto ranges = guerrero::station::rangesOf (*model);
 
     if (showGrid)
@@ -392,7 +427,7 @@ void Station3DView::pointerDown (int pointerIndex, juce::Point<float> pos,
     activePointers[pointerIndex] = pos;
     if (activePointers.size() == 1)
     {
-        singlePan = pan || mods.isShiftDown();
+        singlePan = pan || mods.isShiftDown() || (drawSegments && axisView != AxisView::Arbitrary);
         lastSingle = pos;
     }
     else if (activePointers.size() == 2)

@@ -157,6 +157,7 @@ private:
     void restoreRules();
     void applyRules (const guerrero::generator::GeneratorParams& params, bool includeAxiom = false);
     void showGrammarModels();
+    void showLSystemWork();
     void showGeneratorSettingsMenu();
     void chooseGeneratorSettingsFile (bool save);
     bool saveGeneratorSettings (const juce::File& file);
@@ -244,6 +245,7 @@ private:
     juce::TextButton reserveRulesButton {"Reserve rules"};
     juce::TextButton restoreRulesButton {"Return to reserved"};
     juce::TextButton grammarModelsButton {"Models..."};
+    juce::TextButton lSystemWorkButton {"Work L-system..."};
     juce::TextButton captureGraftButton {"From Campos..."};
     juce::TextButton seeGraftButton {"See graft…"};
     juce::TextButton generatorSettingsButton {"Settings…"};
