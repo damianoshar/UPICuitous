@@ -117,6 +117,7 @@ public:
         }
     };
     void resetView();
+    bool frameTimeRange (guerrero::RationalBeatTime start, guerrero::RationalBeatTime duration);
     void zoomTime (double factor);
     void zoomPitch (double factor);
     void panTime (double fraction);

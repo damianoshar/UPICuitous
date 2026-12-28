@@ -1081,6 +1081,9 @@ CompositionLabComponent::CompositionLabComponent()
     zoomPitchOutButton.onClick = [this] { scoreView.zoomPitch (1.25); };
     zoomPitchInButton.onClick = [this] { scoreView.zoomPitch (0.8); };
     resetViewButton.onClick = [this] { scoreView.resetView(); };
+    jumpSectionButton.onClick = [this] { showSectionJumpList(); };
+    jumpSectionButton.setTooltip ("Frame a formal section in the score");
+    addLab (jumpSectionButton);
 
     positionVoiceField.setCaptionWidth (40);
     positionVoiceField.setTooltip ("Voice whose rhythmic grid defines the slot");
@@ -3143,6 +3146,61 @@ bool CompositionLabComponent::jumpToSlot (guerrero::VoiceId voice, std::uint32_t
     return true;
 }
 
+void CompositionLabComponent::showSectionJumpList()
+{
+    if (! hasComposition() || document->composition().sections.empty())
+    {
+        status.setText ("The score has no formal sections.", juce::dontSendNotification);
+        return;
+    }
+
+    std::vector<const guerrero::FormalSection*> ordered;
+    for (const auto& section : document->composition().sections)
+        ordered.push_back (&section);
+    std::stable_sort (ordered.begin(), ordered.end(), [] (const auto* first, const auto* second)
+    {
+        return first->startTime < second->startTime;
+    });
+
+    juce::PopupMenu menu;
+    std::vector<guerrero::SectionId> ids;
+    for (const auto* section : ordered)
+    {
+        ids.push_back (section->id);
+        const auto name = section->name.empty() ? juce::String ("Section ") + juce::String (std::to_string (section->id))
+                                                : juce::String (section->name);
+        menu.addItem ((int) ids.size(), name + " · beat " + juce::String (section->startTime.toDouble(), 3));
+    }
+
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&jumpSectionButton),
+        [safe = juce::Component::SafePointer<CompositionLabComponent> (this), owner = document,
+         revision = document->revision(), ids = std::move (ids)] (int item)
+        {
+            if (safe != nullptr && safe->document == owner && owner->revision() == revision
+                && item > 0 && (size_t) item <= ids.size())
+                safe->jumpToSection (ids[(size_t) item - 1]);
+        });
+}
+
+bool CompositionLabComponent::jumpToSection (guerrero::SectionId id)
+{
+    if (! hasComposition())
+        return false;
+
+    const auto& sections = document->composition().sections;
+    const auto section = std::find_if (sections.begin(), sections.end(),
+        [id] (const auto& entry) { return entry.id == id; });
+    if (section == sections.end() || ! scoreView.frameTimeRange (section->startTime, section->duration))
+        return false;
+
+    const auto name = section->name.empty() ? juce::String ("Section ") + juce::String (std::to_string (id))
+                                            : juce::String (section->name);
+    status.setText (name + " · beat " + juce::String (section->startTime.toDouble(), 3)
+                    + "–" + juce::String ((section->startTime + section->duration).toDouble(), 3),
+                    juce::dontSendNotification);
+    return true;
+}
+
 void CompositionLabComponent::showFirstMeasureEditor()
 {
     if (! hasComposition())
@@ -4089,6 +4147,7 @@ void CompositionLabComponent::resized()
             firstMeasureButton.setBounds (row.take (120, false));
             densityMapButton.setBounds (row.take (120, false));
             jumpSlotButton.setBounds (row.take (90, false));
+            jumpSectionButton.setBounds (row.take (124, false));
             insertSlotButton.setBounds (row.take (104, false));
             loadScoreClipboardButton.setBounds (row.take (116, false));
             copyScoreButton.setBounds (row.take (58, false));

@@ -348,6 +348,21 @@ void ScoreView::resetView()
     repaint();
 }
 
+bool ScoreView::frameTimeRange (guerrero::RationalBeatTime start, guerrero::RationalBeatTime duration)
+{
+    const auto end = start + duration;
+    if (! start.isValid() || ! duration.isValid() || ! end.isValid()
+        || start < guerrero::RationalBeatTime (0, 1) || ! (start < end))
+        return false;
+
+    const double centre = start.toDouble() + duration.toDouble() * 0.5;
+    viewTimeZoom = juce::jlimit (1.0, 32.0, timeEnd / (duration.toDouble() * 1.1));
+    viewTimeOffset = centre / timeEnd - 0.5 / viewTimeZoom;
+    clampView();
+    repaint();
+    return true;
+}
+
 void ScoreView::clampView()
 {
     viewTimeZoom = juce::jlimit (1.0, 32.0, viewTimeZoom);

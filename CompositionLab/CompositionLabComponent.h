@@ -222,6 +222,7 @@ public:
     }
     bool jumpToSlotForTest (guerrero::VoiceId voice, std::uint32_t slot)
     { return jumpToSlot (voice, slot); }
+    bool jumpToSectionForTest (guerrero::SectionId section) { return jumpToSection (section); }
     bool insertAtSlotForTest (guerrero::VoiceId voice, std::uint32_t slot,
                               std::uint32_t length, int pitch)
     { return insertAtSlot (voice, slot, length, pitch, 0, 0.8); }
@@ -358,6 +359,8 @@ private:
                         const juce::String& materials = {});
     bool commitScorePosition();
     bool jumpToSlot (guerrero::VoiceId voice, std::uint32_t slot);
+    void showSectionJumpList();
+    bool jumpToSection (guerrero::SectionId section);
     void showFirstMeasureEditor();
     bool setFirstMeasure (const juce::String& text);
     void showInsertAtSlot();
@@ -438,6 +441,7 @@ private:
     juce::TextButton zoomPitchOutButton {"P -"};
     juce::TextButton zoomPitchInButton {"P +"};
     juce::TextButton resetViewButton {"Reset view"};
+    juce::TextButton jumpSectionButton {"Go to section..."};
     juce::ComboBox startMeasureBox;
     juce::ComboBox endMeasureBox;
     juce::ComboBox slotBox;

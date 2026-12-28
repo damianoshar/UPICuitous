@@ -59,6 +59,7 @@ usage and exit with code 2.
 | `--score-matrix-check` | None |
 | `--screen-colour-check` | None |
 | `--second-layer-check` | `<fixture.json>` |
+| `--section-navigation-check` | None |
 | `--segmentation-check` | `<fixture.json>` |
 | `--slot-edit-check` | None |
 | `--staff-guide-check` | None |

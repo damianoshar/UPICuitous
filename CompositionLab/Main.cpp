@@ -3691,6 +3691,51 @@ public:
             return;
         }
 
+        if (args.contains ("--section-navigation-check"))
+        {
+            using namespace guerrero;
+            auto fixture = makeRealisedScoreFixture();
+            if (fixture)
+            {
+                fixture->masses = {{5, {fixture->threads.front().id}, {0, 1}, {2, 1}}};
+                fixture->sections = {{91, "Coda", {30, 1}, {2, 1}, {5}},
+                                     {12, "Opening", {0, 1}, {6, 1}, {5}},
+                                     {77, "Interlude", {19, 2}, {7, 2}, {5}}};
+            }
+            const auto saved = fixture ? saveComposition (*fixture) : CompositionSaveResult {};
+            const auto loaded = saved.success ? loadComposition (saved.text) : CompositionLoadResult {};
+            upic::GuerreroDocument document;
+            document.setComposition (loaded.composition);
+            auto lab = std::make_unique<CompositionLabComponent>();
+            lab->setSize (1280, 900);
+            lab->setDocument (&document);
+            auto& view = lab->scoreViewForTest();
+            view.zoomPitch (0.5);
+            const auto identity = document.identity();
+            const auto undo = document.undoCount();
+            const auto contains = [&view] (double first, double last)
+            {
+                constexpr double tolerance = 1.0e-9;
+                const double left = view.timeOffset() * 32.0;
+                const double right = left + 32.0 / view.timeZoom();
+                return left <= first + tolerance && right + tolerance >= last;
+            };
+            const auto* button = findLabButton (*lab, "Go to section...");
+            bool ok = loaded.success && button != nullptr && ! button->getBounds().isEmpty()
+                && lab->jumpToSectionForTest (77) && contains (9.5, 13.0) && view.timeOffset() > 0.0
+                && lab->statusTextForTest().contains ("Interlude") && view.pitchZoom() == 2.0
+                && lab->jumpToSectionForTest (12) && contains (0.0, 6.0) && view.timeOffset() == 0.0
+                && lab->jumpToSectionForTest (91) && contains (30.0, 32.0) && view.timeZoom() > 1.0;
+            const auto offset = view.timeOffset();
+            ok = ok && ! lab->jumpToSectionForTest (999) && view.timeOffset() == offset
+                && document.identity() == identity && document.undoCount() == undo && ! view.editPosition();
+            std::cout << (ok ? "Section navigation: saved sections, fractional beats, view bounds and history"
+                             : "FAIL section navigation") << ' ' << saved.error << loaded.error << '\n';
+            setApplicationReturnValue (ok ? 0 : 1);
+            quit();
+            return;
+        }
+
         if (args.contains ("--first-measure-check"))
         {
             guerrero::Composition score;
