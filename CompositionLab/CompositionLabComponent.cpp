@@ -735,7 +735,7 @@ CompositionLabComponent::CompositionLabComponent()
     generatorPanel.onAuditionStopped = [this] { stopPlayback(); };
     generatorPanel.onObjectOpened = [this] (const auto& material, const auto& source)
     {
-        stationPanel.loadGeometryPoints (material.objectPoints, source, material.objectVoices);
+        stationPanel.loadGeometryPoints (material.objectPoints, source, material.objectVoices, material.objectMaterials);
         selectTab (3);
     };
     generatorPanel.onCopyForPaste = [this] (auto events)

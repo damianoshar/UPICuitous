@@ -867,10 +867,11 @@ private:
 class ImageContourView final : public juce::Component
 {
 public:
-    ImageContourView (std::vector<guerrero::geometry::Point3> cloud,
+    ImageContourView (guerrero::generator::GeneratedMaterial cloud,
                       std::vector<guerrero::MusicalEvent> notes, bool startInMatrix,
                       std::function<void (std::vector<guerrero::MusicalEvent>)> copy)
-        : points (std::move (cloud)), events (std::move (notes))
+        : points (std::move (cloud.objectPoints)), materials (std::move (cloud.objectMaterials)),
+          events (std::move (notes))
     {
         view.setName ("Image contour view");
         view.addItem ("Contour", contour);
@@ -878,11 +879,13 @@ public:
         view.addItem ("Pitches", pitches);
         view.addItem ("Durations", durations);
         view.addItem ("Score matrix", scoreMatrix);
+        view.addItem ("Material colours", materialColours);
         view.setItemEnabled (contour, ! points.empty());
         view.setItemEnabled (luminance, ! points.empty());
         view.setItemEnabled (pitches, ! events.empty());
         view.setItemEnabled (durations, ! events.empty());
         view.setItemEnabled (scoreMatrix, ! events.empty());
+        view.setItemEnabled (materialColours, ! points.empty());
         view.setSelectedId (startInMatrix ? scoreMatrix : points.empty() ? pitches : contour,
                             juce::dontSendNotification);
         view.onChange = [this]
@@ -924,7 +927,7 @@ public:
         g.drawRect (plot);
 
         const auto mode = view.getSelectedId();
-        const bool geometry = mode == contour || mode == luminance;
+        const bool geometry = mode == contour || mode == luminance || mode == materialColours;
         const bool matrix = mode == scoreMatrix;
         if (geometry ? points.empty() : events.empty())
             return;
@@ -957,10 +960,13 @@ public:
         g.setColour (labTextColour());
         if (geometry)
         {
-            for (const auto& point : points)
+            for (size_t i = 0; i < points.size(); ++i)
             {
+                const auto& point = points[i];
                 if (mode == luminance)
                     g.setColour (labDimTextColour().interpolatedWith (labTextColour(), (float) point.z));
+                else if (mode == materialColours)
+                    g.setColour (compositionlab::materialColour (materials.empty() ? 0 : static_cast<int> (materials[i])));
                 draw (point.x, point.y);
             }
         }
@@ -1007,8 +1013,9 @@ public:
     }
 
 private:
-    enum { contour = 1, luminance, pitches, durations, scoreMatrix };
+    enum { contour = 1, luminance, pitches, durations, scoreMatrix, materialColours };
     std::vector<guerrero::geometry::Point3> points;
+    std::vector<guerrero::MaterialId> materials;
     std::vector<guerrero::MusicalEvent> events;
     juce::ComboBox view;
     juce::TextButton copyForPaste {"Copy for paste"};
@@ -3234,7 +3241,7 @@ void GeneratorLabPanel::showImageContourView (bool startInMatrix)
             if (safe != nullptr && safe->onCopyForPaste)
                 safe->onCopyForPaste (std::move (events));
         };
-    auto inspector = std::make_unique<ImageContourView> (std::move (cloud.material.objectPoints),
+    auto inspector = std::make_unique<ImageContourView> (std::move (cloud.material),
                                                         std::move (score.material.events), startInMatrix,
                                                         std::move (copy));
     inspector->setSize (540, 420);

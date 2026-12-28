@@ -1699,8 +1699,8 @@ public:
                     if (auto* view = dynamic_cast<juce::ComboBox*> (child);
                         view != nullptr && view->getName() == "Image contour view")
                     {
-                        inspectorOk = view->getNumItems() == 5;
-                        for (int id = 1; id <= 5; ++id)
+                        inspectorOk = view->getNumItems() == 6;
+                        for (int id = 1; id <= 6; ++id)
                             inspectorOk = inspectorOk && view->isItemEnabled (id);
                     }
                 inspector->exitModalState (0);
@@ -1801,8 +1801,15 @@ public:
                 && imagePanel.getParameterListForTest ("imageContourCopies") == juce::StringArray {"2,1"};
             const auto* copiedContour = imagePanel.preview();
             territoryOk = territoryOk && copiedContour && copiedContour->objectPoints.size() == 8
+                && copiedContour->objectMaterials == std::vector<guerrero::MaterialId> (8, 17)
                 && std::all_of (copiedContour->objectPoints.begin(), copiedContour->objectPoints.end(),
                     [] (const auto& point) { return point.z == 0.75 && std::abs (point.y - 7.0 / 12.0) < 1e-10; })
+                && imagePanel.openObjectForTest() && station.basePointCountForTest() == 8;
+            station.flushPreviewForTest();
+            const auto* colouredProjection = station.previewEvents();
+            territoryOk = territoryOk && colouredProjection != nullptr && colouredProjection->size() == 8
+                && std::all_of (colouredProjection->begin(), colouredProjection->end(),
+                                [] (const auto& event) { return event.materialId == 17; })
                 && imagePanel.setParameterChoice ("imageContourOutput", "score");
             const auto* copiedNotes = imagePanel.previewEvents();
             territoryOk = territoryOk && copiedNotes && copiedNotes->size() == 8

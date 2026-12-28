@@ -1358,7 +1358,8 @@ bool Station3DPanel::loadGeometryFile (const juce::File& file)
 
 void Station3DPanel::loadGeometryPoints (const std::vector<guerrero::geometry::Point3>& points,
                                         const juce::String& source,
-                                        const std::vector<guerrero::VoiceId>& pointVoices)
+                                        const std::vector<guerrero::VoiceId>& pointVoices,
+                                        const std::vector<guerrero::MaterialId>& pointMaterials)
 {
     const bool hadPreview = previewActive;
     previewScheduler.cancel();
@@ -1366,6 +1367,9 @@ void Station3DPanel::loadGeometryPoints (const std::vector<guerrero::geometry::P
     if (pointVoices.size() == baseModel.points.size())
         for (size_t i = 0; i < pointVoices.size(); ++i)
             baseModel.points[i].voiceId = pointVoices[i];
+    if (pointMaterials.size() == baseModel.points.size())
+        for (size_t i = 0; i < pointMaterials.size(); ++i)
+            baseModel.points[i].materialId = pointMaterials[i];
     model = baseModel;
     hasModel = true;
     previewActive = false;

@@ -51,7 +51,8 @@ public:
     void importGeometryFile (bool openMusic = false);
     void loadGeometryPoints (const std::vector<guerrero::geometry::Point3>& points,
                              const juce::String& source,
-                             const std::vector<guerrero::VoiceId>& pointVoices = {});
+                             const std::vector<guerrero::VoiceId>& pointVoices = {},
+                             const std::vector<guerrero::MaterialId>& pointMaterials = {});
     void exportGeometryFile (bool openMusic = false);
 
     std::function<void()> onPreviewChanged;
