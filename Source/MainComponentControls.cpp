@@ -2405,8 +2405,12 @@ void MainComponent::refreshSpaceBox()
 // U7b: marked before it is published, and published as a continuous handover.
 // The order is the mark's: publishModelSnapshot stamps the snapshot with the
 // epoch the document holds at that moment, so publishing first sent out the
-// *previous* epoch and left the publisher's policy asking again on the next
-// tick - a reload that arrived a moment later. Continuous is the machine's
+// *previous* epoch - and the audio thread compares epochs, not snapshots
+// (MainComponentAudio.cpp:869), so that publication was discarded rather than
+// heard. The mark then moved the epoch under it, the publisher's policy asked
+// again on the next 30 Hz tick, and the reload the control had meant to avoid
+// arrived late and with the policy's continuous bit instead of this one's. Not
+// two dropouts: one, out of the control's order. Continuous is the machine's
 // behaviour, not a convenience: McCormack p.131 has the pen changing a page's
 // ambitus without a reload, and on a page whose space is "the page's range"
 // the bounds cannot be heard at all - the arcs store hertz and Page::spaceMap
