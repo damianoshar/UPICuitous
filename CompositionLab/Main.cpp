@@ -3163,7 +3163,43 @@ public:
                 {"graftB", GeneratorParam::makeText (captured.joinIntoString ("").toStdString())}
             }, 12345);
             ok = ok && replay.success && replay.provenance.outputHash == frozen;
-            std::cout << (ok ? "From Campos: mixed-layer capture, isolated previews, graft placement, recipes and replay"
+
+            const auto beforeSeeds = document.identity();
+            const auto undoBeforeSeeds = document.undoCount();
+            bool seedsOk = panel.setParameterText ("axiom", "F")
+                && panel.setParameterBoolean ("seedFromDocument", true)
+                && lab->selectEventInScoreForTest (false, 0)
+                && lab->selectEventInScoreForTest (true, 0, true)
+                && lab->selectEventInScoreForTest (false, 1, true);
+            auto* captureSeeds = findLabButton (panel, "Capture score seeds");
+            seedsOk = seedsOk && captureSeeds != nullptr;
+            if (seedsOk)
+            {
+                captureSeeds->onClick();
+                const auto* seeded = panel.previewEvents();
+                seedsOk = panel.getParameterListForTest ("manualSeedPoints")
+                              == juce::StringArray {"1,60", "1,67", "2,64"}
+                    && seeded != nullptr && seeded->size() == 3
+                    && seeded->back().startTime == RationalBeatTime (2, 1);
+                const auto seededHash = panel.previewHashForTest();
+                seedsOk = seedsOk && lab->selectEventInScoreForTest (false, 1);
+                captureSeeds->onClick();
+                seedsOk = seedsOk && panel.previewHashForTest() == seededHash
+                    && document.identity() == beforeSeeds && document.undoCount() == undoBeforeSeeds;
+                juce::TemporaryFile seedSettings (".json");
+                seedsOk = seedsOk && panel.saveGeneratorSettingsForTest (seedSettings.getFile())
+                    && recipeReader.loadGeneratorSettingsForTest (seedSettings.getFile())
+                    && recipeReader.previewHashForTest() == seededHash;
+            }
+            auto fractional = source.events.front();
+            fractional.startTime = {7, 3};
+            std::string seedText;
+            seedsOk = seedsOk && LSystemGenerator::captureManualSeeds ({fractional, fractional}, seedText).empty()
+                && seedText == "7/3,60;7/3,67";
+            if (! seedsOk)
+                std::cout << "FAIL L-system score selection seed capture\n";
+            ok = ok && seedsOk;
+            std::cout << (ok ? "From Campos: graft and seed capture, isolated previews, graft placement, recipes and replay"
                              : "FAIL From Campos score-graft capture or replay") << '\n';
             setApplicationReturnValue (ok ? 0 : 1);
             quit();

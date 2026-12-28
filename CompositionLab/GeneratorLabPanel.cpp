@@ -2484,6 +2484,13 @@ void GeneratorLabPanel::rebuildForGenerator()
                 row.browse->onClick = [this] { showLSystemMaterialPicker(); };
                 content.addAndMakeVisible (*row.browse);
             }
+            if (spec.key == "manualSeedPoints")
+            {
+                row.browse = std::make_unique<juce::TextButton> ("Capture score seeds");
+                row.browse->setTooltip ("Use the selected score pitches, including chord tones, as manual seeds");
+                row.browse->onClick = [this] { captureScoreSeeds(); };
+                content.addAndMakeVisible (*row.browse);
+            }
         }
         else if (row.isText)
         {
@@ -2762,9 +2769,9 @@ void GeneratorLabPanel::layoutRows()
         row.bounds = juce::Rectangle<int> (2, y, width - 4, height);
         if (row.list != nullptr)
         {
-            auto heading = row.bounds.withHeight (16);
+            auto heading = row.bounds.withHeight (18);
             if (row.browse != nullptr)
-                row.browse->setBounds (heading.removeFromRight (116));
+                row.browse->setBounds (heading.removeFromRight (132));
             if (row.label != nullptr)
                 row.label->setBounds (heading);
             row.list->setBounds (row.bounds.getX(), row.bounds.getY() + 18,
@@ -3090,6 +3097,31 @@ bool GeneratorLabPanel::captureGraft (size_t slot)
                               + juce::String::charToString ((int) slot + 'A') + ".",
                            juce::dontSendNotification);
     return true;
+}
+
+void GeneratorLabPanel::captureScoreSeeds()
+{
+    if (selectedId() != "l-system")
+        return;
+    const auto selected = getSelectedScoreEvents ? getSelectedScoreEvents()
+                                                : std::vector<guerrero::MusicalEvent> {};
+    std::string text;
+    const auto error = guerrero::generator::LSystemGenerator::captureManualSeeds (selected, text);
+    grammarReport.setColour (juce::Label::textColourId,
+                             juce::Colour (error.empty() ? 0xff95d4ad : 0xffffa4a4));
+    if (! error.empty())
+    {
+        grammarReport.setText (juce::String (error), juce::dontSendNotification);
+        return;
+    }
+    const auto seeds = splitListItems (juce::String (text), ';');
+    if (setParameterList ("manualSeedPoints", seeds, false)
+        && setParameterBoolean ("seedFromDocument", false, false))
+    {
+        refreshPreviewNow();
+        grammarReport.setText ("Captured " + juce::String (seeds.size()) + " score seed points.",
+                               juce::dontSendNotification);
+    }
 }
 
 bool GeneratorLabPanel::seeGraft (size_t slot)

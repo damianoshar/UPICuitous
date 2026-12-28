@@ -168,6 +168,7 @@ private:
     bool loadGeneratorSettings (const juce::File& file);
     void showGraftSlots (bool capture);
     bool captureGraft (size_t slot);
+    void captureScoreSeeds();
     bool seeGraft (size_t slot);
     bool addGrammarModel();
     bool loadGrammarModel (size_t index);
