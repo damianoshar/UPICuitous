@@ -126,10 +126,10 @@ namespace upic
             // used before. The renderer's half of the same rule is paintedArc, so
             // the arc's stroke, its dots, its end tag, the Cut tool's highlight of
             // the arc it holds and the ring it puts on an endpoint all wear this
-            // step. Two things are still painted from the stored points and say
-            // nothing about where an arc is grabbable: the onion-skin ghost of
-            // another page, whose grain is that page's, and the selection box,
-            // whose extent comes from arcBounds.
+            // step, and an onion-skin ghost wears the step of the page it is drawn
+            // from. One painted thing still uses the stored points and says nothing
+            // about where an arc is grabbable: the selection box, whose extent comes
+            // from arcBounds.
             juce::Point<float> painted (const ArcPoint& pt) const
             {
                 const int grain = page != nullptr ? page->pitchGrain : 0;

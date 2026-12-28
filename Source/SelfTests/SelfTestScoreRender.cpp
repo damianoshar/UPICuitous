@@ -570,6 +570,88 @@ void upic::runScoreRenderChecks (SelfTest& t)
                    + ", the curve as drawn at " + juce::String (yDrawn));
     }
 
+    // --- U9c: the onion ghost wears the grain of the page it came from --------
+    //
+    // A ghost is another page painted faintly behind this one so a line can be
+    // continued by ear and by eye. That page has its own grain, so the ladder the
+    // ghost owes the composer is that page's, and the grain under the cursor must
+    // leave it alone: two pages at different divisions are the case the feature is
+    // for. The ghost is faint and its colour is a theme value, so the ink is found
+    // by difference rather than by key - once against a canvas with no ghost at all,
+    // and once against the same page read without grain, which is what says the
+    // movement came from the grain and not from the overlay's other parts.
+    {
+        const auto diffBand = [] (const juce::Image& a, const juce::Image& b, int x)
+        {
+            int lo = -1, hi = -1;
+            for (int y = kPlotTop; y <= kPlotBottom; ++y)
+                if (a.getPixelAt (x, y) != b.getPixelAt (x, y)) { if (lo < 0) lo = y; hi = y; }
+            return std::pair<int, int> (lo, hi);
+        };
+        const auto centreOf = [] (const std::pair<int, int>& band)
+        { return (band.first + band.second) / 2; };
+        const auto bandOf = [] (const std::pair<int, int>& band)
+        { return juce::String (band.first) + ".." + juce::String (band.second); };
+
+        Rig rig;
+        rig.page.id = 41;
+        rig.ed.setShowGrid (false);
+        rig.ed.setShowHints (false);
+
+        upic::Page source;
+        source.id = 17;
+        source.durationSec = 8.0;
+        upic::Arc ghost;
+        ghost.id = 8;
+        ghost.mode = 0;
+        ghost.waveformId = 7;
+        ghost.points = { { 1.0, 370.0 }, { 7.0, 370.0 } };
+        source.arcs.push_back (ghost);
+        std::vector<upic::Page> pages { source, rig.page };
+        upic::score_render::ReferenceLayer view;
+        rig.ed.setReferenceSource (&pages, &view);
+        view.source = upic::score_render::ReferenceLayer::Source::page;
+        view.pageId = source.id;
+
+        const int probe = (int) std::round (rig.ed.timeToX (4.0));
+        const int yDrawn = (int) std::round (rig.ed.freqToY (370.0));
+        const int yPainted = (int) std::round (rig.ed.freqToY (
+            upic::applyTemperament (370.0, 1, upic::kDefaultRefFreq)));
+        t.note ("render: a grain of 1 moves this ghost's line " + juce::String (std::abs (yPainted - yDrawn))
+                + " px, " + juce::String (yDrawn) + " drawn and " + juce::String (yPainted) + " stepped");
+
+        // Nothing is overlaid, so whatever band appears later is the ghost's own ink.
+        const auto bare = render (rig.ed);
+        view.onionEnabled = true;
+        const auto flat = diffBand (bare, render (rig.ed), probe);
+        check (flat.first >= 0 && std::abs (centreOf (flat) - yDrawn) <= 2,
+               "U9c a page without grain ghosts the curve as drawn",
+               bandOf (flat) + " against " + juce::String (yDrawn));
+
+        pages[0].pitchGrain = 1;
+        const auto stepped = diffBand (bare, render (rig.ed), probe);
+        check (stepped.first >= 0 && std::abs (centreOf (stepped) - yPainted) <= 2,
+               "U9c the onion ghost is painted on the ladder its own page reads",
+               bandOf (stepped) + " against " + juce::String (yPainted)
+                   + ", drawn at " + juce::String (yDrawn));
+
+        // The same column read at two grains, so the movement is the grain's and not
+        // an antialiased edge of the same line: it is larger than either stroke.
+        check (std::abs (centreOf (stepped) - centreOf (flat)) > 8,
+               "U9c the source page's grain moves its own ghost",
+               juce::String (std::abs (centreOf (stepped) - centreOf (flat))) + " px between "
+                   + bandOf (flat) + " and " + bandOf (stepped));
+
+        // And the grain that does not belong to that page leaves it where it is:
+        // this page steps half an octave, the ghost's page does not step at all.
+        pages[0].pitchGrain = 0;
+        rig.page.pitchGrain = 1;
+        const auto other = diffBand (bare, render (rig.ed), probe);
+        check (other.first >= 0 && std::abs (centreOf (other) - centreOf (flat)) <= 1,
+               "U9c this page's grain does not move another page's ghost",
+               bandOf (other) + " against the ungrained ghost at " + bandOf (flat));
+    }
+
     // --- U9b: the amplitude grain on the canvas ------------------------------
     //
     // The drawn level has no axis of its own: it is the dot's radius and the

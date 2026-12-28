@@ -142,9 +142,12 @@ namespace upic
         // the stored curve marks a line nobody can reach. An arc too short for a
         // staircase wears its stepped pitch the way its dot does, and a page with
         // no grain hands back the stored points untouched.
-        std::vector<ArcPoint> paintedArc (const State& s, const std::vector<ArcPoint>& pts)
+        //
+        // The grain is an argument because the onion skin needs a different page's:
+        // a ghost is shown so a composer can hear the next page against this one,
+        // and the divisions that make it are that page's own.
+        std::vector<ArcPoint> paintedArc (const State& s, const std::vector<ArcPoint>& pts, int grain)
         {
-            const int grain = s.page != nullptr ? s.page->pitchGrain : 0;
             if (grain <= 0 || pts.empty ()) return pts;
 
             auto steps = grainStaircase (pts, grain, onePixelOfTime (s));
@@ -153,6 +156,11 @@ namespace upic
                     steps.push_back ({ pt.t,
                         upic::applyTemperament (pt.freq, grain, upic::kDefaultRefFreq), pt.i });
             return steps;
+        }
+
+        std::vector<ArcPoint> paintedArc (const State& s, const std::vector<ArcPoint>& pts)
+        {
+            return paintedArc (s, pts, s.page != nullptr ? s.page->pitchGrain : 0);
         }
 
         //================ the render =========================================
@@ -196,22 +204,27 @@ namespace upic
                 if (s.onionPage != nullptr)
                 {
                     g.setColour (juce::Colour (guides.onionGhost).withMultipliedAlpha (s.onionOpacity));
+                    // U9c: the ghost wears its own page's grain. It is that page's
+                    // sound the composer is lining up, so the ladder drawn here is
+                    // the one that page would paint, whatever this page reads.
+                    const int ghostGrain = s.onionPage->pitchGrain;
                     for (const auto& arc : s.onionPage->arcs)
                     {
                         if (arc.mode != s.layer || arc.points.empty()) continue;
+                        const auto steps = paintedArc (s, arc.points, ghostGrain);
                         const auto position = [&] (const ArcPoint& point)
                         {
                             return juce::Point<float> { s.mapper.timeToX (point.t), s.mapper.freqToY (point.freq) };
                         };
-                        const auto first = position (arc.points.front());
-                        if (arc.points.size() == 1)
+                        const auto first = position (steps.front());
+                        if (steps.size() == 1)
                         {
                             g.fillEllipse (first.x - 1.5f, first.y - 1.5f, 3.0f, 3.0f);
                             continue;
                         }
                         juce::Path ghost;
                         ghost.startNewSubPath (first);
-                        for (size_t i = 1; i < arc.points.size(); ++i) ghost.lineTo (position (arc.points[i]));
+                        for (size_t i = 1; i < steps.size(); ++i) ghost.lineTo (position (steps[i]));
                         g.strokePath (ghost, juce::PathStrokeType (1.5f));
                     }
                 }
