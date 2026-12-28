@@ -3769,6 +3769,79 @@ public:
             return;
         }
 
+        if (args.contains ("--chord-projection-check"))
+        {
+            using namespace guerrero;
+            using upic::GuerreroCommandKind;
+            Composition score;
+            score.tempoMap = {{{0, 1}, 120.0}};
+            MusicalEvent chord;
+            chord.id = 7;
+            chord.voiceId = 1;
+            chord.pitch = QuarterTonePitch {80};
+            chord.chord = {{88}, {94}};
+            chord.duration = {1, 1};
+            chord.dynamics = 0.6;
+            chord.articulation = 1;
+            chord.flags = 1;
+            score.events.push_back (chord);
+            auto layerNote = chord;
+            layerNote.pitch = QuarterTonePitch {100};
+            layerNote.chord.clear();
+            layerNote.duration = {2, 1};
+            layerNote.articulation = 0;
+            layerNote.flags = 0;
+            score.secondLayer.push_back (layerNote);
+
+            const auto schedule = upic::buildGuerreroSchedule (score, {48000.0});
+            const auto projected = upic::projectCompositionEvents (score, 8.0);
+            bool ok = schedule.success && schedule.commands.size() == 8
+                && projected.success && projected.arcs.size() == 4 && projected.projectedNotes == 4
+                && projected.lossItems.size() == 2;
+            const QuarterTonePitch pitches[] = {{80}, {88}, {94}, {100}};
+            for (std::size_t tone = 0; ok && tone < 4; ++tone)
+            {
+                const auto& attack = schedule.commands[tone];
+                const auto& release = schedule.commands[tone + 4];
+                const auto& arc = projected.arcs[tone];
+                const bool secondLayer = tone == 3;
+                const double frequency = pitches[tone].toHz (440.0);
+                ok = attack.kind == GuerreroCommandKind::NoteOn && attack.sample == 0
+                    && attack.eventId == 7 && attack.secondLayer == secondLayer
+                    && attack.frequencyHz == frequency
+                    && release.kind == GuerreroCommandKind::NoteOff
+                    && release.sample == (secondLayer ? 48000 : 24000)
+                    && release.secondLayer == secondLayer && release.frequencyHz == frequency
+                    && arc.documentBinding.sourceEventId == 7
+                    && arc.documentBinding.sourceIsSecondLayer == secondLayer
+                    && arc.points.size() == 2 && arc.points.front().freq == frequency
+                    && arc.points.back().freq == frequency
+                    && arc.points.back().t == (secondLayer ? 1.0 : 0.5);
+            }
+
+            const auto partial = upic::projectCompositionEvents (score, 8.0, std::nullopt, 2);
+            const auto fullPage = upic::projectCompositionEvents (score, 8.0, std::nullopt, 0);
+            upic::GuerreroScheduleOptions options;
+            options.maxCommands = 5;
+            const auto refused = upic::buildGuerreroSchedule (score, options);
+            ok = ok && projected.lossItems[0].eventId == chord.id
+                && ! projected.lossItems[0].secondLayer && projected.lossItems[0].kind == "articulation"
+                && projected.lossItems[1].kind == "flags"
+                && partial.success && partial.capacitySkipped == 3 && partial.skipped == 3
+                && partial.arcs.size() == 1 && partial.arcs.front().documentBinding.sourceIsSecondLayer
+                && partial.lossItems.size() == 1 && partial.lossItems[0].kind == "capacity"
+                && partial.lossItems[0].eventId == chord.id && ! partial.lossItems[0].secondLayer
+                && ! fullPage.success && fullPage.arcs.empty() && fullPage.capacitySkipped == 4
+                && fullPage.error.find ("4 tone(s)") != std::string::npos
+                && ! refused.success && refused.commands.empty()
+                && refused.error.find ("event 7") != std::string::npos;
+            std::cout << (ok ? "Chord projection: per-tone playback and arcs, source layers and capacity losses"
+                             : "FAIL chord projection or playback schedule") << '\n';
+            setApplicationReturnValue (ok ? 0 : 1);
+            quit();
+            return;
+        }
+
         if (args.contains ("--rhythm-grid-check"))
         {
             using namespace guerrero;

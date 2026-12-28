@@ -12,6 +12,7 @@ usage and exit with code 2.
 | Flag | Required argument |
 | --- | --- |
 | `--check` | `<fixture.json>` |
+| `--chord-projection-check` | None |
 | `--colour-check` | None |
 | `--composition-tree-check` | None |
 | `--contour-modes-check` | None |

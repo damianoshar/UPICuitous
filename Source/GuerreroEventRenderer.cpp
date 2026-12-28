@@ -185,6 +185,7 @@ void GuerreroEventRenderer::noteOn (const GuerreroCommand& command,
     target->gain = kVoiceGain * std::clamp (command.velocity, 0.0f, 1.0f);
     target->envelope = 0.0f;
     target->eventId = command.eventId;
+    target->secondLayer = command.secondLayer;
     target->voiceId = command.voiceId;
     target->startOrder = ++voiceOrder;
     target->waveformId = material.waveformId;
@@ -254,6 +255,7 @@ void GuerreroEventRenderer::noteOff (const GuerreroCommand& command)
     for (auto& voice : voices)
         if (voice.active
             && voice.eventId == command.eventId
+            && voice.secondLayer == command.secondLayer
             && voice.voiceId == command.voiceId)
             voice.releasing = true;
 }

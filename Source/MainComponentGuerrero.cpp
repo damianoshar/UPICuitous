@@ -35,16 +35,23 @@
 //==============================================================================
 namespace
 {
+    std::size_t remainingPageArcs (std::size_t existing)
+    {
+        constexpr std::size_t limit = upic::limits::kMaxArcsPerPage;
+        return limit - std::min (existing, limit);
+    }
+
     upic::GuerreroProjectionResult projectKind (const guerrero::Composition& c,
                                                 double pageSeconds,
-                                                upic::GuerreroProjectionKind kind)
+                                                upic::GuerreroProjectionKind kind,
+                                                std::size_t maxArcs)
     {
         switch (kind)
         {
             case upic::GuerreroProjectionKind::form:
                 return upic::projectCompositionForm (c, pageSeconds);
             case upic::GuerreroProjectionKind::events:
-                return upic::projectCompositionEvents (c, pageSeconds);
+                return upic::projectCompositionEvents (c, pageSeconds, std::nullopt, maxArcs);
             case upic::GuerreroProjectionKind::threads:
                 break;
         }
@@ -293,7 +300,8 @@ void MainComponent::projectGuerreroEvents()
     }
 
     auto projected = upic::projectCompositionEvents (
-        guerreroDocument.composition(), curPage().durationSec);
+        guerreroDocument.composition(), curPage().durationSec, std::nullopt,
+        remainingPageArcs (curPage().arcs.size()));
 
     if (! projected.success)
     {
@@ -311,8 +319,12 @@ void MainComponent::projectGuerreroEvents()
         juce::String message = "Projected " + juce::String (added) + " note arcs";
         if (projected.rests > 0)
             message += "; " + juce::String ((int) projected.rests) + " rests omitted";
-        if (projected.skipped > 0)
-            message += "; " + juce::String ((int) projected.skipped) + " did not fit";
+        if (projected.capacitySkipped > 0)
+            message += "; " + juce::String ((int) projected.capacitySkipped)
+                     + " tones did not fit under the page arc limit";
+        if (projected.skipped > projected.capacitySkipped)
+            message += "; " + juce::String ((int) (projected.skipped - projected.capacitySkipped))
+                     + " tones outside the time or pitch range";
         message += " (arcs cannot represent note-off/rest semantics)";
         flash (message);
     }
@@ -325,7 +337,8 @@ int MainComponent::projectGuerreroEventsForTest()
         return -1;
 
     auto projected = upic::projectCompositionEvents (
-        guerreroDocument.composition(), curPage().durationSec);
+        guerreroDocument.composition(), curPage().durationSec, std::nullopt,
+        remainingPageArcs (curPage().arcs.size()));
 
     if (! projected.success)
         return -1;
@@ -588,10 +601,13 @@ void MainComponent::rebakeGuerreroDocument()
     }
 
     int added = 0;
+    std::size_t capacitySkipped = 0;
     for (const int kind : kinds)
     {
         auto projected = projectKind (guerreroDocument.composition(), pageSeconds,
-                                      (upic::GuerreroProjectionKind) kind);
+                                      (upic::GuerreroProjectionKind) kind,
+                                      remainingPageArcs (curPage().arcs.size()));
+        capacitySkipped += projected.capacitySkipped;
         if (! projected.success)
             continue;
 
@@ -614,8 +630,12 @@ void MainComponent::rebakeGuerreroDocument()
 
     endEdit();
 
-    flash ("Re-baked the Guerrero projection: " + juce::String (removed)
-           + " stale arc(s) replaced by " + juce::String (added));
+    auto message = "Re-baked the Guerrero projection: " + juce::String (removed)
+                 + " stale arc(s) replaced by " + juce::String (added);
+    if (capacitySkipped > 0)
+        message += "; " + juce::String ((int) capacitySkipped)
+                 + " tones did not fit under the page arc limit";
+    flash (message);
 }
 
 void MainComponent::undoGuerreroDocument()

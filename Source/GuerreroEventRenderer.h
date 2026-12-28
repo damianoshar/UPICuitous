@@ -122,6 +122,7 @@ namespace upic
             float gain = 0.0f;
             float envelope = 0.0f;  // built-in attack/release
             std::int64_t eventId = 0;
+            bool secondLayer = false;
             std::int64_t voiceId = 0;
             std::uint64_t startOrder = 0;
 
