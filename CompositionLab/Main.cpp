@@ -2609,6 +2609,16 @@ public:
                         && first.contains ("Branch 0") && first.contains ("Material 0")
                         && first.contains ("Level 0.167")
                         && hover (0.15).isEmpty();
+                    auto* horizontal = findLabButton (*dialog->getContentComponent(), "Horizontal only in drawing");
+                    drawingOk = drawingOk && horizontal != nullptr;
+                    if (horizontal != nullptr)
+                    {
+                        horizontal->setToggleState (true, juce::sendNotificationSync);
+                        drawingOk = drawingOk && hover (0.05).isEmpty() && hover (0.25).isEmpty()
+                            && panel.previewHashForTest() == previewHash;
+                        horizontal->setToggleState (false, juce::sendNotificationSync);
+                        drawingOk = drawingOk && hover (0.05).contains ("Branch 0");
+                    }
                     const auto branchPoint = shape->projectPointForTest ({0.0, 0.0, 0.25});
                     branch->setValue (1, true);
                     drawingOk = drawingOk && allBranches->isEnabled()
@@ -2635,6 +2645,7 @@ public:
             bool stepsOk = stepPanel.setParameterText ("axiom", "W")
                 && stepPanel.setParameterList ("rules", {"F=FF"})
                 && stepPanel.setParameterText ("localRulesW", "F[+F]")
+                && stepPanel.setParameterNumber ("angleDegrees", 90)
                 && stepPanel.setParameterNumber ("iterations", 2);
             const auto fullPreview = stepPanel.previewHashForTest();
             if (auto* work = findLabButton (stepPanel, "Work L-system..."))
@@ -2658,6 +2669,14 @@ public:
                 {
                     previous->onClick();
                     stepsOk = expanded->getText() == "F[+F]" && shape->isVisible();
+                    auto* horizontal = findLabButton (view, "Horizontal only in drawing");
+                    stepsOk = stepsOk && horizontal != nullptr;
+                    if (horizontal != nullptr)
+                    {
+                        horizontal->setToggleState (true, juce::sendNotificationSync);
+                        stepsOk = stepsOk && ! shape->segmentVisible (0) && shape->segmentVisible (1);
+                        horizontal->setToggleState (false, juce::sendNotificationSync);
+                    }
                     previous->onClick();
                     stepsOk = stepsOk && expanded->getText() == "W" && expanded->isVisible()
                         && ! shape->isVisible() && ! previous->isEnabled() && next->isEnabled();

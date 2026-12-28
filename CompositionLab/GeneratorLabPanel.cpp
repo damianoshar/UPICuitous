@@ -1162,7 +1162,10 @@ public:
         addChildComponent (allBranches);
         shape.segmentVisible = [this] (size_t index)
         {
-            return activeBranch == -1 || branches[index] == activeBranch;
+            return (activeBranch == -1 || branches[index] == activeBranch)
+                && (! horizontalOnly.getToggleState()
+                    || guerrero::generator::LSystemDrawing::isHorizontal (model.points[2 * index].position,
+                                                                         model.points[2 * index + 1].position));
         };
         shape.segmentColour = [this] (size_t index)
         {
@@ -1174,6 +1177,9 @@ public:
         };
         colourDynamics.onClick = [this] { shape.repaint(); };
         addChildComponent (colourDynamics);
+        horizontalOnly.setTooltip ("Show only segments that are horizontal in XY in this drawing");
+        horizontalOnly.onClick = [this] { updateBranch(); };
+        addChildComponent (horizontalOnly);
         coordinates.setTitle ("L-system segment coordinates");
         shape.onSegmentHover = [this] (const auto& hit)
         {
@@ -1258,6 +1264,7 @@ public:
             branch.setBounds (branchRow.removeFromLeft (176).reduced (0, 3));
             branchRow.removeFromLeft (8);
             allBranches.setBounds (branchRow.removeFromLeft (114).reduced (0, 3));
+            horizontalOnly.setBounds (branchRow.reduced (8, 3));
         }
         summary.setBounds (bounds.removeFromBottom (25));
         coordinates.setBounds (bounds.removeFromBottom (24));
@@ -1314,11 +1321,13 @@ private:
     void updateBranch()
     {
         activeBranch = static_cast<std::int64_t> (branch.getValue());
-        const auto count = activeBranch < 0 ? static_cast<std::int64_t> (branches.size())
-                                           : std::count (branches.begin(), branches.end(), activeBranch);
+        std::int64_t count = 0;
+        for (size_t index = 0; index < branches.size(); ++index)
+            if (shape.segmentVisible (index))
+                ++count;
         const juce::String range = "Branches 0–" + juce::String (static_cast<juce::int64> (lastBranch));
         summary.setText (drawingErrorText.isNotEmpty() ? drawingErrorText
-            : count == 0 ? "No visible segments in this branch  ·  " + range
+            : count == 0 ? "No visible segments  ·  " + range
                          : juce::String (static_cast<juce::int64> (count)) + " segments  ·  " + range,
             juce::dontSendNotification);
         allBranches.setEnabled (activeBranch >= 0);
@@ -1341,6 +1350,7 @@ private:
         plane.setVisible (drawing);
         resetView.setVisible (drawing);
         colourDynamics.setVisible (drawing);
+        horizontalOnly.setVisible (drawing);
         branch.setVisible (drawing);
         allBranches.setVisible (drawing);
         coordinates.setVisible (drawing);
@@ -1365,6 +1375,7 @@ private:
     juce::TextButton previousGeneration {"Previous iteration"};
     juce::TextButton nextGeneration {"Next iteration"};
     juce::ToggleButton colourDynamics {"Colour dynamics"};
+    juce::ToggleButton horizontalOnly {"Horizontal only in drawing"};
     compositionlab::ui::LabNumberField branch {"Branch", -1, 0, 1};
     juce::TextButton allBranches {"All branches"};
     juce::Label summary;
