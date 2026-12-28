@@ -1136,5 +1136,99 @@ void upic::runSnapshotPublisherChecks (upic::SelfTest& t)
                    "U7e taking the step back puts the ratio where it was",
                    juce::String (back, 2) + " (wanted 5.00)");
         }
+
+        // U7f: the question the unit above raised and did not answer. Its
+        // before-run found a history depth of seven in a pumped, playing rig
+        // whose PM edits marked nothing (gate38's "7 -> 7"), against zero in the
+        // same rig unpumped (gate36's "0 -> 0"), and five going to six once the
+        // handlers marked (gate40). So either the transport marks the document
+        // while a piece plays, or letting the message loop run lets something else
+        // do it. Neither can be told from the rows above, and until it is named the
+        // claim "one edit, one step" is only proven for a rig that is not running.
+        // These four rows do not fix anything: they say which of the two it is.
+        {
+            check (SelfTestAccess::isPlaying (*mc),
+                   "U7f the rig is playing when the pump is taken",
+                   SelfTestAccess::isPlaying (*mc) ? juce::String ("playing")
+                                                   : juce::String ("stopped"));
+
+            auto pump = []
+            {
+                if (auto* mm = juce::MessageManager::getInstanceWithoutCreating ())
+                    mm->runDispatchLoopUntil (20);
+            };
+
+            // Clean first: the row then measures what the pump alone does to the
+            // flag the save prompt reads, not what the edits above did to it.
+            SelfTestAccess::document (*mc).markSaved ();
+            const int playing = SelfTestAccess::undoDepth (*mc);
+            pump();
+            const int pumped = SelfTestAccess::undoDepth (*mc);
+            check (pumped == playing,
+                   "U7f pumping the message loop while playing adds no step",
+                   juce::String (playing) + " -> " + juce::String (pumped));
+            check (! SelfTestAccess::pieceDirty (*mc),
+                   "U7f pumping the message loop while playing asks for no save",
+                   SelfTestAccess::pieceDirty (*mc) ? juce::String ("dirty")
+                                                    : juce::String ("clean"));
+
+            SelfTestAccess::stopPlayback (*mc);
+            const int stopped = SelfTestAccess::undoDepth (*mc);
+            check (stopped == pumped,
+                   "U7f stopping the transport is not a step on the history",
+                   juce::String (pumped) + " -> " + juce::String (stopped));
+
+            pump();
+            const int idle = SelfTestAccess::undoDepth (*mc);
+            check (idle == stopped,
+                   "U7f pumping the message loop when stopped adds no step",
+                   juce::String (stopped) + " -> " + juce::String (idle));
+        }
+        {
+            // Is the burst a one-time drain of what the rig's own construction
+            // queued, or does playing keep producing it? Play again, render the
+            // same ten blocks the first play did, and pump once more. If the
+            // depth moves a second time the source is the transport running, not
+            // a leftover message, and no fix that only flushes at start can close it.
+            auto pump = []
+            {
+                if (auto* mm = juce::MessageManager::getInstanceWithoutCreating ())
+                    mm->runDispatchLoopUntil (20);
+            };
+            const int before = SelfTestAccess::undoDepth (*mc);
+            SelfTestAccess::clickPlay (*mc);
+            for (int i = 0; i < 10; ++i) renderShape (*mc);
+            pump();
+            const int after = SelfTestAccess::undoDepth (*mc);
+            SelfTestAccess::stopPlayback (*mc);
+            check (after == before,
+                   "U7f a second play and pump adds no step either",
+                   juce::String (before) + " -> " + juce::String (after));
+        }
+        {
+            // The steps themselves, by name. The history keeps a label per
+            // step, so whatever is standing in this rig can be read rather
+            // than argued about: the row undoes until the stack is empty and
+            // prints the labels it took. The loop is capped at twelve because
+            // a restore that edited on its own would otherwise never end, and
+            // the cap reaching zero is the row's real claim.
+            juce::String names;
+            int drained = 0;
+            bool capped = false;
+            for (int i = 0; i < 12; ++i)
+            {
+                if (! SelfTestAccess::document (*mc).canUndo ())
+                    break;
+                const juce::String label = SelfTestAccess::document (*mc).undoLabel ();
+                names << (names.isEmpty () ? juce::String() : juce::String (" | ")) << label;
+                SelfTestAccess::undoPiece (*mc);
+                ++drained;
+                if (i == 11 && SelfTestAccess::document (*mc).canUndo ())
+                    capped = true;
+            }
+            check (! capped && ! SelfTestAccess::document (*mc).canUndo (),
+                   "U7f every step standing in a played rig is reachable by undo",
+                   juce::String (drained) + " step(s) [" + names + "]");
+        }
     }
 }
