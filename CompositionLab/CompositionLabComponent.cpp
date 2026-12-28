@@ -1,4 +1,5 @@
 #include "CompositionLabComponent.h"
+#include "guerrero/core/RhythmicRealization.h"
 
 #include "RecentDocuments.h"
 #include "guerrero/upic/MidiImport.h"
@@ -1095,6 +1096,9 @@ CompositionLabComponent::CompositionLabComponent()
     rhythmGridButton.onClick = [this] { chooseRhythmGridMeasure(); };
     rhythmGridButton.setTooltip ("Edit beat subdivisions for a voice and measure");
     addLab (rhythmGridButton);
+    repeatNotesButton.onClick = [this] { showRepeatedNotesEditor(); };
+    repeatNotesButton.setTooltip ("Apply Material C repeated notes to selected notes in one voice");
+    addLab (repeatNotesButton);
 
     positionVoiceField.setCaptionWidth (40);
     positionVoiceField.setTooltip ("Voice whose rhythmic grid defines the slot");
@@ -3212,6 +3216,113 @@ bool CompositionLabComponent::jumpToSection (guerrero::SectionId id)
     return true;
 }
 
+void CompositionLabComponent::showRepeatedNotesEditor()
+{
+    if (! hasComposition())
+        return;
+    if (scoreView.selectedEvents().empty())
+    {
+        status.setText ("Select notes in one score voice to repeat.", juce::dontSendNotification);
+        return;
+    }
+
+    auto* window = new juce::AlertWindow ("Repeated notes · Material C",
+        "Divide each selected primary-layer note into 2–64 equal attacks.",
+        juce::MessageBoxIconType::NoIcon, this);
+    window->addTextEditor ("repeats", "2", "Attacks per note");
+    window->addButton ("Apply", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    window->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    window->enterModalState (true, juce::ModalCallbackFunction::create (
+        [safe = juce::Component::SafePointer<CompositionLabComponent> (this),
+         dialog = juce::Component::SafePointer<juce::AlertWindow> (window), owner = document,
+         revision = document->revision(), selected = scoreView.selectedEvents()] (int result)
+        {
+            if (result != 1 || safe == nullptr || dialog == nullptr || ! safe->hasComposition()
+                || safe->document != owner || owner->revision() != revision || safe->scoreView.selectedEvents() != selected)
+                return;
+            std::uint32_t count = 0;
+            if (! readUnsignedNumber (dialog->getTextEditorContents ("repeats"), count) || count < 2 || count > 64)
+            {
+                safe->status.setText ("Enter a whole number from 2 to 64.", juce::dontSendNotification);
+                return;
+            }
+            safe->repeatSelectedNotes ((int) count);
+        }), true);
+}
+
+bool CompositionLabComponent::repeatSelectedNotes (int repeats)
+{
+    if (! hasComposition() || repeats < 2 || repeats > 64)
+        return false;
+    const auto& selection = scoreView.selectedEvents();
+    if (selection.empty() || std::any_of (selection.begin(), selection.end(),
+                                         [] (const auto& ref) { return ref.secondLayer; }))
+    {
+        status.setText ("Select primary-layer notes in one voice.", juce::dontSendNotification);
+        return false;
+    }
+
+    auto& score = document->composition();
+    std::set<guerrero::EventId> selectedIds;
+    for (const auto& ref : selection)
+        selectedIds.insert (ref.id);
+    std::vector<guerrero::MusicalEvent> line;
+    guerrero::EventId highest = 0;
+    for (const auto& event : score.events)
+    {
+        highest = std::max (highest, event.id);
+        if (selectedIds.count (event.id) != 0 && ! event.isRest() && ! event.isGraceNote())
+            line.push_back (event);
+    }
+    for (const auto& event : score.secondLayer)
+        highest = std::max (highest, event.id);
+    if (line.empty() || std::any_of (line.begin(), line.end(),
+                                    [&] (const auto& e) { return e.voiceId != line.front().voiceId; }))
+    {
+        status.setText ("Select pitched notes in one voice.", juce::dontSendNotification);
+        return false;
+    }
+    const auto added = line.size() * (size_t) (repeats - 1);
+    constexpr auto maxId = (guerrero::EventId) std::numeric_limits<std::int64_t>::max();
+    if (added > guerrero::limits::kMaxEventsPerComposition - score.events.size()
+        || highest > maxId || added > maxId - highest)
+    {
+        status.setText ("The repeated notes would exceed the score's event or ID limit.", juce::dontSendNotification);
+        return false;
+    }
+
+    std::stable_sort (line.begin(), line.end(),
+        [] (const auto& a, const auto& b) { return a.startTime < b.startTime; });
+    guerrero::MaterialBehaviourOptions options;
+    options.kind = guerrero::MaterialType::RepeatedNotes;
+    options.repeatCount = repeats;
+    auto result = guerrero::applyMaterialBehaviour (line, options);
+    if (! result.success)
+    {
+        status.setText ("Repeat notes refused: " + juce::String (result.message), juce::dontSendNotification);
+        return false;
+    }
+
+    std::set<guerrero::EventId> replaced;
+    for (const auto& event : line)
+        replaced.insert (event.id);
+    for (auto& event : result.events)
+        if (replaced.count (event.id) == 0)
+            event.id = ++highest;
+    auto& events = score.events;
+    events.erase (std::remove_if (events.begin(), events.end(),
+        [&] (const auto& event) { return replaced.count (event.id) != 0; }), events.end());
+    events.insert (events.end(), result.events.begin(), result.events.end());
+    std::stable_sort (events.begin(), events.end(),
+        [] (const auto& a, const auto& b) { return a.startTime < b.startTime; });
+    if (! recordDocumentChange ("Repeat notes (Material C)"))
+        return false;
+    refreshAfterEdit();
+    status.setText ("Repeated " + juce::String ((int) line.size()) + " notes into "
+                    + juce::String ((int) result.events.size()) + " attacks.", juce::dontSendNotification);
+    return true;
+}
+
 void CompositionLabComponent::chooseRhythmGridMeasure()
 {
     if (! hasComposition())
@@ -4278,6 +4389,7 @@ void CompositionLabComponent::resized()
             jumpSlotButton.setBounds (row.take (90, false));
             jumpSectionButton.setBounds (row.take (124, false));
             rhythmGridButton.setBounds (row.take (116, false));
+            repeatNotesButton.setBounds (row.take (119, false));
             insertSlotButton.setBounds (row.take (104, false));
             loadScoreClipboardButton.setBounds (row.take (116, false));
             copyScoreButton.setBounds (row.take (58, false));

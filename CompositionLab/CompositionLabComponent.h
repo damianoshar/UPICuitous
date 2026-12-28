@@ -223,6 +223,7 @@ public:
     bool jumpToSlotForTest (guerrero::VoiceId voice, std::uint32_t slot)
     { return jumpToSlot (voice, slot); }
     bool jumpToSectionForTest (guerrero::SectionId section) { return jumpToSection (section); }
+    bool repeatSelectedNotesForTest (int repeats) { return repeatSelectedNotes (repeats); }
     bool setRhythmGridForTest (guerrero::VoiceId voice, std::uint32_t bar, const juce::String& text)
     { return setRhythmGrid (voice, bar, text); }
     bool insertAtSlotForTest (guerrero::VoiceId voice, std::uint32_t slot,
@@ -363,6 +364,8 @@ private:
     bool jumpToSlot (guerrero::VoiceId voice, std::uint32_t slot);
     void showSectionJumpList();
     bool jumpToSection (guerrero::SectionId section);
+    void showRepeatedNotesEditor();
+    bool repeatSelectedNotes (int repeats);
     void chooseRhythmGridMeasure();
     void showRhythmGridEditor (guerrero::VoiceId voice, std::uint32_t bar);
     bool setRhythmGrid (guerrero::VoiceId voice, std::uint32_t bar, const juce::String& text);
@@ -448,6 +451,7 @@ private:
     juce::TextButton resetViewButton {"Reset view"};
     juce::TextButton jumpSectionButton {"Go to section..."};
     juce::TextButton rhythmGridButton {"Rhythm grid..."};
+    juce::TextButton repeatNotesButton {"Repeat notes..."};
     juce::ComboBox startMeasureBox;
     juce::ComboBox endMeasureBox;
     juce::ComboBox slotBox;

@@ -54,6 +54,7 @@ usage and exit with code 2.
 | `--profiling-check` | None |
 | `--recent-check` | None |
 | `--reduction-check` | `<fixture.json>` |
+| `--repeated-notes-check` | None |
 | `--reverse-pitch-check` | `<fixture.json>` |
 | `--rhythm-grid-check` | None |
 | `--score-check` | `<fixture.json>` |

@@ -3,6 +3,8 @@
 #include "CompositionLabComponent.h"
 #include "CompositionLabDocument.h"
 #include "GuerreroDocument.h"
+#include "GuerreroProjection.h"
+#include "GuerreroSchedule.h"
 #include "ImageDecode.h"
 
 #if JUCE_WINDOWS
@@ -3686,6 +3688,82 @@ public:
                 && document.identity() == identity && document.undoCount() == undoCount;
             std::cout << (ok ? "Screen colour: grid tint, reset, invalid input and document isolation"
                              : "FAIL score screen colour") << '\n';
+            setApplicationReturnValue (ok ? 0 : 1);
+            quit();
+            return;
+        }
+
+        if (args.contains ("--repeated-notes-check"))
+        {
+            using namespace guerrero;
+            Composition score;
+            score.tempoMap = {{{0, 1}, 120.0}};
+            MusicalEvent note;
+            note.id = 1;
+            note.voiceId = 1;
+            note.pitch = QuarterTonePitch {80};
+            note.duration = {1, 1};
+            note.dynamics = 0.6;
+            score.events.push_back (note);
+            note.id = 2;
+            note.startTime = {2, 1};
+            score.events.push_back (note);
+            note.id = 3;
+            note.voiceId = 2;
+            note.startTime = {4, 1};
+            score.events.push_back (note);
+            note.id = 20;
+            score.secondLayer.push_back (note);
+
+            upic::GuerreroDocument document;
+            document.setComposition (score);
+            auto lab = std::make_unique<CompositionLabComponent>();
+            lab->setSize (1280, 900);
+            lab->setDocument (&document);
+            const auto priorIdentity = document.identity();
+            const auto priorUndo = document.undoCount();
+            const auto* button = findLabButton (*lab, "Repeat notes...");
+            bool ok = button != nullptr && ! button->getBounds().isEmpty()
+                && ! lab->repeatSelectedNotesForTest (3)
+                && lab->selectEventInScoreForTest (false, 0)
+                && lab->selectEventInScoreForTest (false, 2, true)
+                && ! lab->repeatSelectedNotesForTest (3) && document.identity() == priorIdentity
+                && lab->selectEventInScoreForTest (false, 0)
+                && lab->selectEventInScoreForTest (false, 1, true)
+                && lab->repeatSelectedNotesForTest (3) && document.undoCount() == priorUndo + 1;
+            const auto saved = saveComposition (document.composition());
+            const auto loaded = saved.success ? loadComposition (saved.text) : CompositionLoadResult {};
+            const auto& output = loaded.composition;
+            const auto schedule = upic::buildGuerreroSchedule (output, {48000.0});
+            const auto projected = upic::projectCompositionEvents (output, 8.0);
+            ok = ok && loaded.success && output.events.size() == 7 && output.secondLayer.size() == 1
+                && output.secondLayer.front().id == 20 && output.events[0].id == 1 && output.events[3].id == 2
+                && schedule.success && schedule.commands.size() == 16 && projected.success
+                && projected.projectedNotes == 8 && projected.arcs.size() == 8
+                && projected.arcs.back().documentBinding.sourceIsSecondLayer
+                && projected.arcs.back().documentBinding.sourceEventId == 20;
+            if (ok)
+                for (int i = 0; i < 6; ++i)
+                {
+                    const auto& event = output.events[(size_t) i];
+                    const RationalBeatTime beat (i < 3 ? i : i + 3, 3);
+                    const auto samples = (std::uint64_t) (beat.toDouble() * 24000.0 + 0.5);
+                    const auto& attack = schedule.commands[(size_t) (i * 2)];
+                    const auto& release = schedule.commands[(size_t) (i * 2 + 1)];
+                    const auto& arc = projected.arcs[(size_t) i];
+                    ok = ok && event.startTime == beat && event.duration == RationalBeatTime (1, 3)
+                        && event.pitch == QuarterTonePitch {80} && event.dynamics == 0.6
+                        && attack.kind == upic::GuerreroCommandKind::NoteOn && attack.sample == samples
+                        && release.kind == upic::GuerreroCommandKind::NoteOff && release.sample == samples + 8000
+                        && arc.documentBinding.sourceEventId == event.id && arc.points.size() == 2
+                        && std::abs (arc.points.front().t - beat.toDouble() * 0.5) < 1e-9
+                        && std::abs (arc.points.back().t - (beat.toDouble() + 1.0 / 3.0) * 0.5) < 1e-9;
+                }
+            ok = ok && document.nextUndoLabel() == "Repeat notes (Material C)"
+                && document.undo() && document.identity() == priorIdentity;
+            std::cout << (ok ? "Material C: score selection, repeated attacks, reload, schedule, UPIC arcs and undo"
+                             : "FAIL Material C repeated notes")
+                      << ' ' << saved.error << loaded.error << schedule.error << projected.error << '\n';
             setApplicationReturnValue (ok ? 0 : 1);
             quit();
             return;
