@@ -7851,6 +7851,47 @@ void upic::runLabLivePreviewChecks (SelfTest& t)
                  juce::String (tableRows) + " rows; header "
                      + panel.lossTableHeaderForTest (2));
 
+        auto host = std::make_unique<MainComponent> (true);
+        host->setSize (1280, 900);
+        auto projectedScore = simple;
+        projectedScore.events.front().articulation = 2;
+        projectedScore.events.front().flags = 4;
+        projectedScore.events.front().chord = {{68}};
+        auto lateNote = simple.events.front();
+        lateNote.id = 2;
+        lateNote.startTime = { (std::int64_t) std::ceil (2.0 * host->pageForTest().durationSec) + 1, 1 };
+        projectedScore.secondLayer.push_back (lateNote);
+        host->setGuerreroCompositionForTest (projectedScore);
+        host->showLabWorkspace();
+        auto& hostPanel = host->labWorkspaceForTest()->labComponent().exportPanelForTest();
+        const auto projection = upic::projectCompositionEvents (projectedScore, host->pageForTest().durationSec);
+        const auto projectionColumn = (int) compositionlab::ExportLossColumn::UpicProjection;
+        const auto& hostDiff = hostPanel.lossDiffForTest();
+        bool exactRows = hostDiff.valid && hostDiff.upicPageNumber == 1
+                      && hostPanel.lossTableHeaderForTest (projectionColumn) == "UPIC projection"
+                      && projection.success && projection.projectedNotes == 2 && projection.lossItems.size() == 3;
+        for (const auto& loss : projection.lossItems)
+        {
+            const auto row = std::find_if (hostDiff.rows.begin(), hostDiff.rows.end(), [&loss] (const auto& entry)
+            {
+                return entry.eventId == loss.eventId && entry.secondLayer == loss.secondLayer;
+            });
+            exactRows = exactRows && row != hostDiff.rows.end()
+                && hostPanel.lossTableCellForTest ((int) (row - hostDiff.rows.begin()), projectionColumn)
+                    .contains (juce::String (loss.detail));
+        }
+        t.check (exactRows && host->projectGuerreroEventsForTest() == 2,
+                 "UPIC loss table: the Lab previews exact event and second-layer losses for the host page");
+
+        auto cappedProjection = upic::projectCompositionEvents (projectedScore, host->pageForTest().durationSec,
+                                                               std::nullopt, 1);
+        const compositionlab::UpicProjectionLossPreview capPreview {2, std::move (cappedProjection.lossItems)};
+        const auto cappedDiff = compositionlab::buildExportLossDiff (projectedScore, &capPreview);
+        t.check (cappedProjection.capacitySkipped == 2 && cappedDiff.upicPageNumber == 2
+                 && ! cappedDiff.rows.empty()
+                 && cappedDiff.rows.front().cells[(size_t) projectionColumn] == "2 tone(s) omitted: Page arc limit",
+                 "UPIC loss table: a chord that cannot fit shows the full count in its score row");
+
         doc.setComposition (simple);
         panel.refreshLossDiff();
         t.check (panel.lossTableRowCountForTest() == 0

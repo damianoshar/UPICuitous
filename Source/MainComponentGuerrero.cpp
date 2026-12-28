@@ -1226,6 +1226,13 @@ void MainComponent::showLabWorkspace()
         // Phase 4: lab Play/Stop is served by the host's own audio callback;
         // the lab never constructs a second audio device here.
         auto& labUi = labWorkspace->labComponent();
+        labUi.setUpicProjectionLossPreview ([this] (const guerrero::Composition& composition)
+        {
+            const auto& page = curPage();
+            auto projected = upic::projectCompositionEvents (
+                composition, page.durationSec, std::nullopt, remainingPageArcs (page.arcs.size()));
+            return compositionlab::UpicProjectionLossPreview {currentPage + 1, std::move (projected.lossItems)};
+        });
         labUi.onCompositionTreeSelection = [this] (const auto& events)
         {
             std::set<std::pair<bool, std::uint64_t>> selectedEvents;

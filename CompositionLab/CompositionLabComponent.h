@@ -85,6 +85,8 @@ public:
     // setDocument it keeps the same document pointer; an empty document
     // leaves the start screen in place.
     void refreshFromDocument (bool reopenStation = false);
+    void setUpicProjectionLossPreview (
+        std::function<compositionlab::UpicProjectionLossPreview (const guerrero::Composition&)> preview);
 
     void loadDocument (const juce::File& file);
     void showStartScreen();

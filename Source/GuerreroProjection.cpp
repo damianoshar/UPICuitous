@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <unordered_set>
 
 namespace upic
 {
@@ -321,6 +322,23 @@ GuerreroProjectionResult projectCompositionEvents (
         return result;
     }
 
+    // Score events only store a fixed dynamic level. A linked curve can
+    // retain a changing amplitude profile that the event arc does not carry.
+    std::unordered_set<guerrero::CurveId> changingAmplitude;
+    auto collectContours = [&changingAmplitude] (const auto& curves)
+    {
+        for (const auto& curve : curves)
+            if (curve.knots.size() >= 2
+                && std::any_of (curve.knots.begin() + 1, curve.knots.end(), [&curve] (const auto& knot)
+                {
+                    return std::abs (knot.amplitude - curve.knots.front().amplitude) > 1e-9;
+                }))
+                changingAmplitude.insert (curve.id);
+    };
+    collectContours (composition.envelopes);
+    collectContours (composition.seeds);
+    collectContours (composition.threads);
+
     double furthest = 0.0;
     std::string conversionError;
 
@@ -406,6 +424,11 @@ GuerreroProjectionResult projectCompositionEvents (
             report ("articulation", "Articulation omitted");
         if (event.flags != 0)
             report ("flags", "Event flags omitted");
+        if (event.notationFlags != 0)
+            report ("notation", "Written notation flags omitted");
+        if (event.sourceCurveId != guerrero::kInvalidId
+            && changingAmplitude.count (event.sourceCurveId) != 0)
+            report ("contour", "Linked source curve amplitude contour omitted");
 
         const float pressure = (float) std::clamp (event.dynamics, 0.0, 1.0);
         auto projectTone = [&] (const guerrero::QuarterTonePitch& pitch)

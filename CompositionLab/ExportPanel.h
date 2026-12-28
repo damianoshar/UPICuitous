@@ -10,7 +10,9 @@
 #include "guerrero/core/Types.h"
 
 #include <array>
+#include <functional>
 #include <memory>
+#include <optional>
 #include <vector>
 
 namespace compositionlab
@@ -24,10 +26,17 @@ enum class ExportLossColumn : int
     MidiQuarterTone,
     MusicXml,
     Handoff,
+    UpicProjection,
     Count
 };
 
-constexpr int kExportLossColumnCount = 5;
+constexpr int kExportLossColumnCount = (int) ExportLossColumn::Count;
+
+struct UpicProjectionLossPreview
+{
+    int pageNumber = 0;
+    std::vector<guerrero::ExportLossItem> items;
+};
 
 // One row of the loss diff: either one event (primary or second layer) or a
 // document-level row (eventId == 0) for whole-document features a format
@@ -52,12 +61,14 @@ struct ExportLossDiff
     int midiQuarterToneLossItems = 0;
     int musicXmlLossItems = 0;
     bool handoffLossless = true;
+    std::optional<int> upicPageNumber;
 };
 
 // Build the diff directly from the engine's structured loss lists: MIDI
 // format 0, MIDI quarter-tone mode and MusicXML. The handoff column is the
 // lossless V8 document. The summary states the MIDI format-2 decision.
-ExportLossDiff buildExportLossDiff (const guerrero::Composition& composition);
+ExportLossDiff buildExportLossDiff (const guerrero::Composition& composition,
+                                   const UpicProjectionLossPreview* upicPreview = nullptr);
 
 juce::String exportLossColumnName (int column);
 
@@ -70,6 +81,8 @@ public:
     ~ExportPanel() override;
 
     void setComposition (guerrero::Composition* composition);
+    std::function<compositionlab::UpicProjectionLossPreview (const guerrero::Composition&)>
+        getUpicProjectionLossPreview;
 
     void resized() override;
     void paint (juce::Graphics& g) override;
@@ -97,6 +110,7 @@ private:
     void revealHandoff();
     void copyHandoffPath();
     void updateLossTableSize();
+    void showLossRow (int index);
     void setReport (const juce::String& text);
     juce::File defaultHandoffFile() const;
 

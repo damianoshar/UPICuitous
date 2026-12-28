@@ -1438,6 +1438,12 @@ void CompositionLabComponent::applyStationExtra (const juce::String& name)
         stationPanel.applyPerspectiveExtra();
 }
 
+void CompositionLabComponent::setUpicProjectionLossPreview (
+    std::function<compositionlab::UpicProjectionLossPreview (const guerrero::Composition&)> preview)
+{
+    exportPanel.getUpicProjectionLossPreview = std::move (preview);
+}
+
 void CompositionLabComponent::selectTab (int index)
 {
     tabs.setCurrentTabIndex (

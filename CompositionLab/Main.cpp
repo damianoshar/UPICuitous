@@ -3784,6 +3784,12 @@ public:
             chord.dynamics = 0.6;
             chord.articulation = 1;
             chord.flags = 1;
+            EnvelopeCurve generatingCurve;
+            generatingCurve.id = 42;
+            generatingCurve.knots = {{0.0, std::log2 (440.0), 0.2, 0},
+                                     {1.0, std::log2 (440.0), 0.8, 0}};
+            score.envelopes.push_back (generatingCurve);
+            chord.sourceCurveId = generatingCurve.id;
             score.events.push_back (chord);
             auto layerNote = chord;
             layerNote.pitch = QuarterTonePitch {100};
@@ -3791,13 +3797,14 @@ public:
             layerNote.duration = {2, 1};
             layerNote.articulation = 0;
             layerNote.flags = 0;
+            layerNote.sourceCurveId = kInvalidId;
             score.secondLayer.push_back (layerNote);
 
             const auto schedule = upic::buildGuerreroSchedule (score, {48000.0});
             const auto projected = upic::projectCompositionEvents (score, 8.0);
             bool ok = schedule.success && schedule.commands.size() == 8
                 && projected.success && projected.arcs.size() == 4 && projected.projectedNotes == 4
-                && projected.lossItems.size() == 2;
+                && projected.lossItems.size() == 3;
             const QuarterTonePitch pitches[] = {{80}, {88}, {94}, {100}};
             for (std::size_t tone = 0; ok && tone < 4; ++tone)
             {
@@ -3827,6 +3834,8 @@ public:
             ok = ok && projected.lossItems[0].eventId == chord.id
                 && ! projected.lossItems[0].secondLayer && projected.lossItems[0].kind == "articulation"
                 && projected.lossItems[1].kind == "flags"
+                && projected.lossItems[2].kind == "contour"
+                && projected.lossItems[2].eventId == chord.id
                 && partial.success && partial.capacitySkipped == 3 && partial.skipped == 3
                 && partial.arcs.size() == 1 && partial.arcs.front().documentBinding.sourceIsSecondLayer
                 && partial.lossItems.size() == 1 && partial.lossItems[0].kind == "capacity"
@@ -3836,7 +3845,8 @@ public:
                 && ! refused.success && refused.commands.empty()
                 && refused.error.find ("event 7") != std::string::npos;
             std::cout << (ok ? "Chord projection: per-tone playback and arcs, source layers and capacity losses"
-                             : "FAIL chord projection or playback schedule") << '\n';
+                             : "FAIL chord projection or playback schedule")
+                      << ' ' << schedule.error << ' ' << projected.error << '\n';
             setApplicationReturnValue (ok ? 0 : 1);
             quit();
             return;
@@ -6514,7 +6524,7 @@ private:
                    && exportPanel.lossTableRowCountForTest() == (int) expected.rows.size(),
                "the export viewport loads both layers' loss rows");
         const char* headers[] = {"Event", "MIDI", "MIDI q.t.", "MusicXML", "Handoff"};
-        for (int column = 0; column < compositionlab::kExportLossColumnCount; ++column)
+        for (int column = 0; column < (int) std::size (headers); ++column)
         {
             check (exportPanel.lossTableHeaderForTest (column) == headers[column], "the export column is labelled correctly");
             for (size_t row = 0; row < expected.rows.size(); ++row)
@@ -6528,7 +6538,7 @@ private:
             const auto image = table->createComponentSnapshot (table->getLocalBounds(), true, 1.0f, renderer);
             juce::Image reference (juce::Image::ARGB, image.getWidth(), image.getHeight(), true, renderer);
             for (size_t row = 0; row < expected.rows.size(); ++row)
-                for (int col = 0; col < compositionlab::kExportLossColumnCount; ++col)
+                for (int col = 0; col < (int) std::size (headers); ++col)
             {
                 const auto bounds = exportPanel.lossTableCellBoundsForTest ((int) row, col);
                 const auto& text = expected.rows[row].cells[(size_t) col];
