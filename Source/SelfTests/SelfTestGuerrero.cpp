@@ -4461,6 +4461,31 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
         t.check (workbench.undoEdit (polishError),
                  "Guerrero workbench: the send undoes", polishError);
 
+        // U11 on the real picker rather than on a synthetic one: the thread box is
+        // named by its own tooltip, and it is *choosing* a thread that gives the
+        // preview button its words. That choice is also the one line the branch
+        // and upstream both assign, so these rows are what makes a merge that
+        // drops this side fail here instead of passing quietly.
+        auto& threadBox = workbench.threadBoxForTest();
+        auto& previewButton = workbench.previewButtonForTest();
+        t.check (upic::a11y::nameFor (threadBox) == "Thread"
+                     && threadBox.getTooltip().containsIgnoreCase ("grid")
+                     && threadBox.getTooltip().containsIgnoreCase ("yacente"),
+                 "Guerrero workbench: the thread picker is named by what it picks",
+                 upic::a11y::nameFor (threadBox) + " / "
+                     + threadBox.getTooltip().fromFirstOccurrenceOf ("\n", false, false));
+
+        const int lastThread = threadBox.getNumItems() - 1;
+        const auto previewBefore = previewButton.getTooltip();
+        threadBox.setSelectedItemIndex (lastThread, juce::sendNotificationSync);
+        const auto previewAfter = previewButton.getTooltip();
+        t.check (lastThread > 0 && previewAfter.isNotEmpty()
+                     && previewAfter != previewBefore
+                     && previewAfter.containsIgnoreCase ("thread"),
+                 "Guerrero workbench: choosing a thread re-titles the preview",
+                 previewBefore + " -> " + previewAfter);
+        threadBox.setSelectedItemIndex (0, juce::dontSendNotification);
+
         workbench.setTab (0);
         t.check (workbench.curvePreviewBounds().getWidth() > 0
                      && workbench.curvePreviewBounds().getHeight() > 0,
