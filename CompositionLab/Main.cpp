@@ -6000,6 +6000,13 @@ private:
         note.startTime = {2, 1};
         note.pitch = QuarterTonePitch {89};
         score.secondLayer.push_back (note);
+        Segmentation segment;
+        segment.id = 1;
+        segment.sourceStart = {0, 1};
+        segment.sourceDuration = {1, 1};
+        segment.destinationStart = {2, 1};
+        segment.destinationDuration = {1, 1};
+        score.segmentations.push_back (segment);
 
         upic::GuerreroDocument document;
         document.setComposition (score);
@@ -6046,6 +6053,26 @@ private:
                "choosing a destination voice disables sequential voice remapping");
 
         auto& view = lab->scoreViewForTest();
+        auto* segments = dynamic_cast<juce::ToggleButton*> (findLabButton (*lab, "Segments"));
+        check (segments != nullptr && segments->getToggleState(), "the Segments switch starts enabled");
+        if (segments != nullptr)
+        {
+            const auto render = [&view] { return view.createComponentSnapshot (view.getLocalBounds()); };
+            const auto shown = render();
+            segments->setToggleState (false, juce::sendNotificationSync);
+            const auto hidden = render();
+            segments->setToggleState (true, juce::sendNotificationSync);
+            const auto restored = render();
+            bool changed = false;
+            bool matches = true;
+            for (int y = 0; y < std::min (40, shown.getHeight()); ++y)
+                for (int x = 0; x < shown.getWidth(); ++x)
+                {
+                    changed = changed || shown.getPixelAt (x, y) != hidden.getPixelAt (x, y);
+                    matches = matches && shown.getPixelAt (x, y) == restored.getPixelAt (x, y);
+                }
+            check (changed && matches, "the Segments switch hides and restores the painted bands");
+        }
         auto* layer = dynamic_cast<juce::ToggleButton*> (findLabButton (*lab, "2nd layer"));
         check (layer != nullptr, "the score toolbar shows the second-layer switch");
         if (layer != nullptr)
