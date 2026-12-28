@@ -690,6 +690,7 @@ public:
                      const std::string& drawingError)
     {
         model.points.reserve (drawing.segments.size() * 2);
+        branches.reserve (drawing.segments.size());
         for (const auto& segment : drawing.segments)
         {
             guerrero::station::StationPoint point;
@@ -698,8 +699,25 @@ public:
             model.points.push_back (point);
             point.position = segment.to;
             model.points.push_back (point);
+            branches.push_back (segment.branch);
         }
         shape.setSegmentModel (&model);
+        coordinates.setTitle ("L-system segment coordinates");
+        shape.onSegmentHover = [this] (const auto& hit)
+        {
+            if (! hit)
+            {
+                coordinates.setText ({}, juce::dontSendNotification);
+                return;
+            }
+            const auto& p = hit->position;
+            coordinates.setText ("X " + juce::String (p.x, 4)
+                + "   Y " + juce::String (p.y, 4) + "   Z " + juce::String (p.z, 4)
+                + "   ·   Branch " + juce::String (static_cast<juce::int64> (branches[hit->index]))
+                + "   ·   Material " + juce::String (static_cast<int> (model.points[2 * hit->index].materialId)),
+                juce::dontSendNotification);
+        };
+        addChildComponent (coordinates);
         shape.onRotate = [this] (double yaw, double pitch)
         {
             shape.setViewAngles (shape.getViewYawDegrees() + yaw, shape.getViewPitchDegrees() + pitch);
@@ -753,6 +771,7 @@ public:
         controls.removeFromLeft (8);
         resetView.setBounds (controls.removeFromLeft (104));
         summary.setBounds (bounds.removeFromBottom (25));
+        coordinates.setBounds (bounds.removeFromBottom (24));
         shape.setBounds (bounds);
         expandedText.setBounds (bounds.reduced (0, 4));
     }
@@ -763,6 +782,7 @@ private:
         const auto perspective = shape.getAxisView() == Station3DView::AxisView::Arbitrary;
         shape.setViewAngles (perspective ? 28.0 : 0.0, perspective ? 22.0 : 0.0);
         shape.resetView();
+        coordinates.setText ({}, juce::dontSendNotification);
     }
 
     void updateView()
@@ -771,15 +791,19 @@ private:
         shape.setVisible (drawing);
         plane.setVisible (drawing);
         resetView.setVisible (drawing);
+        coordinates.setVisible (drawing);
+        coordinates.setText ({}, juce::dontSendNotification);
         expandedText.setVisible (! drawing);
     }
 
     guerrero::station::StationModel model;
+    std::vector<std::int64_t> branches;
     Station3DView shape;
     juce::TextEditor expandedText;
     juce::ComboBox viewChoice, plane;
     juce::TextButton resetView {"Reset view"};
     juce::Label summary;
+    juce::Label coordinates;
 };
 
 class ImageContourView final : public juce::Component

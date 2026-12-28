@@ -53,6 +53,36 @@ void Station3DView::setSegmentModel (const guerrero::station::StationModel* newM
     repaint();
 }
 
+std::optional<Station3DView::SegmentHit> Station3DView::segmentAt (juce::Point<float> screen) const
+{
+    if (! drawSegments || model == nullptr || ! getLocalBounds().toFloat().reduced (6).contains (screen))
+        return std::nullopt;
+    const auto frame = projectionFrame();
+    float bestDistanceSquared = 8.0f * 8.0f;
+    std::optional<SegmentHit> hit;
+    for (size_t i = 1; i < model->points.size(); i += 2)
+    {
+        const auto& from = model->points[i - 1].position;
+        const auto& to = model->points[i].position;
+        const auto a = projectedPoint (frame, from);
+        const auto delta = projectedPoint (frame, to) - a;
+        const auto offset = screen - a;
+        const auto lengthSquared = delta.x * delta.x + delta.y * delta.y;
+        const auto t = lengthSquared > 0.0f
+            ? std::clamp ((offset.x * delta.x + offset.y * delta.y) / lengthSquared, 0.0f, 1.0f) : 0.0f;
+        const auto distance = offset - delta * t;
+        const auto distanceSquared = distance.x * distance.x + distance.y * distance.y;
+        if (distanceSquared < bestDistanceSquared)
+        {
+            bestDistanceSquared = distanceSquared;
+            hit = SegmentHit {i / 2, {from.x + t * (to.x - from.x),
+                                     from.y + t * (to.y - from.y),
+                                     from.z + t * (to.z - from.z)}};
+        }
+    }
+    return hit;
+}
+
 void Station3DView::setAxisView (AxisView view)
 {
     axisView = view;
@@ -389,6 +419,18 @@ void Station3DView::paint (juce::Graphics& g)
                 juce::Justification::centredRight, false);
 }
 
+void Station3DView::mouseMove (const juce::MouseEvent& e)
+{
+    if (onSegmentHover)
+        onSegmentHover (segmentAt (e.position));
+}
+
+void Station3DView::mouseExit (const juce::MouseEvent&)
+{
+    if (onSegmentHover)
+        onSegmentHover (std::nullopt);
+}
+
 void Station3DView::mouseDown (const juce::MouseEvent& e)
 {
     pointerDown (e.source.getIndex(), e.getPosition().toFloat(), e.mods,
@@ -397,12 +439,15 @@ void Station3DView::mouseDown (const juce::MouseEvent& e)
 
 void Station3DView::mouseDrag (const juce::MouseEvent& e)
 {
+    if (onSegmentHover)
+        onSegmentHover (std::nullopt);
     pointerMove (e.source.getIndex(), e.getPosition().toFloat());
 }
 
 void Station3DView::mouseUp (const juce::MouseEvent& e)
 {
     pointerUp (e.source.getIndex(), e.getPosition().toFloat());
+    mouseMove (e);
 }
 
 void Station3DView::mouseDoubleClick (const juce::MouseEvent&)
@@ -410,7 +455,7 @@ void Station3DView::mouseDoubleClick (const juce::MouseEvent&)
     resetView();
 }
 
-void Station3DView::mouseWheelMove (const juce::MouseEvent&,
+void Station3DView::mouseWheelMove (const juce::MouseEvent& e,
                                     const juce::MouseWheelDetails& wheel)
 {
     if (model == nullptr || model->points.empty())
@@ -419,6 +464,7 @@ void Station3DView::mouseWheelMove (const juce::MouseEvent&,
     if (std::abs (amount) < 1.0e-6)
         return;
     setZoom (viewZoom * (amount > 0.0 ? 1.15 : 1.0 / 1.15));
+    mouseMove (e);
 }
 
 void Station3DView::pointerDown (int pointerIndex, juce::Point<float> pos,

@@ -2381,6 +2381,7 @@ public:
                 juce::ComboBox* choice = nullptr;
                 juce::ComboBox* plane = nullptr;
                 juce::TextEditor* text = nullptr;
+                juce::Label* coordinates = nullptr;
                 for (auto* child : dialog->getContentComponent()->getChildren())
                 {
                     if (auto* stationView = dynamic_cast<Station3DView*> (child)) shape = stationView;
@@ -2390,8 +2391,12 @@ public:
                         if (box->getTitle() == "L-system drawing plane") plane = box;
                     }
                     if (auto* editor = dynamic_cast<juce::TextEditor*> (child)) text = editor;
+                    if (auto* label = dynamic_cast<juce::Label*> (child);
+                        label != nullptr && label->getTitle() == "L-system segment coordinates")
+                        coordinates = label;
                 }
-                drawingOk = drawingOk && shape != nullptr && plane != nullptr && choice != nullptr && text != nullptr;
+                drawingOk = drawingOk && shape != nullptr && plane != nullptr && choice != nullptr
+                    && text != nullptr && coordinates != nullptr;
                 if (drawingOk)
                 {
                     plane->setSelectedId (2, juce::sendNotificationSync);
@@ -2404,6 +2409,21 @@ public:
                     drawingOk = shape->isVisible() && ! text->isVisible()
                         && shape->getAxisView() == Station3DView::AxisView::XZ
                         && inkAt (0.05) == inkAt (0.25) && inkAt (0.05) != inkAt (0.15);
+                    const auto hover = [&] (double z)
+                    {
+                        const auto pixel = shape->projectPointForTest ({0.0, 0.0, z});
+                        const auto now = juce::Time::getCurrentTime();
+                        shape->mouseMove (juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(),
+                            pixel, {}, 0, 0, 0, 0, 0, shape, shape, now, pixel, now, 0, false));
+                        return coordinates->getText();
+                    };
+                    const auto first = hover (0.05);
+                    drawingOk = drawingOk && first.contains ("Z 0.0500")
+                        && first.contains ("Branch 0") && first.contains ("Material 0")
+                        && hover (0.15).isEmpty();
+                    shape->setZoom (1.5);
+                    shape->setPan ({10.0f, 4.0f});
+                    drawingOk = drawingOk && hover (0.2).contains ("Z 0.2000");
                     choice->setSelectedId (2, juce::sendNotificationSync);
                     drawingOk = drawingOk && text->isVisible() && text->isReadOnly()
                         && text->getText() == "FfF" && ! shape->isVisible();
@@ -2411,7 +2431,7 @@ public:
                 dialog->exitModalState (0);
             }
             if (! drawingOk || panel.previewHashForTest() != previewHash)
-                std::cout << "FAIL L-system work view, silent gap or expanded text\n";
+                std::cout << "FAIL L-system work view, coordinates, silent gap or expanded text\n";
             ok = ok && drawingOk && panel.previewHashForTest() == previewHash;
 
             Station3DPanel station;
