@@ -719,6 +719,73 @@ guerrero::generator::GeneratorResult generateVisibleSpectrum (
     return guerrero::generator::SpectraToPitchGenerator().generate (params, 0);
 }
 
+class LSystemMaterialPicker final : public juce::Component
+{
+public:
+    LSystemMaterialPicker (const juce::StringArray& selected,
+                           std::function<void (const juce::StringArray&)> apply)
+    {
+        std::set<int> active;
+        for (const auto& entry : selected)
+            if (entry.isNotEmpty() && entry.length() <= 9 && entry.containsOnly ("0123456789"))
+                active.insert (entry.getIntValue());
+        hint.setText ("Select materials to keep. An empty selection keeps all materials.", juce::dontSendNotification);
+        addAndMakeVisible (hint);
+        for (size_t i = 0; i < swatches.size(); ++i)
+        {
+            auto& button = swatches[i];
+            const auto id = (int) i;
+            const auto colour = compositionlab::materialColour (id);
+            button.setButtonText (juce::String (id));
+            button.setTitle ("Material " + juce::String (id));
+            button.setClickingTogglesState (true);
+            button.setColour (juce::TextButton::buttonColourId, colour.interpolatedWith (juce::Colour (0xff171b24), 0.62f));
+            button.setColour (juce::TextButton::buttonOnColourId, colour);
+            button.setColour (juce::TextButton::textColourOffId, juce::Colours::white);
+            button.setColour (juce::TextButton::textColourOnId, colour.contrasting());
+            button.setToggleState (active.count (id) != 0, juce::dontSendNotification);
+            addAndMakeVisible (button);
+        }
+        clearButton.onClick = [this]
+        {
+            for (auto& swatch : swatches)
+                swatch.setToggleState (false, juce::dontSendNotification);
+        };
+        applyButton.onClick = [this, apply = std::move (apply)]
+        {
+            juce::StringArray activeIds;
+            for (const auto& swatch : swatches)
+                if (swatch.getToggleState())
+                    activeIds.add (swatch.getButtonText());
+            apply (activeIds);
+            if (auto* dialog = findParentComponentOfClass<juce::DialogWindow>())
+                dialog->exitModalState (1);
+        };
+        addAndMakeVisible (clearButton);
+        addAndMakeVisible (applyButton);
+    }
+
+    void resized() override
+    {
+        auto area = getLocalBounds().reduced (8);
+        hint.setBounds (area.removeFromTop (28));
+        auto actions = area.removeFromBottom (30);
+        applyButton.setBounds (actions.removeFromRight (84).reduced (2, 1));
+        clearButton.setBounds (actions.removeFromRight (116).reduced (2, 1));
+        const auto width = area.getWidth() / 16;
+        const auto height = area.getHeight() / 16;
+        for (int i = 0; i < (int) swatches.size(); ++i)
+            swatches[(size_t) i].setBounds (area.getX() + i % 16 * width, area.getY() + i / 16 * height,
+                                           width - 2, height - 2);
+    }
+
+private:
+    std::array<juce::TextButton, 256> swatches;
+    juce::TextButton clearButton {"Clear selection"};
+    juce::TextButton applyButton {"Apply"};
+    juce::Label hint;
+};
+
 class TerritoryPicker final : public juce::Component
 {
 public:
@@ -2304,6 +2371,12 @@ void GeneratorLabPanel::rebuildForGenerator()
                     requestPreview();
             };
             content.addAndMakeVisible (*row.list);
+            if (spec.key == "lsystemMaterialFilter")
+            {
+                row.browse = std::make_unique<juce::TextButton> ("Material palette...");
+                row.browse->onClick = [this] { showLSystemMaterialPicker(); };
+                content.addAndMakeVisible (*row.browse);
+            }
         }
         else if (row.isText)
         {
@@ -2582,9 +2655,11 @@ void GeneratorLabPanel::layoutRows()
         row.bounds = juce::Rectangle<int> (2, y, width - 4, height);
         if (row.list != nullptr)
         {
+            auto heading = row.bounds.withHeight (16);
+            if (row.browse != nullptr)
+                row.browse->setBounds (heading.removeFromRight (116));
             if (row.label != nullptr)
-                row.label->setBounds (row.bounds.getX(), row.bounds.getY(),
-                                      row.bounds.getWidth(), 16);
+                row.label->setBounds (heading);
             row.list->setBounds (row.bounds.getX(), row.bounds.getY() + 18,
                                  row.bounds.getWidth(), height - 18);
             y += height + 4;
@@ -3077,6 +3152,26 @@ void GeneratorLabPanel::showLSystemWork()
     options.escapeKeyTriggersCloseButton = true;
     options.useNativeTitleBar = true;
     options.resizable = true;
+    options.launchAsync();
+}
+
+void GeneratorLabPanel::showLSystemMaterialPicker()
+{
+    const auto selected = splitListItems (juce::String (collectParams().at ("lsystemMaterialFilter").text), ',');
+    const auto safe = juce::Component::SafePointer<GeneratorLabPanel> (this);
+    auto picker = std::make_unique<LSystemMaterialPicker> (selected, [safe] (const auto& active)
+    {
+        if (safe != nullptr && safe->selectedId() == "l-system")
+            safe->setParameterList ("lsystemMaterialFilter", active);
+    });
+    picker->setSize (592, 448);
+    juce::DialogWindow::LaunchOptions options;
+    options.content.setOwned (picker.release());
+    options.dialogTitle = "L-system material filter";
+    options.componentToCentreAround = this;
+    options.escapeKeyTriggersCloseButton = true;
+    options.useNativeTitleBar = true;
+    options.resizable = false;
     options.launchAsync();
 }
 

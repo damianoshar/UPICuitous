@@ -161,6 +161,7 @@ private:
     void showGrammarModels();
     bool loadGrammarPreset (bool example);
     void showLSystemWork();
+    void showLSystemMaterialPicker();
     void showGeneratorSettingsMenu();
     void chooseGeneratorSettingsFile (bool save);
     bool saveGeneratorSettings (const juce::File& file);

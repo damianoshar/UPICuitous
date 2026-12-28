@@ -2865,7 +2865,65 @@ public:
                  && panel.setParameterList ("lsystemMaterialFilter", {"67"})
                  && panel.previewEvents() != nullptr && panel.previewEvents()->size() == 1
                  && panel.previewEvents()->front().materialId == 67;
-            ok = ok && panel.setParameterList ("lsystemMaterialFilter", {})
+
+            const auto openPalette = [&]() -> juce::DialogWindow*
+            {
+                if (auto* button = findLabButton (panel, "Material palette..."))
+                    button->onClick();
+                return dynamic_cast<juce::DialogWindow*> (
+                    juce::ModalComponentManager::getInstance()->getModalComponent (0));
+            };
+            const auto chooseMaterial = [&] (bool apply)
+            {
+                auto* dialog = openPalette();
+                if (dialog == nullptr)
+                    return false;
+                auto& palette = *dialog->getContentComponent();
+                auto* first = findLabButton (palette, "45");
+                auto* second = findLabButton (palette, "67");
+                auto* applyButton = findLabButton (palette, "Apply");
+                const bool valid = first != nullptr && second != nullptr && applyButton != nullptr
+                    && ! first->getToggleState() && second->getToggleState();
+                if (valid)
+                {
+                    second->setToggleState (false, juce::dontSendNotification);
+                    first->setToggleState (true, juce::dontSendNotification);
+                }
+                if (valid && apply)
+                    applyButton->onClick();
+                else
+                    dialog->exitModalState (0);
+                return valid;
+            };
+            bool paletteOk = chooseMaterial (false)
+                && panel.getParameterListForTest ("lsystemMaterialFilter") == juce::StringArray {"67"}
+                && chooseMaterial (true)
+                && panel.getParameterListForTest ("lsystemMaterialFilter") == juce::StringArray {"45"}
+                && panel.previewEvents() != nullptr && panel.previewEvents()->size() == 1
+                && panel.previewEvents()->front().materialId == 45;
+            if (auto* dialog = openPalette())
+            {
+                auto& palette = *dialog->getContentComponent();
+                auto* clear = findLabButton (palette, "Clear selection");
+                auto* applyButton = findLabButton (palette, "Apply");
+                if (clear != nullptr && applyButton != nullptr)
+                {
+                    clear->onClick();
+                    applyButton->onClick();
+                }
+                else
+                {
+                    dialog->exitModalState (0);
+                    paletteOk = false;
+                }
+            }
+            else
+                paletteOk = false;
+            paletteOk = paletteOk && panel.getParameterListForTest ("lsystemMaterialFilter").isEmpty();
+            if (! paletteOk)
+                std::cout << "FAIL L-system material palette selection, cancellation or clear\n";
+
+            ok = ok && paletteOk
                 && panel.setParameterChoice ("lsystemOutput", "point-cloud")
                 && panel.setParameterNumber ("lsystemFillPoints", 1);
             const auto* colored = panel.preview();
