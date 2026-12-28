@@ -2914,6 +2914,38 @@ void upic::runGuerreroScheduleChecks (SelfTest& t)
                  "Gendyn renderer: stop silences the backend path");
     }
 
+    {
+        constexpr int sampleCount = 256;
+        constexpr double rate = 8000.0;
+        std::vector<float> forward (4096, 0.5f), reverse (4096, -0.5f);
+        upic::GuerreroScheduleSnapshot live;
+        live.generation = 1;
+        live.material.mode = 2;
+        live.material.refFreq = 220.0;
+        live.commands = {{0, 4096, upic::GuerreroCommandKind::NoteOn, 1, 1, 220.0, 1.0f}};
+
+        auto renderer = std::make_unique<upic::GuerreroEventRenderer>();
+        renderer->prepare (rate);
+        std::array<float, sampleCount> output {};
+        const auto mode = upic::LiveShifter::Mode::tape;
+        const upic::LiveInputView input {forward.data(), forward.data(), (int) forward.size(), 4096, false};
+        const bool produced = renderer->render (&live, nullptr, true, sampleCount,
+                                                output.data(), nullptr, input, mode);
+        const auto forwardSample = output.back();
+        output.fill (0.0f);
+        const upic::LiveInputView reversed {reverse.data(), reverse.data(), (int) reverse.size(), 4096, true};
+        const bool reversedProduced = renderer->render (&live, nullptr, true, sampleCount,
+                                                        output.data(), nullptr, reversed, mode);
+        t.check (produced && reversedProduced && std::abs (forwardSample - 0.1f) < 1e-6f
+                     && std::abs (output.back() + 0.1f) < 1e-6f,
+                 "Scheduled Live: the note follows the selected forward and reversed input");
+        output.fill (0.0f);
+        const bool missingProduced = renderer->render (&live, nullptr, true, sampleCount,
+                                                       output.data(), nullptr);
+        t.check (! missingProduced && std::all_of (output.begin(), output.end(), [] (float x) { return x == 0.0f; }),
+                 "Scheduled Live: disconnected input is silent");
+    }
+
     // P0.2j: the event PM voice plays the host's own chain - 2 OR 4
     // operators, the host's depth convention (radians of phase deviation)
     // and the host's index envelope - not a 2-op approximation. The checks
@@ -4049,6 +4081,21 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
                              && restored->voiceMaterials[0].material.mode == 3
                              && restored->voiceMaterials[1].material.mode == 0,
                          "Guerrero voice material: saving and opening the piece restores both scheduled materials");
+                auto* liveTab = findButton (*host, "Live");
+                if (liveTab != nullptr)
+                {
+                    liveTab->onClick();
+                    lab.selectVoiceRowForTest (0);
+                    assign->onClick();
+                }
+                const auto voiceBindings = host->pieceToVar().getProperty ("guerreroVoiceMaterials", {});
+                const auto* rows = voiceBindings.getArray();
+                t.check (liveTab != nullptr && rows != nullptr && rows->size() == 2
+                             && (int) rows->getReference (0).getProperty ("mode", -1) == 2
+                             && host->loadFromVar (host->pieceToVar())
+                             && (int) host->pieceToVar()["guerreroVoiceMaterials"][0]["mode"] == 2,
+                         "Scheduled Live: a Lab voice can capture Live and round-trip the assignment");
+
                 const auto attachment = juce::JSON::parse (file.getFile().loadFileAsString())
                     .getProperty ("guerreroComposition", {}).getProperty ("file", {}).toString();
                 if (attachment.startsWith ("guerrero-") && attachment.endsWith (".json"))

@@ -137,6 +137,8 @@ juce::String MainComponent::describeGuerreroVoiceMaterial (int voice) const
     const auto& material = found->second;
     if (material.mode == 1)
         return heading + "Sample " + juce::String (material.sampleId);
+    if (material.mode == 2)
+        return heading + "Live input";
     if (material.mode == 3)
         return heading + "PM · " + juce::String (material.pmOps) + " operators";
     return heading + "Oscillator · wave " + juce::String (material.waveformId);
@@ -156,8 +158,6 @@ juce::String MainComponent::editGuerreroVoiceMaterial (int voice, bool capture)
             return "This piece has no free voice material slots.";
 
         material = currentGuerreroMaterial();
-        if (material.mode == 2)
-            return "Live input is unavailable for Performance score voices.";
         if (material.mode == 1)
         {
             const juce::ScopedLock l (dataLock);
@@ -183,8 +183,9 @@ juce::String MainComponent::editGuerreroVoiceMaterial (int voice, bool capture)
     return {};
 }
 
-void MainComponent::publishGuerreroSchedule()
+bool MainComponent::publishGuerreroSchedule()
 {
+    bool usesLiveInput = false;
     auto* snapshot = new upic::GuerreroScheduleSnapshot();
     snapshot->generation = ++guerreroScheduleGeneration;
 
@@ -217,6 +218,13 @@ void MainComponent::publishGuerreroSchedule()
                 if (command.kind != upic::GuerreroCommandKind::NoteOn)
                     continue;
 
+                if (! usesLiveInput)
+                {
+                    const auto found = guerreroVoiceMaterials.find (command.voiceId);
+                    usesLiveInput = (found != guerreroVoiceMaterials.end() ? found->second.mode
+                                                                         : snapshot->material.mode) == 2;
+                }
+
                 upic::score_render::EventMarker marker;
                 marker.startSec = (double) command.sample / rate;
                 marker.endSec = (double) (command.sample + command.durationSamples) / rate;
@@ -232,6 +240,7 @@ void MainComponent::publishGuerreroSchedule()
 
     score.setGuerreroEventMarkers (std::move (markers));
     guerreroSchedulePublisher.publish (snapshot);
+    return usesLiveInput;
 }
 
 #if UPIC_ALLOW_TEST_HOOKS

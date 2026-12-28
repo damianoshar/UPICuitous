@@ -2299,7 +2299,7 @@ public:
     // composition. Called after a load and when Play starts. The audio thread
     // takes the immutable snapshot and renders it; this build runs on the
     // message thread.
-    void publishGuerreroSchedule();
+    bool publishGuerreroSchedule(); // true when a scheduled note uses Live input
 
     // P0.2j: the host material the Guerrero events are played with: the
     // current draw voice. The PM part carries the host's own chain - the

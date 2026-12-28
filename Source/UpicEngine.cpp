@@ -193,6 +193,15 @@ void UpicEngine::setLiveReverse(const float* ringA, const float* ringB, int size
         revActive = active;
     }
 
+upic::LiveInputView UpicEngine::liveInputView (bool reverse) const noexcept
+{
+    if (reverse && revActive && revRingA != nullptr && revRingSize >= 64)
+        return {revRingA, revRingB, revRingSize, revWriteEnd, true};
+    if (liveActive)
+        return {liveRingA, liveRingB, liveRingSize, liveWriteEnd, false};
+    return {};
+}
+
 void UpicEngine::setLivePitchMode(int mode)
 { livePitchMode.store(juce::jlimit(0, 2, mode)); }
 
@@ -1196,16 +1205,8 @@ void UpicEngine::renderLiveArc(const upic::Arc& arc, double playhead, int i0, in
         // the arc reads the reversed ring when it asks for it - or when the
         // global transport is reversing (v1.30: global reverse forces the
         // live input backwards too, independent of the per-arc Rev box)
-        const bool globalReverse = rate < 0.0;
-        const bool useRev = (globalReverse || arc.reversed) && revActive
-                            && revRingA != nullptr && revRingSize >= 64;
-        const float* ringA = useRev ? revRingA : liveRingA;
-        const float* ringB = useRev ? revRingB : liveRingB;
-        const int ringSize = useRev ? revRingSize : liveRingSize;
-        const long long ringEnd = useRev ? revWriteEnd : liveWriteEnd;
-        const bool ringActive = useRev ? revActive : liveActive;
-
-        if (! ringActive || ringA == nullptr || ringSize < 64) return;
+        const auto input = liveInputView (rate < 0.0 || arc.reversed);
+        if (! input.available()) return;
         const double arcStart = arc.startTime(), arcEnd = arc.endTime();
         const double ref = juce::jmax(1.0, arc.refFreq);
 
@@ -1221,7 +1222,7 @@ void UpicEngine::renderLiveArc(const upic::Arc& arc, double playhead, int i0, in
             // when the arc really plays through the vocoder
             ls.prepare(sampleRate, mode == 2);
             ls.setMode((upic::LiveShifter::Mode) mode);
-            ls.reset(ringEnd);
+            ls.reset(input.writeEnd);
         }
         auto& ls = slot->shifter;
         ls.setMode((upic::LiveShifter::Mode) mode); // the arc's own mode wins
@@ -1269,9 +1270,9 @@ void UpicEngine::renderLiveArc(const upic::Arc& arc, double playhead, int i0, in
             // head would see the same frame for the whole block (a
             // staircase) - the vocoder re-synthesises that as a buzz at the
             // block rate. The per-sample frame keeps the read continuous.
-            const std::int64_t frameNow = ringEnd - (std::int64_t) (i1 - n) - 1;
+            const std::int64_t frameNow = input.writeEnd - (std::int64_t) (i1 - n) - 1;
 
-            const float v = ls.next(ringA, ringB, ringSize, frameNow, ratio);
+            const float v = ls.next(input.left, input.right, input.size, frameNow, ratio);
 
             addToMix (n, v * env * edge * arc.intensity * arc.intensityAt(t) * g);
         }

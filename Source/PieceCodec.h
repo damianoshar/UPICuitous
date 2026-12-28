@@ -499,7 +499,7 @@ namespace upic
                 int voice = 0, mode = 0;
                 if (! guerreroio::readIntStrict (row, "voice", voice) || voice <= 0
                     || ! guerreroio::readIntStrict (row, "mode", mode)
-                    || (mode != 0 && mode != 1 && mode != 3))
+                    || mode < 0 || mode > 3)
                     continue;
                 m.guerreroVoiceMaterials.emplace (voice, voiceMaterialFromVar (row));
             }

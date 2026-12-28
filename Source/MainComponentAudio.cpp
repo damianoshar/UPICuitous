@@ -302,7 +302,7 @@ void MainComponent::startPlayback()
         // the audio thread only takes the finished snapshot. The event
         // renderer keeps the transport position, so a Play at 5 s does not
         // replay the composition's beat-zero notes.
-        publishGuerreroSchedule();
+        hasLive = publishGuerreroSchedule();
 #endif
 
         // Stopped: a fresh start.
@@ -336,7 +336,11 @@ void MainComponent::startPlayback()
 
     // Live arcs are silent without input: enable it on first playback.
     if (hasLive && ! inputEnabled)
-        ensureLiveInputFor([](bool){});
+        ensureLiveInputFor ([safe = juce::Component::SafePointer<MainComponent> (this)] (bool ready)
+        {
+            if (safe != nullptr && ! ready)
+                safe->flash ("Live material is silent without audio input");
+        });
     score.setPlaying(true);
     playBtn.setButtonText("Playing...");
 }
@@ -566,6 +570,27 @@ void MainComponent::getNextAudioBlock(const juce::AudioSourceChannelInfo& info)
     auto* const guerreroSchedule = guerreroSchedulePublisher.take (guerreroScheduleLive);
 #endif
     const bool mon = tapLiveInput(info);
+
+    // v1.5: publish the live input ring view for mode-2 (live input) arcs
+    const int revFrames = revBufFrames.load(std::memory_order_relaxed);
+    if (revFrames > 0 && revBuf[revPlayIdx].getNumSamples() >= revFrames)
+    {
+        // v1.20/1.21: the reverse - the shifter can read the frozen, mirrored
+        // segment instead of the live ring. The arc decides which one (the
+        // arc list's Rev box). v1.30: the capture runs continuously, so the
+        // global transport reverse can force the live input backwards even
+        // when the Live tab's Rev button is off.
+        const auto& play = revBuf[revPlayIdx];
+        engine.setLiveReverse(play.getReadPointer(0),
+                              play.getNumChannels() > 1 ? play.getReadPointer(1) : nullptr,
+                              revFrames, (long long) revPlayHead, liveTapActive);
+    }
+    else
+    {
+        engine.setLiveReverse(nullptr, nullptr, 0, 0, false);
+    }
+    engine.setLiveInput(liveRingA.data(), liveRingB.data(), liveRingSize,
+                        liveWritePos, liveTapActive);
     // v1.33.4 (M24): only the OUTPUT channels are cleared and written. A
     // host layout can have more input channels than output ones (stereo in,
     // mono out), and the extra input channels may be read-only memory - the
@@ -928,7 +953,10 @@ void MainComponent::getNextAudioBlock(const juce::AudioSourceChannelInfo& info)
             guerreroRenderer.seek (0.0);
 
         if (! dragMuted
-            && guerreroRenderer.render (guerreroSchedule, snap, playingAtStart, n, SL, SR))
+            && guerreroRenderer.render (guerreroSchedule, snap, playingAtStart, n, SL, SR,
+                                        engine.liveInputView (audioPlayRate < 0.0),
+                                        (upic::LiveShifter::Mode) engine.getLivePitchMode(),
+                                        engine.getLiveGrainMs()))
             rendered = true;
 #endif
     }
@@ -1330,27 +1358,6 @@ void MainComponent::renderScoreBlock(const ModelSnapshot& snap, float* SL, float
     // v1.33.4 (L14): the rate is handed down from the callback, which read
     // it once for the block (it crosses the thread boundary, so it is
     // atomic).
-
-    // v1.5: publish the live input ring view for mode-2 (live input) arcs
-    const int revFrames = revBufFrames.load(std::memory_order_relaxed);
-    if (revFrames > 0 && revBuf[revPlayIdx].getNumSamples() >= revFrames)
-    {
-        // v1.20/1.21: the reverse - the shifter can read the frozen, mirrored
-        // segment instead of the live ring. The arc decides which one (the
-        // arc list's Rev box). v1.30: the capture runs continuously, so the
-        // global transport reverse can force the live input backwards even
-        // when the Live tab's Rev button is off.
-        const auto& play = revBuf[revPlayIdx];
-        engine.setLiveReverse(play.getReadPointer(0),
-                              play.getNumChannels() > 1 ? play.getReadPointer(1) : nullptr,
-                              revFrames, (long long) revPlayHead, liveTapActive);
-    }
-    else
-    {
-        engine.setLiveReverse(nullptr, nullptr, 0, 0, false);
-    }
-    engine.setLiveInput(liveRingA.data(), liveRingB.data(), liveRingSize,
-                        liveWritePos, liveTapActive);
 
     const auto publishPlayhead = [this]
     { playheadPublished.store(audioPlayhead, std::memory_order_relaxed); };

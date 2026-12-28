@@ -53,10 +53,13 @@ void GuerreroEventRenderer::prepare (double rate)
     sampleRate = (rate > 0.0 && std::isfinite (rate)) ? rate : 44100.0;
     inverseSampleRate = 1.0 / sampleRate;
 
-    // The GENDYN pool is created here (message thread), never in render.
+    // Prepare per-voice DSP on the message thread, including vocoder memory.
     for (auto& voice : voices)
+    {
+        voice.liveShifter.prepare (sampleRate);
         voice.gendyn = gendynBackend != nullptr ? gendynBackend->create (sampleRate)
                                                 : nullptr;
+    }
 
     const double attackSamples = std::max (1.0, kAttackSeconds * sampleRate);
     const double releaseSamples = std::max (1.0, kReleaseSeconds * sampleRate);
@@ -191,6 +194,11 @@ void GuerreroEventRenderer::noteOn (const GuerreroCommand& command,
     target->samplePos = 0.0;
     target->sampleIncrement = 1.0;
     target->sampleReverse = false;
+    target->liveAnchored = false;
+    if (material.mode == 2)
+        target->liveRatio = std::clamp (std::clamp (command.frequencyHz, kMinFreq, kMaxFreq)
+                                        / std::max (1.0, material.refFreq),
+                                        kLiveMinRatio, kLiveMaxRatio);
     if (material.mode == 3)
     {
         target->pmVoice = {};
@@ -250,7 +258,10 @@ bool GuerreroEventRenderer::render (const GuerreroScheduleSnapshot* schedule,
                                     bool playing,
                                     int numSamples,
                                     float* left,
-                                    float* right)
+                                    float* right,
+                                    LiveInputView liveInput,
+                                    LiveShifter::Mode liveMode,
+                                    int liveGrainMs)
 {
     if (! playing)
     {
@@ -313,7 +324,11 @@ bool GuerreroEventRenderer::render (const GuerreroScheduleSnapshot* schedule,
     // back to the preview sine; the pointers stay valid while the snapshot is
     // live for this block.
     for (auto& voice : voices)
+    {
         resolveMaterial (voice, snapshot);
+        if (voice.active && voice.mode == 2)
+            voice.liveShifter.setGrainMs (liveGrainMs);
+    }
 
     bool produced = false;
 
@@ -324,8 +339,7 @@ bool GuerreroEventRenderer::render (const GuerreroScheduleSnapshot* schedule,
         {
             const auto& command = commands[commandIndex];
             if (command.kind == GuerreroCommandKind::NoteOn)
-                noteOn (command, materialForVoice (*schedule, command.voiceId),
-                        snapshot);
+                noteOn (command, materialForVoice (*schedule, command.voiceId), snapshot);
             else
                 noteOff (command);
             ++commandIndex;
@@ -392,6 +406,27 @@ bool GuerreroEventRenderer::render (const GuerreroScheduleSnapshot* schedule,
                     while (next < (double) start) next += (double) frames;
                     voice.samplePos = next;
                 }
+            }
+            else if (voice.mode == 2)
+            {
+                if (liveInput.available())
+                {
+                    const auto frame = liveInput.writeEnd - (numSamples - i);
+                    if (! voice.liveAnchored || voice.liveMode != liveMode
+                        || voice.liveReversed != liveInput.reversed)
+                    {
+                        voice.liveShifter.setMode (liveMode);
+                        voice.liveShifter.setGrainMs (liveGrainMs);
+                        voice.liveShifter.reset (frame);
+                        voice.liveMode = liveMode;
+                        voice.liveReversed = liveInput.reversed;
+                        voice.liveAnchored = true;
+                    }
+                    oscillator = voice.liveShifter.next (liveInput.left, liveInput.right,
+                                                         liveInput.size, frame, voice.liveRatio);
+                }
+                else
+                    voice.liveAnchored = false;
             }
             else if (voice.mode == 4 && voice.gendyn != nullptr)
             {

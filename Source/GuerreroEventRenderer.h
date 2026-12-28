@@ -25,6 +25,7 @@
 #include "GuerreroImport.h"
 #include "GuerreroSchedule.h"
 #include "ModelSnapshot.h"
+#include "LivePitch.h"
 #include "PhaseModulation.h"
 
 #include <array>
@@ -84,7 +85,10 @@ namespace upic
                      bool playing,
                      int numSamples,
                      float* left,
-                     float* right);
+                     float* right,
+                     LiveInputView liveInput = {},
+                     LiveShifter::Mode liveMode = LiveShifter::Mode::granular,
+                     int liveGrainMs = 40);
 
     private:
         struct Voice
@@ -113,6 +117,12 @@ namespace upic
             double samplePos = 0.0;
             double sampleIncrement = 1.0;
             bool sampleReverse = false;
+
+            LiveShifter liveShifter;
+            double liveRatio = 1.0;
+            bool liveAnchored = false;
+            bool liveReversed = false;
+            LiveShifter::Mode liveMode = LiveShifter::Mode::granular;
 
             // GENDYN (mode 4): one oscillator per voice, created in prepare.
             std::unique_ptr<gendynbridge::GendynOscillator> gendyn;

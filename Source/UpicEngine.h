@@ -159,6 +159,8 @@ public:
     void setLivePitchMode(int mode);
 
     int getLivePitchMode() const;
+    int getLiveGrainMs() const noexcept { return liveGrainMs.load (std::memory_order_relaxed); }
+    upic::LiveInputView liveInputView (bool reverse) const noexcept;
 
     // Sample pitch algorithm for mode-1 voices (safe from the message
     // thread): 0 = varispeed (default - the slot plays back faster/slower
