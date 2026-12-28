@@ -21,13 +21,46 @@ constexpr float kDynamicsRulerHeight = 18.0f;
 struct VerticalStaffRegister
 {
     int bottomLine;
-    const char* clef;
+    bool bass;
     const char* transposition;
 };
 
 constexpr VerticalStaffRegister kVerticalStaffRegisters[] {
-    {4, "F", "15mb"}, {18, "F", ""}, {30, "G", ""}, {44, "G", "15ma"}
+    {4, true, "15mb"}, {18, true, ""}, {30, false, ""}, {44, false, "15ma"}
 };
+
+void drawClef (juce::Graphics& g, bool bass, float left, float lineY, float gap)
+{
+    // The paths use staff-space units, with zero on the F or G line.
+    juce::Path clef;
+    if (bass)
+    {
+        clef.startNewSubPath (0.25f, 0.0f);
+        clef.cubicTo (0.15f, -0.8f, 1.65f, -1.05f, 1.65f, 0.06f);
+        clef.cubicTo (1.65f, 1.0f, 0.95f, 1.82f, 0.1f, 2.12f);
+        clef.cubicTo (1.14f, 1.45f, 1.24f, 0.6f, 1.17f, -0.08f);
+        clef.cubicTo (1.10f, -0.62f, 0.49f, -0.58f, 0.25f, 0.0f);
+        clef.closeSubPath();
+        clef.addEllipse (0.05f, -0.34f, 0.61f, 0.61f);
+        clef.addEllipse (1.94f, -0.66f, 0.33f, 0.33f);
+        clef.addEllipse (1.94f, 0.33f, 0.33f, 0.33f);
+        g.fillPath (clef, juce::AffineTransform::scale (gap).translated (left, lineY));
+        return;
+    }
+
+    clef.startNewSubPath (0.92f, 0.48f);
+    clef.cubicTo (0.3f, 0.27f, 0.52f, -0.56f, 1.22f, -0.52f);
+    clef.cubicTo (2.34f, -0.47f, 2.04f, 1.1f, 0.91f, 1.03f);
+    clef.cubicTo (-0.29f, 0.95f, -0.21f, -0.39f, 0.64f, -1.28f);
+    clef.cubicTo (1.51f, -2.17f, 1.92f, -3.08f, 1.34f, -3.92f);
+    clef.cubicTo (0.46f, -3.4f, 0.66f, -2.42f, 0.83f, -1.43f);
+    clef.lineTo (1.35f, 1.91f);
+    clef.cubicTo (1.52f, 2.89f, 0.15f, 2.96f, 0.23f, 2.19f);
+    const auto placement = juce::AffineTransform::scale (gap).translated (left, lineY);
+    g.strokePath (clef, juce::PathStrokeType (0.19f * gap, juce::PathStrokeType::curved,
+                                             juce::PathStrokeType::rounded), placement);
+    g.fillEllipse (left, lineY + 1.96f * gap, 0.64f * gap, 0.64f * gap);
+}
 
 const char* accidentalText (int quarters)
 {
@@ -1017,10 +1050,9 @@ void ScoreView::drawVerticalStaffVoice (juce::Graphics& g, juce::Rectangle<float
         g.setColour (juce::Colour (0xff657184));
         for (int line = staff.bottomLine; line <= staff.bottomLine + 8; line += 2)
             g.drawHorizontalLine (juce::roundToInt (y (line)), music.getX(), music.getRight());
-        const auto clefLine = staff.bottomLine + (staff.clef[0] == 'F' ? 6 : 2);
+        const auto clefLine = staff.bottomLine + (staff.bass ? 6 : 2);
         g.setColour (juce::Colour (0xffb3becf));
-        g.drawText (staff.clef, (int) music.getX(), juce::roundToInt (y (clefLine)) - 7,
-                    12, 14, juce::Justification::centred);
+        drawClef (g, staff.bass, music.getX() + 1.0f, y (clefLine), step * 2.0f);
         if (staff.transposition[0] != '\0')
             g.drawText (staff.transposition, (int) music.getX() + 12,
                         juce::roundToInt (y (clefLine)) - 7, 27, 14, juce::Justification::centredLeft);
@@ -1405,9 +1437,8 @@ void ScoreView::drawStaff (juce::Graphics& g) const
                                   plot.getX(), plot.getRight());
 
         g.setColour (juce::Colour (0xffd0d4de));
-        g.setFont (juce::Font (juce::FontOptions (gap * 2.4f)));
-        g.drawText (bassClef ? "F" : "G", (int) plot.getX() + 2, (int) (top + gap),
-                    16, (int) (gap * 4.0f), juce::Justification::centredLeft, false);
+        drawClef (g, bassClef, plot.getX() + 2.0f, bottom - (bassClef ? 3.0f : 1.0f) * gap,
+                  std::min (gap, 6.0f));
         g.setFont (juce::Font (juce::FontOptions (11.0f)));
         g.drawText ("v" + juce::String (voice), (int) plot.getX() + 18,
                     (int) (top - 14.0f), 50, 12,
