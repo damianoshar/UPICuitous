@@ -5172,7 +5172,46 @@ public:
             view.pointerDown (0, {620.0f, 20.0f}, {});
             hover ({320.0f, 60.0f});
             ok = ok && view.verticalStaffBeat() > beat;
-            std::cout << (ok ? "staff guides and inspector: four registers, bass clef, voice snapshots, pinning and filtering"
+
+            view.setShowVerticalStaff (false);
+            const auto fullScoreBounds = view.eventBounds (0);
+            view.showVerticalStaffWindow();
+            juce::DocumentWindow* staffWindow = nullptr;
+            for (int i = 0; i < juce::TopLevelWindow::getNumTopLevelWindows(); ++i)
+                if (auto* candidate = dynamic_cast<juce::DocumentWindow*> (juce::TopLevelWindow::getTopLevelWindow (i));
+                    candidate != nullptr && candidate->getName() == "Vertical staff guide")
+                    staffWindow = candidate;
+            bool floatingOk = staffWindow != nullptr && staffWindow->isVisible()
+                && view.eventBounds (0) == fullScoreBounds;
+            if (floatingOk)
+            {
+                auto* guide = staffWindow->getContentComponent();
+                hover ({120.0f, 60.0f});
+                const auto floatingBeat = view.verticalStaffBeat();
+                const auto now = juce::Time::getCurrentTime();
+                const auto mouse = juce::Desktop::getInstance().getMainMouseSource();
+                const juce::Point<float> outside {-1.0f, 60.0f};
+                view.mouseExit ({mouse, outside, {}, 0, 0, 0, 0, 0, &view, &view, now, outside, now, 0, false});
+                floatingOk = floatingOk && view.verticalStaffBeat() == floatingBeat;
+                const juce::Point<float> pin {(float) guide->getWidth() - 12.0f, 12.0f};
+                guide->mouseDown ({mouse, pin, juce::ModifierKeys::leftButtonModifier,
+                    1, 0, 0, 0, 0, guide, guide, now, pin, now, 1, false});
+                hover ({320.0f, 60.0f});
+                floatingOk = floatingOk && view.verticalStaffBeat() == floatingBeat;
+                guide->mouseDown ({mouse, pin, juce::ModifierKeys::leftButtonModifier,
+                    1, 0, 0, 0, 0, guide, guide, now, pin, now, 1, false});
+                hover ({320.0f, 60.0f});
+                floatingOk = floatingOk && view.verticalStaffBeat() > floatingBeat;
+                staffWindow->closeButtonPressed();
+                floatingOk = floatingOk && ! staffWindow->isVisible();
+                view.showVerticalStaffWindow();
+                floatingOk = floatingOk && staffWindow->isVisible();
+                staffWindow->closeButtonPressed();
+            }
+            if (! floatingOk)
+                std::cout << "FAIL floating vertical staff follows and pins the score beat\n";
+            ok = ok && floatingOk;
+            std::cout << (ok ? "staff guides and inspector: four registers, bass clef, docked and floating snapshots, pinning and filtering"
                              : "FAIL staff guide display or snapshot") << '\n';
             setApplicationReturnValue (ok ? 0 : 1);
             quit();

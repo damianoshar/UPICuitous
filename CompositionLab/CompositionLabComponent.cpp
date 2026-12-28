@@ -622,11 +622,17 @@ CompositionLabComponent::CompositionLabComponent()
         pitches.itemID = 2;
         pitches.shortcutKeyDescription = "Ctrl+A";
         menu.addItem (pitches);
+        menu.addSeparator();
+        menu.addItem (3, "Open vertical staff window", hasComposition());
         auto safe = juce::Component::SafePointer<CompositionLabComponent> (this);
         menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&redrawScoreButton),
                            [safe] (int item)
         {
-            if (safe != nullptr && item != 0)
+            if (safe == nullptr)
+                return;
+            if (item == 3)
+                safe->scoreView.showVerticalStaffWindow();
+            else if (item != 0)
                 safe->redrawScore (item == 2);
         });
     };

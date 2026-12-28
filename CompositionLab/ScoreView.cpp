@@ -50,6 +50,56 @@ juce::String pitchInformation (guerrero::QuarterTonePitch pitch, bool preferFlat
 
 } // anonymous namespace
 
+class ScoreView::VerticalStaffWindow final : public juce::DocumentWindow
+{
+    class Guide final : public juce::Component
+    {
+    public:
+        explicit Guide (ScoreView& scoreView) : score (scoreView) { setSize (170, 370); }
+
+        void paint (juce::Graphics& g) override
+        {
+            score.drawVerticalStaff (g, getLocalBounds().toFloat(), firstRow);
+        }
+
+        void mouseDown (const juce::MouseEvent& event) override
+        {
+            if (score.staffPinBounds (getLocalBounds().toFloat()).contains (event.position))
+            {
+                score.toggleStaffPin();
+                repaint();
+            }
+        }
+
+        void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails& wheel) override
+        {
+            score.scrollStaff (getLocalBounds().toFloat(), firstRow, (double) wheel.deltaY + wheel.deltaX);
+            repaint();
+        }
+
+        int firstRow = 0;
+
+    private:
+        ScoreView& score;
+    };
+
+public:
+    explicit VerticalStaffWindow (ScoreView& score)
+        : juce::DocumentWindow ("Vertical staff guide", juce::Colour (0xff151820),
+                                juce::DocumentWindow::closeButton)
+    {
+        setUsingNativeTitleBar (true);
+        setContentOwned (new Guide (score), true);
+        setResizable (true, false);
+        setResizeLimits (148, 212, 420, 1080);
+        centreAroundComponent (&score, getWidth(), getHeight());
+    }
+
+    void closeButtonPressed() override { setVisible (false); }
+
+    void resetScroll() { static_cast<Guide*> (getContentComponent())->firstRow = 0; }
+};
+
 void ScoreView::setComposition (const guerrero::Composition* newComposition)
 {
     const bool changed = newComposition != composition;
@@ -64,12 +114,16 @@ void ScoreView::setComposition (const guerrero::Composition* newComposition)
         verticalStaffHeldBeat.reset();
         verticalStaffPinnedBeat.reset();
         verticalStaffFirstRow = 0;
+        if (verticalStaffWindow)
+            static_cast<VerticalStaffWindow*> (verticalStaffWindow.get())->resetScroll();
         resetView();
     }
     cacheInferredMesh();
     cacheMonoDynamics();
     computeExtents();
     repaint();
+    if (verticalStaffWindow)
+        verticalStaffWindow->getContentComponent()->repaint();
 }
 
 void ScoreView::setSystemVoices (std::optional<std::vector<guerrero::VoiceId>> listedVoices)
@@ -729,13 +783,23 @@ juce::Rectangle<float> ScoreView::plotArea() const
 void ScoreView::setShowVerticalStaff (bool on)
 {
     showVerticalStaff = on;
-    if (! on)
+    if (! on && (! verticalStaffWindow || ! verticalStaffWindow->isVisible()))
     {
         verticalStaffHeldBeat.reset();
         verticalStaffPinnedBeat.reset();
         verticalStaffFirstRow = 0;
     }
     repaint();
+}
+
+void ScoreView::showVerticalStaffWindow()
+{
+    if (composition == nullptr)
+        return;
+    if (! verticalStaffWindow)
+        verticalStaffWindow = std::make_unique<VerticalStaffWindow> (*this);
+    verticalStaffWindow->setVisible (true);
+    verticalStaffWindow->toFront (true);
 }
 
 void ScoreView::setPlotTint (std::optional<juce::Colour> tint)
@@ -849,9 +913,37 @@ std::vector<ScoreView::VerticalStaffRow> ScoreView::verticalStaffRows (guerrero:
     return rows;
 }
 
-void ScoreView::drawVerticalStaff (juce::Graphics& g) const
+juce::Rectangle<float> ScoreView::staffPinBounds (juce::Rectangle<float> area) const
 {
-    const auto area = verticalStaffArea();
+    return area.withHeight ((float) kVerticalStaffHeading).toNearestInt().reduced (3, 3)
+               .removeFromRight (verticalStaffPinnedBeat ? 36 : 24).toFloat();
+}
+
+void ScoreView::toggleStaffPin()
+{
+    if (composition == nullptr)
+        return;
+    verticalStaffHeldBeat = verticalStaffBeat();
+    if (verticalStaffPinnedBeat)
+        verticalStaffPinnedBeat.reset();
+    else
+        verticalStaffPinnedBeat = verticalStaffHeldBeat;
+    plotPointer.reset();
+    repaint();
+}
+
+void ScoreView::scrollStaff (juce::Rectangle<float> area, int& firstRow, double amount) const
+{
+    if (composition == nullptr || std::abs (amount) < 1.0e-6)
+        return;
+    const auto rows = std::max (1, ((int) area.getHeight() - kVerticalStaffHeading) / kVerticalStaffRow);
+    const auto staves = verticalStaffRows (verticalStaffBeat());
+    const auto maxFirst = std::max (0, (int) staves.size() - rows);
+    firstRow = std::clamp (std::min (firstRow, maxFirst) + (amount > 0.0 ? -1 : 1), 0, maxFirst);
+}
+
+void ScoreView::drawVerticalStaff (juce::Graphics& g, juce::Rectangle<float> area, int firstRow) const
+{
     if (area.isEmpty())
         return;
     juce::Graphics::ScopedSaveState clip (g);
@@ -861,12 +953,15 @@ void ScoreView::drawVerticalStaff (juce::Graphics& g) const
     g.setColour (juce::Colour (0xff414756));
     g.drawRect (area, 1.0f);
 
+    if (composition == nullptr)
+        return;
     const auto beat = verticalStaffBeat();
     const auto staves = verticalStaffRows (beat);
     g.setColour (juce::Colour (0xffd0d4de));
     g.setFont (juce::Font (juce::FontOptions (12.0f)));
     auto heading = area.withHeight ((float) kVerticalStaffHeading).toNearestInt().reduced (3, 3);
-    const auto pin = heading.removeFromRight (verticalStaffPinnedBeat ? 36 : 24);
+    const auto pin = staffPinBounds (area).toNearestInt();
+    heading.setRight (pin.getX());
     g.drawFittedText ("Beat " + juce::String (beat.toDouble() + 1.0, 3),
                       heading, juce::Justification::centred, 1);
     g.setColour (juce::Colour (0xff414756));
@@ -876,7 +971,7 @@ void ScoreView::drawVerticalStaff (juce::Graphics& g) const
     auto content = area.withTrimmedTop ((float) kVerticalStaffHeading);
     const auto rows = std::max (1, (int) content.getHeight() / kVerticalStaffRow);
     const auto maxFirst = std::max (0, (int) staves.size() - rows);
-    const auto first = std::min (verticalStaffFirstRow, maxFirst);
+    const auto first = std::min (firstRow, maxFirst);
     const auto end = std::min (first + rows, (int) staves.size());
     for (int row = first; row < end; ++row)
     {
@@ -1408,6 +1503,8 @@ void ScoreView::drawDynamicMarks (juce::Graphics& g, juce::Rectangle<float> rule
 
 void ScoreView::paint (juce::Graphics& g)
 {
+    if (verticalStaffWindow && verticalStaffWindow->isVisible())
+        verticalStaffWindow->getContentComponent()->repaint();
     g.fillAll (juce::Colour (0xff16161a));
 
     if (composition == nullptr)
@@ -1854,7 +1951,7 @@ void ScoreView::paint (juce::Graphics& g)
     } // M41 view clip
 
     if (showVerticalStaff)
-        drawVerticalStaff (g);
+        drawVerticalStaff (g, verticalStaffArea(), verticalStaffFirstRow);
 
     const auto headerBottom = plot.getY() - (showDynamics ? kDynamicsRulerHeight : 0.0f);
     if (showDynamics)
@@ -1950,7 +2047,8 @@ void ScoreView::mouseMove (const juce::MouseEvent& e)
     const auto plot = plotArea();
     const auto staff = verticalStaffArea();
     const auto staffApproach = staff.withLeft (plot.getRight());
-    if (! staff.isEmpty() && staffApproach.contains (e.position))
+    const bool floating = verticalStaffWindow && verticalStaffWindow->isVisible();
+    if ((! staff.isEmpty() && staffApproach.contains (e.position)) || (floating && ! plot.contains (e.position)))
     {
         if (plotPointer && ! verticalStaffPinnedBeat)
             verticalStaffHeldBeat = verticalStaffBeat();
@@ -1968,8 +2066,14 @@ void ScoreView::mouseMove (const juce::MouseEvent& e)
 
 void ScoreView::mouseExit (const juce::MouseEvent&)
 {
+    if (verticalStaffWindow && verticalStaffWindow->isVisible())
+    {
+        if (plotPointer)
+            verticalStaffHeldBeat = verticalStaffBeat();
+    }
+    else
+        verticalStaffHeldBeat.reset();
     plotPointer.reset();
-    verticalStaffHeldBeat.reset();
     hoveredEvent = -1;
     repaint();
 }
@@ -2001,17 +2105,9 @@ void ScoreView::pointerDown (int pointerIndex, juce::Point<float> pos,
     if (composition == nullptr)
         return;
     const auto staff = verticalStaffArea();
-    if (! staff.isEmpty()
-        && staff.withHeight ((float) kVerticalStaffHeading).toNearestInt().reduced (3, 3)
-                .removeFromRight (verticalStaffPinnedBeat ? 36 : 24).toFloat().contains (pos))
+    if (! staff.isEmpty() && staffPinBounds (staff).contains (pos))
     {
-        verticalStaffHeldBeat = verticalStaffBeat();
-        if (verticalStaffPinnedBeat)
-            verticalStaffPinnedBeat.reset();
-        else
-            verticalStaffPinnedBeat = verticalStaffHeldBeat;
-        plotPointer.reset();
-        repaint();
+        toggleStaffPin();
         return;
     }
     const auto plot = plotArea();
@@ -2257,11 +2353,7 @@ void ScoreView::mouseWheelMove (const juce::MouseEvent& e,
     const auto side = verticalStaffArea();
     if (side.contains (pos))
     {
-        const auto rows = std::max (1, ((int) side.getHeight() - kVerticalStaffHeading) / kVerticalStaffRow);
-        const auto staves = verticalStaffRows (verticalStaffBeat());
-        const auto maxFirst = std::max (0, (int) staves.size() - rows);
-        verticalStaffFirstRow = std::clamp (std::min (verticalStaffFirstRow, maxFirst)
-                                                + (amount > 0.0 ? -1 : 1), 0, maxFirst);
+        scrollStaff (side, verticalStaffFirstRow, amount);
         repaint();
         return;
     }

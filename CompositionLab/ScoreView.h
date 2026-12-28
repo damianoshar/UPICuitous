@@ -48,6 +48,7 @@ public:
     void setShowTuplets (bool on)     { showTuplets = on; repaint(); }
     void setShowStaff (bool on)       { showStaff = on; repaint(); }
     void setShowVerticalStaff (bool on);
+    void showVerticalStaffWindow();
     void setPlotTint (std::optional<juce::Colour> tint);
     std::optional<juce::Colour> getPlotTint() const noexcept { return plotTint; }
     void setBassClef (bool on) { bassClef = on; repaint(); }
@@ -251,7 +252,11 @@ private:
     std::vector<VerticalStaffRow> verticalStaffRows (guerrero::RationalBeatTime beat) const;
     void drawVerticalStaffVoice (juce::Graphics& g, juce::Rectangle<float> music,
                                  const VerticalStaffRow& row) const;
-    void drawVerticalStaff (juce::Graphics& g) const;
+    class VerticalStaffWindow;
+    void drawVerticalStaff (juce::Graphics& g, juce::Rectangle<float> area, int firstRow) const;
+    juce::Rectangle<float> staffPinBounds (juce::Rectangle<float> area) const;
+    void toggleStaffPin();
+    void scrollStaff (juce::Rectangle<float> area, int& firstRow, double amount) const;
     void drawDynamicMarks (juce::Graphics& g, juce::Rectangle<float> ruler) const;
 
     const guerrero::Composition* composition = nullptr;
@@ -291,6 +296,7 @@ private:
     int verticalStaffFirstRow = 0;
     std::optional<guerrero::RationalBeatTime> verticalStaffHeldBeat;
     std::optional<guerrero::RationalBeatTime> verticalStaffPinnedBeat;
+    std::unique_ptr<juce::DocumentWindow> verticalStaffWindow;
     std::optional<juce::Point<float>> plotPointer;
     double playhead = -1.0;
     std::optional<RhythmAddress> editCursor;
