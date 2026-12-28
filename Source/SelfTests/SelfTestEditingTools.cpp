@@ -258,6 +258,40 @@ void upic::runEditingToolChecks (SelfTest& t)
                "U10 a level between the names is not a name, and snaps to the nearest",
                juce::String (upic::dynamics::nameFor (0.5)));
     }
+
+    // --- the eight numbers are the app's, not the machine's (U10b) -----------
+    // Médigue gives the list of names (:129, 134) and no table of levels; Barrett
+    // (:349) says the board's intensity scale was not calibrated in decibels and
+    // that an arc's intensity could not be gauged before it was drawn. So the
+    // spacing in upic::dynamics::level is a convention this app chose. These rows
+    // do not argue for it - they pin it, so that changing the table reads as a
+    // decision about the scores already saved rather than as a correction towards
+    // the machine. An arc stores the float, so a moved table silently turns the
+    // names on old strokes into hand-set levels.
+    {
+        bool even = std::abs (upic::dynamics::level (0) - 0.10) < 1e-9
+                 && std::abs (upic::dynamics::level (7) - 1.00) < 1e-9;
+        for (int i = 1; i < upic::dynamics::count() && even; ++i)
+        {
+            const double gap = upic::dynamics::level (i) - upic::dynamics::level (i - 1);
+            if (! (gap > 0.119 && gap < 0.131)) even = false;
+        }
+        check (even,
+               "U10b the eight levels are the app's own evenly-spaced convention",
+               juce::String (upic::dynamics::level (0)) + " .. "
+                   + juce::String (upic::dynamics::level (7)));
+
+        // The dial writes its own 1/100th into a float, and the arc stores a float.
+        // A name whose level did not survive that round trip would label the stroke
+        // at its birth and read back as "continuous" forever after.
+        bool survives = true;
+        for (int i = 0; i < upic::dynamics::count(); ++i)
+            if (upic::dynamics::indexOf ((double) (float) upic::dynamics::level (i)) != i)
+                survives = false;
+        check (survives,
+               "U10b a name's level survives the arc's float and still reads as the name",
+               juce::String (upic::dynamics::nameFor ((double) (float) upic::dynamics::level (3))));
+    }
     {
         const std::string under = upic::materialLabel ("Sine", "AD",
                                                        upic::dynamics::level (4));

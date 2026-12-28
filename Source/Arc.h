@@ -422,10 +422,30 @@ namespace upic
     //---------------- the named dynamics (U10) ----------------
     // An UPIC arc carried a label, and the label was picked BEFORE the stroke
     // was drawn: a waveform, an envelope, and an intensity taken from the
-    // ppp...fff list rather than read off a continuous dial (Médigue :129, 134).
-    // The clone has always let all three be chosen afterwards; this is the
-    // machine's own list of levels, so the name, the step and the listing (U12)
-    // all read one table instead of three opinions.
+    // ppp...fff list rather than read off a continuous dial. Médigue :129 has
+    // the 1976 programme asking for "a maximum amplitude chosen from the
+    // classical list: ppp to fff", and :134 says the user "has to define its
+    // 'label' ... and a maximum intensity from the classical list (ppp, pp, p
+    // ... ff, fff)". The clone has always let all three be chosen afterwards;
+    // putting the list in the model means the name, the step and the listing
+    // (U12) read one table instead of three opinions.
+    //
+    // The NAMES are the machine's. The NUMBERS below are not, and no source
+    // says they were: the machine offered no gauge to read them off. Barrett
+    // :349 asks that "the intensity scale on the right of the board should be
+    // explicitly calibrated in decibels (dB), since at the moment it is
+    // impossible to gauge the intensity in dB of an arc before having drawn
+    // it", and McCormack :142 finds the light pen "very difficult to position
+    // exactly on the numerical values setting for intensity ... on the scale
+    // which is user controlled across the drawing board" - values the operator
+    // laid out, not values the machine held. Eight of the corpus's files are
+    // image-only scans and five of those are the CIX documents that describe
+    // the machine from inside CEMAMu, so this is the absence of a table rather
+    // than proof that there was none. Either way the spacing below is this
+    // app's own convention, spread evenly over the dial's 1/100th, and the two
+    // U10b rows in SelfTestEditingTools.cpp pin it as a choice: an arc stores
+    // the float, so editing this table silently re-reads the names on every
+    // stroke already drawn as hand-set levels.
     //
     // The list belongs to the model, not to a widget: an arc still stores a
     // float, and choosing a name is a snapping choice.
@@ -443,10 +463,11 @@ namespace upic
             return (index >= 0 && index < 8) ? names[index] : "";
         }
 
-        /** The level a name means, in the same 0..1 units as the arc's
-            intensity. Evenly spaced over the dial's usable range and written
-            to the dial's own 1/100th, so a slider set to a name reads back as
-            that name rather than as "continuous". */
+        /** The level a name means in this app, in the same 0..1 units as the
+            arc's intensity - this app's convention, not a figure the machine
+            carried (see the note above). Evenly spaced over the dial's usable
+            range and written to the dial's own 1/100th, so a slider set to a
+            name reads back as that name rather than as "continuous". */
         inline double level (int index)
         {
             static const double levels[8] =

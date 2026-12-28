@@ -1345,7 +1345,9 @@ void MainComponent::buildCombos()
                       "The UPIC's arcs were labelled before they were\n"
                       "drawn, and the label's intensity came from the\n"
                       "ppp...fff list. Choosing a name sets the level;\n"
-                      "moving the knob by hand leaves the list.");
+                      "moving the knob by hand leaves the list.\n"
+                      "The level each name means is this app's own -\n"
+                      "the machine's scale carried no figures to read.");
     for (int i = 0; i < upic::dynamics::count(); ++i)
         dynBox.addItem (juce::CharPointer_UTF8 (upic::dynamics::name (i)), i + 1);
     dynBox.onChange = [this]{
