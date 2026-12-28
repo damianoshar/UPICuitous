@@ -15,6 +15,7 @@ namespace upic
     struct SelfTest
     {
         juce::String log;
+        int checks = 0;
         int failures = 0;
 
         // The log is written as the run goes (a run that dies leaves the

@@ -33,6 +33,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
+. (Join-Path $PSScriptRoot "read-selftest-report.ps1")
 Set-Location $root
 $validateSummary = "validation skipped"
 $boundarySummary = "skipped"
@@ -465,24 +466,16 @@ if (-not $SkipApp) {
     }
 
     Step "App selftest"
-    $log = Join-Path $env:TEMP "upic_selftest.txt"
-    Remove-Item $log -Force -ErrorAction SilentlyContinue
-    # The app is a Windows GUI subsystem binary, so PowerShell does not wait
-    # for it when it is invoked with the call operator. Start-Process gives
-    # the gate the real exit code and waits for the log to be written.
+    $log = if ($env:UPIC_SELFTEST_LOG) { $env:UPIC_SELFTEST_LOG } else { Join-Path ([IO.Path]::GetTempPath()) "upic_selftest.txt" }
+    # Start-Process waits for the GUI-subsystem executable.
     $selftest = Start-Process -FilePath $exe -ArgumentList "--selftest" -Wait -PassThru
-    $rc = $selftest.ExitCode
-    $checks = 0; $fails = 0
-    if (Test-Path $log) {
-        $lines = Get-Content $log
-        $checks = ($lines | Select-String -Pattern "^(PASS|FAIL)").Count
-        $fails  = ($lines | Select-String -Pattern "^FAIL").Count
+    try { $report = Read-SelftestReport $log }
+    catch { Die "app selftest failed (exit $($selftest.ExitCode)) - $_" }
+    if ($selftest.ExitCode -ne 0 -or $report.Failed -gt 0) {
+        $failLines = Get-Content -LiteralPath $log | Select-String -Pattern '^FAIL  ' | ForEach-Object { $_.Line }
+        Die "app selftest failed (exit $($selftest.ExitCode), $($report.Failed) of $($report.Total)) - $($failLines -join ' | ')"
     }
-    if ($rc -ne 0 -or $checks -eq 0 -or $fails -gt 0) {
-        $lines = Get-Content $log -ErrorAction SilentlyContinue | Select-String -Pattern "^FAIL" | ForEach-Object { $_.Line }
-        Die "app selftest failed (exit $rc, $fails of $checks) - $($lines -join ' | ')"
-    }
-    $appSummary = "$checks/$checks"
+    $appSummary = "$($report.Passed)/$($report.Total)"
     Write-Host "    app selftest $appSummary" -ForegroundColor Green
 
     Step "Legacy v0.29 fixture"

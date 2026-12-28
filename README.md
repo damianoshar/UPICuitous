@@ -535,7 +535,7 @@ Source/              JUCE app + shared engine/UI
   AndroidBars.h      Android status/nav bar helpers
   Main.cpp           the app entry point
   SelfTests/         the headless checks (--selftest): the runner
-                     (SelfTest.cpp / .h) and the checks by area - 72 check
+                     (SelfTest.cpp / .h) and the checks by area - 80 check
                      files (SelfTest*.cpp) and 28 headers, in the areas
                      Arc / Audio / Codec / Document / Engine / Files /
                      Layout / Material / Midi / Model / Platform / Theme /
@@ -572,10 +572,8 @@ The checks live in `Source/SelfTests/` - the runner (`SelfTest.cpp`) and
 the checks by area. `--selftest` is still a mode of the app, so the
 standalone build links them; the VST3 target does not.
 
-<`UPICuitous.exe --selftest` runs 4,820 headless checks in the standard build
-(5,282 in the desktop CMake Guerrero build with the unified lab workspace,
-which adds the shared lab document and history, the workspace shell and the
-host-owned lab audition) (DSP, pitch math,
+`UPICuitous.exe --selftest` runs the headless checks enabled by that build.
+Coverage includes DSP, pitch math,
 all seven pitch modes, click guard, JSON round-trip, UI layout sweep,
 tab wiring, latency rules, the lock-free model snapshot, the sample
 reverse read, the live reverse, the live grain size, the forced live
@@ -625,10 +623,14 @@ the intensity and the envelope, forwards and backwards), the overload
 guard (the fade, the limit, the adaptive ceiling and the silenced arcs), and
 the Guerrero handoff (the plan, the projection into arcs, the provenance
 recipe and its identity, the workbench, the dialog's transactions, the
-schedule's timing and the undo/redo of an inserted arc) ) and
-writes
-the log to `%TEMP%\upic_selftest.txt` (with `UPIC_SELFTEST_ECHO=1` every
-line is mirrored to stderr, so a run that dies shows the check it reached).
+schedule's timing and the undo/redo of an inserted arc.
+
+On Windows, wait for the GUI executable with
+`Start-Process .\UPICuitous.exe -ArgumentList --selftest -Wait -PassThru`.
+The final line in the report gives the total, passed, and failed checks for
+that run. The default report is `%TEMP%\upic_selftest.txt`. Set
+`UPIC_SELFTEST_LOG` to an absolute path for a separate report or
+`UPIC_SELFTEST_ECHO=1` to echo individual checks to stderr.
 The build script also runs the plugin smoke test and pluginval at
 strictness 5.
 
