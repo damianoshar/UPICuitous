@@ -169,6 +169,15 @@ void ScoreView::setVoiceFilter (int voice)
     repaint();
 }
 
+void ScoreView::setShowSecondLayer (bool on)
+{
+    if (showSecondLayer == on)
+        return;
+    showSecondLayer = on;
+    cacheMonoDynamics();
+    repaint();
+}
+
 void ScoreView::cacheMonoDynamics()
 {
     monoDynamics.clear();
@@ -176,10 +185,16 @@ void ScoreView::cacheMonoDynamics()
         return;
 
     std::vector<const guerrero::MusicalEvent*> notes;
-    for (const auto& event : composition->events)
-        if (event.pitch && ! event.isGraceNote() && eventIsVisible (event, false)
-            && guerrero::RationalBeatTime (0, 1) < event.duration)
-            notes.push_back (&event);
+    const auto collect = [&] (const auto& events, bool secondLayer)
+    {
+        for (const auto& event : events)
+            if (event.pitch && ! event.isGraceNote() && eventIsVisible (event, secondLayer)
+                && guerrero::RationalBeatTime (0, 1) < event.duration)
+                notes.push_back (&event);
+    };
+    collect (composition->events, false);
+    if (showSecondLayer)
+        collect (composition->secondLayer, true);
     std::sort (notes.begin(), notes.end(), [] (const auto* a, const auto* b)
                { return a->startTime < b->startTime; });
 
@@ -201,8 +216,7 @@ void ScoreView::cacheMonoDynamics()
         while (! active.empty() && active.top().end <= onset)
             active.pop();
         if (! active.empty())
-            for (auto i = first; i < end; ++i)
-                monoDynamics.emplace (notes[i]->id, active.top().dynamics);
+            monoDynamics.emplace (onset, active.top().dynamics);
         first = end;
     }
 }
@@ -1278,8 +1292,9 @@ juce::Colour ScoreView::eventColour (const guerrero::MusicalEvent& event,
                                      juce::Colour fallback) const
 {
     double dynamics = event.dynamics;
-    if (colourMode == compositionlab::ScoreColourMode::DynamicsMono)
-        if (const auto level = monoDynamics.find (event.id); level != monoDynamics.end())
+    if (colourMode == compositionlab::ScoreColourMode::DynamicsMono
+        && event.pitch && ! event.isGraceNote() && guerrero::RationalBeatTime (0, 1) < event.duration)
+        if (const auto level = monoDynamics.find (event.startTime); level != monoDynamics.end())
             dynamics = level->second;
     std::uint32_t instrument = 0;
     if (colourMode == compositionlab::ScoreColourMode::Instrument && composition != nullptr)
@@ -1894,9 +1909,10 @@ void ScoreView::paint (juce::Graphics& g)
             if (! eventIsVisible (event, true))
                 continue;
             const bool owned = ownedBySelected (event.id);
+            const bool usesScoreColour = colourMode == compositionlab::ScoreColourMode::Instrument
+                || compositionlab::usesDynamicsColour (colourMode);
             const auto ink = owned ? juce::Colour (0xffffc060)
-                : colourMode == compositionlab::ScoreColourMode::Instrument ? eventColour (event, layerColour)
-                                                                            : layerColour;
+                : usesScoreColour ? eventColour (event, layerColour) : layerColour;
             if (event.isGraceNote())
             {
                 drawGraceNote (g, event, ink, isSelected (true, event.id));

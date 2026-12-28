@@ -53,7 +53,7 @@ public:
     std::optional<juce::Colour> getPlotTint() const noexcept { return plotTint; }
     void setBassClef (bool on) { bassClef = on; repaint(); }
     void setShowSegments (bool on)    { showSegments = on; repaint(); }
-    void setShowSecondLayer (bool on) { showSecondLayer = on; repaint(); }
+    void setShowSecondLayer (bool on);
     void setShowArticulationPhrases (bool on) { showArticulationPhrases = on; repaint(); }
     void setShowTempi (bool on)       { showTempi = on; repaint(); }
     void setShowTupletMesh (bool on)  { showTupletMesh = on; repaint(); }
@@ -288,7 +288,7 @@ private:
 
     compositionlab::ScoreColourMode colourMode
         = compositionlab::ScoreColourMode::Material;
-    std::map<guerrero::EventId, double> monoDynamics;
+    std::map<guerrero::RationalBeatTime, double> monoDynamics;
     int voiceFilter = -1;
     std::optional<std::vector<guerrero::VoiceId>> systemVoices;
     int hoveredEvent = -1;

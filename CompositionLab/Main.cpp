@@ -5854,6 +5854,33 @@ public:
             ok = ok && view.eventColourForTest (score.events[0])
                             == colour (ScoreColourMode::DynamicsMono, 1, 60, 1, 0.4);
 
+            score.secondLayer = {note (101, 2, 2, 1, 0.9), note (102, 2, 1, 1, 0.1)};
+            score.secondLayer.back().pitch = guerrero::QuarterTonePitch {79};
+            view.setComposition (&score);
+            view.setSize (640, 300);
+            view.setShowDynamics (false);
+            const auto inkArea = view.eventBounds (1, true).expanded (2.0f).getSmallestIntegerContainer();
+            const auto monoLayer = view.createComponentSnapshot (inkArea);
+            const bool sharedPeak = view.eventColourForTest (score.events[2]) == loud;
+            view.setColourMode (ScoreColourMode::Dynamics);
+            const auto polyLayer = view.createComponentSnapshot (inkArea);
+            bool layerRecoloured = false;
+            for (int y = 0; y < inkArea.getHeight() && ! layerRecoloured; ++y)
+                for (int x = 0; x < inkArea.getWidth() && ! layerRecoloured; ++x)
+                    layerRecoloured = monoLayer.getPixelAt (x, y) != polyLayer.getPixelAt (x, y);
+            const bool polyIndependent = view.eventColourForTest (score.events[2]) == quiet;
+            view.setColourMode (ScoreColourMode::DynamicsMono);
+            view.setShowSecondLayer (false);
+            const bool hiddenPeakRemoved = view.eventColourForTest (score.events[2]) == quiet;
+            view.setShowSecondLayer (true);
+            const bool restoredPeak = view.eventColourForTest (score.events[2]) == loud;
+            if (! (sharedPeak && layerRecoloured && polyIndependent && hiddenPeakRemoved && restoredPeak))
+            {
+                std::cout << "FAIL second-layer dynamics paint or visible mono peak\n";
+                ok = false;
+            }
+            score.secondLayer.clear();
+
             score.events.push_back (note (7, 3, 3, 1, 0.5));
             upic::GuerreroDocument document;
             document.setComposition (score);
