@@ -1,4 +1,5 @@
 #include "ScoreView.h"
+#include "guerrero/core/DynamicMark.h"
 #include "guerrero/core/PieceLimits.h"
 
 #include "guerrero/geometry/Station3D.h"
@@ -15,6 +16,7 @@ constexpr int kVerticalStaffHeading = 24;
 constexpr int kVerticalStaffRow = 156;
 constexpr int kVerticalStaffLowestLine = 2;
 constexpr int kVerticalStaffHighestLine = 54;
+constexpr float kDynamicsRulerHeight = 18.0f;
 
 struct VerticalStaffRegister
 {
@@ -716,6 +718,8 @@ juce::Rectangle<float> ScoreView::plotArea() const
     r.removeFromBottom (38.0f);
     if (showTempi)
         r.removeFromTop (20.0f);
+    if (showDynamics)
+        r.removeFromTop (kDynamicsRulerHeight);
     const auto staff = verticalStaffArea();
     if (! staff.isEmpty())
         r.removeFromRight (staff.getWidth() + 6.0f);
@@ -1363,6 +1367,45 @@ void ScoreView::drawStaff (juce::Graphics& g) const
     }
 }
 
+void ScoreView::drawDynamicMarks (juce::Graphics& g, juce::Rectangle<float> ruler) const
+{
+    std::map<int, juce::StringArray> marks;
+    const auto collect = [&] (const auto& events, bool secondLayer)
+    {
+        for (const auto& event : events)
+        {
+            if (! event.pitch || event.isGraceNote() || ! event.hasDynamicMark()
+                || ! eventIsVisible (event, secondLayer))
+                continue;
+            const auto x = xForTime (event.startTime.toDouble());
+            if (x >= ruler.getX() && x < ruler.getRight())
+                marks[(int) x].addIfNotAlreadyThere (guerrero::dynamicMarkName (event.dynamics));
+        }
+    };
+    collect (composition->events, false);
+    if (showSecondLayer)
+        collect (composition->secondLayer, true);
+
+    juce::Graphics::ScopedSaveState clipState (g);
+    g.reduceClipRegion (ruler.toNearestInt());
+    g.setColour (juce::Colour (0xffd0d4de));
+    const juce::Font font (juce::FontOptions (12.0f, juce::Font::italic));
+    g.setFont (font);
+    int nextLabel = (int) ruler.getX();
+    for (const auto& [x, levels] : marks)
+    {
+        g.drawVerticalLine (x, ruler.getBottom() - 3.0f, ruler.getBottom());
+        const auto label = levels.joinIntoString (" / ");
+        const int width = juce::GlyphArrangement::getStringWidthInt (font, label) + 2;
+        if (x >= nextLabel && x + width + 2 <= ruler.getRight())
+        {
+            g.drawText (label, x + 2, (int) ruler.getY(), width, (int) ruler.getHeight() - 3,
+                        juce::Justification::centredLeft);
+            nextLabel = x + width + 6;
+        }
+    }
+}
+
 void ScoreView::paint (juce::Graphics& g)
 {
     g.fillAll (juce::Colour (0xff16161a));
@@ -1813,9 +1856,13 @@ void ScoreView::paint (juce::Graphics& g)
     if (showVerticalStaff)
         drawVerticalStaff (g);
 
+    const auto headerBottom = plot.getY() - (showDynamics ? kDynamicsRulerHeight : 0.0f);
+    if (showDynamics)
+        drawDynamicMarks (g, plot.withY (headerBottom).withHeight (kDynamicsRulerHeight));
+
     if (showTempi)
     {
-        const auto ruler = plot.withY (plot.getY() - 20.0f).withHeight (20.0f);
+        const auto ruler = plot.withY (headerBottom - 20.0f).withHeight (20.0f);
         juce::Graphics::ScopedSaveState clipState (g);
         g.reduceClipRegion (ruler.toNearestInt());
         g.setColour (juce::Colour (0xffd0d4de));

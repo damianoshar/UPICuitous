@@ -252,6 +252,7 @@ private:
     void drawVerticalStaffVoice (juce::Graphics& g, juce::Rectangle<float> music,
                                  const VerticalStaffRow& row) const;
     void drawVerticalStaff (juce::Graphics& g) const;
+    void drawDynamicMarks (juce::Graphics& g, juce::Rectangle<float> ruler) const;
 
     const guerrero::Composition* composition = nullptr;
     const std::vector<guerrero::MusicalEvent>* previewEvents = nullptr;

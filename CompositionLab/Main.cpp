@@ -4830,6 +4830,7 @@ public:
             lab->setDocument (&document);
             auto& view = lab->scoreViewForTest();
             view.setSize (600, 300);
+            view.setShowDynamics (false);
             const auto beforeImage = view.createComponentSnapshot (view.getLocalBounds());
             const auto beforeSlot = view.positionForSlot (1, 1);
             const auto priorIdentity = document.identity();
@@ -6238,8 +6239,35 @@ public:
             lab->setStandalonePlayback (false);
             lab->setDocument (&document);
             const auto priorUndoCount = document.undoCount();
+            auto& scoreView = lab->scoreViewForTest();
+            scoreView.setSize (680, 300);
+            scoreView.setShowTempi (false);
+            scoreView.setShowDynamics (true);
+            const auto renderMarks = [&]
+            {
+                return scoreView.createComponentSnapshot ({8, 8, 664, 18}, true, 1.0f,
+                                                          juce::SoftwareImageType {});
+            };
+            const auto beforeMarks = renderMarks();
             bool ok = lab->selectEventInScoreForTest (false, 1)
                       && lab->eraseSelectedForTest (Mode::Dynamics);
+            const auto afterMarks = renderMarks();
+            scoreView.setShowDynamics (false);
+            const auto hiddenMarks = renderMarks();
+            scoreView.setShowDynamics (true);
+            bool rulerChanged = false;
+            bool rulerVisible = false;
+            for (int y = 0; y < 15; ++y)
+                for (int x = 0; x < beforeMarks.getWidth(); ++x)
+                {
+                    const auto drawn = beforeMarks.getPixelAt (x, y).getRed() > 125;
+                    const auto after = afterMarks.getPixelAt (x, y).getRed() > 125;
+                    rulerChanged |= drawn && ! after;
+                    rulerVisible |= after && hiddenMarks.getPixelAt (x, y).getRed() <= 125;
+                }
+            if (! rulerChanged || ! rulerVisible)
+                std::cout << "FAIL score dynamics ruler visibility or erasure\n";
+            ok = ok && rulerChanged && rulerVisible;
             const auto saved = guerrero::saveComposition (document.composition());
             const auto reloaded = saved.success ? guerrero::loadComposition (saved.text)
                                                 : guerrero::CompositionLoadResult{};
@@ -6863,6 +6891,7 @@ public:
             auto& ruler = *rulerStorage;
             ruler.setSize (416, 200);
             ruler.setComposition (&rulerComposition);
+            ruler.setShowDynamics (false);
             ruler.setShowTempi (true);
             const auto withTempi = ruler.createComponentSnapshot (ruler.getLocalBounds());
             ruler.setShowTempi (false);
