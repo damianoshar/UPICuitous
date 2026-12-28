@@ -600,7 +600,7 @@ public:
             const auto point = cellAt (event.getPosition(), source, comparisonGrid);
             const auto [x, y] = coordinates (point, source);
             if (std::abs (x) <= 2.0 && std::abs (y) <= 2.0
-                && (x != view.juliaReal || y != view.juliaImag))
+                && (std::abs (x - view.juliaReal) > 1e-12 || std::abs (y - view.juliaImag) > 1e-12))
             {
                 auto next = view;
                 next.juliaReal = x;
@@ -2871,12 +2871,15 @@ void GeneratorLabPanel::rebuildForGenerator()
                     interval = 0.1;
                 if (spec.key == "fractalContractY" || spec.key == "fractalMicrointervalDepth")
                     interval = 0.01;
-                if (selectedId() == "fractal-scape"
+                const bool complexCoordinate = selectedId() == "fractal-scape"
                     && (spec.key == "centreX" || spec.key == "centreY" || spec.key == "span"
                         || spec.key == "juliaReal" || spec.key == "juliaImag"
-                        || spec.key == "fractalVerticalSpan"))
+                        || spec.key == "fractalVerticalSpan");
+                if (complexCoordinate)
                     interval = 0.001;
-                decimals = interval >= 1.0 ? 0
+                // A source cell can land between the manual step increments.
+                decimals = complexCoordinate ? 12
+                           : interval >= 1.0 ? 0
                            : interval >= 0.1 ? 1
                            : interval >= 0.01 ? 2
                            : 3;

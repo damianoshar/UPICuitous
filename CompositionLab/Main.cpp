@@ -3475,8 +3475,11 @@ public:
                      && press ("Zoom in") && panel.getParameterNumberForTest ("span") == 1.5
                      && press ("Back") && panel.previewHashForTest() == baseline.provenance.outputHash;
                 pick();
+                const auto expectedJuliaX = matrix.centreX
+                    + ((matrix.columns / 2) / (double) (matrix.columns - 1) - 0.5) * matrix.span;
                 bool linkedOk = press ("Julia at point")
                      && panel.getParameterChoiceTextForTest ("mode") == "Julia"
+                     && std::abs (panel.getParameterNumberForTest ("juliaReal") - expectedJuliaX) < 1e-12
                      && panel.getParameterNumberForTest ("juliaImag") == 1.5
                      && press ("Right") && panel.getParameterNumberForTest ("centreX") == 0.75;
                 const auto originalJulia = panel.previewHashForTest();
