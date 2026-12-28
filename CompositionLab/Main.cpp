@@ -2,7 +2,6 @@
 
 #include "CompositionLabComponent.h"
 #include "CompositionLabDocument.h"
-#include "DocumentHistory.h"
 #include "GuerreroDocument.h"
 #include "ImageDecode.h"
 
@@ -3365,37 +3364,31 @@ public:
                 compositionlab::buildExportLossDiff (composition);
             const double t7 = now();
 
-            compositionlab::DocumentHistory history;
-            history.setLimit (40);
-            guerrero::Composition state = composition;
+            upic::GuerreroDocument history;
+            history.setComposition (composition);
+            std::string historyError;
+            bool editsOk = true;
             const double t8 = now();
-            for (int edit = 0; edit < 60; ++edit)
+            for (int edit = 0; edit < 60 && editsOk; ++edit)
             {
-                const auto before = state;
-                state.name = "long-session-edit-" + std::to_string (edit);
-                state.events[0].dynamics = 0.3 + 0.001 * (double) (edit + 1);
-                history.record (before, "edit " + juce::String (edit));
+                editsOk = history.editComposition ([edit] (auto& state, auto&)
+                    {
+                        state.name = "long-session-edit-" + std::to_string (edit);
+                        state.events[0].dynamics = 0.3 + 0.001 * (double) (edit + 1);
+                        return true;
+                    }, historyError, "edit " + std::to_string (edit));
             }
-            const auto finalName = state.name;
-            const auto finalDynamics = state.events[0].dynamics;
-            const bool limitKept = history.undoCount() == 40;
+            const auto finalIdentity = history.identity();
+            const auto retainedEdits = history.undoCount();
             int undoSteps = 0;
-            juce::String label;
-            while (history.canUndo())
-                if (history.undo (state, label))
-                    ++undoSteps;
-                else
-                    break;
+            while (history.undo())
+                ++undoSteps;
             int redoSteps = 0;
-            while (history.canRedo())
-                if (history.redo (state, label))
-                    ++redoSteps;
-                else
-                    break;
-            const bool historyOk = limitKept && undoSteps == 40
-                && redoSteps == 40 && state.name == finalName
-                && state.events[0].dynamics == finalDynamics
-                && state.events.size() == (size_t) eventCount;
+            while (history.redo())
+                ++redoSteps;
+            const bool historyOk = editsOk && retainedEdits == 40 && undoSteps == 40
+                && redoSteps == 40 && history.identity() == finalIdentity
+                && history.composition().events.size() == (size_t) eventCount;
             const double t9 = now();
 
 #if JUCE_WINDOWS
@@ -3421,7 +3414,7 @@ public:
                       << diff.rows.size() << " rows), history 60 edits / "
                       << undoSteps << " undo + " << redoSteps << " redo "
                       << juce::String (t9 - t8, 1) << " ms (limit "
-                      << history.limit() << "), peak working set "
+                      << retainedEdits << "), peak working set "
                       << juce::String ((double) peakAfter / (1024.0 * 1024.0), 0)
                       << " MB (start "
                       << juce::String ((double) peakBefore / (1024.0 * 1024.0), 0)
@@ -3432,7 +3425,7 @@ public:
                           << " exports=" << exportsOk
                           << " diff=" << diff.valid
                           << " history=" << historyOk << " "
-                          << rendered.error << bent.error << diff.error
+                          << rendered.error << bent.error << diff.error << historyError
                           << '\n';
                 setApplicationReturnValue (1);
             }
@@ -4366,14 +4359,17 @@ public:
                 composition.events, basins);
             const double t13 = now();
 
-            compositionlab::DocumentHistory history;
+            upic::GuerreroDocument history;
+            history.setComposition (composition);
+            bool historyOk = true;
+            std::string historyError;
             const double t14 = now();
-            for (int i = 0; i < 20; ++i)
-            {
-                const auto before = composition.events;
-                history.record (composition, "profile " + juce::String (i));
-                composition.events = before;
-            }
+            for (int i = 0; i < 20 && historyOk; ++i)
+                historyOk = history.editComposition ([i] (auto& state, auto&)
+                    {
+                        state.name = "profile " + std::to_string (i);
+                        return true;
+                    }, historyError, "Profile edit");
             const double t15 = now();
 
 #if JUCE_WINDOWS
@@ -4383,7 +4379,7 @@ public:
 #endif
             const bool ok = generated.success && rendered.success && midi.success
                 && xml.success && saved.success && loaded.success && modulated
-                && condensed.success && reduced.success;
+                && condensed.success && reduced.success && historyOk && history.undoCount() == 20;
 
             std::cout << "profiling: generator "
                       << juce::String (t1 - t0, 1) << " ms, render "
@@ -4411,7 +4407,7 @@ public:
                           << " reduced=" << reduced.success << " "
                           << generated.error << rendered.error << midi.error
                           << xml.error << saved.error << loaded.error
-                          << condensed.error << reduced.error << '\n';
+                          << condensed.error << reduced.error << historyError << '\n';
                 setApplicationReturnValue (1);
             }
             quit();
@@ -4484,52 +4480,46 @@ public:
                 return event;
             };
 
-            compositionlab::DocumentHistory history;
-            juce::String label;
-            guerrero::Composition state;
-            bool ok = ! history.canUndo() && ! history.canRedo()
-                && ! history.undo (state, label);
-
-            guerrero::Composition before = state;
-            state.events.push_back (makeEvent (1));
-            history.record (before, "generate");
-            ok = ok && history.canUndo() && ! history.canRedo()
+            upic::GuerreroDocument history;
+            std::string label, error;
+            bool ok = ! history.canUndo() && ! history.canRedo() && ! history.undo (label);
+            history.setComposition (guerrero::Composition {});
+            const auto initialIdentity = history.identity();
+            const auto addEvent = [&] (guerrero::EventId id, const std::string& editLabel)
+            {
+                return history.editComposition ([&] (auto& current, auto&)
+                    {
+                        current.events.push_back (makeEvent (id));
+                        return true;
+                    }, error, editLabel);
+            };
+            ok = ok && addEvent (1, "generate") && history.canUndo() && ! history.canRedo()
                 && history.undoCount() == 1
                 && history.nextUndoLabel() == "generate";
 
-            guerrero::Composition current = state;
-            ok = ok && history.undo (current, label)
-                && current.events.empty() && label == "generate"
+            ok = ok && history.undo (label)
+                && history.identity() == initialIdentity && history.composition().events.empty() && label == "generate"
                 && history.canRedo() && history.redoCount() == 1
                 && history.nextRedoLabel() == "generate";
 
-            ok = ok && history.redo (current, label)
-                && current.events.size() == 1 && label == "generate"
+            ok = ok && history.redo (label)
+                && history.composition().events.size() == 1 && label == "generate"
                 && history.undoCount() == 1 && ! history.canRedo();
 
-            ok = ok && history.undo (current, label) && current.events.empty();
-            before = current;
-            current.events.push_back (makeEvent (2));
-            history.record (before, "second");
-            ok = ok && ! history.canRedo() && history.undoCount() == 1;
+            ok = ok && history.undo (label) && history.composition().events.empty()
+                && addEvent (2, "second") && ! history.canRedo() && history.undoCount() == 1;
 
-            history.setLimit (2);
-            for (int i = 0; i < 3; ++i)
-            {
-                before = current;
-                current.events.push_back (makeEvent ((guerrero::EventId) (3 + i)));
-                history.record (before, "step " + juce::String (i));
-            }
-            ok = ok && history.undoCount() == 2;
-
-            juce::String first, second;
-            ok = ok && history.undo (current, first)
-                && history.undo (current, second)
-                && ! history.canUndo() && ! history.undo (current, label);
-            ok = ok && current.events.size() == 2;
+            for (int i = 0; i < 41 && ok; ++i)
+                ok = addEvent ((guerrero::EventId) (3 + i), "step " + std::to_string (i));
+            ok = ok && history.undoCount() == 40 && history.nextUndoLabel() == "step 40";
+            int steps = 0;
+            while (history.undo (label))
+                ++steps;
+            ok = ok && steps == 40 && history.composition().events.size() == 2
+                && history.nextRedoLabel() == "step 1";
 
             history.clear();
-            ok = ok && ! history.canUndo() && ! history.canRedo();
+            ok = ok && ! history.hasDocument() && ! history.canUndo() && ! history.canRedo();
 
             std::cout << (ok ? "history: snapshot, undo, redo, redo-clear, limit and clear"
                              : "FAIL the undo/redo history check")

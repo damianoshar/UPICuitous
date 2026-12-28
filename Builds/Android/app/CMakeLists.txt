@@ -5478,7 +5478,6 @@ if (GUERRERO_SOURCE_DIR AND EXISTS "${GUERRERO_SOURCE_DIR}/guerrero/upic/Guerrer
         "${CMAKE_CURRENT_SOURCE_DIR}/../../../CompositionLab/CompositionLabComponent.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/../../../CompositionLab/CompositionTreePanel.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/../../../CompositionLab/CompositionLabDocument.cpp"
-        "${CMAKE_CURRENT_SOURCE_DIR}/../../../CompositionLab/DocumentHistory.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/../../../CompositionLab/ExportPanel.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/../../../CompositionLab/GeneratorLabPanel.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/../../../CompositionLab/ImageDecode.cpp"

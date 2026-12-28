@@ -282,8 +282,6 @@ if (UPIC_BUILD_COMPOSITION_LAB AND GUERRERO_AVAILABLE)
         "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/CompositionTreePanel.h"
         "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/CompositionLabDocument.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/CompositionLabDocument.h"
-        "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/DocumentHistory.cpp"
-        "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/DocumentHistory.h"
         "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/ExportPanel.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/ExportPanel.h"
         "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/GeneratorLabPanel.cpp"

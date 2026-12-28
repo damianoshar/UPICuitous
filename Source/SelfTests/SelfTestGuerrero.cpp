@@ -5075,6 +5075,21 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
                  "Lab workspace: redo from the lab moves the same history",
                  juce::String (ws.staleGuerreroArcCount()));
 
+        ws.showPerformanceWorkspace();
+        ws.showGuerreroWorkbench();
+        const juce::KeyPress undoKey ('z', juce::ModifierKeys (juce::ModifierKeys::commandModifier), 0);
+        const juce::KeyPress redoKey ('Z', juce::ModifierKeys (juce::ModifierKeys::commandModifier
+                                                           | juce::ModifierKeys::shiftModifier), 0);
+        t.check (! ws.isLabWorkspaceActiveForTest() && workbench.isVisible()
+                     && workbench.keyPressed (undoKey) && sharedDoc.revision() == revision0
+                     && sharedDoc.identity() == identity0 && ws.staleGuerreroArcCount() == 0,
+                 "Workbench shortcut: Command/Ctrl+Z undoes a shared revision in Performance");
+        t.check (workbench.keyPressed (redoKey) && sharedDoc.revision() == revision0 + 1
+                     && ws.staleGuerreroArcCount() == 1,
+                 "Workbench shortcut: Command/Ctrl+Shift+Z redoes the shared revision in Performance");
+        ws.closeGuerreroWorkbench();
+        ws.showLabWorkspace();
+
         ws.undoGuerreroDocument();
         t.check (sharedDoc.revision() == revision0
                      && sharedDoc.identity() == identity0

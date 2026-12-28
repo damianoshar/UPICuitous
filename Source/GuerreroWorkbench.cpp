@@ -4675,6 +4675,17 @@ namespace upic
             onClose();
             return true;
         }
+        const auto mods = key.getModifiers();
+        if (mods.isCommandDown() && ! mods.isAltDown())
+        {
+            // Editable children handle text undo first. Keys that reach the
+            // workbench use its document actions, including host refresh.
+            const auto code = key.getKeyCode();
+            if (code == 'z' || code == 'Z')
+                return triggerAction (mods.isShiftDown() ? 8 : 7);
+            if (! mods.isShiftDown() && (code == 'y' || code == 'Y'))
+                return triggerAction (8);
+        }
         return false;
     }
 }
