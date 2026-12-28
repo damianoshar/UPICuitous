@@ -925,4 +925,212 @@ void upic::runSnapshotPublisherChecks (upic::SelfTest& t)
             }
         }
     }
+
+    // U7e: the phase modulation panel, which is the other fault - a control that
+    // publishes and never marks. Its edits are heard (the block takes the newest
+    // snapshot whatever the epoch says, MainComponentAudio.cpp:639-642, :876) and
+    // unsigned, and because no mark ever moves the epoch the document does not
+    // know the piece changed: no save prompt, and - there is no command open
+    // around the write - no undo step either. The PM numbers are re-derived from
+    // the snapshot's arc every render (UpicEngine.cpp:466-468 reads the operator
+    // count and the index envelope, :476 the feedback, :478-485 the ratios and
+    // indices), so `continuous` is the right stamp here too; the operator count
+    // included, since the per-sample chain uses the local `ops` (:518, :537) and
+    // the voice's own `ops` field (UpicEngine.h:356) is written once and read by
+    // nobody. One rig again, for the reason named at U7d.
+    {
+        const juce::String pmPiece =
+            "{\"master\":1,\"pages\":[{\"duration\":4,\"nextArcId\":2,\"arcs\":["
+            "{\"id\":1,\"mode\":3,\"waveformId\":1,\"envelopeId\":1,\"intensity\":1,"
+            "\"pmRatio\":2,\"pmIndex\":1.5,\"pmFeedback\":0,\"pmOps\":2,"
+            "\"points\":[{\"t\":0,\"f\":220},{\"t\":4,\"f\":220}]}]}]}";
+
+        auto makePmRig = [&pmPiece]
+        {
+            auto mc = std::make_unique<MainComponent> (true);
+            mc->setSize (1280, 800);
+            mc->prepareToPlay (512, 44100.0);
+            mc->loadFromVar (juce::JSON::parse (pmPiece));
+            renderShape (*mc);
+            SelfTestAccess::clickPlay (*mc);
+            for (int i = 0; i < 10; ++i) renderShape (*mc);
+            return mc;
+        };
+
+        auto mc = makePmRig();
+        auto& pub = SelfTestAccess::snapshotPublisher (*mc);
+        const auto pageIdx = (size_t) SelfTestAccess::currentPage (*mc);
+        // The score filters its selection by layer and a PM arc lives on the PM
+        // layer (ScoreEditor::setSelectedArcs drops an id the layer does not show;
+        // the PM suite says so at SelfTests/SelfTestPhaseModulation.cpp:190-194
+        // and calls setLayer (3) for it). Without this every handler on the panel
+        // runs into its "is anything selected" guard, and the rows below print
+        // "0 publish(es)" for a rig that never selected rather than for the fault
+        // they are about - which is what gate35 measured, and why its readings
+        // are kept as the witness for the guard instead of for the panel.
+        SelfTestAccess::setScoreLayer (*mc, 3);
+        SelfTestAccess::selectArcsAndSync (*mc, { 1 });
+        check (SelfTestAccess::selectedArcCount (*mc) == 1,
+               "U7e the PM arc can be selected on the layer it is drawn on",
+               juce::String (SelfTestAccess::selectedArcCount (*mc))
+                   + " arc(s) selected on the PM layer");
+
+        auto pmArc = [pageIdx] (const ModelSnapshot* s) -> const upic::Arc*
+        {
+            if (s == nullptr || pageIdx >= s->pages.size()) return nullptr;
+            const auto& arcs = s->pages[pageIdx].arcs;
+            return arcs.empty() ? nullptr : &arcs.front();
+        };
+
+        {
+            const auto pubs = mc->modelSnapshotPublishCount();
+            const auto epoch = (long long) SelfTestAccess::document (*mc).epoch();
+            SelfTestAccess::editPmRatio (*mc, 3.0);
+            const ModelSnapshot* s = pub.take();
+            const auto* a = pmArc (s);
+            check (s != nullptr && s->continuous
+                       && mc->modelSnapshotPublishCount() == pubs + 1,
+                   "U7e a PM ratio edit goes out as a continuous handover",
+                   juce::String (mc->modelSnapshotPublishCount() - pubs)
+                       + " publish(es), "
+                       + (s == nullptr ? juce::String ("no snapshot")
+                             : (s->continuous ? juce::String ("continuous")
+                                              : juce::String ("a reload"))));
+            check (s != nullptr && s->epoch != epoch && a != nullptr
+                       && std::abs (a->pmRatio - 3.0) < 1e-9,
+                   "U7e a PM ratio edit reaches the arc that sounds",
+                   juce::String (epoch) + " -> "
+                       + (s == nullptr ? juce::String ("none")
+                                       : juce::String ((long long) s->epoch))
+                       + ", the arc modulated at "
+                       + juce::String (a == nullptr ? -1.0 : a->pmRatio, 2));
+        }
+        {
+            const auto pubs = mc->modelSnapshotPublishCount();
+            const auto epoch = (long long) SelfTestAccess::document (*mc).epoch();
+            SelfTestAccess::choosePmOps (*mc, 4);
+            const ModelSnapshot* s = pub.take();
+            const auto* a = pmArc (s);
+            check (s != nullptr && s->continuous
+                       && mc->modelSnapshotPublishCount() == pubs + 1,
+                   "U7e an operator-count edit goes out as a continuous handover",
+                   juce::String (mc->modelSnapshotPublishCount() - pubs)
+                       + " publish(es), "
+                       + (s == nullptr ? juce::String ("no snapshot")
+                             : (s->continuous ? juce::String ("continuous")
+                                              : juce::String ("a reload"))));
+            check (s != nullptr && s->epoch != epoch && a != nullptr && a->pmOps == 4,
+                   "U7e an operator-count edit reaches the chain that sounds",
+                   juce::String (epoch) + " -> "
+                       + (s == nullptr ? juce::String ("none")
+                                       : juce::String ((long long) s->epoch))
+                       + ", the arc running "
+                       + juce::String (a == nullptr ? -1 : a->pmOps) + " operators");
+        }
+        {
+            // The envelope the box's THIRD item names. The arcs are born with
+            // pmIndexEnv 0 and the sync above has just put the box on item 2 for
+            // it, so asking for item 2 - which is what this row first did - is not
+            // a pick at all: ComboBox::setSelectedId does not fire onChange for the
+            // id it already holds. gate36 caught it because this row printed
+            // "0 publish(es)" while every row whose value really moved printed
+            // "1 publish(es), a reload".
+            const int want = SelfTestAccess::pmIndexEnvItemId (*mc, 1);
+            const int idBefore = SelfTestAccess::pmIndexEnvSelected (*mc);
+            const auto pubs = mc->modelSnapshotPublishCount();
+            const auto epoch = (long long) SelfTestAccess::document (*mc).epoch();
+            SelfTestAccess::choosePmIndexEnv (*mc, 1);
+            check (SelfTestAccess::pmIndexEnvSelected (*mc) != idBefore,
+                   "U7e the envelope pick moves the box off the item it held",
+                   juce::String (idBefore) + " -> "
+                       + juce::String (SelfTestAccess::pmIndexEnvSelected (*mc)));
+            const ModelSnapshot* s = pub.take();
+            const auto* a = pmArc (s);
+            check (s != nullptr && s->continuous
+                       && mc->modelSnapshotPublishCount() == pubs + 1,
+                   "U7e an index-envelope edit goes out as a continuous handover",
+                   juce::String (mc->modelSnapshotPublishCount() - pubs)
+                       + " publish(es), "
+                       + (s == nullptr ? juce::String ("no snapshot")
+                             : (s->continuous ? juce::String ("continuous")
+                                              : juce::String ("a reload"))));
+            check (s != nullptr && s->epoch != epoch && a != nullptr
+                       && a->pmIndexEnv == want,
+                   "U7e an index-envelope edit reaches the curve that sounds",
+                   juce::String (epoch) + " -> "
+                       + (s == nullptr ? juce::String ("none")
+                                       : juce::String ((long long) s->epoch))
+                       + ", the arc shaped by envelope "
+                       + juce::String (a == nullptr ? -1 : a->pmIndexEnv)
+                       + " (wanted " + juce::String (want) + ")");
+        }
+        {
+            // Brass: ratio 1.0, index 1.0, flat index envelope, feedback 0.1.
+            const auto pubs = mc->modelSnapshotPublishCount();
+            const auto epoch = (long long) SelfTestAccess::document (*mc).epoch();
+            SelfTestAccess::choosePmPreset (*mc, 1);
+            // The preset writes the three sliders with juce::Slider's DEFAULT
+            // notification, and that is async: JUCE/modules/juce_gui_basics/widgets/
+            // juce_Slider.cpp:351-361 sends sendNotificationAsync to
+            // triggerAsyncUpdate, and onValueChange is only invoked from
+            // handleAsyncUpdate (:374). Without a pump this row cannot see those
+            // handlers at all, which is how a pick that fans out to three more
+            // publishes in the GUI read as one here.
+            if (auto* messages = juce::MessageManager::getInstanceIfExists())
+                messages->runDispatchLoopUntil (20);
+            const ModelSnapshot* s = pub.take();
+            const auto* a = pmArc (s);
+            check (mc->modelSnapshotPublishCount() - pubs == 1 && s != nullptr
+                       && s->continuous,
+                   "U7e one preset pick publishes once",
+                   juce::String (mc->modelSnapshotPublishCount() - pubs)
+                       + " publish(es) for one preset, "
+                       + (s == nullptr ? juce::String ("no snapshot")
+                             : (s->continuous ? juce::String ("continuous")
+                                              : juce::String ("a reload"))));
+            check (s != nullptr && s->epoch != epoch && a != nullptr
+                       && std::abs (a->pmRatio - 1.0) < 1e-9
+                       && std::abs (a->pmIndex - 1.0) < 1e-9
+                       && std::abs (a->pmFeedback - 0.1) < 1e-9,
+                   "U7e a preset pick reaches the arc with all of its numbers",
+                   juce::String (epoch) + " -> "
+                       + (s == nullptr ? juce::String ("none")
+                                       : juce::String ((long long) s->epoch))
+                       + ", the arc at "
+                       + (a == nullptr ? juce::String ("none")
+                             : (juce::String (a->pmRatio, 2) + "/"
+                                + juce::String (a->pmIndex, 2) + "/"
+                                + juce::String (a->pmFeedback, 2))));
+        }
+        {
+            // The save prompt's own flag, cleared first so the row measures the
+            // edit rather than whatever the load left behind.
+            SelfTestAccess::document (*mc).markSaved();
+            check (! SelfTestAccess::pieceDirty (*mc),
+                   "U7e the piece starts clean before a PM edit",
+                   SelfTestAccess::pieceDirty (*mc) ? juce::String ("dirty")
+                                                    : juce::String ("clean"));
+            SelfTestAccess::editPmRatio (*mc, 5.0);
+            pub.take();
+            check (SelfTestAccess::pieceDirty (*mc),
+                   "U7e a PM edit leaves the piece asking to save",
+                   SelfTestAccess::pieceDirty (*mc) ? juce::String ("dirty")
+                                                    : juce::String ("clean"));
+        }
+        {
+            const int depth = SelfTestAccess::undoDepth (*mc);
+            SelfTestAccess::editPmRatio (*mc, 7.0);
+            pub.take();
+            check (SelfTestAccess::undoDepth (*mc) == depth + 1,
+                   "U7e one PM edit is one step on the history",
+                   juce::String (depth) + " -> "
+                       + juce::String (SelfTestAccess::undoDepth (*mc)));
+            SelfTestAccess::undoPiece (*mc);
+            const auto& stored = mc->pageForTest ((int) pageIdx);
+            const double back = stored.arcs.empty() ? -1.0 : stored.arcs.front().pmRatio;
+            check (std::abs (back - 5.0) < 1e-9,
+                   "U7e taking the step back puts the ratio where it was",
+                   juce::String (back, 2) + " (wanted 5.00)");
+        }
+    }
 }

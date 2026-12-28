@@ -1567,6 +1567,53 @@ static void closeAmpTableEditor (MainComponent& mc)           { mc.closeAmpTable
     {
         mc.ampGrainKnob.setValue (steps, juce::sendNotificationSync);
     }
+    // U7e: the phase modulation panel's doors, one control per call. The preset
+    // is the interesting one: it writes four arc fields and, as written, it also
+    // moves three sliders with notifications on, so a row counting its publishes
+    // measures the panel's re-entrancy rather than the suite's.
+    static void editPmRatio (MainComponent& mc, double ratio)
+    {
+        mc.pmRatioSlider.setValue (ratio, juce::sendNotificationSync);
+    }
+    static void choosePmOps (MainComponent& mc, int count)
+    {
+        mc.pmOpsBox.setSelectedId (upic::phase_modulation::opsItemId (count),
+                                   juce::sendNotificationSync);
+    }
+    // The sixth door, and the one the controls-file audit missed: the PM index
+    // envelope's box is wired in Source/MainComponent.cpp:1512, not in
+    // MainComponentControls.cpp. Item 2 is the first envelope in the list.
+    static void choosePmIndexEnv (MainComponent& mc, int i)
+    {
+        mc.pmIndexEnvBox.setSelectedId (i + 2, juce::sendNotificationSync);
+    }
+    static int pmIndexEnvSelected (const MainComponent& mc)
+    {
+        return mc.pmIndexEnvBox.getSelectedId();
+    }
+    static int pmIndexEnvItemId (const MainComponent& mc, int i)
+    {
+        const auto& envs = envelopes (mc);
+        if (i < 0 || i >= (int) envs.size()) return -1;
+        return envs[(size_t) i].id;
+    }
+    static int pmPresetItemId (int index)
+    {
+        const auto& presets = upic::phase_modulation::presets();
+        if (index < 0 || index >= (int) presets.size()) return -1;
+        return presets[(size_t) index].itemId;
+    }
+    static void choosePmPreset (MainComponent& mc, int index)
+    {
+        const int itemId = pmPresetItemId (index);
+        if (itemId < 0) return;
+        mc.pmPresetBox.setSelectedId (itemId, juce::sendNotificationSync);
+    }
+    // The history's own door, for the row that asks whether a PM edit can be
+    // taken back at all.
+    static void undoPiece (MainComponent& mc)            { mc.undo(); }
+    static int  undoDepth (const MainComponent& mc)      { return document (mc).undoDepth(); }
+    static bool pieceDirty (const MainComponent& mc)     { return document (mc).isDirty(); }
     static int pageArcCount (const MainComponent& mc, int page)
     {
         if (page < 0 || page >= (int) mc.pages.size()) return -1;
@@ -1609,6 +1656,9 @@ static void closeAmpTableEditor (MainComponent& mc)           { mc.closeAmpTable
     {
         mc.score.setSelectedArcs (ids);
     }
+    // U7e: the score filters its selection by layer, so an arc the layer does not
+    // show cannot be selected at all - a PM arc needs the PM layer.
+    static void setScoreLayer (MainComponent& mc, int layer) { mc.score.setLayer (layer); }
     static void selectArcsAndSync (MainComponent& mc, const std::vector<int>& ids)
     {
         mc.score.setSelectedArcs (ids);
