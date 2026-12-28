@@ -126,8 +126,9 @@ namespace upic::tableau
         /** Every page a span of the piece runs over, in order. This is the
             shape of the fidelity gap made countable: UPIC let a drawing cross
             a join, and here the crossing shows up as the pages a moment spans,
-            while an arc still belongs to one page (`arcOfOnePage`, and the
-            model behind it). */
+            while an arc's time is page-local to the end (`Arc::ArcPoint::t`,
+            read as a span by `Arc::startTime` / `endTime` in Arc.h, and
+            normalised against `page.durationSec` in the engine). */
         std::vector<int> pagesBetween (double t0, double t1) const
         {
             std::vector<int> out;
