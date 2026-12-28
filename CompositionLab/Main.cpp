@@ -3183,14 +3183,14 @@ public:
                         }
                     return false;
                 };
-                const auto pick = [view]
+                const auto pickAt = [view] (juce::Point<float> point)
                 {
-                    const juce::Point<float> topMiddle {(float) view->getWidth() / 2.0f, 50.0f};
                     const auto time = juce::Time::getCurrentTime();
-                    view->mouseDown ({juce::Desktop::getInstance().getMainMouseSource(), topMiddle,
+                    view->mouseDown ({juce::Desktop::getInstance().getMainMouseSource(), point,
                         juce::ModifierKeys::leftButtonModifier, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f,
-                        view, view, time, topMiddle, time, 1, false});
+                        view, view, time, point, time, 1, false});
                 };
+                const auto pick = [&] { pickAt ({(float) view->getWidth() / 2.0f, 50.0f}); };
                 pick();
                 ok = ok && press ("Keep this class");
                 const auto selectedClass = (int) panel.getParameterNumberForTest ("matrixClass");
@@ -3202,10 +3202,22 @@ public:
                      && press ("Zoom in") && panel.getParameterNumberForTest ("span") == 1.5
                      && press ("Back") && panel.previewHashForTest() == baseline.provenance.outputHash;
                 pick();
-                ok = ok && press ("Julia at point")
+                bool linkedOk = press ("Julia at point")
                      && panel.getParameterChoiceTextForTest ("mode") == "Julia"
                      && panel.getParameterNumberForTest ("juliaImag") == 1.5
-                     && press ("Back") && panel.previewHashForTest() == baseline.provenance.outputHash;
+                     && press ("Right") && panel.getParameterNumberForTest ("centreX") == 0.75;
+                const auto originalJulia = panel.previewHashForTest();
+                pickAt ({174.0f, 193.0f});
+                linkedOk = linkedOk && panel.getParameterChoiceTextForTest ("mode") == "Julia"
+                    && panel.getParameterNumberForTest ("centreX") == 0.75
+                    && panel.getParameterNumberForTest ("juliaImag") != 1.5
+                    && panel.previewHashForTest() != originalJulia
+                    && press ("Back") && panel.previewHashForTest() == originalJulia
+                    && press ("Back") && panel.getParameterNumberForTest ("centreX") == 0.0
+                    && press ("Back") && panel.previewHashForTest() == baseline.provenance.outputHash;
+                if (! linkedOk)
+                    std::cout << "FAIL linked Mandelbrot and Julia matrices\n";
+                ok = ok && linkedOk;
                 const auto drag = [view] (juce::Point<float> start, juce::Point<float> end)
                 {
                     const auto time = juce::Time::getCurrentTime();

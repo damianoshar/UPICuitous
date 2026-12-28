@@ -222,6 +222,9 @@ public:
         };
         julia.onClick = [this]
         {
+            if (selected.x < 0 || view.mode != "mandelbrot")
+                return;
+            auto source = matrix;
             auto next = view;
             const auto [x, y] = selectedCoordinates();
             next.mode = "julia";
@@ -232,7 +235,13 @@ public:
             next.filterClass = -1;
             next.filterPalette = -1;
             next.paletteIds.clear();
-            navigate (std::move (next));
+            if (navigate (std::move (next)))
+            {
+                mandelbrotSource = std::move (source);
+                resized();
+                updateControls();
+                repaint();
+            }
         };
         isolate.onClick = [this]
         {
@@ -310,49 +319,35 @@ public:
         zoomOut.setBounds (navigation.removeFromLeft (86).reduced (2, 0));
         defaultView.setBounds (navigation.removeFromLeft (112).reduced (2, 0));
         grid = area.reduced (2, 6);
+        sourceGrid = {};
+        if (view.mode == "julia" && mandelbrotSource)
+        {
+            sourceGrid = grid.removeFromLeft (grid.getWidth() / 2);
+            sourceGrid.removeFromRight (4);
+            grid.removeFromLeft (4);
+            sourceGrid.removeFromTop (18);
+            grid.removeFromTop (18);
+        }
     }
 
     void paint (juce::Graphics& g) override
     {
         g.fillAll (findColour (juce::ResizableWindow::backgroundColourId));
-        for (int row = 0; row < matrix.rows; ++row)
-            for (int column = 0; column < matrix.columns; ++column)
-            {
-                const juce::Point<int> point {column, row};
-                const auto& sample = cell (point);
-                auto colour = juce::Colour (0xff171b24);
-                if (sample.paletteIndex >= 0)
-                {
-                    colour = sample.paletteRgb != 0 ? juce::Colour (sample.paletteRgb)
-                                                    : compositionlab::materialColour (sample.paletteIndex);
-                    if (! sample.transferred)
-                        colour = colour.darker (2.5f);
-                }
-                else if (sample.sourceClass >= 0)
-                {
-                    colour = juce::Colour (sample.sourceRgb);
-                    if (! sample.transferred)
-                        colour = colour.withBrightness (0.30f);
-                }
-                g.setColour (colour);
-                g.fillRect (cellBounds (point));
-            }
-        if (selected.x >= 0)
+        drawGrid (g, matrix, grid);
+        if (! sourceGrid.isEmpty())
         {
+            const auto& source = *mandelbrotSource;
+            drawGrid (g, source, sourceGrid);
+            const juce::Point<int> origin {
+                juce::roundToInt (((view.juliaReal - source.centreX) / source.span + 0.5) * (source.columns - 1)),
+                juce::roundToInt (((view.juliaImag - source.centreY) / source.verticalSpan + 0.5) * (source.rows - 1))};
+            g.setColour (findColour (juce::Label::textColourId));
+            g.drawText ("Mandelbrot · click to change Julia", sourceGrid.withY (sourceGrid.getY() - 18).withHeight (18),
+                        juce::Justification::centredLeft);
+            g.drawText ("Julia · active matrix", grid.withY (grid.getY() - 18).withHeight (18),
+                        juce::Justification::centredLeft);
             g.setColour (juce::Colours::white);
-            g.drawRect (cellBounds (selected), 2);
-        }
-        if (view.areaMode != "all")
-        {
-            const auto corner = cellBounds ({(int) std::ceil (view.areaLeft * (matrix.columns - 1) - 1e-10),
-                                            (int) std::ceil (view.areaLow * (matrix.rows - 1) - 1e-10)});
-            const auto opposite = cellBounds ({(int) std::floor (view.areaRight * (matrix.columns - 1) + 1e-10),
-                                              (int) std::floor (view.areaHigh * (matrix.rows - 1) + 1e-10)});
-            g.setColour (view.areaMode == "preserve" ? juce::Colour (0xff86dba7)
-                                                     : juce::Colour (0xfffba88f));
-            if (opposite.getRight() > corner.getX() && corner.getBottom() > opposite.getY())
-                g.drawRect (juce::Rectangle<int>::leftTopRightBottom (
-                    corner.getX(), opposite.getY(), opposite.getRight(), corner.getBottom()), 2);
+            g.drawRect (cellBounds (origin, source, sourceGrid), 2);
         }
         const auto matrixPoint = [this] (double x, double y)
         {
@@ -392,9 +387,24 @@ public:
 
     void mouseDown (const juce::MouseEvent& event) override
     {
+        if (sourceGrid.contains (event.getPosition()))
+        {
+            const auto& source = *mandelbrotSource;
+            const auto point = cellAt (event.getPosition(), source, sourceGrid);
+            const auto [x, y] = coordinates (point, source);
+            if (std::abs (x) <= 2.0 && std::abs (y) <= 2.0
+                && (x != view.juliaReal || y != view.juliaImag))
+            {
+                auto next = view;
+                next.juliaReal = x;
+                next.juliaImag = y;
+                navigate (std::move (next));
+            }
+            return;
+        }
         if (! grid.contains (event.getPosition()))
             return;
-        selected = cellAt (event.getPosition());
+        selected = cellAt (event.getPosition(), matrix, grid);
         pendingArea = {};
         updateControls();
         repaint();
@@ -404,7 +414,7 @@ public:
     {
         if (selected.x < 0 || ! grid.contains (event.getMouseDownPosition()))
             return;
-        const auto end = cellAt (event.getPosition());
+        const auto end = cellAt (event.getPosition(), matrix, grid);
         dragEnd = end;
         const auto left = std::min (selected.x, end.x);
         const auto low = std::min (selected.y, end.y);
@@ -415,7 +425,7 @@ public:
     }
 
 private:
-    juce::Point<int> cellAt (juce::Point<int> position) const
+    static juce::Point<int> cellAt (juce::Point<int> position, const Matrix& matrix, juce::Rectangle<int> grid)
     {
         const auto x = juce::jlimit (grid.getX(), grid.getRight() - 1, position.x);
         const auto y = juce::jlimit (grid.getY(), grid.getBottom() - 1, position.y);
@@ -428,18 +438,53 @@ private:
         return matrix.cells[(size_t) (position.y * matrix.columns + position.x)];
     }
 
-    juce::Rectangle<int> cellBounds (juce::Point<int> position) const
+    static juce::Rectangle<int> cellBounds (juce::Point<int> position, const Matrix& matrix, juce::Rectangle<int> grid)
     {
-        const auto x = [this] (int col) { return grid.getX() + (col * grid.getWidth() + matrix.columns - 1) / matrix.columns; };
-        const auto y = [this] (int row) { return grid.getBottom() - (row * grid.getHeight() + matrix.rows - 1) / matrix.rows; };
+        const auto x = [&] (int col) { return grid.getX() + (col * grid.getWidth() + matrix.columns - 1) / matrix.columns; };
+        const auto y = [&] (int row) { return grid.getBottom() - (row * grid.getHeight() + matrix.rows - 1) / matrix.rows; };
         return juce::Rectangle<int>::leftTopRightBottom (x (position.x), y (position.y + 1),
                                                           x (position.x + 1), y (position.y));
     }
 
+    juce::Rectangle<int> cellBounds (juce::Point<int> position) const
+    {
+        return cellBounds (position, matrix, grid);
+    }
+
+    static void drawGrid (juce::Graphics& g, const Matrix& matrix, juce::Rectangle<int> grid)
+    {
+        for (int row = 0; row < matrix.rows; ++row)
+            for (int column = 0; column < matrix.columns; ++column)
+            {
+                const auto& sample = matrix.cells[(size_t) (row * matrix.columns + column)];
+                auto colour = juce::Colour (0xff171b24);
+                if (sample.paletteIndex >= 0)
+                {
+                    colour = sample.paletteRgb != 0 ? juce::Colour (sample.paletteRgb)
+                                                    : compositionlab::materialColour (sample.paletteIndex);
+                    if (! sample.transferred)
+                        colour = colour.darker (2.5f);
+                }
+                else if (sample.sourceClass >= 0)
+                {
+                    colour = juce::Colour (sample.sourceRgb);
+                    if (! sample.transferred)
+                        colour = colour.withBrightness (0.30f);
+                }
+                g.setColour (colour);
+                g.fillRect (cellBounds ({column, row}, matrix, grid));
+            }
+    }
+
+    static std::pair<double, double> coordinates (juce::Point<int> point, const Matrix& matrix)
+    {
+        return {matrix.centreX + ((double) point.x / (matrix.columns - 1) - 0.5) * matrix.span,
+                matrix.centreY + ((double) point.y / (matrix.rows - 1) - 0.5) * matrix.verticalSpan};
+    }
+
     std::pair<double, double> selectedCoordinates() const
     {
-        return {matrix.centreX + ((double) selected.x / (matrix.columns - 1) - 0.5) * matrix.span,
-                matrix.centreY + ((double) selected.y / (matrix.rows - 1) - 0.5) * matrix.verticalSpan};
+        return coordinates (selected, matrix);
     }
 
     bool update (const FractalViewport& next)
@@ -458,6 +503,7 @@ private:
             view.verticalSpan = replacement.matrix.verticalSpan;
         matrix = std::move (replacement.matrix);
         events = std::move (replacement.events);
+        resized();
         updateControls();
         repaint();
         return true;
@@ -498,7 +544,7 @@ private:
         navigate (std::move (next));
     }
 
-    void navigate (FractalViewport next)
+    bool navigate (FractalViewport next)
     {
         auto previous = view;
         if (update (next))
@@ -508,7 +554,9 @@ private:
             pendingArea = {};
             updateControls();
             repaint();
+            return true;
         }
+        return false;
     }
 
     void updateControls()
@@ -566,12 +614,16 @@ private:
             if (usesPalette)
                 message << " · Palette ID " << sample.paletteIndex;
         }
+        else if (! sourceGrid.isEmpty())
+            message << " · c = (" << juce::String (view.juliaReal, 5) << ", "
+                    << juce::String (view.juliaImag, 5) << ")";
         else
             message << " · Select a cell or drag an area";
         details.setText (message, juce::dontSendNotification);
     }
 
     Matrix matrix;
+    std::optional<Matrix> mandelbrotSource;
     Events events;
     FractalViewport view;
     std::function<Reading (const FractalViewport&)> rebuild;
@@ -580,6 +632,7 @@ private:
     juce::Point<int> dragEnd {-1, -1};
     juce::Point<int> selected {-1, -1};
     juce::Rectangle<int> grid;
+    juce::Rectangle<int> sourceGrid;
     juce::Rectangle<int> pendingArea;
     juce::TextButton back {"Back"};
     juce::TextButton zoom {"Zoom in"};
