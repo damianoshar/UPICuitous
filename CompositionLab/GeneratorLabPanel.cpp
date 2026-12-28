@@ -2674,15 +2674,17 @@ std::unique_ptr<juce::Component> GeneratorLabPanel::makeFractalMatrix()
         return {};
 
     const auto params = collectParams();
+    const bool usesPalette = params.at ("matrixMaterials").boolean
+        || params.at ("matrixPitchSource").text == "palette";
     juce::StringArray paletteIds;
-    if (params.at ("matrixMaterials").boolean)
+    if (usesPalette)
         for (const auto& entry : splitListItems (juce::String (params.at ("matrixPaletteIds").text), ','))
             paletteIds.addIfNotAlreadyThere (juce::String (entry.getIntValue()));
     FractalViewport initialView {matrix.mode, matrix.centreX, matrix.centreY, matrix.span,
                                  params.at ("juliaReal").number, params.at ("juliaImag").number,
                                  params.at ("fractalVerticalSpan").number,
                                  (int) params.at ("matrixClass").integer,
-                                 params.at ("matrixMaterials").boolean ? (int) params.at ("matrixPalette").integer : -1,
+                                 usesPalette ? (int) params.at ("matrixPalette").integer : -1,
                                  params.at ("fractalArea").text,
                                  std::move (paletteIds),
                                  splitListItems (juce::String (params.at ("fractalExclusionLines").text), ';'),

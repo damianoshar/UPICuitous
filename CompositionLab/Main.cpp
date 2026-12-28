@@ -2543,6 +2543,33 @@ public:
             if (! readingOk)
                 std::cout << "FAIL Fractal Scape directional reading or joined duration\n";
             ok = ok && readingOk;
+            bool rowPitchOk = settingsPanel.setParameterChoice ("matrixReading", "rows")
+                && settingsPanel.setParameterNumber ("matrixScanVoices", 2)
+                && settingsPanel.setParameterNumber ("lowPitch", 0)
+                && settingsPanel.setParameterNumber ("highPitch", 127)
+                && settingsPanel.setParameterNumber ("material", 17)
+                && settingsPanel.setParameterBoolean ("matrixMaterials", false)
+                && settingsPanel.setParameterChoice ("matrixPitchSource", "height");
+            const auto* heightEvents = settingsPanel.previewEvents();
+            rowPitchOk = rowPitchOk && heightEvents != nullptr
+                && std::all_of (heightEvents->begin(), heightEvents->end(), [] (const auto& event)
+                    { return event.pitch && event.pitch->value == (event.voiceId == 1 ? 127 : 119); });
+            rowPitchOk = rowPitchOk && settingsPanel.setParameterChoice ("matrixPitchSource", "palette")
+                && settingsPanel.previewEvents() != nullptr
+                && std::all_of (settingsPanel.previewEvents()->begin(), settingsPanel.previewEvents()->end(),
+                    [] (const auto& event) { return event.pitch && event.pitch->value == 1 && event.materialId == 17; })
+                && settingsPanel.makeFractalMatrixForTest() != nullptr;
+            const auto rowPitchHash = settingsPanel.previewHashForTest();
+            juce::TemporaryFile rowPitchRecipe (".json");
+            rowPitchOk = rowPitchOk && settingsPanel.saveGeneratorSettingsForTest (rowPitchRecipe.getFile())
+                && settingsPanel.setParameterChoice ("matrixReading", "points")
+                && settingsPanel.setParameterChoice ("matrixPitchSource", "height")
+                && settingsPanel.previewHashForTest() != rowPitchHash
+                && settingsPanel.loadGeneratorSettingsForTest (rowPitchRecipe.getFile())
+                && settingsPanel.previewHashForTest() == rowPitchHash;
+            if (! rowPitchOk)
+                std::cout << "FAIL Fractal Scape row or palette pitch reading\n";
+            ok = ok && rowPitchOk;
             settingsPanel.selectGenerator ("l-system");
             settingsPanel.selectGenerator ("fractal-scape");
             bool navigationOk = settingsPanel.setParameterNumber ("fractalVerticalSpan", 1.5);
