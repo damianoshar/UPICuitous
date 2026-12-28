@@ -391,6 +391,20 @@ namespace upic
                     for (const auto id : m.detachedRhythmicSequences)
                         h.integer (id);
                 }
+                if (m.replayInput)
+                {
+                    const auto& input = *m.replayInput;
+                    h.text ("modulationReplayInput");
+                    h.integer (input.eventHash);
+                    h.integer (input.selectedEvents);
+                    h.integer (input.clampDynamics);
+                    h.integer (input.startBeat.has_value());
+                    if (input.startBeat)
+                        h.rational (*input.startBeat);
+                    h.integer (input.endBeat.has_value());
+                    if (input.endBeat)
+                        h.rational (*input.endBeat);
+                }
             }
 
             if (! c.voiceInstruments.empty())

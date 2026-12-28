@@ -5926,6 +5926,15 @@ private:
         if (! fixture)
             return false;
 
+        juce::TemporaryFile originalFile (".json");
+        juce::TemporaryFile modifiedFile (".json");
+        const auto initialScore = saveComposition (*fixture);
+        if (! initialScore.success || ! originalFile.getFile().replaceWithText (initialScore.text))
+        {
+            std::cout << "FAIL could not write the original replay fixture\n";
+            return false;
+        }
+
         using Kind = ModulationKind;
         struct Case
         {
@@ -5985,6 +5994,8 @@ private:
                 [] (const auto& event) { return event.id == firstRealisedSequence + 2; });
             const bool ok = document.undoCount() == initialUndoCount + 1 && reloaded.success
                 && records.size() == 1 && records.front().operation == modulationKindName (test.kind)
+                && records.front().replayInput && records.front().replayInput->selectedEvents == 2
+                && records.front().changedEvents == (test.detachesSequence ? 4u : 2u)
                 && records.front().detachedRhythmicSequences == expectedSequences
                 && records.front().outputHash == previewHash && hashEventList (composition.events) == previewHash
                 && stillRealised (2, secondRealisedSequence) == 4
@@ -5998,7 +6009,35 @@ private:
                           << panel.statusTextForTest() << saved.error << reloaded.error << '\n';
                 return false;
             }
-            std::cout << modulationKindName (test.kind) << ": Apply, reload, undo; "
+
+            document.setComposition (composition);
+            lab->setDocument (&document);
+            const auto replayIdentity = document.identity();
+            const auto replayUndoCount = document.undoCount();
+            const auto recordId = records.front().id;
+            bool replayOk = modifiedFile.getFile().replaceWithText (saved.text)
+                && ! panel.replayForTest (recordId, modifiedFile.getFile())
+                && panel.replayForTest (recordId, originalFile.getFile())
+                && panel.previewEvents() != nullptr && hashEventList (*panel.previewEvents()) == previewHash
+                && panel.statusTextForTest().contains ("The current score matches.");
+            panel.applyForTest();
+            replayOk = replayOk && document.identity() == replayIdentity && document.undoCount() == replayUndoCount;
+
+            auto edited = composition;
+            edited.events.front().dynamics = 0.125;
+            document.setComposition (edited);
+            lab->setDocument (&document);
+            replayOk = replayOk && panel.replayForTest (recordId, originalFile.getFile())
+                && panel.previewEvents() != nullptr
+                && changedEventIds (edited.events, *panel.previewEvents()).size() == 1
+                && panel.statusTextForTest().contains ("differs at 1 event ID.");
+            if (! replayOk)
+            {
+                std::cout << "FAIL " << modulationKindName (test.kind) << " replay or score comparison: "
+                          << panel.statusTextForTest() << '\n';
+                return false;
+            }
+            std::cout << modulationKindName (test.kind) << ": Apply, reload, undo and replay; "
                       << (test.detachesSequence ? "detached edited sequence" : "retained both sequences") << '\n';
         }
         return true;

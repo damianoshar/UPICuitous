@@ -1,6 +1,7 @@
 #include "guerrero/core/EventHash.h"
 #include "ModulationPanel.h"
 
+#include "CompositionLabDocument.h"
 #include "ScoreColours.h"
 
 #include <algorithm>
@@ -198,6 +199,11 @@ ModulationPanel::ModulationPanel()
         };
     }
 
+    replayButton.setTooltip ("Choose a recorded modulation and the score saved before it was applied");
+    replayButton.onClick = [this] { chooseSavedModulation(); };
+    replayButton.setEnabled (false);
+    addAndMakeVisible (replayButton);
+
     applyButton.setTooltip ("Apply the previewed modulation as one undo step");
     applyButton.onClick = [this] { apply(); };
     cancelButton.setTooltip ("Cancel a pending preview and clear the preview overlay");
@@ -222,9 +228,13 @@ ModulationPanel::ModulationPanel()
 void ModulationPanel::setComposition (guerrero::Composition* newComposition)
 {
     composition = newComposition;
+    ++documentContext;
+    replayButton.setEnabled (composition != nullptr && ! composition->modulations.empty());
     const bool hadPreview = previewActive || previewScheduler.isPending();
     previewScheduler.cancel();
     previewActive = false;
+    showingReplay = false;
+    applyButton.setEnabled (true);
     previewResult = {};
     if (hadPreview)
         notifyPreviewChanged();
@@ -248,6 +258,8 @@ void ModulationPanel::discardPreview()
     const bool hadPreview = previewActive;
     previewScheduler.cancel();
     previewActive = false;
+    showingReplay = false;
+    applyButton.setEnabled (true);
     previewResult = {};
     if (pending && status.getText().startsWith ("Preview updating"))
         status.setText ("Preview cancelled.", juce::dontSendNotification);
@@ -510,11 +522,13 @@ void ModulationPanel::refreshPreviewNow()
 
     previewResult = std::move (result);
     previewActive = true;
+    showingReplay = false;
+    applyButton.setEnabled (true);
     auto message = "Preview: would change "
                         + juce::String ((int) previewResult.provenance.changedEvents)
-                        + " of "
-                        + juce::String ((int) previewResult.provenance.sourceEvents)
-                        + " events (" + juce::String (previewResult.provenance.operation)
+                        + " input events after selecting "
+                        + juce::String ((int) previewResult.provenance.selectedEvents)
+                        + " (" + juce::String (previewResult.provenance.operation)
                         + "), hash "
                         + juce::String (static_cast<juce::int64> (
                               previewResult.provenance.outputHash));
@@ -527,6 +541,8 @@ void ModulationPanel::refreshPreviewNow()
 
 void ModulationPanel::apply()
 {
+    if (showingReplay)
+        return;
     previewScheduler.cancel();
     if (composition == nullptr)
     {
@@ -553,34 +569,19 @@ void ModulationPanel::apply()
         return;
     }
 
-    guerrero::ModulationRecord record;
+    auto record = guerrero::makeModulationRecord (composition->events, selection, spec, result.provenance);
     record.id = 1;
     for (const auto& existing : composition->modulations)
         record.id = std::max (record.id, existing.id + 1);
     record.name = "modulation " + std::to_string (record.id);
-    record.operation = result.provenance.operation;
-    record.sourceEvents = (std::uint32_t) result.provenance.sourceEvents;
-    record.changedEvents = (std::uint32_t) result.provenance.changedEvents;
-    record.resultEvents = (std::uint32_t) result.provenance.resultEvents;
-    record.amount = result.provenance.amount;
-    record.scale = result.provenance.scale;
-    record.material = result.provenance.material;
-    record.voices = selection.voices;
-    record.materials = selection.materials;
-    record.outputHash = result.provenance.outputHash;
-    record.palette = result.provenance.palette;
-    record.seed = result.provenance.seed;
-    record.resampleSteps = result.provenance.resampleSteps;
-    record.splineKind = result.provenance.splineKind;
-    record.tension = result.provenance.tension;
-    record.affectedEvents = guerrero::changedEventIds (composition->events, result.events);
-    record.detachedRhythmicSequences = result.provenance.detachedRhythmicSequences;
     composition->events = result.events;
     composition->modulations.push_back (std::move (record));
+    replayButton.setEnabled (true);
 
     previewActive = false;
     previewResult = {};
-    auto message = "Applied: changed "
+    auto message = "Applied: selected " + juce::String ((int) result.provenance.selectedEvents)
+                        + ", changed "
                         + juce::String ((int) result.provenance.changedEvents)
                         + " events (" + juce::String (result.provenance.operation)
                         + "), " + juce::String ((int) result.provenance.resultEvents)
@@ -596,10 +597,89 @@ void ModulationPanel::apply()
         onDocumentChanged ("Modulate");
 }
 
+void ModulationPanel::chooseSavedModulation()
+{
+    if (composition == nullptr || composition->modulations.empty() || replayFileChooser != nullptr)
+        return;
+
+    juce::PopupMenu menu;
+    std::vector<std::uint32_t> ids;
+    for (const auto& record : composition->modulations)
+    {
+        ids.push_back (record.id);
+        menu.addItem ((int) ids.size(), juce::String (record.name) + " · " + juce::String (record.operation));
+    }
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&replayButton),
+        [safe = juce::Component::SafePointer<ModulationPanel> (this), context = documentContext,
+         ids = std::move (ids)] (int item)
+        {
+            if (safe != nullptr && safe->documentContext == context && item > 0 && (size_t) item <= ids.size())
+                safe->chooseOriginalScore (ids[(size_t) item - 1]);
+        });
+}
+
+void ModulationPanel::chooseOriginalScore (std::uint32_t recordId)
+{
+    replayFileChooser = std::make_unique<juce::FileChooser> ("Open the score saved before this modulation",
+                                                             juce::File {}, "*.json");
+    replayFileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+        [safe = juce::Component::SafePointer<ModulationPanel> (this), context = documentContext, recordId]
+        (const juce::FileChooser& chooser)
+        {
+            if (safe == nullptr)
+                return;
+            const auto file = chooser.getResult();
+            safe->replayFileChooser.reset();
+            if (safe->documentContext == context && file != juce::File {})
+                safe->replay (recordId, file);
+        });
+}
+
+bool ModulationPanel::replay (std::uint32_t recordId, const juce::File& originalScore)
+{
+    if (composition == nullptr)
+        return false;
+
+    const auto record = std::find_if (composition->modulations.begin(), composition->modulations.end(),
+        [recordId] (const auto& entry) { return entry.id == recordId; });
+    if (record == composition->modulations.end())
+        return false;
+
+    guerrero::Composition original;
+    juce::String error;
+    if (! loadDocumentFile (originalScore, original, error))
+    {
+        status.setText ("Replay refused: " + error, juce::dontSendNotification);
+        return false;
+    }
+    auto result = guerrero::replayModulation (original.events, *record);
+    if (! result.success)
+    {
+        status.setText ("Replay refused: " + juce::String (result.error), juce::dontSendNotification);
+        return false;
+    }
+
+    const auto differences = guerrero::changedEventIds (composition->events, result.events).size();
+    previewScheduler.cancel();
+    previewResult = std::move (result);
+    previewActive = true;
+    showingReplay = true;
+    applyButton.setEnabled (false);
+    status.setText ("Replay matched the saved output. "
+                    + (differences == 0 ? juce::String ("The current score matches.")
+                                       : "The current score differs at " + juce::String ((int) differences)
+                                           + (differences == 1 ? " event ID." : " event IDs.")),
+                    juce::dontSendNotification);
+    notifyPreviewChanged();
+    return true;
+}
+
 void ModulationPanel::cancelPreview()
 {
     previewScheduler.cancel();
     previewActive = false;
+    showingReplay = false;
+    applyButton.setEnabled (true);
     previewResult = {};
     status.setText ("Preview cancelled.", juce::dontSendNotification);
     notifyPreviewChanged();
@@ -758,7 +838,10 @@ bool ModulationPanel::setTensionForTest (double tension, bool flush)
 void ModulationPanel::resized()
 {
     auto area = getLocalBounds().reduced (8);
-    title.setBounds (area.removeFromTop (22));
+    auto heading = area.removeFromTop (26);
+    replayButton.setBounds (heading.removeFromRight (170));
+    heading.removeFromRight (6);
+    title.setBounds (heading);
     area.removeFromTop (4);
     operationField.setBounds (area.removeFromTop (26)
                                   .removeFromLeft (juce::jmin (
