@@ -398,6 +398,65 @@ struct FlowRow
 
 } // anonymous namespace
 
+const std::vector<CompositionLabComponent::ScoreLayerControl>& CompositionLabComponent::scoreLayerControls()
+{
+    static const std::vector<ScoreLayerControl> controls {
+        {&CompositionLabComponent::pitchBtn, &ScoreView::setShowPitch, true, 60, true,
+         "the score draws the pitch lines", "the score draws no pitch lines"},
+        {&CompositionLabComponent::dynamicsBtn, &ScoreView::setShowDynamics, true, 82, true,
+         "the score draws the dynamic marks", "the score draws no dynamic marks"},
+        {&CompositionLabComponent::materialsBtn, &ScoreView::setShowMaterials, true, 82, true,
+         "the score draws the material bands", "the score draws no material bands"},
+        {&CompositionLabComponent::measuresBtn, &ScoreView::setShowMeasures, true, 82, true,
+         "the score draws the measure lines", "the score draws no measure lines"},
+        {&CompositionLabComponent::tempiBtn, &ScoreView::setShowTempi, false, 62, true,
+         "the score shows tempo changes", "the score hides tempo changes"},
+        {&CompositionLabComponent::massesBtn, &ScoreView::setShowMasses, true, 72, true,
+         "the score draws the mass spans", "the score draws no mass spans"},
+        {&CompositionLabComponent::sectionsBtn, &ScoreView::setShowSections, true, 76, true,
+         "the score draws the section spans", "the score draws no section spans"},
+        {&CompositionLabComponent::densityBtn, &ScoreView::setShowDensity, false, 72, false,
+         "show blue event counts and orange density targets", "show the score's density map"},
+        {&CompositionLabComponent::architecturalPhrasesBtn, &ScoreView::setShowArchitecturalPhrases, true, 150, false,
+         "the score draws architectural phrases", "the score hides architectural phrases"},
+        {&CompositionLabComponent::articulationPhrasesBtn, &ScoreView::setShowArticulationPhrases, true, 147, false,
+         "the score draws articulation phrases", "the score hides articulation phrases"},
+        {&CompositionLabComponent::noteNamesBtn, &ScoreView::setShowNoteNames, true, 90, false,
+         "the score names the notes", "the score names no notes"},
+        {&CompositionLabComponent::techniquesBtn, &ScoreView::setShowTechniques, true, 90, false,
+         "the score shows legacy event marks", "the score hides legacy event marks"},
+        {&CompositionLabComponent::articulationsBtn, &ScoreView::setShowArticulations, true, 104, false,
+         "the score shows articulation marks", "the score hides articulation marks"},
+        {&CompositionLabComponent::graceNotesBtn, &ScoreView::setShowGraceNotes, true, 105, false,
+         "the score shows grace notes", "the score hides grace notes"},
+        {&CompositionLabComponent::tupletsBtn, &ScoreView::setShowTuplets, false, 72, false,
+         "the score shows tuplet counts", "the score hides tuplet counts"},
+        {&CompositionLabComponent::tupletMeshBtn, &ScoreView::setShowTupletMesh, false, 102, false,
+         "the score shows the tuplet mesh", "the score hides the tuplet mesh"},
+        {&CompositionLabComponent::staffBtn, &ScoreView::setShowStaff, false, 98, false,
+         "notes are shown on a timeline staff for each voice", "show a timeline staff for each voice"},
+        {&CompositionLabComponent::pointerPitchBtn, &ScoreView::setShowPointerPitch, false, 112, false,
+         "the pointer shows written pitch and frequency", "the pointer pitch readout is hidden"},
+        {&CompositionLabComponent::bassClefBtn, &ScoreView::setBassClef, false, 88, false,
+         "the voice staff uses bass clef", "the voice staff uses treble clef"},
+        {&CompositionLabComponent::verticalStaffBtn, &ScoreView::setShowVerticalStaff, false, 107, false,
+         "the side staff shows pitches at the pointer or edit cursor", "show a side staff for pitches at the pointer or edit cursor"},
+        {&CompositionLabComponent::segmentsBtn, &ScoreView::setShowSegments, true, 82, false,
+         "the score draws segment spans", "the score hides segment spans"},
+        {&CompositionLabComponent::secondLayerBtn, &ScoreView::setShowSecondLayer, true, 80, false,
+         "the score draws the second layer", "the score draws no second layer"},
+    };
+    return controls;
+}
+
+juce::StringArray CompositionLabComponent::scoreLayerNamesForTest() const
+{
+    juce::StringArray names;
+    for (const auto& layer : scoreLayerControls())
+        names.add ((this->*layer.button).getButtonText());
+    return names;
+}
+
 CompositionLabComponent::CompositionLabComponent()
 {
     // P7: the application's look and feel. A caption is one line here as
@@ -453,84 +512,26 @@ CompositionLabComponent::CompositionLabComponent()
     addLab (segmentsTitle);
     addLab (segmentsList);
 
-    for (auto* button : { &pitchBtn, &dynamicsBtn, &materialsBtn, &measuresBtn,
-                          &massesBtn, &sectionsBtn, &densityBtn, &architecturalPhrasesBtn,
-                          &noteNamesBtn, &techniquesBtn, &articulationsBtn, &tupletsBtn, &staffBtn, &verticalStaffBtn, &bassClefBtn, &pointerPitchBtn,
-                          &secondLayerBtn, &articulationPhrasesBtn, &segmentsBtn,
-                          &tempiBtn, &tupletMeshBtn, &graceNotesBtn })
+    for (const auto& layer : scoreLayerControls())
     {
-        button->setClickingTogglesState (true);
-        addLab (*button);
-    }
-    pitchBtn.setToggleState (true, juce::dontSendNotification);
-    dynamicsBtn.setToggleState (true, juce::dontSendNotification);
-    materialsBtn.setToggleState (true, juce::dontSendNotification);
-    measuresBtn.setToggleState (true, juce::dontSendNotification);
-    massesBtn.setToggleState (true, juce::dontSendNotification);
-    sectionsBtn.setToggleState (true, juce::dontSendNotification);
-    densityBtn.setToggleState (false, juce::dontSendNotification);
-    architecturalPhrasesBtn.setToggleState (true, juce::dontSendNotification);
-    articulationPhrasesBtn.setToggleState (true, juce::dontSendNotification);
-    segmentsBtn.setToggleState (true, juce::dontSendNotification);
-    noteNamesBtn.setToggleState (true, juce::dontSendNotification);
-    techniquesBtn.setToggleState (true, juce::dontSendNotification);
-    articulationsBtn.setToggleState (true, juce::dontSendNotification);
-    graceNotesBtn.setToggleState (true, juce::dontSendNotification);
-    tupletsBtn.setToggleState (false, juce::dontSendNotification);
-    staffBtn.setToggleState (false, juce::dontSendNotification);
-    secondLayerBtn.setToggleState (true, juce::dontSendNotification);
-
-    // P7: the layer toggles are parameter switches - the role says so, so
-    // they draw the tick box whatever their captions are. The tooltip
-    // follows the state: it says what the layer does when it is on and
-    // what it does when it is off.
-    auto declareLayer = [] (juce::ToggleButton& button,
-                            const juce::String& onText,
-                            const juce::String& offText)
-    {
+        auto& button = this->*layer.button;
+        button.setClickingTogglesState (true);
+        addLab (button);
+        button.setToggleState (layer.enabledByDefault, juce::dontSendNotification);
+        (scoreView.*layer.setter) (layer.enabledByDefault);
         upic::buttonIcons::declareToggleRole (button,
-            upic::ui_metrics::control_roles::parameterSwitch, onText, offText);
-    };
-    declareLayer (pitchBtn,      "the score draws the pitch lines",
-                                "the score draws no pitch lines");
-    declareLayer (dynamicsBtn,   "the score draws the dynamic marks",
-                                "the score draws no dynamic marks");
-    declareLayer (materialsBtn,  "the score draws the material bands",
-                                "the score draws no material bands");
-    declareLayer (measuresBtn,   "the score draws the measure lines",
-                                "the score draws no measure lines");
-    declareLayer (massesBtn,     "the score draws the mass spans",
-                                "the score draws no mass spans");
-    declareLayer (sectionsBtn,   "the score draws the section spans",
-                                "the score draws no section spans");
-    declareLayer (densityBtn,    "show blue event counts and orange density targets",
-                                "show the score's density map");
-    declareLayer (architecturalPhrasesBtn, "the score draws architectural phrases",
-                                          "the score hides architectural phrases");
-    declareLayer (articulationPhrasesBtn, "the score draws articulation phrases",
-                                         "the score hides articulation phrases");
-    declareLayer (segmentsBtn, "the score draws segment spans",
-                               "the score hides segment spans");
-    declareLayer (tempiBtn, "the score shows tempo changes",
-                            "the score hides tempo changes");
-    declareLayer (noteNamesBtn,  "the score names the notes",
-                                "the score names no notes");
-    declareLayer (techniquesBtn, "the score shows legacy event marks",
-                                 "the score hides legacy event marks");
-    declareLayer (articulationsBtn, "the score shows articulation marks",
-                                    "the score hides articulation marks");
-    declareLayer (graceNotesBtn, "the score shows grace notes",
-                                 "the score hides grace notes");
-    declareLayer (tupletsBtn,    "the score shows tuplet counts",
-                                "the score hides tuplet counts");
-    declareLayer (tupletMeshBtn, "the score shows the tuplet mesh",
-                                 "the score hides the tuplet mesh");
-    declareLayer (staffBtn, "notes are shown on a timeline staff for each voice",
-                            "show a timeline staff for each voice");
-    declareLayer (verticalStaffBtn, "the side staff shows pitches at the pointer or edit cursor",
-                                    "show a side staff for pitches at the pointer or edit cursor");
-    declareLayer (secondLayerBtn, "the score draws the second layer",
-                                 "the score draws no second layer");
+            upic::ui_metrics::control_roles::parameterSwitch, layer.shown, layer.hidden);
+        button.onClick = [this, layer]
+        {
+            const bool enabled = (this->*layer.button).getToggleState();
+            (scoreView.*layer.setter) (enabled);
+            if (layer.button == &CompositionLabComponent::staffBtn)
+                bassClefBtn.setEnabled (enabled);
+            if (layer.button == &CompositionLabComponent::secondLayerBtn && enabled)
+                syncSegmentSelectionFromScore();
+        };
+    }
+    bassClefBtn.setEnabled (staffBtn.getToggleState());
 
     // P7: the buttons wear the application's face, so the laboratory's
     // chrome is the application's chrome.
@@ -543,47 +544,6 @@ CompositionLabComponent::CompositionLabComponent()
                            &tabsViewButton })
         button->setColour (juce::TextButton::buttonColourId,
                             juce::Colour (upic::control_theme::look().buttonFace));
-
-    pitchBtn.onClick = [this] { scoreView.setShowPitch (pitchBtn.getToggleState()); };
-    dynamicsBtn.onClick = [this] { scoreView.setShowDynamics (dynamicsBtn.getToggleState()); };
-    materialsBtn.onClick = [this] { scoreView.setShowMaterials (materialsBtn.getToggleState()); };
-    measuresBtn.onClick = [this] { scoreView.setShowMeasures (measuresBtn.getToggleState()); };
-    massesBtn.onClick = [this] { scoreView.setShowMasses (massesBtn.getToggleState()); };
-    sectionsBtn.onClick = [this] { scoreView.setShowSections (sectionsBtn.getToggleState()); };
-    densityBtn.onClick = [this] { scoreView.setShowDensity (densityBtn.getToggleState()); };
-    architecturalPhrasesBtn.onClick = [this] {
-        scoreView.setShowArchitecturalPhrases (architecturalPhrasesBtn.getToggleState());
-    };
-    articulationPhrasesBtn.onClick = [this] {
-        scoreView.setShowArticulationPhrases (articulationPhrasesBtn.getToggleState());
-    };
-    segmentsBtn.onClick = [this] { scoreView.setShowSegments (segmentsBtn.getToggleState()); };
-    tempiBtn.onClick = [this] { scoreView.setShowTempi (tempiBtn.getToggleState()); };
-    noteNamesBtn.onClick = [this] { scoreView.setShowNoteNames (noteNamesBtn.getToggleState()); };
-    techniquesBtn.onClick = [this] { scoreView.setShowTechniques (techniquesBtn.getToggleState()); };
-    articulationsBtn.onClick = [this] { scoreView.setShowArticulations (articulationsBtn.getToggleState()); };
-    graceNotesBtn.onClick = [this] { scoreView.setShowGraceNotes (graceNotesBtn.getToggleState()); };
-    tupletsBtn.onClick = [this] { scoreView.setShowTuplets (tupletsBtn.getToggleState()); };
-    tupletMeshBtn.onClick = [this] {
-        scoreView.setShowTupletMesh (tupletMeshBtn.getToggleState());
-    };
-    bassClefBtn.setTooltip ("Show the voice staff in bass clef");
-    bassClefBtn.setEnabled (staffBtn.getToggleState());
-    bassClefBtn.onClick = [this] { scoreView.setBassClef (bassClefBtn.getToggleState()); };
-    staffBtn.onClick = [this]
-    {
-        scoreView.setShowStaff (staffBtn.getToggleState());
-        bassClefBtn.setEnabled (staffBtn.getToggleState());
-    };
-    pointerPitchBtn.setTooltip ("Show the written pitch and frequency at the pointer in the pitch grid");
-    pointerPitchBtn.onClick = [this] { scoreView.setShowPointerPitch (pointerPitchBtn.getToggleState()); };
-    verticalStaffBtn.onClick = [this] { scoreView.setShowVerticalStaff (verticalStaffBtn.getToggleState()); };
-    secondLayerBtn.onClick = [this]
-    {
-        scoreView.setShowSecondLayer (secondLayerBtn.getToggleState());
-        if (secondLayerBtn.getToggleState())
-            syncSegmentSelectionFromScore();
-    };
 
     voiceFilterBox.addItem ("All voices", 1);
     voiceFilterBox.setSelectedId (1, juce::dontSendNotification);
@@ -4332,13 +4292,9 @@ void CompositionLabComponent::resized()
         {
             FlowRow row (juce::Rectangle<int> (left, y, usableWidth, 0),
                          srf::labLayerRow, met::rowGap, met::hairlineGap);
-            pitchBtn.setBounds (row.take (60, false));
-            dynamicsBtn.setBounds (row.take (82, false));
-            materialsBtn.setBounds (row.take (82, false));
-            measuresBtn.setBounds (row.take (82, false));
-            tempiBtn.setBounds (row.take (62, false));
-            massesBtn.setBounds (row.take (72, false));
-            sectionsBtn.setBounds (row.take (76, false));
+            for (const auto& layer : scoreLayerControls())
+                if (layer.firstRow)
+                    (this->*layer.button).setBounds (row.take (layer.width, false));
             row.gapBefore (met::wideGap - met::rowGap);
             colourBox.setBounds (row.take (150));
             editInstrumentsButton.setBounds (row.take (110));
@@ -4350,21 +4306,9 @@ void CompositionLabComponent::resized()
         {
             FlowRow row (juce::Rectangle<int> (left, y, usableWidth, 0),
                          srf::labLayerRow, met::rowGap, met::hairlineGap);
-            densityBtn.setBounds (row.take (72, false));
-            architecturalPhrasesBtn.setBounds (row.take (150, false));
-            articulationPhrasesBtn.setBounds (row.take (147, false));
-            noteNamesBtn.setBounds (row.take (90, false));
-            techniquesBtn.setBounds (row.take (90, false));
-            articulationsBtn.setBounds (row.take (104, false));
-            graceNotesBtn.setBounds (row.take (105, false));
-            tupletsBtn.setBounds (row.take (72, false));
-            tupletMeshBtn.setBounds (row.take (102, false));
-            staffBtn.setBounds (row.take (98, false));
-            pointerPitchBtn.setBounds (row.take (112, false));
-            bassClefBtn.setBounds (row.take (88, false));
-            verticalStaffBtn.setBounds (row.take (107, false));
-            segmentsBtn.setBounds (row.take (82, false));
-            secondLayerBtn.setBounds (row.take (80, false));
+            for (const auto& layer : scoreLayerControls())
+                if (! layer.firstRow)
+                    (this->*layer.button).setBounds (row.take (layer.width, false));
             y += row.finish();
         }
 

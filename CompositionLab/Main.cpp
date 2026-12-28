@@ -5780,6 +5780,13 @@ public:
             return;
         }
 
+        if (args.contains ("--score-layer-check"))
+        {
+            setApplicationReturnValue (checkScoreLayers() ? 0 : 1);
+            quit();
+            return;
+        }
+
         if (args.contains ("--visual-contract-check"))
         {
             setApplicationReturnValue (checkVisualContracts() ? 0 : 1);
@@ -6158,6 +6165,116 @@ public:
     };
 
 private:
+    static bool checkScoreLayers()
+    {
+        using namespace guerrero;
+        auto fixture = makeRealisedScoreFixture();
+        if (! fixture)
+            return false;
+        auto& score = *fixture;
+        score.masses = {{5, {3}, {1, 1}, {3, 1}}};
+        score.sections = {{6, "Opening", {0, 1}, {8, 1}, {5}}};
+        score.phrases = {{1, PhraseKind::Architectural, "", 0, 1}, {2, PhraseKind::Articulation, "", 1, 2}};
+        score.tempoMap = {{{0, 1}, 120.0}, {{4, 1}, 94.0}};
+        score.densityTargets = {{0, 6}, {1, 2}};
+        score.rhythmGrids = {{1, {{0, {5, 6, 4, 4}}}}};
+        Segmentation segment;
+        segment.id = 1;
+        segment.sourceStart = {0, 1};
+        segment.sourceDuration = {1, 1};
+        segment.destinationStart = {4, 1};
+        segment.destinationDuration = {1, 1};
+        score.segmentations.push_back (segment);
+        auto& marked = score.events.front();
+        marked.pitch = QuarterTonePitch {72};
+        marked.articulation = 1;
+        marked.flags = 1;
+        marked.dynamics = 0.3;
+        auto extra = marked;
+        extra.id = 100;
+        extra.startTime = {3, 1};
+        extra.pitch = QuarterTonePitch {86};
+        extra.rhythmicProvenance.reset();
+        score.secondLayer.push_back (extra);
+        extra.id = 101;
+        extra.startTime = {2, 1};
+        extra.duration = {0, 1};
+        extra.notationFlags = MusicalEvent::kFlagGraceNote;
+        score.events.push_back (extra);
+
+        upic::GuerreroDocument document;
+        document.setComposition (score);
+        auto lab = std::make_unique<CompositionLabComponent>();
+        lab->setSize (1280, 900);
+        lab->setDocument (&document);
+        auto& view = lab->scoreViewForTest();
+        view.setSize (680, 300);
+        view.setPlotPointerForTest ({300.0f, 85.0f});
+        const auto identity = document.identity();
+        using Setter = void (ScoreView::*) (bool);
+        const std::pair<const char*, Setter> cases[] = {
+            {"Pitch", &ScoreView::setShowPitch}, {"Dynamics", &ScoreView::setShowDynamics},
+            {"Materials", &ScoreView::setShowMaterials}, {"Measures", &ScoreView::setShowMeasures},
+            {"Tempi", &ScoreView::setShowTempi}, {"Masses", &ScoreView::setShowMasses},
+            {"Sections", &ScoreView::setShowSections}, {"Density", &ScoreView::setShowDensity},
+            {"Architectural phrases", &ScoreView::setShowArchitecturalPhrases},
+            {"Articulation phrases", &ScoreView::setShowArticulationPhrases},
+            {"Note names", &ScoreView::setShowNoteNames}, {"Techniques", &ScoreView::setShowTechniques},
+            {"Articulations", &ScoreView::setShowArticulations}, {"Grace notes", &ScoreView::setShowGraceNotes},
+            {"Tuplets", &ScoreView::setShowTuplets}, {"Tuplet mesh", &ScoreView::setShowTupletMesh},
+            {"Voice staff", &ScoreView::setShowStaff}, {"Pointer pitch", &ScoreView::setShowPointerPitch},
+            {"Bass clef", &ScoreView::setBassClef}, {"Vertical staff", &ScoreView::setShowVerticalStaff},
+            {"Segments", &ScoreView::setShowSegments}, {"2nd layer", &ScoreView::setShowSecondLayer},
+        };
+        auto inventory = lab->scoreLayerNamesForTest();
+        bool ok = inventory.size() == (int) std::size (cases);
+        const juce::SoftwareImageType renderer;
+        const auto render = [&] { return view.createComponentSnapshot (view.getLocalBounds(), true, 1.0f, renderer); };
+        const auto matches = [] (const juce::Image& a, const juce::Image& b)
+        {
+            for (int y = 0; y < a.getHeight(); ++y)
+                for (int x = 0; x < a.getWidth(); ++x)
+                    if (a.getPixelAt (x, y) != b.getPixelAt (x, y))
+                        return false;
+            return true;
+        };
+        auto* staff = dynamic_cast<juce::ToggleButton*> (findLabButton (*lab, "Voice staff"));
+        for (const auto& [name, setter] : cases)
+        {
+            auto* button = dynamic_cast<juce::ToggleButton*> (findLabButton (*lab, name));
+            if (button == nullptr || button->getBounds().isEmpty() || ! inventory.contains (name) || staff == nullptr)
+            {
+                std::cout << "FAIL missing score layer " << name << '\n';
+                ok = false;
+                continue;
+            }
+            inventory.removeString (name);
+            const bool bass = button->getButtonText() == "Bass clef";
+            if (bass)
+                staff->setToggleState (true, juce::sendNotificationSync);
+            const auto prior = button->getToggleState();
+            const auto before = render();
+            button->setToggleState (! prior, juce::sendNotificationSync);
+            const auto after = render();
+            button->setToggleState (prior, juce::sendNotificationSync);
+            const auto restored = render();
+            (view.*setter) (! prior);
+            const auto expected = render();
+            (view.*setter) (prior);
+            if (matches (before, after) || ! matches (before, restored) || ! matches (after, expected))
+            {
+                std::cout << "FAIL score layer paint " << name << '\n';
+                ok = false;
+            }
+            if (bass)
+                staff->setToggleState (false, juce::sendNotificationSync);
+        }
+        ok = ok && inventory.isEmpty() && document.identity() == identity;
+        if (ok)
+            std::cout << "Score layers: all " << std::size (cases) << " switches change and restore the expected paint\n";
+        return ok;
+    }
+
     static juce::Button* findLabButton (juce::Component& parent, const juce::String& text)
     {
         for (auto* child : parent.getChildren())

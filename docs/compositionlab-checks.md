@@ -58,6 +58,7 @@ usage and exit with code 2.
 | `--reverse-pitch-check` | `<fixture.json>` |
 | `--rhythm-grid-check` | None |
 | `--score-check` | `<fixture.json>` |
+| `--score-layer-check` | None |
 | `--score-matrix-check` | None |
 | `--screen-colour-check` | None |
 | `--second-layer-check` | `<fixture.json>` |

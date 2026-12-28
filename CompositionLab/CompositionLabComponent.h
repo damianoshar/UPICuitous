@@ -297,6 +297,7 @@ public:
     Station3DPanel& stationPanelForTest() noexcept { return stationPanel; }
     ExportPanel& exportPanelForTest() noexcept { return exportPanel; }
     ScoreView& scoreViewForTest() noexcept { return scoreView; }
+    juce::StringArray scoreLayerNamesForTest() const;
     bool setVoiceInstrumentsForTest (const juce::String& text) { return setVoiceInstruments (text); }
     bool saveScoreSystem (guerrero::ScoreSystem system);
     void selectScoreSystem (std::uint32_t id);
@@ -391,6 +392,17 @@ private:
     void encapsulateArea (bool instant);
     bool recordDocumentChange (const juce::String& label);
     void syncDocumentViews (bool clearPreview, bool reopenStation = false);
+    struct ScoreLayerControl
+    {
+        juce::ToggleButton CompositionLabComponent::*button;
+        void (ScoreView::*setter) (bool);
+        bool enabledByDefault;
+        int width;
+        bool firstRow;
+        const char* shown;
+        const char* hidden;
+    };
+    static const std::vector<ScoreLayerControl>& scoreLayerControls();
     void refreshAfterHistory (const juce::String& message);
     void syncHistoryButtons();
     bool isPlaybackActive() const;
