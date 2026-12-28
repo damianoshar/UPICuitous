@@ -488,10 +488,10 @@ void upic::runMidiInputChecks (upic::SelfTest& t)
                   && (int) port->getMaximum() == 65535,
                   "the OSC UDP port is editable",
                   port != nullptr ? juce::String(port->getValue(), 0) : juce::String("missing"));
+            check (! mc.oscIsListening(), "constructing the test shell leaves OSC inactive");
             if (apply != nullptr)
-                apply->onClick(); // rebind with the same values
-            check(mc.oscIsListening(),
-                  "Apply rebinds the OSC receivers from the settings window");
+                apply->onClick();
+            check (! mc.oscIsListening(), "applying OSC settings cannot start an offscreen receiver");
 
             auto* onBtn = dynamic_cast<juce::ToggleButton*>(findByName(mc, "oscOnBtn"));
             check(onBtn != nullptr, "the OSC on/off button is present");
@@ -503,8 +503,8 @@ void upic::runMidiInputChecks (upic::SelfTest& t)
                       "OSC can be turned off from settings");
                 onBtn->setToggleState(true, juce::dontSendNotification);
                 apply->onClick();
-                check(mc.oscIsListening(),
-                      "OSC can be turned back on from settings");
+                check (! mc.oscIsListening() && SelfTestAccess::oscEnabled (mc),
+                       "the offscreen settings retain the OSC toggle without binding");
             }
 
             const juce::File png = juce::File::getSpecialLocation(juce::File::tempDirectory)
@@ -521,6 +521,27 @@ void upic::runMidiInputChecks (upic::SelfTest& t)
             if (ok != nullptr) ok->onClick();
             check(ov != nullptr && ! ov->isVisible(),
                   "the settings overlay OK closes it");
+
+            // Exercise the standalone entry point without using the user's scrub ports.
+            SelfTestAccess::useEphemeralOscPort (mc);
+            mc.startStandaloneOscInput();
+            check (mc.oscIsListening(), "the standalone window can start OSC on an ephemeral port");
+            if (onBtn != nullptr && apply != nullptr)
+            {
+                onBtn->setToggleState (false, juce::dontSendNotification);
+                apply->onClick();
+                check (! mc.oscIsListening(), "turning OSC off releases the standalone receiver");
+            }
+
+            auto plugin = std::make_unique<MainComponent> (true);
+            SelfTestAccess::useEphemeralOscPort (*plugin);
+            plugin->startStandaloneOscInput();
+            auto* pluginApply = dynamic_cast<juce::Button*> (findByName (*plugin, "oscApplyBtn"));
+            check (pluginApply != nullptr && ! pluginApply->isEnabled(),
+                   "plugin instances show OSC settings as unavailable");
+            if (pluginApply != nullptr)
+                pluginApply->onClick();
+            check (! plugin->oscIsListening(), "neither startup nor Apply can bind a plugin OSC port");
 
             // the audio overlay must not contain the MIDI section any more
             if (auto* ab = dynamic_cast<juce::Button*>(findByName(mc, "Audio")))

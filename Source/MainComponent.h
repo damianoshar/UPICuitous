@@ -169,6 +169,9 @@ public:
     explicit MainComponent(bool pluginMode = false);
     ~MainComponent() override;
 
+    // Called by the standalone window after constructing its content.
+    void startStandaloneOscInput();
+
     void prepareToPlay(int samplesPerBlockExpected, double sampleRate) override;
     void getNextAudioBlock(const juce::AudioSourceChannelInfo& bufferToFill) override;
     void releaseResources() override;
@@ -2695,8 +2698,6 @@ private:
     void closeAudioSettings();
     void showSettings();
     void closeSettings();
-    void startOscReceiver();
-    void stopOscReceiver();
     void applyOscSettings();
     void updateOscStatus();
     void rebindOscReceiver();
@@ -2729,6 +2730,7 @@ private:
 
     // v1.11 VST3 plugin mode
     bool pluginMode_ = false;
+    bool oscInputAvailable = false;
     bool pluginFollowHost = false;
 
     // R7.2: the stand-alone audio device's adapter. It owns the device

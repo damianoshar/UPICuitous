@@ -1189,7 +1189,7 @@ MainComponent::~MainComponent()
     // UPIC-278: and the device choices (the app only, and before the device
     // is closed - the names are still there).
     saveDeviceChoice();
-    stopOscReceiver();
+    osc.stop();
     // v1.33.4 (M28): the worker must be gone before the members it could
     // touch are. It is asked to stop first - a render checks the flag
     // between the blocks, so it ends at once.

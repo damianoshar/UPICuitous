@@ -671,7 +671,9 @@ public:
             auto* display = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay();
 
             setUsingNativeTitleBar(true);
-            setContentOwned(new MainComponent(), true);
+            auto content = std::make_unique<MainComponent>();
+            content->startStandaloneOscInput();
+            setContentOwned(content.release(), true);
             setResizable(true, true);
             setResizeLimits(460, 360, 100000, 100000); // dp — layout reflows below this
 

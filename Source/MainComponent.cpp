@@ -247,12 +247,6 @@ MainComponent::MainComponent(bool pluginMode)
                      &normMatBtn, &fadeMatBtn, &resetMatBtn,
                      &liveRevBtn, &revBtn, &waveFromSlotBtn, &sampleExtractBtn })
         if (b->getTooltip().isEmpty()) b->setTooltip (b->getButtonText());
-    // v1.29: listen for the phone/MobMuPlat scrub. Message-loop callbacks
-    // mean the playhead moves on the message thread exactly like a drag.
-    // v1.30 (5.3 refactor): the receiver owns its own listeners; starting it
-    // binds the endpoints (and rebinds them after the settings changed).
-    startOscReceiver();
-
     refreshBoxes();
     refreshScoreBinding();
     updateStatus();
@@ -823,6 +817,15 @@ void MainComponent::buildSettingsOverlay()
     oscMcPortSlider.setTooltip("Multicast port (default 54321).");
     settingsOverlay.addAndMakeVisible(oscMcPortLab);
     settingsOverlay.addAndMakeVisible(oscMcPortSlider);
+
+    if (pluginMode_)
+    {
+        for (juce::Component* control : std::initializer_list<juce::Component*>{
+                 &oscOnBtn, &oscPortSlider, &oscMcBtn, &oscGroupEdit,
+                 &oscMcPortSlider, &oscApplyBtn })
+            control->setEnabled (false);
+    }
+    updateOscStatus();
 }
 
 void MainComponent::buildClearOverlay()
