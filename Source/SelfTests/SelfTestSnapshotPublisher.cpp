@@ -1076,7 +1076,7 @@ void upic::runSnapshotPublisherChecks (upic::SelfTest& t)
             // handleAsyncUpdate (:374). Without a pump this row cannot see those
             // handlers at all, which is how a pick that fans out to three more
             // publishes in the GUI read as one here.
-            if (auto* messages = juce::MessageManager::getInstanceIfExists())
+            if (auto* messages = juce::MessageManager::getInstanceWithoutCreating())
                 messages->runDispatchLoopUntil (20);
             const ModelSnapshot* s = pub.take();
             const auto* a = pmArc (s);
