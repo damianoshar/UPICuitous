@@ -702,6 +702,16 @@ public:
                                   const std::function<bool (const juce::Image&, int, int)>& onSheet);
     static int bankSheetCount (const std::vector<upic::Waveform>& waves,
                                const std::vector<upic::Envelope>& envs);
+    // U12d: a booklet is paper, and paper travels as a PDF. JUCE 8 has no PDF
+    // writer to go through, so the container is built here from the same streamed
+    // sheets: a page tree, and one run-length encoded RGB image per sheet - which
+    // keeps a sheet a drawing rather than a photograph. Returns the pages it
+    // wrote, or -1 with the reason in `error`.
+    static int bookToPdf (const SheetDriver& run, const juce::String& title,
+                          juce::MemoryBlock& pdf, juce::String& error);
+    // The one file a booklet is, picked first and painted on the job thread.
+    void saveSheetPdf (const juce::String& title, const juce::String& suggestedName,
+                       const juce::String& writtenLine, const SheetDriver& run);
     // Both sheets leave the app the same way: encoded here on the message
     // thread, written on the job thread, with the caller's own line in the
     // flash that finishes it.
@@ -710,6 +720,7 @@ public:
     void showScoreListing();
     void printScoreWithDialog();
     void printBankSheet();
+    void saveBookAsPdf();   // U12d: the page and the banks, one PDF
 
     // The sample decode, off the message thread: the file is decoded into
     // the import, and the message thread installs it in the slot.

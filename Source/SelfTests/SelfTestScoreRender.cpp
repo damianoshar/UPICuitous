@@ -15,6 +15,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <string>
 #include <vector>
 
 #if JUCE_WINDOWS
@@ -1980,5 +1981,311 @@ void upic::runScoreRenderChecks (SelfTest& t)
                    "U12 an empty bank still prints a sheet",
                    juce::String (stBlank.head) + " pixels of heading");
         }
+
+        // --- U12d: the booklet as a file a printer and a person can both take --
+        //
+        // JUCE 8 has no PDF writer, so the container is written in the host and
+        // checked here from the bytes out. The driver is the real one - the bank
+        // run's sheets - because what the container has to get right is the
+        // relationship between the pages that arrived and the table that points
+        // at them, and that is the same however the paper was painted.
+        const MainComponent::SheetDriver bankBook =
+            [&] (const std::function<bool (const juce::Image&, int, int)>& onSheet)
+            { MainComponent::forEachBankSheet (many, envs, onSheet); };
+
+        const auto bookOf = [] (const juce::MemoryBlock& b) -> std::string
+        {
+            return { static_cast<const char*> (b.getData()), b.getSize() };
+        };
+        const auto countIn = [] (const std::string& hay, const std::string& needle)
+        {
+            int n = 0;
+            for (size_t p = hay.find (needle); p != std::string::npos;
+                 p = hay.find (needle, p + 1)) ++n;
+            return n;
+        };
+
+        // A classic cross-reference table is the part a hand-written container
+        // gets wrong, and it is wrong silently: a viewer that cannot trust the
+        // table rebuilds the file by scanning, which is slow and often lossy. So
+        // every entry is followed back to the object it claims to point at.
+        struct Xref
+        {
+            size_t at = 0;
+            int size = 0, entries = 0, stray = 0;
+        };
+        const auto readXref = [&bookOf] (const juce::MemoryBlock& b)
+        {
+            Xref x;
+            const std::string book = bookOf (b);
+            const size_t sx = book.rfind ("startxref");
+            if (sx == std::string::npos) return x;
+
+            size_t p = sx + 9;
+            while (p < book.size() && (book[p] == '\n' || book[p] == '\r' || book[p] == ' ')) ++p;
+            size_t q = p;
+            while (q < book.size() && book[q] >= '0' && book[q] <= '9') ++q;
+            if (q == p) return x;
+            x.at = (size_t) std::stoull (book.substr (p, q - p));
+
+            if (book.compare (x.at, 7, "xref\n0 ") != 0) return x;
+            size_t r = x.at + 7;
+            while (r < book.size() && book[r] >= '0' && book[r] <= '9') ++r;
+            x.size = std::stoi (book.substr (x.at + 7, r - (x.at + 7)));
+
+            const size_t table = x.at + 7 + (r - (x.at + 7)) + 1;   // past the newline
+            for (int k = 1; k < x.size; ++k)
+            {
+                if (table + 20 * (size_t) k + 20 > book.size()) { ++x.stray; continue; }
+                const std::string row = book.substr (table + 20 * (size_t) (k - 1) + 20, 20);
+                ++x.entries;
+                const std::string head = std::to_string (k) + " 0 obj";
+                const size_t off = (size_t) std::stoull (row.substr (0, 10));
+                if (row.substr (11, 5) != "00000" || row.compare (17, 2, "n ") != 0
+                    || book.compare (off, head.size(), head) != 0) ++x.stray;
+            }
+            return x;
+        };
+
+        // MediaBox is in points; the sheet is in pixels at 150 to the inch. The
+        // numbers are read back rather than matched as text so the check is about
+        // the conversion and not about how many decimals the formatter chose.
+        const auto mediaBoxOf = [&bookOf] (const juce::MemoryBlock& b, double& w, double& h)
+        {
+            const std::string book = bookOf (b);
+            const std::string head = "/MediaBox [0 0 ";
+            const size_t at = book.find (head);
+            if (at == std::string::npos) return false;
+            size_t p = at + head.size();   // the width is what follows the box's own zeros
+            const auto number = [&book, &p]
+            {
+                const size_t s = p;
+                while (p < book.size() && ((book[p] >= '0' && book[p] <= '9') || book[p] == '.')) ++p;
+                return p > s ? std::stod (book.substr (s, p - s)) : -1.0;
+            };
+            w = number();
+            while (p < book.size() && book[p] == ' ') ++p;
+            h = number();
+            return w > 0 && h > w;
+        };
+
+        juce::MemoryBlock pdf;
+        juce::String pdfError;
+#if JUCE_WINDOWS
+        const juce::int64 beforeBook = peakWorkingSet();
+#endif
+        const int pages = MainComponent::bookToPdf (bankBook, "UPIC test booklet", pdf, pdfError);
+#if JUCE_WINDOWS
+        const juce::int64 afterBook = peakWorkingSet();
+#endif
+        const std::string book = bookOf (pdf);
+        const Xref x = readXref (pdf);
+
+        check (pages == need && pdfError.isEmpty() && pages >= 2,
+               "U12d the booklet writes a page for every sheet the run painted",
+               juce::String (pages) + " page(s) from " + juce::String (need)
+                   + " sheets" + (pdfError.isNotEmpty() ? " - " + pdfError : juce::String()));
+        // Both ends are said in bytes, and the counts come off the strings being
+        // looked for rather than from typing: a header whose needle is ten bytes and
+        // whose count is eight fails as a broken file while the file is fine.
+        const std::string headMark = "%PDF-1.4\n%";
+        const std::string tailMark = "\n%%EOF\n";
+        check (book.size() > headMark.size() + tailMark.size()
+                   && book.compare (0, headMark.size(), headMark) == 0
+                   && book.compare (book.size() - tailMark.size(), tailMark.size(), tailMark) == 0,
+               "U12d the booklet is a PDF that says so at both ends",
+               juce::String ((juce::int64) book.size()) + " bytes of file");
+        check (x.entries == x.size - 1 && x.stray == 0 && x.entries > 3 * pages,
+               "U12d every cross-reference entry points at the object it numbers",
+               juce::String (x.entries) + " entries of " + juce::String (x.size)
+                   + ", " + juce::String (x.stray) + " not where they said");
+        check (countIn (book, "/Type /Page ") == pages
+                   && countIn (book, "/Type /Pages ") == 1
+                   && countIn (book, "/Count " + std::to_string (pages)) == 1,
+               "U12d the page tree holds the pages the booklet has",
+               juce::String (countIn (book, "/Type /Page ")) + " page(s) under one tree");
+
+        double boxW = 0, boxH = 0;
+        const bool boxed = mediaBoxOf (pdf, boxW, boxH);
+        check (boxed && std::abs (boxW - 1240.0 * 72.0 / 150.0) < 0.02
+                   && std::abs (boxH - 1754.0 * 72.0 / 150.0) < 0.02,
+               "U12d a page is the sheet's own A4, said in points",
+               juce::String (boxW, 2, false) + " x " + juce::String (boxH, 2, false) + " pt");
+        check (countIn (book, "/Width 1240 /Height 1754") == pages
+                   && countIn (book, "/ColorSpace /DeviceRGB /BitsPerComponent 8") == pages,
+               "U12d each page carries the whole sheet at its own size",
+               juce::String (countIn (book, "/Width 1240 /Height 1754")) + " image(s)");
+
+        // A stream has to say how long it is, and mean it: a length that lies
+        // swallows whatever object comes next. Both kinds are counted - the paper
+        // and the one line of drawing operators that places it on the page.
+        int streams = 0, lying = 0;
+        for (size_t p = book.find ("/Length "); p != std::string::npos;
+             p = book.find ("/Length ", p + 1))
+        {
+            const size_t s = p + 8;
+            size_t q = s;
+            while (q < book.size() && book[q] >= '0' && book[q] <= '9') ++q;
+            if (q == s) continue;
+            const size_t claimed = (size_t) std::stoull (book.substr (s, q - s));
+
+            const size_t data = book.find ("stream\n", q);
+            const size_t end = data == std::string::npos ? std::string::npos
+                                                         : book.find ("\nendstream", data + 7);
+            if (data == std::string::npos || end == std::string::npos) continue;
+            ++streams;
+            if (end - (data + 7) != claimed) ++lying;
+        }
+        check (streams == 2 * pages && lying == 0,
+               "U12d every stream is the length its dictionary claims",
+               juce::String (streams) + " stream(s), " + juce::String (lying) + " miscounted");
+
+        // A sheet is six and a half megabytes of pixels. That a booklet of several
+        // arrives under a tenth of one of them is the argument for carrying it here
+        // instead of handing the user a folder of images to assemble by hand.
+        const size_t rawOne = (size_t) 1240 * 1754 * 3;
+        check (pdf.getSize() < (size_t) pages * rawOne / 10,
+               "U12d the booklet is carried, not the raster",
+               juce::String ((double) pdf.getSize() / (1024.0 * 1024.0), 2)
+                   + " MB of file for "
+                   + juce::String ((double) ((size_t) pages * rawOne) / (1024.0 * 1024.0), 1)
+                   + " MB of paper");
+
+        // The container round-trips. These bytes are read back by a second, separate
+        // reading of the same filter - an encoder and a decoder agree only if both
+        // understand the codes - against pixels sampled off the first sheet while it
+        // was still in the painter's hand. A lattice rather than every pixel, because
+        // one raster is six and a half megabytes and this is the suite that measures
+        // the process. The step is not a divisor of either side, so the samples walk
+        // across the paper rather than up and down one column.
+        const int step = 29;
+        std::vector<size_t> want;
+        std::vector<juce::uint8> seenRGB;
+        juce::MemoryBlock proof;
+        juce::String proofError;
+        const int proofPages = MainComponent::bookToPdf (
+            [&] (const std::function<bool (const juce::Image&, int, int)>& on)
+            {
+                MainComponent::forEachBankSheet (many, envs,
+                    [&] (const juce::Image& sheet, int index, int total) -> bool
+                    {
+                        if (index == 1)
+                            for (int y = 0; y < sheet.getHeight(); y += step)
+                                for (int x = 0; x < sheet.getWidth(); x += step)
+                                {
+                                    const juce::Colour c = sheet.getPixelAt (x, y);
+                                    const size_t base = ((size_t) y * 1240 + (size_t) x) * 3;
+                                    want.push_back (base);
+                                    want.push_back (base + 1);
+                                    want.push_back (base + 2);
+                                    seenRGB.push_back ((juce::uint8) c.getRed());
+                                    seenRGB.push_back ((juce::uint8) c.getGreen());
+                                    seenRGB.push_back ((juce::uint8) c.getBlue());
+                                }
+                        return on (sheet, index, total);
+                    });
+            }, "UPIC proof booklet", proof, proofError);
+
+        const std::string pb = bookOf (proof);
+        const size_t s0 = pb.find ("stream\n");
+        const size_t e0 = s0 == std::string::npos ? std::string::npos
+                                                  : pb.find ("\nendstream", s0 + 7);
+        size_t pos = 0, ci = 0;
+        int wrongRGB = 0;
+        const auto emitByte = [&] (const juce::uint8 v)
+        {
+            if (ci < want.size() && want[ci] == pos) { if (seenRGB[ci] != v) ++wrongRGB; ++ci; }
+            ++pos;
+        };
+        if (s0 != std::string::npos && e0 != std::string::npos)
+            for (size_t p = s0 + 7; p < e0;)
+            {
+                const int code = (unsigned char) pb [p++];
+                if (code == 128) break;
+                if (code < 128)
+                    for (int k = 0; k <= code && p < e0; ++k) emitByte ((juce::uint8) pb [p++]);
+                else
+                {
+                    const juce::uint8 v = (juce::uint8) pb [p++];
+                    for (int k = 0; k < 257 - code; ++k) emitByte (v);
+                }
+            }
+        check (proofPages == pages && pos == (size_t) 1240 * 1754 * 3
+                   && ci == want.size() && wrongRGB == 0,
+               "U12d the page's pixels are the sheet's pixels",
+               juce::String ((juce::int64) ci) + " of " + juce::String ((juce::int64) want.size())
+                   + " sampled bytes came back, " + juce::String (wrongRGB)
+                   + " of them wrong, " + juce::String ((juce::int64) pos) + " bytes of raster");
+
+        // A title is free text and a PDF literal ends at its bracket, so the name
+        // the app could hand over - a piece's, with brackets in it - is written
+        // where a viewer will read it back rather than where it breaks the file.
+        juce::MemoryBlock escaped;
+        juce::String escError;
+        MainComponent::bookToPdf ([&] (const std::function<bool (const juce::Image&, int, int)>& on)
+            { on (bank, 1, 1); }, "A (test) \\ book", escaped, escError);
+        check (countIn (bookOf (escaped), "/Title (A \\(test\\) \\\\ book)") == 1,
+               "U12d a title's own brackets cannot end its string",
+               juce::String ((int) escaped.getSize()) + " bytes");
+
+        // A run stopped partway is a shorter booklet, not a broken one: the tree is
+        // written from the sheets that arrived rather than from the number the
+        // caller had counted, which is the only promise this route can keep.
+        juce::MemoryBlock part;
+        juce::String partError;
+        const int partPages = MainComponent::bookToPdf
+            ([&] (const std::function<bool (const juce::Image&, int, int)>& on)
+            {
+                int seen = 0;
+                MainComponent::forEachBankSheet (many, envs,
+                    [&] (const juce::Image& sheet, int index, int) -> bool
+                    { return ++seen <= 2 ? on (sheet, index, 99) : false; });
+            }, "Part", part, partError);
+        const Xref px = readXref (part);
+        check (partPages == 2 && countIn (bookOf (part), "/Type /Page ") == 2
+                   && px.stray == 0 && px.entries == px.size - 1,
+               "U12d a booklet stopped halfway is still a whole PDF",
+               juce::String (partPages) + " page(s), " + juce::String (px.stray)
+                   + " entry out of place");
+
+        // And one sheet, which is what the route was before there was a route.
+        juce::MemoryBlock one;
+        juce::String oneError;
+        const int onePages = MainComponent::bookToPdf (
+            [] (const std::function<bool (const juce::Image&, int, int)>& on)
+            { MainComponent::forEachBankSheet ({}, {}, on); }, "One", one, oneError);
+        const Xref ox = readXref (one);
+        check (onePages == 1 && oneError.isEmpty() && ox.stray == 0
+                   && countIn (bookOf (one), "/Type /Page ") == 1,
+               "U12d a single sheet writes as a one page book",
+               juce::String (onePages) + " page of " + juce::String ((int) one.getSize())
+                   + " bytes");
+
+        // Written out, because the file is the deliverable and a suite that never
+        // opens it in a viewer would not know if it read.
+        const juce::File bookFile = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                                        .getChildFile ("upic_snapshot_book.pdf");
+        bookFile.deleteFile();
+        bool bookWrote = false;
+        if (auto os = bookFile.createOutputStream())
+        {
+            os->write (pdf.getData(), pdf.getSize());
+            os->flush();
+            bookWrote = true;
+        }
+        check (bookWrote && bookFile.getSize() == (juce::int64) pdf.getSize(),
+               "U12d the booklet leaves the app as one file",
+               bookFile.getFullPathName() + " - " + juce::String (bookFile.getSize())
+                   + " bytes on disk");
+
+#if JUCE_WINDOWS
+        if (afterBook > 0 && beforeBook > 0)
+            t.note ("BENCH  U12d " + juce::String (pages)
+                    + " pages of booklet built while the run held one sheet of paper: "
+                    "process peak "
+                    + juce::String ((double) beforeBook / (1024.0 * 1024.0), 1) + " -> "
+                    + juce::String ((double) afterBook / (1024.0 * 1024.0), 1) + " MB, "
+                    + juce::String ((double) pdf.getSize() / 1024.0, 1) + " kB of file");
+#endif
     }
 }

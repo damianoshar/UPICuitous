@@ -1061,6 +1061,9 @@ void MainComponent::showFileMenu (juce::Component* target)
         // U12: the machine printed its tables too. A child who is given a page
         // without the bank cannot look up what an arc's number means.
         m.addItem (23, "The banks on a sheet (for printing)...");
+        // U12d: both booklets paginate, but a sheet is a PNG. One file the piece
+        // can travel in is what a hard copy without a scanner needs.
+        m.addItem (24, "The booklet as a PDF (page and banks)...");
 #if GUERRERO_INTEGRATION
         // The workbench edits the canonical Guerrero document, so the menu
         // entry exists only when the engine is compiled in.
@@ -1222,6 +1225,7 @@ void MainComponent::showFileMenu (juce::Component* target)
                     case 21: sp->printScoreWithDialog(); break;   // U12
                     case 22: sp->showScoreListing(); break;        // U12
                     case 23: sp->printBankSheet(); break;          // U12
+                    case 24: sp->saveBookAsPdf(); break;           // U12d
 #if GUERRERO_INTEGRATION
                     case 16: sp->showGuerreroWorkbench(); break;
 #if UPIC_LAB_WORKSPACE

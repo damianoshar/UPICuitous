@@ -797,6 +797,110 @@ namespace
                     kSheetMargin, kSheetFooterTop, kSheetBandW, 20, juce::Justification::left);
     }
 
+    // ---------------------------------------------------------- U12d: the PDF
+    //
+    // JUCE 8 has no PDF writer to go through, so the booklet's container is
+    // written here: a catalog, a page tree, and one RGB image per sheet the run
+    // painted. The image is carried losslessly because a sheet is a drawing -
+    // hairlines, flat chips, type - and a lossy codec rings a halo around every
+    // one of them at print size. The filter is RunLengthDecode, which needs no
+    // codec from outside this file. Its codes count bytes, not pixels: 0..127
+    // copies the next code+1 bytes as they stand, 129..255 repeats the next byte
+    // 257-code times, and 128 ends the data. White paper is three equal bytes to
+    // the pixel, so a sheet of it costs about two bytes per 128 it covers.
+
+    size_t countEqualBytes (const juce::uint8* src, size_t n, size_t at, size_t cap)
+    {
+        size_t k = 1;
+        while (k < cap && at + k < n && src [at + k] == src [at]) ++k;
+        return k;
+    }
+
+    // Below this a repeat costs two code bytes to save fewer than five, and a
+    // literal would have carried the same bytes inside a run already open.
+    constexpr size_t kMinRepeat = 5;
+
+    void appendRunLength (const juce::uint8* src, size_t n, juce::MemoryBlock& out)
+    {
+        for (size_t i = 0; i < n;)
+        {
+            const size_t rep = countEqualBytes (src, n, i, 128);
+            if (rep >= kMinRepeat)
+            {
+                const juce::uint8 code = (juce::uint8) (257 - rep);
+                out.append (&code, 1);
+                out.append (src + i, 1);
+                i += rep;
+                continue;
+            }
+
+            // A literal runs up to the byte before wherever a repeat would earn
+            // its own code, so the two kinds never disagree about a byte - and
+            // the first byte always joins, because a long enough repeat starting
+            // here was taken by the branch above.
+            size_t lit = 0;
+            while (lit < 128 && i + lit < n
+                   && countEqualBytes (src, n, i + lit, kMinRepeat) < kMinRepeat)
+                ++lit;
+
+            const juce::uint8 code = (juce::uint8) (lit - 1);
+            out.append (&code, 1);
+            out.append (src + i, lit);
+            i += lit;
+        }
+    }
+
+    // The sheet's pixels as packed RGB, a row at a time. Encoding row by row is
+    // what keeps the raster from needing a second home: at 150 dots to the inch
+    // an A4 sheet is six and a half megabytes of pixels, and the booklet's
+    // memory ceiling is already spent on the paper itself. A run that would
+    // cross a row edge is cut in two, which costs a code byte a row and no more.
+    void appendSheetRunLength (const juce::Image& sheet, juce::MemoryBlock& out)
+    {
+        std::vector<juce::uint8> row ((size_t) sheet.getWidth() * 3);
+
+        for (int y = 0; y < sheet.getHeight(); ++y)
+        {
+            // The pixel is read through the image's own accessor rather than off
+            // its row pointer, which is what keeps this from caring how JUCE
+            // orders a pixel in memory. A sheet begins as white paper and every
+            // mark on it is laid over that, so its pixels are opaque and the
+            // colour's bytes are the ones a printer sees: nothing is composited
+            // here, because the paper was composited when it was painted.
+            for (int x = 0; x < sheet.getWidth(); ++x)
+            {
+                const juce::Colour c = sheet.getPixelAt (x, y);
+                row [(size_t) x * 3] = c.getRed();
+                row [(size_t) x * 3 + 1] = c.getGreen();
+                row [(size_t) x * 3 + 2] = c.getBlue();
+            }
+            appendRunLength (row.data(), row.size(), out);
+        }
+
+        const juce::uint8 eod = 128;
+        out.append (&eod, 1);
+    }
+
+    // PDF syntax is ASCII, so a String's UTF-8 bytes are the file's bytes.
+    void appendPdfText (juce::MemoryBlock& out, const juce::String& text)
+    {
+        out.append (text.toRawUTF8(), text.getNumBytesAsUTF8());
+    }
+
+    // A literal string is the bytes between two parentheses: these three
+    // characters need a backslash, and anything the app's own name could not
+    // print has no business in the file's title.
+    juce::String pdfLiteral (const juce::String& text)
+    {
+        juce::String out;
+        for (const juce::juce_wchar c : text)
+        {
+            if (c == '\\' || c == '(' || c == ')') out += "\\";
+            if (c >= 32 && c < 127) out += juce::String::charToString (c);
+        }
+        return out;
+    }
+
     // The page's drawing cut into as many bands as the sheet's width needs.
     // One band means the drawing was never too wide, and it prints exactly as
     // it did before: fitted to the band, upscaled or not as the old rule chose.
@@ -1211,6 +1315,192 @@ void MainComponent::saveSheetRun (const upic::Page& page, const juce::Image& pag
     saveSheetRun (scoreSheetCount (page, pageDrawing), stem, writtenLine,
         [page, pageDrawing] (const std::function<bool (const juce::Image&, int, int)>& onSheet)
         { forEachScoreSheet (page, pageDrawing, onSheet); });
+}
+
+int MainComponent::bookToPdf (const SheetDriver& run, const juce::String& title,
+                              juce::MemoryBlock& pdf, juce::String& error)
+{
+    // U12d: the booklet as one PDF. The sheets become objects as they arrive, so
+    // the run can still stream them and still cost one sheet of paper. Object
+    // numbers are assigned in the order the bytes go out, which is what lets the
+    // pages tree - the one object every page has to have a number from before any
+    // of them exists - be written last, when the count is known rather than
+    // promised. A PDF's cross-reference table lists objects by number, not by
+    // position, so writing the page dictionaries after their images costs nothing.
+    pdf.reset();
+    error.clear();
+
+    const double wpt = (double) kSheetW * 72.0 / 150.0;   // 150 dpi to the 72 points
+    const double hpt = (double) kSheetH * 72.0 / 150.0;   // of an inch a viewer draws
+    const juce::String wText (wpt, 2, false), hText (hpt, 2, false);
+
+    appendPdfText (pdf, "%PDF-1.4\n");
+    // Four bytes above ASCII tell a transport the file is binary, so it arrives
+    // with its pixels unfolded. As far as PDF is concerned they are a comment.
+    static const juce::uint8 kBinary[] = { '%', 0xE2, 0xE3, 0xCF, 0xD3, '\n' };
+    pdf.append (kBinary, sizeof (kBinary));
+
+    std::vector<size_t> offsets;   // object n's byte position at offsets[n - 1]
+
+    int sheets = 0;
+    run ([&] (const juce::Image& sheet, int, int) -> bool
+    {
+        juce::MemoryBlock payload;
+        appendSheetRunLength (sheet, payload);
+
+        const int imageObj = 2 * sheets + 1, contentObj = 2 * sheets + 2;
+        ++sheets;
+        offsets.resize ((size_t) contentObj, 0);
+
+        offsets [(size_t) imageObj - 1] = pdf.getSize();
+        appendPdfText (pdf, juce::String (imageObj) + " 0 obj\n"
+                                 + "<< /Type /XObject /Subtype /Image /Width "
+                                 + juce::String (kSheetW) + " /Height " + juce::String (kSheetH)
+                                 + " /ColorSpace /DeviceRGB /BitsPerComponent 8"
+                                 + " /Filter /RunLengthDecode /Length "
+                                 + juce::String ((int) payload.getSize()) + " >>\nstream\n");
+        pdf.append (payload.getData(), payload.getSize());
+        appendPdfText (pdf, "\nendstream\nendobj\n");
+
+        // A page is the sheet scaled to A4 and drawn whole; the image carries the
+        // paper's own furniture, so nothing here has to know what is on it.
+        const juce::String ops = "q " + wText + " 0 0 " + hText + " 0 0 cm /Im0 Do Q";
+        offsets [(size_t) contentObj - 1] = pdf.getSize();
+        appendPdfText (pdf, juce::String (contentObj) + " 0 obj\n<< /Length "
+                                 + juce::String ((int) ops.getNumBytesAsUTF8())
+                                 + " >>\nstream\n" + ops + "\nendstream\nendobj\n");
+        return true;
+    });
+
+    if (sheets <= 0)
+    {
+        error = "the booklet painted no sheets";
+        return -1;
+    }
+
+    const int infoObj = 3 * sheets + 1, catalogObj = infoObj + 1, pagesObj = catalogObj + 1;
+    offsets.resize ((size_t) pagesObj, 0);
+
+    juce::String kids;
+    for (int k = 1; k <= sheets; ++k)
+    {
+        const int obj = 2 * sheets + k;
+        offsets [(size_t) obj - 1] = pdf.getSize();
+        kids += " " + juce::String (obj) + " 0 R";
+        appendPdfText (pdf, juce::String (obj) + " 0 obj\n"
+                                 + "<< /Type /Page /Parent " + juce::String (pagesObj) + " 0 R"
+                                 + " /MediaBox [0 0 " + wText + " " + hText + "]"
+                                 + " /Resources << /XObject << /Im0 " + juce::String (2 * k - 1)
+                                 + " 0 R >> >> /Contents " + juce::String (2 * k)
+                                 + " 0 R >>\nendobj\n");
+    }
+
+    offsets [(size_t) infoObj - 1] = pdf.getSize();
+    appendPdfText (pdf, juce::String (infoObj) + " 0 obj\n<< /Title (" + pdfLiteral (title)
+                                 + ") /Producer (UPICuitous) >>\nendobj\n");
+
+    offsets [(size_t) catalogObj - 1] = pdf.getSize();
+    appendPdfText (pdf, juce::String (catalogObj) + " 0 obj\n<< /Type /Catalog /Pages "
+                                 + juce::String (pagesObj) + " 0 R >>\nendobj\n");
+
+    offsets [(size_t) pagesObj - 1] = pdf.getSize();
+    appendPdfText (pdf, juce::String (pagesObj) + " 0 obj\n<< /Type /Pages /Count "
+                                 + juce::String (sheets) + " /Kids [" + kids + "] >>\nendobj\n");
+
+    // Every object is numbered from 1 up, so the table is one line each, in
+    // order, and the offset has to be the byte the object's own number starts on.
+    const int size = pagesObj + 1;
+    const size_t xrefAt = pdf.getSize();
+    appendPdfText (pdf, "xref\n0 " + juce::String (size) + "\n"
+                            + "0000000000 65535 f \n");   // object 0 heads the free list
+    for (int obj = 1; obj < size; ++obj)
+        appendPdfText (pdf, juce::String ((juce::int64) offsets [(size_t) obj - 1])
+                            .paddedLeft ('0', 10) + " 00000 n \n");
+
+    appendPdfText (pdf, "trailer\n<< /Size " + juce::String (size) + " /Root "
+                            + juce::String (catalogObj) + " 0 R /Info "
+                            + juce::String (infoObj) + " 0 R >>\nstartxref\n"
+                            + juce::String ((juce::int64) xrefAt) + "\n%%EOF\n");
+    return sheets;
+}
+
+void MainComponent::saveSheetPdf (const juce::String& title, const juce::String& suggestedName,
+                                  const juce::String& writtenLine, const SheetDriver& run)
+{
+    // U12d: a booklet is one file, so it takes the save dialog a sheet takes
+    // rather than the folder a run of PNGs needs. The name is chosen before
+    // anything is painted, because the alternative is making the user wait
+    // through a booklet they then decide not to keep; the bytes are small enough
+    // to hold, so the job paints, encodes and writes in one go.
+    juce::Component::SafePointer<MainComponent> sp (this);
+    upic::file_picker::saveFile ("Save the booklet as a PDF to print",
+                                 upic::paths::documentsDirectory().getChildFile (suggestedName),
+                                 "*.pdf",
+        [sp, title, writtenLine, run] (const juce::URL& url)
+        {
+            if (sp == nullptr || ! url.isWellFormed())
+                return;
+
+            sp->startJob ("Writing the booklet",
+                [title, writtenLine, url, run] (Job& job)
+                {
+                    juce::MemoryBlock pdf;
+                    juce::String error;
+                    const int pages = bookToPdf (run, title, pdf, error);
+                    if (pages <= 0)
+                    {
+                        job.ok = false;
+                        job.message = "The booklet: " + error;
+                        return;
+                    }
+
+                    juce::String writeError;
+                    if (! upic::writePickedBytes (url, pdf.getData(), pdf.getSize(), writeError))
+                    {
+                        job.ok = false;
+                        job.message = "The booklet: " + writeError;
+                        return;
+                    }
+
+                    job.ok = true;
+                    job.message = "Booklet written: " + upic::pickedFileName (url)
+                                + " - " + juce::String (pages) + " page(s) - " + writtenLine;
+                },
+                [sp] (Job& job) { sp->flash (job.message); });
+        });
+}
+
+void MainComponent::saveBookAsPdf()
+{
+    upic::Page page;
+    std::vector<upic::Waveform> waves;
+    std::vector<upic::Envelope> envs;
+    {
+        const juce::ScopedLock l (dataLock);
+        page = curPage();
+        waves = waveforms;
+        envs = envelopes;
+    }
+
+    // Photographed on the message thread, as the page's own route is: the canvas
+    // is the drawing, and nothing else paints it while this runs.
+    const juce::Image drawing = score.createComponentSnapshot (score.getLocalBounds());
+    const juce::String listed = juce::String ((int) page.arcs.size()) + " arc(s), "
+            + juce::String ((int) waves.size()) + " waveform(s), "
+            + juce::String ((int) envs.size()) + " envelope(s)";
+
+    saveSheetPdf ("UPIC booklet", "upic-booklet.pdf", listed,
+        [page, drawing, waves, envs] (const std::function<bool (const juce::Image&, int, int)>& onSheet)
+        {
+            // One file, read in the order the machine worked: the page drawn,
+            // then the banks its arcs are labelled from. Whichever run the caller
+            // stops, the other does not start behind its back.
+            bool keepGoing = true;
+            forEachScoreSheet (page, drawing, [&] (const juce::Image& sheet, int index, int total)
+                { keepGoing = onSheet (sheet, index, total); return keepGoing; });
+            if (keepGoing)
+                forEachBankSheet (waves, envs, onSheet);
+        });
 }
 
 //==============================================================================
