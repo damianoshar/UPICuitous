@@ -471,6 +471,105 @@ void upic::runScoreRenderChecks (SelfTest& t)
                "U9b clearing the page's grain restores the canvas it painted before");
     }
 
+    // --- U9b: the cut highlight marks the line the pointer can reach -------------
+    //
+    // The Cut tool strokes the arc it holds in the gesture's ink, over the wave's
+    // own colour, so a grained page draws that arc twice: once where the grain puts
+    // it and once where the composer drew it. The hit tester answers from the
+    // ladder, so a highlight left on the stored curve marks a line the pointer
+    // cannot find. The ring a join press puts on an endpoint comes from the tool's
+    // own screen position for that endpoint, which is the same question one layer
+    // down. The arc here is horizontal at a pitch a grain of one moves half an
+    // octave, which separates the two candidate rows by more than either stroke is
+    // wide; the grid and the hints are off, so the only near-white pixels in the
+    // plot are the highlight, its vertical split line (at time zero, outside the
+    // probe column) and the arc tag (at the arc's end, outside it too).
+    {
+        const auto isInk = [] (juce::Colour p)
+        {
+            return p.getRed() > 180 && p.getGreen() > 180 && p.getBlue() > 180;
+        };
+        const auto inkBand = [&] (const juce::Image& img, int x)
+        {
+            int lo = -1, hi = -1;
+            for (int y = kPlotTop; y <= kPlotBottom; ++y)
+                if (isInk (at (img, x, y))) { if (lo < 0) lo = y; hi = y; }
+            return std::pair<int, int> (lo, hi);
+        };
+        const auto centre = [] (const std::pair<int, int>& band)
+        { return (band.first + band.second) / 2; };
+        const auto bandText = [] (const std::pair<int, int>& band)
+        { return juce::String (band.first) + ".." + juce::String (band.second); };
+
+        Rig rig;
+        upic::Arc arc;
+        arc.id = 1;
+        arc.mode = 0;
+        arc.waveformId = 7;
+        arc.points = { { 1.0, 370.0 }, { 7.0, 370.0 } };
+        rig.page.arcs.push_back (arc);
+        rig.page.pitchGrain = 1;
+        rig.ed.setShowGrid (false);
+        rig.ed.setShowHints (false);
+
+        const int probe = (int) std::round (rig.ed.timeToX (4.0));
+        const int yDrawn = (int) std::round (rig.ed.freqToY (370.0));
+        const int yPainted = (int) std::round (rig.ed.freqToY (
+            upic::applyTemperament (370.0, 1, upic::kDefaultRefFreq)));
+        const int shift = std::abs (yPainted - yDrawn);
+        t.note ("render: a grain of 1 moves this arc's line " + juce::String (shift) + " px, "
+                + juce::String (yDrawn) + " drawn and " + juce::String (yPainted) + " painted");
+
+        check (shift > 8, "U9b the grain moves this arc further than either stroke is wide",
+               juce::String (shift) + " px between a 2 px line and a 3 px highlight");
+
+        // The control: in the tool but holding nothing, the column is clean, so the
+        // band the next row measures is the held arc's mark and not a standing
+        // feature of the canvas.
+        rig.ed.setTool (ScoreEditor::Cut);
+        const auto idle = inkBand (render (rig.ed), probe);
+        check (idle.first < 0, "U9b the cut tool marks only the arc it holds",
+               "no ink band expected, found " + bandText (idle));
+
+        SelfTestAccess::setCutArc (rig.ed, 1);
+        const auto held = inkBand (render (rig.ed), probe);
+        check (held.first >= 0 && std::abs (centre (held) - yPainted) <= 2,
+               "U9b the cut highlight is drawn on the ladder the grain paints",
+               bandText (held) + " against " + juce::String (yPainted)
+                   + ", the curve as drawn at " + juce::String (yDrawn));
+
+        // Clearing the grain sends the mark back to the curve, which is where the
+        // arc is then: the row above measures the page's grain, not a fixed place.
+        rig.page.pitchGrain = 0;
+        const auto plain = inkBand (render (rig.ed), probe);
+        check (plain.first >= 0 && std::abs (centre (plain) - yDrawn) <= 2,
+               "U9b a page without grain highlights the curve as drawn",
+               bandText (plain) + " against " + juce::String (yDrawn));
+
+        // The join ring comes by another road: the tool's own screen position for
+        // an endpoint, taken from the stored point, which is what the press had to
+        // step over to find the endpoint at all. Pressing at the painted dot is the
+        // way the app does it, so the row goes through the pointer rather than
+        // through the tool's private state. A join press also holds the split line
+        // back, so the only ink in that column is the ring and the highlight the
+        // same press puts on the arc - concentric when both follow the grain, and
+        // two bands twenty-one pixels apart when the ring does not. The ring is a
+        // twelve-pixel circle two units wide, so its own edges, not their midpoint,
+        // are what say where its centre is.
+        rig.page.pitchGrain = 1;
+        rig.ed.setTool (ScoreEditor::Cut);
+        const auto dot = juce::Point<float> ((float) rig.ed.timeToX (1.0), (float) yPainted);
+        rig.ed.mouseDown (event (rig.ed, dot, juce::ModifierKeys(), false, dot));
+        const int ringX = (int) std::round (rig.ed.timeToX (1.0));
+        const auto ring = inkBand (render (rig.ed), ringX);
+        check (ring.first >= yPainted - 9 && ring.first <= yPainted - 4
+                   && ring.second >= yPainted + 4 && ring.second <= yPainted + 9
+                   && std::abs (centre (ring) - yPainted) <= 2,
+               "U9b a join press rings the endpoint where the grain paints it",
+               bandText (ring) + " against a ring centred on " + juce::String (yPainted)
+                   + ", the curve as drawn at " + juce::String (yDrawn));
+    }
+
     // --- U9b: the amplitude grain on the canvas ------------------------------
     //
     // The drawn level has no axis of its own: it is the dot's radius and the

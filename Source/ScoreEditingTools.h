@@ -1109,7 +1109,11 @@ namespace upic
                         if (a.id == id && ! a.points.empty())
                         {
                             const auto& pt = endpoint == 0 ? a.points.front() : a.points.back();
-                            return { editor.timeToX (pt.t), editor.freqToY (pt.freq) };
+                            // U9b: the stepped position, which is the one the press had
+                            // to land on to find this endpoint at all. The ring the tool
+                            // draws marks an endpoint the composer can grab, and under a
+                            // coarse grain those are not the same place.
+                            return editor.hitTester().painted (pt);
                         }
                 return {};
             }

@@ -123,9 +123,13 @@ namespace upic
             // line the user can grab actually is. The point keeps its own index:
             // an edit changes the drawn value and the canvas re-steps whatever
             // that becomes. With no grain this is the mapping every answer here
-            // used before. One painted artefact still uses the unstepped points -
-            // the Cut tool's highlight of the arc it has picked - and says
-            // nothing about where the arc is grabbable.
+            // used before. The renderer's half of the same rule is paintedArc, so
+            // the arc's stroke, its dots, its end tag, the Cut tool's highlight of
+            // the arc it holds and the ring it puts on an endpoint all wear this
+            // step. Two things are still painted from the stored points and say
+            // nothing about where an arc is grabbable: the onion-skin ghost of
+            // another page, whose grain is that page's, and the selection box,
+            // whose extent comes from arcBounds.
             juce::Point<float> painted (const ArcPoint& pt) const
             {
                 const int grain = page != nullptr ? page->pitchGrain : 0;

@@ -125,6 +125,36 @@ namespace upic
             return out;
         }
 
+        // One pixel of time on this mapper: the walk above collapses grain
+        // crossings closer than this because the raster cannot show them. Both
+        // the arc body and the overlays that mark an arc need the same number,
+        // so it is read from the mapper here rather than written out twice.
+        double onePixelOfTime (const State& s)
+        {
+            return s.mapper.durationSec / juce::jmax (0.001, s.mapper.timeZoom)
+                                    / juce::jmax (1.0, (double) s.mapper.plot.getWidth());
+        }
+
+        // U9b: the ladder a page's grain paints an arc as, for the overlays that
+        // mark an arc instead of drawing it. The Cut tool's highlight needs this:
+        // since the hit tester began answering from the painted staircase, a
+        // pointer grabs the arc where its grain puts it, and a highlight left on
+        // the stored curve marks a line nobody can reach. An arc too short for a
+        // staircase wears its stepped pitch the way its dot does, and a page with
+        // no grain hands back the stored points untouched.
+        std::vector<ArcPoint> paintedArc (const State& s, const std::vector<ArcPoint>& pts)
+        {
+            const int grain = s.page != nullptr ? s.page->pitchGrain : 0;
+            if (grain <= 0 || pts.empty ()) return pts;
+
+            auto steps = grainStaircase (pts, grain, onePixelOfTime (s));
+            if (steps.empty ())
+                for (const auto& pt : pts)
+                    steps.push_back ({ pt.t,
+                        upic::applyTemperament (pt.freq, grain, upic::kDefaultRefFreq), pt.i });
+            return steps;
+        }
+
         //================ the render =========================================
         void paint (juce::Graphics& g, const State& s)
         {
@@ -430,9 +460,7 @@ namespace upic
                 // exactly as the same page without it.
                 const int grain = s.page->pitchGrain;
                 const int levels = s.page->ampGrain > 1 ? s.page->ampGrain : 0;
-                const double onePixel = s.mapper.durationSec
-                                        / juce::jmax (0.001, s.mapper.timeZoom)
-                                        / juce::jmax (1.0, (double) s.mapper.plot.getWidth());
+                const double onePixel = onePixelOfTime (s);
                 const auto stepFreq = [grain] (double hz)
                 {
                     return grain > 0 ? upic::applyTemperament (hz, grain, upic::kDefaultRefFreq) : hz;
@@ -560,9 +588,13 @@ namespace upic
                     for (const auto& arc : s.page->arcs)
                     {
                         if (arc.id != s.cutArcId || arc.mode != s.layer) continue;
+                        // U9b: the highlight traces the ladder the arc body stroked
+                        // above, not the curve as drawn, so it sits on the line the
+                        // pointer is holding.
+                        const auto painted = paintedArc (s, arc.points);
                         juce::Path p;
                         bool first = true;
-                        for (const auto& pt : arc.points)
+                        for (const auto& pt : painted)
                         {
                             const float x = s.mapper.timeToX (pt.t), y = s.mapper.freqToY (pt.freq);
                             if (first) { p.startNewSubPath (x, y); first = false; }

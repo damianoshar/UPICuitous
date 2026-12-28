@@ -1153,6 +1153,14 @@ struct SelfTestAccess
         return ref ? juce::String (ref->arcId) + ":" + juce::String (ref->index) : juce::String();
     }
 
+    // U9b: the arc the Cut tool is holding, without the click that would cut it.
+    // The highlight is the canvas's second drawing of an arc and only shows while
+    // the tool has one; -1 takes the mark off the page.
+    static void setCutArc (ScoreEditor& ed, int arcId)
+    {
+        ed.cutArcId = arcId;
+    }
+
     static int pickZone (const ScoreEditor& ed, juce::Point<float> pos)
     {
         return ed.hitTester().pickZone (pos);
