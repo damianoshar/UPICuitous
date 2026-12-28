@@ -8197,6 +8197,7 @@ private:
         upic::GuerreroDocument document;
         document.setComposition (score);
         auto lab = std::make_unique<CompositionLabComponent>();
+        lab->setSize (1280, 900);
         lab->setDocument (&document);
         auto& filteredView = lab->scoreViewForTest();
         filteredView.setSize (640, 300);
@@ -8223,7 +8224,33 @@ private:
             && document.identity() == priorIdentity && document.undoCount() == priorUndo;
         if (! filterOk)
             std::cout << "FAIL score voice/material filters, hit testing or document state\n";
-        return filterOk;
+
+        auto* materialButton = findLabButton (*lab, "Set material...");
+        auto expected = document.composition();
+        expected.events[0].materialId = 42;
+        expected.secondLayer[0].materialId = 42;
+        const auto expectedFile = guerrero::saveComposition (expected);
+        const bool initiallyDisabled = materialButton != nullptr && ! materialButton->getBounds().isEmpty()
+            && ! materialButton->isEnabled();
+        const bool ready = lab->selectEventInScoreForTest (false, 0)
+            && lab->selectEventInScoreForTest (true, 0, true) && materialButton != nullptr
+            && materialButton->isEnabled();
+        const bool invalidRefused = ! lab->setSelectedMaterialForTest ("256")
+            && ! lab->setSelectedMaterialForTest ("3.5") && document.identity() == priorIdentity;
+        const bool assigned = lab->setSelectedMaterialForTest ("42");
+        const auto actualFile = guerrero::saveComposition (document.composition());
+        const bool saved = expectedFile.success && actualFile.success && actualFile.text == expectedFile.text;
+        const bool oneEdit = document.undoCount() == priorUndo + 1
+            && lab->setSelectedMaterialForTest ("42") && document.undoCount() == priorUndo + 1;
+        lab->undoDocument();
+        const bool undone = document.identity() == priorIdentity;
+        const bool assignmentOk = initiallyDisabled && ready && invalidRefused && assigned
+            && saved && oneEdit && undone;
+        if (! assignmentOk)
+            std::cout << "FAIL material assignment: control " << initiallyDisabled << '/' << ready
+                      << ", validation " << invalidRefused << ", edit " << assigned << '/' << saved
+                      << ", history " << oneEdit << '/' << undone << '\n';
+        return filterOk && assignmentOk;
     }
 
     static bool checkVisualContracts()
