@@ -17,6 +17,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <array>
 #include <string>
 #include <vector>
 
@@ -650,6 +651,93 @@ void upic::runScoreRenderChecks (SelfTest& t)
         check (other.first >= 0 && std::abs (centreOf (other) - centreOf (flat)) <= 1,
                "U9c this page's grain does not move another page's ghost",
                bandOf (other) + " against the ungrained ghost at " + bandOf (flat));
+    }
+
+    // --- U9d: the selection box closes on the ladder -------------------------
+    //
+    // The box is the last thing the grain left behind. It says which arcs are held,
+    // it is where eight scale handles live, and it was folded from the stored points
+    // while the arc inside it was stroked on the ladder, so on a coarse grain the
+    // painted line ran out of the box that names it and the handles sat off the ink.
+    // The box's ink is the marquee's own colour and nothing else on this canvas
+    // wears it while a click is the only gesture made, so its rectangle is the
+    // bounding box of that colour inside the plot - the handles are drawn inside it
+    // and cannot widen it. The fixture selects at grain 1 and then clears the grain,
+    // which keeps the selection, the arcs and the mapper still and moves only the
+    // ladder: the pair of readings is the box's own before and after.
+    {
+        const auto border = juce::Colour (upic::score_gesture_theme::look().marqueeBorder);
+        const auto boxOf = [border] (const juce::Image& img)
+        {
+            int x0 = -1, x1 = -1, y0 = -1, y1 = -1;
+            for (int y = kPlotTop; y <= kPlotBottom; ++y)
+                for (int x = kPlotLeft; x <= kPlotRight; ++x)
+                    if (at (img, x, y) == border)
+                    {
+                        if (x0 < 0 || x < x0) x0 = x;
+                        if (x > x1) x1 = x;
+                        if (y0 < 0 || y < y0) y0 = y;
+                        if (y > y1) y1 = y;
+                    }
+            return std::array<int, 4> { x0, x1, y0, y1 };
+        };
+        const auto centreY = [] (const std::array<int, 4>& b) { return (b[2] + b[3]) / 2; };
+        const auto boxText = [] (const std::array<int, 4>& b)
+        {
+            return juce::String (b[0]) + ".." + juce::String (b[1]) + " by "
+                 + juce::String (b[2]) + ".." + juce::String (b[3]);
+        };
+
+        Rig rig;
+        upic::Arc arc;
+        arc.id = 1;
+        arc.mode = 0;
+        arc.waveformId = 7;
+        arc.points = { { 1.0, 370.0 }, { 7.0, 370.0 } };
+        rig.page.arcs.push_back (arc);
+        rig.page.pitchGrain = 1;
+        rig.ed.setShowGrid (false);
+        rig.ed.setShowHints (false);
+        rig.ed.setTool (ScoreEditor::Select);
+
+        const int yDrawn = (int) std::round (rig.ed.freqToY (370.0));
+        const int yPainted = (int) std::round (rig.ed.freqToY (
+            upic::applyTemperament (370.0, 1, upic::kDefaultRefFreq)));
+
+        // A click on the row the grain paints, which is the row the pointer has
+        // answered from since the hit tester moved. Nothing is drawn for a box until
+        // something is held, and that is the control the first row reads.
+        const juce::Point<float> grab (rig.ed.timeToX (4.0f), (float) yPainted);
+        const auto held = boxOf (render (rig.ed));
+        check (held[0] < 0, "U9d the select tool draws no box before an arc is held",
+               "expected no border ink, found " + boxText (held));
+
+        rig.ed.mouseDown (event (rig.ed, grab, juce::ModifierKeys(), false, grab));
+        rig.ed.mouseUp (event (rig.ed, grab, juce::ModifierKeys(), false, grab));
+
+        const auto stepped = boxOf (render (rig.ed));
+        check (stepped[0] >= 0 && std::abs (centreY (stepped) - yPainted) <= 2,
+               "U9d the selection box closes on the ladder the grain paints",
+               boxText (stepped) + " against " + juce::String (yPainted)
+                   + ", the curve as drawn at " + juce::String (yDrawn));
+
+        rig.page.pitchGrain = 0;
+        const auto plain = boxOf (render (rig.ed));
+        check (plain[0] >= 0 && std::abs (centreY (plain) - yDrawn) <= 2,
+               "U9d a page without grain boxes the curve as drawn",
+               boxText (plain) + " against " + juce::String (yDrawn));
+
+        // The box moved with the ladder, and it moved in pitch only: the grain is a
+        // pitch rule, so a box that changed its time extent here would be stepping
+        // something it has no business touching.
+        check (std::abs (centreY (stepped) - centreY (plain)) > 8,
+               "U9d the grain moves the box it holds",
+               juce::String (std::abs (centreY (stepped) - centreY (plain))) + " px between "
+                   + boxText (plain) + " and " + boxText (stepped));
+
+        check (stepped[0] == plain[0] && stepped[1] == plain[1],
+               "U9d the pitch grain leaves the box's time alone",
+               boxText (plain) + " against " + boxText (stepped));
     }
 
     // --- U9b: the amplitude grain on the canvas ------------------------------
