@@ -3295,6 +3295,32 @@ public:
                 drag ({20.0f, 50.0f}, {517.0f, 410.0f});
                 ok = ok && press ("Exclude area") && eventCount() == 0
                      && press ("Clear area") && panel.previewHashForTest() == baseline.provenance.outputHash;
+
+                bool switchOk = press ("Work on Julia")
+                    && panel.getParameterChoiceTextForTest ("mode") == "Julia" && press ("Right");
+                drag ({280.0f, 85.0f}, {400.0f, 225.0f});
+                switchOk = switchOk && press ("Preserve area") && eventCount() > 0;
+                const auto juliaReading = panel.previewHashForTest();
+                switchOk = switchOk && press ("Work on Mandelbrot")
+                    && panel.getParameterChoiceTextForTest ("mode") == "Mandelbrot"
+                    && panel.previewHashForTest() == baseline.provenance.outputHash && press ("Left");
+                pickAt ({110.0f, 80.0f});
+                switchOk = switchOk && press ("Keep this class");
+                const auto mandelbrotClass = panel.getParameterNumberForTest ("matrixClass");
+                const auto mandelbrotReading = panel.previewHashForTest();
+                pickAt ({390.0f, 150.0f});
+                switchOk = switchOk && panel.getParameterChoiceTextForTest ("mode") == "Julia"
+                    && panel.previewHashForTest() == juliaReading
+                    && panel.getParameterNumberForTest ("centreX") == 0.75
+                    && panel.getParameterChoiceTextForTest ("fractalArea") == "Preserve area"
+                    && panel.getParameterNumberForTest ("matrixClass") == -1
+                    && press ("Back") && panel.previewHashForTest() == mandelbrotReading
+                    && panel.getParameterChoiceTextForTest ("mode") == "Mandelbrot"
+                    && panel.getParameterNumberForTest ("centreX") == -1.25
+                    && mandelbrotClass >= 0 && panel.getParameterNumberForTest ("matrixClass") == mandelbrotClass;
+                if (! switchOk)
+                    std::cout << "FAIL Fractal Scape independent linked viewports and filters\n";
+                ok = ok && switchOk;
                 dialog->exitModalState (0);
             }
             guerrero::Composition transferredScore;

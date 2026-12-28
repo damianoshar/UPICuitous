@@ -152,6 +152,12 @@ public:
         addAndMakeVisible (addLine);
         addAndMakeVisible (clearLines);
         addAndMakeVisible (copy);
+        addAndMakeVisible (switchMatrix);
+        switchMatrix.onClick = [this]
+        {
+            if (comparison)
+                navigate (comparison->viewport, true);
+        };
         copy.setTooltip ("Copy the score reading of the displayed matrix for pasting at a score slot");
         copy.onClick = [this]
         {
@@ -183,7 +189,7 @@ public:
         addAndMakeVisible (details);
         back.onClick = [this]
         {
-            if (update (history.back()))
+            if (update (history.back().viewport, history.back().comparisonVisible))
             {
                 history.pop_back();
                 selected = {-1, -1};
@@ -224,24 +230,22 @@ public:
         {
             if (selected.x < 0 || view.mode != "mandelbrot")
                 return;
-            auto source = matrix;
             auto next = view;
             const auto [x, y] = selectedCoordinates();
-            next.mode = "julia";
+            if (comparison && comparison->viewport.mode == "julia")
+                next = comparison->viewport;
+            else
+            {
+                next.mode = "julia";
+                next.x = 0.0;
+                next.y = 0.0;
+                next.filterClass = -1;
+                next.filterPalette = -1;
+                next.paletteIds.clear();
+            }
             next.juliaReal = x;
             next.juliaImag = y;
-            next.x = 0.0;
-            next.y = 0.0;
-            next.filterClass = -1;
-            next.filterPalette = -1;
-            next.paletteIds.clear();
-            if (navigate (std::move (next)))
-            {
-                mandelbrotSource = std::move (source);
-                resized();
-                updateControls();
-                repaint();
-            }
+            navigate (std::move (next), true);
         };
         isolate.onClick = [this]
         {
@@ -313,19 +317,29 @@ public:
         addLine.setBounds (lineActions.removeFromLeft (144).reduced (2, 0));
         clearLines.setBounds (lineActions.removeFromLeft (108).reduced (2, 0));
         copy.setBounds (lineActions.removeFromRight (110).reduced (2, 0));
+        switchMatrix.setBounds (lineActions.reduced (2, 0));
         auto navigation = area.removeFromBottom (28);
         for (auto* button : {&panLeft, &panRight, &panUp, &panDown})
             button->setBounds (navigation.removeFromLeft (64).reduced (2, 0));
         zoomOut.setBounds (navigation.removeFromLeft (86).reduced (2, 0));
         defaultView.setBounds (navigation.removeFromLeft (112).reduced (2, 0));
         grid = area.reduced (2, 6);
-        sourceGrid = {};
-        if (view.mode == "julia" && mandelbrotSource)
+        comparisonGrid = {};
+        if (comparisonVisible && comparison)
         {
-            sourceGrid = grid.removeFromLeft (grid.getWidth() / 2);
-            sourceGrid.removeFromRight (4);
-            grid.removeFromLeft (4);
-            sourceGrid.removeFromTop (18);
+            comparisonGrid = view.mode == "julia" ? grid.removeFromLeft (grid.getWidth() / 2)
+                                                  : grid.removeFromRight (grid.getWidth() / 2);
+            if (view.mode == "julia")
+            {
+                comparisonGrid.removeFromRight (4);
+                grid.removeFromLeft (4);
+            }
+            else
+            {
+                comparisonGrid.removeFromLeft (4);
+                grid.removeFromRight (4);
+            }
+            comparisonGrid.removeFromTop (18);
             grid.removeFromTop (18);
         }
     }
@@ -334,20 +348,28 @@ public:
     {
         g.fillAll (findColour (juce::ResizableWindow::backgroundColourId));
         drawGrid (g, matrix, grid);
-        if (! sourceGrid.isEmpty())
+        if (! comparisonGrid.isEmpty())
         {
-            const auto& source = *mandelbrotSource;
-            drawGrid (g, source, sourceGrid);
+            const bool juliaActive = view.mode == "julia";
+            const auto& source = juliaActive ? comparison->matrix : matrix;
+            const auto& sourceGrid = juliaActive ? comparisonGrid : grid;
+            const auto& juliaView = juliaActive ? view : comparison->viewport;
+            drawGrid (g, comparison->matrix, comparisonGrid);
             const juce::Point<int> origin {
-                juce::roundToInt (((view.juliaReal - source.centreX) / source.span + 0.5) * (source.columns - 1)),
-                juce::roundToInt (((view.juliaImag - source.centreY) / source.verticalSpan + 0.5) * (source.rows - 1))};
+                juce::roundToInt (((juliaView.juliaReal - source.centreX) / source.span + 0.5) * (source.columns - 1)),
+                juce::roundToInt (((juliaView.juliaImag - source.centreY) / source.verticalSpan + 0.5) * (source.rows - 1))};
             g.setColour (findColour (juce::Label::textColourId));
-            g.drawText ("Mandelbrot · click to change Julia", sourceGrid.withY (sourceGrid.getY() - 18).withHeight (18),
+            g.drawText (juliaActive ? "Mandelbrot · click to change Julia" : "Julia · click to work here",
+                        comparisonGrid.withY (comparisonGrid.getY() - 18).withHeight (18),
                         juce::Justification::centredLeft);
-            g.drawText ("Julia · active matrix", grid.withY (grid.getY() - 18).withHeight (18),
+            g.drawText (juliaActive ? "Julia · active matrix" : "Mandelbrot · active matrix",
+                        grid.withY (grid.getY() - 18).withHeight (18),
                         juce::Justification::centredLeft);
-            g.setColour (juce::Colours::white);
-            g.drawRect (cellBounds (origin, source, sourceGrid), 2);
+            if (juce::Rectangle<int> (source.columns, source.rows).contains (origin))
+            {
+                g.setColour (juce::Colours::white);
+                g.drawRect (cellBounds (origin, source, sourceGrid), 2);
+            }
         }
         const auto matrixPoint = [this] (double x, double y)
         {
@@ -387,10 +409,15 @@ public:
 
     void mouseDown (const juce::MouseEvent& event) override
     {
-        if (sourceGrid.contains (event.getPosition()))
+        if (comparisonGrid.contains (event.getPosition()))
         {
-            const auto& source = *mandelbrotSource;
-            const auto point = cellAt (event.getPosition(), source, sourceGrid);
+            if (view.mode == "mandelbrot")
+            {
+                navigate (comparison->viewport, true);
+                return;
+            }
+            const auto& source = comparison->matrix;
+            const auto point = cellAt (event.getPosition(), source, comparisonGrid);
             const auto [x, y] = coordinates (point, source);
             if (std::abs (x) <= 2.0 && std::abs (y) <= 2.0
                 && (x != view.juliaReal || y != view.juliaImag))
@@ -487,7 +514,7 @@ private:
         return coordinates (selected, matrix);
     }
 
-    bool update (const FractalViewport& next)
+    bool update (const FractalViewport& next, std::optional<bool> showComparison = std::nullopt)
     {
         auto replacement = rebuild (next);
         if (replacement.matrix.cells.empty())
@@ -495,6 +522,9 @@ private:
             details.setText ("The requested view has no work matrix.", juce::dontSendNotification);
             return false;
         }
+        if (view.mode != next.mode)
+            comparison = Comparison {view, std::move (matrix)};
+        comparisonVisible = showComparison.value_or (comparisonVisible);
         view = next;
         view.x = replacement.matrix.centreX;
         view.y = replacement.matrix.centreY;
@@ -544,10 +574,10 @@ private:
         navigate (std::move (next));
     }
 
-    bool navigate (FractalViewport next)
+    bool navigate (FractalViewport next, std::optional<bool> showComparison = std::nullopt)
     {
-        auto previous = view;
-        if (update (next))
+        HistoryEntry previous {view, comparisonVisible};
+        if (update (next, showComparison))
         {
             history.push_back (std::move (previous));
             selected = {-1, -1};
@@ -565,6 +595,8 @@ private:
         const auto [x, y] = selectedCoordinates();
         const bool inRange = std::abs (x) <= 2.0 && std::abs (y) <= 2.0;
         back.setEnabled (! history.empty());
+        switchMatrix.setVisible (comparison.has_value());
+        switchMatrix.setButtonText (view.mode == "julia" ? "Work on Mandelbrot" : "Work on Julia");
         zoom.setEnabled (picked && inRange && (view.span > 0.01 || matrix.verticalSpan > 0.01));
         zoomOut.setEnabled (view.span < 6.0 || matrix.verticalSpan < 6.0);
         panLeft.setEnabled (view.x > -2.0);
@@ -614,7 +646,7 @@ private:
             if (usesPalette)
                 message << " · Palette ID " << sample.paletteIndex;
         }
-        else if (! sourceGrid.isEmpty())
+        else if (view.mode == "julia" && ! comparisonGrid.isEmpty())
             message << " · c = (" << juce::String (view.juliaReal, 5) << ", "
                     << juce::String (view.juliaImag, 5) << ")";
         else
@@ -622,17 +654,20 @@ private:
         details.setText (message, juce::dontSendNotification);
     }
 
+    struct Comparison { FractalViewport viewport; Matrix matrix; };
+    struct HistoryEntry { FractalViewport viewport; bool comparisonVisible; };
     Matrix matrix;
-    std::optional<Matrix> mandelbrotSource;
+    std::optional<Comparison> comparison;
+    bool comparisonVisible = false;
     Events events;
     FractalViewport view;
     std::function<Reading (const FractalViewport&)> rebuild;
     std::function<void (Events)> stage;
-    std::vector<FractalViewport> history;
+    std::vector<HistoryEntry> history;
     juce::Point<int> dragEnd {-1, -1};
     juce::Point<int> selected {-1, -1};
     juce::Rectangle<int> grid;
-    juce::Rectangle<int> sourceGrid;
+    juce::Rectangle<int> comparisonGrid;
     juce::Rectangle<int> pendingArea;
     juce::TextButton back {"Back"};
     juce::TextButton zoom {"Zoom in"};
@@ -640,6 +675,7 @@ private:
     juce::TextButton addLine {"Add exclusion line"};
     juce::TextButton clearLines {"Clear lines"};
     juce::TextButton copy {"Copy for paste"};
+    juce::TextButton switchMatrix;
     juce::TextButton zoomOut {"Zoom out"};
     juce::TextButton panLeft {"Left"};
     juce::TextButton panRight {"Right"};
