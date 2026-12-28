@@ -4333,6 +4333,41 @@ public:
             const auto voices = view.verticalStaffVoicesAt (time);
             ok = ok && voices.size() == 2 && voices.count (1) == 1 && voices.count (2) == 1
                 && voices.at (1).count ({73, true}) == 1 && voices.at (2).count ({64, false}) == 1;
+
+            guerrero::Composition registerScore;
+            guerrero::MusicalEvent chordAcrossRegisters;
+            chordAcrossRegisters.id = 1;
+            chordAcrossRegisters.voiceId = 1;
+            chordAcrossRegisters.pitch = QuarterTonePitch {4}; // D1, on the 15mb bass staff.
+            chordAcrossRegisters.chord = {{52}, {94}, {142}}; // D3, B4, B6.
+            chordAcrossRegisters.duration = RationalBeatTime (1, 1);
+            registerScore.events.push_back (chordAcrossRegisters);
+            auto silentRegisterScore = registerScore;
+            silentRegisterScore.events.front().startTime = RationalBeatTime (1, 1);
+            ScoreView registerView;
+            registerView.setSize (640, 380);
+            registerView.setShowVerticalStaff (true);
+            registerView.setComposition (&silentRegisterScore);
+            const auto registerBounds = registerView.getLocalBounds();
+            const auto blankRegisters = registerView.createComponentSnapshot (registerBounds);
+            registerView.setComposition (&registerScore);
+            const auto soundedRegisters = registerView.createComponentSnapshot (registerBounds);
+            std::vector<int> staffLines;
+            for (int y = 32; y < 188; ++y)
+                if (blankRegisters.getPixelAt (615, y) == juce::Colour (0xff657184))
+                    staffLines.push_back (y);
+            bool registersOk = staffLines.size() == 20;
+            if (registersOk)
+                for (int line = 2; line < 20; line += 5)
+                {
+                    const auto y = staffLines[(size_t) line];
+                    registersOk = registersOk && soundedRegisters.getPixelAt (574, y)
+                                                      != blankRegisters.getPixelAt (574, y);
+                }
+            if (! registersOk)
+                std::cout << "FAIL four vertical staff registers or chord pitch placement\n";
+            ok = ok && registersOk;
+
             hover ({120.0f, 60.0f});
             const auto beat = view.verticalStaffBeat();
             hover ({620.0f, 20.0f});
@@ -4343,7 +4378,7 @@ public:
             view.pointerDown (0, {620.0f, 20.0f}, {});
             hover ({320.0f, 60.0f});
             ok = ok && view.verticalStaffBeat() > beat;
-            std::cout << (ok ? "staff guides and inspector: bass clef, voice snapshots, pinning and filtering"
+            std::cout << (ok ? "staff guides and inspector: four registers, bass clef, voice snapshots, pinning and filtering"
                              : "FAIL staff guide display or snapshot") << '\n';
             setApplicationReturnValue (ok ? 0 : 1);
             quit();
