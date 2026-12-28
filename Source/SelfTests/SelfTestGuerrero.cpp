@@ -2816,9 +2816,7 @@ void upic::runGuerreroScheduleChecks (SelfTest& t)
                  "Guerrero renderer: PM material uses the host carrier");
     }
 
-    // P0.2i: Live input is a performance source, not an event material. A Live
-    // event falls back to the preview sine rather than pretending to read the
-    // live bus on the audio thread.
+    // A Live note can start while the audio input is disconnected.
     {
         upic::GuerreroScheduleSnapshot liveSnap;
         liveSnap.generation = 7;
@@ -2834,8 +2832,8 @@ void upic::runGuerreroScheduleChecks (SelfTest& t)
             &liveSnap, nullptr, true, 100,
             audio.getWritePointer (0), audio.getWritePointer (1));
 
-        t.check (produced && audio.getMagnitude (0, 0, 100) > 0.0f,
-                 "Guerrero renderer: Live falls back to the preview sine");
+        t.check (! produced && audio.getMagnitude (0, 0, 100) == 0.0f,
+                 "Scheduled Live: a note starting without input is silent");
     }
 
     // G1: the GENDYN backend seam. The fake records each note's frequency and
