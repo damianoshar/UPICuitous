@@ -239,6 +239,9 @@ juce::var MainComponent::sessionSettingsToVar() const
     // U8: the band's decline is a view preference, and it is read from the
     // workspace, which is where the room is actually decided.
     o->setProperty ("pieceBand", workspace.getBandShown());
+    // U8: and its voice, read from the same place for the same reason - the strip
+    // is where the silence is kept, not the button.
+    o->setProperty ("pieceVoice", workspace.getBandSpoken());
     auto* reference = new juce::DynamicObject();
     reference->setProperty ("enabled", referenceLayer.onionEnabled);
     reference->setProperty ("source", (int) referenceLayer.source);
@@ -307,6 +310,10 @@ void MainComponent::sessionSettingsFromVar (const juce::var& v)
     // the band existed keeps the band rather than losing it to an absent key.
     pieceBandBtn.setToggleState ((bool) v.getProperty ("pieceBand", true), juce::dontSendNotification);
     applyBandVisibility();
+    // U8: the voice is on unless this session said otherwise, and its default is the
+    // band's own - a session written before the switch existed keeps speaking.
+    pieceVoiceBtn.setToggleState ((bool) v.getProperty ("pieceVoice", true), juce::dontSendNotification);
+    applyBandVoice();
     const auto reference = v.getProperty ("referenceLayer", {});
     referenceLayer.onionEnabled = (bool) reference.getProperty ("enabled", false);
     referenceLayer.source = (upic::score_render::ReferenceLayer::Source)
@@ -1758,7 +1765,8 @@ void MainComponent::resized()
     // is its measured toggle role so the caption stays whole.
     groups.push_back ({ "tools", { F(&genBox, 220), F(&toolOptionsBtn, 96),
                                    F(&snapToGeoBtn, 0), F(&intensityDisplayBtn, 0),
-                                   F(&liveAuditionBtn, 0), F(&pieceBandBtn, 0) } });
+                                   F(&liveAuditionBtn, 0), F(&pieceBandBtn, 0),
+                                   F(&pieceVoiceBtn, 0) } });
 
     // the scrub's parameters and the arc dragging
     groups.push_back ({ "scrub", { FK(&scrubLenLab, 60, &scrubLenSlider),

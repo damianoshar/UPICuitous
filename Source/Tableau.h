@@ -213,9 +213,10 @@ namespace upic::tableau
 
     /** U8's voice on the move: what the band says once, at the moment the playing page changes.
         One page, named by its place in the piece and its own two numbers - empty when there is
-        nothing to say, which is the same test the piece's sentence makes. Whether a musician wants
-        it said at all is a question for a hand on the keys with Narrator on: the words and the edge
-        they fire on are pinned by checks, the volume cannot be. */
+        nothing to say, which is the same test the piece's sentence makes. Whether it may be said at
+        all belongs to the owner and is answered by a switch, `TableauStrip::setAnnouncementsEnabled`;
+        whether one sentence per join is too much is a question for a hand on the keys with Narrator
+        on, and no check can settle it. */
     inline juce::String pageAnnouncement (const Tableau& tb, int playing)
     {
         const int n = tb.pageCount();
@@ -288,6 +289,20 @@ public:
         window stays silent whatever this machine's screen-reader flag says. */
     int getAnnouncements() const { return spoken; }
     int getVoiced() const { return voiced; }
+
+    /** Whether the strip may put its crossing into the API's mouth. Off is the owner's word that the
+        band may be read but not spoken: the words, the title and the count of joins stay exactly as
+        they were, so a muted band still knows which page of the piece is playing and says so in its
+        title - only the call to the screen reader is withheld. This is not the decline. Declining the
+        band is about the canvas's room and leaves the voice alone; this is about the voice and leaves
+        the room alone. The two switches are independent, and a reader who wants neither has both. */
+    void setAnnouncementsEnabled (bool on) { speaks = on; }
+    bool getAnnouncementsEnabled() const { return speaks; }
+
+    /** How many joins the mute held back. Here because the headless suite has no window, so `voiced`
+        reads zero with the switch either way, and the only witness that a quiet band is quiet by order
+        rather than by accident is the count of what it refused. */
+    int getMuted() const { return muted; }
 
     /** The transport's own read-out, in the playing page's seconds. The strip
         asks for it while it paints, so it holds no second clock and cannot
@@ -435,13 +450,16 @@ private:
     // out an accessibility handler (juce_Component.cpp:3325). The reason is not tidiness: whether
     // `postAnnouncement` returns at once is a machine setting (`SPI_GETSCREENREADER`), not an intent,
     // and a headless suite that spoke would be heard by the room. `spoken` counts the joins the strip
-    // put a sentence to; `voiced` counts what reached the API, which is what a window buys.
+    // put a sentence to; `voiced` counts what reached the API, which is what a window buys. The owner's
+    // word comes first and cheapest: a muted strip never reaches the window question, and `muted` is the
+    // count that shows the silence was ordered.
     void announce()
     {
         const auto words = announcement();
         if (words.isEmpty()) return;   // untimed piece, or no page playing: there is no join to name
         announced = words;
         ++spoken;
+        if (! speaks) { ++muted; return; }
         if (getWindowHandle() == nullptr) return;
         ++voiced;
         juce::AccessibilityHandler::postAnnouncement (
@@ -460,6 +478,8 @@ private:
     juce::String announced;
     int spoken = 0;
     int voiced = 0;
+    int muted = 0;
+    bool speaks = true;     // the band is heard until its owner says otherwise, and says so in the session
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TableauStrip)
 };

@@ -109,6 +109,14 @@ public:
 
     bool getBandShown() const { return bandShown; }
 
+    /** U8: the band's voice can be turned off without turning the band off. These are two different
+        asks - declining the band is a musician wanting their canvas back, and the strip keeps
+        announcing through it, because losing the picture was never a request for silence. This one is:
+        the room stays exactly as it is and the joins go unspoken. Nothing measured or saved changes;
+        the band still knows the page it is on and still says it in its title. */
+    void setBandSpoken (bool spoken) { overview.setAnnouncementsEnabled (spoken); }
+    bool getBandSpoken() const { return overview.getAnnouncementsEnabled(); }
+
     /** The transport's playhead, in the playing page's seconds. */
     void setPlayheadSource (std::function<double()> source)
     {

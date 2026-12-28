@@ -443,6 +443,21 @@ void MainComponent::buildTransportControls()
     pieceBandBtn.setToggleState (true, juce::dontSendNotification);
     pieceBandBtn.onClick = [this] { applyBandVisibility(); };
     addAndMakeVisible (pieceBandBtn);
+    // U8: the voice is the band's other cost, and it is a different person's question.
+    // Declining the band was never a request for silence, and keeping the band is not a
+    // request to hear every join either - so they are asked apart and both are remembered.
+    pieceVoiceBtn.setName ("pieceVoiceBtn");
+    pieceVoiceBtn.setTooltip ("Say each page change to a screen reader as the transport crosses "
+                              "the join - 'Page 2 of 3, 8.0 seconds, from 12.0.' With this off the "
+                              "band still shows the piece, its title still reads it out when asked, "
+                              "and nothing else in the app goes quiet.");
+    upic::buttonIcons::declareToggleRole (pieceVoiceBtn, upic::ui_metrics::control_roles::parameterSwitch,
+        "page joins are announced to a screen reader", "page joins stay unspoken");
+    pieceVoiceBtn.setColour (juce::ToggleButton::tickColourId,
+                             juce::Colour (upic::text_theme::look().accent));
+    pieceVoiceBtn.setToggleState (true, juce::dontSendNotification);
+    pieceVoiceBtn.onClick = [this] { applyBandVoice(); };
+    addAndMakeVisible (pieceVoiceBtn);
 
     playBtn.onClick = [this]{ startPlayback(); };
     playBtn.setColour (juce::TextButton::buttonColourId,   juce::Colour (0xff2a6a3a));

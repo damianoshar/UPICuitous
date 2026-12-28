@@ -2570,6 +2570,40 @@ void upic::runScoreRenderChecks (SelfTest& t)
                    juce::String (talker.getAnnouncements ()) + " chosen, "
                        + juce::String (talker.getVoiced ()) + " voiced, handle "
                        + (talker.getWindowHandle() == nullptr ? "none" : "present"));
+
+            // The voice is the owner's to take back, and taking it back is not declining the band:
+            // the words, the title and the page it holds stay exactly where they were and only the
+            // call is withheld. The count of refusals exists because a headless strip voices nothing
+            // either way, so without it "I ordered this quiet" and "there was no window" would look
+            // identical to the suite - and to anyone reading this file a year from now.
+            TableauStrip hush;
+            hush.setDurations ({ 12.0, 8.0, 5.0 });
+            check (hush.getAnnouncementsEnabled () && hush.getMuted () == 0,
+                   "U8 a band is born speaking",
+                   juce::String (hush.getAnnouncementsEnabled () ? "on" : "off") + ", "
+                       + juce::String (hush.getMuted ()) + " refused");
+
+            hush.setAnnouncementsEnabled (false);
+            hush.setPlayingPage (0);
+            hush.setPlayingPage (1);
+            check (hush.getAnnouncements () == 2 && hush.getMuted () == 2 && hush.getVoiced () == 0
+                       && hush.lastAnnouncement().contains ("Page 2 of 3"),
+                   "U8 a muted band counts the joins it refused and still knows which one it crossed",
+                   juce::String (hush.getAnnouncements ()) + " chosen, "
+                       + juce::String (hush.getMuted ()) + " refused, last: "
+                       + hush.lastAnnouncement());
+
+            check (hush.getTitle() == hush.reading() && hush.getPlayingPage() == 1
+                       && hush.reading().contains ("page 2 playing"),
+                   "U8 a band with its voice off still reads the piece out to anyone who asks",
+                   hush.getTitle());
+
+            hush.setAnnouncementsEnabled (true);
+            hush.setPlayingPage (2);
+            check (hush.getAnnouncements () == 3 && hush.getMuted () == 2,
+                   "U8 the voice returns on the next join and the refusals stay owed",
+                   juce::String (hush.getAnnouncements ()) + " chosen, "
+                       + juce::String (hush.getMuted ()) + " refused");
         }
 
         // The band drives its own repaints off the transport, so it has to stop

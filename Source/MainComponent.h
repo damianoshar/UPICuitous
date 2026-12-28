@@ -1645,6 +1645,9 @@ private:
     // U8: the band above the workspace's canvases, declined by choice - it is
     // the one readout that takes room off the canvas.
     juce::ToggleButton pieceBandBtn { "Show piece band" };
+    // U8: the band's voice, which is a different ask from its room. The caption is short
+    // because this card's cells are packed by measured width, not by count.
+    juce::ToggleButton pieceVoiceBtn { "Speak page joins" };
     juce::Component::SafePointer<ScoreEditor> drawingToneCanvas;
     // v1.8 one strip: each material is a tab AND its own canvas layer
     // (Osc = mode 0, Sample = mode 1, Live = mode 2, Hz grid)
@@ -2772,6 +2775,7 @@ private:
     void setSnapToGeometryUi (bool on);
     void applyDrawingFeedback();
     void applyBandVisibility();
+    void applyBandVoice();
     void wireDrawingFeedback (ScoreEditor&);
     void updateDrawingTone (ScoreEditor&, double hz, float intensity);
     void showReferenceLayers();

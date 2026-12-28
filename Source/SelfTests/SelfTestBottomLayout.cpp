@@ -675,6 +675,33 @@ void upic::runBottomLayoutCharacterizationChecks (upic::SelfTest& t)
             check (c0->getBounds() == shown,
                    "U8 taking the decline back leaves the canvas where it was",
                    c0->getBounds().toString());
+
+            // U8: the voice is a different ask from the room, and the difference is the whole point.
+            // Silencing the band must not take its thirty-four units back with it and must not hide
+            // it either - and because it is a session property like the decline, the two survive a
+            // reopen independently of each other.
+            const auto voicedBand = SelfTestAccess::workspaceOverviewBounds (mc);
+            settings = mc.sessionSettingsToVar();
+            const bool spokenByDefault = (bool) settings.getProperty ("pieceVoice", false);
+            settings.getDynamicObject()->setProperty ("pieceVoice", false);
+            mc.sessionSettingsFromVar (settings);
+            mc.resized();
+            const bool savedQuiet = ! (bool) mc.sessionSettingsToVar().getProperty ("pieceVoice", true);
+            check (spokenByDefault && savedQuiet && ! SelfTestAccess::workspaceBandSpoken (mc)
+                       && c0->getBounds() == shown
+                       && SelfTestAccess::workspaceOverviewBounds (mc) == voicedBand,
+                   "U8 silencing the band is a session property and takes no room with it",
+                   "canvas " + c0->getBounds().toString() + ", band "
+                       + SelfTestAccess::workspaceOverviewBounds (mc).toString() + ", voice "
+                       + (SelfTestAccess::workspaceBandSpoken (mc) ? "on" : "off"));
+
+            settings = mc.sessionSettingsToVar();
+            settings.getDynamicObject()->setProperty ("pieceVoice", true);
+            mc.sessionSettingsFromVar (settings);
+            check (SelfTestAccess::workspaceBandSpoken (mc) && c0->getBounds() == shown,
+                   "U8 the band's voice returns on its own and the canvas never moved",
+                   "voice " + juce::String (SelfTestAccess::workspaceBandSpoken (mc) ? "on" : "off")
+                       + ", canvas " + c0->getBounds().toString());
         }
 
         SelfTestAccess::setWorkspaceSplit (mc, 0.3);

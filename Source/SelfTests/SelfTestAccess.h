@@ -1375,6 +1375,11 @@ struct SelfTestAccess
     {
         return mc.workspace.getOverview().getBounds();
     }
+    // U8: the band's voice, which the app asks for separately from its room.
+    static bool workspaceBandSpoken (const MainComponent& mc)
+    {
+        return mc.workspace.getBandSpoken();
+    }
     static juce::Rectangle<int> workspaceSplitterBounds (const MainComponent& mc)
     {
         return mc.workspaceSplitter.getBounds();

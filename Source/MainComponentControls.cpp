@@ -3295,6 +3295,14 @@ void MainComponent::applyBandVisibility()
     workspace.setBandShown (pieceBandBtn.getToggleState());
 }
 
+void MainComponent::applyBandVoice()
+{
+    // A separate order from the one above: this moves no rect, changes no page and hides
+    // nothing. Whether the band's room is on offer and whether its voice is are two
+    // questions a musician answers differently.
+    workspace.setBandSpoken (pieceVoiceBtn.getToggleState());
+}
+
 void MainComponent::wireDrawingFeedback (ScoreEditor& canvas)
 {
     canvas.setShowIntensity (intensityDisplayBtn.getToggleState());
