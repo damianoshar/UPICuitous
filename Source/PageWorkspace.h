@@ -21,7 +21,7 @@
 // playing.
 //
 // U8 added one thing to it: the piece as a band across the top, so the pages
-// are visible as parts of one continuous surface rather than as a row of
+// read as one piece with seams in it rather than as a row of
 // windows. That band is a view too - it owns nothing, takes no clicks, and
 // reads the transport the way a canvas does. The canvases keep their own zoom
 // and scroll; the band is the piece's axis, which has neither.

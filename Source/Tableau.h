@@ -1,16 +1,28 @@
 #pragma once
 
 //==============================================================================
-// U8: the tableau - the piece as one continuous surface.
+// U8: the tableau - the piece seen end to end.
 //
-// The UPIC did not hand you a stack of pages to flip through. A page was a
-// macroform - a set of arcs - and the pages were joined into one continuous
-// drawing surface, because the early machines had no mixing: a piece had to be
-// constructible and visible end to end on the tableau (Nelson ~:170;
-// ZKM-Robindoré :403). This clone grew `Page` as the unit instead: each page is
-// its own model, its own loop and its own render unit, and the workspace (WP9)
-// puts two to four of them side by side, each with its own zoom and its own
-// scroll. That is a row of windows, not a surface.
+// The name is ours, not the machine's. A page was a macroform - a set of arcs -
+// and the piece was made by chaining pages: "Only one page can be played at a
+// time. The four pages maximum in the window may be chained or not" (Xenakis,
+// Formalized Music, Appendix III, p. 332). What continued across a join was the
+// composition and never a curve: an arc's duration ran to "the total duration of
+// the musical page" (p. 329), arcs were counted per page and inserted into one
+// the moment the stroke ended, and each page re-declared its own tempo, ambitus
+// and channel envelope, so the join was a hard seam (Robindoré, ZKM p. 403;
+// Médigue pp. 129, 137; McCormack pp. 131-132). The word *tableau* is not the
+// machine's vocabulary - in the corpus it is an electrical panel and "the table
+// below" - and an earlier draft of this header claimed the opposite, that the
+// pages were joined into one continuous drawing surface. Nothing says that.
+//
+// So this header builds what the published score already does - the pages on one
+// axis with the joins marked - rather than a recovered machine behaviour. This
+// clone grew `Page` as the unit: each page is its own model, its own loop and its
+// own render unit, and the workspace (WP9) puts two to four of them side by side,
+// each with its own zoom and its own scroll. That is a row of windows. The band
+// says how long the piece is and where the player stands in it; it does not
+// pretend the seam was smooth.
 //
 // U8's cheap version is a view, and this header is its arithmetic and nothing
 // else. `Tableau` holds the pages' lengths and answers the two questions a
@@ -123,12 +135,12 @@ namespace upic::tableau
             return juce::jlimit (0.0, durationSec(), pageStartSec (page) + localSec);
         }
 
-        /** Every page a span of the piece runs over, in order. This is the
-            shape of the fidelity gap made countable: UPIC let a drawing cross
-            a join, and here the crossing shows up as the pages a moment spans,
-            while an arc's time is page-local to the end (`Arc::ArcPoint::t`,
-            read as a span by `Arc::startTime` / `endTime` in Arc.h, and
-            normalised against `page.durationSec` in the engine). */
+        /** Every page a span of the piece runs over, in order. A span of *listening*
+            straddles joins; no arc does, because the machine bound an arc to its page
+            (Xenakis p. 329) - so this counts the pages a moment covers while an arc's
+            time stays page-local (`Arc::ArcPoint::t`, read as a span by
+            `Arc::startTime` / `endTime` in Arc.h and normalised against
+            `page.durationSec` in the engine). That is the faithful shape, not a gap. */
         std::vector<int> pagesBetween (double t0, double t1) const
         {
             std::vector<int> out;

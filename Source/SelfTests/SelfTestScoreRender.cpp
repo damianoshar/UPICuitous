@@ -13,7 +13,7 @@
 #include "../ArcListPanel.h"   // U12: the page listing
 #include "../MainComponent.h"  // U12: the sheet the listing and the drawing print on
 #include "../PageWorkspace.h"  // U8: the band lives above the workspace's canvases
-#include "../Tableau.h"        // U8: the piece as one continuous surface
+#include "../Tableau.h"        // U8: the piece end to end, with its joins marked
 
 #include <cmath>
 #include <cstdint>
