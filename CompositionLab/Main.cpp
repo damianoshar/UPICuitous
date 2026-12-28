@@ -4729,9 +4729,35 @@ public:
                 && xml.text.find ("<measure number=\"33\">") != std::string::npos
                 && document.undo() && document.identity() == priorIdentity
                 && document.redo() && document.composition().firstMeasureNumber == 32;
+            const auto priorTempoIdentity = document.identity();
+            const auto priorTempoUndo = document.undoCount();
+            const auto& tempos = document.composition().tempoMap;
+            bool tempoOk = lab->setTempoMapForTest ("7/2, 96.125\n0, 120\n2, 110")
+                && tempos.size() == 3 && tempos[0].beatPosition == guerrero::RationalBeatTime (0, 1)
+                && tempos[1].beatPosition == guerrero::RationalBeatTime (2, 1)
+                && tempos[2].beatPosition == guerrero::RationalBeatTime (7, 2) && tempos[2].bpm == 96.125
+                && document.undoCount() == priorTempoUndo + 1;
+            const auto tempoIdentity = document.identity();
+            tempoOk = tempoOk && ! lab->setTempoMapForTest ("0, 120\n7/0, 80")
+                && ! lab->setTempoMapForTest ("0, 0") && ! lab->setTempoMapForTest ("0, 80xyz")
+                && document.identity() == tempoIdentity
+                && lab->setTempoMapForTest ("0, 120\n2, 110\n7/2, 96.125")
+                && document.undoCount() == priorTempoUndo + 1;
+            const auto tempoFile = guerrero::saveComposition (document.composition());
+            const auto reopenedTempo = guerrero::loadComposition (tempoFile.text);
+            const auto tempoXml = guerrero::exportCompositionMusicXml (document.composition());
+            tempoOk = tempoOk && reopenedTempo.success && reopenedTempo.composition.tempoMap.size() == 3
+                && reopenedTempo.composition.tempoMap.back().beatPosition == guerrero::RationalBeatTime (7, 2)
+                && tempoXml.success && tempoXml.text.find ("<per-minute>96.125</per-minute>") != std::string::npos
+                && document.undo() && document.identity() == priorTempoIdentity
+                && document.redo() && document.identity() == tempoIdentity
+                && lab->setTempoMapForTest ({}) && tempos.empty()
+                && document.undo() && document.identity() == tempoIdentity;
             std::cout << (ok ? "First measure: score ruler, slot, MusicXML, persistence and history"
                              : "FAIL first measure numbering") << '\n';
-            setApplicationReturnValue (ok ? 0 : 1);
+            std::cout << (tempoOk ? "Tempo map: exact beats, validation, MusicXML, persistence and history"
+                                  : "FAIL tempo map editing") << '\n';
+            setApplicationReturnValue (ok && tempoOk ? 0 : 1);
             quit();
             return;
         }

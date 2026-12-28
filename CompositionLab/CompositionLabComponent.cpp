@@ -10,6 +10,7 @@
 #include "UpicCaptionTooltips.h"
 
 #include "guerrero/core/CompositionIO.h"
+#include "guerrero/core/Rational.h"
 #include "guerrero/core/Segmentation.h"
 #include "guerrero/upic/CompositionMusicXml.h"
 
@@ -1092,6 +1093,9 @@ CompositionLabComponent::CompositionLabComponent()
     addLab (screenColourButton);
     firstMeasureButton.onClick = [this] { showFirstMeasureEditor(); };
     addLab (firstMeasureButton);
+    tempoMapButton.onClick = [this] { showTempoMapEditor(); };
+    tempoMapButton.setTooltip ("Edit tempo changes at exact quarter-note beat positions");
+    addLab (tempoMapButton);
     densityMapButton.onClick = [this] { showDensityMenu(); };
     densityMapButton.setTooltip ("Edit measure targets or compare them with the current System");
     addLab (densityMapButton);
@@ -3562,6 +3566,83 @@ bool CompositionLabComponent::setRhythmGrid (guerrero::VoiceId voice, std::uint3
     return true;
 }
 
+void CompositionLabComponent::showTempoMapEditor()
+{
+    if (! hasComposition())
+        return;
+    juce::StringArray entries;
+    for (const auto& entry : document->composition().tempoMap)
+    {
+        char buffer[48];
+        const auto bpm = std::to_chars (buffer, buffer + sizeof (buffer), entry.bpm);
+        entries.add (juce::String (guerrero::rational::toString (entry.beatPosition)) + ", "
+                     + juce::String::fromUTF8 (buffer, static_cast<int> (bpm.ptr - buffer)));
+    }
+    auto* window = new juce::AlertWindow ("Tempo map",
+        "Enter one beat, BPM pair per line, such as 0, 120 or 7/2, 96. "
+        "Beats are quarter notes from the start. An empty map uses the default tempo.",
+        juce::MessageBoxIconType::NoIcon, this);
+    window->addTextEditor ("tempos", entries.joinIntoString ("\n"), "Beat, BPM");
+    window->getTextEditor ("tempos")->setMultiLine (true, true);
+    window->addButton ("Apply", 1);
+    window->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    const auto revision = document->revision();
+    window->enterModalState (true, juce::ModalCallbackFunction::create (
+        [safe = juce::Component::SafePointer<CompositionLabComponent> (this),
+         dialog = juce::Component::SafePointer<juce::AlertWindow> (window),
+         owner = document, revision] (int result)
+        {
+            if (result == 1 && safe != nullptr && dialog != nullptr && safe->hasComposition()
+                && safe->document == owner && owner->revision() == revision)
+                safe->setTempoMap (dialog->getTextEditorContents ("tempos"));
+        }), true);
+}
+
+bool CompositionLabComponent::setTempoMap (const juce::String& text)
+{
+    if (! hasComposition())
+        return false;
+    std::vector<guerrero::Composition::TempoEntry> entries;
+    const auto lines = juce::StringArray::fromLines (text);
+    for (int i = 0; i < lines.size(); ++i)
+    {
+        const auto line = lines[i].trim();
+        if (line.isEmpty())
+            continue;
+        const auto beat = guerrero::rational::parse (line.upToFirstOccurrenceOf (",", false, false).trim().toStdString()).canonical();
+        const auto value = line.fromFirstOccurrenceOf (",", false, false).trim().toStdString();
+        double bpm = 0.0;
+        const auto end = value.data() + value.size();
+        const auto parsed = std::from_chars (value.data(), end, bpm);
+        if (! line.containsChar (',') || ! beat.isValid() || beat.numerator < 0
+            || parsed.ec != std::errc {} || parsed.ptr != end || ! std::isfinite (bpm) || bpm <= 0.0
+            || entries.size() >= guerrero::limits::kMaxTempoEntries)
+        {
+            status.setText ("Tempo map unchanged. Check line " + juce::String (i + 1)
+                + " for a nonnegative beat and positive BPM.", juce::dontSendNotification);
+            return false;
+        }
+        entries.push_back ({beat, bpm});
+    }
+    // Keep the declared order at a shared onset, as in the composition codec.
+    std::stable_sort (entries.begin(), entries.end(), [] (const auto& a, const auto& b)
+                      { return a.beatPosition < b.beatPosition; });
+    auto& tempoMap = document->composition().tempoMap;
+    if (entries.size() != tempoMap.size() || ! std::equal (entries.begin(), entries.end(), tempoMap.begin(),
+        [] (const auto& a, const auto& b) { return a.beatPosition == b.beatPosition && a.bpm == b.bpm; }))
+    {
+        tempoMap = std::move (entries);
+        if (! recordDocumentChange ("Edit tempo map"))
+            return false;
+        refreshAfterEdit();
+    }
+    if (! tempoMap.empty())
+        tempiBtn.setToggleState (true, juce::sendNotificationSync);
+    status.setText (tempoMap.empty() ? "Tempo map cleared." : "Tempo map saved in the score.",
+                    juce::dontSendNotification);
+    return true;
+}
+
 void CompositionLabComponent::showFirstMeasureEditor()
 {
     if (! hasComposition())
@@ -4490,6 +4571,7 @@ void CompositionLabComponent::resized()
             pitchInformationButton.setBounds (row.take (142, false));
             screenColourButton.setBounds (row.take (118, false));
             firstMeasureButton.setBounds (row.take (120, false));
+            tempoMapButton.setBounds (row.take (112, false));
             densityMapButton.setBounds (row.take (120, false));
             jumpSlotButton.setBounds (row.take (90, false));
             jumpSectionButton.setBounds (row.take (124, false));

@@ -241,6 +241,7 @@ public:
     { return insertAtSlot (voice, slot, length, pitch, 0, 0.8); }
     bool setScreenColourForTest (const juce::String& text) { return setScreenColour (text); }
     bool setFirstMeasureForTest (const juce::String& text) { return setFirstMeasure (text); }
+    bool setTempoMapForTest (const juce::String& text) { return setTempoMap (text); }
     bool setDensityTargetsForTest (const juce::String& text) { return setDensityTargets (text); }
     juce::String densityComparisonForTest() const { return densityComparison(); }
     bool loadScoreClipboardForTest (const juce::File& file) { return loadScoreClipboard (file); }
@@ -383,6 +384,8 @@ private:
     bool fillRhythmGrid (const juce::String& voices, std::uint32_t firstBar, std::uint32_t lastBar);
     bool setRhythmGrid (guerrero::VoiceId voice, std::uint32_t bar, const juce::String& text);
     void showFirstMeasureEditor();
+    void showTempoMapEditor();
+    bool setTempoMap (const juce::String& text);
     bool setFirstMeasure (const juce::String& text);
     void showInsertAtSlot();
     bool insertAtSlot (guerrero::VoiceId voice, std::uint32_t slot, std::uint32_t length,
@@ -463,6 +466,7 @@ private:
     juce::TextButton pitchInformationButton {"Pitch information..."};
     juce::TextButton screenColourButton {"Screen colour..."};
     juce::TextButton firstMeasureButton {"First measure..."};
+    juce::TextButton tempoMapButton {"Tempo map..."};
     juce::TextButton densityMapButton {"Density map..."};
     juce::TextButton insertSlotButton {"Insert note..."};
     juce::TextButton loadScoreClipboardButton {"Load for paste..."};
