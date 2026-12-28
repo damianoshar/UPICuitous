@@ -3790,6 +3790,95 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
         }
     }
 
+    {
+        const juce::TemporaryFile temp (".upic-piece-guerrero");
+        const auto root = temp.getFile();
+        const auto created = root.createDirectory();
+        t.check (created.wasOk(), "Guerrero piece file: temporary fixture directory is available");
+        if (created.wasOk())
+        {
+            auto host = std::make_unique<MainComponent> (true);
+            host->setSize (1280, 800);
+            const auto open = [&host] (const juce::File& path)
+            {
+                return host->loadFromURLForTest (juce::URL (path));
+            };
+            const auto sidecarName = [] (const juce::File& path)
+            {
+                return juce::JSON::parse (path.loadFileAsString()).getProperty ("guerreroComposition", {})
+                    .getProperty ("file", {}).toString();
+            };
+            const auto a = root.getChildFile ("a.upic.json");
+            const auto b = root.getChildFile ("b.upic.json");
+            const auto copy = root.getChildFile ("copy.upic.json");
+            const auto renamed = root.getChildFile ("renamed.upic.json");
+            const auto legacy = root.getChildFile ("legacy.upic.json");
+            host->setGuerreroCompositionForTest (c);
+            const auto identityA = host->guerreroDocumentForTest().identity();
+            const bool projectedA = host->projectGuerreroCompositionForTest() == 1;
+            const bool savedA = host->savePieceToFile (a);
+            const auto nameA = sidecarName (a);
+            const auto sidecarA = root.getChildFile (nameA);
+            t.check (projectedA && savedA && nameA.isNotEmpty() && sidecarA.existsAsFile()
+                         && ! host->pieceHasUnsavedChanges(),
+                     "Guerrero piece file: native save writes a named sibling composition");
+
+            const bool savedCopy = host->savePieceToFile (copy);
+            const auto nameCopy = sidecarName (copy);
+            t.check (savedCopy && nameCopy.isNotEmpty() && nameCopy != nameA
+                         && root.getChildFile (nameCopy).existsAsFile(),
+                     "Guerrero piece file: Save As gives the duplicate its own sidecar");
+            auto other = c;
+            other.name = "piece B score";
+            host->setGuerreroCompositionForTest (other);
+            const auto identityB = host->guerreroDocumentForTest().identity();
+            const bool dirtyScore = host->pieceHasUnsavedChanges();
+            host->rebakeGuerreroDocument();
+            const bool savedB = host->savePieceToFile (b);
+            const auto nameB = sidecarName (b);
+            t.check (dirtyScore && identityA != identityB && savedB && nameB.isNotEmpty()
+                         && root.getChildFile (nameB).existsAsFile(),
+                     "Guerrero piece file: an independent score dirties the piece and saves separately");
+
+            t.check (open (a) && host->guerreroDocumentForTest().identity() == identityA
+                         && host->staleGuerreroArcCount() == 0,
+                     "Guerrero piece file: opening A restores A's score and fresh projection");
+            const bool legacySaved = legacy.replaceWithText (juce::JSON::toString (host->pieceToVar(), false));
+            t.check (legacySaved && open (legacy) && host->guerreroDocumentForTest().identity() == identityA
+                         && host->pieceHasUnsavedChanges(),
+                     "Guerrero piece file: an exact legacy match is recovered and offered for saving");
+            t.check (open (b) && host->guerreroDocumentForTest().identity() == identityB
+                         && host->staleGuerreroArcCount() == 0,
+                     "Guerrero piece file: opening B restores B's score");
+            t.check (open (copy) && host->guerreroDocumentForTest().identity() == identityA,
+                     "Guerrero piece file: the duplicate restores its independent saved score");
+
+            t.check (a.moveFileTo (renamed) && open (renamed)
+                         && host->guerreroDocumentForTest().identity() == identityA
+                         && SelfTestAccess::flashMessage (*host).contains (nameA),
+                     "Guerrero piece file: a rename preserves the sibling reference and names it on open");
+
+            const auto original = sidecarA.loadFileAsString();
+            const auto wrong = root.getChildFile (nameB).loadFileAsString();
+            t.check (sidecarA.replaceWithText (wrong) && open (renamed)
+                         && ! host->guerreroDocumentForTest().hasDocument()
+                         && SelfTestAccess::flashMessage (*host).contains ("does not match"),
+                     "Guerrero piece file: a substituted score is reported and never attached");
+            const auto missing = root.getChildFile ("stored-guerrero.json");
+            t.check (sidecarA.replaceWithText (original) && sidecarA.moveFileTo (missing) && open (renamed)
+                         && ! host->guerreroDocumentForTest().hasDocument()
+                         && SelfTestAccess::flashMessage (*host).contains (nameA),
+                     "Guerrero piece file: a missing sidecar is reported by name without using the previous score");
+
+            const auto plain = root.getChildFile ("plain.upic.json");
+            auto plainWriter = std::make_unique<MainComponent> (true);
+            t.check (plainWriter->savePieceToFile (plain) && sidecarName (plain).isEmpty()
+                         && open (copy) && open (plain) && ! host->guerreroDocumentForTest().hasDocument(),
+                     "Guerrero piece file: a piece without a score has no attachment and clears the previous score");
+            root.deleteRecursively();
+        }
+    }
+
     // --- P2: shared document identity and staleness across lab edits -------
     {
         auto labMcOwner = std::make_unique<MainComponent>();

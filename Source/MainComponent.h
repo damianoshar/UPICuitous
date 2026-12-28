@@ -252,7 +252,14 @@ public:
     // before it closes when the piece has unsaved changes (the review:
     // "application close directly calls quit() - an accidental closing needs
     // a recovery path").
-    bool pieceHasUnsavedChanges() const { return document.isDirty(); }
+    bool pieceHasUnsavedChanges() const
+    {
+#if GUERRERO_INTEGRATION
+        if (savedPieceGuerreroIdentity && *savedPieceGuerreroIdentity != guerreroDocument.identity())
+            return true;
+#endif
+        return document.isDirty();
+    }
     void markPieceSaved() { document.markSaved(); }
 
     // The page is the shell's other white-box door. The suites that pin the
@@ -2424,10 +2431,11 @@ public:
     // so this header does not depend on the dialog's widget layout.
     std::unique_ptr<juce::Component> guerreroOverlay;
 
-    // P0: the canonical Guerrero composition document (the engine's V7
-    // document), separate from the UPIC projection in the piece. Loaded and
-    // saved through the File menu; not yet projected into arcs/events.
+    // The shared composition stays authoritative for UPIC projections.
+    // The file-facing piece commands persist the score alongside the piece.
     upic::GuerreroDocument guerreroDocument;
+    std::optional<std::uint64_t> savedPieceGuerreroIdentity;
+    void restorePieceGuerrero (const juce::URL& url, const juce::var& piece);
 
     // W6: the autosave override (empty = the application-data file), the time
     // of the last successful snapshot, and the last write/restore failure.
