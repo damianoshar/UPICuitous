@@ -1746,7 +1746,43 @@ public:
                 && imagePanel.setParameterChoice ("imageContourOutput", "score");
             const auto* copiedNotes = imagePanel.previewEvents();
             territoryOk = territoryOk && copiedNotes && copiedNotes->size() == 8
-                && std::all_of (copiedNotes->begin(), copiedNotes->end(), [] (const auto& event) { return event.materialId == 17; })
+                && std::all_of (copiedNotes->begin(), copiedNotes->end(), [] (const auto& event) { return event.materialId == 17; });
+
+            const auto mappedPitches = [&] (int original, int copy, size_t count = 16)
+            {
+                const auto* notes = imagePanel.previewEvents();
+                return notes != nullptr && notes->size() == count
+                    && std::count_if (notes->begin(), notes->end(), [original] (const auto& note)
+                                     { return note.materialId == 12 && note.pitch->value == original; }) == (int) count / 2
+                    && std::count_if (notes->begin(), notes->end(), [copy] (const auto& note)
+                                     { return note.materialId == 17 && note.pitch->value == copy; }) == (int) count / 2;
+            };
+            const bool separateRanges = imagePanel.setParameterNumber ("imageContourTerritory", 0)
+                && imagePanel.setParameterNumber ("lowPitch", 54)
+                && imagePanel.setParameterNumber ("highPitch", 56)
+                && imagePanel.setParameterBoolean ("imageContourSeparateCopyRange", true)
+                && imagePanel.setParameterNumber ("imageContourCopyLow", 82)
+                && imagePanel.setParameterNumber ("imageContourCopyHigh", 84)
+                && mappedPitches (55, 83)
+                && imagePanel.setParameterBoolean ("imageContourCopyQuarterTones", false)
+                && mappedPitches (55, 84)
+                && imagePanel.setParameterBoolean ("imageContourQuarterTones", false)
+                && mappedPitches (56, 84)
+                && imagePanel.setParameterBoolean ("imageContourQuarterTones", true);
+            const auto separateScoreHash = imagePanel.previewHashForTest();
+            const bool invalidRange = imagePanel.setParameterNumber ("imageContourCopyLow", 85)
+                && imagePanel.statusTextForTest().contains ("copy pitch range must be ordered")
+                && imagePanel.previewHashForTest() == separateScoreHash
+                && imagePanel.setParameterNumber ("imageContourCopyLow", 82);
+            const bool treatedRanges = imagePanel.setParameterChoice ("contourMode", "filaments")
+                && imagePanel.setParameterNumber ("filamentWidth", 0)
+                && mappedPitches (55, 84, 48)
+                && imagePanel.setParameterChoice ("contourMode", "original")
+                && imagePanel.previewHashForTest() == separateScoreHash;
+            if (! separateRanges || ! invalidRange || ! treatedRanges)
+                std::cout << "FAIL original/copy pitch ranges, semitone switches or treatment\n";
+            territoryOk = territoryOk && separateRanges && invalidRange && treatedRanges
+                && imagePanel.setParameterNumber ("imageContourTerritory", 2)
                 && imagePanel.setParameterChoice ("imageContourOutput", "point-cloud");
             const auto copiedHash = imagePanel.previewHashForTest();
             territoryOk = territoryOk && imagePanel.setParameterList ("imageContourPalette", {"1,12", "1,17"})
@@ -1768,7 +1804,9 @@ public:
             territoryOk = territoryOk && pgm.deleteFile() && restored.loadGeneratorSettingsForTest (territoryFile)
                 && restored.previewHashForTest() == copiedHash
                 && restored.getParameterListForTest ("imageContourCopies") == juce::StringArray {"2,1"}
-                && restored.getParameterListForTest ("imageContourPalette") == juce::StringArray {"1,12", "2,17"};
+                && restored.getParameterListForTest ("imageContourPalette") == juce::StringArray {"1,12", "2,17"}
+                && restored.getParameterNumberForTest ("imageContourCopyLow") == 82
+                && restored.getParameterNumberForTest ("imageContourCopyHigh") == 84;
             const auto embedded = contents["imagePgm"];
             restored.setComposition (&contourDocument.composition());
             bool passageOk = restored.setParameterChoice ("imageContourOutput", "score");
@@ -1784,6 +1822,8 @@ public:
             auto loaded = sent.success ? guerrero::loadComposition (sent.text) : guerrero::CompositionLoadResult {};
             passageOk = passageOk && loaded.success && loaded.composition.events.size() == 8
                 && loaded.composition.generatorPassages.size() == 1
+                && std::all_of (loaded.composition.events.begin(), loaded.composition.events.end(),
+                                [] (const auto& note) { return note.pitch->value == 84; })
                 && contourDocument.undoCount() == undoCount + 1;
             if (passageOk)
             {
@@ -1814,7 +1854,7 @@ public:
                 && restored.previewHashForTest() == copiedHash
                 && restored.saveGeneratorSettingsForTest (territoryFile)
                 && juce::JSON::parse (territoryFile.loadFileAsString())["imagePgm"] == embedded;
-            std::cout << (territoryOk ? "Image territories: colour and contour copy, filters and portable recipes"
+            std::cout << (territoryOk ? "Image territories: colour and contour copy, pitch ranges, filters and portable recipes"
                                      : "FAIL image contour territory workflow") << '\n';
             std::cout << (passageOk ? "Image contours: saved passage replays without the source image"
                                     : "FAIL image contour passage replay") << '\n';
