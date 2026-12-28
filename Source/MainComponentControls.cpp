@@ -138,7 +138,7 @@ void MainComponent::buildMaterialControls()
     modUseBox.addItem("Oscillator", 1);
     modUseBox.addItem("+ Amplitude LFO", 2);
     modUseBox.addItem("+ Frequency LFO", 3);
-    modUseBox.setSelectedId (1);
+    modUseBox.setSelectedId (1, juce::dontSendNotification);
     modUseBox.setTooltip ("What the arc's drawn wave does besides being\n"
                           "the timbre - the UPIC let the same curve be\n"
                           "the sound and a control signal at once.");
@@ -349,11 +349,11 @@ void MainComponent::buildSieveControls()
         sieveBtn.setToggleState (true, juce::dontSendNotification);
         pushSieve();
         flash("Sieve preset: " + pr.name);
-        sievePresetBox.setSelectedId(0); // back to placeholder
+        sievePresetBox.setSelectedId(0, juce::dontSendNotification); // back to placeholder
     };
 
     stickSlider.setRange(0.0, 1.0, 0.05);
-    stickSlider.setValue(1.0);
+    stickSlider.setValue(1.0, juce::dontSendNotification);
     stickSlider.onValueChange = [this]{
         stickiness = stickSlider.getValue();
         score.setStickiness(stickiness);
@@ -365,7 +365,7 @@ void MainComponent::buildSieveControls()
     gridBox.setTextWhenNothingSelected("Time grid");
     for (size_t i = 0; i < sp::timeGridDivisions().size(); ++i)
         gridBox.addItem (sp::timeGridDivisions()[i].label, (int) i + 1);
-    gridBox.setSelectedId(1);
+    gridBox.setSelectedId(1, juce::dontSendNotification);
     gridBox.onChange = [this]{
         const auto& divisions = upic::sieve_panel::timeGridDivisions();
         const int i = juce::jlimit (0, (int) divisions.size() - 1,
@@ -582,7 +582,12 @@ void MainComponent::buildFrequencyControls()
         // "Custom" is the page's own interval - the dropdown cannot set it
         ambitusBox.addItem ("Custom", fi::ambitusCustomItemId ((int) presets.size()));
     }
-    ambitusBox.setSelectedId (1);
+    // U7f: a builder choosing the box's starting item is not the user choosing
+    // it. setSelectedId notifies asynchronously by default (juce_ComboBox.h:209-210)
+    // and the handler is attached on the line after the write, so the posted change
+    // landed on it at the first pump: six undo steps and a lit unsaved flag before
+    // the first edit, four of them restating values the page already held.
+    ambitusBox.setSelectedId (1, juce::dontSendNotification);
     ambitusBox.onChange = [this]{ pushAmbitus(); };
 
     // ---- the page's acceleration: a tempo sweep across the page ----
@@ -637,7 +642,7 @@ void MainComponent::buildFrequencyControls()
         const auto& presets = upic::freqSpacePresets();
         for (int p = 0; p < (int) presets.size(); ++p)
             spaceDefBox[i].addItem (juce::String (presets[(size_t) p].name), p + 1);
-        spaceDefBox[i].setSelectedId (1);
+        spaceDefBox[i].setSelectedId (1, juce::dontSendNotification);
         spaceDefBox[i].onChange = [this]{ pushSpaceDefs(); };
     }
 
@@ -2653,7 +2658,11 @@ void MainComponent::buildMidiControls()
         if (! ok)
         {
             flash ("Could not open the MIDI input");
-            midiDevBox.setSelectedId (ms::kNoneItemId);
+            // U7f: this write is the handler falling back on itself. Its posted
+            // change re-ran the whole handler on the None item a tick later, which
+            // opened the device again and replaced the error above with "MIDI in:
+            // none" - the message was the only thing the user was to go on.
+            midiDevBox.setSelectedId (ms::kNoneItemId, juce::dontSendNotification);
             midi.close();
         }
         else
@@ -2844,10 +2853,10 @@ void MainComponent::buildPmControls()
     pmPresetBox.addItem (pm::manualName(), pm::kManualItemId);
     for (auto& preset : pm::presets())
         pmPresetBox.addItem (preset.name, preset.itemId);
-    pmPresetBox.setSelectedId (pm::kManualItemId);
+    pmPresetBox.setSelectedId (pm::kManualItemId, juce::dontSendNotification);
     for (auto& ops : pm::opsCounts())
         pmOpsBox.addItem (ops.name, pm::opsItemId (ops.count));
-    pmOpsBox.setSelectedId (pm::opsItemId (2));
+    pmOpsBox.setSelectedId (pm::opsItemId (2), juce::dontSendNotification);
     // names used by the selftest and UI automation
     waveBox.setName ("waveBox");
     sampleBox.setName ("sampleBox");
@@ -3150,7 +3159,7 @@ void MainComponent::buildSampleControls()
     samplePitchBox.setName("samplePitchBox");
     for (auto& mode : sm::pitchModes())
         samplePitchBox.addItem (mode.name, sm::pitchItemId (mode.mode));
-    samplePitchBox.setSelectedId (sm::kDefaultPitchItemId);
+    samplePitchBox.setSelectedId (sm::kDefaultPitchItemId, juce::dontSendNotification);
     score.sampleGranularTab = sm::usesGranularTab (samplePitchBox.getSelectedId());
     samplePitchBox.onChange = [this]
     {
