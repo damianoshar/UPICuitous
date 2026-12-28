@@ -629,6 +629,10 @@ CompositionLabComponent::CompositionLabComponent()
         });
     };
     scoreView.onRedrawScore = [this] (bool pitches) { redrawScore (pitches); };
+    scoreView.onToggleMeasures = [this]
+    {
+        measuresBtn.setToggleState (! measuresBtn.getToggleState(), juce::sendNotificationSync);
+    };
     addLab (redrawScoreButton);
     editInstrumentsButton.onClick = [this] { showInstrumentEditor(); };
     addLab (editInstrumentsButton);

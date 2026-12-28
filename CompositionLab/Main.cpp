@@ -7073,7 +7073,20 @@ private:
             if (bass)
                 staff->setToggleState (false, juce::sendNotificationSync);
         }
-        ok = ok && inventory.isEmpty() && document.identity() == identity;
+        auto* measures = dynamic_cast<juce::ToggleButton*> (findLabButton (*lab, "Measures"));
+        bool shortcutOk = measures != nullptr && measures->getToggleState();
+        if (shortcutOk)
+        {
+            const auto prior = render();
+            const juce::KeyPress shortcut ('M', juce::ModifierKeys::commandModifier, 0);
+            const juce::KeyPress shifted ('M', juce::ModifierKeys::commandModifier | juce::ModifierKeys::shiftModifier, 0);
+            shortcutOk = ! view.keyPressed (shifted) && measures->getToggleState()
+                && view.keyPressed (shortcut) && ! measures->getToggleState() && ! matches (prior, render())
+                && view.keyPressed (shortcut) && measures->getToggleState() && matches (prior, render());
+        }
+        if (! shortcutOk)
+            std::cout << "FAIL measure-bar shortcut or toggle synchronization\n";
+        ok = ok && shortcutOk && inventory.isEmpty() && document.identity() == identity;
         if (ok)
             std::cout << "Score layers: all " << std::size (cases) << " switches change and restore the expected paint\n";
         return ok;

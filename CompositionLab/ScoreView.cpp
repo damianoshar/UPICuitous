@@ -2236,6 +2236,12 @@ bool ScoreView::keyPressed (const juce::KeyPress& key)
 {
     const int code = key.getKeyCode();
     const auto mods = key.getModifiers().getRawFlags() & juce::ModifierKeys::allKeyboardModifiers;
+    if ((code == 'M' || code == 'm') && mods == juce::ModifierKeys::commandModifier
+        && onToggleMeasures != nullptr)
+    {
+        onToggleMeasures();
+        return true;
+    }
     if (mods == juce::ModifierKeys::ctrlModifier && onRedrawScore != nullptr)
     {
         if (code == 'R' || code == 'r' || code == 'A' || code == 'a')
