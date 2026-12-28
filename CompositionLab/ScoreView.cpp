@@ -1557,6 +1557,7 @@ void ScoreView::paint (juce::Graphics& g)
     {
         const juce::Font font (juce::FontOptions (12.0f));
         g.setFont (font);
+        std::optional<guerrero::ResolvedMeter> lastLabelledMeter;
         for (size_t i = 0; i < measureStarts.size(); ++i)
         {
             const float x = xForTime (measureStarts[i]);
@@ -1575,10 +1576,18 @@ void ScoreView::paint (juce::Graphics& g)
             const auto measure = (std::uint32_t) i;
             const auto number = "m" + juce::String (composition->measureNumber (measure));
             const auto meter = composition->meterForMeasure (measure);
-            auto label = number + "  " + juce::String (meter.numerator)
-                                + "/" + juce::String (meter.denominator);
-            if (juce::GlyphArrangement::getStringWidthInt (font, label) > labelWidth)
-                label = number;
+            auto label = number;
+            if (! lastLabelledMeter || lastLabelledMeter->numerator != meter.numerator
+                || lastLabelledMeter->denominator != meter.denominator)
+            {
+                const auto withMeter = number + "  " + juce::String (meter.numerator)
+                                            + "/" + juce::String (meter.denominator);
+                if (juce::GlyphArrangement::getStringWidthInt (font, withMeter) <= labelWidth)
+                {
+                    label = withMeter;
+                    lastLabelledMeter = meter;
+                }
+            }
             if (juce::GlyphArrangement::getStringWidthInt (font, label) > labelWidth)
                 continue;
             g.setColour (juce::Colour (0xffaeb4c4));
