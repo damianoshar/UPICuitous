@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <cstring>
 #include <iterator>
 #include <set>
 #include <type_traits>
@@ -1093,8 +1094,8 @@ CompositionLabComponent::CompositionLabComponent()
     addLab (screenColourButton);
     firstMeasureButton.onClick = [this] { showFirstMeasureEditor(); };
     addLab (firstMeasureButton);
-    tempoMapButton.onClick = [this] { showTempoMapEditor(); };
-    tempoMapButton.setTooltip ("Edit tempo changes at exact quarter-note beat positions");
+    tempoMapButton.onClick = [this] { showTempoMapMenu(); };
+    tempoMapButton.setTooltip ("Edit, load or save tempo changes at exact quarter-note beat positions");
     addLab (tempoMapButton);
     densityMapButton.onClick = [this] { showDensityMenu(); };
     densityMapButton.setTooltip ("Edit measure targets or compare them with the current System");
@@ -3566,10 +3567,95 @@ bool CompositionLabComponent::setRhythmGrid (guerrero::VoiceId voice, std::uint3
     return true;
 }
 
-void CompositionLabComponent::showTempoMapEditor()
+namespace {
+constexpr size_t kMaxTempoFileBytes = 8 * 1024 * 1024;
+constexpr auto kTempoFileHeader = "beat,bpm";
+}
+
+void CompositionLabComponent::showTempoMapMenu()
 {
     if (! hasComposition())
         return;
+    juce::PopupMenu menu;
+    menu.addItem (1, "Edit tempo map...");
+    menu.addItem (2, "Load tempo CSV...");
+    menu.addItem (3, "Save tempo CSV...");
+    const auto safe = juce::Component::SafePointer<CompositionLabComponent> (this);
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&tempoMapButton), [safe] (int item)
+    {
+        if (safe == nullptr || ! safe->hasComposition())
+            return;
+        if (item == 1)
+            safe->showTempoMapEditor();
+        else if (item == 2 || item == 3)
+            safe->chooseTempoFile (item == 3);
+    });
+}
+
+void CompositionLabComponent::chooseTempoFile (bool save)
+{
+    const auto initial = save ? juce::File::getSpecialLocation (juce::File::userDocumentsDirectory)
+                                    .getChildFile ("tempo-map.csv") : juce::File {};
+    fileChooser = std::make_unique<juce::FileChooser> (
+        save ? "Save score tempo map" : "Load score tempo map", initial, "*.csv");
+    const auto mode = save ? juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::warnAboutOverwriting
+                           : juce::FileBrowserComponent::openMode;
+    fileChooser->launchAsync (mode | juce::FileBrowserComponent::canSelectFiles,
+        [safe = juce::Component::SafePointer<CompositionLabComponent> (this),
+         owner = document, revision = document->revision(), save] (const juce::FileChooser& chooser)
+        {
+            const auto file = chooser.getResult();
+            if (file == juce::File {} || safe == nullptr || ! safe->hasComposition()
+                || safe->document != owner || owner->revision() != revision)
+                return;
+            if (save)
+                safe->saveTempoFile (file);
+            else
+                safe->loadTempoFile (file);
+        });
+}
+
+bool CompositionLabComponent::loadTempoFile (const juce::File& file)
+{
+    if (! hasComposition())
+        return false;
+    auto stream = file.createInputStream();
+    juce::MemoryBlock bytes;
+    if (stream != nullptr && stream->getTotalLength() <= static_cast<juce::int64> (kMaxTempoFileBytes))
+        stream->readIntoMemoryBlock (bytes, kMaxTempoFileBytes + 1);
+    if (stream == nullptr || stream->getStatus().failed() || bytes.getSize() == 0
+        || bytes.getSize() > kMaxTempoFileBytes)
+    {
+        status.setText ("Tempo map unchanged. The file is empty, unreadable or larger than 8 MiB.", juce::dontSendNotification);
+        return false;
+    }
+    if (std::memchr (bytes.getData(), 0, bytes.getSize()) != nullptr)
+    {
+        status.setText ("Tempo map unchanged. A tempo CSV must be a text file.", juce::dontSendNotification);
+        return false;
+    }
+    const auto text = juce::String::createStringFromData (bytes.getData(), static_cast<int> (bytes.getSize()));
+    if (text.upToFirstOccurrenceOf ("\n", false, false).trim() != kTempoFileHeader)
+    {
+        status.setText ("Tempo map unchanged. The first line must be beat,bpm.", juce::dontSendNotification);
+        return false;
+    }
+    return setTempoMap (text.fromFirstOccurrenceOf ("\n", false, false));
+}
+
+bool CompositionLabComponent::saveTempoFile (const juce::File& file)
+{
+    if (! hasComposition())
+        return false;
+    const auto saved = file.replaceWithText (juce::String (kTempoFileHeader) + "\n" + tempoMapText());
+    status.setText (saved ? "Saved tempo map to " + file.getFileName()
+                          : "Could not save tempo map to " + file.getFileName(),
+                    juce::dontSendNotification);
+    return saved;
+}
+
+juce::String CompositionLabComponent::tempoMapText() const
+{
     juce::StringArray entries;
     for (const auto& entry : document->composition().tempoMap)
     {
@@ -3578,11 +3664,18 @@ void CompositionLabComponent::showTempoMapEditor()
         entries.add (juce::String (guerrero::rational::toString (entry.beatPosition)) + ", "
                      + juce::String::fromUTF8 (buffer, static_cast<int> (bpm.ptr - buffer)));
     }
+    return entries.joinIntoString ("\n");
+}
+
+void CompositionLabComponent::showTempoMapEditor()
+{
+    if (! hasComposition())
+        return;
     auto* window = new juce::AlertWindow ("Tempo map",
         "Enter one beat, BPM pair per line, such as 0, 120 or 7/2, 96. "
         "Beats are quarter notes from the start. An empty map uses the default tempo.",
         juce::MessageBoxIconType::NoIcon, this);
-    window->addTextEditor ("tempos", entries.joinIntoString ("\n"), "Beat, BPM");
+    window->addTextEditor ("tempos", tempoMapText(), "Beat, BPM");
     window->getTextEditor ("tempos")->setMultiLine (true, true);
     window->addButton ("Apply", 1);
     window->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));

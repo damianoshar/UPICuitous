@@ -4753,9 +4753,27 @@ public:
                 && document.redo() && document.identity() == tempoIdentity
                 && lab->setTempoMapForTest ({}) && tempos.empty()
                 && document.undo() && document.identity() == tempoIdentity;
+            const juce::TemporaryFile tempoCsv (".csv");
+            const auto csv = tempoCsv.getFile();
+            tempoOk = tempoOk && lab->saveTempoFileForTest (csv)
+                && csv.loadFileAsString().replace ("\r\n", "\n") == "beat,bpm\n0, 120\n2, 110\n7/2, 96.125";
+            upic::GuerreroDocument tempoDestination;
+            tempoDestination.setComposition (score);
+            lab->setDocument (&tempoDestination);
+            const auto emptyTempoIdentity = tempoDestination.identity();
+            const auto emptyTempoUndo = tempoDestination.undoCount();
+            tempoOk = tempoOk && lab->loadTempoFileForTest (csv) && tempoDestination.undoCount() == emptyTempoUndo + 1
+                && tempoDestination.composition().tempoMap.size() == 3
+                && tempoDestination.composition().tempoMap.back().beatPosition == guerrero::RationalBeatTime (7, 2)
+                && tempoDestination.composition().tempoMap.back().bpm == 96.125;
+            const auto loadedTempoIdentity = tempoDestination.identity();
+            tempoOk = tempoOk && csv.replaceWithText ("beat,bpm\n0,120\n2/0,80")
+                && ! lab->loadTempoFileForTest (csv) && csv.replaceWithText ("0,120")
+                && ! lab->loadTempoFileForTest (csv) && tempoDestination.identity() == loadedTempoIdentity
+                && tempoDestination.undo() && tempoDestination.identity() == emptyTempoIdentity;
             std::cout << (ok ? "First measure: score ruler, slot, MusicXML, persistence and history"
                              : "FAIL first measure numbering") << '\n';
-            std::cout << (tempoOk ? "Tempo map: exact beats, validation, MusicXML, persistence and history"
+            std::cout << (tempoOk ? "Tempo map: exact beats, CSV sharing, validation, MusicXML and history"
                                   : "FAIL tempo map editing") << '\n';
             setApplicationReturnValue (ok && tempoOk ? 0 : 1);
             quit();

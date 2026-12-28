@@ -242,6 +242,8 @@ public:
     bool setScreenColourForTest (const juce::String& text) { return setScreenColour (text); }
     bool setFirstMeasureForTest (const juce::String& text) { return setFirstMeasure (text); }
     bool setTempoMapForTest (const juce::String& text) { return setTempoMap (text); }
+    bool loadTempoFileForTest (const juce::File& file) { return loadTempoFile (file); }
+    bool saveTempoFileForTest (const juce::File& file) { return saveTempoFile (file); }
     bool setDensityTargetsForTest (const juce::String& text) { return setDensityTargets (text); }
     juce::String densityComparisonForTest() const { return densityComparison(); }
     bool loadScoreClipboardForTest (const juce::File& file) { return loadScoreClipboard (file); }
@@ -385,6 +387,11 @@ private:
     bool setRhythmGrid (guerrero::VoiceId voice, std::uint32_t bar, const juce::String& text);
     void showFirstMeasureEditor();
     void showTempoMapEditor();
+    void showTempoMapMenu();
+    void chooseTempoFile (bool save);
+    bool loadTempoFile (const juce::File& file);
+    bool saveTempoFile (const juce::File& file);
+    juce::String tempoMapText() const;
     bool setTempoMap (const juce::String& text);
     bool setFirstMeasure (const juce::String& text);
     void showInsertAtSlot();
