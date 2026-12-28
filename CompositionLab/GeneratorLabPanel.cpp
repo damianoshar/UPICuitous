@@ -1396,21 +1396,20 @@ public:
         addAndMakeVisible (sendStatus);
         for (auto* button : {&listen, &stopButton})
             addAndMakeVisible (*button);
-        listen.onClick = [this]
+        listen.onClick = [this] { playAudition (false); };
+        auditionLine.setTitle ("Audition line");
+        auditionLine.setTextWhenNothingSelected ("No audition lines");
+        auditionLine.onChange = [this]
         {
             stopListening();
-            if (! commitPitchMapping())
-                return;
-            const auto selected = auditionLines();
-            if (selected.empty() || ! playVisible)
-                return;
-            const auto id = timbre.getSelectedId();
-            const auto sound = id == 2 ? Timbre::Piano : id == 3 ? Timbre::Bands : Timbre::Sine;
-            const auto error = playVisible (selected, pitchMapping(), sound, uniqueAudition.getToggleState());
-            auditionStarted = error.isEmpty();
-            stopButton.setEnabled (auditionStarted);
-            sendStatus.setText (auditionStarted ? "Audition started." : error, juce::dontSendNotification);
+            updateLineButtons();
         };
+        previousLine.onClick = [this] { stepAuditionLine (-1); };
+        nextLine.onClick = [this] { stepAuditionLine (1); };
+        listenToLine.onClick = [this] { playAudition (true); };
+        for (auto* button : {&previousLine, &nextLine, &listenToLine})
+            addAndMakeVisible (*button);
+        addAndMakeVisible (auditionLine);
         stopButton.setEnabled (false);
         stopButton.onClick = [this] { stopListening(); };
         timbre.setTitle ("Audition sound");
@@ -1452,6 +1451,11 @@ public:
         listen.setBounds (audition.removeFromLeft (108).reduced (2, 0));
         stopButton.setBounds (audition.removeFromLeft (56).reduced (2, 0));
         timbre.setBounds (audition.removeFromLeft (130).reduced (2, 0));
+        auto lineAudition = area.removeFromBottom (28);
+        previousLine.setBounds (lineAudition.removeFromLeft (100).reduced (2, 0));
+        nextLine.setBounds (lineAudition.removeFromLeft (86).reduced (2, 0));
+        listenToLine.setBounds (lineAudition.removeFromRight (110).reduced (2, 0));
+        auditionLine.setBounds (lineAudition.reduced (2, 0));
         auto auditionFilter = area.removeFromBottom (28);
         auditionThresholdLabel.setBounds (auditionFilter.removeFromLeft (168));
         auditionThreshold.setBounds (auditionFilter);
@@ -1556,10 +1560,63 @@ private:
         return selected;
     }
 
+    static juce::String wavelengthLabel (const Line& line)
+    {
+        return juce::String (line.wavelengthNm, 7).trimCharactersAtEnd ("0").trimCharactersAtEnd (".") + " nm";
+    }
+
+    void updateLineButtons()
+    {
+        const auto index = auditionLine.getSelectedItemIndex();
+        const bool available = playVisible != nullptr && pitchMapping().isValid() && index >= 0;
+        auditionLine.setEnabled (available);
+        listenToLine.setEnabled (available);
+        previousLine.setEnabled (available && index > 0);
+        nextLine.setEnabled (available && index + 1 < auditionLine.getNumItems());
+    }
+
     void updateAudition()
     {
         stopListening();
-        listen.setEnabled (playVisible != nullptr && pitchMapping().isValid() && ! auditionLines().empty());
+        const auto prior = auditionLine.getSelectedId();
+        auditionLine.clear (juce::dontSendNotification);
+        for (size_t i = 0; i < lines.size(); ++i)
+            if (visible (lines[i]) && passesMinimum (lines[i], auditionThreshold.getValue()))
+                auditionLine.addItem (wavelengthLabel (lines[i]), (int) i + 1);
+        auditionLine.setSelectedId (prior, juce::dontSendNotification);
+        if (auditionLine.getSelectedId() == 0 && auditionLine.getNumItems() > 0)
+            auditionLine.setSelectedItemIndex (0, juce::dontSendNotification);
+        listen.setEnabled (playVisible != nullptr && pitchMapping().isValid() && auditionLine.getNumItems() > 0);
+        updateLineButtons();
+    }
+
+    void stepAuditionLine (int delta)
+    {
+        const auto index = auditionLine.getSelectedItemIndex() + delta;
+        if (index >= 0 && index < auditionLine.getNumItems())
+        {
+            auditionLine.setSelectedItemIndex (index, juce::dontSendNotification);
+            updateLineButtons();
+            playAudition (true);
+        }
+    }
+
+    void playAudition (bool singleLine)
+    {
+        stopListening();
+        if (! commitPitchMapping() || ! playVisible)
+            return;
+        const auto selectedId = auditionLine.getSelectedId();
+        const auto selected = ! singleLine ? auditionLines()
+            : selectedId > 0 ? std::vector<Line> {lines[(size_t) selectedId - 1]} : std::vector<Line> {};
+        if (selected.empty())
+            return;
+        const auto id = timbre.getSelectedId();
+        const auto sound = id == 2 ? Timbre::Piano : id == 3 ? Timbre::Bands : Timbre::Sine;
+        const auto error = playVisible (selected, pitchMapping(), sound, uniqueAudition.getToggleState());
+        auditionStarted = error.isEmpty();
+        stopButton.setEnabled (auditionStarted);
+        sendStatus.setText (auditionStarted ? "Audition started." : error, juce::dontSendNotification);
     }
 
     std::vector<Line> visibleLines() const
@@ -1604,8 +1661,7 @@ private:
         {
             if (! visible (lines[i]))
                 continue;
-            const auto label = juce::String (lines[i].wavelengthNm, 7).trimCharactersAtEnd ("0").trimCharactersAtEnd (".")
-                + " nm";
+            const auto label = wavelengthLabel (lines[i]);
             intervalFirst.addItem (label, (int) i + 1);
             intervalSecond.addItem (label, (int) i + 1);
         }
@@ -1694,7 +1750,11 @@ private:
     juce::Label sendStatus;
     juce::TextButton listen {"Listen to"};
     juce::TextButton stopButton {"Stop"};
+    juce::TextButton previousLine {"Previous line"};
+    juce::TextButton nextLine {"Next line"};
+    juce::TextButton listenToLine {"Listen to line"};
     juce::ComboBox timbre;
+    juce::ComboBox auditionLine;
     juce::ToggleButton uniqueSend {"Unique pitches on send"};
     juce::ToggleButton uniqueAudition {"Unique pitches in audition"};
     juce::Label auditionThresholdLabel;
@@ -3432,7 +3492,7 @@ void GeneratorLabPanel::showSpectrumChart()
     }
     auto chart = std::make_unique<SpectrumChart> (std::move (lines), mapping, std::move (play), std::move (stop),
                                                   std::move (send), eliminateRepeated);
-    chart->setSize (590, 608);
+    chart->setSize (590, 636);
     juce::DialogWindow::LaunchOptions options;
     options.content.setOwned (chart.release());
     options.dialogTitle = "Spectrum";

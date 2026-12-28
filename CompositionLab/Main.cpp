@@ -1122,6 +1122,7 @@ public:
                 juce::ComboBox* timbre = nullptr;
                 juce::ComboBox* firstLine = nullptr;
                 juce::ComboBox* secondLine = nullptr;
+                juce::ComboBox* selectedAuditionLine = nullptr;
                 juce::Label* interval = nullptr;
                 compositionlab::ui::LabNumberField* contractor = nullptr;
                 for (auto* child : dialog->getContentComponent()->getChildren())
@@ -1152,6 +1153,7 @@ public:
                         if (box->getTitle() == "Audition sound") timbre = box;
                         if (box->getTitle() == "First interval line") firstLine = box;
                         if (box->getTitle() == "Second interval line") secondLine = box;
+                        if (box->getTitle() == "Audition line") selectedAuditionLine = box;
                     }
                     if (auto* label = dynamic_cast<juce::Label*> (child);
                         label != nullptr && label->getTitle() == "Spectral interval")
@@ -1231,6 +1233,39 @@ public:
                         && table->getText() != full && heard.events.size() == 1
                         && heard.events.front().pitch->value == 66 && score.events.empty()
                         && panel->previewHashForTest() == hydrogen;
+
+                    auto& chart = *dialog->getContentComponent();
+                    auto* listenToLine = findLabButton (chart, "Listen to line");
+                    auto* previous = findLabButton (chart, "Previous line");
+                    auto* next = findLabButton (chart, "Next line");
+                    bool stepOk = selectedAuditionLine != nullptr && listenToLine != nullptr
+                        && previous != nullptr && next != nullptr;
+                    if (stepOk)
+                    {
+                        contractor->setValue (1, true);
+                        selectedAuditionLine->setSelectedItemIndex (0, juce::sendNotificationSync);
+                        listenToLine->onClick();
+                        const auto firstNote = spectra.generate ({
+                            {"wavelengths", GeneratorParam::makeText ("410.2")}}, 0);
+                        stepOk = ! previous->isEnabled() && next->isEnabled() && firstNote.success
+                            && heard.events.size() == 1 && heard.events.front().pitch == firstNote.material.events.front().pitch;
+                        next->onClick();
+                        const auto secondNote = spectra.generate ({
+                            {"wavelengths", GeneratorParam::makeText ("434")}}, 0);
+                        stepOk = stepOk && selectedAuditionLine->getSelectedItemIndex() == 1 && secondNote.success
+                            && heard.events.size() == 1 && heard.events.front().pitch == secondNote.material.events.front().pitch;
+                        auditionFilter->setValue (100, juce::sendNotificationSync);
+                        stepOk = stepOk && ! stop->isEnabled() && selectedAuditionLine->getNumItems() == 1
+                            && selectedAuditionLine->getText() == "656.3 nm"
+                            && ! previous->isEnabled() && ! next->isEnabled() && table->getText() == full;
+                        listenToLine->onClick();
+                        stepOk = stepOk && heard.events.size() == 1
+                            && heard.events.front().pitch == expected.material.events.front().pitch
+                            && score.events.empty() && panel->previewHashForTest() == hydrogen;
+                    }
+                    if (! stepOk)
+                        std::cout << "FAIL Elements stepped line audition\n";
+                    chartOk = chartOk && stepOk;
                 }
                 dialog->exitModalState (0);
             }
