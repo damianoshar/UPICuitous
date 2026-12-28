@@ -39,6 +39,7 @@
 
 #include "ScoreCoordinateMapper.h"
 #include "UpicModel.h"
+#include "FreqSpace.h"
 
 namespace upic
 {
@@ -115,8 +116,27 @@ namespace upic
             }
 
             // -- the arcs ------------------------------------------------------
-            // All arcs whose polyline passes within maxD pixels of pos, nearest
-            // first. Touch pointers get a wider grab band.
+            // Where a stored point is seen. A page with a pitch grain paints the
+            // arc as the staircase that grain steps it into: ScoreRenderer's
+            // geomAt for the line and stepFreq for the point dots, both of them
+            // this same temperament step. So the stepped position is where the
+            // line the user can grab actually is. The point keeps its own index:
+            // an edit changes the drawn value and the canvas re-steps whatever
+            // that becomes. With no grain this is the mapping every answer here
+            // used before. One painted artefact still uses the unstepped points -
+            // the Cut tool's highlight of the arc it has picked - and says
+            // nothing about where the arc is grabbable.
+            juce::Point<float> painted (const ArcPoint& pt) const
+            {
+                const int grain = page != nullptr ? page->pitchGrain : 0;
+                return { mapper.timeToX (pt.t),
+                         mapper.freqToY (grain > 0 ? applyTemperament (pt.freq, grain, kDefaultRefFreq)
+                                                   : pt.freq) };
+            }
+
+            // All arcs whose line - drawn, or stepped by the page's grain where
+            // there is one - passes within maxD pixels of pos, nearest first.
+            // Touch pointers get a wider grab band.
             std::vector<int> arcsNear (juce::Point<float> pos, float maxD = -1.0f) const
             {
                 if (maxD <= 0.0f) maxD = touchSeen ? 20.0f : 12.0f;
@@ -127,12 +147,15 @@ namespace upic
                     if (a.mode != layer) continue;
                     float bestD = maxD;
                     for (const auto& pt : a.points)
-                        bestD = juce::jmin(bestD, (float) std::hypot(mapper.timeToX(pt.t) - pos.x,
-                                                                     mapper.freqToY(pt.freq) - pos.y));
+                    {
+                        const auto screen = painted (pt);
+                        bestD = juce::jmin(bestD, (float) std::hypot(screen.x - pos.x,
+                                                                     screen.y - pos.y));
+                    }
                     for (size_t i = 1; i < a.points.size(); ++i)
                     {
-                        juce::Point<float> p0{ mapper.timeToX(a.points[i-1].t), mapper.freqToY(a.points[i-1].freq) };
-                        juce::Point<float> p1{ mapper.timeToX(a.points[i].t),   mapper.freqToY(a.points[i].freq) };
+                        juce::Point<float> p0 = painted (a.points[i-1]);
+                        juce::Point<float> p1 = painted (a.points[i]);
                         juce::Line<float> seg(p0, p1);
                         juce::Point<float> nearest;
                         const float d = seg.getDistanceFromPoint(pos, nearest);
@@ -194,7 +217,7 @@ namespace upic
                     {
                         if (e == 1 && a.points.size() == 1) continue;
                         const auto& pt = e == 0 ? a.points.front() : a.points.back();
-                        const juce::Point<float> p { mapper.timeToX (pt.t), mapper.freqToY (pt.freq) };
+                        const juce::Point<float> p = painted (pt);
                         const float d = p.getDistanceFrom (pos);
                         if (d < bestD)
                         {
@@ -220,7 +243,7 @@ namespace upic
                     for (int i = 0; i < (int) arc->points.size(); ++i)
                     {
                         const auto& pt = arc->points[(size_t) i];
-                        const juce::Point<float> screen { mapper.timeToX (pt.t), mapper.freqToY (pt.freq) };
+                        const juce::Point<float> screen = painted (pt);
                         const float distance = screen.getDistanceFrom (pos);
                         if (! mapper.plot.expanded (0.5f).contains (screen) || distance >= bestDistance) continue;
                         bestDistance = distance;
@@ -246,8 +269,7 @@ namespace upic
                         const auto& left = arc->points[(size_t) i - 1];
                         const auto& right = arc->points[(size_t) i];
                         if (time <= left.t || time >= right.t) continue;
-                        const juce::Line<float> line ({ mapper.timeToX (left.t), mapper.freqToY (left.freq) },
-                                                      { mapper.timeToX (right.t), mapper.freqToY (right.freq) });
+                        const juce::Line<float> line (painted (left), painted (right));
                         juce::Point<float> nearest;
                         const float distance = line.getDistanceFromPoint (pos, nearest);
                         if (distance >= bestDistance) continue;

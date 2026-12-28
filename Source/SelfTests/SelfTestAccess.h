@@ -1138,6 +1138,21 @@ struct SelfTestAccess
         return ed.hitTester().pickArc (pos);
     }
 
+    // U9b: the arc whose endpoint is under pos, or -1. The endpoint index and
+    // distance are not part of the contract the rows ask about.
+    static int pickArcEndpoint (const ScoreEditor& ed, juce::Point<float> pos,
+                                float maxD = -1.0f)
+    {
+        return ed.hitTester().pickArcEndpoint (pos, maxD).arcId;
+    }
+
+    // U9b: the point the dot-grab finds, as "arc:index", or empty.
+    static juce::String pickPointRef (const ScoreEditor& ed, juce::Point<float> pos)
+    {
+        const auto ref = ed.hitTester().pickPoint (pos);
+        return ref ? juce::String (ref->arcId) + ":" + juce::String (ref->index) : juce::String();
+    }
+
     static int pickZone (const ScoreEditor& ed, juce::Point<float> pos)
     {
         return ed.hitTester().pickZone (pos);
