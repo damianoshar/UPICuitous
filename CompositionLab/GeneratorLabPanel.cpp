@@ -762,28 +762,18 @@ private:
 class LSystemWorkView final : public juce::Component
 {
 public:
-    LSystemWorkView (const guerrero::generator::LSystemDrawing& drawing, std::string text,
-                     const std::string& drawingError, std::int64_t initialBranch)
-        : lastBranch (drawing.lastBranch), drawingErrorText (drawingError)
+    struct Stage
     {
-        model.points.reserve (drawing.segments.size() * 2);
-        branches.reserve (drawing.segments.size());
-        dynamics.reserve (drawing.segments.size());
-        for (const auto& segment : drawing.segments)
-        {
-            guerrero::station::StationPoint point;
-            point.materialId = segment.material;
-            point.position = segment.from;
-            model.points.push_back (point);
-            point.position = segment.to;
-            model.points.push_back (point);
-            branches.push_back (segment.branch);
-            dynamics.push_back (segment.dynamics);
-        }
+        guerrero::generator::LSystemDrawing drawing;
+        std::string text;
+        std::string error;
+    };
+
+    LSystemWorkView (Stage initial, int depth, std::int64_t initialBranch, std::function<Stage (int)> readStage)
+        : generation (depth), maxGeneration (depth), loadStage (std::move (readStage))
+    {
         shape.setSegmentModel (&model);
-        branch.setRange (-1, static_cast<double> (lastBranch));
         branch.setTooltip ("Enter -1 for all branches or a branch number to isolate it in this drawing.");
-        branch.setValue (static_cast<double> (initialBranch >= -1 && initialBranch <= lastBranch ? initialBranch : -1));
         branch.onValueChanged = [this] { updateBranch(); };
         branch.setCaptionWidth (60);
         addChildComponent (branch);
@@ -828,8 +818,6 @@ public:
         expandedText.setTitle ("Expanded L-system text");
         expandedText.setMultiLine (true, true);
         expandedText.setReadOnly (true);
-        expandedText.setText (juce::String (text), false);
-        expandedText.moveCaretToTop (false);
         addChildComponent (expandedText);
         plane.setTitle ("L-system drawing plane");
         plane.addItem ("XY", 1);
@@ -851,13 +839,20 @@ public:
         viewChoice.setTitle ("L-system work view");
         viewChoice.addItem ("Drawing", 1);
         viewChoice.addItem ("Expanded text", 2);
-        viewChoice.setItemEnabled (1, ! model.points.empty());
-        viewChoice.setSelectedId (model.points.empty() ? 2 : 1, juce::dontSendNotification);
-        viewChoice.onChange = [this] { updateView(); };
+        viewChoice.onChange = [this]
+        {
+            preferDrawing = viewChoice.getSelectedId() == 1;
+            updateView();
+        };
         addAndMakeVisible (viewChoice);
+        previousGeneration.onClick = [this] { step (-1); };
+        nextGeneration.onClick = [this] { step (1); };
+        addAndMakeVisible (previousGeneration);
+        addAndMakeVisible (nextGeneration);
+        generationLabel.setTitle ("L-system rewrite generation");
+        addAndMakeVisible (generationLabel);
         addAndMakeVisible (summary);
-        updateBranch();
-        updateView();
+        showStage (std::move (initial), initialBranch);
     }
 
     void resized() override
@@ -871,6 +866,11 @@ public:
         resetView.setBounds (controls.removeFromLeft (104));
         controls.removeFromLeft (8);
         colourDynamics.setBounds (controls.removeFromLeft (148));
+        auto steps = bounds.removeFromTop (30);
+        previousGeneration.setBounds (steps.removeFromLeft (116).reduced (0, 3));
+        steps.removeFromLeft (6);
+        nextGeneration.setBounds (steps.removeFromLeft (104).reduced (0, 3));
+        generationLabel.setBounds (steps.reduced (6, 0));
         if (branch.isVisible())
         {
             auto branchRow = bounds.removeFromTop (30);
@@ -885,6 +885,51 @@ public:
     }
 
 private:
+    void step (int offset)
+    {
+        const auto next = generation + offset;
+        if (next < 0 || next > maxGeneration)
+            return;
+        generation = next;
+        showStage (loadStage (generation), activeBranch);
+    }
+
+    void showStage (Stage stage, std::int64_t requestedBranch)
+    {
+        model.points.clear();
+        branches.clear();
+        dynamics.clear();
+        model.points.reserve (stage.drawing.segments.size() * 2);
+        branches.reserve (stage.drawing.segments.size());
+        dynamics.reserve (stage.drawing.segments.size());
+        for (const auto& segment : stage.drawing.segments)
+        {
+            guerrero::station::StationPoint point;
+            point.materialId = segment.material;
+            point.position = segment.from;
+            model.points.push_back (point);
+            point.position = segment.to;
+            model.points.push_back (point);
+            branches.push_back (segment.branch);
+            dynamics.push_back (segment.dynamics);
+        }
+        lastBranch = stage.drawing.lastBranch;
+        drawingErrorText = stage.error;
+        branch.setRange (-1, static_cast<double> (lastBranch));
+        branch.setValue (static_cast<double> (requestedBranch <= lastBranch ? requestedBranch : -1));
+        expandedText.setText (juce::String (stage.text), false);
+        expandedText.moveCaretToTop (false);
+        viewChoice.setItemEnabled (1, ! model.points.empty());
+        viewChoice.setSelectedId (preferDrawing && ! model.points.empty() ? 1 : 2, juce::dontSendNotification);
+        previousGeneration.setEnabled (generation > 0);
+        nextGeneration.setEnabled (generation < maxGeneration);
+        generationLabel.setText (generation == 0 ? juce::String ("Axiom")
+                                  : "Iteration " + juce::String (generation) + " of " + juce::String (maxGeneration),
+                                  juce::dontSendNotification);
+        updateBranch();
+        updateView();
+    }
+
     void updateBranch()
     {
         activeBranch = static_cast<std::int64_t> (branch.getValue());
@@ -927,17 +972,23 @@ private:
     std::vector<std::int64_t> branches;
     std::vector<double> dynamics;
     std::int64_t activeBranch = -1;
-    std::int64_t lastBranch;
+    std::int64_t lastBranch = 0;
+    int generation, maxGeneration;
+    std::function<Stage (int)> loadStage;
+    bool preferDrawing = true;
     juce::String drawingErrorText;
     Station3DView shape;
     juce::TextEditor expandedText;
     juce::ComboBox viewChoice, plane;
     juce::TextButton resetView {"Reset view"};
+    juce::TextButton previousGeneration {"Previous iteration"};
+    juce::TextButton nextGeneration {"Next iteration"};
     juce::ToggleButton colourDynamics {"Colour dynamics"};
     compositionlab::ui::LabNumberField branch {"Branch", -1, 0, 1};
     juce::TextButton allBranches {"All branches"};
     juce::Label summary;
     juce::Label coordinates;
+    juce::Label generationLabel;
 };
 
 class ImageContourView final : public juce::Component
@@ -2961,15 +3012,27 @@ void GeneratorLabPanel::showLSystemWork()
         status.setText ("Work L-system: " + seedField.getValidationError(), juce::dontSendNotification);
         return;
     }
-    guerrero::generator::LSystemGenerator engine;
-    guerrero::generator::LSystemDrawing drawing;
     auto params = collectParams();
     auto& branch = params.at ("lsystemBranch");
     const auto initialBranch = branch.integer;
     branch = guerrero::generator::GeneratorParam::makeInteger (-1);
-    const auto error = engine.draw (params, static_cast<std::uint64_t> (std::llround (seedField.getValue())),
-                                    drawing);
-    auto work = std::make_unique<LSystemWorkView> (drawing, std::move (text), error, initialBranch);
+    const auto depth = static_cast<int> (params.at ("iterations").integer);
+    const auto seed = static_cast<std::uint64_t> (std::llround (seedField.getValue()));
+    LSystemWorkView::Stage initial;
+    initial.text = std::move (text);
+    initial.error = guerrero::generator::LSystemGenerator().draw (params, seed, initial.drawing);
+    auto readStage = [params = std::move (params), seed] (int generation)
+    {
+        using namespace guerrero::generator;
+        auto stepParams = params;
+        stepParams["iterations"] = GeneratorParam::makeInteger (generation);
+        LSystemWorkView::Stage stage;
+        stage.error = LSystemGenerator::expandedText (stepParams, stage.text);
+        if (stage.error.empty())
+            stage.error = LSystemGenerator().draw (stepParams, seed, stage.drawing);
+        return stage;
+    };
+    auto work = std::make_unique<LSystemWorkView> (std::move (initial), depth, initialBranch, std::move (readStage));
     work->setSize (560, 426);
     juce::DialogWindow::LaunchOptions options;
     options.content.setOwned (work.release());

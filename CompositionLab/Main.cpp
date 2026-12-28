@@ -2569,6 +2569,53 @@ public:
             if (! drawingOk || panel.previewHashForTest() != previewHash)
                 std::cout << "FAIL L-system work view, coordinates, silent gap or expanded text\n";
             ok = ok && drawingOk && panel.previewHashForTest() == previewHash;
+
+            GeneratorLabPanel stepPanel;
+            stepPanel.selectGenerator ("l-system");
+            bool stepsOk = stepPanel.setParameterText ("axiom", "W")
+                && stepPanel.setParameterList ("rules", {"F=FF"})
+                && stepPanel.setParameterText ("localRulesW", "F[+F]")
+                && stepPanel.setParameterNumber ("iterations", 2);
+            const auto fullPreview = stepPanel.previewHashForTest();
+            if (auto* work = findLabButton (stepPanel, "Work L-system..."))
+                work->onClick();
+            if (auto* stepDialog = dynamic_cast<juce::DialogWindow*> (
+                    juce::ModalComponentManager::getInstance()->getModalComponent (0)))
+            {
+                auto& view = *stepDialog->getContentComponent();
+                auto* previous = findLabButton (view, "Previous iteration");
+                auto* next = findLabButton (view, "Next iteration");
+                juce::TextEditor* expanded = nullptr;
+                Station3DView* shape = nullptr;
+                for (auto* child : view.getChildren())
+                {
+                    if (auto* editor = dynamic_cast<juce::TextEditor*> (child)) expanded = editor;
+                    if (auto* drawing = dynamic_cast<Station3DView*> (child)) shape = drawing;
+                }
+                stepsOk = stepsOk && previous != nullptr && next != nullptr && expanded != nullptr && shape != nullptr
+                    && previous->isEnabled() && ! next->isEnabled() && expanded->getText() == "FF[+FF]";
+                if (stepsOk)
+                {
+                    previous->onClick();
+                    stepsOk = expanded->getText() == "F[+F]" && shape->isVisible();
+                    previous->onClick();
+                    stepsOk = stepsOk && expanded->getText() == "W" && expanded->isVisible()
+                        && ! shape->isVisible() && ! previous->isEnabled() && next->isEnabled();
+                    next->onClick();
+                    stepsOk = stepsOk && expanded->getText() == "F[+F]" && shape->isVisible();
+                    next->onClick();
+                    stepsOk = stepsOk && expanded->getText() == "FF[+FF]" && ! next->isEnabled();
+                }
+                stepDialog->exitModalState (0);
+            }
+            else
+                stepsOk = false;
+            stepsOk = stepsOk && stepPanel.getParameterNumberForTest ("iterations") == 2
+                && stepPanel.previewHashForTest() == fullPreview;
+            if (! stepsOk)
+                std::cout << "FAIL L-system work view rewrite steps\n";
+            ok = ok && stepsOk;
+
             ok = panel.setParameterBoolean ("lsystemDynamicsZ", false)
                 && panel.setParameterText ("axiom", "FfF") && ok;
 
