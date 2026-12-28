@@ -2586,6 +2586,24 @@ public:
             if (! rowPitchOk)
                 std::cout << "FAIL Fractal Scape row or palette pitch reading\n";
             ok = ok && rowPitchOk;
+            GeneratorLabPanel rgbPanel;
+            rgbPanel.selectGenerator ("fractal-scape");
+            bool rgbOk = rgbPanel.setParameterList ("matrixRgbPalette", {"11,0,0,0", "99,255,255,255"})
+                && rgbPanel.setParameterBoolean ("matrixMaterials", true)
+                && rgbPanel.setParameterNumber ("matrixPalette", 99)
+                && rgbPanel.previewEvents() != nullptr && ! rgbPanel.previewEvents()->empty()
+                && std::all_of (rgbPanel.previewEvents()->begin(), rgbPanel.previewEvents()->end(),
+                                [] (const auto& note) { return note.materialId == 99; })
+                && rgbPanel.makeFractalMatrixForTest() != nullptr;
+            juce::TemporaryFile rgbRecipe (".json");
+            const auto rgbHash = rgbPanel.previewHashForTest();
+            rgbOk = rgbOk && rgbPanel.saveGeneratorSettingsForTest (rgbRecipe.getFile())
+                && rgbPanel.setParameterList ("matrixRgbPalette", {})
+                && rgbPanel.loadGeneratorSettingsForTest (rgbRecipe.getFile())
+                && rgbPanel.previewHashForTest() == rgbHash;
+            if (! rgbOk)
+                std::cout << "FAIL Fractal Scape RGB swatch control or recipe\n";
+            ok = ok && rgbOk;
             settingsPanel.selectGenerator ("l-system");
             settingsPanel.selectGenerator ("fractal-scape");
             bool navigationOk = settingsPanel.setParameterNumber ("fractalVerticalSpan", 1.5);

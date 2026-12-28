@@ -304,14 +304,16 @@ public:
                 auto colour = juce::Colour (0xff171b24);
                 if (sample.paletteIndex >= 0)
                 {
-                    colour = compositionlab::materialColour (sample.paletteIndex);
+                    colour = sample.paletteRgb != 0 ? juce::Colour (sample.paletteRgb)
+                                                    : compositionlab::materialColour (sample.paletteIndex);
                     if (! sample.transferred)
                         colour = colour.darker (2.5f);
                 }
                 else if (sample.sourceClass >= 0)
                 {
-                    const auto hue = std::fmod ((float) sample.sourceClass * 0.618034f, 1.0f);
-                    colour = juce::Colour::fromHSV (hue, 0.73f, sample.transferred ? 0.90f : 0.30f, 1.0f);
+                    colour = juce::Colour (sample.sourceRgb);
+                    if (! sample.transferred)
+                        colour = colour.withBrightness (0.30f);
                 }
                 g.setColour (colour);
                 g.fillRect (cellBounds (point));
@@ -537,8 +539,11 @@ private:
             message << " · " << juce::String (x, 5) << ", " << juce::String (y, 5)
                     << " · " << (sample.sourceClass < 0 ? juce::String ("Background")
                                                           : "Class " + juce::String (sample.sourceClass));
+            if (sample.sourceClass >= 0)
+                message << " · RGB #" << juce::String::toHexString ((int) (sample.sourceRgb & 0x00ffffffu))
+                                                 .paddedLeft ('0', 6).toUpperCase();
             if (usesPalette)
-                message << " · Material " << sample.paletteIndex;
+                message << " · Palette ID " << sample.paletteIndex;
         }
         else
             message << " · Select a cell or drag an area";
@@ -2675,7 +2680,8 @@ std::unique_ptr<juce::Component> GeneratorLabPanel::makeFractalMatrix()
 
     const auto params = collectParams();
     const bool usesPalette = params.at ("matrixMaterials").boolean
-        || params.at ("matrixPitchSource").text == "palette";
+        || params.at ("matrixPitchSource").text == "palette"
+        || ! params.at ("matrixRgbPalette").text.empty();
     juce::StringArray paletteIds;
     if (usesPalette)
         for (const auto& entry : splitListItems (juce::String (params.at ("matrixPaletteIds").text), ','))
