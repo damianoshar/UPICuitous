@@ -686,7 +686,8 @@ class ImageContourView final : public juce::Component
 {
 public:
     ImageContourView (std::vector<guerrero::geometry::Point3> cloud,
-                      std::vector<guerrero::MusicalEvent> notes)
+                      std::vector<guerrero::MusicalEvent> notes, bool startInMatrix,
+                      std::function<void (std::vector<guerrero::MusicalEvent>)> copy)
         : points (std::move (cloud)), events (std::move (notes))
     {
         view.setName ("Image contour view");
@@ -694,18 +695,39 @@ public:
         view.addItem ("Luminance", luminance);
         view.addItem ("Pitches", pitches);
         view.addItem ("Durations", durations);
+        view.addItem ("Score matrix", scoreMatrix);
         view.setItemEnabled (contour, ! points.empty());
         view.setItemEnabled (luminance, ! points.empty());
         view.setItemEnabled (pitches, ! events.empty());
         view.setItemEnabled (durations, ! events.empty());
-        view.setSelectedId (points.empty() ? pitches : contour, juce::dontSendNotification);
-        view.onChange = [this] { repaint(); };
+        view.setItemEnabled (scoreMatrix, ! events.empty());
+        view.setSelectedId (startInMatrix ? scoreMatrix : points.empty() ? pitches : contour,
+                            juce::dontSendNotification);
+        view.onChange = [this]
+        {
+            copyForPaste.setVisible (view.getSelectedId() == scoreMatrix);
+            repaint();
+        };
         addAndMakeVisible (view);
+        copyForPaste.setEnabled (copy != nullptr && ! events.empty());
+        copyForPaste.setVisible (view.getSelectedId() == scoreMatrix);
+        copyForPaste.setTooltip ("Stage the matrix notes for pasting at a score voice and slot");
+        copyForPaste.onClick = [this, copy = std::move (copy)]
+        {
+            if (! copy || events.empty())
+                return;
+            copy (events);
+            if (auto* dialog = findParentComponentOfClass<juce::DialogWindow>())
+                dialog->exitModalState (1);
+        };
+        addChildComponent (copyForPaste);
     }
 
     void resized() override
     {
-        view.setBounds (getLocalBounds().reduced (12).removeFromTop (28).removeFromLeft (168));
+        auto controls = getLocalBounds().reduced (12).removeFromTop (28);
+        view.setBounds (controls.removeFromLeft (168));
+        copyForPaste.setBounds (controls.removeFromRight (126));
     }
 
     void paint (juce::Graphics& g) override
@@ -721,11 +743,14 @@ public:
 
         const auto mode = view.getSelectedId();
         const bool geometry = mode == contour || mode == luminance;
+        const bool matrix = mode == scoreMatrix;
         if (geometry ? points.empty() : events.empty())
             return;
         const auto ordinate = [mode] (const guerrero::MusicalEvent& event)
         {
-            return mode == durations ? event.duration.toDouble() : (double) event.pitch->value;
+            if (mode == durations)
+                return event.duration.toDouble();
+            return mode == scoreMatrix ? static_cast<double> (event.voiceId) : event.pitch->value;
         };
         double xMin = 0.0, xMax = 1.0, yMin = 0.0, yMax = 1.0;
         if (! geometry)
@@ -759,19 +784,30 @@ public:
         }
         else
         {
+            const auto timeSpan = xMax - xMin;
+            const auto laneHeight = (float) plot.getHeight() / (float) (yMax - yMin + 1.0);
             for (const auto& event : events)
             {
                 g.setColour (compositionlab::materialColour ((int) event.materialId));
-                draw (event.startTime.toDouble(), ordinate (event));
+                if (matrix && timeSpan > 0.0)
+                {
+                    const auto x = plot.getX() + (float) ((event.startTime.toDouble() - xMin) / timeSpan) * plot.getWidth();
+                    const auto y = plot.getBottom() - (float) (event.voiceId - yMin + 1.0) * laneHeight;
+                    const auto width = (float) (event.duration.toDouble() / timeSpan) * plot.getWidth();
+                    g.fillRect (x, y + laneHeight * 0.2f, std::max (1.0f, width), laneHeight * 0.6f);
+                }
+                else
+                    draw (event.startTime.toDouble(), ordinate (event));
             }
         }
 
         g.setColour (labTextColour());
-        const juce::String yLabel = geometry ? "Image Y" : mode == durations ? "Duration (beats)" : "Pitch (quarter tones)";
+        const juce::String yLabel = geometry ? "Image Y" : matrix ? "Voice"
+            : mode == durations ? "Duration (beats)" : "Pitch (quarter tones)";
         g.drawText (yLabel, plot.getX(), plot.getY() - 24, plot.getWidth(), 20, juce::Justification::centredLeft);
         const auto edgeLabel = [&] (double value, int y)
         {
-            g.drawText (juce::String (value, mode == pitches ? 0 : 3), 8, y - 10,
+            g.drawText (juce::String (value, mode == pitches || matrix ? 0 : 3), 8, y - 10,
                         plot.getX() - 16, 20, juce::Justification::centredRight);
         };
         if (yMin == yMax)
@@ -789,10 +825,11 @@ public:
     }
 
 private:
-    enum { contour = 1, luminance, pitches, durations };
+    enum { contour = 1, luminance, pitches, durations, scoreMatrix };
     std::vector<guerrero::geometry::Point3> points;
     std::vector<guerrero::MusicalEvent> events;
     juce::ComboBox view;
+    juce::TextButton copyForPaste {"Copy for paste"};
 };
 
 class SpectrumChart final : public juce::Component
@@ -1337,6 +1374,8 @@ GeneratorLabPanel::GeneratorLabPanel()
     openObjectButton.setTooltip ("Load this point cloud into the 3D Station");
     imageContourViewButton.onClick = [this] { showImageContourView(); };
     addChildComponent (imageContourViewButton);
+    imageContourMatrixButton.onClick = [this] { showImageContourView (true); };
+    addChildComponent (imageContourMatrixButton);
     territoryPickerButton.onClick = [this] { showTerritoryPicker(); };
     addChildComponent (territoryPickerButton);
     copyTerritoryColourButton.onClick = [this] { showTerritoryCopyMenu (false); };
@@ -1724,6 +1763,7 @@ void GeneratorLabPanel::rebuildForGenerator()
     saveObjectButton.setVisible (producesObjects);
     openObjectButton.setVisible (producesObjects);
     imageContourViewButton.setVisible (imageContours);
+    imageContourMatrixButton.setVisible (imageContours);
     territoryPickerButton.setVisible (imageContours);
     copyTerritoryColourButton.setVisible (imageContours);
     copyTerritoryContourButton.setVisible (imageContours);
@@ -2208,9 +2248,10 @@ void GeneratorLabPanel::resized()
         generatorSettingsButton.setBounds (territories.removeFromLeft (width));
         area.removeFromTop (4);
         auto edits = area.removeFromTop (26);
-        const auto editWidth = juce::jmin (156, edits.getWidth() / 2);
+        const auto editWidth = juce::jmin (156, edits.getWidth() / 3);
         clearTerritoryEditsButton.setBounds (edits.removeFromLeft (editWidth).withTrimmedRight (4));
-        undoTerritoryEditButton.setBounds (edits.removeFromLeft (editWidth));
+        undoTerritoryEditButton.setBounds (edits.removeFromLeft (editWidth).withTrimmedRight (4));
+        imageContourMatrixButton.setBounds (edits.removeFromLeft (editWidth));
         area.removeFromTop (4);
     }
     if (matrixButton.isVisible())
@@ -2910,7 +2951,7 @@ void GeneratorLabPanel::undoTerritoryEdit()
     writeTerritoryEdits (edits);
 }
 
-void GeneratorLabPanel::showImageContourView()
+void GeneratorLabPanel::showImageContourView (bool startInMatrix)
 {
     if (! seedField.commit())
     {
@@ -2924,14 +2965,28 @@ void GeneratorLabPanel::showImageContourView()
     auto cloud = registry.run ("image-contours", params, seed);
     params["imageContourOutput"] = GeneratorParam::makeText ("score");
     auto score = registry.run ("image-contours", params, seed);
+    if (startInMatrix && ! score.success)
+    {
+        status.setText ("Pour refused: " + juce::String (score.error), juce::dontSendNotification);
+        return;
+    }
     if (! cloud.success && ! score.success)
     {
         status.setText ("Inspect contours: " + juce::String (cloud.error), juce::dontSendNotification);
         return;
     }
 
+    const auto safe = juce::Component::SafePointer<GeneratorLabPanel> (this);
+    std::function<void (std::vector<guerrero::MusicalEvent>)> copy;
+    if (onCopyForPaste)
+        copy = [safe] (auto events)
+        {
+            if (safe != nullptr && safe->onCopyForPaste)
+                safe->onCopyForPaste (std::move (events));
+        };
     auto inspector = std::make_unique<ImageContourView> (std::move (cloud.material.objectPoints),
-                                                        std::move (score.material.events));
+                                                        std::move (score.material.events), startInMatrix,
+                                                        std::move (copy));
     inspector->setSize (540, 420);
     juce::DialogWindow::LaunchOptions options;
     options.content.setOwned (inspector.release());

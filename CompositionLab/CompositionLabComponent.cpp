@@ -732,6 +732,13 @@ CompositionLabComponent::CompositionLabComponent()
         stationPanel.loadGeometryPoints (material.objectPoints, source, material.objectVoices);
         selectTab (3);
     };
+    generatorPanel.onCopyForPaste = [this] (auto events)
+    {
+        sortClipboardEvents (events);
+        setScoreClipboard (std::move (events));
+        status.setText ("Image matrix copied. Choose a voice and slot, then Paste.",
+                        juce::dontSendNotification);
+    };
     modulationPanel.onPreviewChanged = [this]
     {
         scoreView.setPreviewEvents (modulationPanel.previewEvents());

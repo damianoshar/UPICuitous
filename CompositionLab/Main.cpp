@@ -1699,13 +1699,73 @@ public:
                     if (auto* view = dynamic_cast<juce::ComboBox*> (child);
                         view != nullptr && view->getName() == "Image contour view")
                     {
-                        inspectorOk = view->getNumItems() == 4;
-                        for (int id = 1; id <= 4; ++id)
+                        inspectorOk = view->getNumItems() == 5;
+                        for (int id = 1; id <= 5; ++id)
                             inspectorOk = inspectorOk && view->isItemEnabled (id);
                     }
                 inspector->exitModalState (0);
             }
             cloudOk = cloudOk && inspectorOk && imagePanel.previewHashForTest() == scoreHash;
+
+            const auto priorMatrixIdentity = contourDocument.identity();
+            const auto priorMatrixUndo = contourDocument.undoCount();
+            const auto priorFilaments = imagePanel.getParameterNumberForTest ("filamentCount");
+            bool matrixOk = imagePanel.setParameterChoice ("contourMode", "filaments")
+                && imagePanel.setParameterNumber ("filamentCount", 2);
+            const auto* projectedMatrix = imagePanel.previewEvents();
+            auto matrixNotes = projectedMatrix != nullptr ? *projectedMatrix : std::vector<guerrero::MusicalEvent> {};
+            std::stable_sort (matrixNotes.begin(), matrixNotes.end(), [] (const auto& a, const auto& b)
+            {
+                return std::tie (a.startTime, a.voiceId, a.id) < std::tie (b.startTime, b.voiceId, b.id);
+            });
+            for (auto* child : imagePanel.getChildren())
+                if (auto* button = dynamic_cast<juce::TextButton*> (child);
+                    button != nullptr && button->getButtonText() == "Pour into matrix...")
+                    button->onClick();
+            auto* matrixDialog = dynamic_cast<juce::DialogWindow*> (
+                juce::ModalComponentManager::getInstance()->getModalComponent (0));
+            matrixOk = matrixOk && matrixDialog != nullptr && matrixNotes.size() == 32;
+            if (matrixDialog != nullptr)
+            {
+                juce::TextButton* copyMatrix = nullptr;
+                bool selectedMatrix = false;
+                for (auto* child : matrixDialog->getContentComponent()->getChildren())
+                    if (auto* view = dynamic_cast<juce::ComboBox*> (child))
+                        selectedMatrix = view->getText() == "Score matrix";
+                    else if (auto* button = dynamic_cast<juce::TextButton*> (child);
+                             button != nullptr && button->getButtonText() == "Copy for paste")
+                        copyMatrix = button;
+                matrixOk = matrixOk && selectedMatrix && copyMatrix != nullptr
+                    && copyMatrix->isVisible() && copyMatrix->isEnabled();
+                if (copyMatrix != nullptr)
+                    copyMatrix->onClick();
+                else
+                    matrixDialog->exitModalState (0);
+            }
+            const auto matrixSlot = lab->scoreViewForTest().positionForSlot (8, 25);
+            matrixOk = matrixOk && contourDocument.identity() == priorMatrixIdentity
+                && contourDocument.undoCount() == priorMatrixUndo && matrixSlot.has_value()
+                && lab->pasteScoreAtSlotForTest (8, 25) && contourDocument.undoCount() == priorMatrixUndo + 1
+                && contourDocument.composition().events.size() == matrixNotes.size();
+            if (matrixOk)
+                matrixOk = std::equal (matrixNotes.begin(), matrixNotes.end(), contourDocument.composition().events.begin(),
+                    [&] (const auto& source, const auto& pasted)
+                    {
+                        return pasted.startTime == matrixSlot->start + (source.startTime - matrixNotes.front().startTime)
+                            && pasted.voiceId == source.voiceId + 7 && pasted.duration == source.duration
+                            && pasted.pitch == source.pitch && pasted.materialId == source.materialId;
+                    });
+            if (contourDocument.undoCount() > priorMatrixUndo)
+            {
+                lab->undoDocument();
+                matrixOk = contourDocument.identity() == priorMatrixIdentity && matrixOk;
+            }
+            matrixOk = imagePanel.setParameterChoice ("contourMode", "original")
+                && imagePanel.setParameterNumber ("filamentCount", priorFilaments) && matrixOk;
+            std::cout << (matrixOk ? "Image matrix: preview, paste at a score slot, voice offsets and undo"
+                                   : "FAIL image matrix paste handoff") << '\n';
+            ok = ok && matrixOk;
+
             bool territoryOk = imagePanel.setParameterList ("imageContourPalette", {"1,12", "2,17"});
             const auto* paletteNotes = imagePanel.previewEvents();
             territoryOk = territoryOk && paletteNotes && paletteNotes->size() == 16

@@ -103,6 +103,7 @@ public:
     std::function<void()> onAuditionStopped;
     std::function<void (const guerrero::generator::GeneratedMaterial&,
                         const juce::String&)> onObjectOpened;
+    std::function<void (std::vector<guerrero::MusicalEvent>)> onCopyForPaste;
 
     void resized() override;
     void paint (juce::Graphics& g) override;
@@ -174,7 +175,7 @@ private:
     bool openObject();
     void showElementPicker();
     void showSpectrumChart();
-    void showImageContourView();
+    void showImageContourView (bool startInMatrix = false);
     void showTerritoryPicker();
     void showTerritoryCopyMenu (bool contour);
     bool copyTerritory (int source, int destination, bool contour);
@@ -250,6 +251,7 @@ private:
     juce::Label grammarReport;
     juce::TextButton saveObjectButton {"Save 3D object..."};
     juce::TextButton imageContourViewButton {"Inspect contours..."};
+    juce::TextButton imageContourMatrixButton {"Pour into matrix..."};
     juce::TextButton territoryPickerButton {"Territories..."};
     juce::TextButton copyTerritoryColourButton {"Copy colour..."};
     juce::TextButton copyTerritoryContourButton {"Copy contour..."};
