@@ -740,6 +740,86 @@ void upic::runScoreRenderChecks (SelfTest& t)
                boxText (plain) + " against " + boxText (stepped));
     }
 
+    // --- U9e: a one-point ghost is stamped on its stepped row -----------------
+    //
+    // U9c fixed the ghost by handing paintedArc the source page's grain, and said the
+    // single-point case went the same way because it reaches the same step. That was a
+    // reading of the code, not a measurement: an arc of one point has no staircase, so it
+    // lands in paintedArc's fallback loop, and the onion layer then takes a branch of its
+    // own that stamps a dot instead of stroking a path. Both halves are measured here.
+    // The ink is found by difference against a canvas with no overlay, over the whole plot
+    // rather than one column, because the row that says the dot branch ran is the ink's
+    // *width*: a stamp is a few pixels wide about the point's own time, and a stroke would
+    // run the length of the arc. The grain moves it and the control page does not.
+    {
+        const auto inkOf = [] (const juce::Image& a, const juce::Image& b)
+        {
+            int x0 = -1, x1 = -1, y0 = -1, y1 = -1;
+            for (int y = kPlotTop; y <= kPlotBottom; ++y)
+                for (int x = kPlotLeft; x <= kPlotRight; ++x)
+                    if (a.getPixelAt (x, y) != b.getPixelAt (x, y))
+                    {
+                        if (x0 < 0) { x0 = x1 = x; y0 = y1 = y; }
+                        else { x0 = juce::jmin (x0, x); x1 = juce::jmax (x1, x);
+                               y0 = juce::jmin (y0, y); y1 = juce::jmax (y1, y); }
+                    }
+            return std::array<int, 4> { x0, x1, y0, y1 };
+        };
+        const auto inkText = [] (const std::array<int, 4>& ink)
+        {
+            return juce::String (ink[0]) + ".." + juce::String (ink[1]) + " by "
+                 + juce::String (ink[2]) + ".." + juce::String (ink[3]);
+        };
+
+        Rig rig;
+        rig.page.id = 41;
+        rig.ed.setShowGrid (false);
+        rig.ed.setShowHints (false);
+
+        upic::Page source;
+        source.id = 17;
+        source.durationSec = 8.0;
+        upic::Arc ghost;
+        ghost.id = 8;
+        ghost.mode = 0;
+        ghost.waveformId = 7;
+        ghost.points = { { 4.0, 370.0 } };          // one point, so no staircase exists
+        source.arcs.push_back (ghost);
+        std::vector<upic::Page> pages { source, rig.page };
+        upic::score_render::ReferenceLayer view;
+        rig.ed.setReferenceSource (&pages, &view);
+        view.source = upic::score_render::ReferenceLayer::Source::page;
+        view.pageId = source.id;
+
+        const int probe = (int) std::round (rig.ed.timeToX (4.0));
+        const int yDrawn = (int) std::round (rig.ed.freqToY (370.0));
+        const int yPainted = (int) std::round (rig.ed.freqToY (
+            upic::applyTemperament (370.0, 1, upic::kDefaultRefFreq)));
+
+        const auto bare = render (rig.ed);
+        view.onionEnabled = true;
+        const auto flat = inkOf (bare, render (rig.ed));
+        const int flatCentre = (flat[2] + flat[3]) / 2;
+        check (flat[0] >= 0 && (flat[1] - flat[0]) <= 11 && flat[0] <= probe && flat[1] >= probe,
+               "U9e a one-point ghost is stamped, not stroked",
+               inkText (flat) + " about the point's column " + juce::String (probe));
+        check (flat[0] >= 0 && std::abs (flatCentre - yDrawn) <= 2,
+               "U9e a grain-free page stamps its dot where it was drawn",
+               inkText (flat) + " against " + juce::String (yDrawn));
+
+        pages[0].pitchGrain = 1;
+        const auto stepped = inkOf (bare, render (rig.ed));
+        const int steppedCentre = (stepped[2] + stepped[3]) / 2;
+        check (stepped[0] >= 0 && std::abs (steppedCentre - yPainted) <= 2,
+               "U9e a single-point ghost sits on the ladder its page reads",
+               inkText (stepped) + " against " + juce::String (yPainted)
+                   + ", drawn at " + juce::String (yDrawn));
+        check (std::abs (steppedCentre - flatCentre) > 8,
+               "U9e the grain moves a single-point ghost",
+               juce::String (std::abs (steppedCentre - flatCentre)) + " px between "
+                   + inkText (flat) + " and " + inkText (stepped));
+    }
+
     // --- U9b: the amplitude grain on the canvas ------------------------------
     //
     // The drawn level has no axis of its own: it is the dot's radius and the
