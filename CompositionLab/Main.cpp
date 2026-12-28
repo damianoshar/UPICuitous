@@ -1801,6 +1801,39 @@ public:
                 && territoryGrid.setParameterList ("imageContourPalette", {"1,12", "2,19", "128,17"})
                 && territoryGrid.copyTerritoryColourForTest (1, 128)
                 && territoryGrid.copyTerritoryContourForTest (1, 128);
+            juce::TextButton* clearTerritoryEdits = nullptr;
+            juce::TextButton* undoTerritoryEdit = nullptr;
+            for (auto* child : territoryGrid.getChildren())
+                if (auto* button = dynamic_cast<juce::TextButton*> (child))
+                {
+                    if (button->getButtonText() == "Clear territory edits") clearTerritoryEdits = button;
+                    if (button->getButtonText() == "Undo territory edit") undoTerritoryEdit = button;
+                }
+            const auto priorPalette = territoryGrid.getParameterListForTest ("imageContourPalette");
+            const auto priorCopies = territoryGrid.getParameterListForTest ("imageContourCopies");
+            const auto priorEditHash = territoryGrid.previewHashForTest();
+            bool editsOk = clearTerritoryEdits != nullptr && undoTerritoryEdit != nullptr;
+            if (editsOk)
+            {
+                editsOk = clearTerritoryEdits->isEnabled() && undoTerritoryEdit->isEnabled();
+                clearTerritoryEdits->onClick();
+                editsOk = editsOk && territoryGrid.getParameterListForTest ("imageContourPalette").isEmpty()
+                    && territoryGrid.getParameterListForTest ("imageContourCopies").isEmpty()
+                    && territoryGrid.previewHashForTest() != priorEditHash
+                    && ! clearTerritoryEdits->isEnabled() && undoTerritoryEdit->isEnabled();
+                undoTerritoryEdit->onClick();
+                editsOk = editsOk && territoryGrid.getParameterListForTest ("imageContourPalette") == priorPalette
+                    && territoryGrid.getParameterListForTest ("imageContourCopies") == priorCopies
+                    && territoryGrid.previewHashForTest() == priorEditHash;
+                undoTerritoryEdit->onClick();
+                editsOk = editsOk && territoryGrid.getParameterListForTest ("imageContourPalette") == priorPalette
+                    && territoryGrid.getParameterListForTest ("imageContourCopies").isEmpty()
+                    && territoryGrid.copyTerritoryContourForTest (1, 128)
+                    && territoryGrid.previewHashForTest() == priorEditHash;
+            }
+            if (! editsOk)
+                std::cout << "FAIL territory clear and undo\n";
+            gridOk = gridOk && editsOk;
             for (auto* child : territoryGrid.getChildren())
                 if (auto* button = dynamic_cast<juce::TextButton*> (child);
                     button != nullptr && button->getButtonText() == "Territories...")
@@ -1850,7 +1883,8 @@ public:
                 && territoryGrid.setParameterList ("imageContourActiveTerritories", {"2"})
                 && territoryGrid.previewHashForTest() != gridHash
                 && territoryGrid.loadGeneratorSettingsForTest (gridSettings.getFile())
-                && territoryGrid.previewHashForTest() == gridHash;
+                && territoryGrid.previewHashForTest() == gridHash
+                && undoTerritoryEdit != nullptr && ! undoTerritoryEdit->isEnabled();
 
             std::string checkerboard = "32 32";
             for (int y = 0; y < 32; ++y)

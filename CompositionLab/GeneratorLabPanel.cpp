@@ -1345,6 +1345,11 @@ GeneratorLabPanel::GeneratorLabPanel()
     copyTerritoryContourButton.onClick = [this] { showTerritoryCopyMenu (true); };
     copyTerritoryContourButton.setTooltip ("Copy the contour shape between luminance territories");
     addChildComponent (copyTerritoryContourButton);
+    clearTerritoryEditsButton.onClick = [this] { clearTerritoryEdits(); };
+    clearTerritoryEditsButton.setTooltip ("Reset territory materials and contour copies");
+    addChildComponent (clearTerritoryEditsButton);
+    undoTerritoryEditButton.onClick = [this] { undoTerritoryEdit(); };
+    addChildComponent (undoTerritoryEditButton);
     elementsButton.onClick = [this] { showElementPicker(); };
     elementsButton.setTooltip ("Choose an element and use its preset in place of custom wavelengths");
     addChildComponent (elementsButton);
@@ -1696,6 +1701,7 @@ std::string GeneratorLabPanel::selectedId() const
 
 void GeneratorLabPanel::rebuildForGenerator()
 {
+    territoryHistory.clear();
     rows.clear();
     content.removeAllChildren();
     matrixPresetField.setVisible (false);
@@ -1721,6 +1727,10 @@ void GeneratorLabPanel::rebuildForGenerator()
     territoryPickerButton.setVisible (imageContours);
     copyTerritoryColourButton.setVisible (imageContours);
     copyTerritoryContourButton.setVisible (imageContours);
+    clearTerritoryEditsButton.setVisible (imageContours);
+    undoTerritoryEditButton.setVisible (imageContours);
+    clearTerritoryEditsButton.setEnabled (false);
+    undoTerritoryEditButton.setEnabled (false);
     mosaicButton.setVisible (selectedId() == "fractal-scape");
     matrixButton.setVisible (mosaicButton.isVisible());
     generatorSettingsButton.setVisible (mosaicButton.isVisible() || imageContours || brownian);
@@ -2197,6 +2207,11 @@ void GeneratorLabPanel::resized()
         copyTerritoryContourButton.setBounds (territories.removeFromLeft (width).withTrimmedRight (4));
         generatorSettingsButton.setBounds (territories.removeFromLeft (width));
         area.removeFromTop (4);
+        auto edits = area.removeFromTop (26);
+        const auto editWidth = juce::jmin (156, edits.getWidth() / 2);
+        clearTerritoryEditsButton.setBounds (edits.removeFromLeft (editWidth).withTrimmedRight (4));
+        undoTerritoryEditButton.setBounds (edits.removeFromLeft (editWidth));
+        area.removeFromTop (4);
     }
     if (matrixButton.isVisible())
     {
@@ -2594,6 +2609,8 @@ void GeneratorLabPanel::refreshPreviewNow (guerrero::generator::FractalWorkMatri
     if (seed < 0)
         seed = 0;
     auto params = collectParams();
+    if (id == "image-contours")
+        syncTerritoryEditButtons (territoryEdits (params));
     if (graftSlot)
     {
         using guerrero::generator::GeneratorParam;
@@ -2826,6 +2843,7 @@ bool GeneratorLabPanel::copyTerritory (int source, int destination, bool contour
     if (selectedId() != "image-contours")
         return false;
     auto params = collectParams();
+    const auto current = territoryEdits (params);
     using guerrero::generator::ImageContoursGenerator;
     const auto error = contour ? ImageContoursGenerator::copyTerritoryContour (params, source, destination)
                                : ImageContoursGenerator::copyTerritoryColour (params, source, destination);
@@ -2834,8 +2852,62 @@ bool GeneratorLabPanel::copyTerritory (int source, int destination, bool contour
         status.setText (juce::String (error), juce::dontSendNotification);
         return false;
     }
-    const auto* key = contour ? "imageContourCopies" : "imageContourPalette";
-    return setParameterList (key, splitListItems (juce::String (params.at (key).text), ';'));
+    applyTerritoryEdits (current, territoryEdits (params));
+    return true;
+}
+
+GeneratorLabPanel::TerritoryEdits GeneratorLabPanel::territoryEdits (
+    const guerrero::generator::GeneratorParams& params)
+{
+    return {static_cast<int> (params.at ("levels").integer),
+            splitListItems (juce::String (params.at ("imageContourPalette").text), ';'),
+            splitListItems (juce::String (params.at ("imageContourCopies").text), ';')};
+}
+
+void GeneratorLabPanel::syncTerritoryEditButtons (const TerritoryEdits& current)
+{
+    if (! territoryHistory.empty() && ! (territoryHistory.back().after == current))
+        territoryHistory.clear();
+    clearTerritoryEditsButton.setEnabled (! current.materials.isEmpty() || ! current.contours.isEmpty());
+    undoTerritoryEditButton.setEnabled (! territoryHistory.empty());
+}
+
+void GeneratorLabPanel::applyTerritoryEdits (const TerritoryEdits& current, const TerritoryEdits& next)
+{
+    syncTerritoryEditButtons (current);
+    if (current == next)
+        return;
+    constexpr size_t maxTerritoryEdits = 32;
+    if (territoryHistory.size() == maxTerritoryEdits)
+        territoryHistory.erase (territoryHistory.begin());
+    territoryHistory.push_back ({current, next});
+    writeTerritoryEdits (next);
+}
+
+void GeneratorLabPanel::writeTerritoryEdits (const TerritoryEdits& edits)
+{
+    {
+        const juce::ScopedValueSetter<bool> guard (suppressPreview, true);
+        setParameterList ("imageContourPalette", edits.materials, false);
+        setParameterList ("imageContourCopies", edits.contours, false);
+    }
+    refreshPreviewNow();
+}
+
+void GeneratorLabPanel::clearTerritoryEdits()
+{
+    const auto current = territoryEdits (collectParams());
+    applyTerritoryEdits (current, {current.levels, {}, {}});
+}
+
+void GeneratorLabPanel::undoTerritoryEdit()
+{
+    syncTerritoryEditButtons (territoryEdits (collectParams()));
+    if (territoryHistory.empty())
+        return;
+    auto edits = std::move (territoryHistory.back().before);
+    territoryHistory.pop_back();
+    writeTerritoryEdits (edits);
 }
 
 void GeneratorLabPanel::showImageContourView()
@@ -3206,7 +3278,10 @@ bool GeneratorLabPanel::loadGeneratorSettings (const juce::File& file)
     }
     seedField.setValue ((double) seed);
     if (id == "image-contours")
+    {
+        territoryHistory.clear();
         recipeImage = std::move (restoredImage);
+    }
     refreshPreviewNow();
     status.setText ("Loaded " + file.getFileName() + ". " + status.getText(), juce::dontSendNotification);
     return true;

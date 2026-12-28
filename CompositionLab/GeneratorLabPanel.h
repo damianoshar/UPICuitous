@@ -178,6 +178,21 @@ private:
     void showTerritoryPicker();
     void showTerritoryCopyMenu (bool contour);
     bool copyTerritory (int source, int destination, bool contour);
+    struct TerritoryEdits
+    {
+        int levels;
+        juce::StringArray materials, contours;
+        bool operator== (const TerritoryEdits& other) const
+        {
+            return levels == other.levels && materials == other.materials && contours == other.contours;
+        }
+    };
+    static TerritoryEdits territoryEdits (const guerrero::generator::GeneratorParams& params);
+    void syncTerritoryEditButtons (const TerritoryEdits& current);
+    void applyTerritoryEdits (const TerritoryEdits& current, const TerritoryEdits& next);
+    void writeTerritoryEdits (const TerritoryEdits& edits);
+    void clearTerritoryEdits();
+    void undoTerritoryEdit();
     bool pickElement (int atomicNumber);
     void showFractalMatrix();
     std::unique_ptr<juce::Component> makeFractalMatrix();
@@ -195,6 +210,11 @@ private:
     guerrero::generator::GeneratorResult previewResult;
     std::optional<guerrero::generator::GeneratorParams> reservedRules;
     std::vector<guerrero::generator::GeneratorParams> grammarModels;
+    struct TerritoryEdit
+    {
+        TerritoryEdits before, after;
+    };
+    std::vector<TerritoryEdit> territoryHistory;
     guerrero::generator::GeneratedMaterial mosaic;
     struct MosaicTile
     {
@@ -233,6 +253,8 @@ private:
     juce::TextButton territoryPickerButton {"Territories..."};
     juce::TextButton copyTerritoryColourButton {"Copy colour..."};
     juce::TextButton copyTerritoryContourButton {"Copy contour..."};
+    juce::TextButton clearTerritoryEditsButton {"Clear territory edits"};
+    juce::TextButton undoTerritoryEditButton {"Undo territory edit"};
     juce::TextButton openObjectButton {"Open in 3D Station"};
     juce::TextButton elementsButton {"Periodic table..."};
     juce::TextButton spectrumButton {"Spectrum..."};
