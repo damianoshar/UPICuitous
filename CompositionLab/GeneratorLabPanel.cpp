@@ -2147,13 +2147,50 @@ private:
     juce::Slider auditionThreshold;
 };
 
+struct ElementFamily
+{
+    const char* name;
+    juce::uint32 accent;
+};
+
+ElementFamily elementFamily (int atomicNumber)
+{
+    if (atomicNumber >= 57 && atomicNumber <= 71)
+        return {"Lanthanide", 0xff63c5c6};
+    if (atomicNumber >= 89 && atomicNumber <= 103)
+        return {"Actinide", 0xff57aaab};
+    switch (atomicNumber)
+    {
+        case 3: case 11: case 19: case 37: case 55: case 87:
+            return {"Alkali metal", 0xff9fca73};
+        case 4: case 12: case 20: case 38: case 56: case 88:
+            return {"Alkaline earth metal", 0xffc6b969};
+        case 13: case 31: case 49: case 50: case 81: case 82: case 83: case 84:
+        case 113: case 114: case 115: case 116:
+            return {"Post-transition metal", 0xffd18bb9};
+        case 5: case 14: case 32: case 33: case 51: case 52:
+            return {"Metalloid", 0xffb3a5ed};
+        case 1: case 6: case 7: case 8: case 15: case 16: case 34:
+            return {"Other nonmetal", 0xffe78a88};
+        case 9: case 17: case 35: case 53: case 85: case 117:
+            return {"Halogen", 0xffefad69};
+        case 2: case 10: case 18: case 36: case 54: case 86: case 118:
+            return {"Noble gas", 0xffa4b9f1};
+        default:
+            return {"Transition metal", 0xff72b8dc};
+    }
+}
+
 class ElementPicker final : public juce::Component
 {
     class ElementTile final : public juce::TextButton
     {
     public:
-        void setPreset (const guerrero::generator::ElementSpectrum& element)
+        void setPreset (const guerrero::generator::ElementSpectrum& element, int number,
+                        const ElementFamily& family)
         {
+            atomicNumber = juce::String (number);
+            accent = juce::Colour (family.accent);
             using namespace guerrero::generator;
             if (*element.wavelengthsNm == '\0')
                 return;
@@ -2173,9 +2210,18 @@ class ElementPicker final : public juce::Component
                 background = background.brighter (down ? 0.30f : 0.15f);
             g.setColour (background);
             g.fillRoundedRectangle (area, 3.0f);
+            auto header = area.removeFromTop (19.0f);
+            g.setColour (accent);
+            g.fillRoundedRectangle (header.removeFromLeft (3.0f).reduced (0.0f, 3.0f), 1.0f);
+            if (header.getWidth() >= 33.0f)
+            {
+                g.setFont (8.5f);
+                g.drawText (atomicNumber, header.removeFromRight (15.0f).withTrimmedRight (1.0f),
+                            juce::Justification::centredRight);
+            }
             g.setColour (findColour (juce::TextButton::textColourOffId));
-            g.setFont (13.0f);
-            g.drawText (getButtonText(), area.removeFromTop (19.0f), juce::Justification::centred);
+            g.setFont (12.0f);
+            g.drawText (getButtonText(), header, juce::Justification::centred);
             const auto plot = area.reduced (3.0f, 3.0f);
             g.setColour (juce::Colour (0xff171b24));
             g.fillRect (plot);
@@ -2195,6 +2241,8 @@ class ElementPicker final : public juce::Component
 
         std::vector<guerrero::generator::SpectralLine> lines;
         int strongest = 0;
+        juce::String atomicNumber;
+        juce::Colour accent;
     };
 
 public:
@@ -2207,13 +2255,15 @@ public:
         {
             const auto& element = guerrero::generator::elementSpectra[i];
             auto& button = buttons[i];
-            button.setPreset (element);
+            const auto number = (int) i + 1;
+            const auto family = elementFamily (number);
+            button.setPreset (element, number, family);
             button.setButtonText (element.symbol);
-            button.setTitle (element.name);
+            button.setTitle (juce::String (number) + " " + element.name + ", " + family.name);
             const auto description = *element.wavelengthsNm == '\0'
                 ? "Requires custom wavelengths"
                 : (*element.stage == '\0' ? "Original preset" : juce::String ("Preset, spectrum ") + element.stage);
-            button.setTooltip (juce::String ((int) i + 1) + " " + element.name + " · " + description);
+            button.setTooltip (button.getTitle() + " · " + description);
             if (*element.wavelengthsNm == '\0')
                 button.setColour (juce::TextButton::textColourOffId, juce::Colour (0xffa4a8ba));
             button.onClick = [this, select, i]

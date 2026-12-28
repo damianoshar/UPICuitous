@@ -1278,8 +1278,9 @@ public:
                 auto& picker = *dialog->getContentComponent();
                 auto* hydrogenTile = findLabButton (picker, "H");
                 auto* copperTile = findLabButton (picker, "Cu");
+                auto* ironTile = findLabButton (picker, "Fe");
                 auto* missingTile = findLabButton (picker, "Og");
-                if (hydrogenTile != nullptr && copperTile != nullptr && missingTile != nullptr)
+                if (hydrogenTile != nullptr && copperTile != nullptr && ironTile != nullptr && missingTile != nullptr)
                 {
                     const auto showsStrongLine = [] (juce::Button& tile)
                     {
@@ -1294,7 +1295,16 @@ public:
                         }
                         return false;
                     };
+                    const auto familyAccent = [] (juce::Button& tile)
+                    {
+                        return tile.createComponentSnapshot (tile.getLocalBounds()).getPixelAt (1, 9);
+                    };
                     pickerOk = showsStrongLine (*hydrogenTile) && ! showsStrongLine (*missingTile)
+                        && hydrogenTile->getTitle() == "1 Hydrogen, Other nonmetal"
+                        && copperTile->getTitle() == "29 Copper, Transition metal"
+                        && missingTile->getTitle() == "118 Oganesson, Noble gas"
+                        && familyAccent (*copperTile) == familyAccent (*ironTile)
+                        && familyAccent (*copperTile) != familyAccent (*hydrogenTile)
                         && panel->previewHashForTest() == hydrogen;
                     copperTile->onClick();
                 }
