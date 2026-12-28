@@ -6530,6 +6530,7 @@ private:
             {Mod::CycleMaterial, {"Amount", "Material palette"}},
             {Mod::RandomWeightedPitch, {"Amount", "Seed", "Weight"}},
             {Mod::SplineResample, {"Resample steps", "Spline", "Tension"}}, {Mod::ReversePitch, {}},
+            {Mod::InvertPitchAlongAxis, {"Axis end pitch", "Axis start pitch"}},
         };
         auto& modulate = lab->modulationPanelForTest();
         for (const auto& [kind, fields] : modulationFields)
@@ -6871,6 +6872,7 @@ private:
             {Kind::Fractalize, 1, true}, {Kind::CycleMaterial, 1, true},
             {Kind::RandomWeightedPitch, 12, false}, {Kind::SplineResample, 1, true},
             {Kind::ReversePitch, 1, false},
+            {Kind::InvertPitchAlongAxis, 1, false},
         };
 
         upic::GuerreroDocument document;
@@ -6884,6 +6886,7 @@ private:
             auto& panel = lab->modulationPanelForTest();
             const bool configured = panel.setOperationForTest ((int) test.kind)
                 && panel.setAmountForTest (test.amount, false) && panel.setCentreForTest (68, false)
+                && panel.setEndCentreForTest (76, false)
                 && panel.setMaterialForTest (8, false) && panel.setPaletteForTest ({"1", "8"}, false)
                 && panel.setSeedForTest (623, false) && panel.setResampleStepsForTest (4, false)
                 && panel.setVoicesForTest ({"1"}, false) && panel.setBeatRangeForTest (0, 0.5);

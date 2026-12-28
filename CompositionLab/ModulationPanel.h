@@ -42,6 +42,7 @@ public:
     juce::StringArray enabledOperationFieldsForTest() const;
     bool setAmountForTest (double value, bool flush = true);
     bool setCentreForTest (double value, bool flush = true);
+    bool setEndCentreForTest (double value, bool flush = true);
     bool setMaterialForTest (double value, bool flush = true);
     bool setVoicesForTest (const juce::StringArray& items, bool flush = true);
     bool setMaterialsForTest (const juce::StringArray& items, bool flush = true);
@@ -94,6 +95,8 @@ private:
                                                     1.0, 2, "q.t."};
     compositionlab::ui::LabNumberField centreField {"Invert centre", 0.0, 240.0,
                                                     1.0, 0, "q.t."};
+    compositionlab::ui::LabNumberField endCentreField {"Axis end pitch", 0.0, 127.0,
+                                                       1.0, 0, "q.t."};
     compositionlab::ui::LabNumberField materialField {"Material", 0.0, 1000000.0,
                                                       1.0, 0};
 

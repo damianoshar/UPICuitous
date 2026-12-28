@@ -60,6 +60,8 @@ ModulationPanel::ModulationPanel()
                               (int) guerrero::ModulationKind::SplineResample + 1);
     operationField.addOption ("Reverse pitch",
                               (int) guerrero::ModulationKind::ReversePitch + 1);
+    operationField.addOption ("Invert pitch along axis",
+                              (int) guerrero::ModulationKind::InvertPitchAlongAxis + 1);
     operationField.setSelectedId (1);
     operationField.onChange = [this]
     {
@@ -78,12 +80,17 @@ ModulationPanel::ModulationPanel()
     centreField.setCaptionWidth (170);
     centreField.setValue (72.0);
     addAndMakeVisible (centreField);
+    endCentreField.setCaptionWidth (170);
+    endCentreField.setValue (72.0);
+    endCentreField.setTooltip ("Pitch axis at the end of the selected beat range. "
+                               "If no range is entered, use the end of the matching passage.");
+    addChildComponent (endCentreField);
 
     materialField.setCaptionWidth (170);
     materialField.setValue (0.0);
     addAndMakeVisible (materialField);
 
-    for (auto* field : { &amountField, &centreField, &materialField })
+    for (auto* field : { &amountField, &centreField, &endCentreField, &materialField })
     {
         field->onValueChanged = [this] { requestPreview(); };
         field->onValidationError = [this] (const juce::String& message)
@@ -334,7 +341,13 @@ void ModulationPanel::updateFields()
         amountField.setStep (1.0);
         amountField.setDecimals (0);
     }
-    centreField.setFieldEnabled (kind == guerrero::ModulationKind::InvertPitch);
+    const bool tilted = kind == guerrero::ModulationKind::InvertPitchAlongAxis;
+    amountField.setVisible (! tilted);
+    centreField.setCaption (tilted ? "Axis start pitch" : "Invert centre");
+    centreField.setFieldEnabled (kind == guerrero::ModulationKind::InvertPitch || tilted);
+    endCentreField.setVisible (tilted);
+    endCentreField.setFieldEnabled (tilted);
+    resized();
     materialField.setFieldEnabled (kind == guerrero::ModulationKind::ReassignMaterial);
     paletteField.setFieldEnabled (kind == guerrero::ModulationKind::CycleMaterial);
     const bool random = kind == guerrero::ModulationKind::RandomWeightedPitch;
@@ -429,6 +442,11 @@ bool ModulationPanel::prepareOperation (guerrero::ModulationSpec& spec,
         error = centreField.getValidationError();
         return false;
     }
+    if (endCentreField.isEnabled() && ! endCentreField.commit())
+    {
+        error = endCentreField.getValidationError();
+        return false;
+    }
     if (materialField.isEnabled() && ! materialField.commit())
     {
         error = materialField.getValidationError();
@@ -463,6 +481,11 @@ bool ModulationPanel::prepareOperation (guerrero::ModulationSpec& spec,
     spec.material = (guerrero::MaterialId) std::llround (materialField.getValue());
     if (spec.kind == guerrero::ModulationKind::InvertPitch)
         spec.amount = (int) std::llround (centreField.getValue());
+    else if (spec.kind == guerrero::ModulationKind::InvertPitchAlongAxis)
+    {
+        spec.amount = (int) std::llround (centreField.getValue());
+        spec.scale = endCentreField.getValue();
+    }
     else if (spec.kind == guerrero::ModulationKind::RandomWeightedPitch)
     {
         spec.amount = (int) std::llround (amountField.getValue());
@@ -701,7 +724,7 @@ void ModulationPanel::undo()
 juce::StringArray ModulationPanel::enabledOperationFieldsForTest() const
 {
     juce::StringArray fields;
-    for (const auto* field : {&amountField, &centreField, &materialField, &seedField,
+    for (const auto* field : {&amountField, &centreField, &endCentreField, &materialField, &seedField,
                               &weightField, &resampleStepsField, &tensionField})
         if (field->isEnabled())
             fields.add (field->getCaption());
@@ -735,6 +758,14 @@ bool ModulationPanel::setAmountForTest (double value, bool flush)
 bool ModulationPanel::setCentreForTest (double value, bool flush)
 {
     centreField.setValue (value, true);
+    if (flush)
+        previewScheduler.flush();
+    return true;
+}
+
+bool ModulationPanel::setEndCentreForTest (double value, bool flush)
+{
+    endCentreField.setValue (value, true);
     if (flush)
         previewScheduler.flush();
     return true;
@@ -863,9 +894,12 @@ void ModulationPanel::resized()
                                       operationField.getPreferredWidth())));
     area.removeFromTop (6);
 
-    amountField.setBounds (area.removeFromTop (24));
+    const auto firstValue = area.removeFromTop (24);
     area.removeFromTop (2);
-    centreField.setBounds (area.removeFromTop (24));
+    const auto secondValue = area.removeFromTop (24);
+    amountField.setBounds (firstValue);
+    centreField.setBounds (endCentreField.isVisible() ? firstValue : secondValue);
+    endCentreField.setBounds (secondValue);
     area.removeFromTop (2);
     materialField.setBounds (area.removeFromTop (24));
 
