@@ -687,7 +687,8 @@ class LSystemWorkView final : public juce::Component
 {
 public:
     LSystemWorkView (const guerrero::generator::LSystemDrawing& drawing, std::string text,
-                     const std::string& drawingError)
+                     const std::string& drawingError, std::int64_t initialBranch)
+        : lastBranch (drawing.lastBranch), drawingErrorText (drawingError)
     {
         model.points.reserve (drawing.segments.size() * 2);
         branches.reserve (drawing.segments.size());
@@ -704,6 +705,18 @@ public:
             dynamics.push_back (segment.dynamics);
         }
         shape.setSegmentModel (&model);
+        branch.setRange (-1, static_cast<double> (lastBranch));
+        branch.setTooltip ("Enter -1 for all branches or a branch number to isolate it in this drawing.");
+        branch.setValue (static_cast<double> (initialBranch >= -1 && initialBranch <= lastBranch ? initialBranch : -1));
+        branch.onValueChanged = [this] { updateBranch(); };
+        branch.setCaptionWidth (60);
+        addChildComponent (branch);
+        allBranches.onClick = [this] { branch.setValue (-1, true); };
+        addChildComponent (allBranches);
+        shape.segmentVisible = [this] (size_t index)
+        {
+            return activeBranch == -1 || branches[index] == activeBranch;
+        };
         shape.segmentColour = [this] (size_t index)
         {
             const auto material = static_cast<int> (model.points[2 * index].materialId);
@@ -766,11 +779,8 @@ public:
         viewChoice.setSelectedId (model.points.empty() ? 2 : 1, juce::dontSendNotification);
         viewChoice.onChange = [this] { updateView(); };
         addAndMakeVisible (viewChoice);
-        summary.setText (drawingError.empty()
-            ? juce::String ((int) drawing.segments.size()) + " segments  ·  Branches 0–"
-                + juce::String (static_cast<juce::int64> (drawing.lastBranch))
-            : juce::String (drawingError), juce::dontSendNotification);
         addAndMakeVisible (summary);
+        updateBranch();
         updateView();
     }
 
@@ -785,6 +795,13 @@ public:
         resetView.setBounds (controls.removeFromLeft (104));
         controls.removeFromLeft (8);
         colourDynamics.setBounds (controls.removeFromLeft (148));
+        if (branch.isVisible())
+        {
+            auto branchRow = bounds.removeFromTop (30);
+            branch.setBounds (branchRow.removeFromLeft (176).reduced (0, 3));
+            branchRow.removeFromLeft (8);
+            allBranches.setBounds (branchRow.removeFromLeft (114).reduced (0, 3));
+        }
         summary.setBounds (bounds.removeFromBottom (25));
         coordinates.setBounds (bounds.removeFromBottom (24));
         shape.setBounds (bounds);
@@ -792,6 +809,21 @@ public:
     }
 
 private:
+    void updateBranch()
+    {
+        activeBranch = static_cast<std::int64_t> (branch.getValue());
+        const auto count = activeBranch < 0 ? static_cast<std::int64_t> (branches.size())
+                                           : std::count (branches.begin(), branches.end(), activeBranch);
+        const juce::String range = "Branches 0–" + juce::String (static_cast<juce::int64> (lastBranch));
+        summary.setText (drawingErrorText.isNotEmpty() ? drawingErrorText
+            : count == 0 ? "No visible segments in this branch  ·  " + range
+                         : juce::String (static_cast<juce::int64> (count)) + " segments  ·  " + range,
+            juce::dontSendNotification);
+        allBranches.setEnabled (activeBranch >= 0);
+        coordinates.setText ({}, juce::dontSendNotification);
+        shape.repaint();
+    }
+
     void resetDrawingView()
     {
         const auto perspective = shape.getAxisView() == Station3DView::AxisView::Arbitrary;
@@ -807,19 +839,27 @@ private:
         plane.setVisible (drawing);
         resetView.setVisible (drawing);
         colourDynamics.setVisible (drawing);
+        branch.setVisible (drawing);
+        allBranches.setVisible (drawing);
         coordinates.setVisible (drawing);
         coordinates.setText ({}, juce::dontSendNotification);
         expandedText.setVisible (! drawing);
+        resized();
     }
 
     guerrero::station::StationModel model;
     std::vector<std::int64_t> branches;
     std::vector<double> dynamics;
+    std::int64_t activeBranch = -1;
+    std::int64_t lastBranch;
+    juce::String drawingErrorText;
     Station3DView shape;
     juce::TextEditor expandedText;
     juce::ComboBox viewChoice, plane;
     juce::TextButton resetView {"Reset view"};
     juce::ToggleButton colourDynamics {"Colour dynamics"};
+    compositionlab::ui::LabNumberField branch {"Branch", -1, 0, 1};
+    juce::TextButton allBranches {"All branches"};
     juce::Label summary;
     juce::Label coordinates;
 };
@@ -2785,9 +2825,13 @@ void GeneratorLabPanel::showLSystemWork()
     }
     guerrero::generator::LSystemGenerator engine;
     guerrero::generator::LSystemDrawing drawing;
-    const auto error = engine.draw (collectParams(), static_cast<std::uint64_t> (std::llround (seedField.getValue())),
+    auto params = collectParams();
+    auto& branch = params.at ("lsystemBranch");
+    const auto initialBranch = branch.integer;
+    branch = guerrero::generator::GeneratorParam::makeInteger (-1);
+    const auto error = engine.draw (params, static_cast<std::uint64_t> (std::llround (seedField.getValue())),
                                     drawing);
-    auto work = std::make_unique<LSystemWorkView> (drawing, std::move (text), error);
+    auto work = std::make_unique<LSystemWorkView> (drawing, std::move (text), error, initialBranch);
     work->setSize (560, 426);
     juce::DialogWindow::LaunchOptions options;
     options.content.setOwned (work.release());

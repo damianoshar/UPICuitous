@@ -2388,6 +2388,7 @@ public:
                 && std::abs (drawing.segments[0].dynamics - 1.0 / 6) < 1e-10
                 && std::abs (drawing.segments[1].dynamics - 5.0 / 6) < 1e-10
                 && panel.setParameterBoolean ("lsystemDynamicsZ", true);
+            drawingOk = panel.setParameterText ("axiom", "Ff[F]") && drawingOk;
             const auto previewHash = panel.previewHashForTest();
             for (auto* child : panel.getChildren())
                 if (auto* button = dynamic_cast<juce::TextButton*> (child);
@@ -2404,6 +2405,8 @@ public:
                 juce::TextEditor* text = nullptr;
                 juce::Label* coordinates = nullptr;
                 juce::ToggleButton* colourDynamics = nullptr;
+                compositionlab::ui::LabNumberField* branch = nullptr;
+                juce::TextButton* allBranches = nullptr;
                 for (auto* child : dialog->getContentComponent()->getChildren())
                 {
                     if (auto* stationView = dynamic_cast<Station3DView*> (child)) shape = stationView;
@@ -2413,6 +2416,12 @@ public:
                         if (box->getTitle() == "L-system drawing plane") plane = box;
                     }
                     if (auto* editor = dynamic_cast<juce::TextEditor*> (child)) text = editor;
+                    if (auto* field = dynamic_cast<compositionlab::ui::LabNumberField*> (child);
+                        field != nullptr && field->getCaption() == "Branch")
+                        branch = field;
+                    if (auto* button = dynamic_cast<juce::TextButton*> (child);
+                        button != nullptr && button->getButtonText() == "All branches")
+                        allBranches = button;
                     if (auto* toggle = dynamic_cast<juce::ToggleButton*> (child);
                         toggle != nullptr && toggle->getButtonText() == "Colour dynamics")
                         colourDynamics = toggle;
@@ -2421,7 +2430,8 @@ public:
                         coordinates = label;
                 }
                 drawingOk = drawingOk && shape != nullptr && plane != nullptr && choice != nullptr
-                    && text != nullptr && coordinates != nullptr && colourDynamics != nullptr;
+                    && text != nullptr && coordinates != nullptr && colourDynamics != nullptr
+                    && branch != nullptr && allBranches != nullptr;
                 if (drawingOk)
                 {
                     plane->setSelectedId (2, juce::sendNotificationSync);
@@ -2456,19 +2466,28 @@ public:
                         && first.contains ("Branch 0") && first.contains ("Material 0")
                         && first.contains ("Level 0.167")
                         && hover (0.15).isEmpty();
+                    const auto branchPoint = shape->projectPointForTest ({0.0, 0.0, 0.25});
+                    branch->setValue (1, true);
+                    drawingOk = drawingOk && allBranches->isEnabled()
+                        && shape->projectPointForTest ({0.0, 0.0, 0.25}) == branchPoint
+                        && hover (0.05).isEmpty() && hover (0.25).contains ("Branch 1");
+                    allBranches->onClick();
+                    drawingOk = drawingOk && ! allBranches->isEnabled()
+                        && hover (0.05).contains ("Branch 0");
                     shape->setZoom (1.5);
                     shape->setPan ({10.0f, 4.0f});
                     drawingOk = drawingOk && hover (0.2).contains ("Z 0.2000");
                     choice->setSelectedId (2, juce::sendNotificationSync);
                     drawingOk = drawingOk && text->isVisible() && text->isReadOnly()
-                        && text->getText() == "FfF" && ! shape->isVisible();
+                        && text->getText() == "Ff[F]" && ! shape->isVisible() && ! branch->isVisible();
                 }
                 dialog->exitModalState (0);
             }
             if (! drawingOk || panel.previewHashForTest() != previewHash)
                 std::cout << "FAIL L-system work view, coordinates, silent gap or expanded text\n";
             ok = ok && drawingOk && panel.previewHashForTest() == previewHash;
-            ok = panel.setParameterBoolean ("lsystemDynamicsZ", false) && ok;
+            ok = panel.setParameterBoolean ("lsystemDynamicsZ", false)
+                && panel.setParameterText ("axiom", "FfF") && ok;
 
             Station3DPanel station;
             int transferred = 0;

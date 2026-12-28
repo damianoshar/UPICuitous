@@ -55,6 +55,7 @@ public:
     std::function<void (double deltaYawDegrees, double deltaPitchDegrees)> onRotate;
     std::function<void (std::optional<SegmentHit>)> onSegmentHover;
     std::function<juce::Colour (size_t)> segmentColour;
+    std::function<bool (size_t)> segmentVisible;
 
     void paint (juce::Graphics& g) override;
     void mouseMove (const juce::MouseEvent& e) override;

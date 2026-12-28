@@ -62,6 +62,8 @@ std::optional<Station3DView::SegmentHit> Station3DView::segmentAt (juce::Point<f
     std::optional<SegmentHit> hit;
     for (size_t i = 1; i < model->points.size(); i += 2)
     {
+        if (segmentVisible && ! segmentVisible (i / 2))
+            continue;
         const auto& from = model->points[i - 1].position;
         const auto& to = model->points[i].position;
         const auto a = projectedPoint (frame, from);
@@ -293,6 +295,8 @@ void Station3DView::paint (juce::Graphics& g)
         g.reduceClipRegion (area.toNearestInt());
         for (size_t i = 1; i < model->points.size(); i += 2)
         {
+            if (segmentVisible && ! segmentVisible (i / 2))
+                continue;
             const auto& from = model->points[i - 1];
             const auto& to = model->points[i];
             g.setColour (segmentColour ? segmentColour (i / 2)
