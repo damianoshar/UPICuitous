@@ -1536,6 +1536,25 @@ static void closeAmpTableEditor (MainComponent& mc)           { mc.closeAmpTable
     {
         mc.warpSlider.setValue (warp, juce::sendNotificationSync);
     }
+    // U7d: the four controls that published before they marked, driven through
+    // their own handlers rather than behind the control's back.
+    static void editStepDivisions (MainComponent& mc, double divs)
+    {
+        mc.stepDivSlider.setValue (divs, juce::sendNotificationSync);
+    }
+    static void chooseSpaceDef (MainComponent& mc, int i, int presetIndex)
+    {
+        mc.spaceDefBox[(size_t) i].setSelectedId (presetIndex + 1, juce::sendNotificationSync);
+    }
+    static void chooseArcSpace (MainComponent& mc, int s)
+    {
+        mc.spaceBox.setSelectedId (s + 1, juce::sendNotificationSync);
+    }
+    static void editPageGrain (MainComponent& mc, int pitch, int amp)
+    {
+        mc.pitchGrainKnob.setValue (pitch, juce::sendNotificationSync);
+        mc.ampGrainKnob.setValue (amp, juce::sendNotificationSync);
+    }
     static int pageArcCount (const MainComponent& mc, int page)
     {
         if (page < 0 || page >= (int) mc.pages.size()) return -1;

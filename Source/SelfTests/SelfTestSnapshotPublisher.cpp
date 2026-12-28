@@ -801,5 +801,125 @@ void upic::runSnapshotPublisherChecks (upic::SelfTest& t)
                        + " publish(es) across 3 ticks, "
                        + juce::String (continuousTicks) + " of them continuous");
         }
+
+        // U7d: the four controls that published before they marked, in the other
+        // order and with the stamp the block loop makes free. The mapping each of
+        // them changes is resolved while the sound is being made - the arc's
+        // temperament at UpicEngine.cpp:145-146, the page's space at :380, the
+        // grain at :137-139 and :611-612 - and every publication rebuilds the
+        // drawn tables (MainComponentAudio.cpp:208-221), so a continuous handover
+        // strands nothing. One rig for all four: the suite's own peak working set
+        // sits inside a per cent of its ceiling, and a rig is what costs memory.
+        {
+            auto mc = makeRig();
+            auto& pub = SelfTestAccess::snapshotPublisher (*mc);
+            const auto pageIdx = (size_t) SelfTestAccess::currentPage (*mc);
+            SelfTestAccess::selectArcsAndSync (*mc, { 1 });   // these editors edit a selection
+
+            auto firstArc = [pageIdx] (const ModelSnapshot* s) -> const upic::Arc*
+            {
+                if (s == nullptr || pageIdx >= s->pages.size()) return nullptr;
+                const auto& arcs = s->pages[pageIdx].arcs;
+                return arcs.empty() ? nullptr : &arcs.front();
+            };
+            auto handover = [] (const ModelSnapshot* s, long long delta)
+            {
+                return juce::String (delta) + " publish(es), "
+                     + (s == nullptr ? juce::String ("no snapshot")
+                           : (s->continuous ? juce::String ("continuous")
+                                            : juce::String ("a reload")));
+            };
+            auto epochText = [] (long long before, const ModelSnapshot* s)
+            {
+                return juce::String (before) + " -> "
+                     + (s == nullptr ? juce::String ("none")
+                                     : juce::String ((long long) s->epoch));
+            };
+
+            {
+                const auto pubs = mc->modelSnapshotPublishCount();
+                const auto epoch = (long long) SelfTestAccess::document (*mc).epoch();
+                SelfTestAccess::editStepDivisions (*mc, 19.0);
+                const ModelSnapshot* s = pub.take();
+                const auto* a = firstArc (s);
+                check (s != nullptr && s->continuous
+                           && mc->modelSnapshotPublishCount() == pubs + 1,
+                       "U7d a step edit goes out as a continuous handover",
+                       handover (s, (long long) (mc->modelSnapshotPublishCount() - pubs)));
+                check (s != nullptr && s->epoch != epoch
+                           && a != nullptr && a->stepDivisions == 19,
+                       "U7d a step edit reaches the arc that sounds",
+                       epochText (epoch, s) + ", the arc stepped at "
+                           + juce::String (a == nullptr ? -1 : a->stepDivisions));
+            }
+            {
+                const auto pubs = mc->modelSnapshotPublishCount();
+                const auto epoch = (long long) SelfTestAccess::document (*mc).epoch();
+                SelfTestAccess::chooseSpaceDef (*mc, 0, 2);
+                const ModelSnapshot* s = pub.take();
+                const int got = (s != nullptr && pageIdx < s->pages.size())
+                                    ? s->pages[pageIdx].spaces[0] : -1;
+                check (s != nullptr && s->continuous
+                           && mc->modelSnapshotPublishCount() == pubs + 1,
+                       "U7d a space definition edit goes out as a continuous handover",
+                       handover (s, (long long) (mc->modelSnapshotPublishCount() - pubs)));
+                check (s != nullptr && s->epoch != epoch && got == 2,
+                       "U7d a space definition edit reaches the page that sounds",
+                       epochText (epoch, s) + ", the page's first space at " + juce::String (got));
+            }
+            {
+                const auto pubs = mc->modelSnapshotPublishCount();
+                const auto epoch = (long long) SelfTestAccess::document (*mc).epoch();
+                SelfTestAccess::chooseArcSpace (*mc, 1);
+                const ModelSnapshot* s = pub.take();
+                const auto* a = firstArc (s);
+                check (s != nullptr && s->continuous
+                           && mc->modelSnapshotPublishCount() == pubs + 1,
+                       "U7d assigning an arc to a space goes out as a continuous handover",
+                       handover (s, (long long) (mc->modelSnapshotPublishCount() - pubs)));
+                check (s != nullptr && s->epoch != epoch
+                           && a != nullptr && a->space == 1,
+                       "U7d assigning an arc to a space reaches the arc that sounds",
+                       epochText (epoch, s) + ", the arc in space "
+                           + juce::String (a == nullptr ? -1 : a->space));
+            }
+            {
+                const auto pubs = mc->modelSnapshotPublishCount();
+                const auto epoch = (long long) SelfTestAccess::document (*mc).epoch();
+                SelfTestAccess::editPageGrain (*mc, 16, 16);
+                const ModelSnapshot* s = pub.take();
+                const bool has = s != nullptr && pageIdx < s->pages.size();
+                const bool landed = has && s->pages[pageIdx].pitchGrain == 16
+                                    && s->pages[pageIdx].ampGrain == 16;
+                check (s != nullptr && s->continuous
+                           && mc->modelSnapshotPublishCount() == pubs + 1,
+                       "U7d a grain edit goes out as a continuous handover",
+                       handover (s, (long long) (mc->modelSnapshotPublishCount() - pubs)));
+                check (s != nullptr && s->epoch != epoch && landed,
+                       "U7d a grain edit reaches the page that sounds",
+                       epochText (epoch, s) + ", the page grained at "
+                           + juce::String (has ? s->pages[pageIdx].pitchGrain : -1)
+                           + "/" + juce::String (has ? s->pages[pageIdx].ampGrain : -1));
+
+                // Two ticks of the same knob are two handovers and no reload: the
+                // grain is read where the sound is made - the amplitude side per
+                // sample (UpicEngine.cpp:611-612) - so the second value is already
+                // sounding before a reset could be asked for.
+                bool bothContinuous = (s != nullptr && s->continuous);
+                int continuousTicks = bothContinuous ? 1 : 0;
+                SelfTestAccess::editPageGrain (*mc, 24, 24);
+                const ModelSnapshot* s2 = pub.take();
+                if (s2 == nullptr || ! s2->continuous) bothContinuous = false;
+                else ++continuousTicks;
+                check (bothContinuous
+                           && mc->modelSnapshotPublishCount() == pubs + 2
+                           && s2 != nullptr && pageIdx < s2->pages.size()
+                           && s2->pages[pageIdx].pitchGrain == 24,
+                       "U7d a drag of the grain knobs never reloads the engine",
+                       juce::String (mc->modelSnapshotPublishCount() - pubs)
+                           + " publish(es) across 2 ticks, "
+                           + juce::String (continuousTicks) + " of them continuous");
+            }
+        }
     }
 }
