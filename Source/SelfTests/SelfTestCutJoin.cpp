@@ -54,8 +54,8 @@ namespace
             && closeD (x.pmRatio, y.pmRatio) && closeD (x.pmIndex, y.pmIndex)
             && x.pmIndexEnv == y.pmIndexEnv && closeD (x.pmFeedback, y.pmFeedback)
             && x.pmOps == y.pmOps && closeD (x.pmR2, y.pmR2) && closeD (x.pmR3, y.pmR3)
-            && closeD (x.pmR4, y.pmR4) && closeD (x.pmI2, y.pmI2) && closeD (x.pmI3, y.pmI3)
-            && closeD (x.pmI4, y.pmI4) && x.stepDivisions == y.stepDivisions
+            && closeD (x.pmI2, y.pmI2) && closeD (x.pmI3, y.pmI3)
+            && x.stepDivisions == y.stepDivisions
             && x.amplitudeTableId == y.amplitudeTableId
             && x.modulatorArcId == y.modulatorArcId && x.modTarget == y.modTarget
             && closeD (x.modArcDepth, y.modArcDepth) && x.modAlign == y.modAlign
@@ -217,8 +217,8 @@ void upic::runCutJoinChecks (SelfTest& t)
         original.waveUse = 2; original.modRate = 1.3; original.modDepth = 0.4;
         original.pmRatio = 3.1; original.pmIndex = 2.2; original.pmIndexEnv = 1;
         original.pmFeedback = 0.25; original.pmOps = 4;
-        original.pmR2 = 1.1; original.pmR3 = 4.4; original.pmR4 = 6.6;
-        original.pmI2 = 0.3; original.pmI3 = 0.8; original.pmI4 = 1.2;
+        original.pmR2 = 1.1; original.pmR3 = 4.4;
+        original.pmI2 = 0.3; original.pmI3 = 0.8;
         original.stepDivisions = 12; original.amplitudeTableId = 8;
         original.modulatorArcId = 99; original.modTarget = 1; original.modArcDepth = 0.7;
         original.modAlign = 1; original.channelId = 2; original.space = 3;

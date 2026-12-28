@@ -1423,8 +1423,8 @@ StemExport renderStems(const upic::Page& page, const std::vector<upic::Waveform>
     {
         return a.pmOps == b.pmOps && a.pmRatio == b.pmRatio && a.pmIndex == b.pmIndex
             && a.pmIndexEnv == b.pmIndexEnv && a.pmFeedback == b.pmFeedback
-            && a.pmR2 == b.pmR2 && a.pmR3 == b.pmR3 && a.pmR4 == b.pmR4
-            && a.pmI2 == b.pmI2 && a.pmI3 == b.pmI3 && a.pmI4 == b.pmI4;
+            && a.pmR2 == b.pmR2 && a.pmR3 == b.pmR3
+            && a.pmI2 == b.pmI2 && a.pmI3 == b.pmI3;
     };
     std::vector<upic::Arc> pmVoices;   // one representative per PM voice
     int liveArcs = 0;

@@ -67,8 +67,8 @@ namespace
             && closeD (x.pmRatio, y.pmRatio) && closeD (x.pmIndex, y.pmIndex)
             && x.pmIndexEnv == y.pmIndexEnv && closeD (x.pmFeedback, y.pmFeedback)
             && x.pmOps == y.pmOps && closeD (x.pmR2, y.pmR2) && closeD (x.pmR3, y.pmR3)
-            && closeD (x.pmR4, y.pmR4) && closeD (x.pmI2, y.pmI2) && closeD (x.pmI3, y.pmI3)
-            && closeD (x.pmI4, y.pmI4) && x.stepDivisions == y.stepDivisions
+            && closeD (x.pmI2, y.pmI2) && closeD (x.pmI3, y.pmI3)
+            && x.stepDivisions == y.stepDivisions
             && x.amplitudeTableId == y.amplitudeTableId
             && x.modulatorArcId == y.modulatorArcId && x.modTarget == y.modTarget
             && closeD (x.modArcDepth, y.modArcDepth) && x.modAlign == y.modAlign

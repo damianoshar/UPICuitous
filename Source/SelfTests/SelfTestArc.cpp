@@ -327,8 +327,8 @@ void upic::runArcChecks (upic::SelfTest& t)
         a.waveUse = upic::Arc::waveAlsoFrequency; a.modRate = 3.5; a.modDepth = 0.25;
         a.pmRatio = 3.0; a.pmIndex = 4.5; a.pmIndexEnv = 2; a.pmFeedback = 0.5;
         a.pmOps = 4;
-        a.pmR2 = 1.5; a.pmR3 = 2.5; a.pmR4 = 3.5;
-        a.pmI2 = 4.5; a.pmI3 = 5.5; a.pmI4 = 6.5;
+        a.pmR2 = 1.5; a.pmR3 = 2.5;
+        a.pmI2 = 4.5; a.pmI3 = 5.5;
         a.stepDivisions = 12; a.amplitudeTableId = 2; a.modulatorArcId = 9;
         a.modTarget = 1; a.modArcDepth = 0.75; a.modAlign = 1;
         a.channelId = 3; a.space = 2;
@@ -354,12 +354,10 @@ void upic::runArcChecks (upic::SelfTest& t)
                && back.pmOps == 4,
                "the phase modulator's settings travel with the piece");
         check (std::abs (back.pmR2 - 1.5) < 1e-9
-               && std::abs (back.pmR3 - 2.5) < 1e-9
-               && std::abs (back.pmR4 - 3.5) < 1e-9,
+               && std::abs (back.pmR3 - 2.5) < 1e-9,
                "the phase modulator's ratios travel with the piece");
         check (std::abs (back.pmI2 - 4.5) < 1e-9
-               && std::abs (back.pmI3 - 5.5) < 1e-9
-               && std::abs (back.pmI4 - 6.5) < 1e-9,
+               && std::abs (back.pmI3 - 5.5) < 1e-9,
                "the phase modulator's indices travel with the piece");
         check (back.stepDivisions == 12 && back.amplitudeTableId == 2,
                "the discrete space and the amplitude table travel with the piece");
@@ -376,6 +374,21 @@ void upic::runArcChecks (upic::SelfTest& t)
                "the drawn points travel with the piece");
         check (std::abs (back.points[0].i - 0.5f) < 1e-6f,
                "the pressure travels with the piece");
+    }
+
+    {
+        upic::Arc arc;
+        arc.mode = 3;
+        arc.pmOps = 4;
+        arc.pmR3 = 3.13;
+        const auto expected = encode (arc);
+        auto legacy = encode (arc);
+        legacy.getDynamicObject()->setProperty ("pmR4", 11.25);
+        legacy.getDynamicObject()->setProperty ("pmI4", 7.0);
+        const auto canonical = encode (decode (legacy));
+        check (! canonical.hasProperty ("pmR4") && ! canonical.hasProperty ("pmI4")
+               && juce::JSON::toString (canonical, true) == juce::JSON::toString (expected, true),
+               "Retired PM keys do not alter the canonical four-operator arc");
     }
 
     // --- the codec: the defaults of an arc that is not there --------------

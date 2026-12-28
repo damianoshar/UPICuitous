@@ -43,8 +43,8 @@ namespace upic
         o->setProperty("pmIndex", a.pmIndex);
         o->setProperty("pmIndexEnv", a.pmIndexEnv);
         o->setProperty("pmFeedback", a.pmFeedback);
-        o->setProperty ("pmOps", a.pmOps); o->setProperty ("pmR2", a.pmR2); o->setProperty ("pmR3", a.pmR3); o->setProperty ("pmR4", a.pmR4);
-        o->setProperty ("pmI2", a.pmI2); o->setProperty ("pmI3", a.pmI3); o->setProperty ("pmI4", a.pmI4);
+        o->setProperty ("pmOps", a.pmOps); o->setProperty ("pmR2", a.pmR2); o->setProperty ("pmR3", a.pmR3);
+        o->setProperty ("pmI2", a.pmI2); o->setProperty ("pmI3", a.pmI3);
         o->setProperty("sampleId", a.sampleId);
         o->setProperty("refFreq", a.refFreq);
         // v1.31 (U1): the polyagogy settings travel with the piece
@@ -103,8 +103,9 @@ namespace upic
         a.pmIndexEnv = (int)    v.getProperty("pmIndexEnv", 0);
         a.pmFeedback  = limits::clampFinite((double) v.getProperty("pmFeedback", 0.0), -1.0, 1.0);
         a.pmOps = juce::jlimit (2, 4, (int) v.getProperty ("pmOps", 2));
-        a.pmR2  = limits::clampFinite((double) v.getProperty ("pmR2", 2.0), 0.25, 16.0);  a.pmR3 = limits::clampFinite((double) v.getProperty ("pmR3", 3.0), 0.25, 16.0);  a.pmR4 = limits::clampFinite((double) v.getProperty ("pmR4", 5.0), 0.25, 16.0);
-        a.pmI2  = limits::clampFinite((double) v.getProperty ("pmI2", 1.0), 0.0, 100.0);  a.pmI3 = limits::clampFinite((double) v.getProperty ("pmI3", 1.0), 0.0, 100.0);  a.pmI4 = limits::clampFinite((double) v.getProperty ("pmI4", 1.0), 0.0, 100.0);
+        // Legacy pmR4/pmI4 keys described a fourth modulator and are ignored.
+        a.pmR2  = limits::clampFinite((double) v.getProperty ("pmR2", 2.0), 0.25, 16.0);  a.pmR3 = limits::clampFinite((double) v.getProperty ("pmR3", 3.0), 0.25, 16.0);
+        a.pmI2  = limits::clampFinite((double) v.getProperty ("pmI2", 1.0), 0.0, 100.0);  a.pmI3 = limits::clampFinite((double) v.getProperty ("pmI3", 1.0), 0.0, 100.0);
         a.sampleId = juce::jlimit(1, kMaxSampleSlots, (int) v.getProperty("sampleId", 1));
         a.refFreq = limits::clampFinite((double) v.getProperty("refFreq", 261.63), 20.0, 4000.0);
         // v1.31 (U1): the polyagogy settings (absent in older pieces ->
