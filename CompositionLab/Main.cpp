@@ -430,6 +430,24 @@ public:
                 && quantized.material.events[0].chord.size() == 2
                 && quantized.material.events[1].chord.size() == 1
                 && quantized.material.events[1].startTime == guerrero::RationalBeatTime (2, 1);
+            auto spatialParams = brownianParams;
+            spatialParams["brownianReading"] = GeneratorParam::makeText ("xyz");
+            spatialParams["brownianAnchors"] = GeneratorParam::makeText (
+                "0,0,0; 0,0,1; 0,1,1; 0,1.5,0; 1,2,0");
+            spatialParams["iterations"] = GeneratorParam::makeInteger (0);
+            const auto spatial = brownian (spatialParams);
+            const auto& xyz = spatial.material.events;
+            const bool spatialOk = spatial.success && xyz.size() == 3
+                && xyz[0].pitch->value == 75 && xyz[0].chord.empty()
+                && std::abs (xyz[0].dynamics - 0.8 / 127.0) < 1e-12
+                && xyz[1].pitch->value == 48 && xyz[1].startTime == xyz[0].startTime
+                && xyz[1].chord == std::vector<guerrero::QuarterTonePitch> {{66}}
+                && xyz[1].dynamics == 0.8
+                && xyz[2].pitch->value == 84 && xyz[2].startTime == guerrero::RationalBeatTime (2, 1);
+            if (! spatialOk)
+                std::cout << "FAIL Brownian XYZ dynamics and chord grouping: "
+                          << spatial.error << " (" << xyz.size() << " events)\n";
+            brownianOk = brownianOk && spatialOk;
             brownianParams["brownianAnchors"] = GeneratorParam::makeText ("0,0,0; 1,,2,0");
             const auto invalid = brownian (brownianParams);
             brownianOk = brownianOk && ! invalid.success && invalid.material.empty();
@@ -511,15 +529,18 @@ public:
                 std::cout << "FAIL Brownian voice transfer or multiple-path settings\n";
                 brownianOk = false;
             }
-            const auto pitchReading = panel.setParameterChoice ("brownianReading", "y");
+            const auto spatialReading = panel.setParameterChoice ("brownianReading", "xyz");
             const auto sentHash = panel.previewHashForTest();
+            const auto* spatialPreview = panel.previewEvents();
+            const auto previewCount = spatialPreview != nullptr ? spatialPreview->size() : 0;
             panel.sendToDocumentForTest();
             const auto savedBrownian = guerrero::saveComposition (brownianDocument.composition());
             auto loadedBrownian = savedBrownian.success ? guerrero::loadComposition (savedBrownian.text)
                                                        : guerrero::CompositionLoadResult {};
             GeneratorLabPanel replay;
             replay.setComposition (&loadedBrownian.composition);
-            if (! pitchReading || ! loadedBrownian.success || loadedBrownian.composition.events.size() != 66
+            if (! spatialReading || previewCount == 0 || ! loadedBrownian.success
+                || loadedBrownian.composition.events.size() != previewCount
                 || ! replay.replayPassageForTest (0) || replay.previewHashForTest() != sentHash)
             {
                 std::cout << "FAIL Brownian score and replay: " << panel.statusTextForTest() << ' '
