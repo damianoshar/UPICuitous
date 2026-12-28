@@ -2720,6 +2720,7 @@ public:
             recipe["lsystemMaterialFilter"] = GeneratorParam::makeText ("45");
             const auto object = engine.generate (recipe, 12345);
             ok = ok && object.success && object.material.objectPoints.size() == 2
+                 && object.material.objectMaterials == std::vector<guerrero::MaterialId> {45, 45}
                  && std::abs (object.material.objectPoints.back().y - 0.1) < 1e-10;
             recipe["lsystemMaterialFilter"] = GeneratorParam::makeText ("255");
             const auto empty = engine.generate (recipe, 12345);
@@ -2729,7 +2730,8 @@ public:
                  && empty.error.find ("no L-system segments match") != std::string::npos
                  && ! invalid.success && invalid.error.find ("material IDs") != std::string::npos;
 
-            GeneratorLabPanel panel;
+            auto lab = std::make_unique<CompositionLabComponent>();
+            auto& panel = lab->generatorPanelForTest();
             panel.selectGenerator ("l-system");
             ok = ok && panel.setParameterList ("rules", {})
                  && panel.setParameterText ("axiom", "AD")
@@ -2740,7 +2742,27 @@ public:
                  && panel.setParameterList ("lsystemMaterialFilter", {"67"})
                  && panel.previewEvents() != nullptr && panel.previewEvents()->size() == 1
                  && panel.previewEvents()->front().materialId == 67;
-            std::cout << (ok ? "L-system colours: graft overrides, iteration inheritance and transfer filtering"
+            ok = ok && panel.setParameterList ("lsystemMaterialFilter", {})
+                && panel.setParameterChoice ("lsystemOutput", "point-cloud")
+                && panel.setParameterNumber ("lsystemFillPoints", 1);
+            const auto* colored = panel.preview();
+            ok = ok && colored != nullptr
+                && colored->objectMaterials == std::vector<guerrero::MaterialId> {45, 45, 45, 67, 67, 67}
+                && colored->objectPoints.size() == 6
+                && colored->objectPoints[2].x == colored->objectPoints[3].x
+                && colored->objectPoints[2].y == colored->objectPoints[3].y
+                && colored->objectPoints[2].z == colored->objectPoints[3].z
+                && panel.openObjectForTest();
+            auto& station = lab->stationPanelForTest();
+            station.flushPreviewForTest();
+            const auto* full = station.previewEvents();
+            ok = ok && full != nullptr && full->size() == 6
+                && station.setFilterListsForTest ({}, {"67"});
+            const auto* isolated = station.previewEvents();
+            ok = ok && isolated != nullptr && isolated->size() == 3
+                && std::all_of (isolated->begin(), isolated->end(),
+                                [] (const auto& event) { return event.materialId == 67; });
+            std::cout << (ok ? "L-system colours: graft overrides, iteration inheritance, Station transfer and filtering"
                              : "FAIL L-system graft colours or transfer filter") << '\n';
             setApplicationReturnValue (ok ? 0 : 1);
             quit();
@@ -2838,7 +2860,8 @@ public:
                  && panel.seeGraftForTest (1)
                  && panel.preview() != nullptr && panel.preview()->objectPoints.size() == 6
                  && panel.setParameterText ("axiom", "B")
-                 && panel.preview() != nullptr && panel.preview()->objectPoints.size() == 6;
+                 && panel.preview() != nullptr && panel.preview()->objectPoints.size() == 6
+                 && panel.preview()->objectMaterials == std::vector<guerrero::MaterialId> {9, 9, 9, 9, 17, 17};
 
             const auto raisedCloud = panel.preview() != nullptr ? panel.preview()->objectPoints
                                                                : std::vector<guerrero::geometry::Point3> {};
