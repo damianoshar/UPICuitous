@@ -3591,6 +3591,45 @@ public:
                     std::cout << "FAIL Fractal Scape linked matrix settings or reopen\n";
                 ok = ok && settingsOk;
             }
+            GeneratorLabPanel firstLinkPanel;
+            firstLinkPanel.selectGenerator ("fractal-scape");
+            const juce::StringArray sourceLines {"0.15,0,0.85,1"};
+            bool firstLinkOk = firstLinkPanel.setParameterChoice ("fractalArea", "preserve")
+                && firstLinkPanel.setParameterNumber ("areaRight", 0.5)
+                && firstLinkPanel.setParameterList ("fractalExclusionLines", sourceLines);
+            auto firstLinkView = firstLinkPanel.makeFractalMatrixForTest();
+            if (firstLinkView != nullptr)
+            {
+                firstLinkView->setSize (530, 454);
+                const auto sourceReading = firstLinkPanel.previewHashForTest();
+                const auto now = juce::Time::getCurrentTime();
+                const auto mouse = juce::Desktop::getInstance().getMainMouseSource();
+                const juce::Point<float> point {265.0f, 50.0f};
+                auto* view = firstLinkView.get();
+                view->mouseDown ({mouse, point, juce::ModifierKeys::leftButtonModifier,
+                    1.0f, 0.0f, 0.0f, 0.0f, 0.0f, view, view, now, point, now, 1, false});
+                auto* linkJulia = findLabButton (*view, "Julia at point");
+                auto* back = findLabButton (*view, "Back");
+                firstLinkOk = firstLinkOk && linkJulia != nullptr && linkJulia->isEnabled() && back != nullptr;
+                if (firstLinkOk)
+                {
+                    linkJulia->onClick();
+                    firstLinkOk = firstLinkPanel.getParameterChoiceTextForTest ("mode") == "Julia"
+                        && firstLinkPanel.getParameterChoiceTextForTest ("fractalArea") == "Whole matrix"
+                        && firstLinkPanel.getParameterNumberForTest ("areaRight") == 1.0
+                        && firstLinkPanel.getParameterListForTest ("fractalExclusionLines").isEmpty()
+                        && back->isEnabled();
+                    back->onClick();
+                    firstLinkOk = firstLinkOk && firstLinkPanel.getParameterChoiceTextForTest ("fractalArea") == "Preserve area"
+                        && firstLinkPanel.getParameterListForTest ("fractalExclusionLines") == sourceLines
+                        && firstLinkPanel.previewHashForTest() == sourceReading;
+                }
+            }
+            else
+                firstLinkOk = false;
+            if (! firstLinkOk)
+                std::cout << "FAIL first Julia matrix inherited Mandelbrot area filters\n";
+            ok = ok && firstLinkOk;
             guerrero::Composition transferredScore;
             GeneratorLabPanel settingsPanel;
             settingsPanel.setComposition (&transferredScore);

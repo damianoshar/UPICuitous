@@ -414,6 +414,10 @@ public:
                 next.filterClass = -1;
                 next.filterPalette = -1;
                 next.paletteIds.clear();
+                next.areaMode = "all";
+                next.areaLeft = next.areaLow = 0.0;
+                next.areaRight = next.areaHigh = 1.0;
+                next.exclusionLines.clear();
             }
             next.juliaReal = x;
             next.juliaImag = y;
