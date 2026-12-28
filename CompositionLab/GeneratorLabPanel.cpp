@@ -691,6 +691,7 @@ public:
     {
         model.points.reserve (drawing.segments.size() * 2);
         branches.reserve (drawing.segments.size());
+        dynamics.reserve (drawing.segments.size());
         for (const auto& segment : drawing.segments)
         {
             guerrero::station::StationPoint point;
@@ -700,8 +701,19 @@ public:
             point.position = segment.to;
             model.points.push_back (point);
             branches.push_back (segment.branch);
+            dynamics.push_back (segment.dynamics);
         }
         shape.setSegmentModel (&model);
+        shape.segmentColour = [this] (size_t index)
+        {
+            const auto material = static_cast<int> (model.points[2 * index].materialId);
+            return colourDynamics.getToggleState()
+                ? compositionlab::scoreEventColour (compositionlab::ScoreColourMode::Dynamics,
+                                                     material, 0, 0, dynamics[index], 0, true, {})
+                : compositionlab::materialColour (material);
+        };
+        colourDynamics.onClick = [this] { shape.repaint(); };
+        addChildComponent (colourDynamics);
         coordinates.setTitle ("L-system segment coordinates");
         shape.onSegmentHover = [this] (const auto& hit)
         {
@@ -714,7 +726,8 @@ public:
             coordinates.setText ("X " + juce::String (p.x, 4)
                 + "   Y " + juce::String (p.y, 4) + "   Z " + juce::String (p.z, 4)
                 + "   ·   Branch " + juce::String (static_cast<juce::int64> (branches[hit->index]))
-                + "   ·   Material " + juce::String (static_cast<int> (model.points[2 * hit->index].materialId)),
+                + "   ·   Material " + juce::String (static_cast<int> (model.points[2 * hit->index].materialId))
+                + "   ·   Level " + juce::String (dynamics[hit->index], 3),
                 juce::dontSendNotification);
         };
         addChildComponent (coordinates);
@@ -770,6 +783,8 @@ public:
         plane.setBounds (controls.removeFromLeft (76));
         controls.removeFromLeft (8);
         resetView.setBounds (controls.removeFromLeft (104));
+        controls.removeFromLeft (8);
+        colourDynamics.setBounds (controls.removeFromLeft (148));
         summary.setBounds (bounds.removeFromBottom (25));
         coordinates.setBounds (bounds.removeFromBottom (24));
         shape.setBounds (bounds);
@@ -791,6 +806,7 @@ private:
         shape.setVisible (drawing);
         plane.setVisible (drawing);
         resetView.setVisible (drawing);
+        colourDynamics.setVisible (drawing);
         coordinates.setVisible (drawing);
         coordinates.setText ({}, juce::dontSendNotification);
         expandedText.setVisible (! drawing);
@@ -798,10 +814,12 @@ private:
 
     guerrero::station::StationModel model;
     std::vector<std::int64_t> branches;
+    std::vector<double> dynamics;
     Station3DView shape;
     juce::TextEditor expandedText;
     juce::ComboBox viewChoice, plane;
     juce::TextButton resetView {"Reset view"};
+    juce::ToggleButton colourDynamics {"Colour dynamics"};
     juce::Label summary;
     juce::Label coordinates;
 };

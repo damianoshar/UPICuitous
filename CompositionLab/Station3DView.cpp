@@ -295,7 +295,8 @@ void Station3DView::paint (juce::Graphics& g)
         {
             const auto& from = model->points[i - 1];
             const auto& to = model->points[i];
-            g.setColour (compositionlab::materialColour (static_cast<int> (from.materialId)));
+            g.setColour (segmentColour ? segmentColour (i / 2)
+                                       : compositionlab::materialColour (static_cast<int> (from.materialId)));
             g.drawLine ({projectedPoint (frame, from.position), projectedPoint (frame, to.position)}, 1.5f);
         }
         return;

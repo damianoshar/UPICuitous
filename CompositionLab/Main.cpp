@@ -2379,11 +2379,15 @@ public:
                 {"rules", GeneratorParam::makeText ("")},
                 {"axiom", GeneratorParam::makeText ("FfF")},
                 {"globalRotateX", GeneratorParam::makeNumber (90)},
+                {"lsystemDynamicsZ", GeneratorParam::makeBoolean (true)},
                 {"lsystemFillPoints", GeneratorParam::makeInteger (2)}
             }, 0, drawing);
             bool drawingOk = drawingError.empty() && drawing.segments.size() == 2
                 && std::abs (drawing.segments[0].to.z - 0.1) < 1e-10
-                && std::abs (drawing.segments[1].from.z - 0.2) < 1e-10;
+                && std::abs (drawing.segments[1].from.z - 0.2) < 1e-10
+                && std::abs (drawing.segments[0].dynamics - 1.0 / 6) < 1e-10
+                && std::abs (drawing.segments[1].dynamics - 5.0 / 6) < 1e-10
+                && panel.setParameterBoolean ("lsystemDynamicsZ", true);
             const auto previewHash = panel.previewHashForTest();
             for (auto* child : panel.getChildren())
                 if (auto* button = dynamic_cast<juce::TextButton*> (child);
@@ -2399,6 +2403,7 @@ public:
                 juce::ComboBox* plane = nullptr;
                 juce::TextEditor* text = nullptr;
                 juce::Label* coordinates = nullptr;
+                juce::ToggleButton* colourDynamics = nullptr;
                 for (auto* child : dialog->getContentComponent()->getChildren())
                 {
                     if (auto* stationView = dynamic_cast<Station3DView*> (child)) shape = stationView;
@@ -2408,12 +2413,15 @@ public:
                         if (box->getTitle() == "L-system drawing plane") plane = box;
                     }
                     if (auto* editor = dynamic_cast<juce::TextEditor*> (child)) text = editor;
+                    if (auto* toggle = dynamic_cast<juce::ToggleButton*> (child);
+                        toggle != nullptr && toggle->getButtonText() == "Colour dynamics")
+                        colourDynamics = toggle;
                     if (auto* label = dynamic_cast<juce::Label*> (child);
                         label != nullptr && label->getTitle() == "L-system segment coordinates")
                         coordinates = label;
                 }
                 drawingOk = drawingOk && shape != nullptr && plane != nullptr && choice != nullptr
-                    && text != nullptr && coordinates != nullptr;
+                    && text != nullptr && coordinates != nullptr && colourDynamics != nullptr;
                 if (drawingOk)
                 {
                     plane->setSelectedId (2, juce::sendNotificationSync);
@@ -2426,6 +2434,15 @@ public:
                     drawingOk = shape->isVisible() && ! text->isVisible()
                         && shape->getAxisView() == Station3DView::AxisView::XZ
                         && inkAt (0.05) == inkAt (0.25) && inkAt (0.05) != inkAt (0.15);
+                    colourDynamics->setToggleState (true, juce::sendNotificationSync);
+                    const auto coloured = shape->createComponentSnapshot (shape->getLocalBounds());
+                    const auto levelAt = [&] (double z)
+                    {
+                        const auto pixel = shape->projectPointForTest ({0.0, 0.0, z}).roundToInt();
+                        return coloured.getPixelAt (pixel.x, pixel.y);
+                    };
+                    drawingOk = drawingOk && levelAt (0.05) != levelAt (0.25)
+                        && levelAt (0.15) == inkAt (0.15);
                     const auto hover = [&] (double z)
                     {
                         const auto pixel = shape->projectPointForTest ({0.0, 0.0, z});
@@ -2437,6 +2454,7 @@ public:
                     const auto first = hover (0.05);
                     drawingOk = drawingOk && first.contains ("Z 0.0500")
                         && first.contains ("Branch 0") && first.contains ("Material 0")
+                        && first.contains ("Level 0.167")
                         && hover (0.15).isEmpty();
                     shape->setZoom (1.5);
                     shape->setPan ({10.0f, 4.0f});
@@ -2450,6 +2468,7 @@ public:
             if (! drawingOk || panel.previewHashForTest() != previewHash)
                 std::cout << "FAIL L-system work view, coordinates, silent gap or expanded text\n";
             ok = ok && drawingOk && panel.previewHashForTest() == previewHash;
+            ok = panel.setParameterBoolean ("lsystemDynamicsZ", false) && ok;
 
             Station3DPanel station;
             int transferred = 0;
