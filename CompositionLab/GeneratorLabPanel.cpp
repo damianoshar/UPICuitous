@@ -2482,6 +2482,9 @@ GeneratorLabPanel::GeneratorLabPanel()
     addChildComponent (openObjectButton);
     openObjectButton.onClick = [this] { openObject(); };
     openObjectButton.setTooltip ("Load this point cloud into the 3D Station");
+    brownianModelFileButton.onClick = [this] { chooseBrownianModel(); };
+    brownianModelFileButton.setTooltip ("Import ordered XYZ coordinates as an editable Brownian model");
+    addChildComponent (brownianModelFileButton);
     resetMandelbulbButton.onClick = [this] { resetMandelbulbSettings(); };
     resetMandelbulbButton.setTooltip ("Restore the Mandelbulb bounds, escape and sampling settings");
     addChildComponent (resetMandelbulbButton);
@@ -2878,6 +2881,7 @@ void GeneratorLabPanel::rebuildForGenerator()
     grammarReport.setVisible (lSystem);
     const bool imageContours = selectedId() == "image-contours";
     const bool brownian = selectedId() == "brownian-3d";
+    brownianModelFileButton.setVisible (brownian);
     const bool producesObjects = lSystem || imageContours || brownian
         || selectedId() == "fractal-scape" || selectedId() == "chaos-game";
     saveObjectButton.setVisible (producesObjects);
@@ -3391,7 +3395,10 @@ void GeneratorLabPanel::resized()
         if (selectedId() == "brownian-3d")
         {
             area.removeFromTop (4);
-            generatorSettingsButton.setBounds (area.removeFromTop (26).removeFromLeft (104));
+            auto modelRow = area.removeFromTop (26);
+            generatorSettingsButton.setBounds (modelRow.removeFromLeft (104));
+            modelRow.removeFromLeft (4);
+            brownianModelFileButton.setBounds (modelRow.removeFromLeft (136));
         }
         area.removeFromTop (4);
     }
@@ -3720,6 +3727,57 @@ void GeneratorLabPanel::captureBrownianScoreModel()
 
     if (setParameterList ("brownianAnchors", splitListItems (juce::String (model), ';'), false))
         refreshPreviewNow();
+}
+
+void GeneratorLabPanel::chooseBrownianModel()
+{
+    fileChooser = std::make_unique<juce::FileChooser> (
+        "Import Brownian model points", juce::File(), "*.obj;*.ply;*.xyz;*.txt");
+    const auto safe = juce::Component::SafePointer<GeneratorLabPanel> (this);
+    fileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+        [safe] (const juce::FileChooser& chooser)
+        {
+            if (safe != nullptr && chooser.getResult() != juce::File())
+                safe->loadBrownianModel (chooser.getResult());
+        });
+}
+
+bool GeneratorLabPanel::loadBrownianModel (const juce::File& file)
+{
+    if (selectedId() != "brownian-3d")
+        return false;
+    const auto fail = [this] (const juce::String& error)
+    {
+        status.setText ("Model import failed: " + error, juce::dontSendNotification);
+        return false;
+    };
+    if (! file.hasFileExtension ("obj;ply;xyz;txt"))
+        return fail ("Choose OBJ, ASCII PLY or OpenMusic XYZ points.");
+    juce::FileInputStream input (file);
+    if (! input.openedOk())
+        return fail ("Could not open " + file.getFileName());
+    juce::MemoryBlock bytes;
+    constexpr auto maxFileBytes = guerrero::geometry::kMaxOpenMusicPointBytes;
+    input.readIntoMemoryBlock (bytes, maxFileBytes + 1);
+    if (bytes.getSize() == 0 || bytes.getSize() > maxFileBytes)
+        return fail ("The file is empty or exceeds 4 MiB.");
+
+    const std::string text (static_cast<const char*> (bytes.getData()), bytes.getSize());
+    std::vector<guerrero::geometry::Point3> points;
+    std::string error;
+    const bool parsed = file.hasFileExtension ("obj") ? guerrero::geometry::parseObjPoints (text, points, error)
+                      : file.hasFileExtension ("ply") ? guerrero::geometry::parsePlyPoints (text, points, error)
+                                                       : guerrero::geometry::parseOpenMusicPoints (text, points, error);
+    if (! parsed)
+        return fail (juce::String (error));
+    std::string model;
+    error = guerrero::generator::captureBrownianPointCloud (points, model);
+    if (! error.empty())
+        return fail (juce::String (error));
+    if (! setParameterList ("brownianAnchors", splitListItems (juce::String (model), ';'), false))
+        return false;
+    refreshPreviewNow();
+    return true;
 }
 
 bool GeneratorLabPanel::seeGraft (size_t slot)
@@ -4569,7 +4627,8 @@ namespace
 size_t settingsSizeLimit (const std::string& id)
 {
     if (id == "l-system") return 4 * 1024 * 1024;
-    if (id == "fractal-scape" || id == "brownian-3d") return 65536;
+    if (id == "fractal-scape") return 65536;
+    if (id == "brownian-3d") return guerrero::generator::kMaxBrownianModelBytes + 65536;
     if (id == "image-contours") return 4 * ((guerrero::image::kMaxPgmFileBytes + 2) / 3) + 65536;
     return 0;
 }

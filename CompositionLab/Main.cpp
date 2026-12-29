@@ -597,15 +597,47 @@ public:
                     && shape->objectVoices == std::vector<guerrero::VoiceId> {205, 205, 205}
                     && brownianDocument.identity() == priorScore && lab->selectEventInScoreForTest (true, 0);
                 fromScore->onClick();
-                captureOk = captureOk && panel.statusTextForTest().contains ("2–16 points")
+                captureOk = captureOk && panel.statusTextForTest().contains ("at least two points")
                     && panel.getParameterListForTest ("brownianAnchors") == anchors;
             }
             if (! captureOk)
                 std::cout << "FAIL Brownian score selection capture: " << panel.statusTextForTest() << '\n';
             brownianOk = brownianOk && captureOk;
+            using namespace guerrero::geometry;
+            std::vector<Point3> modelPath;
+            for (int i = 0; i < 18; ++i)
+                modelPath.push_back ({(17 - i) / 8.0, i / 4.0, 0.125});
+            bool modelFilesOk = panel.setParameterNumber ("voice", 7);
+            for (const auto* suffix : {".obj", ".ply", ".xyz"})
+            {
+                juce::TemporaryFile input (suffix);
+                const auto file = input.getFile();
+                const auto text = file.hasFileExtension ("obj") ? writeObjPoints (modelPath)
+                                : file.hasFileExtension ("ply") ? writePlyPoints (modelPath)
+                                                                : writeOpenMusicPoints (modelPath);
+                modelFilesOk = modelFilesOk && file.replaceWithText (juce::String (text))
+                    && panel.loadBrownianModelForTest (file);
+                const auto* shape = panel.preview();
+                modelFilesOk = modelFilesOk && shape != nullptr && shape->objectPoints.size() == modelPath.size()
+                    && std::equal (modelPath.begin(), modelPath.end(), shape->objectPoints.begin(), [] (auto a, auto b)
+                                   { return a.x == b.x && a.y == b.y && a.z == b.z; })
+                    && shape->objectVoices == std::vector<guerrero::VoiceId> (modelPath.size(), 7);
+            }
+            juce::TemporaryFile invalidModel (".xyz");
+            const auto imported = panel.getParameterListForTest ("brownianAnchors");
+            modelFilesOk = modelFilesOk && invalidModel.getFile().replaceWithText ("((0 0 0) (10001 1 1))")
+                && ! panel.loadBrownianModelForTest (invalidModel.getFile())
+                && panel.getParameterListForTest ("brownianAnchors") == imported
+                && panel.saveGeneratorSettingsForTest (brownianRecipe.getFile())
+                && panel.setParameterList ("brownianAnchors", {"0,0,0", "1,1,1"})
+                && panel.loadGeneratorSettingsForTest (brownianRecipe.getFile())
+                && panel.getParameterListForTest ("brownianAnchors") == imported;
+            if (! modelFilesOk)
+                std::cout << "FAIL Brownian 3D model file workflow: " << panel.statusTextForTest() << '\n';
+            brownianOk = brownianOk && modelFilesOk;
             if (! brownianOk)
                 ++failures;
-            std::cout << (brownianOk ? "3D Brownian: score selection capture, independent paths, readings, replay and Station transfer"
+            std::cout << (brownianOk ? "3D Brownian: score and file model input, independent paths, readings, replay and Station transfer"
                                     : "FAIL 3D Brownian generator or Lab workflow") << '\n';
             if (failures > 0)
                 setApplicationReturnValue (1);

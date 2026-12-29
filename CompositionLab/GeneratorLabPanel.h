@@ -71,6 +71,7 @@ public:
     juce::String statusTextForTest() const { return status.getText(); }
     bool saveObjectForTest (const juce::File& file) { return saveObject (file); }
     bool openObjectForTest() { return openObject(); }
+    bool loadBrownianModelForTest (const juce::File& file) { return loadBrownianModel (file); }
     bool pickElementForTest (int atomicNumber) { return pickElement (atomicNumber); }
     bool addToMosaicForTest (std::optional<guerrero::MaterialId> colour = {}) { return addToMosaic (colour); }
     bool seeMosaicForTest() { return seeMosaic(); }
@@ -173,6 +174,8 @@ private:
     bool storeCapturedGraft (size_t slot, const std::string& text);
     void captureScoreSeeds();
     void captureBrownianScoreModel();
+    void chooseBrownianModel();
+    bool loadBrownianModel (const juce::File& file);
     bool seeGraft (size_t slot);
     bool addGrammarModel();
     bool loadGrammarModel (size_t index);
@@ -279,6 +282,7 @@ private:
     juce::TextButton clearTerritoryEditsButton {"Clear territory edits"};
     juce::TextButton undoTerritoryEditButton {"Undo territory edit"};
     juce::TextButton openObjectButton {"Open in 3D Station"};
+    juce::TextButton brownianModelFileButton {"From 3D file..."};
     juce::TextButton resetMandelbulbButton {"3D defaults"};
     juce::TextButton elementsButton {"Periodic table..."};
     juce::TextButton spectrumButton {"Spectrum..."};
