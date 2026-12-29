@@ -1388,7 +1388,11 @@ public:
         const auto fit = params.find (layer == Cantor::Layer::Dynamics ? "cantorDynamicsFit" : "cantorFit");
         const bool diagonal = fit != params.end() && fit->second.text == "diagonal";
         const auto rotation = params.find (layer == Cantor::Layer::Dynamics ? "cantorDynamicsGlobalRotation" : "cantorGlobalRotation");
-        const bool fitGeometry = diagonal || (rotation != params.end() && rotation->second.number != 0.0);
+        const auto scaleX = params.find (layer == Cantor::Layer::Dynamics ? "cantorDynamicsScaleX" : "cantorScaleX");
+        const auto scaleY = params.find (layer == Cantor::Layer::Dynamics ? "cantorDynamicsScaleY" : "cantorScaleY");
+        const bool fitGeometry = diagonal || (rotation != params.end() && rotation->second.number != 0.0)
+            || (scaleX != params.end() && scaleX->second.number != 1.0)
+            || (scaleY != params.end() && scaleY->second.number != 1.0);
         double minX = 0.0, maxX = 1.0, minY = 0.0, maxY = 1.0;
         if (fitGeometry)
         {
