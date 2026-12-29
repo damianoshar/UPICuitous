@@ -442,6 +442,23 @@ public:
             if (! contractionOk)
                 std::cout << "FAIL Brownian endpoint contraction and midpoint preservation\n";
             brownianOk = brownianOk && contractionOk;
+            auto arcParams = brownianParams;
+            arcParams["brownianArcHeight"] = GeneratorParam::makeNumber (-2);
+            arcParams["brownianArcAxis"] = GeneratorParam::makeText ("z");
+            const auto broadArc = brownian (arcParams);
+            arcParams["brownianArcScope"] = GeneratorParam::makeText ("segments");
+            const auto localArcs = brownian (arcParams);
+            const auto& broad = broadArc.material.objectPoints;
+            const auto& local = localArcs.material.objectPoints;
+            const auto& original = fixed.material.objectPoints;
+            const bool arcsOk = broadArc.success && localArcs.success && broad.size() == 5 && local.size() == 5
+                && original.size() == 5 && broad.front().z == original.front().z && broad.back().z == original.back().z
+                && broad[2].z == original[2].z - 2 && local[2].z == original[2].z
+                && broad[1].z == original[1].z - 1.5 && local[1].z == original[1].z - 2
+                && broad[1].x == original[1].x && local[1].y == original[1].y;
+            if (! arcsOk)
+                std::cout << "FAIL Brownian voice and model-segment arcs\n";
+            brownianOk = brownianOk && arcsOk;
             brownianParams["brownianSigma"] = GeneratorParam::makeNumber (0);
             brownianParams["brownianReading"] = GeneratorParam::makeText ("y");
             const auto ordered = brownian (brownianParams);
