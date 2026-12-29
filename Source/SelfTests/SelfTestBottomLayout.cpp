@@ -84,9 +84,14 @@ void upic::runBottomLayoutCharacterizationChecks (upic::SelfTest& t)
     auto mcHolder = std::make_unique<MainComponent> (true);
     auto& mc = *mcHolder;
     mc.setSize (1280, 800);
-    check (mc.loadFromVar (juce::JSON::parse (piece)),
+    // U7m: the load and the count are sequenced, not raced - check()'s three arguments
+    // have unspecified evaluation order, and a detail built inline read the model before
+    // the load had run (it printed 1 page(s) over a two-page piece).
+    const bool loaded = mc.loadFromVar (juce::JSON::parse (piece));
+    const int pageCount = SelfTestAccess::pageCount (mc);
+    check (loaded,
            "R1.2 the bottom layout's piece loads",
-           juce::String (SelfTestAccess::pageCount (mc)) + " page(s)");
+           juce::String (pageCount) + " page(s)");
 
     // --- every viewport: the panels tile the window -------------------------
     for (const auto& vp : kBottomViewports)
