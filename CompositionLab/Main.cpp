@@ -3622,6 +3622,28 @@ public:
             chordVoicesOk = chordVoicesOk && legacyGraft.success && legacyGraft.material.events.size() == 3
                 && std::all_of (legacyGraft.material.events.begin(), legacyGraft.material.events.end(),
                                 [] (const auto& note) { return note.chord.empty(); });
+            auto middle = source.events.front();
+            middle.duration = {1, 1};
+            middle.chord.clear();
+            auto rest = source.events[1];
+            rest.startTime = {0, 1};
+            rest.duration = {1, 1};
+            auto tail = rest;
+            tail.startTime = {2, 1};
+            tail.duration = {2, 1};
+            std::string spacedGraft;
+            const bool capturedSilence = LSystemGenerator::captureScoreGraft ({rest, middle, tail}, spacedGraft).empty();
+            triadRecipe["graftB"] = GeneratorParam::makeText (spacedGraft);
+            const auto spaced = LSystemGenerator().generate (triadRecipe, 12345);
+            triadRecipe["lsystemOutput"] = GeneratorParam::makeText ("point-cloud");
+            const auto spacedCloud = LSystemGenerator().generate (triadRecipe, 12345);
+            const bool silenceOk = capturedSilence && spaced.success && spaced.material.events.size() == 1
+                && spaced.material.events[0].startTime == RationalBeatTime (1, 1)
+                && spaced.material.events[0].duration == RationalBeatTime (1, 1)
+                && spacedCloud.success && spacedCloud.material.objectPoints.size() == 2;
+            if (! silenceOk)
+                std::cout << "FAIL leading and trailing graft silence\n";
+            ok = ok && silenceOk;
             if (! chordVoicesOk)
                 std::cout << "FAIL captured chord allocation or legacy graft replay\n";
             ok = ok && chordVoicesOk;
