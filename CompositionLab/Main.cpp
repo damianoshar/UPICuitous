@@ -8927,6 +8927,30 @@ private:
         if (! articulationOk)
             std::cout << "FAIL written articulation selection, rendering, interchange or undo\n";
         ok = ok && articulationOk;
+        score.events[0].materialId = 23;
+        score.events[1].materialId = 7;
+        score.secondLayer[0].materialId = 23;
+        document.setComposition (score);
+        const auto uneditedMaterialScore = document.identity();
+        bool scopeOk = lab->selectEventInScoreForTest (false, 0)
+            && lab->selectEventInScoreForTest (false, 1, true)
+            && lab->selectEventInScoreForTest (true, 0, true)
+            && lab->editSelectedDynamicsForTest (std::nullopt, WrittenDynamic::Automatic, 23)
+            && document.identity() == uneditedMaterialScore
+            && lab->editSelectedDynamicsForTest (0.87, WrittenDynamic::Automatic, 23)
+            && document.composition().events[0].dynamics == 0.87
+            && document.composition().events[1].dynamics == 0.26
+            && document.composition().secondLayer[0].dynamics == 0.87
+            && lab->toggleSelectedArticulationForTest (Articulation::Tenuto, 23)
+            && document.composition().events[0].hasWrittenArticulation (Articulation::Tenuto)
+            && ! document.composition().events[1].hasWrittenArticulation (Articulation::Tenuto)
+            && document.composition().secondLayer[0].hasWrittenArticulation (Articulation::Tenuto);
+        lab->undoDocument();
+        lab->undoDocument();
+        scopeOk = scopeOk && document.identity() == uneditedMaterialScore;
+        if (! scopeOk)
+            std::cout << "FAIL material-scoped dynamics and articulation edits\n";
+        ok = ok && scopeOk;
         std::cout << (ok ? "Dynamics: palette, repeated marks by voice and layer, unchanged MIDI after cleanup, and undo"
                          : "FAIL selection dynamics palette or repeated markings") << '\n';
         return ok;

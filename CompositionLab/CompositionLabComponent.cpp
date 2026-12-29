@@ -4416,14 +4416,39 @@ bool CompositionLabComponent::setSelectedMaterial (const juce::String& text)
     return true;
 }
 
-void CompositionLabComponent::showDynamicsEditor()
+void CompositionLabComponent::showDynamicsEditor (std::optional<guerrero::MaterialId> material)
 {
     if (! hasComposition() || ! scoreView.hasSelection())
         return;
     constexpr std::array<double, 9> levels {0.05, 0.15, 0.25, 0.36, 0.50, 0.65, 0.77, 0.87, 0.96};
     constexpr int writtenOffset = (int) levels.size();
     constexpr int removeRepeats = writtenOffset + (int) guerrero::kWrittenDynamicNames.size();
+    constexpr int firstArticulation = removeRepeats + 1;
+    constexpr int firstMaterial = firstArticulation + (int) std::size (guerrero::kWrittenArticulations);
     juce::PopupMenu menu;
+    auto selected = selectedScoreEvents();
+    std::vector<guerrero::MaterialId> materials;
+    if (material)
+    {
+        menu.addSectionHeader ("Material " + juce::String (*material));
+        selected.erase (std::remove_if (selected.begin(), selected.end(),
+                                         [material] (const auto& event) { return event.materialId != *material; }),
+                        selected.end());
+    }
+    else
+    {
+        std::set<guerrero::MaterialId> ids;
+        for (const auto& event : selected)
+            if (event.pitch)
+                ids.insert (event.materialId);
+        materials.assign (ids.begin(), ids.end());
+        juce::PopupMenu byMaterial;
+        int id = firstMaterial;
+        for (const auto value : materials)
+            byMaterial.addItem (id++, "Material " + juce::String (value));
+        menu.addSubMenu ("By material", byMaterial, ! materials.empty());
+        menu.addSeparator();
+    }
     for (size_t i = 0; i < levels.size(); ++i)
         menu.addItem ((int) i + 1, guerrero::dynamicMarkName (levels[i]));
     menu.addItem (writtenOffset + 1, "ffff");
@@ -4432,8 +4457,6 @@ void CompositionLabComponent::showDynamicsEditor()
         accents.addItem (writtenOffset + (int) i, guerrero::kWrittenDynamicNames[i]);
     menu.addSubMenu ("Sforzando markings", accents);
     juce::PopupMenu articulationMenu;
-    constexpr int firstArticulation = removeRepeats + 1;
-    const auto selected = selectedScoreEvents();
     const bool hasPitchedSelection = std::any_of (selected.begin(), selected.end(),
                                                 [] (const auto& event) { return ! event.isRest(); });
     int itemId = firstArticulation;
@@ -4451,27 +4474,30 @@ void CompositionLabComponent::showDynamicsEditor()
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&editDynamicsButton),
         [safe = juce::Component::SafePointer<CompositionLabComponent> (this), owner = document,
          revision = document->revision(), selection = scoreView.selectedEvents(), levels, removeRepeats,
-         writtenOffset, firstArticulation] (int item)
+         writtenOffset, firstArticulation, firstMaterial, material, materials = std::move (materials)] (int item)
         {
             if (item == 0 || safe == nullptr || safe->document != owner || owner->revision() != revision
                 || safe->scoreView.selectedEvents() != selection)
                 return;
-            if (item >= firstArticulation)
-                safe->toggleSelectedArticulation (guerrero::kWrittenArticulations[item - firstArticulation].mark);
+            if (item >= firstMaterial)
+                safe->showDynamicsEditor (materials[(size_t) (item - firstMaterial)]);
+            else if (item >= firstArticulation)
+                safe->toggleSelectedArticulation (guerrero::kWrittenArticulations[item - firstArticulation].mark, material);
             else if (item == removeRepeats)
-                safe->editSelectedDynamics (std::nullopt);
+                safe->editSelectedDynamics (std::nullopt, guerrero::WrittenDynamic::Automatic, material);
             else if (item <= writtenOffset)
-                safe->editSelectedDynamics (levels[(size_t) item - 1]);
+                safe->editSelectedDynamics (levels[(size_t) item - 1], guerrero::WrittenDynamic::Automatic, material);
             else
             {
                 const auto mark = static_cast<guerrero::WrittenDynamic> (item - writtenOffset);
                 safe->editSelectedDynamics (mark == guerrero::WrittenDynamic::Ffff ? std::optional<double> (1.0)
-                                                                                  : std::nullopt, mark);
+                                                                                  : std::nullopt, mark, material);
             }
         });
 }
 
-bool CompositionLabComponent::editSelectedDynamics (std::optional<double> level, guerrero::WrittenDynamic written)
+bool CompositionLabComponent::editSelectedDynamics (std::optional<double> level, guerrero::WrittenDynamic written,
+                                                     std::optional<guerrero::MaterialId> material)
 {
     if (! hasComposition() || ! scoreView.hasSelection()
         || (level && ! (0.0 <= *level && *level <= 1.0)))
@@ -4479,12 +4505,16 @@ bool CompositionLabComponent::editSelectedDynamics (std::optional<double> level,
     std::set<guerrero::EventId> firstIds, secondIds;
     for (const auto& ref : scoreView.selectedEvents())
         (ref.secondLayer ? secondIds : firstIds).insert (ref.id);
+    const auto targeted = [material] (const auto& event, const auto& ids)
+    {
+        return ids.count (event.id) != 0 && (! material || event.materialId == *material);
+    };
 
     size_t changed = 0;
     const auto setLevel = [&] (auto& events, const auto& ids)
     {
         for (auto& event : events)
-            if (event.pitch && ! event.isGraceNote() && ids.count (event.id) != 0
+            if (event.pitch && ! event.isGraceNote() && targeted (event, ids)
                 && ((level && event.dynamics != *level) || ! event.hasDynamicMark() || event.writtenDynamic() != written))
             {
                 if (level)
@@ -4529,10 +4559,10 @@ bool CompositionLabComponent::editSelectedDynamics (std::optional<double> level,
             {
                 bool alreadyWritten = mark == previous || std::any_of (first, end, [&] (const auto* event)
                 {
-                    return ids.count (event->id) == 0;
+                    return ! targeted (*event, ids);
                 });
                 for (auto it = first; it != end; ++it)
-                    if (ids.count ((*it)->id) != 0)
+                    if (targeted (**it, ids))
                     {
                         if (alreadyWritten)
                         {
@@ -4571,7 +4601,8 @@ bool CompositionLabComponent::editSelectedDynamics (std::optional<double> level,
     return true;
 }
 
-bool CompositionLabComponent::toggleSelectedArticulation (guerrero::WrittenArticulation mark)
+bool CompositionLabComponent::toggleSelectedArticulation (guerrero::WrittenArticulation mark,
+                                                         std::optional<guerrero::MaterialId> material)
 {
     const auto references = scoreView.selectedEvents();
     if (! hasComposition() || references.empty())
@@ -4585,7 +4616,8 @@ bool CompositionLabComponent::toggleSelectedArticulation (guerrero::WrittenArtic
     const auto collect = [&] (auto& events, bool secondLayer)
     {
         for (auto& event : events)
-            if (event.pitch && ids.count ({secondLayer, event.id}) != 0)
+            if (event.pitch && ids.count ({secondLayer, event.id}) != 0
+                && (! material || event.materialId == *material))
                 selected.push_back (&event);
     };
     collect (composition.events, false);

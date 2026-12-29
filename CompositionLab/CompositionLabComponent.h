@@ -319,10 +319,12 @@ public:
     }
     bool setSelectedMaterialForTest (const juce::String& text) { return setSelectedMaterial (text); }
     bool editSelectedDynamicsForTest (std::optional<double> level,
-                                      guerrero::WrittenDynamic written = guerrero::WrittenDynamic::Automatic)
-    { return editSelectedDynamics (level, written); }
-    bool toggleSelectedArticulationForTest (guerrero::WrittenArticulation mark)
-    { return toggleSelectedArticulation (mark); }
+                                      guerrero::WrittenDynamic written = guerrero::WrittenDynamic::Automatic,
+                                      std::optional<guerrero::MaterialId> material = std::nullopt)
+    { return editSelectedDynamics (level, written, material); }
+    bool toggleSelectedArticulationForTest (guerrero::WrittenArticulation mark,
+                                           std::optional<guerrero::MaterialId> material = std::nullopt)
+    { return toggleSelectedArticulation (mark, material); }
     bool saveScoreSystem (guerrero::ScoreSystem system);
     void selectScoreSystem (std::uint32_t id);
     juce::String compositionData() const;
@@ -363,10 +365,12 @@ private:
     bool setScoreFilters (const juce::String& voices, const juce::String& materials);
     void showMaterialEditor();
     bool setSelectedMaterial (const juce::String& text);
-    void showDynamicsEditor();
+    void showDynamicsEditor (std::optional<guerrero::MaterialId> material = std::nullopt);
     bool editSelectedDynamics (std::optional<double> level,
-                               guerrero::WrittenDynamic written = guerrero::WrittenDynamic::Automatic);
-    bool toggleSelectedArticulation (guerrero::WrittenArticulation mark);
+                               guerrero::WrittenDynamic written = guerrero::WrittenDynamic::Automatic,
+                               std::optional<guerrero::MaterialId> material = std::nullopt);
+    bool toggleSelectedArticulation (guerrero::WrittenArticulation mark,
+                                     std::optional<guerrero::MaterialId> material = std::nullopt);
     bool setVoiceInstruments (const juce::String& text);
     void redrawScore (bool pitches);
     void refreshMeasureBoxes();
