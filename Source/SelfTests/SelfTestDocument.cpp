@@ -352,9 +352,9 @@ void upic::runDocumentCharacterizationChecks (upic::SelfTest& t)
 
     // --- U7i: an empty slot's settings ---------------------------------------
     // The slot's Ref, its level and its direction change the sound, and the codec
-    // writes them (SampleCodec.h:97-114) - but the bank was written through
-    // through `if (s.loaded())` (PieceCodec.h:563-564), so a slot with no audio had no
-    // entry to write them in.
+    // writes them (SampleCodec.h:98 and :144) - but the bank was written through
+    // `if (s.loaded())` (PieceCodec.h:563-564), so a slot with no audio had no entry to
+    // write them in.
     // Every round trip - save and reopen, undo, redo, the recovery snapshot - gave
     // such a slot back default-built, with kDefaultRefFreq 261.63 where the user had
     // put another number, and with no message. U7h's own undo row measured it

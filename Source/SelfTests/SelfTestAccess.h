@@ -1710,6 +1710,21 @@ static void closeAmpTableEditor (MainComponent& mc)           { mc.closeAmpTable
     // tab toggles write (setMaterial at MainComponentControls.cpp:2747-2750), not the
     // toggle - the rows are about the handler, and a click here would test the shell.
     static void setDrawMatMode (MainComponent& mc, int mode) { mc.drawMatMode = mode; }
+    // U7j: the tab strip itself. setMaterial writes the flag and the score's layer in one
+    // call (MainComponentInput.cpp:321-323), so a row that wants the Sample tab has to take
+    // the pairing with it. Setting the flag alone - what sampleMaterialMode does, and what
+    // the U7h rows had to correct on the next line - is a state the tabs cannot produce,
+    // and it is the state the U7j booking was read out of.
+    static void clickSampleTab (MainComponent& mc)
+    {
+        if (mc.matSampleTog.onClick) mc.matSampleTog.onClick();
+    }
+    static void clickOscTab (MainComponent& mc)
+    {
+        if (mc.matOscTog.onClick) mc.matOscTog.onClick();
+    }
+    static int scoreLayerOf (MainComponent& mc)         { return mc.score.getLayer(); }
+    static int drawMatModeOf (const MainComponent& mc)  { return mc.drawMatMode; }
     // The history's own door, for the row that asks whether a PM edit can be
     // taken back at all.
     static void undoPiece (MainComponent& mc)            { mc.undo(); }

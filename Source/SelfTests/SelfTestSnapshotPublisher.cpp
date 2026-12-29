@@ -1373,12 +1373,13 @@ void upic::runSnapshotPublisherChecks (upic::SelfTest& t)
         auto mc = std::make_unique<MainComponent> (true);
         mc->setSize (1280, 800);
         mc->loadFromVar (juce::JSON::parse (refPiece));
-        // The material carries audio, because the undo restores a piece through the file
-        // format and the format writes a slot only when it is loaded (PieceCodec.h:561:
-        // `if (s.loaded())`). An empty slot's Ref therefore does not survive the round
-        // trip at all - it comes back as kDefaultRefFreq, 261.63 - which is a persistence
-        // fault in its own right, booked as U7i, and not the transaction this unit changed.
-        // With audio in the slot the rows below measure the step, not the format.
+        // The material carries audio, because this rig was written before U7i, when the
+        // format wrote a slot only while it was loaded (PieceCodec.h:563-564:
+        // `if (s.loaded())`). An empty slot's Ref used to come back as kDefaultRefFreq,
+        // 261.63 - a persistence fault in its own right, booked as U7i and landed in
+        // f01eca7, where a tuned empty slot is written too. The audio stays in this rig
+        // because the rows below measure the step, not the format, and a loaded slot is
+        // what the fault was found on.
         juce::AudioBuffer<float> tone (1, 4410);
         for (int i = 0; i < tone.getNumSamples(); ++i)
             tone.setSample (0, i, 0.25f * (float) std::sin ((double) i * 0.05));
@@ -1550,6 +1551,163 @@ void upic::runSnapshotPublisherChecks (upic::SelfTest& t)
                        + juce::String (SelfTestAccess::arcRefFreq (*mc, 1, 1), 2) + ", "
                        + juce::String (SelfTestAccess::undoDepth (*mc) - depth)
                        + " step(s)");
+        }
+    }
+
+    // U7j: can the loader leave the Ref knob showing a number that is not the one its own
+    // handler would write? The U7h rows above found the knob at 261.63 over a slot at
+    // 661.63 (gate52: `U7h the knob reads back the ref the slot holds [261.63 vs 661.63]`)
+    // and this file booked that as a fault of its own: the loader takes the mode out of
+    // the score's layer (`drawMatMode = score.getLayer()`, MainComponentPiece.cpp:241),
+    // then hard-sets the ref and the knob to the default (:243-244), and the read-back that
+    // would put it right is guarded by the very flag it just lost (MainComponentModel.cpp:1953).
+    // The booking's reason was that the mode and the layer "come apart through arc
+    // selection", because syncControlsToArc sets the flag from the arc (:1899) without
+    // moving the layer.
+    //
+    // These rows stand on the host's own doors - the tab buttons, the score's selection,
+    // a real load and a real undo - and they pass, which closes U7j as an argument rather
+    // than a fix. The selection is the reason: the score shows a layer's arcs and nothing
+    // else (`arcInLayer` is `a.mode == layer`, ScoreEditor.cpp:2498-2499, and
+    // setSelectedArcs drops an id the layer does not show, :379-386), so the mode an arc
+    // can install is always the layer it was selectable under, which is what the loader
+    // then reads back. Where the mode IS the Sample tab, the knob is re-read by the
+    // refreshBoxes the loader calls itself (MainComponentPiece.cpp:253 -> :336). Where it
+    // is not, a load has cleared the selection (ScoreEditor.cpp:211, through the bind at
+    // MainComponentModel.cpp:359) so the handler's other branch has nothing to write, and
+    // the number the knob holds belongs to the pen - which the format has nowhere to keep
+    // (no drawRef or curRef in the model or in either codec), so 261.63 is the only value
+    // the loader could have chosen.
+    //
+    // The first run of this block (gate60) did not go as written. Two rows asserted that the
+    // slot a piece loads takes the Ref of the first arc that plays it, and they came back with
+    // the slot on 261.63 - so the M5 promise at PieceCodec.h:265-270 does not reach that piece.
+    // The reason is in the loop's own first line: it walks only the slots the reader built from
+    // the file's "samples" entries, and a slot the file omits was default-built at :99-104
+    // before the loop runs, so `if (s.refFreq > 0.0) continue;` at :274 skips it. A slot the
+    // file names without a "ref" does inherit, because SampleCodec.h:144 reads the missing key
+    // as 0.0. Named inherits, absent does not - that is a gap in its own right, booked as U7l,
+    // and it is not the fault U7j described. The rig below names its slot, so the pairing these
+    // rows test does not rest on the half that is missing.
+    {
+        // The bank entry is named on purpose and carries no Ref. M5's inheritance
+        // (PieceCodec.h:272-286) reads a slot that came in with `ref <= 0`, and
+        // SampleCodec.h:144 gives a missing key exactly that - but a slot the file does not
+        // name at all is never seen by that loop, because :99-104 pre-builds the bank
+        // default-built at kDefaultRefFreq. So "named, no Ref" inherits and "absent" does
+        // not; the second half is booked as U7l and the rows below stand on the first.
+        const juce::String refPiece =
+            "{\"master\":1,\"samples\":[{\"id\":1,\"name\":\"U7j material\"}],"
+            "\"pages\":[{\"duration\":4,\"nextArcId\":2,\"arcs\":[{\"id\":1,\"mode\":1,"
+            "\"sampleId\":1,\"intensity\":1,\"refFreq\":661.63,"
+            "\"points\":[{\"t\":0,\"f\":220},{\"t\":4,\"f\":220}]}]}]}";
+        auto mc = std::make_unique<MainComponent> (true);
+        mc->setSize (1280, 800);
+        // Sequenced on purpose. check()'s three arguments have unspecified evaluation order and the
+        // first one is what loads the piece, so a detail that re-reads the model can be built against
+        // the pre-load state - gate61 printed PASS over [slot 261.63 ... arc 261.63] for a condition
+        // that had just measured 661.63 in both places.
+        const bool opened = mc->loadFromVar (juce::JSON::parse (refPiece));
+        const double openedSlot = SelfTestAccess::slotRefFreq (*mc, 0);
+        const double openedArc = SelfTestAccess::arcRefFreq (*mc, 0, 1);
+        check (opened && std::abs (openedSlot - 661.63) < 1e-3
+                   && std::abs (openedArc - 661.63) < 1e-3,
+               "U7j the piece whose material carries a ref of its own opens",
+               "slot " + juce::String (openedSlot, 2) + " (wanted 661.63, inherited from the arc), arc "
+                   + juce::String (openedArc, 2));
+
+        SelfTestAccess::clickSampleTab (*mc);
+        check (SelfTestAccess::drawMatModeOf (*mc) == 1
+                   && SelfTestAccess::scoreLayerOf (*mc) == 1
+                   && std::abs (SelfTestAccess::refKnobValue (*mc)
+                                    - SelfTestAccess::slotRefFreq (*mc, 0)) < 1e-6,
+               "U7j the Sample tab is a pairing, and the knob comes up on the slot's ref",
+               "mode " + juce::String (SelfTestAccess::drawMatModeOf (*mc)) + ", layer "
+                   + juce::String (SelfTestAccess::scoreLayerOf (*mc)) + ", knob "
+                   + juce::String (SelfTestAccess::refKnobValue (*mc), 2) + " vs slot "
+                   + juce::String (SelfTestAccess::slotRefFreq (*mc, 0), 2));
+
+        {
+            // The undo is the round trip the booking named: the loader runs again at the
+            // end of it (MainComponentJobs.cpp:344), so this is the same code path the row
+            // above took - and the knob has to come back with the slot, not under it. The
+            // expectation reads the slot the rig produced rather than a literal, so the row
+            // tests the pairing and not the number U7l is about.
+            const double restored = SelfTestAccess::slotRefFreq (*mc, 0);
+            SelfTestAccess::editRef (*mc, 700.0);
+            SelfTestAccess::undoPiece (*mc);
+            check (std::abs (restored - 661.63) < 1e-3
+                       && std::abs (SelfTestAccess::slotRefFreq (*mc, 0) - restored) < 1e-6
+                       && std::abs (SelfTestAccess::refKnobValue (*mc) - restored) < 1e-6,
+                   "U7j an undo re-reads the knob from the slot it restored",
+                   "slot " + juce::String (SelfTestAccess::slotRefFreq (*mc, 0), 2) + " (wanted "
+                       + juce::String (restored, 2) + "), knob "
+                       + juce::String (SelfTestAccess::refKnobValue (*mc), 2));
+        }
+
+        {
+            // The leg the booking rested on. An arc the current layer does not show cannot
+            // be selected at all, so syncControlsToArc never sees a mode to move the flag
+            // to: the pen stays on the tab the tab strip put it on.
+            SelfTestAccess::clickOscTab (*mc);
+            SelfTestAccess::selectArcsAndSync (*mc, { 1 });
+            const int hidden = SelfTestAccess::selectedArcCount (*mc);
+            check (hidden == 0
+                       && SelfTestAccess::drawMatModeOf (*mc)
+                              == SelfTestAccess::scoreLayerOf (*mc)
+                       && SelfTestAccess::scoreLayerOf (*mc) == 0,
+                   "U7j an arc the layer does not show cannot move the mode",
+                   juce::String (hidden) + " selected, mode "
+                       + juce::String (SelfTestAccess::drawMatModeOf (*mc)) + ", layer "
+                       + juce::String (SelfTestAccess::scoreLayerOf (*mc)) + " (wanted 0, equal, 0)");
+
+            SelfTestAccess::clickSampleTab (*mc);
+            SelfTestAccess::selectArcsAndSync (*mc, { 1 });
+            check (SelfTestAccess::selectedArcCount (*mc) == 1
+                       && SelfTestAccess::drawMatModeOf (*mc)
+                              == SelfTestAccess::scoreLayerOf (*mc),
+                   "U7j a selectable arc moves the mode to the layer it is on",
+                   juce::String (SelfTestAccess::selectedArcCount (*mc)) + " selected, mode "
+                       + juce::String (SelfTestAccess::drawMatModeOf (*mc)) + ", layer "
+                       + juce::String (SelfTestAccess::scoreLayerOf (*mc)));
+        }
+
+        {
+            // A load drops the selection with the page it came from, so the handler's other
+            // branch - the one that writes the selected arcs - has no target to write a
+            // stale number into.
+            SelfTestAccess::selectArcs (*mc, { 1 });
+            const int before = SelfTestAccess::selectedArcCount (*mc);
+            mc->loadFromVar (juce::JSON::parse (refPiece));
+            check (before == 1 && SelfTestAccess::selectedArcCount (*mc) == 0,
+                   "U7j a load leaves the knob no selection to retune",
+                   juce::String (before) + " selected before, "
+                       + juce::String (SelfTestAccess::selectedArcCount (*mc)) + " after");
+        }
+
+        {
+            // The harm the booking predicted, tested directly: the knob is at the default
+            // from the loader, the pen is off the Sample tab, and nothing is selected. One
+            // tick has to move the pen and no piece of document state - no slot, no arc, no
+            // step, no save prompt.
+            SelfTestAccess::clickOscTab (*mc);
+            SelfTestAccess::document (*mc).markSaved ();
+            const int depth = SelfTestAccess::undoDepth (*mc);
+            const double slot = SelfTestAccess::slotRefFreq (*mc, 0);
+            const double arc = SelfTestAccess::arcRefFreq (*mc, 0, 1);
+            SelfTestAccess::editRef (*mc, 1234.0);
+            check (std::abs (SelfTestAccess::slotRefFreq (*mc, 0) - slot) < 1e-9
+                       && std::abs (SelfTestAccess::arcRefFreq (*mc, 0, 1) - arc) < 1e-9
+                       && SelfTestAccess::undoDepth (*mc) == depth
+                       && ! SelfTestAccess::pieceDirty (*mc),
+                   "U7j off the Sample tab a knob tick moves the pen and nothing else",
+                   "slot " + juce::String (SelfTestAccess::slotRefFreq (*mc, 0), 2) + " was "
+                       + juce::String (slot, 2) + ", arc "
+                       + juce::String (SelfTestAccess::arcRefFreq (*mc, 0, 1), 2) + " was "
+                       + juce::String (arc, 2) + ", "
+                       + juce::String (SelfTestAccess::undoDepth (*mc) - depth) + " step(s), "
+                       + (SelfTestAccess::pieceDirty (*mc) ? juce::String ("dirty")
+                                                           : juce::String ("clean")));
         }
     }
 }
