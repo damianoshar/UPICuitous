@@ -24,7 +24,7 @@ class ScoreView : public juce::Component,
 public:
     ScoreView() { setWantsKeyboardFocus (true); }
 
-    void setComposition (const guerrero::Composition* newComposition);
+    void setComposition (const guerrero::Composition* newComposition, bool keepView = false);
 
     // A preview (generator or reduction) drawn over the score in a distinct
     // colour. Ownership stays with the caller; nullptr clears it.

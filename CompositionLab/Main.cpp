@@ -6082,9 +6082,38 @@ public:
             lab->refreshFromDocument();
             const auto beforeMesh = document.identity();
             const auto meshUndo = document.undoCount();
-            const auto meshApplied = lab->selectEventInScoreForTest (false, 0)
-                && lab->selectEventInScoreForTest (true, static_cast<int> (meshFixture.secondLayer.size() - 1), true)
-                && lab->applySelectedTupletMeshForTest()
+            const auto secondIndex = static_cast<int> (meshFixture.secondLayer.size() - 1);
+            const auto selectedForMesh = lab->selectEventInScoreForTest (false, 0)
+                && lab->selectEventInScoreForTest (true, secondIndex, true);
+            const auto previewShown = selectedForMesh && lab->toggleTupletMeshPreviewForTest()
+                && view.scoreMatrix().count (RationalBeatTime (9, 2)) == 1
+                && view.selectedEvents().size() == 2 && document.identity() == beforeMesh
+                && document.undoCount() == meshUndo;
+            bool auditionedMesh = false, auditionPlaying = false;
+            lab->setStandalonePlayback (false);
+            lab->onAuditionRequested = [&] (const Composition& audition, OfflineRenderTimbre)
+            {
+                auditionedMesh = audition.events.front().duration == RationalBeatTime (17, 100)
+                    && audition.secondLayer.back().startTime == RationalBeatTime (9, 2);
+                auditionPlaying = true;
+                return juce::String();
+            };
+            lab->onPlaybackState = [&]
+            {
+                CompositionLabComponent::PlaybackStatus playback;
+                playback.playing = auditionPlaying;
+                return playback;
+            };
+            lab->onStopRequested = [&] { auditionPlaying = false; };
+            lab->togglePlayback();
+            const auto previewHidden = lab->toggleTupletMeshPreviewForTest() && ! auditionPlaying
+                && view.scoreMatrix().count (meshNote.startTime) == 1
+                && document.identity() == beforeMesh && document.undoCount() == meshUndo;
+            const auto previewClosedOnSelection = lab->toggleTupletMeshPreviewForTest()
+                && lab->selectEventInScoreForTest (false, 0)
+                && view.scoreMatrix().count (meshNote.startTime) == 1
+                && lab->selectEventInScoreForTest (true, secondIndex, true);
+            const auto meshApplied = lab->toggleTupletMeshPreviewForTest() && lab->applySelectedTupletMeshForTest()
                 && document.undoCount() == meshUndo + 1
                 && document.composition().events.front().duration == RationalBeatTime (17, 100)
                 && ! document.composition().events[1].rhythmicProvenance
@@ -6092,9 +6121,14 @@ public:
                 && document.composition().secondLayer.back().startTime == RationalBeatTime (9, 2)
                 && document.composition().secondLayer.back().duration == RationalBeatTime (1, 2)
                 && document.undo() && document.identity() == beforeMesh;
+            lab->onAuditionRequested = {};
+            lab->onStopRequested = {};
+            lab->onPlaybackState = {};
             if (! meshApplied)
                 std::cout << "FAIL apply tuplet mesh: two layers, exact durations, or undo\n";
-            ok = ok && meshApplied;
+            if (! previewShown || ! auditionedMesh || ! previewHidden || ! previewClosedOnSelection)
+                std::cout << "FAIL temporary tuplet mesh preview or playback\n";
+            ok = ok && meshApplied && previewShown && auditionedMesh && previewHidden && previewClosedOnSelection;
             std::cout << (ok ? "Rhythm grid: manual editing, mesh application, 24 permutations, voice isolation, changing meter, validation, reload and history"
                              : "FAIL rhythm grid edit") << ' ' << realised.error << saved.error << loaded.error << '\n';
             setApplicationReturnValue (ok ? 0 : 1);

@@ -631,6 +631,8 @@ CompositionLabComponent::CompositionLabComponent()
         menu.addSeparator();
         menu.addItem (6, "Complete pitch information", hasComposition(), scoreView.hasCompletePitchInformation());
         menu.addItem (7, "Dynamics beside notes", hasComposition(), scoreView.showsDynamicsBesideNotes());
+        menu.addItem (9, "Preview tuplet mesh", hasComposition() && scoreView.hasSelection()
+                       && ! document->composition().rhythmGrids.empty(), tupletMeshPreview != nullptr);
         menu.addItem (8, "Apply tuplet mesh to selection", hasComposition() && scoreView.hasSelection()
                        && ! document->composition().rhythmGrids.empty());
         menu.addItem (3, "Open vertical staff window", hasComposition());
@@ -655,6 +657,8 @@ CompositionLabComponent::CompositionLabComponent()
                 safe->scoreView.setDynamicsBesideNotes (! safe->scoreView.showsDynamicsBesideNotes());
             else if (item == 8)
                 safe->applySelectedTupletMesh();
+            else if (item == 9)
+                safe->toggleTupletMeshPreview();
             else if (item == 1 || item == 2)
                 safe->redrawScore (item == 2);
         });
@@ -1078,6 +1082,7 @@ CompositionLabComponent::CompositionLabComponent()
     enharmonyButton.onClick = [this] { showEnharmony(); };
     scoreView.onSelectionChanged = [this]
     {
+        clearTupletMeshPreview();
         deleteEventButton.setEnabled (scoreView.hasSelection());
         makeGraceButton.setEnabled (scoreView.hasSelection());
         eraserButton.setEnabled (scoreView.hasSelection());
@@ -1175,6 +1180,7 @@ CompositionLabComponent::CompositionLabComponent()
 void CompositionLabComponent::setDocument (upic::GuerreroDocument* newDocument)
 {
     stopPlayback();
+    clearTupletMeshPreview();
     if (newDocument != document)
         selectedSystemId = 0;
     document = newDocument;
@@ -1250,6 +1256,7 @@ void CompositionLabComponent::syncDocumentViews (bool clearPreview, bool reopenS
     if (! hasComposition())
         return;
 
+    clearTupletMeshPreview();
     // Every panel and view reads the shared document's composition in place.
     auto& composition = document->composition();
     scoreView.setComposition (&composition);
@@ -2278,6 +2285,7 @@ void CompositionLabComponent::refreshAfterEdit()
 {
     if (! hasComposition())
         return;
+    clearTupletMeshPreview();
     auto& composition = document->composition();
     if (hasSample && pendingSample.encapsulationSource)
         hasSample = false;
@@ -2631,13 +2639,31 @@ void CompositionLabComponent::togglePlayback()
     // the host adapter is asked through onPlayRequested and polled for state.
     if (! standalonePlayback)
     {
-        if (onPlayRequested == nullptr)
+        if (tupletMeshPreview != nullptr)
+        {
+            if (isPlaybackActive())
+            {
+                stopPlayback();
+                status.setText ("Playback stopped.", juce::dontSendNotification);
+                return;
+            }
+            const auto error = onAuditionRequested != nullptr
+                ? onAuditionRequested (*tupletMeshPreview, guerrero::OfflineRenderTimbre::Sine)
+                : juce::String ("Mesh audition needs the shared host audio.");
+            if (error.isNotEmpty())
+            {
+                status.setText (error, juce::dontSendNotification);
+                return;
+            }
+        }
+        else if (onPlayRequested == nullptr)
         {
             status.setText ("Playback needs the shared host audio.",
                             juce::dontSendNotification);
             return;
         }
-        onPlayRequested();
+        else
+            onPlayRequested();
         const PlaybackStatus state = onPlaybackState != nullptr
                                          ? onPlaybackState()
                                          : PlaybackStatus {};
@@ -2670,7 +2696,7 @@ void CompositionLabComponent::togglePlayback()
         return;
     }
 
-    auto& composition = document->composition();
+    const auto& composition = tupletMeshPreview != nullptr ? *tupletMeshPreview : document->composition();
     const auto error = startStandalonePlayback (composition);
     if (error.isNotEmpty())
     {
@@ -3592,21 +3618,74 @@ bool CompositionLabComponent::fillRhythmGrid (const juce::String& text,
     return true;
 }
 
-bool CompositionLabComponent::applySelectedTupletMesh()
+bool CompositionLabComponent::retimeSelectedTuplets (guerrero::Composition& composition,
+                                                     std::size_t& changed)
 {
-    if (! hasComposition() || ! scoreView.hasSelection())
-        return false;
     std::set<guerrero::EventId> primary, secondary;
     for (const auto& event : scoreView.selectedEvents())
         (event.secondLayer ? secondary : primary).insert (event.id);
 
-    const auto result = guerrero::applyTupletMesh (document->composition(), primary, secondary);
+    const auto result = guerrero::applyTupletMesh (composition, primary, secondary);
     if (! result.error.empty())
     {
         status.setText (juce::String (result.error), juce::dontSendNotification);
         return false;
     }
-    if (result.changedEvents == 0)
+    changed = result.changedEvents;
+    return true;
+}
+
+bool CompositionLabComponent::toggleTupletMeshPreview()
+{
+    if (tupletMeshPreview != nullptr)
+    {
+        clearTupletMeshPreview();
+        status.setText ("Showing the score's saved timing.", juce::dontSendNotification);
+        return true;
+    }
+    if (! hasComposition() || ! scoreView.hasSelection())
+        return false;
+    auto preview = std::make_unique<guerrero::Composition> (document->composition());
+    std::size_t changed = 0;
+    if (! retimeSelectedTuplets (*preview, changed))
+        return false;
+    if (changed == 0)
+    {
+        status.setText ("The tuplet mesh did not change the selected note times.", juce::dontSendNotification);
+        return true;
+    }
+    const auto errors = preview->getValidationErrors();
+    if (! errors.empty())
+    {
+        status.setText (juce::String (errors.front()), juce::dontSendNotification);
+        return false;
+    }
+    if (isPlaybackActive())
+        stopPlayback();
+    tupletMeshPreview = std::move (preview);
+    scoreView.setComposition (tupletMeshPreview.get(), true);
+    status.setText ("Previewing the tuplet mesh. Apply it to save the new timing.", juce::dontSendNotification);
+    return true;
+}
+
+void CompositionLabComponent::clearTupletMeshPreview()
+{
+    if (tupletMeshPreview == nullptr)
+        return;
+    auto oldPreview = std::move (tupletMeshPreview);
+    if (isPlaybackActive())
+        stopPlayback();
+    scoreView.setComposition (hasComposition() ? &document->composition() : nullptr, true);
+}
+
+bool CompositionLabComponent::applySelectedTupletMesh()
+{
+    if (! hasComposition() || ! scoreView.hasSelection())
+        return false;
+    std::size_t changed = 0;
+    if (! retimeSelectedTuplets (document->composition(), changed))
+        return false;
+    if (changed == 0)
     {
         status.setText ("The tuplet mesh did not change the selected note times.", juce::dontSendNotification);
         return true;
@@ -3614,7 +3693,7 @@ bool CompositionLabComponent::applySelectedTupletMesh()
     if (! recordDocumentChange ("Apply tuplet mesh"))
         return false;
     refreshAfterEdit();
-    status.setText ("Applied the tuplet mesh to " + juce::String (static_cast<int> (result.changedEvents)) + " events.",
+    status.setText ("Applied the tuplet mesh to " + juce::String (static_cast<int> (changed)) + " events.",
                     juce::dontSendNotification);
     return true;
 }

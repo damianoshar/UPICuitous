@@ -179,12 +179,12 @@ private:
     ScoreView& score;
 };
 
-void ScoreView::setComposition (const guerrero::Composition* newComposition)
+void ScoreView::setComposition (const guerrero::Composition* newComposition, bool keepView)
 {
     const bool changed = newComposition != composition;
     composition = newComposition;
     hoveredEvent = -1;
-    if (changed)
+    if (changed && ! keepView)
     {
         treeFilter.clear();
         selection.clear();
