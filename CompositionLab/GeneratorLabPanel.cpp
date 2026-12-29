@@ -1385,10 +1385,32 @@ public:
         g.fillAll (findColour (juce::ResizableWindow::backgroundColourId));
         g.setColour (juce::Colour (0xff111820));
         g.fillRect (plot);
-        const auto position = [this] (const auto& point)
+        const auto fit = params.find (layer == Cantor::Layer::Dynamics ? "cantorDynamicsFit" : "cantorFit");
+        const bool diagonal = fit != params.end() && fit->second.text == "diagonal";
+        double minX = 0.0, maxX = 1.0, minY = 0.0, maxY = 1.0;
+        if (diagonal)
         {
-            return juce::Point<float> {plot.getX() + static_cast<float> (point.first) * plot.getWidth(),
-                                       plot.getBottom() - static_cast<float> (point.second) * plot.getHeight()};
+            for (const auto* points : {&curve, &parent})
+                for (const auto& [x, y] : *points)
+                {
+                    minX = std::min (minX, x);
+                    maxX = std::max (maxX, x);
+                    minY = std::min (minY, y);
+                    maxY = std::max (maxY, y);
+                }
+        }
+        const auto width = static_cast<float> (maxX - minX);
+        const auto height = static_cast<float> (maxY - minY);
+        auto view = plot;
+        if (diagonal)
+        {
+            const auto scale = std::min (plot.getWidth() / width, plot.getHeight() / height);
+            view = view.withSizeKeepingCentre (width * scale, height * scale);
+        }
+        const auto position = [&] (const auto& point)
+        {
+            return juce::Point<float> {view.getX() + static_cast<float> (point.first - minX) * view.getWidth() / width,
+                                      view.getBottom() - static_cast<float> (point.second - minY) * view.getHeight() / height};
         };
         g.saveState();
         g.reduceClipRegion (plot.getSmallestIntegerContainer());
@@ -1396,7 +1418,14 @@ public:
         {
             g.setColour (juce::Colour (0xff526575));
             for (std::size_t index = 1; index < parent.size(); ++index)
-                g.drawRect (juce::Rectangle<float> (position (parent[index - 1]), position (parent[index])));
+            {
+                const auto from = position (parent[index - 1]);
+                const auto to = position (parent[index]);
+                if (diagonal)
+                    g.drawLine ({from, to});
+                else
+                    g.drawRect (juce::Rectangle<float> (from, to));
+            }
         }
         if (! curve.empty())
         {

@@ -7705,6 +7705,13 @@ public:
                    && panel.statusTextForTest().contains ("0 or 180 degrees")
                    && panel.setParameterText ("cantorRotations", "0"),
                "cantor rejects unsupported rotations and accepts a corrected sequence");
+        check (panel.setParameterText ("cantorDynamicsRotations", "0")
+                   && panel.setParameterChoice ("cantorDynamicsFit", "diagonal"),
+               "cantor accepts local diagonal fit for the dynamics layer");
+        const auto* diagonalDynamics = panel.previewEvents();
+        check (diagonalDynamics != nullptr && diagonalDynamics->size() == 4
+                   && std::abs ((*diagonalDynamics)[1].dynamics - 0.8 / 3.0) < 1e-9,
+               "cantor samples levels from the locally rotated dynamics curve");
         check (panel.setParameterList ("cantorDynamicsGenerator", {"0,0", "1,0"})
                    && panel.statusTextForTest().contains ("Dynamics curve: Use increasing x,y pairs")
                    && panel.setParameterBoolean ("cantorDynamicsLayer", false)
@@ -7713,6 +7720,19 @@ public:
         check (panel.setParameterList ("cantorGenerator", {"0,0", "0.5,0.25", "1,0"})
                    && panel.statusTextForTest().contains ("Use increasing x,y pairs in 0..1 for the generator curve"),
                "cantor rejects a generator curve with the wrong endpoint");
+        check (panel.setParameterList ("cantorInitiator", {"0,1", "0.125,0", "1,1"})
+                   && panel.setParameterList ("cantorGenerator", {"0,0", "0.25,0.75", "1,1"})
+                   && panel.setParameterNumber ("iterations", 1)
+                   && panel.setParameterChoice ("cantorFit", "diagonal"),
+               "cantor accepts local diagonal fit for the pitch layer");
+        const auto* folded = panel.previewEvents();
+        check (folded != nullptr && folded->size() == 4
+                   && (*folded)[0].duration == guerrero::RationalBeatTime (5, 4)
+                   && (*folded)[1].startTime == guerrero::RationalBeatTime (1, 2)
+                   && (*folded)[1].duration == guerrero::RationalBeatTime (3, 4)
+                   && (*folded)[1].pitch == guerrero::QuarterTonePitch::fromHz (220.0)
+                   && (*folded)[2].startTime == (*folded)[1].startTime,
+               "cantor preserves overlapping score spans from a backward diagonal segment");
 
         auto cantorCapture = std::make_unique<GeneratorLabPanel>();
         cantorCapture->selectGenerator ("cantor-set");
