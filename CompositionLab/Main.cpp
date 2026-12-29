@@ -3451,6 +3451,7 @@ public:
             event.notationFlags = guerrero::MusicalEvent::kFlagPreferFlats;
             event.setWrittenDynamic (guerrero::WrittenDynamic::Sfz);
             event.writtenArticulations = static_cast<uint8_t> (guerrero::WrittenArticulation::Tenuto);
+            event.flavour = 23;
             source.events.push_back (event);
             event.id = 2;
             event.startTime = {3, 2};
@@ -3465,6 +3466,7 @@ public:
             event.dynamics = 0.75;
             event.notationFlags = guerrero::MusicalEvent::kFlagHideDynamicMark;
             event.writtenArticulations = static_cast<uint8_t> (guerrero::WrittenArticulation::Fermata);
+            event.flavour = 211;
             source.secondLayer.push_back (event);
             upic::GuerreroDocument document;
             document.setComposition (source);
@@ -3491,11 +3493,13 @@ public:
                  && (*notes)[0].chord.size() == 1 && (*notes)[0].chord.front() != (*notes)[0].pitch
                  && (*notes)[0].prefersFlats()
                  && (*notes)[0].writtenDynamic() == guerrero::WrittenDynamic::Sfz
+                 && (*notes)[0].flavour == 23
                  && (*notes)[0].hasWrittenArticulation (guerrero::WrittenArticulation::Tenuto)
                  && (*notes)[1].startTime == RationalBeatTime (2, 1)
                  && (*notes)[1].duration == RationalBeatTime (2, 1)
                  && (*notes)[1].materialId == 17 && (*notes)[1].dynamics == 0.75
                  && ! (*notes)[1].hasDynamicMark()
+                 && (*notes)[1].flavour == 211
                  && (*notes)[1].hasWrittenArticulation (guerrero::WrittenArticulation::Fermata)
                  && document.undoCount() == priorUndoCount;
             const auto frozen = panel.previewHashForTest();
@@ -3517,10 +3521,12 @@ public:
                         && pasted[2].chord.size() == 1
                         && pasted[2].notationFlags == source.events[0].notationFlags
                         && pasted[2].writtenArticulations == source.events[0].writtenArticulations
+                        && pasted[2].flavour == source.events[0].flavour
                         && pasted[3].startTime == graftPasteSlot->start + RationalBeatTime (2, 1)
                         && pasted[3].materialId == 17 && pasted[3].dynamics == 0.75
                         && pasted[3].notationFlags == source.secondLayer[0].notationFlags
                         && pasted[3].writtenArticulations == source.secondLayer[0].writtenArticulations
+                        && pasted[3].flavour == source.secondLayer[0].flavour
                         && document.undoCount() == priorUndoCount + 1;
                     lab->undoDocument();
                     pasteOk = pasteOk && document.identity() == graftPasteIdentity;
