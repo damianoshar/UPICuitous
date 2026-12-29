@@ -7376,6 +7376,40 @@ public:
                    && panel.statusTextForTest().contains ("Use increasing x,y pairs in 0..1 for the generator curve"),
                "cantor rejects a generator curve with the wrong endpoint");
 
+        auto cantorCapture = std::make_unique<GeneratorLabPanel>();
+        cantorCapture->selectGenerator ("cantor-set");
+        std::vector<guerrero::MusicalEvent> curveNotes (3);
+        curveNotes[0].startTime = {5, 2};
+        curveNotes[1].startTime = {3, 1};
+        curveNotes[2].startTime = {9, 2};
+        curveNotes[0].pitch = guerrero::QuarterTonePitch {80};
+        curveNotes[1].pitch = guerrero::QuarterTonePitch {72};
+        curveNotes[2].pitch = guerrero::QuarterTonePitch {76};
+        curveNotes[0].dynamics = 0.25;
+        curveNotes[1].dynamics = 0.75;
+        curveNotes[2].dynamics = 0.5;
+        cantorCapture->getSelectedScoreEvents = [&curveNotes] { return curveNotes; };
+        if (auto* capture = findLabButton (*cantorCapture, "From score"))
+        {
+            capture->onClick();
+            const juce::StringArray expected {"0,1", "0.25,0", "1,0.5"};
+            check (cantorCapture->getParameterListForTest ("cantorInitiator") == expected
+                       && cantorCapture->getParameterChoiceTextForTest ("cantorMode") == "Curve substitution",
+                   "cantor captures a score selection as normalized initiating points");
+            curveNotes[0].chord.push_back (guerrero::QuarterTonePitch {84});
+            capture->onClick();
+            check (cantorCapture->getParameterListForTest ("cantorInitiator") == expected
+                       && cantorCapture->statusTextForTest().contains ("Select a single pitch"),
+                   "cantor refuses ambiguous pitch input without replacing the curve");
+        }
+        else
+            check (false, "cantor exposes score selection capture");
+        std::string dynamicsRows;
+        using Cantor = guerrero::generator::CantorSetGenerator;
+        check (Cantor::captureCurve (curveNotes, Cantor::Layer::Dynamics, Cantor::Input::Generator, dynamicsRows).empty()
+                   && dynamicsRows == "0,0;0.25,0.25;0.375,0.75;0.75,0.5;1,1",
+               "cantor captures existing dynamics and fits generator anchors around the score samples");
+
         panel.selectGenerator ("chaos-game");
         check (panel.parameterControlKindForTest ("mode") == "choice"
                    && panel.parameterControlKindForTest ("vertices") == "choice",

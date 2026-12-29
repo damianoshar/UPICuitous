@@ -3283,6 +3283,14 @@ void GeneratorLabPanel::rebuildForGenerator()
                     requestPreview();
             };
             content.addAndMakeVisible (*row.list);
+            if (spec.key == "cantorInitiator" || spec.key == "cantorGenerator"
+                || spec.key == "cantorDynamicsInitiator" || spec.key == "cantorDynamicsGenerator")
+            {
+                row.capture = std::make_unique<juce::TextButton> ("From score");
+                row.capture->setTitle (juce::String (spec.label) + " from score");
+                row.capture->onClick = [this, key = spec.key] { captureCantorCurve (key); };
+                content.addAndMakeVisible (*row.capture);
+            }
             if (spec.key == "cantorInitiator" || spec.key == "cantorDynamicsInitiator")
             {
                 row.browse = std::make_unique<juce::TextButton> ("Work curve...");
@@ -3600,7 +3608,9 @@ void GeneratorLabPanel::layoutRows()
         {
             auto heading = row.bounds.withHeight (18);
             if (row.browse != nullptr)
-                row.browse->setBounds (heading.removeFromRight (132));
+                row.browse->setBounds (heading.removeFromRight (row.capture != nullptr ? 90 : 132));
+            if (row.capture != nullptr)
+                row.capture->setBounds (heading.removeFromRight (82).withTrimmedRight (4));
             if (row.label != nullptr)
                 row.label->setBounds (heading);
             row.list->setBounds (row.bounds.getX(), row.bounds.getY() + 18,
@@ -3998,6 +4008,30 @@ void GeneratorLabPanel::captureBrownianScoreModel()
     if (setParameterList ("brownianAnchors", splitListItems (juce::String (model), ';'), false)
         && setParameterList ("brownianVoiceMaterials", splitListItems (juce::String (materials), ';'), false))
         refreshPreviewNow();
+}
+
+void GeneratorLabPanel::captureCantorCurve (const std::string& key)
+{
+    using Cantor = guerrero::generator::CantorSetGenerator;
+    const auto selected = getSelectedScoreEvents ? getSelectedScoreEvents()
+                                                : std::vector<guerrero::MusicalEvent> {};
+    const auto dynamics = key == "cantorDynamicsInitiator" || key == "cantorDynamicsGenerator";
+    const auto generator = key == "cantorGenerator" || key == "cantorDynamicsGenerator";
+    std::string text;
+    const auto error = Cantor::captureCurve (selected, dynamics ? Cantor::Layer::Dynamics : Cantor::Layer::Pitch,
+                                            generator ? Cantor::Input::Generator : Cantor::Input::Initiator, text);
+    if (! error.empty())
+    {
+        status.setText (juce::String (error), juce::dontSendNotification);
+        return;
+    }
+
+    const juce::ScopedValueSetter<bool> guard (suppressPreview, true);
+    setParameterList (key, splitListItems (juce::String (text), ';'), false);
+    setParameterChoice ("cantorMode", "curves", false);
+    if (dynamics)
+        setParameterBoolean ("cantorDynamicsLayer", true, false);
+    refreshPreviewNow();
 }
 
 void GeneratorLabPanel::showCantorCurve (bool dynamics)

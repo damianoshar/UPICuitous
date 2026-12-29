@@ -131,6 +131,7 @@ private:
         std::unique_ptr<compositionlab::ui::LabListField> list;
         std::unique_ptr<juce::TextEditor> text;
         std::unique_ptr<juce::TextButton> browse;
+        std::unique_ptr<juce::TextButton> capture;
         std::unique_ptr<juce::ToggleButton> toggle;
     };
 
@@ -174,6 +175,7 @@ private:
     bool storeCapturedGraft (size_t slot, const std::string& text);
     void captureScoreSeeds();
     void captureBrownianScoreModel();
+    void captureCantorCurve (const std::string& key);
     void showCantorCurve (bool dynamics);
     void showBrownianPathEditor();
     void chooseBrownianModel();
