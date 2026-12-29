@@ -3395,6 +3395,9 @@ public:
             event.pitch = QuarterTonePitch {60};
             event.chord = {QuarterTonePitch {67}};
             event.dynamics = 0.25;
+            event.notationFlags = guerrero::MusicalEvent::kFlagPreferFlats;
+            event.setWrittenDynamic (guerrero::WrittenDynamic::Sfz);
+            event.writtenArticulations = static_cast<uint8_t> (guerrero::WrittenArticulation::Tenuto);
             source.events.push_back (event);
             event.id = 2;
             event.startTime = {3, 2};
@@ -3407,6 +3410,8 @@ public:
             event.pitch = QuarterTonePitch {64};
             event.materialId = 17;
             event.dynamics = 0.75;
+            event.notationFlags = guerrero::MusicalEvent::kFlagHideDynamicMark;
+            event.writtenArticulations = static_cast<uint8_t> (guerrero::WrittenArticulation::Fermata);
             source.secondLayer.push_back (event);
             upic::GuerreroDocument document;
             document.setComposition (source);
@@ -3431,9 +3436,14 @@ public:
                  && (*notes)[0].duration == RationalBeatTime (1, 1)
                  && (*notes)[0].materialId == 9 && (*notes)[0].dynamics == 0.25
                  && (*notes)[0].chord.size() == 1 && (*notes)[0].chord.front() != (*notes)[0].pitch
+                 && (*notes)[0].prefersFlats()
+                 && (*notes)[0].writtenDynamic() == guerrero::WrittenDynamic::Sfz
+                 && (*notes)[0].hasWrittenArticulation (guerrero::WrittenArticulation::Tenuto)
                  && (*notes)[1].startTime == RationalBeatTime (2, 1)
                  && (*notes)[1].duration == RationalBeatTime (2, 1)
                  && (*notes)[1].materialId == 17 && (*notes)[1].dynamics == 0.75
+                 && ! (*notes)[1].hasDynamicMark()
+                 && (*notes)[1].hasWrittenArticulation (guerrero::WrittenArticulation::Fermata)
                  && document.undoCount() == priorUndoCount;
             const auto frozen = panel.previewHashForTest();
             auto* copyGraftPassage = findLabButton (panel, "Copy for paste");
@@ -3452,8 +3462,12 @@ public:
                     pasteOk = pasted.size() == 4 && pasted[2].startTime == graftPasteSlot->start
                         && pasted[2].voiceId == 8 && pasted[2].materialId == 9 && pasted[2].dynamics == 0.25
                         && pasted[2].chord.size() == 1
+                        && pasted[2].notationFlags == source.events[0].notationFlags
+                        && pasted[2].writtenArticulations == source.events[0].writtenArticulations
                         && pasted[3].startTime == graftPasteSlot->start + RationalBeatTime (2, 1)
                         && pasted[3].materialId == 17 && pasted[3].dynamics == 0.75
+                        && pasted[3].notationFlags == source.secondLayer[0].notationFlags
+                        && pasted[3].writtenArticulations == source.secondLayer[0].writtenArticulations
                         && document.undoCount() == priorUndoCount + 1;
                     lab->undoDocument();
                     pasteOk = pasteOk && document.identity() == graftPasteIdentity;
