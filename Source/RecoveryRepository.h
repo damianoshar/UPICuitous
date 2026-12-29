@@ -83,7 +83,6 @@ namespace upic
         // the sidecars this snapshot uses - the others are removed at the end
         juce::Array<juce::File> keep;
 
-        int arrayIndex = 0;
         for (const auto& slot : model.sampleSlots)
         {
             if (! slot.loaded()) continue;
@@ -118,14 +117,24 @@ namespace upic
                 }
             }
 
-            // the piece JSON points at the sidecar
-            if (samples != nullptr && arrayIndex < samples->size())
+            // the piece JSON points at the sidecar. The entry is the slot's own,
+            // found by its id rather than by its place: since U7i an empty slot
+            // that carries a setting of its own is written too (SampleCodec.h:50),
+            // so the array is no longer "the loaded slots in order" and a sidecar
+            // attached by place would hand a recovery snapshot the wrong material.
+            if (samples != nullptr)
             {
-                if (auto* obj = (*samples)[arrayIndex].getDynamicObject())
-                    obj->setProperty ("recoveryFile", name);
+                for (auto& sv : *samples)
+                {
+                    if (auto* obj = sv.getDynamicObject())
+                        // an entry with no id reads as 0, and no slot has that id
+                        if ((int) obj->getProperty ("id") == slot.id)
+                        {
+                            obj->setProperty ("recoveryFile", name);
+                            break;
+                        }
+                }
             }
-
-            ++arrayIndex;
         }
 
         // the piece JSON itself (small: the audio is not in it)

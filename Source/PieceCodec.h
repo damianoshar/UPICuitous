@@ -558,7 +558,10 @@ namespace upic
         juce::Array<juce::var> wa, ea, pa, sa;
         for (auto& w : m.waveforms) wa.add (upic::waveformToVar (w));
         for (auto& e : m.envelopes) ea.add (upic::envelopeToVar (e));
-        for (auto& s : m.sampleSlots) if (s.loaded()) sa.add (upic::sampleSlotToVar (s, includeSampleAudio));
+        // U7i: the bank is the loaded slots plus the empty ones that carry a
+        // setting of their own. The rule and the reason are at SampleCodec.h:50-78.
+        for (auto& s : m.sampleSlots)
+            if (s.loaded() || upic::sampleSlotHasSettings (s)) sa.add (upic::sampleSlotToVar (s, includeSampleAudio));
         // P0.1f: the page's id is written only when it is not the id its
         // place would give it, so an old piece is written byte for byte the
         // way it was and a page that moved keeps its identity.
