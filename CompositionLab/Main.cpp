@@ -4713,10 +4713,10 @@ public:
             juce::TemporaryFile openMusicFile (".txt");
             juce::TemporaryFile invalidRows (".xyz");
             auto stationPanel = std::make_unique<Station3DPanel>();
-            bool openMusicOk = openMusicFile.getFile().replaceWithText ("1.25d0 50 0.125\n2 60 0.75\n")
+            bool openMusicOk = openMusicFile.getFile().replaceWithText ("((1.25d0 50 0.125) (2 60 0.75))\n")
                 && stationPanel->importObjectForTest (openMusicFile.getFile())
                 && stationPanel->displayedPointCountForTest() == 2
-                && invalidRows.getFile().replaceWithText ("7 8 9\ninvalid row\n")
+                && invalidRows.getFile().replaceWithText ("((7 8 9) (invalid row))\n")
                 && ! stationPanel->importObjectForTest (invalidRows.getFile())
                 && stationPanel->displayedPointCountForTest() == 2
                 && stationPanel->exportObjectForTest (openMusicFile.getFile());

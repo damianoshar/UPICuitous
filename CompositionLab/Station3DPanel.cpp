@@ -336,7 +336,7 @@ Station3DPanel::Station3DPanel()
         menu.addItem (2, "Export 3D file (OBJ/PLY)...");
         menu.addItem (3, "Import Max coll...");
         menu.addItem (4, "Export Max coll...");
-        menu.addItem (6, "Import OpenMusic XYZ rows...");
+        menu.addItem (6, "Import OpenMusic XYZ...");
         menu.addItem (7, "Export OpenMusic XYZ rows...");
         menu.addItem (5, "Remove Station model from score", savedWorkspace != nullptr);
         menu.showMenuAsync (
@@ -1307,7 +1307,7 @@ void Station3DPanel::saveFile (bool coll)
 void Station3DPanel::importGeometryFile (bool openMusic)
 {
     chooser = std::make_unique<juce::FileChooser> (
-        openMusic ? "Import OpenMusic XYZ rows" : "Import a 3D point cloud",
+        openMusic ? "Import OpenMusic XYZ" : "Import a 3D point cloud",
         juce::File(), openMusic ? "*.txt;*.xyz" : "*.obj;*.ply");
     chooser->launchAsync (
         juce::FileBrowserComponent::openMode
