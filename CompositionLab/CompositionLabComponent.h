@@ -32,6 +32,27 @@
 #include <utility>
 #include <vector>
 
+// The tab component holds only the page it shows: JUCE detaches every other
+// page's component from the tree until its tab becomes current. A click on
+// the tab bar arrives here directly, without selectTab, so the hook is the
+// one place a page's arrival can be observed.
+class LabTabs : public juce::TabbedComponent
+{
+public:
+    explicit LabTabs (juce::TabbedButtonBar::Orientation orientation)
+        : juce::TabbedComponent (orientation) {}
+
+    std::function<void (int)> onPageShown;
+
+    void currentTabChanged (int newCurrentTabIndex,
+                            const juce::String& newCurrentTabName) override
+    {
+        juce::TabbedComponent::currentTabChanged (newCurrentTabIndex,
+                                                  newCurrentTabName);
+        if (onPageShown != nullptr) onPageShown (newCurrentTabIndex);
+    }
+};
+
 // The composition laboratory shell: load a document, show the multi-layer
 // score, and run the second-layer workstation and the lab tabs.
 class CompositionLabComponent : public juce::Component,
@@ -101,6 +122,7 @@ public:
     void removeMissingRecent();
     void refreshRecentCombo();
     void selectTab (int index);
+    void pageBecameCurrent (int index);
     void selectGenerator (const juce::String& id);
     void setScoreColourMode (int mode);
 
@@ -451,7 +473,7 @@ private:
     // One scrollable page per tab (vertical always, sideways when narrow),
     // declared before tabs so the tab component drops its pointers first.
     std::vector<std::unique_ptr<juce::Viewport>> tabViewports;
-    juce::TabbedComponent tabs { juce::TabbedButtonBar::TabsAtTop };
+    LabTabs tabs { juce::TabbedButtonBar::TabsAtTop };
     bool tabsTakeOver = false;
 
     upic::GuerreroDocument* document = nullptr;
