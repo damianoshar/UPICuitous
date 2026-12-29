@@ -67,6 +67,7 @@ public:
     void setShowPointerPitch (bool on) { showPointerPitch = on; repaint(); }
     void setPlotPointerForTest (juce::Point<float> point) { plotPointer = point; }
     juce::String pointerPitchText() const;
+    juce::String pointerTupletTextForTest() const { return pointerTupletText (visibleTupletGuides()); }
     juce::String selectedPitchInformation() const;
     juce::String polyphonySummary() const;
     using ScoreMatrixColumn = std::pair<guerrero::VoiceId, bool>;
@@ -218,6 +219,14 @@ private:
         guerrero::VoiceId voice, std::uint32_t slot,
         std::optional<guerrero::RationalBeatTime> time) const;
     void cacheInferredMesh();
+    struct TupletGuide
+    {
+        guerrero::VoiceId voice;
+        std::uint32_t count;
+    };
+    using TupletGuides = std::map<std::pair<std::uint32_t, std::uint32_t>, TupletGuide>;
+    TupletGuides visibleTupletGuides() const;
+    juce::String pointerTupletText (const TupletGuides& guides) const;
     std::uint32_t subdivisionCount (const guerrero::RhythmGrid* grid, guerrero::VoiceId voice,
                                     std::uint32_t measure, std::uint32_t beat) const;
     juce::Rectangle<float> plotArea() const;

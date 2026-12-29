@@ -1218,6 +1218,66 @@ juce::String ScoreView::pointerPitchText() const
     return pitchInformation ({value}, false);
 }
 
+ScoreView::TupletGuides ScoreView::visibleTupletGuides() const
+{
+    TupletGuides guides;
+    if (composition == nullptr || showStaff || (! showTuplets && ! showTupletMesh))
+        return guides;
+
+    const auto add = [&] (std::uint32_t measure, std::uint32_t beat,
+                          std::uint32_t count, guerrero::VoiceId voice)
+    {
+        if (count >= 2 && measure < measureStarts.size()
+            && beat < composition->meterForMeasure (measure).numerator)
+            guides.try_emplace ({measure, beat}, TupletGuide {voice, count});
+    };
+    for (const auto& grid : composition->rhythmGrids)
+        if (voiceIsVisible (grid.voiceId))
+            for (const auto& measure : grid.measures)
+                for (std::uint32_t beat = 0; beat < measure.subdivisions.size(); ++beat)
+                    add (measure.measure, beat, measure.subdivisions[beat], grid.voiceId);
+
+    for (const auto& event : composition->events)
+        if (event.rhythmicProvenance && eventIsVisible (event, false))
+            for (const auto& component : event.rhythmicProvenance->components)
+                add (component.measure, component.beat, component.subdivisionCount, event.voiceId);
+    return guides;
+}
+
+juce::String ScoreView::pointerTupletText (const TupletGuides& guides) const
+{
+    if (guides.empty() || ! plotPointer || ! plotArea().contains (*plotPointer))
+        return {};
+
+    const float x = plotPointer->x;
+    const auto nextMeasure = std::upper_bound (measureStarts.begin(), measureStarts.end(), x,
+        [this] (float pointerX, double start) { return pointerX < xForTime (start); });
+    if (nextMeasure == measureStarts.begin())
+        return {};
+    const auto measure = static_cast<std::uint32_t> (nextMeasure - measureStarts.begin() - 1);
+    const auto meter = composition->meterForMeasure (measure);
+    const auto measureStart = measureStarts[measure];
+    const double beatLength = 4.0 / meter.denominator;
+    std::uint32_t beat = 0;
+    while (beat < meter.numerator && x >= xForTime (measureStart + (beat + 1) * beatLength))
+        ++beat;
+    const auto guide = guides.find ({measure, beat});
+    if (guide == guides.end())
+        return {};
+
+    const auto count = guide->second.count;
+    const auto beatStart = measureStart + beat * beatLength;
+    std::uint32_t position = 1;
+    while (position < count
+           && x >= xForTime (beatStart + static_cast<double> (position) / count * beatLength))
+        ++position;
+    return "Voice " + juce::String (guide->second.voice)
+        + "  Measure " + juce::String (composition->measureNumber (measure))
+        + "  Beat " + juce::String (beat + 1)
+        + "  Tuplet " + juce::String (count)
+        + "  Position " + juce::String (position);
+}
+
 juce::String ScoreView::selectedPitchInformation() const
 {
     if (composition == nullptr || selection.empty())
@@ -1786,6 +1846,8 @@ void ScoreView::paint (juce::Graphics& g)
     g.setColour (juce::Colour (0xff2a2b35));
     g.drawRect (plot, 1.0f);
 
+    const auto tupletGuides = visibleTupletGuides();
+
     // M41: keep zoomed/panned drawing inside the plot rectangle.
     {
     juce::Graphics::ScopedSaveState clipState (g);
@@ -1852,59 +1914,29 @@ void ScoreView::paint (juce::Graphics& g)
         }
     }
 
-    if ((showTuplets || showTupletMesh) && ! showStaff)
+    for (const auto& [address, guide] : tupletGuides)
     {
-        std::set<std::pair<uint32_t, uint32_t>> drawn;
-        auto drawBeat = [&] (uint32_t measure, uint32_t beat, uint32_t count)
+        const auto [measure, beat] = address;
+        const auto meter = composition->meterForMeasure (measure);
+        const double beatLength = 4.0 / static_cast<double> (meter.denominator);
+        const double beatStart = measureStarts[measure] + beat * beatLength;
+        if (showTupletMesh)
         {
-            if (count < 2 || measure >= measureStarts.size())
-                return;
-            if (! drawn.insert ({measure, beat}).second)
-                return;
-            const auto meter = composition->meterForMeasure (measure);
-            if (beat >= meter.numerator)
-                return;
-            const double beatLength = 4.0 / static_cast<double> (meter.denominator);
-            const double beatStart =
-                measureStarts[measure]
-                + static_cast<double> (beat) * beatLength;
-            if (showTupletMesh)
+            g.setColour (juce::Colour (0x44ffffff));
+            for (std::uint32_t s = 1; s < guide.count; ++s)
             {
-                g.setColour (juce::Colour (0x44ffffff));
-                for (uint32_t s = 1; s < count; ++s)
-                {
-                    const double t = beatStart
-                        + static_cast<double> (s) / (double) count * beatLength;
-                    g.drawVerticalLine ((int) xForTime (t),
-                                        plot.getBottom() - 14.0f,
-                                        plot.getBottom() - 2.0f);
-                }
+                const double t = beatStart + static_cast<double> (s) / guide.count * beatLength;
+                g.drawVerticalLine ((int) xForTime (t), plot.getBottom() - 14.0f,
+                                    plot.getBottom() - 2.0f);
             }
-            if (showTuplets)
-            {
-                g.setColour (juce::Colour (0x88d8dbe4));
-                g.setFont (juce::Font (juce::FontOptions (10.0f)));
-                g.drawText (juce::String ((int) count),
-                            (int) xForTime (beatStart) + 2,
-                            (int) plot.getY() + 22, 24, 11,
-                            juce::Justification::centredLeft, false);
-            }
-        };
-
-        for (const auto& grid : composition->rhythmGrids)
-            if (voiceIsVisible (grid.voiceId))
-                for (const auto& measureGrid : grid.measures)
-                    for (size_t beat = 0; beat < measureGrid.subdivisions.size(); ++beat)
-                        drawBeat (measureGrid.measure, (uint32_t) beat,
-                                  measureGrid.subdivisions[beat]);
-
-        for (const auto& event : composition->events)
+        }
+        if (showTuplets)
         {
-            if (! eventIsVisible (event, false) || ! event.rhythmicProvenance.has_value())
-                continue;
-            for (const auto& component : event.rhythmicProvenance->components)
-                drawBeat (component.measure, component.beat,
-                          component.subdivisionCount);
+            g.setColour (juce::Colour (0x88d8dbe4));
+            g.setFont (juce::Font (juce::FontOptions (10.0f)));
+            g.drawText (juce::String (guide.count), (int) xForTime (beatStart) + 2,
+                        (int) plot.getY() + 22, 24, 11,
+                        juce::Justification::centredLeft, false);
         }
     }
 
@@ -2320,7 +2352,14 @@ void ScoreView::paint (juce::Graphics& g)
                + juce::String ((int) voices.size()) + " voices, "
                + juce::String ((int) measureStarts.size()) + " measures";
     auto readoutText = readout.reduced (4.0f, 0.0f).toNearestInt();
-    auto details = pointerPitchText();
+    auto details = pointerTupletText (tupletGuides);
+    const auto pitchText = pointerPitchText();
+    if (pitchText.isNotEmpty())
+    {
+        if (details.isNotEmpty())
+            details << "   |   ";
+        details << pitchText;
+    }
     if (inspected != nullptr)
     {
         if (details.isNotEmpty())

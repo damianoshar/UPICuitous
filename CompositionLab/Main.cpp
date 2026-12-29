@@ -6179,6 +6179,35 @@ public:
         if (args.contains ("--rhythm-grid-check"))
         {
             using namespace guerrero;
+            Composition pointerScore;
+            pointerScore.firstMeasureNumber = 12;
+            pointerScore.meters = {{0, 4, 4}, {1, 3, 8}};
+            pointerScore.rhythmGrids = {{1, {{0, {6, 5, 6, 5}}, {1, {4, 7, 32}}}},
+                                       {2, {{0, {4, 4, 4, 4}}, {1, {4, 4, 4}}}}};
+            auto pointerView = std::make_unique<ScoreView>();
+            auto& mesh = *pointerView;
+            mesh.setSize (1116, 380);
+            mesh.setComposition (&pointerScore); // Two planned bars span 5.5 beats.
+            mesh.setPlotPointerForTest ({48.0f, 85.0f});
+            bool pointerOk = mesh.pointerTupletTextForTest().isEmpty();
+            mesh.setShowTupletMesh (true);
+            pointerOk = pointerOk && mesh.pointerTupletTextForTest()
+                == "Voice 1  Measure 12  Beat 1  Tuplet 6  Position 2";
+            mesh.setPlotPointerForTest ({932.0f, 85.0f});
+            pointerOk = pointerOk && mesh.pointerTupletTextForTest()
+                == "Voice 1  Measure 13  Beat 2  Tuplet 7  Position 2";
+            mesh.setVoiceFilter (2);
+            pointerOk = pointerOk && mesh.pointerTupletTextForTest()
+                == "Voice 2  Measure 13  Beat 2  Tuplet 4  Position 1";
+            mesh.setShowTupletMesh (false);
+            mesh.setShowTuplets (true);
+            pointerOk = pointerOk && mesh.pointerTupletTextForTest()
+                == "Voice 2  Measure 13  Beat 2  Tuplet 4  Position 1";
+            mesh.setPlotPointerForTest ({932.0f, 375.0f});
+            pointerOk = pointerOk && mesh.pointerTupletTextForTest().isEmpty();
+            if (! pointerOk)
+                std::cout << "FAIL pointer tuplet readout or active voice grid\n";
+
             auto fixture = makeRealisedScoreFixture();
             if (! fixture)
             {
@@ -6206,7 +6235,7 @@ public:
             const auto undo = document.undoCount();
             const auto eventHash = hashEventList (document.composition().events);
             const auto* button = findLabButton (*lab, "Rhythm grid...");
-            bool ok = realised.success && fixture->validate() && button != nullptr && ! button->getBounds().isEmpty()
+            bool ok = pointerOk && realised.success && fixture->validate() && button != nullptr && ! button->getBounds().isEmpty()
                 && view.subdivisionsForMeasure (1, 0) == std::vector<std::uint32_t> {5, 4, 4, 4}
                 && ! lab->setRhythmGridForTest (1, 13, "4 5")
                 && ! lab->setRhythmGridForTest (1, 13, "4 3 6")
