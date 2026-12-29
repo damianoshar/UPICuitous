@@ -172,6 +172,7 @@ private:
     std::string readScoreGraftSelection();
     bool storeCapturedGraft (size_t slot, const std::string& text);
     void captureScoreSeeds();
+    void captureBrownianScoreModel();
     bool seeGraft (size_t slot);
     bool addGrammarModel();
     bool loadGrammarModel (size_t index);

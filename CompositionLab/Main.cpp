@@ -423,6 +423,21 @@ public:
             brownianOk = brownianOk && ordered.success && ordered.material.events.size() == 5
                 && ordered.material.events.front().pitch->value == 48
                 && ordered.material.events.back().pitch->value == 84;
+            for (const auto* axis : {"x", "z"})
+            {
+                brownianParams["brownianReading"] = GeneratorParam::makeText (axis);
+                const auto axisReading = brownian (brownianParams);
+                const auto& events = axisReading.material.events;
+                const auto readX = std::string_view (axis) == "x";
+                const std::vector<int> expected = readX ? std::vector<int> {48, 48, 48, 66, 84}
+                                                       : std::vector<int> {48, 66, 84, 66, 48};
+                brownianOk = brownianOk && axisReading.success && events.size() == expected.size();
+                for (size_t i = 0; i < events.size() && i < expected.size(); ++i)
+                    brownianOk = brownianOk && events[i].pitch && events[i].pitch->value == expected[i]
+                        && events[i].startTime == guerrero::RationalBeatTime (4 * i, 5)
+                        && events[i].duration == guerrero::RationalBeatTime (4, 5)
+                        && events[i].dynamics == 0.8;
+            }
             brownianParams["brownianReading"] = GeneratorParam::makeText ("xy");
             brownianParams["brownianSlots"] = GeneratorParam::makeInteger (2);
             const auto quantized = brownian (brownianParams);
@@ -547,9 +562,50 @@ public:
                           << savedBrownian.error << loadedBrownian.error << replay.statusTextForTest() << '\n';
                 brownianOk = false;
             }
+            guerrero::Composition sourceNotes;
+            guerrero::MusicalEvent source;
+            source.id = 1;
+            source.voiceId = 205;
+            source.startTime = {5, 1};
+            source.duration = {1, 4};
+            source.pitch = guerrero::QuarterTonePitch {61};
+            source.chord = {{65}};
+            source.dynamics = 0.25;
+            sourceNotes.events.push_back (source);
+            source.id = 2;
+            source.startTime = {21, 4};
+            source.pitch = guerrero::QuarterTonePitch {67};
+            source.chord.clear();
+            source.dynamics = 0.75;
+            sourceNotes.secondLayer.push_back (source);
+            brownianDocument.setComposition (sourceNotes);
+            const auto priorScore = brownianDocument.identity();
+            auto* fromScore = findLabButton (panel, "From score");
+            bool captureOk = fromScore != nullptr
+                && panel.setParameterChoice ("brownianReading", "object")
+                && panel.setParameterNumber ("brownianSigma", 0)
+                && panel.setParameterNumber ("iterations", 0)
+                && lab->selectEventInScoreForTest (true, 0)
+                && lab->selectEventInScoreForTest (false, 0, true);
+            if (captureOk)
+            {
+                fromScore->onClick();
+                const auto anchors = panel.getParameterListForTest ("brownianAnchors");
+                const auto* shape = panel.preview();
+                captureOk = anchors == juce::StringArray {"205,0,61,0.25", "205,0,65,0.25", "205,0.25,67,0.75"}
+                    && shape != nullptr && shape->objectPoints.size() == 3
+                    && shape->objectVoices == std::vector<guerrero::VoiceId> {205, 205, 205}
+                    && brownianDocument.identity() == priorScore && lab->selectEventInScoreForTest (true, 0);
+                fromScore->onClick();
+                captureOk = captureOk && panel.statusTextForTest().contains ("2–16 points")
+                    && panel.getParameterListForTest ("brownianAnchors") == anchors;
+            }
+            if (! captureOk)
+                std::cout << "FAIL Brownian score selection capture: " << panel.statusTextForTest() << '\n';
+            brownianOk = brownianOk && captureOk;
             if (! brownianOk)
                 ++failures;
-            std::cout << (brownianOk ? "3D Brownian: independent voice paths, score readings and replay, Station transfer and settings"
+            std::cout << (brownianOk ? "3D Brownian: score selection capture, independent paths, readings, replay and Station transfer"
                                     : "FAIL 3D Brownian generator or Lab workflow") << '\n';
             if (failures > 0)
                 setApplicationReturnValue (1);

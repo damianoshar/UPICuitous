@@ -3032,6 +3032,13 @@ void GeneratorLabPanel::rebuildForGenerator()
                 row.browse->onClick = [this] { captureScoreSeeds(); };
                 content.addAndMakeVisible (*row.browse);
             }
+            if (spec.key == "brownianAnchors")
+            {
+                row.browse = std::make_unique<juce::TextButton> ("From score");
+                row.browse->setTooltip ("Use the selected score notes and chord tones as Brownian model points");
+                row.browse->onClick = [this] { captureBrownianScoreModel(); };
+                content.addAndMakeVisible (*row.browse);
+            }
         }
         else if (row.isText)
         {
@@ -3697,6 +3704,22 @@ void GeneratorLabPanel::captureScoreSeeds()
         grammarReport.setText ("Captured " + juce::String (seeds.size()) + " score seed points.",
                                juce::dontSendNotification);
     }
+}
+
+void GeneratorLabPanel::captureBrownianScoreModel()
+{
+    const auto selected = getSelectedScoreEvents ? getSelectedScoreEvents()
+                                                : std::vector<guerrero::MusicalEvent> {};
+    std::string model;
+    const auto error = guerrero::generator::captureBrownianScorePaths (selected, model);
+    if (! error.empty())
+    {
+        status.setText (juce::String (error), juce::dontSendNotification);
+        return;
+    }
+
+    if (setParameterList ("brownianAnchors", splitListItems (juce::String (model), ';'), false))
+        refreshPreviewNow();
 }
 
 bool GeneratorLabPanel::seeGraft (size_t slot)
