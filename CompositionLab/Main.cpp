@@ -4140,10 +4140,39 @@ public:
             }
             if (pasteMatrix != nullptr && juce::ModalComponentManager::getInstance()->getModalComponent (0) == pasteMatrix)
                 pasteMatrix->exitModalState (0);
+            bool directOk = pastePanel.setParameterNumber ("material", 19);
+            auto directMatrix = pastePanel.makeFractalMatrixForTest();
+            auto* pan = directMatrix != nullptr ? findLabButton (*directMatrix, "Right") : nullptr;
+            auto* send = directMatrix != nullptr ? findLabButton (*directMatrix, "Send to score") : nullptr;
+            directOk = directOk && pan != nullptr && pan->isEnabled() && send != nullptr
+                && send->isEnabled() && ! send->getBounds().isEmpty();
+            if (directOk)
+            {
+                pan->onClick();
+                const auto matrixHash = pastePanel.previewHashForTest();
+                const auto* displayed = pastePanel.previewEvents();
+                const auto expectedCount = displayed != nullptr ? displayed->size() : 0;
+                directOk = pastePanel.setParameterNumber ("material", 27)
+                    && pastePanel.previewHashForTest() != matrixHash && expectedCount > 0;
+                send->onClick();
+                const auto& score = pasteDocument.composition();
+                directOk = directOk && score.events.size() == expectedCount
+                    && std::all_of (score.events.begin(), score.events.end(), [] (const auto& event)
+                        { return event.voiceId == 1 && event.materialId == 19; })
+                    && score.generatorPassages.size() == 1 && pasteDocument.undoCount() == undoCount + 1
+                    && pastePanel.replayPassageForTest (0) && pastePanel.previewHashForTest() == matrixHash;
+                lab->undoDocument();
+                directOk = directOk && pasteDocument.identity() == pasteIdentity;
+            }
+            if (! directOk)
+                std::cout << "FAIL Fractal Scape direct matrix transfer, recipe replay or undo\n";
+            ok = ok && directOk;
             pasteOk = pasteOk && pastePanel.setParameterNumber ("matrixClass", 512);
             auto emptyMatrix = pastePanel.makeFractalMatrixForTest();
             auto* copyEmpty = emptyMatrix != nullptr ? findLabButton (*emptyMatrix, "Copy for paste") : nullptr;
-            pasteOk = pasteOk && copyEmpty != nullptr && ! copyEmpty->isEnabled();
+            auto* sendEmpty = emptyMatrix != nullptr ? findLabButton (*emptyMatrix, "Send to score") : nullptr;
+            pasteOk = pasteOk && copyEmpty != nullptr && ! copyEmpty->isEnabled()
+                && sendEmpty != nullptr && ! sendEmpty->isEnabled();
             auto* openEmpty = emptyMatrix != nullptr ? findLabButton (*emptyMatrix, "3D Station") : nullptr;
             auto* saveEmpty = emptyMatrix != nullptr ? findLabButton (*emptyMatrix, "Save 3D file...") : nullptr;
             pasteOk = pasteOk && openEmpty != nullptr && ! openEmpty->isEnabled()

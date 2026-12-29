@@ -353,10 +353,12 @@ class FractalMatrixView final : public juce::Component
 public:
     using Matrix = guerrero::generator::FractalWorkMatrix;
     using Events = std::vector<guerrero::MusicalEvent>;
+    using Recipe = guerrero::generator::GeneratorProvenance;
     struct Reading
     {
         Matrix matrix;
         Events events;
+        Recipe recipe;
     };
     struct Comparison { FractalViewport viewport; Matrix matrix; };
 
@@ -366,9 +368,11 @@ public:
                        std::function<void (const FractalViewport&)> rememberCompanion,
                        std::array<FractalIterationRange, 2> filters, int material,
                        std::function<void (const guerrero::generator::GeneratedMaterial&)> openCloud,
-                       int scanOrder, std::function<void (int)> rememberScanOrder)
+                       int scanOrder, std::function<void (int)> rememberScanOrder,
+                       std::function<juce::String (const Events&, const Recipe&)> send)
         : matrix (std::move (initial.matrix)), comparison (std::move (companion)),
           comparisonVisible (comparison.has_value()), events (std::move (initial.events)),
+          recipe (std::move (initial.recipe)),
           view (std::move (viewport)), rebuild (std::move (redraw)), stage (std::move (copyReading)),
           remember (std::move (rememberCompanion)), iterationRanges (filters),
           fallbackMaterial (material), openInStation (std::move (openCloud))
@@ -467,6 +471,19 @@ public:
             if (auto* dialog = findParentComponentOfClass<juce::DialogWindow>())
                 dialog->exitModalState (1);
         };
+        canSend = send != nullptr;
+        sendToScore.setTooltip ("Add the displayed matrix reading and its recipe at the generated beats and voices");
+        sendToScore.onClick = [this, send = std::move (send)]
+        {
+            if (! send || events.empty())
+                return;
+            const auto error = send (events, recipe);
+            if (error.isNotEmpty())
+                details.setText (error, juce::dontSendNotification);
+            else if (auto* dialog = findParentComponentOfClass<juce::DialogWindow>())
+                dialog->exitModalState (1);
+        };
+        addAndMakeVisible (sendToScore);
         addLine.setTooltip ("Keep cells to the left of the drag direction");
         addLine.onClick = [this]
         {
@@ -630,6 +647,7 @@ public:
         addLine.setBounds (lineActions.removeFromLeft (122).reduced (2, 0));
         clearLines.setBounds (lineActions.removeFromLeft (74).reduced (2, 0));
         copy.setBounds (lineActions.removeFromRight (104).reduced (2, 0));
+        sendToScore.setBounds (lineActions.removeFromRight (94).reduced (2, 0));
         switchMatrix.setBounds (lineActions.reduced (2, 0));
         auto navigation = area.removeFromBottom (28);
         for (auto* button : {&panLeft, &panRight, &panUp, &panDown})
@@ -898,6 +916,7 @@ private:
             view.verticalSpan = replacement.matrix.verticalSpan;
         matrix = std::move (replacement.matrix);
         events = std::move (replacement.events);
+        recipe = std::move (replacement.recipe);
         resized();
         updateControls();
         repaint();
@@ -994,6 +1013,7 @@ private:
         addLine.setEnabled (! pendingArea.isEmpty() && selected != dragEnd && view.exclusionLines.size() < 16);
         clearLines.setEnabled (! view.exclusionLines.isEmpty());
         copy.setEnabled (stage && ! events.empty());
+        sendToScore.setEnabled (canSend && ! events.empty());
         const bool hasCloud = std::any_of (matrix.cells.begin(), matrix.cells.end(),
             [] (const auto& sample) { return sample.transferred; });
         station.setEnabled (openInStation && hasCloud);
@@ -1035,6 +1055,7 @@ private:
     std::optional<Comparison> comparison;
     bool comparisonVisible = false;
     Events events;
+    Recipe recipe;
     FractalViewport view;
     std::function<Reading (const FractalViewport&, std::optional<FractalIterationRange>)> rebuild;
     std::function<void (Events)> stage;
@@ -1054,6 +1075,8 @@ private:
     juce::TextButton addLine {"Add exclusion line"};
     juce::TextButton clearLines {"Clear lines"};
     juce::TextButton copy {"Copy for paste"};
+    juce::TextButton sendToScore {"Send to score"};
+    bool canSend = false;
     juce::TextButton station {"3D Station"};
     juce::TextButton saveCloud {"Save 3D file..."};
     juce::Label cloudOrderLabel;
@@ -4339,7 +4362,10 @@ std::unique_ptr<juce::Component> GeneratorLabPanel::makeFractalMatrix()
         Reading reading;
         panel.refreshPreviewNow (&reading.matrix);
         if (! reading.matrix.cells.empty() && panel.previewValid)
+        {
             reading.events = panel.previewResult.material.events;
+            reading.recipe = panel.previewResult.provenance;
+        }
         return reading;
     };
     auto reading = refreshReading (*this);
@@ -4383,6 +4409,14 @@ std::unique_ptr<juce::Component> GeneratorLabPanel::makeFractalMatrix()
             if (safe != nullptr && safe->onObjectOpened)
                 safe->onObjectOpened (cloud, "Fractal Scape work matrix");
         };
+    std::function<juce::String (const FractalMatrixView::Events&, const FractalMatrixView::Recipe&)> send;
+    if (composition != nullptr)
+        send = [safe, destination = composition] (const auto& events, const auto& recipe)
+        {
+            if (safe == nullptr || safe->composition != destination)
+                return juce::String ("Reopen the matrix from the destination score.");
+            return safe->appendGeneratedEvents (events, "Send Fractal Scape matrix to score", &recipe);
+        };
     auto matrixView = std::make_unique<FractalMatrixView> (std::move (reading), std::move (initialView),
         [safe, refreshReading] (const FractalViewport& next, std::optional<FractalIterationRange> range)
         {
@@ -4407,7 +4441,7 @@ std::unique_ptr<juce::Component> GeneratorLabPanel::makeFractalMatrix()
         {
             if (safe != nullptr)
                 safe->fractalCloudScanOrder = order;
-        });
+        }, std::move (send));
     matrixView->setSize (530, 482);
     return matrixView;
 }
