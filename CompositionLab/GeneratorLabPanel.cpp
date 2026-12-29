@@ -1476,13 +1476,19 @@ public:
         shape.segmentColour = [this] (size_t index)
         {
             const auto material = static_cast<int> (model.points[2 * index].materialId);
-            return colourDynamics.getToggleState()
-                ? compositionlab::scoreEventColour (compositionlab::ScoreColourMode::Dynamics,
-                                                     material, 0, 0, dynamics[index], 0, true, {})
-                : compositionlab::materialColour (material);
+            if (drawingColour.getSelectedId() == 2)
+                return compositionlab::scoreEventColour (compositionlab::ScoreColourMode::Dynamics,
+                                                          material, 0, 0, dynamics[index], 0, true, {});
+            if (drawingColour.getSelectedId() == 3)
+                return compositionlab::instrumentColour (static_cast<std::uint32_t> (branches[index]) + 1u);
+            return compositionlab::materialColour (material);
         };
-        colourDynamics.onClick = [this] { shape.repaint(); };
-        addChildComponent (colourDynamics);
+        drawingColour.setTitle ("L-system drawing colours");
+        drawingColour.setTooltip ("Colour the drawing by material, dynamics or branch");
+        drawingColour.addItemList ({"Material colours", "Dynamics colours", "Branch colours"}, 1);
+        drawingColour.setSelectedId (1, juce::dontSendNotification);
+        drawingColour.onChange = [this] { shape.repaint(); };
+        addChildComponent (drawingColour);
         horizontalOnly.setTooltip ("Show only segments that are horizontal in XY in this drawing");
         horizontalOnly.onClick = [this] { updateBranch(); };
         addChildComponent (horizontalOnly);
@@ -1578,7 +1584,7 @@ public:
         controls.removeFromLeft (8);
         resetView.setBounds (controls.removeFromLeft (104));
         controls.removeFromLeft (8);
-        colourDynamics.setBounds (controls.removeFromLeft (148));
+        drawingColour.setBounds (controls.removeFromLeft (148));
         auto steps = bounds.removeFromTop (30);
         previousGeneration.setBounds (steps.removeFromLeft (116).reduced (0, 3));
         steps.removeFromLeft (6);
@@ -1690,7 +1696,7 @@ private:
         shape.setVisible (drawing);
         plane.setVisible (drawing);
         resetView.setVisible (drawing);
-        colourDynamics.setVisible (drawing);
+        drawingColour.setVisible (drawing);
         horizontalOnly.setVisible (drawing);
         branch.setVisible (drawing);
         allBranches.setVisible (drawing);
@@ -1726,7 +1732,7 @@ private:
     juce::TextButton zoomOut {"Zoom out"}, zoomIn {"Zoom in"};
     juce::TextButton previousGeneration {"Previous iteration"};
     juce::TextButton nextGeneration {"Next iteration"};
-    juce::ToggleButton colourDynamics {"Colour dynamics"};
+    juce::ComboBox drawingColour;
     juce::ToggleButton horizontalOnly {"Horizontal only in drawing"};
     compositionlab::ui::LabNumberField branch {"Branch", -1, 0, 1};
     juce::TextButton allBranches {"All branches"};

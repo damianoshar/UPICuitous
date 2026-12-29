@@ -2939,7 +2939,7 @@ public:
                 juce::ComboBox* plane = nullptr;
                 juce::TextEditor* text = nullptr;
                 juce::Label* coordinates = nullptr;
-                juce::ToggleButton* colourDynamics = nullptr;
+                juce::ComboBox* drawingColour = nullptr;
                 compositionlab::ui::LabNumberField* branch = nullptr;
                 juce::TextButton* allBranches = nullptr;
                 for (auto* child : dialog->getContentComponent()->getChildren())
@@ -2949,6 +2949,7 @@ public:
                     {
                         if (box->getTitle() == "L-system work view") choice = box;
                         if (box->getTitle() == "L-system drawing plane") plane = box;
+                        if (box->getTitle() == "L-system drawing colours") drawingColour = box;
                     }
                     if (auto* editor = dynamic_cast<juce::TextEditor*> (child)) text = editor;
                     if (auto* field = dynamic_cast<compositionlab::ui::LabNumberField*> (child);
@@ -2957,15 +2958,12 @@ public:
                     if (auto* button = dynamic_cast<juce::TextButton*> (child);
                         button != nullptr && button->getButtonText() == "All branches")
                         allBranches = button;
-                    if (auto* toggle = dynamic_cast<juce::ToggleButton*> (child);
-                        toggle != nullptr && toggle->getButtonText() == "Colour dynamics")
-                        colourDynamics = toggle;
                     if (auto* label = dynamic_cast<juce::Label*> (child);
                         label != nullptr && label->getTitle() == "L-system segment coordinates")
                         coordinates = label;
                 }
                 drawingOk = drawingOk && shape != nullptr && plane != nullptr && choice != nullptr
-                    && text != nullptr && coordinates != nullptr && colourDynamics != nullptr
+                    && text != nullptr && coordinates != nullptr && drawingColour != nullptr
                     && branch != nullptr && allBranches != nullptr;
                 if (drawingOk)
                 {
@@ -2997,7 +2995,7 @@ public:
                     drawingOk = navigationOk && shape->isVisible() && ! text->isVisible()
                         && shape->getAxisView() == Station3DView::AxisView::XZ
                         && inkAt (0.05) == inkAt (0.25) && inkAt (0.05) != inkAt (0.15);
-                    colourDynamics->setToggleState (true, juce::sendNotificationSync);
+                    drawingColour->setSelectedId (2, juce::sendNotificationSync);
                     const auto coloured = shape->createComponentSnapshot (shape->getLocalBounds());
                     const auto levelAt = [&] (double z)
                     {
@@ -3006,6 +3004,11 @@ public:
                     };
                     drawingOk = drawingOk && levelAt (0.05) != levelAt (0.25)
                         && levelAt (0.15) == inkAt (0.15);
+                    drawingColour->setSelectedId (3, juce::sendNotificationSync);
+                    drawingOk = drawingOk
+                        && shape->segmentColour (0) == compositionlab::instrumentColour (1)
+                        && shape->segmentColour (1) == compositionlab::instrumentColour (2)
+                        && panel.previewHashForTest() == previewHash;
                     const auto hover = [&] (double z)
                     {
                         const auto pixel = shape->projectPointForTest ({0.0, 0.0, z});
