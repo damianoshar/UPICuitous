@@ -1620,6 +1620,15 @@ static void closeAmpTableEditor (MainComponent& mc)           { mc.closeAmpTable
     {
         mc.tempoSlider.setValue (bpm, juce::sendNotificationSync);
     }
+    // The same door the loader uses on itself: Slider::setValue ignores a set to the
+    // value it already holds (juce_Slider.cpp:218-238), so a guard row that ticks to the
+    // model's current value never reaches the handler. Moving the knob without a
+    // notification is how the knob comes to disagree with the model in the real host,
+    // and it is what lets the row tick back through the handler.
+    static void setTempoKnobSilently (MainComponent& mc, double bpm)
+    {
+        mc.tempoSlider.setValue (bpm, juce::dontSendNotification);
+    }
     static void beginTempoDrag (MainComponent& mc)
     {
         if (mc.tempoSlider.onDragStart) mc.tempoSlider.onDragStart();
@@ -1661,6 +1670,15 @@ static void closeAmpTableEditor (MainComponent& mc)           { mc.closeAmpTable
     static double refKnobValue (MainComponent& mc)
     {
         return mc.refSlider.getValue();
+    }
+    // A guard row needs the knob to move without the handler hearing it, because
+    // Slider::setValue swallows a set to the value it already holds - the callback
+    // is inside the inequality test (juce_Slider.cpp:218-238). This is also what the
+    // loader itself does (MainComponentPiece.cpp:243-244), so it is not a rig-only
+    // trick: it is how the knob comes to sit at a value the slot does not hold.
+    static void setRefKnobSilently (MainComponent& mc, double hz)
+    {
+        mc.refSlider.setValue (hz, juce::dontSendNotification);
     }
     static double slotRefFreq (MainComponent& mc, int index)
     {

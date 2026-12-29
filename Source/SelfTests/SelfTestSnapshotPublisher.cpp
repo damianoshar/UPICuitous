@@ -1271,10 +1271,14 @@ void upic::runSnapshotPublisherChecks (upic::SelfTest& t)
             // The guard, which is U7f's other finding arriving at this door. A command
             // commits on the handler's word, not on a comparison of what it captured
             // (CommandDispatcher.h:87-91), so a value change that lands on the tempo the
-            // page already holds would be a labelled step of nothing at all.
+            // page already holds would be a labelled step of nothing at all. The knob is
+            // moved off silently first: Slider::setValue swallows a set to the value it
+            // already holds (juce_Slider.cpp:218-238), so ticking straight to the held
+            // tempo never reached the handler and the row proved nothing in either tree.
             SelfTestAccess::document (*mc).markSaved ();
             const int depth = SelfTestAccess::undoDepth (*mc);
             const double held = mc->pageForTest ().tempoBpm;
+            SelfTestAccess::setTempoKnobSilently (*mc, held > 200.0 ? held - 12.0 : held + 12.0);
             SelfTestAccess::editTempo (*mc, held);
             check (SelfTestAccess::undoDepth (*mc) == depth
                        && ! SelfTestAccess::pieceDirty (*mc),
@@ -1452,11 +1456,16 @@ void upic::runSnapshotPublisherChecks (upic::SelfTest& t)
             // to mean "the branch ran" - so a tick landing on the Ref the slot already
             // held asked for a reload and, once the mark is in place, would book a
             // labelled step of nothing. The publish count is in the assertion because
-            // that is what makes the row discriminate: the old handler published here too.
+            // that is what makes the row discriminate: the old handler published here
+            // too. The knob is moved off first and ticked back, because Slider::setValue
+            // swallows a set to the value it already holds (juce_Slider.cpp:218-238) - a
+            // rig that ticks to the held value never reaches the handler, and the row
+            // passes for the wrong reason in both trees.
             SelfTestAccess::document (*mc).markSaved ();
             const int depth = SelfTestAccess::undoDepth (*mc);
             const auto pubs = mc->modelSnapshotPublishCount ();
             const double held = SelfTestAccess::slotRefFreq (*mc, 0);
+            SelfTestAccess::setRefKnobSilently (*mc, held + 400.0);
             SelfTestAccess::editRef (*mc, held);
             check (SelfTestAccess::undoDepth (*mc) == depth
                        && ! SelfTestAccess::pieceDirty (*mc)
