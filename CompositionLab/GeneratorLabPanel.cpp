@@ -3693,6 +3693,8 @@ void GeneratorLabPanel::rebuildForGenerator()
             };
             content.addAndMakeVisible (*row.text);
 
+            if (spec.key == "matrixVoicePolyphony")
+                row.text->setTooltip ("For column readings, enter one limit for all voices or comma-separated limits in destination order. Empty uses one pitch per voice.");
             if (spec.key == "ifsScoreModel")
             {
                 row.browse = std::make_unique<juce::TextButton> ("From score");

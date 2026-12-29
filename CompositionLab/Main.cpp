@@ -4521,6 +4521,29 @@ public:
             if (! readingOk)
                 std::cout << "FAIL Fractal Scape directional reading or joined duration\n";
             ok = ok && readingOk;
+            bool polyphonyOk = settingsPanel.setParameterChoice ("matrixReading", "top-down")
+                && settingsPanel.setParameterNumber ("lowPitch", 0)
+                && settingsPanel.setParameterNumber ("highPitch", 127)
+                && settingsPanel.setParameterBoolean ("matrixJoinRepeats", false)
+                && settingsPanel.setParameterText ("matrixVoicePolyphony", "3");
+            const auto* packedPreview = settingsPanel.previewEvents();
+            polyphonyOk = polyphonyOk && packedPreview != nullptr && packedPreview->size() == 72
+                && (*packedPreview)[0].startTime == (*packedPreview)[1].startTime
+                && (*packedPreview)[1].startTime == (*packedPreview)[2].startTime
+                && (*packedPreview)[0].voiceId == (*packedPreview)[2].voiceId
+                && (*packedPreview)[0].pitch != (*packedPreview)[1].pitch;
+            const auto packedHash = settingsPanel.previewHashForTest();
+            juce::TemporaryFile polyphonyRecipe (".json");
+            polyphonyOk = polyphonyOk && settingsPanel.saveGeneratorSettingsForTest (polyphonyRecipe.getFile())
+                && settingsPanel.setParameterText ("matrixVoicePolyphony", "")
+                && settingsPanel.previewHashForTest() != packedHash
+                && settingsPanel.loadGeneratorSettingsForTest (polyphonyRecipe.getFile())
+                && settingsPanel.previewHashForTest() == packedHash;
+            if (! polyphonyOk)
+                std::cout << "FAIL Fractal Scape polyphonic matrix reading or settings reload\n";
+            ok = ok && polyphonyOk;
+            settingsPanel.setParameterText ("matrixVoicePolyphony", "");
+            settingsPanel.setParameterBoolean ("matrixJoinRepeats", true);
             bool rowPitchOk = settingsPanel.setParameterChoice ("matrixReading", "rows")
                 && settingsPanel.setParameterNumber ("matrixScanVoices", 2)
                 && settingsPanel.setParameterList ("matrixDestinationVoices", {"205", "9"})
