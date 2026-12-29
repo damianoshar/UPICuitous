@@ -3445,6 +3445,30 @@ public:
             const auto& original = baseline.material.events;
             bool ok = baseline.success && original.size() == 3 && original[0].materialId == 45
                       && original[1].materialId == 11 && original[2].materialId == 10;
+            auto symbolRecipe = recipe;
+            symbolRecipe["lsystemSymbolMaterials"] = GeneratorParam::makeText ("F,7; A,3; B,0");
+            const auto reportingOnly = engine.generate (symbolRecipe, 12345);
+            symbolRecipe["lsystemApplySymbolMaterials"] = GeneratorParam::makeBoolean (true);
+            const auto coloured = engine.generate (symbolRecipe, 12345);
+            const auto& colouredEvents = coloured.material.events;
+            guerrero::generator::LSystemDrawing symbolDrawing;
+            bool symbolsOk = reportingOnly.success && reportingOnly.provenance.outputHash == baseline.provenance.outputHash
+                && coloured.success && colouredEvents.size() == 3
+                && colouredEvents[0].materialId == 45 && colouredEvents[1].materialId == 7
+                && colouredEvents[2].materialId == 0
+                && engine.draw (symbolRecipe, 12345, symbolDrawing).empty() && symbolDrawing.segments.size() == 3
+                && symbolDrawing.segments[0].material == 45 && symbolDrawing.segments[1].material == 7
+                && symbolDrawing.segments[2].material == 0;
+            symbolRecipe["lsystemOutput"] = GeneratorParam::makeText ("point-cloud");
+            symbolRecipe["lsystemMaterialFilter"] = GeneratorParam::makeText ("7");
+            const auto colouredCloud = engine.generate (symbolRecipe, 12345);
+            symbolsOk = symbolsOk && colouredCloud.success
+                && colouredCloud.material.objectMaterials == std::vector<guerrero::MaterialId> {7, 7};
+            symbolRecipe["lsystemSymbolMaterials"] = GeneratorParam::makeText ("F,7; F,3");
+            symbolsOk = symbolsOk && ! engine.generate (symbolRecipe, 12345).success;
+            if (! symbolsOk)
+                std::cout << "FAIL L-system material assignments across score, drawing and point cloud\n";
+            ok = ok && symbolsOk;
             recipe["lsystemMaterialFilter"] = GeneratorParam::makeText ("10, 45, 10");
             const auto filtered = engine.generate (recipe, 12345);
             const auto& kept = filtered.material.events;
