@@ -38,6 +38,15 @@ namespace upic
         int envelopeId = -1;
         int amplitudeTableId = -1;
         int channelId = -1;           // used by WP6
+
+        bool operator== (const ArcGroup& other) const
+        {
+            return id == other.id && name == other.name && colour == other.colour
+                && arcIds == other.arcIds && muted == other.muted && solo == other.solo
+                && gain == other.gain && transposeSemitones == other.transposeSemitones
+                && waveformId == other.waveformId && envelopeId == other.envelopeId
+                && amplitudeTableId == other.amplitudeTableId && channelId == other.channelId;
+        }
     };
 
     // The resolved view of one arc for one render, built on the message

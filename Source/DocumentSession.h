@@ -145,8 +145,30 @@ namespace upic
         const CommandDispatcher& dispatcher() const noexcept { return dispatcher_; }
 
         // The command's doors (the shell asks the session).
-        void beginCommand (const juce::String& label) { dispatcher_.beginCommand (label); }
-        void endCommand() { dispatcher_.endCommand(); }
+        //
+        // U7a: the unsaved flag is reconciled at the close. The command's
+        // report marks the piece unsaved as it goes (that is what the audio
+        // follows while the gesture is drawn), and the close decides whether
+        // the piece really moved. A command the dispatcher refused - no step,
+        // no revision - earned no unsaved flag either, so the flag goes back
+        // to where the command found it. The revision is the tell: it moves
+        // exactly when the close books, and it is the dispatcher's own
+        // counter rather than a second opinion of the same question.
+        void beginCommand (const juce::String& label)
+        {
+            dispatcher_.beginCommand (label);
+            // after the begin, so a command still open at this begin has had
+            // its own close (and its own reconciliation) before this is read
+            dirtyAtBegin_ = dirty_.load (std::memory_order_relaxed);
+        }
+        void endCommand()
+        {
+            const bool wasOpen = dispatcher_.isCommandOpen();
+            const auto revAtEnd = revision_.load (std::memory_order_relaxed);
+            dispatcher_.endCommand();
+            if (wasOpen && revision_.load (std::memory_order_relaxed) == revAtEnd)
+                dirty_.store (dirtyAtBegin_, std::memory_order_relaxed);
+        }
         // R5.5: the gesture's third exit - the gesture produced nothing, so
         // the command is closed and dropped (no undo step, no revision).
         void cancelCommand() { dispatcher_.cancelCommand(); }
@@ -389,5 +411,10 @@ namespace upic
         std::atomic<std::uint64_t> epoch_ { 0 };
         std::atomic<std::uint64_t> revision_ { 0 };
         std::atomic<bool> dirty_ { false };
+
+        // U7a: the unsaved flag as the open command found it, for the close's
+        // reconciliation. Message-thread only: begin/end are the shell's own
+        // calls, never the audio thread's.
+        bool dirtyAtBegin_ = false;
     };
 }

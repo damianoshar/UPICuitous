@@ -246,6 +246,18 @@ inline void runWP7CommandsChecks (SelfTest& t)
                                    [&mc] { return SelfTestAccess::librarySelectedFileName (mc, upic::UserAssetKind::FreqTable); },
                                    "Page 1 space 2"),
                        "wp7 freq: the published table can be selected");
+                // The file and the destination now say the same thing: an
+                // import here would write the same values the model already
+                // carries, and the close books no step for a command whose
+                // undo would restore the piece to itself (SelfTestCommands
+                // keeps that contract). The row's question - is an import
+                // undoable - needs an import that changes something, so the
+                // destination is redrawn with another curve first, through
+                // the editor's own commit: the library table then has a
+                // real state to take the destination back to.
+                SelfTestAccess::freqTableCommitCurve (mc, { { 0.0f, (float) std::log2 (330.0) },
+                      { 1.0f, (float) std::log2 (660.0) } });
+
                 const int depth1 = mc.undoDepth();
                 check (SelfTestAccess::libraryImportFreqTableTransaction (mc),
                        "wp7 freq: the table imports into the captured destination");
@@ -259,8 +271,9 @@ inline void runWP7CommandsChecks (SelfTest& t)
                        "wp7 freq: the current page was not the destination");
 
                 mc.undo();
+                // the previous table is the redrawn curve the import replaced
                 check (mc.pageForTest (0).spaceDefs[(size_t) (1)].editable
-                       && (int) mc.pageForTest (0).spaceDefs[(size_t) (1)].points.size() == 3,
+                       && (int) mc.pageForTest (0).spaceDefs[(size_t) (1)].points.size() == 2,
                        "wp7 freq: undo restores the destination's previous table",
                        juce::String ((int) mc.pageForTest (0).spaceDefs[(size_t) (1)].points.size()));
 
@@ -279,7 +292,7 @@ inline void runWP7CommandsChecks (SelfTest& t)
                        && (int) mc.pageForTest (1).spaceDefs[(size_t) (2)].points.size() == 3,
                        "wp7 freq: the second destination holds the table");
                 check (mc.pageForTest (0).spaceDefs[(size_t) (1)].editable
-                       && (int) mc.pageForTest (0).spaceDefs[(size_t) (1)].points.size() == 3,
+                       && (int) mc.pageForTest (0).spaceDefs[(size_t) (1)].points.size() == 2,
                        "wp7 freq: the first destination is unchanged");
 
                 // A refusal (no user row) is not a transaction.

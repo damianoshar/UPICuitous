@@ -70,6 +70,12 @@ namespace upic
 
         bool isDefault() const noexcept { return ! custom; }
 
+        bool operator== (const Tuning& other) const
+        {
+            return name == other.name && cents == other.cents
+                && baseNote == other.baseNote && custom == other.custom;
+        }
+
         // the degrees of one octave (12 in 12-TET)
         int degrees() const noexcept { return custom ? (int) cents.size() : 12; }
 

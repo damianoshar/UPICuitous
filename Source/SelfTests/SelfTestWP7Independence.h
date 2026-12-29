@@ -325,8 +325,12 @@ inline void runWP7IndependenceChecks (SelfTest& t)
 
             // Undo and redo restore through the same model loader. Both
             // boundaries must cancel a route armed against the old model.
+            // The step is made by a real change (the page's acceleration,
+            // through the knob's own handler): a bare mark moves the epoch
+            // but writes no piece, and a command whose undo would restore
+            // the piece to itself books no step to undo (U7a).
             mc.beginEdit ("Route ownership");
-            mc.markModelChanged();
+            SelfTestAccess::editPageWarp (mc, SelfTestAccess::pageWarp (mc) + 0.2);
             mc.endEdit();
             check (mc.undoDepth() > 0,
                    "wp7 routes: the route-ownership fixture creates an undo step");

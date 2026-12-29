@@ -45,6 +45,13 @@ namespace upic
             return envelope[i0].y + (envelope[i1].y - envelope[i0].y) * f;
         }
 
+        bool operator== (const Channel& other) const
+        {
+            return id == other.id && name == other.name && colour == other.colour
+                && gain == other.gain && muted == other.muted && solo == other.solo
+                && envelope == other.envelope;
+        }
+
         // R2.8: the file format of a channel is a different thing from what
         // a channel is. It lives at the edge (Source/ChannelCodec.h), where
         // the JUCE value types are kept.

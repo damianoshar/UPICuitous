@@ -80,11 +80,31 @@ namespace upic
 
         // Close the command: the document changed once (if the command
         // changed something), and the history keeps the step.
+        //
+        // U7a: "changed something" is the document's own answer, not the
+        // handler's. The report opens the question - the epoch moves with it
+        // while the gesture is drawn - and the close settles it: the piece as
+        // it stands is captured through the command's own begin door and
+        // compared with the piece the command began with. A command whose
+        // piece ends where it began would book a step whose undo restores
+        // nothing, and that is no step.
+        //
+        // The comparison only demotes. A command nobody reported still books
+        // nothing: an unreported write is the handlers' fault to settle, and
+        // the close must not start guessing that a silent write was meant as
+        // a command. A capture that yields nothing leaves the report standing
+        // - the safe direction is to book a change the model was told about.
         void endCommand()
         {
             if (! open_) return;
 
-            const bool changed = changed_;
+            bool changed = changed_;
+
+            if (changed && capture_ && pending_)
+            {
+                const auto now = capture_();
+                if (now != nullptr && *now == *pending_) changed = false;
+            }
 
             // the step goes to the history
             if (changed && commit_)

@@ -31,6 +31,9 @@ namespace upic
         double t = 0.0;      // score seconds
         double freq = 440.0; // Hz
         float  i = 1.0f;     // 0..1 pressure
+
+        bool operator== (const GuerreroImportPoint& other) const
+        { return t == other.t && freq == other.freq && i == other.i; }
     };
 
     //---- generation recipe -------------------------------------------------
@@ -46,12 +49,23 @@ namespace upic
         double timeStart = 0.0;
         double timeEnd = 0.0;
         bool   allowDegenerateRangeExpansion = false;
+
+        bool operator== (const GuerreroEnvelopeRecipe& other) const
+        {
+            return roughness == other.roughness && depth == other.depth
+                && freqLo == other.freqLo && freqHi == other.freqHi
+                && timeStart == other.timeStart && timeEnd == other.timeEnd
+                && allowDegenerateRangeExpansion == other.allowDegenerateRangeExpansion;
+        }
     };
 
     struct GuerreroSeedRecipe
     {
         double roughness = 0.0;
         int    depth = 0;
+
+        bool operator== (const GuerreroSeedRecipe& other) const
+        { return roughness == other.roughness && depth == other.depth; }
     };
 
     enum class GuerreroOutOfRange { Reject = 0, Compress = 1 };
@@ -74,6 +88,17 @@ namespace upic
         GuerreroOutOfRange frequencyPolicy = GuerreroOutOfRange::Reject;
         GuerreroPointPolicy pointsPolicy = GuerreroPointPolicy::Reject;
         int      maxPoints = 1000;
+
+        bool operator== (const GuerreroRecipe& other) const
+        {
+            return generatorVersion == other.generatorVersion
+                && generator == other.generator && lower == other.lower
+                && upper == other.upper && seed == other.seed
+                && lowerSeed == other.lowerSeed && upperSeed == other.upperSeed
+                && seedSeed == other.seedSeed && bpm == other.bpm
+                && frequencyPolicy == other.frequencyPolicy
+                && pointsPolicy == other.pointsPolicy && maxPoints == other.maxPoints;
+        }
     };
 
     // The single executable-recipe contract. Both the dialog and the
@@ -166,6 +191,21 @@ namespace upic
         // True when a present field could not be parsed. The record must not be
         // trusted for regeneration.
         bool malformed = false;
+
+        bool operator== (const GuerreroProvenance& other) const
+        {
+            return version == other.version
+                && compositionSeed == other.compositionSeed
+                && sourceSeedId == other.sourceSeedId
+                && sourceCurveId == other.sourceCurveId
+                && randomSeed == other.randomSeed && recipe == other.recipe
+                && lossy == other.lossy && omittedPoints == other.omittedPoints
+                && revision == other.revision && geometryEdited == other.geometryEdited
+                && geometryHash == other.geometryHash && pointCount == other.pointCount
+                && hasFingerprint == other.hasFingerprint
+                && fingerprintAlgorithm == other.fingerprintAlgorithm
+                && recipeValid == other.recipeValid && malformed == other.malformed;
+        }
     };
 
     //---- the canonical document a projection was baked from ------------------
@@ -188,6 +228,13 @@ namespace upic
         uint64_t documentRevision = 0;   // its revision when the arc was baked
         int      projection = 0;         // which projection made it
         bool     frozen = false;         // the projection is kept as it stands
+
+        bool operator== (const GuerreroDocumentBinding& other) const
+        {
+            return bound == other.bound && documentIdentity == other.documentIdentity
+                && documentRevision == other.documentRevision
+                && projection == other.projection && frozen == other.frozen;
+        }
     };
 
     // Which projection made an arc. The kind is what lets a stale projection

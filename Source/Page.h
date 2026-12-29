@@ -35,6 +35,9 @@ namespace upic
     {
         bool vertical = false;
         double value = 0.0;
+
+        bool operator== (const DrawGuide& other) const
+        { return vertical == other.vertical && value == other.value; }
     };
 
     struct Underlay
@@ -143,6 +146,19 @@ namespace upic
         // carries neither key and renders exactly as it did.
         int pitchGrain = 0;   // divisions per octave, 0 = continuous
         int ampGrain = 0;     // levels across the drawn level, 0 = continuous
+
+        bool operator== (const Page& other) const
+        {
+            return id == other.id && durationSec == other.durationSec
+                && tempoBpm == other.tempoBpm && arcs == other.arcs
+                && nextArcId == other.nextArcId && zones == other.zones
+                && nextZoneId == other.nextZoneId && pitchLo == other.pitchLo
+                && pitchHi == other.pitchHi && spaces == other.spaces
+                && spaceDefs == other.spaceDefs && groups == other.groups
+                && nextGroupId == other.nextGroupId && guides == other.guides
+                && underlay == other.underlay && warp == other.warp
+                && pitchGrain == other.pitchGrain && ampGrain == other.ampGrain;
+        }
 
         // WP8: the page's own frame for the geometric transforms - the
         // normalised space the drawn curve is turned, mirrored and scaled in.

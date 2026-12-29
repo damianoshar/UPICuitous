@@ -10,7 +10,12 @@
 namespace upic
 {
     //---------------- Envelope ----------------
-    struct EnvPoint { float x = 0.0f; float y = 0.0f; }; // x: 0..1 over arc life, y: 0..1 gain
+    struct EnvPoint
+    {
+        float x = 0.0f; float y = 0.0f; // x: 0..1 over arc life, y: 0..1 gain
+        bool operator== (const EnvPoint& other) const
+        { return x == other.x && y == other.y; }
+    };
 
     struct Envelope
     {
@@ -53,6 +58,12 @@ namespace upic
         void presetSwell()     { points = { {0,0}, {0.4f,0.2f}, {0.7f,1}, {1,0} }; }
         void presetGate()      { points = { {0,1}, {0.45f,1}, {0.5f,0}, {1,0} }; }
         void presetStrings()   { points = { {0,0}, {0.15f,1}, {0.8f,0.9f}, {1,0} }; }
+
+        bool operator== (const Envelope& other) const
+        {
+            return id == other.id && name == other.name && colour == other.colour
+                && points == other.points;
+        }
 
         // R2.6: the file format of an envelope is a different thing from what
         // an envelope is. It lives at the edge (Source/EnvelopeCodec.h),

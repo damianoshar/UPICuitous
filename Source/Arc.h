@@ -24,7 +24,12 @@ namespace upic
     //---------------- Arc (pitch curve on a page) ----------------
     // i = pen-pressure intensity multiplier for this point (0..1, 1 = no
     // pressure data). Playback interpolates it along the arc.
-    struct ArcPoint { double t = 0.0; double freq = 440.0; float i = 1.0f; };
+    struct ArcPoint
+    {
+        double t = 0.0; double freq = 440.0; float i = 1.0f;
+        bool operator== (const ArcPoint& other) const
+        { return t == other.t && freq == other.freq && i == other.i; }
+    };
 
     struct Arc
     {
@@ -136,6 +141,28 @@ namespace upic
         // save: a piece that is closed and opened again must still know
         // which document its arcs came from.
         GuerreroDocumentBinding documentBinding;
+
+        bool operator== (const Arc& other) const
+        {
+            return id == other.id && waveformId == other.waveformId
+                && envelopeId == other.envelopeId && intensity == other.intensity
+                && muted == other.muted && mode == other.mode
+                && sampleId == other.sampleId && refFreq == other.refFreq
+                && points == other.points && pitchMode == other.pitchMode
+                && reversed == other.reversed && waveUse == other.waveUse
+                && modRate == other.modRate && modDepth == other.modDepth
+                && pmRatio == other.pmRatio && pmIndex == other.pmIndex
+                && pmIndexEnv == other.pmIndexEnv && pmFeedback == other.pmFeedback
+                && pmOps == other.pmOps && pmR2 == other.pmR2 && pmR3 == other.pmR3
+                && pmR4 == other.pmR4 && pmI2 == other.pmI2 && pmI3 == other.pmI3
+                && pmI4 == other.pmI4 && stepDivisions == other.stepDivisions
+                && interp == other.interp && amplitudeTableId == other.amplitudeTableId
+                && modulatorArcId == other.modulatorArcId && modTarget == other.modTarget
+                && modArcDepth == other.modArcDepth && modAlign == other.modAlign
+                && channelId == other.channelId && space == other.space
+                && hasGuerrero == other.hasGuerrero && guerrero == other.guerrero
+                && documentBinding == other.documentBinding;
+        }
 
         // Fingerprints use a quantised representation because JSON's 15-digit
         // round-trip can change low floating-point bits without editing geometry.

@@ -172,7 +172,12 @@ namespace upic
     //           the absolute pitch (not a relative offset) keeps the table
     //           independent of the page's ambitus, exactly as the historical
     //           grids were independent of the drawing's scale.
-    struct TablePoint { float x = 0.0f; float log2Hz = 0.0f; };
+    struct TablePoint
+    {
+        float x = 0.0f; float log2Hz = 0.0f;
+        bool operator== (const TablePoint& other) const
+        { return x == other.x && log2Hz == other.log2Hz; }
+    };
 
     struct FreqSpaceDef
     {
@@ -186,6 +191,13 @@ namespace upic
         bool isDefault() const
         {
             return ! editable && ! stepped && ! inverted && points.empty();
+        }
+
+        bool operator== (const FreqSpaceDef& other) const
+        {
+            return preset == other.preset && editable == other.editable
+                && points == other.points && stepped == other.stepped
+                && stepDivisions == other.stepDivisions && inverted == other.inverted;
         }
 
         // The log2 frequency at a normalised position. An empty table falls

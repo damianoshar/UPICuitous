@@ -61,6 +61,20 @@ namespace upic
         double fadeInSec = 0.0;
         double fadeOutSec = 0.0;
 
+        // The audio buffer is immutable through the const pointer, so the
+        // pointer's identity IS the audio's identity: a model that replaced
+        // the buffer holds a different pointer, and a model that kept it
+        // holds the same samples.
+        bool operator== (const SampleSlot& other) const
+        {
+            return id == other.id && name == other.name
+                && sampleRate == other.sampleRate && data == other.data
+                && reversed == other.reversed && refFreq == other.refFreq
+                && level == other.level && gain == other.gain
+                && loopStart == other.loopStart && loopEnd == other.loopEnd
+                && fadeInSec == other.fadeInSec && fadeOutSec == other.fadeOutSec;
+        }
+
         bool loaded() const
         {
             return data != nullptr && data->getNumSamples() > 0 && data->getNumChannels() > 0;

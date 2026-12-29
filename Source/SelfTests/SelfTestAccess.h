@@ -1522,6 +1522,11 @@ static void closeAmpTableEditor (MainComponent& mc)           { mc.closeAmpTable
     // --- the page, the banks and the selection ----------------------------
     static int pageCount (const MainComponent& mc)                { return (int) mc.pages.size(); }
     static double pageDuration (const MainComponent& mc)          { return mc.curPage().durationSec; }
+    // U7a: the page's acceleration, read back where a command wrote it. The
+    // warp edit is the real-handler shape the command suite needs: it writes
+    // the piece and marks it, and unlike the loader it does not decide on the
+    // piece's behalf that it is saved.
+    static double pageWarp (const MainComponent& mc)              { return mc.curPage().warp; }
     // U7b: the page's two axes, driven through the controls that own them -
     // the ambitus combo's own onChange (which is pushAmbitus) and the duration
     // knob's synchronous notification (which is the handler the card's drag
