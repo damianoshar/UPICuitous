@@ -459,6 +459,24 @@ public:
             if (! arcsOk)
                 std::cout << "FAIL Brownian voice and model-segment arcs\n";
             brownianOk = brownianOk && arcsOk;
+            auto independentParams = brownianParams;
+            independentParams["brownianIndependentSegments"] = GeneratorParam::makeBoolean (true);
+            independentParams["brownianRetention"] = GeneratorParam::makeNumber (0);
+            const auto independent = brownian (independentParams);
+            const auto independentReplay = brownian (independentParams);
+            independentParams["brownianEndpointContraction"] = GeneratorParam::makeBoolean (true);
+            const auto fixedCopies = brownian (independentParams);
+            const auto& separate = independent.material.objectPoints;
+            const auto& joinedAnchors = fixedCopies.material.objectPoints;
+            const bool segmentsOk = independent.success && fixedCopies.success && separate.size() == 6
+                && joinedAnchors.size() == 6 && independentReplay.success
+                && independentReplay.provenance.outputHash == independent.provenance.outputHash
+                && separate[2].x != separate[3].x
+                && joinedAnchors[2].y == 1 && joinedAnchors[3].y == 1
+                && joinedAnchors[2].z == 1 && joinedAnchors[3].z == 1;
+            if (! segmentsOk)
+                std::cout << "FAIL Brownian independent segment endpoints or replay\n";
+            brownianOk = brownianOk && segmentsOk;
             brownianParams["brownianSigma"] = GeneratorParam::makeNumber (0);
             brownianParams["brownianReading"] = GeneratorParam::makeText ("y");
             const auto ordered = brownian (brownianParams);
