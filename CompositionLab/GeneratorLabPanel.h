@@ -206,6 +206,8 @@ private:
     bool pickElement (int atomicNumber);
     void showFractalMatrix();
     std::unique_ptr<juce::Component> makeFractalMatrix();
+    void syncFractalControlMode();
+    void applyFractalViewport (const guerrero::generator::GeneratorParams& parameters);
     int fractalCloudScanOrder = 1;
     void showMosaicMenu();
     void chooseMosaicColour();
@@ -221,6 +223,7 @@ private:
     guerrero::generator::GeneratorResult previewResult;
     std::optional<guerrero::generator::GeneratorParams> reservedRules;
     guerrero::generator::GeneratorParams linkedFractalViewport;
+    std::string fractalControlMode;
     std::vector<guerrero::generator::GeneratorParams> grammarModels;
     struct TerritoryEdit
     {

@@ -3800,6 +3800,18 @@ public:
                         && restored.getParameterChoiceTextForTest ("fractalArea") == "Preserve area"
                         && restored.previewHashForTest() == juliaReading;
                 }
+                restoredView.reset();
+                const bool directModeOk = settingsOk
+                    && restored.setParameterChoice ("mode", "mandelbrot")
+                    && restored.getParameterNumberForTest ("centreX") == -1.25
+                    && restored.getParameterNumberForTest ("matrixClass") == mandelbrotClass
+                    && restored.previewHashForTest() == mandelbrotReading
+                    && restored.setParameterChoice ("mode", "julia")
+                    && restored.getParameterNumberForTest ("centreX") == 0.75
+                    && restored.getParameterChoiceTextForTest ("fractalArea") == "Preserve area"
+                    && restored.previewHashForTest() == juliaReading;
+                if (! directModeOk)
+                    std::cout << "FAIL linked Fractal Scape viewports from generator Mode control\n";
                 auto reopened = panel.makeFractalMatrixForTest();
                 const auto* reopenSwitch = reopened != nullptr ? findLabButton (*reopened, "Work on Julia") : nullptr;
                 settingsOk = settingsOk && reopenSwitch != nullptr && reopenSwitch->isVisible();
@@ -3822,7 +3834,7 @@ public:
                     settingsOk = false;
                 if (! settingsOk)
                     std::cout << "FAIL Fractal Scape linked matrix settings or reopen\n";
-                ok = ok && settingsOk;
+                ok = ok && settingsOk && directModeOk;
             }
             GeneratorLabPanel firstLinkPanel;
             firstLinkPanel.selectGenerator ("fractal-scape");

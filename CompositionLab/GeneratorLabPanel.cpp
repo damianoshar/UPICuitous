@@ -13,6 +13,7 @@
 #include <cstdlib>
 #include <iterator>
 #include <limits>
+#include <utility>
 
 namespace {
 
@@ -2581,6 +2582,8 @@ bool GeneratorLabPanel::setParameterChoice (const std::string& key,
                 if (value == valueOrLabel || label == valueOrLabel)
                 {
                     row.choice->setSelectedId ((int) i + 1);
+                    if (key == "mode" && selectedId() == "fractal-scape")
+                        syncFractalControlMode();
                     if (autoPreview && ! suppressPreview)
                         requestPreview();
                     if (flush)
@@ -2900,8 +2903,10 @@ void GeneratorLabPanel::rebuildForGenerator()
             if (! row.choiceValues.empty())
                 row.choice->setSelectedId (selected + 1);
             row.choice->setTooltip (juce::String (spec.description));
-            row.choice->onChange = [this]
+            row.choice->onChange = [this, key = spec.key]
             {
+                if (key == "mode" && selectedId() == "fractal-scape")
+                    syncFractalControlMode();
                 if (autoPreview && ! suppressPreview)
                     requestPreview();
             };
@@ -3123,6 +3128,8 @@ void GeneratorLabPanel::rebuildForGenerator()
         matrixPresetField.setVisible (true);
     }
     syncMatrixPreset();
+    if (selectedId() == "fractal-scape")
+        fractalControlMode = collectParams().at ("mode").text;
 
     previewScheduler.cancel();
     previewActive = false;
@@ -4235,6 +4242,42 @@ bool GeneratorLabPanel::pickElement (int atomicNumber)
     return setParameterText ("wavelengths", {}, true);
 }
 
+void GeneratorLabPanel::syncFractalControlMode()
+{
+    auto params = collectParams();
+    const auto& current = params.at ("mode").text;
+    const auto previous = std::exchange (fractalControlMode, current);
+    if (suppressPreview || ! areLinkedFractals (previous, current) || linkedFractalViewport.empty()
+        || linkedFractalViewport.at ("mode").text != current)
+        return;
+
+    params.at ("mode").text = previous;
+    auto incoming = std::move (linkedFractalViewport);
+    linkedFractalViewport.clear();
+    for (const auto& entry : incoming)
+        linkedFractalViewport.emplace (entry.first, params.at (entry.first));
+
+    const juce::ScopedValueSetter<bool> guard (suppressPreview, true);
+    applyFractalViewport (incoming);
+}
+
+void GeneratorLabPanel::applyFractalViewport (const guerrero::generator::GeneratorParams& parameters)
+{
+    using Kind = guerrero::generator::GeneratorParam::Kind;
+    for (const auto& [key, param] : parameters)
+    {
+        if (param.kind == Kind::Number)
+            setParameterNumber (key, param.number, false);
+        else if (param.kind == Kind::Integer)
+            setParameterNumber (key, (double) param.integer, false);
+        else if (key == "matrixPaletteIds" || key == "fractalExclusionLines")
+            setParameterList (key, splitListItems (juce::String (param.text),
+                key == "matrixPaletteIds" ? ',' : ';'), false);
+        else
+            setParameterChoice (key, juce::String (param.text), false);
+    }
+}
+
 void GeneratorLabPanel::showFractalMatrix()
 {
     auto matrixView = makeFractalMatrix();
@@ -4312,22 +4355,7 @@ std::unique_ptr<juce::Component> GeneratorLabPanel::makeFractalMatrix()
             if (safe == nullptr || safe->selectedId() != "fractal-scape")
                 return Reading {};
             const juce::ScopedValueSetter<bool> guard (safe->suppressPreview, true);
-            safe->setParameterChoice ("mode", juce::String (next.mode), false);
-            safe->setParameterNumber ("centreX", next.x, false);
-            safe->setParameterNumber ("centreY", next.y, false);
-            safe->setParameterNumber ("span", next.span, false);
-            safe->setParameterNumber ("fractalVerticalSpan", next.verticalSpan, false);
-            safe->setParameterNumber ("juliaReal", next.juliaReal, false);
-            safe->setParameterNumber ("juliaImag", next.juliaImag, false);
-            safe->setParameterNumber ("matrixClass", next.filterClass, false);
-            safe->setParameterNumber ("matrixPalette", next.filterPalette, false);
-            safe->setParameterChoice ("fractalArea", juce::String (next.areaMode), false);
-            safe->setParameterList ("matrixPaletteIds", next.paletteIds, false);
-            safe->setParameterList ("fractalExclusionLines", next.exclusionLines, false);
-            safe->setParameterNumber ("areaLeft", next.areaLeft, false);
-            safe->setParameterNumber ("areaRight", next.areaRight, false);
-            safe->setParameterNumber ("areaLow", next.areaLow, false);
-            safe->setParameterNumber ("areaHigh", next.areaHigh, false);
+            safe->applyFractalViewport (next.parameters());
             if (range)
             {
                 const std::string prefix = next.mode == "julia" ? "juliaFilter" : "mandelbrotFilter";
