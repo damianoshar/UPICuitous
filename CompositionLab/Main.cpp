@@ -7317,6 +7317,43 @@ public:
                    && (*substituted)[3].pitch == guerrero::QuarterTonePitch::fromHz (220.0 * std::pow (2.0, 0.5625)),
                "cantor fits the generator recursively into descending segments");
         const auto cantorPitchHash = panel.previewHashForTest();
+        bool cantorWorkOk = false;
+        if (auto* work = findLabButton (panel, "Work curve..."))
+        {
+            work->onClick();
+            if (auto* dialog = dynamic_cast<juce::DialogWindow*> (
+                    juce::ModalComponentManager::getInstance()->getModalComponent (0)))
+            {
+                auto& view = *dialog->getContentComponent();
+                auto* previous = findLabButton (view, "Previous");
+                auto* next = findLabButton (view, "Next");
+                juce::Label* stage = nullptr;
+                juce::Label* segments = nullptr;
+                for (auto* child : view.getChildren())
+                {
+                    if (auto* label = dynamic_cast<juce::Label*> (child))
+                    {
+                        if (label->getName() == "Cantor iteration") stage = label;
+                        if (label->getName() == "Cantor curve status") segments = label;
+                    }
+                }
+                if (previous != nullptr && next != nullptr && stage != nullptr && segments != nullptr)
+                {
+                    cantorWorkOk = stage->getText() == "Iteration 2" && segments->getText() == "4 segments";
+                    previous->onClick();
+                    cantorWorkOk = cantorWorkOk && stage->getText() == "Iteration 1"
+                        && segments->getText() == "2 segments";
+                    previous->onClick();
+                    cantorWorkOk = cantorWorkOk && stage->getText() == "Initiating curve"
+                        && segments->getText() == "1 segment" && ! previous->isEnabled();
+                    next->onClick();
+                    cantorWorkOk = cantorWorkOk && segments->getText() == "2 segments";
+                }
+                dialog->exitModalState (0);
+            }
+        }
+        check (cantorWorkOk && panel.previewHashForTest() == cantorPitchHash,
+               "cantor work view steps through curves independently of score preview");
         check (panel.setParameterNumber ("cantorDynamicsIterations", 1)
                    && panel.setParameterList ("cantorDynamicsInitiator", {"0,0.25", "1,1"})
                    && panel.setParameterList ("cantorDynamicsGenerator", {"0,0", "0.5,0.25", "1,1"})

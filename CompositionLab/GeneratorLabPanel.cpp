@@ -1337,6 +1337,102 @@ public:
     void closeButtonPressed() override { setVisible (false); }
 };
 
+class CantorCurveView final : public juce::Component
+{
+public:
+    using Cantor = guerrero::generator::CantorSetGenerator;
+
+    CantorCurveView (guerrero::generator::GeneratorParams parameters, Cantor::Layer curveLayer, int depth)
+        : params (std::move (parameters)), layer (curveLayer), iteration (depth), maxIteration (depth)
+    {
+        previous.onClick = [this] { --iteration; updateCurve(); };
+        next.onClick = [this] { ++iteration; updateCurve(); };
+        stage.setJustificationType (juce::Justification::centred);
+        stage.setAccessible (true);
+        addAndMakeVisible (previous);
+        addAndMakeVisible (next);
+        addAndMakeVisible (stage);
+        addAndMakeVisible (status);
+        setSize (540, 360);
+        updateCurve();
+    }
+
+    void resized() override
+    {
+        auto area = getLocalBounds().reduced (12);
+        auto controls = area.removeFromTop (28);
+        previous.setBounds (controls.removeFromLeft (108));
+        next.setBounds (controls.removeFromRight (108));
+        stage.setBounds (controls);
+        status.setBounds (area.removeFromBottom (42));
+        plot = area.withTrimmedTop (8).withTrimmedBottom (8).toFloat();
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        g.fillAll (findColour (juce::ResizableWindow::backgroundColourId));
+        g.setColour (juce::Colour (0xff111820));
+        g.fillRect (plot);
+        const auto position = [this] (const auto& point)
+        {
+            return juce::Point<float> {plot.getX() + static_cast<float> (point.first) * plot.getWidth(),
+                                       plot.getBottom() - static_cast<float> (point.second) * plot.getHeight()};
+        };
+        g.saveState();
+        g.reduceClipRegion (plot.getSmallestIntegerContainer());
+        if (parent.size() <= 129)
+        {
+            g.setColour (juce::Colour (0xff526575));
+            for (std::size_t index = 1; index < parent.size(); ++index)
+                g.drawRect (juce::Rectangle<float> (position (parent[index - 1]), position (parent[index])));
+        }
+        if (! curve.empty())
+        {
+            juce::Path line;
+            line.startNewSubPath (position (curve.front()));
+            for (auto point = std::next (curve.begin()); point != curve.end(); ++point)
+                line.lineTo (position (*point));
+            g.setColour (juce::Colour (0xff7ddfc7));
+            g.strokePath (line, juce::PathStrokeType (1.5f));
+        }
+        g.restoreState();
+        g.setColour (juce::Colour (0xff526575));
+        g.drawRect (plot);
+    }
+
+private:
+    void updateCurve()
+    {
+        curve.clear();
+        parent.clear();
+        const auto error = Cantor::curveAtIteration (params, layer, iteration, curve);
+        if (error.empty() && iteration > 0)
+            Cantor::curveAtIteration (params, layer, iteration - 1, parent);
+        auto message = juce::String (error);
+        if (error.empty())
+        {
+            const auto count = static_cast<int> (curve.size() - 1);
+            message = juce::String (count) + (count == 1 ? " segment" : " segments");
+        }
+        status.setText (message, juce::dontSendNotification);
+        stage.setText (iteration == 0 ? juce::String ("Initiating curve")
+                                      : "Iteration " + juce::String (iteration),
+                       juce::dontSendNotification);
+        previous.setEnabled (iteration > 0);
+        next.setEnabled (iteration < maxIteration);
+        repaint();
+    }
+
+    guerrero::generator::GeneratorParams params;
+    Cantor::Layer layer;
+    int iteration;
+    const int maxIteration;
+    Cantor::Curve curve, parent;
+    juce::Rectangle<float> plot;
+    juce::TextButton previous {"Previous"}, next {"Next"};
+    juce::Label stage {"Cantor iteration", {}}, status {"Cantor curve status", {}};
+};
+
 class LSystemWorkView final : public juce::Component
 {
 public:
@@ -3187,6 +3283,15 @@ void GeneratorLabPanel::rebuildForGenerator()
                     requestPreview();
             };
             content.addAndMakeVisible (*row.list);
+            if (spec.key == "cantorInitiator" || spec.key == "cantorDynamicsInitiator")
+            {
+                row.browse = std::make_unique<juce::TextButton> ("Work curve...");
+                row.browse->onClick = [this, dynamics = spec.key == "cantorDynamicsInitiator"]
+                {
+                    showCantorCurve (dynamics);
+                };
+                content.addAndMakeVisible (*row.browse);
+            }
             if (spec.key == "lsystemMaterialFilter")
             {
                 row.browse = std::make_unique<juce::TextButton> ("Material palette...");
@@ -3893,6 +3998,29 @@ void GeneratorLabPanel::captureBrownianScoreModel()
     if (setParameterList ("brownianAnchors", splitListItems (juce::String (model), ';'), false)
         && setParameterList ("brownianVoiceMaterials", splitListItems (juce::String (materials), ';'), false))
         refreshPreviewNow();
+}
+
+void GeneratorLabPanel::showCantorCurve (bool dynamics)
+{
+    using Cantor = guerrero::generator::CantorSetGenerator;
+    const auto key = dynamics ? "cantorDynamicsIterations" : "iterations";
+    for (const auto& row : rows)
+        if (row.key == key && row.number != nullptr && ! row.number->commit())
+        {
+            status.setText (row.number->getValidationError(), juce::dontSendNotification);
+            return;
+        }
+    auto params = collectParams();
+    const auto depth = static_cast<int> (params.at (key).integer);
+    const auto layer = dynamics ? Cantor::Layer::Dynamics : Cantor::Layer::Pitch;
+    juce::DialogWindow::LaunchOptions options;
+    options.content.setOwned (new CantorCurveView (std::move (params), layer, depth));
+    options.dialogTitle = dynamics ? "Cantor dynamics curve" : "Cantor pitch curve";
+    options.componentToCentreAround = this;
+    options.escapeKeyTriggersCloseButton = true;
+    options.useNativeTitleBar = true;
+    options.resizable = true;
+    options.launchAsync();
 }
 
 void GeneratorLabPanel::showBrownianPathEditor()

@@ -174,6 +174,7 @@ private:
     bool storeCapturedGraft (size_t slot, const std::string& text);
     void captureScoreSeeds();
     void captureBrownianScoreModel();
+    void showCantorCurve (bool dynamics);
     void showBrownianPathEditor();
     void chooseBrownianModel();
     bool loadBrownianModel (const juce::File& file);
