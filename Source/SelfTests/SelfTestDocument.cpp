@@ -382,14 +382,19 @@ void upic::runDocumentCharacterizationChecks (upic::SelfTest& t)
         const int sid = SelfTestAccess::slotId (mc, 0);
 
         const auto untouched = mc.pieceToVar();
-        check (sid == 1
-                   && std::abs (SelfTestAccess::slotRefFreq (mc, 0) - upic::kDefaultRefFreq) < 1e-6
-                   && slotEntry (untouched, sid).isVoid(),
-               "U7i the rig's slot is empty, at the default Ref, and not in the file",
-               "slot " + juce::String (sid) + " at "
-                   + juce::String (SelfTestAccess::slotRefFreq (mc, 0), 2) + ", "
-                   + (slotEntry (untouched, sid).isVoid() ? juce::String ("no entry")
-                                                          : juce::String ("an entry")));
+        // U7l: the file carries no "samples" entry, so the slot the rig selects is one the
+        // reader pre-built - and since U7l it comes back with the Ref of the arc that plays
+        // it (220.0), which the writer then carries as an empty entry, because
+        // sampleSlotHasSettings (SampleCodec.h:65-78) counts a Ref that differs from a fresh
+        // slot's as a setting of its own. The row's point stands: nothing the user wrote put
+        // it there; the piece's own arc did.
+        const double slotRef0 = SelfTestAccess::slotRefFreq (mc, 0);
+        const auto entry0 = slotEntry (untouched, sid);
+        check (sid == 1 && std::abs (slotRef0 - 220.0) < 1e-6 && ! entry0.isVoid()
+                   && entryFrames (entry0) == 0 && ! entryHasAudio (entry0),
+               "U7i the rig's slot is empty, carries the arc's Ref, and the file names it",
+               "slot " + juce::String (sid) + " at " + juce::String (slotRef0, 2) + ", "
+                   + (entry0.isVoid() ? juce::String ("no entry") : juce::String ("an entry")));
 
         const double want = 751.63;
         SelfTestAccess::editRef (mc, want);

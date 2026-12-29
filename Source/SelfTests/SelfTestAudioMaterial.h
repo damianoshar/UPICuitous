@@ -380,6 +380,82 @@ void upic::runMaterialChecks (upic::SelfTest& t)
                juce::String (slotRef, 1) + " Hz");
     }
 
+
+    // --- 6b. U7l: a slot the file omits, and the Ref it should have inherited ---
+    //
+    // The block above names its slot, and a named slot is replaced wholesale by what the file
+    // describes (PieceCodec.h:153-161), so a missing "ref" reaches the model as 0.0
+    // (SampleCodec.h:144) - which is exactly the sentinel the inheritance loop reads as "not
+    // set" (Sample.h:42-45, "such a piece sounds exactly as it did"). A slot the file never
+    // mentions is the other case: the reader pre-builds all eight at :99-104 from
+    // SampleSlot's own default of kDefaultRefFreq (Sample.h:46), and the loop's first line
+    // (`if (s.refFreq > 0.0) continue;` at :281) passes over every one of them. Named
+    // inherits, absent does not - so a piece written before slots carried refs plays its
+    // sample arcs at 261.63 whatever the arcs say.
+    {
+        auto mcHolder = std::make_unique<MainComponent> ();
+        auto& mc = *mcHolder;
+        mc.setSize (1280, 800);
+        auto* root = new juce::DynamicObject ();
+        upic::Page pg; pg.durationSec = 2.0;
+        upic::Arc a; a.id = 1; a.mode = 1; a.sampleId = 1; a.refFreq = 220.0;
+        a.intensity = 1.0f;
+        a.points = { { 0.0, 220.0 }, { 2.0, 220.0 } };
+        pg.arcs.push_back (a);
+        juce::Array<juce::var> pages;
+        pages.add (upic::pageToVar (pg));
+        root->setProperty ("pages", pages);
+        const bool opened = mc.loadFromVar (juce::var (root));
+        // Reads sequenced behind the load - see U7m and the U7j row that found it.
+        const double slot = SelfTestAccess::slotRefFreq (mc, 0);
+        const double arc = SelfTestAccess::arcRefFreq (mc, 0, 1);
+        const int slotId = SelfTestAccess::slotId (mc, 0);
+        check (opened && slotId == 1 && std::abs (arc - 220.0) < 1e-6
+                   && std::abs (slot - 220.0) < 1e-6,
+               "U7l a piece that omits the slot gives it the Ref of the arc that plays it",
+               "slot " + juce::String (slot, 2) + " (wanted 220.00), arc " + juce::String (arc, 2));
+
+        // The same load, seen from the writer: the inherited Ref is the model's number now, so
+        // it travels back out (H7 - the thing that changes the sound is in the file).
+        // The written piece is bound to a local first: the condition's own temporary dies when
+        // the condition ends, and the body dereferences the array it points into (gate66 died
+        // there on both attempts, at the same offset).
+        const auto written = mc.pieceToVar();
+        double writtenRef = -1.0;
+        if (auto* arr = written.getProperty ("samples", juce::var()).getArray())
+            if (! arr->isEmpty())
+                writtenRef = (double) arr->getReference (0).getProperty ("ref", -1.0);
+        check (std::abs (writtenRef - 220.0) < 1e-6,
+               "U7l the inherited Ref is the slot's own once the piece is written",
+               juce::String (writtenRef, 2) + " Hz");
+    }
+
+    // --- 6c. U7l's control: the sentinel must not leak into a slot nothing plays ---
+    //
+    // A slot the file omits and no arc references reaches the loop with ref 0 and leaves it
+    // through the loop's default arm at PieceCodec.h:293-294 - the app's default. So the fix cannot show
+    // up as a bank of 0 Hz materials, which is what the knob and the engine would read.
+    {
+        auto mcHolder = std::make_unique<MainComponent> ();
+        auto& mc = *mcHolder;
+        mc.setSize (1280, 800);
+        auto* root = new juce::DynamicObject ();
+        upic::Page pg; pg.durationSec = 2.0;
+        upic::Arc a; a.id = 1; a.mode = 0; a.sampleId = 0; a.refFreq = 220.0;
+        a.intensity = 1.0f;
+        a.points = { { 0.0, 220.0 }, { 2.0, 220.0 } };
+        pg.arcs.push_back (a);
+        juce::Array<juce::var> pages;
+        pages.add (upic::pageToVar (pg));
+        root->setProperty ("pages", pages);
+        const bool opened = mc.loadFromVar (juce::var (root));
+        double minSlot = 1e9;
+        for (int i = 0; i < upic::kMaxSampleSlots; ++i)
+            minSlot = juce::jmin (minSlot, SelfTestAccess::slotRefFreq (mc, i));
+        check (opened && std::abs (minSlot - upic::kDefaultRefFreq) < 1e-6,
+               "U7l a slot nothing plays still opens at the app default",
+               juce::String (minSlot, 2) + " Hz (wanted " + juce::String (upic::kDefaultRefFreq, 2) + ")");
+    }
     // --- 7. the app: the Sample tab's Ref is the slot's, and the material's
     //        own buttons work ---
     {
