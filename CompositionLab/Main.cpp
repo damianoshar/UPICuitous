@@ -4228,6 +4228,10 @@ public:
                 if (order != nullptr)
                 {
                     order->setSelectedId (4, juce::sendNotificationSync);
+                    juce::TemporaryFile scanSettings (".json");
+                    cloudOk = cloudOk && cloudPanel.saveGeneratorSettingsForTest (scanSettings.getFile());
+                    order->setSelectedId (2, juce::sendNotificationSync);
+                    cloudOk = cloudOk && cloudPanel.loadGeneratorSettingsForTest (scanSettings.getFile());
                     auto reopened = cloudPanel.makeFractalMatrixForTest();
                     auto* reopenedOrder = reopened != nullptr ? findOrder (*reopened) : nullptr;
                     auto* reopenStation = reopened != nullptr ? findLabButton (*reopened, "3D Station") : nullptr;
@@ -4244,6 +4248,24 @@ public:
                                     return a.x == b.x && a.y == b.y && a.z == b.z;
                                 });
                     }
+                    auto settings = juce::JSON::parse (scanSettings.getFile().loadFileAsString());
+                    if (auto* object = settings.getDynamicObject())
+                    {
+                        object->setProperty ("cloudScanOrder", 5);
+                        cloudOk = cloudOk && scanSettings.getFile().replaceWithText (juce::JSON::toString (settings))
+                            && ! cloudPanel.loadGeneratorSettingsForTest (scanSettings.getFile());
+                        auto unchanged = cloudPanel.makeFractalMatrixForTest();
+                        const auto* unchangedOrder = unchanged != nullptr ? findOrder (*unchanged) : nullptr;
+                        cloudOk = cloudOk && unchangedOrder != nullptr && unchangedOrder->getSelectedId() == 4;
+                        object->removeProperty ("cloudScanOrder");
+                        cloudOk = cloudOk && scanSettings.getFile().replaceWithText (juce::JSON::toString (settings))
+                            && cloudPanel.loadGeneratorSettingsForTest (scanSettings.getFile());
+                        auto legacy = cloudPanel.makeFractalMatrixForTest();
+                        const auto* defaultOrder = legacy != nullptr ? findOrder (*legacy) : nullptr;
+                        cloudOk = cloudOk && defaultOrder != nullptr && defaultOrder->getSelectedId() == 1;
+                    }
+                    else
+                        cloudOk = false;
                 }
             }
             if (! cloudOk)

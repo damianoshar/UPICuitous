@@ -4541,6 +4541,8 @@ bool GeneratorLabPanel::saveGeneratorSettings (const juce::File& file)
     root.getDynamicObject()->setProperty ("version", 1);
     root.getDynamicObject()->setProperty ("seed", (juce::int64) seedField.getValue());
     root.getDynamicObject()->setProperty ("parameters", params);
+    if (id == "fractal-scape")
+        root.getDynamicObject()->setProperty ("cloudScanOrder", fractalCloudScanOrder);
     if (id == "fractal-scape" && ! linkedFractalViewport.empty()
         && areLinkedFractals (current.at ("mode").text, linkedFractalViewport.at ("mode").text))
         root.getDynamicObject()->setProperty ("linkedMatrix", encodeSettingsParameters (linkedFractalViewport));
@@ -4611,6 +4613,14 @@ bool GeneratorLabPanel::loadGeneratorSettings (const juce::File& file)
     const auto values = root["parameters"];
     if (! values.isObject())
         return fail ("missing parameters.");
+    int savedCloudOrder = 1;
+    if (id == "fractal-scape" && root.hasProperty ("cloudScanOrder"))
+    {
+        const auto order = root["cloudScanOrder"];
+        if (! order.isInt() || (int) order < 1 || (int) order > 4)
+            return fail ("invalid 3D scan order.");
+        savedCloudOrder = (int) order;
+    }
 
     guerrero::generator::GeneratorParams params;
     const auto descriptor = registry.find (id)->describe();
@@ -4730,7 +4740,10 @@ bool GeneratorLabPanel::loadGeneratorSettings (const juce::File& file)
     }
     seedField.setValue ((double) seed);
     if (id == "fractal-scape")
+    {
         linkedFractalViewport = std::move (companion);
+        fractalCloudScanOrder = savedCloudOrder;
+    }
     if (id == "image-contours")
     {
         territoryHistory.clear();
