@@ -321,6 +321,8 @@ public:
     bool editSelectedDynamicsForTest (std::optional<double> level,
                                       guerrero::WrittenDynamic written = guerrero::WrittenDynamic::Automatic)
     { return editSelectedDynamics (level, written); }
+    bool toggleSelectedArticulationForTest (guerrero::WrittenArticulation mark)
+    { return toggleSelectedArticulation (mark); }
     bool saveScoreSystem (guerrero::ScoreSystem system);
     void selectScoreSystem (std::uint32_t id);
     juce::String compositionData() const;
@@ -364,6 +366,7 @@ private:
     void showDynamicsEditor();
     bool editSelectedDynamics (std::optional<double> level,
                                guerrero::WrittenDynamic written = guerrero::WrittenDynamic::Automatic);
+    bool toggleSelectedArticulation (guerrero::WrittenArticulation mark);
     bool setVoiceInstruments (const juce::String& text);
     void redrawScore (bool pitches);
     void refreshMeasureBoxes();

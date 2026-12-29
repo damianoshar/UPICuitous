@@ -1371,6 +1371,43 @@ void ScoreView::drawPitchLabels (juce::Graphics& g, const guerrero::MusicalEvent
 void ScoreView::drawEventMarks (juce::Graphics& g, const guerrero::MusicalEvent& event,
                                 juce::Rectangle<float> bounds) const
 {
+    if (showArticulations && event.pitch && event.writtenArticulations != 0)
+    {
+        using guerrero::WrittenArticulation;
+        g.setColour (juce::Colour (0xffd0b080));
+        float x = bounds.getX() + 3.0f;
+        const auto y = bounds.getBottom() + 7.0f;
+        for (const auto& item : guerrero::kWrittenArticulations)
+        {
+            if (! event.hasWrittenArticulation (item.mark))
+                continue;
+            switch (item.mark)
+            {
+                case WrittenArticulation::Accent:
+                    g.drawLine (x, y - 2, x + 5, y, 1.0f);
+                    g.drawLine (x + 5, y, x, y + 2, 1.0f);
+                    break;
+                case WrittenArticulation::Staccato:
+                    g.fillEllipse (x + 1, y - 1.5f, 3, 3);
+                    break;
+                case WrittenArticulation::Staccatissimo:
+                {
+                    juce::Path wedge;
+                    wedge.addTriangle (x, y + 2, x + 2, y - 3, x + 4, y + 2);
+                    g.fillPath (wedge);
+                    break;
+                }
+                case WrittenArticulation::Marcato:
+                    g.drawLine (x, y + 2, x + 2.5f, y - 2, 1.0f);
+                    g.drawLine (x + 2.5f, y - 2, x + 5, y + 2, 1.0f);
+                    break;
+                case WrittenArticulation::Tenuto:
+                    g.drawLine (x, y, x + 5, y, 1.3f);
+                    break;
+            }
+            x += 8.0f;
+        }
+    }
     if (showArticulations && event.articulation != 0)
     {
         g.setColour (juce::Colour (0xffd0b080));
@@ -1672,7 +1709,8 @@ void ScoreView::drawDynamicMarks (juce::Graphics& g, juce::Rectangle<float> area
                 const auto note = eventRect (event);
                 if (! note.intersects (area))
                     continue;
-                y = (int) std::ceil (note.getBottom()) + 6;
+                const int gap = showArticulations && event.writtenArticulations != 0 ? 13 : 6;
+                y = (int) std::ceil (note.getBottom()) + gap;
                 if (y + height > clip.getBottom())
                     y = (int) std::floor (note.getY()) - height - 2;
                 if (y < clip.getY() || y + height > clip.getBottom())

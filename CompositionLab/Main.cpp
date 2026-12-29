@@ -8883,6 +8883,42 @@ private:
         if (! placementOk)
             std::cout << "FAIL note dynamics placement or visibility\n";
         ok = ok && placementOk;
+        using Articulation = guerrero::WrittenArticulation;
+        score.events[0].articulation = 42;
+        document.setComposition (score);
+        const auto unarticulatedMidi = guerrero::exportCompositionMidi (score);
+        bool articulationOk = lab->selectEventInScoreForTest (false, 0)
+            && lab->selectEventInScoreForTest (true, 0, true)
+            && lab->toggleSelectedArticulationForTest (Articulation::Accent)
+            && lab->toggleSelectedArticulationForTest (Articulation::Staccato);
+        const auto marksFile = guerrero::saveComposition (document.composition());
+        const auto marksReload = marksFile.success ? guerrero::loadComposition (marksFile.text)
+                                                  : guerrero::CompositionLoadResult {};
+        const auto marksXml = guerrero::exportCompositionMusicXml (document.composition());
+        const auto articulatedMidi = guerrero::exportCompositionMidi (document.composition());
+        articulationOk = articulationOk && marksReload.success
+            && marksReload.composition.events[0].hasWrittenArticulation (Articulation::Accent)
+            && marksReload.composition.events[0].hasWrittenArticulation (Articulation::Staccato)
+            && marksReload.composition.secondLayer[0].hasWrittenArticulation (Articulation::Staccato)
+            && marksReload.composition.events[0].articulation == 42
+            && marksXml.success && marksXml.text.find ("<articulations><accent/><staccato/></articulations>") != std::string::npos
+            && unarticulatedMidi.success && articulatedMidi.success && articulatedMidi.bytes == unarticulatedMidi.bytes;
+        view->setComposition (&document.composition());
+        const auto noteWithArticulation = view->eventBounds (0);
+        view->setShowArticulations (true);
+        const auto markedArticulation = renderLabels();
+        view->setShowArticulations (false);
+        articulationOk = articulationOk && differsBelow (markedArticulation, renderLabels(), noteWithArticulation)
+            && lab->toggleSelectedArticulationForTest (Articulation::Accent)
+            && ! document.composition().events[0].hasWrittenArticulation (Articulation::Accent)
+            && lab->eraseSelectedForTest (CompositionLabComponent::EraseMode::Articulations)
+            && document.composition().events[0].writtenArticulations == 0
+            && document.composition().secondLayer[0].writtenArticulations == 0;
+        lab->undoDocument();
+        articulationOk = articulationOk && document.composition().events[0].hasWrittenArticulation (Articulation::Staccato);
+        if (! articulationOk)
+            std::cout << "FAIL written articulation selection, rendering, interchange or undo\n";
+        ok = ok && articulationOk;
         std::cout << (ok ? "Dynamics: palette, repeated marks by voice and layer, unchanged MIDI after cleanup, and undo"
                          : "FAIL selection dynamics palette or repeated markings") << '\n';
         return ok;
