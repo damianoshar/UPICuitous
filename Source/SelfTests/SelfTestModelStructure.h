@@ -555,6 +555,75 @@ void upic::runSequenceChecks (upic::SelfTest& t)
         check (! SelfTestAccess::seqPlayActive (mc),
                "sequences: the ordinary Stop returns to the internal transport");
     }
+
+    // U7f's residue: the Play pairing. startSequencePlayback stores three
+    // transport atomics and never marks (MainComponentControls.cpp
+    // :2011-2017) - the publish is the half that is real, because the audio
+    // thread looks the performance up in the snapshot it holds and silently
+    // stops when the newest publication does not carry it
+    // (MainComponentAudio.cpp:1393-1400). The Play path carries two
+    // model-snapshot publications, both by contract: the handover publish
+    // that carries the take (MainComponentControls.cpp:2014), and the WP7
+    // preview cancellation inside the transport outcome callback
+    // (MainComponentAudio.cpp:284 -> MainComponentSampleExtract.cpp:438),
+    // whose rule is that a cancellation is published immediately so a stale
+    // route cannot revive the old preview on the audio thread. The publish
+    // count is the half a later hand could drop; the pumped block is the
+    // half that proves the handover end to end; the depth and the revision
+    // are the halves a later hand could "fix" by marking. All mutations sit
+    // in their own statements: every check reads the model only after the
+    // mutation has settled.
+    {
+        auto mcHolder = std::make_unique<MainComponent> (true);
+        auto& mc = *mcHolder;
+        check (mc.loadFromVar (juce::JSON::parse (
+                   R"({"currentPage":0,"pages":[{"duration":2.0,"arcs":[]}]})")),
+               "sequences: the Play-pairing piece loads");
+        SelfTestAccess::openSeqPanel (mc);
+        SelfTestAccess::seqRecordToggle (mc);
+        SelfTestAccess::seqAppend (mc, 0.5, 0, 0.25);
+        SelfTestAccess::seqAppend (mc, 1.0, 0, 0.75);
+        SelfTestAccess::seqRecordToggle (mc);
+        check (! SelfTestAccess::seqRecording (mc)
+                   && (int) SelfTestAccess::sequences (mc)[(size_t) (0)].points.size() >= 2,
+               "sequences: the Play-pairing rig records a take",
+               juce::String ((int) SelfTestAccess::sequences (mc)[(size_t) (0)].points.size())
+                   + " points");
+
+        mc.prepareToPlay (512, 48000.0);
+        const int depth0 = SelfTestAccess::undoDepth (mc);
+        const std::uint64_t rev0 = SelfTestAccess::documentRevision (mc);
+        const int pubs0 = SelfTestAccess::snapshotPublisher (mc).publishCount();
+
+        SelfTestAccess::seqPlayToggle (mc);
+        const int pubsAfterPlay = SelfTestAccess::snapshotPublisher (mc).publishCount();
+        const int revDelta = (int) (SelfTestAccess::documentRevision (mc) - rev0);
+        check (SelfTestAccess::seqPlayActive (mc)
+                   && SelfTestAccess::undoDepth (mc) == depth0
+                   && revDelta == 0
+                   && pubsAfterPlay == pubs0 + 2,
+               "sequences: Play on a recorded performance publishes and takes no step",
+               juce::String (pubsAfterPlay - pubs0)
+                   + " publish(es), depth " + juce::String (SelfTestAccess::undoDepth (mc))
+                   + ", revision delta " + juce::String (revDelta));
+
+        juce::AudioBuffer<float> out (2, 512);
+        juce::AudioSourceChannelInfo info (&out, 0, out.getNumSamples());
+        out.clear();
+        mc.getNextAudioBlock (info);
+        check (SelfTestAccess::seqPlayActive (mc)
+                   && SelfTestAccess::undoDepth (mc) == depth0
+                   && SelfTestAccess::documentRevision (mc) == rev0,
+               "sequences: the first block keeps the take the publication carried",
+               SelfTestAccess::seqPlayActive (mc) ? "still armed" : "the audio cleared it");
+
+        SelfTestAccess::seqPlayToggle (mc);
+        check (! SelfTestAccess::seqPlayActive (mc)
+                   && SelfTestAccess::undoDepth (mc) == depth0
+                   && SelfTestAccess::documentRevision (mc) == rev0,
+               "sequences: Stop ends the transport and still takes no step");
+        mc.releaseResources();
+    }
     // WP4-c: a hostile file is clamped to the pages and the limits.
     // WP4-c: a hostile file is clamped to the pages and the limits.
     // WP4-c: a hostile file is clamped to the pages and the limits.
