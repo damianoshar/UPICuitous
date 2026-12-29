@@ -146,7 +146,7 @@ private:
     bool replayPassage (std::size_t index);
     bool regeneratePassage (std::size_t index);
     void sendToDocument();
-    void copyLSystemForPaste();
+    void copyScorePreviewForPaste (const juce::String& name, const char* mode = nullptr);
     juce::String appendGeneratedEvents (const std::vector<guerrero::MusicalEvent>& events,
                                         const juce::String& editName,
                                         const guerrero::generator::GeneratorProvenance* recipe,
@@ -177,6 +177,7 @@ private:
     void captureBrownianScoreModel();
     void captureCantorCurve (const std::string& key);
     void captureFractalScoreModel();
+    void captureIfsScoreModel();
     void showCantorCurve (bool dynamics);
     void showBrownianPathEditor();
     void chooseBrownianModel();

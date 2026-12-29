@@ -1974,11 +1974,15 @@ public:
                 && denseCloud.material.objectPoints.back().z == 1.0
                 && denseReplay.success && denseReplay.provenance.outputHash == denseCloud.provenance.outputHash
                 && ! invalidPolygon.success && invalidPolygon.material.empty();
+
+            const bool scoreOk = checkIfsScore (*lab);
             std::cout << (ok ? "IFS: affine maps, seeded replay, sphere and pseudosphere, station and OBJ/PLY"
                              : "FAIL IFS object generation or station transfer") << '\n'
                       << (polygonOk ? "Chaos polygon: iteration X, vertex Z, axis division, scale, deltas and station"
-                                    : "FAIL Chaos polygon point cloud") << '\n';
-            ok = ok && polygonOk;
+                                    : "FAIL Chaos polygon point cloud") << '\n'
+                      << (scoreOk ? "IFS score: capture, affine copies, chords, grace, limits, reload and paste"
+                                  : "FAIL IFS score model, settings or paste") << '\n';
+            ok = ok && polygonOk && scoreOk;
             setApplicationReturnValue (ok ? 0 : 1);
             quit();
             return;
@@ -10152,6 +10156,79 @@ private:
                       << (test.detachesSequence ? "detached edited sequence" : "retained both sequences") << '\n';
         }
         return true;
+    }
+
+    static bool checkIfsScore (CompositionLabComponent& lab)
+    {
+        auto& panel = lab.generatorPanelForTest();
+        auto source = std::make_unique<upic::GuerreroDocument>();
+        auto fixture = std::make_unique<guerrero::Composition>();
+        guerrero::MusicalEvent chord;
+        chord.id = 1;
+        chord.voiceId = 3;
+        chord.materialId = 7;
+        chord.startTime = {3, 1};
+        chord.duration = {1, 1};
+        chord.pitch = guerrero::QuarterTonePitch {60};
+        chord.chord = {{64}};
+        chord.dynamics = 0.4;
+        chord.flavour = 23;
+        auto grace = chord;
+        grace.id = 2;
+        grace.voiceId = 4;
+        grace.startTime = {5, 1};
+        grace.duration = {0, 1};
+        grace.pitch = guerrero::QuarterTonePitch {68};
+        grace.chord.clear();
+        grace.notationFlags = guerrero::MusicalEvent::kFlagGraceNote;
+        fixture->events = {chord};
+        fixture->secondLayer = {grace};
+        source->setComposition (*fixture);
+        lab.setDocument (source.get());
+        lab.selectGenerator ("chaos-game");
+        auto* capture = findLabButton (panel, "From score");
+        auto* copy = findLabButton (panel, "Copy for paste");
+        bool scoreOk = capture != nullptr && copy != nullptr
+            && lab.selectEventInScoreForTest (false, 0)
+            && lab.selectEventInScoreForTest (true, 0, true)
+            && panel.setParameterList ("ifsMaps", {"0.5,0,0,1,0,0", "1.5,0.125,0,1,-7.5,2"})
+            && panel.setParameterBoolean ("ifsSeparateVoices", true)
+            && panel.setParameterBoolean ("ifsColourCopies", true)
+            && panel.setParameterNumber ("material", 10);
+        if (scoreOk)
+            capture->onClick();
+        const auto* projected = panel.previewEvents();
+        using guerrero::RationalBeatTime;
+        using guerrero::QuarterTonePitch;
+        scoreOk = scoreOk && projected != nullptr && projected->size() == 5
+            && (*projected)[0].chord == chord.chord && (*projected)[0].voiceId == 1
+            && (*projected)[0].duration == RationalBeatTime (1, 2)
+            && (*projected)[0].materialId == 10 && (*projected)[0].flavour == chord.flavour
+            && (*projected)[0].dynamics == chord.dynamics
+            && (*projected)[1].voiceId == 3 && (*projected)[1].materialId == 11
+            && (*projected)[1].pitch == QuarterTonePitch {62} && (*projected)[1].chord.empty()
+            && (*projected)[2].pitch == QuarterTonePitch {66} && (*projected)[2].chord.empty()
+            && (*projected)[2].startTime == RationalBeatTime (1, 2)
+            && (*projected)[2].duration == RationalBeatTime (3, 2)
+            && projected->back().voiceId == 4 && projected->back().isGraceNote();
+        const auto selectionHash = panel.previewHashForTest();
+        juce::TemporaryFile ifsRecipe (".json");
+        scoreOk = scoreOk && panel.saveGeneratorSettingsForTest (ifsRecipe.getFile())
+            && panel.setParameterNumber ("ifsScoreDepth", 2)
+            && panel.previewEvents() != nullptr && panel.previewEvents()->size() == 11
+            && panel.setParameterNumber ("ifsScoreDepth", 8)
+            && panel.statusTextForTest().contains ("available destination voices")
+            && panel.loadGeneratorSettingsForTest (ifsRecipe.getFile())
+            && panel.previewHashForTest() == selectionHash;
+        if (scoreOk)
+        {
+            copy->onClick();
+            scoreOk = lab.pasteScoreAtSlotForTest (5, 33) && source->composition().events.size() == 6
+                && std::any_of (source->composition().events.begin(), source->composition().events.end(),
+                                [] (const auto& event) { return event.voiceId == 5 && event.startTime == RationalBeatTime (8, 1); });
+        }
+        lab.setDocument (nullptr);
+        return scoreOk;
     }
 
     bool requireCheckFixture (const juce::StringArray& args, int flagIndex)

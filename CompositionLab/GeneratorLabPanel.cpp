@@ -2886,7 +2886,7 @@ GeneratorLabPanel::GeneratorLabPanel()
     addChildComponent (grammarModelsButton);
     lSystemWorkButton.onClick = [this] { showLSystemWork(); };
     addChildComponent (lSystemWorkButton);
-    lSystemCopyButton.onClick = [this] { copyLSystemForPaste(); };
+    lSystemCopyButton.onClick = [this] { copyScorePreviewForPaste ("L-system"); };
     lSystemCopyButton.setTooltip ("Stage the generated score passage for pasting at a voice and slot");
     addChildComponent (lSystemCopyButton);
     captureGraftButton.onClick = [this] { showGraftSlots (true); };
@@ -3326,7 +3326,8 @@ void GeneratorLabPanel::rebuildForGenerator()
     undoTerritoryEditButton.setEnabled (false);
     mosaicButton.setVisible (selectedId() == "fractal-scape");
     matrixButton.setVisible (mosaicButton.isVisible());
-    generatorSettingsButton.setVisible (mosaicButton.isVisible() || imageContours || brownian);
+    generatorSettingsButton.setVisible (mosaicButton.isVisible() || imageContours || brownian
+                                        || selectedId() == "chaos-game");
     showingMosaic = false;
     elementsButton.setVisible (selectedId() == "spectra-to-pitch");
     spectrumButton.setVisible (elementsButton.isVisible());
@@ -3510,6 +3511,15 @@ void GeneratorLabPanel::rebuildForGenerator()
             };
             content.addAndMakeVisible (*row.text);
 
+            if (spec.key == "ifsScoreModel")
+            {
+                row.browse = std::make_unique<juce::TextButton> ("From score");
+                row.browse->onClick = [this] { captureIfsScoreModel(); };
+                content.addAndMakeVisible (*row.browse);
+                row.capture = std::make_unique<juce::TextButton> ("Copy for paste");
+                row.capture->onClick = [this] { copyScorePreviewForPaste ("IFS", "ifs-score"); };
+                content.addAndMakeVisible (*row.capture);
+            }
             if (spec.key == "path")
             {
                 row.browse = std::make_unique<juce::TextButton> ("Load image...");
@@ -3806,8 +3816,12 @@ void GeneratorLabPanel::layoutRows()
         {
             auto textArea = control;
             if (row.browse != nullptr)
-                row.browse->setBounds (textArea.removeFromRight (70)
-                                           .withHeight (22));
+            {
+                auto actions = textArea.removeFromRight (row.capture != nullptr ? 98 : 70);
+                row.browse->setBounds (actions.removeFromTop (22));
+                if (row.capture != nullptr)
+                    row.capture->setBounds (actions.removeFromBottom (22));
+            }
             row.text->setBounds (textArea);
         }
         if (row.toggle != nullptr)
@@ -3892,6 +3906,9 @@ void GeneratorLabPanel::resized()
         spectrumButton.setBounds (spectra.removeFromLeft (width));
         area.removeFromTop (4);
     }
+
+    if (selectedId() == "chaos-game")
+        generatorSettingsButton.setBounds (area.removeFromTop (28).removeFromLeft (122).reduced (0, 1));
 
     if (validateRulesButton.isVisible())
     {
@@ -4198,6 +4215,23 @@ void GeneratorLabPanel::captureFractalScoreModel()
 
     setParameterList ("fractalScoreModel", splitListItems (juce::String (text), ';'), false);
     setParameterChoice ("mode", "score-model", false);
+    refreshPreviewNow();
+}
+
+void GeneratorLabPanel::captureIfsScoreModel()
+{
+    const auto selected = getSelectedScoreEvents ? getSelectedScoreEvents()
+                                                : std::vector<guerrero::MusicalEvent> {};
+    std::string model;
+    const auto error = guerrero::generator::ChaosGameGenerator::captureIfsScore (selected, model);
+    if (! error.empty())
+    {
+        status.setText (juce::String (error), juce::dontSendNotification);
+        return;
+    }
+
+    setParameterText ("ifsScoreModel", juce::String (model), false);
+    setParameterChoice ("mode", "ifs-score", false);
     refreshPreviewNow();
 }
 
@@ -5222,6 +5256,7 @@ size_t settingsSizeLimit (const std::string& id)
 {
     if (id == "l-system") return 4 * 1024 * 1024;
     if (id == "fractal-scape") return 65536;
+    if (id == "chaos-game") return 2 * 1024 * 1024;
     if (id == "brownian-3d") return guerrero::generator::kMaxBrownianModelBytes + 65536;
     if (id == "image-contours") return 4 * ((guerrero::image::kMaxPgmFileBytes + 2) / 3) + 65536;
     return 0;
@@ -5270,6 +5305,7 @@ void GeneratorLabPanel::chooseGeneratorSettingsFile (bool save)
     const auto id = selectedId();
     const juce::String name = id == "l-system" ? "L-system"
                             : id == "image-contours" ? "image contour"
+                            : id == "chaos-game" ? "Chaos Game"
                             : id == "brownian-3d" ? "3D Brownian" : "Fractal Scape";
     const auto folder = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory);
     fileChooser = std::make_unique<juce::FileChooser> (
@@ -5855,22 +5891,25 @@ bool GeneratorLabPanel::regeneratePassage (std::size_t index)
     return true;
 }
 
-void GeneratorLabPanel::copyLSystemForPaste()
+void GeneratorLabPanel::copyScorePreviewForPaste (const juce::String& name, const char* mode)
 {
-    if (selectedId() != "l-system" || ! onCopyForPaste)
+    if (! onCopyForPaste)
         return;
     if (previewScheduler.isPending())
         refreshPreviewNow();
+    const auto& recipe = previewResult.provenance;
+    const auto selectedMode = recipe.params.find ("mode");
     if (! previewActive || ! previewValid || previewGraftSlot
-        || previewResult.provenance.generatorId != "l-system" || previewResult.material.events.empty())
+        || recipe.generatorId != selectedId() || previewResult.material.events.empty()
+        || (mode != nullptr && (selectedMode == recipe.params.end() || selectedMode->second.text != mode)))
     {
-        status.setText ("Generate a valid L-system score preview before copying.",
+        status.setText ("Generate a valid " + name + " score preview before copying.",
                         juce::dontSendNotification);
         return;
     }
 
-    onCopyForPaste (previewResult.material.events, "L-system passage");
-    status.setText ("Copied the L-system passage. Choose a voice and slot, then Paste.",
+    onCopyForPaste (previewResult.material.events, name + " passage");
+    status.setText ("Copied the " + name + " passage. Choose a voice and slot, then Paste.",
                     juce::dontSendNotification);
 }
 
