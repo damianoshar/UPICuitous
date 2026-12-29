@@ -7794,6 +7794,15 @@ public:
                    && rotatedImpacts->back().startTime == guerrero::RationalBeatTime (2, 1)
                    && rotatedImpacts->back().duration == guerrero::RationalBeatTime (1, 2),
                "cantor previews rotated pitches as a chord at a shared onset");
+        check (panel.setParameterNumber ("cantorGlobalRotation", 0)
+                   && panel.setParameterChoice ("cantorScoreReading", "durations"),
+               "cantor exposes X durations and Y pitches");
+        const auto* durationReading = panel.previewEvents();
+        check (durationReading != nullptr && durationReading->size() == 3
+                   && (*durationReading)[1].startTime == guerrero::RationalBeatTime (1, 960)
+                   && durationReading->back().startTime + durationReading->back().duration
+                       == guerrero::RationalBeatTime (4, 1),
+               "cantor previews X durations while preserving the total span");
 
         auto cantorCapture = std::make_unique<GeneratorLabPanel>();
         cantorCapture->selectGenerator ("cantor-set");

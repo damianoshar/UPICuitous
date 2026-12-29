@@ -385,6 +385,10 @@ if (UPIC_BUILD_COMPOSITION_LAB AND GUERRERO_AVAILABLE)
         ICON_SMALL ""
     )
     juce_generate_juce_header(CompositionLab)
+    if (MSVC AND NOT UPIC_ENABLE_ASAN)
+        # The standalone acceptance checks combine score fixtures and native UI calls.
+        target_link_options(CompositionLab PRIVATE /STACK:4194304)
+    endif()
 
     target_sources(CompositionLab PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/Main.cpp"
