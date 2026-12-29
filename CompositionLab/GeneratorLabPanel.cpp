@@ -1519,6 +1519,15 @@ public:
                 return branchColour (branches[index]);
             if (drawingColour.getSelectedId() == 4)
                 return compositionlab::materialColour (graftSlots[index] + 1);
+            if (drawingColour.getSelectedId() == 5 && ! assignedVoices[index].empty())
+            {
+                const auto& route = assignedVoices[index];
+                auto colour = compositionlab::instrumentColour (route.front());
+                for (std::size_t i = 1; i < route.size(); ++i)
+                    colour = colour.interpolatedWith (compositionlab::instrumentColour (route[i]),
+                                                      1.0f / static_cast<float> (i + 1));
+                return colour;
+            }
             if (drawingColour.getSelectedId() == 5 && voices[index].first != 0)
             {
                 const auto [first, second] = voices[index];
@@ -1555,6 +1564,13 @@ public:
             juce::String prefix;
             if (drawingColour.getSelectedId() == 4)
                 prefix = origin + "   ·   ";
+            else if (drawingColour.getSelectedId() == 5 && ! assignedVoices[hit->index].empty())
+            {
+                juce::StringArray ids;
+                for (const auto voice : assignedVoices[hit->index])
+                    ids.add (juce::String (voice));
+                prefix = (ids.size() == 1 ? "Voice " : "Voices ") + ids.joinIntoString (" / ") + "   ·   ";
+            }
             else if (drawingColour.getSelectedId() == 5 && voices[hit->index].first != 0)
             {
                 const auto [first, second] = voices[hit->index];
@@ -1746,12 +1762,14 @@ private:
         dynamics.clear();
         graftSlots.clear();
         voices.clear();
+        assignedVoices.clear();
         model.points.reserve (stage.drawing.segments.size() * 2);
         branches.reserve (stage.drawing.segments.size());
         dynamics.reserve (stage.drawing.segments.size());
         graftSlots.reserve (stage.drawing.segments.size());
         voices.reserve (stage.drawing.segments.size());
-        for (const auto& segment : stage.drawing.segments)
+        assignedVoices.reserve (stage.drawing.segments.size());
+        for (auto& segment : stage.drawing.segments)
         {
             guerrero::station::StationPoint point;
             point.materialId = segment.material;
@@ -1763,6 +1781,7 @@ private:
             dynamics.push_back (segment.dynamics);
             graftSlots.push_back (segment.graftSlot);
             voices.emplace_back (segment.firstVoice, segment.secondVoice);
+            assignedVoices.push_back (std::move (segment.assignedVoices));
         }
         std::map<std::int64_t, std::size_t> counts;
         for (const auto number : branches)
@@ -1852,6 +1871,7 @@ private:
     std::vector<double> dynamics;
     std::vector<int> graftSlots;
     std::vector<std::pair<guerrero::VoiceId, guerrero::VoiceId>> voices;
+    std::vector<std::vector<guerrero::VoiceId>> assignedVoices;
     std::int64_t activeBranch = -1;
     std::int64_t lastBranch = 0;
     int generation, maxGeneration;

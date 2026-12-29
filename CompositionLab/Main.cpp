@@ -3469,6 +3469,28 @@ public:
             if (! symbolsOk)
                 std::cout << "FAIL L-system material assignments across score, drawing and point cloud\n";
             ok = ok && symbolsOk;
+            auto routedRecipe = recipe;
+            routedRecipe["lsystemSymbolInstruments"] = GeneratorParam::makeText ("F,4,8,12; B,9");
+            routedRecipe["lsystemApplySymbolVoices"] = GeneratorParam::makeBoolean (true);
+            const auto routed = engine.generate (routedRecipe, 12345);
+            const auto& routedEvents = routed.material.events;
+            using guerrero::VoiceId;
+            bool routesOk = routed.success && routedEvents.size() == 7
+                && routedEvents[0].voiceId == 4 && routedEvents[1].voiceId == 8 && routedEvents[2].voiceId == 12
+                && routedEvents[6].voiceId == 9
+                && routedEvents[0].startTime == routedEvents[2].startTime
+                && routedEvents[0].pitch == routedEvents[2].pitch
+                && engine.draw (routedRecipe, 12345, symbolDrawing).empty()
+                && symbolDrawing.segments.size() == 3
+                && symbolDrawing.segments[0].assignedVoices == std::vector<VoiceId> {4, 8, 12}
+                && symbolDrawing.segments[2].assignedVoices == std::vector<VoiceId> {9};
+            routedRecipe["lsystemTwoVoices"] = GeneratorParam::makeBoolean (true);
+            const auto competingRoutes = engine.generate (routedRecipe, 12345);
+            routesOk = routesOk && ! competingRoutes.success && competingRoutes.material.empty()
+                && competingRoutes.error.find ("two-voice allocator") != std::string::npos;
+            if (! routesOk)
+                std::cout << "FAIL L-system instrument assignments across score and drawing\n";
+            ok = ok && routesOk;
             recipe["lsystemMaterialFilter"] = GeneratorParam::makeText ("10, 45, 10");
             const auto filtered = engine.generate (recipe, 12345);
             const auto& kept = filtered.material.events;
