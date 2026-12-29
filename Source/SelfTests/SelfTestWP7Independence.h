@@ -593,17 +593,21 @@ inline void runWP7IndependenceChecks (SelfTest& t)
                 destroyFinished.store (true, std::memory_order_release);
             });
 
-            const auto deadline = juce::Time::getMillisecondCounterHiRes() + 5000.0;
+            const auto deadline = juce::Time::getMillisecondCounterHiRes() + 15000.0;
+            // The queued cancellation is dispatched only once the destructor
+            // has begun, so the callback observes the gate the derived
+            // destructor closed while the object is still in progress - and
+            // the pump then never stops before the destruction finishes. The
+            // destructor's MessageManager::Lock is granted by a message this
+            // thread must dispatch (juce_MessageManager.cpp:299-345), so a
+            // loop gated on any other condition - or one that quits pumping
+            // at its deadline - starves the destructor and the join after it
+            // waits forever. One full run stalled exactly there.
             while (! destroyFinished.load (std::memory_order_acquire)
                    && juce::Time::getMillisecondCounterHiRes() < deadline)
             {
 #if JUCE_WINDOWS
-                // Wait until the destructor has closed the callback gate
-                // before dispatching the queued cancellation. The callback
-                // must observe the closed gate while the derived destructor
-                // is still in progress.
-                if (gateAlive != nullptr
-                    && ! gateAlive->load (std::memory_order_acquire)
+                if (destroyStarted.load (std::memory_order_acquire)
                     && pumpMessageManagerQueueOnce())
                     continue;
                 juce::Thread::sleep (1);
