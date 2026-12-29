@@ -3812,6 +3812,26 @@ bool CompositionLabComponent::applySelectedTupletMesh()
     return true;
 }
 
+bool CompositionLabComponent::storeWorkingMeshTimes (std::vector<guerrero::MusicalEvent>& events)
+{
+    if (! workingTupletMesh)
+        return true;
+    const auto& score = document->composition();
+    auto placement = std::make_unique<guerrero::Composition>();
+    placement->meters = score.meters;
+    placement->rhythmGrids = score.rhythmGrids;
+    placement->events = std::move (events);
+    std::set<guerrero::EventId> ids;
+    for (const auto& event : placement->events)
+        ids.insert (event.id);
+    const auto result = guerrero::applyTupletMesh (*placement, ids, {}, guerrero::MeshDirection::ToUniformSlots);
+    events = std::move (placement->events);
+    if (result.error.empty())
+        return true;
+    status.setText (juce::String (result.error), juce::dontSendNotification);
+    return false;
+}
+
 void CompositionLabComponent::showRhythmGridEditor (guerrero::VoiceId voice, std::uint32_t bar)
 {
     const auto firstBar = document->composition().firstMeasureNumber;
@@ -4197,16 +4217,7 @@ bool CompositionLabComponent::insertAtSlot (guerrero::VoiceId voice, std::uint32
     auto& events = document->composition().events;
     guerrero::EventId lastId = 0;
     for (const auto& event : events)
-    {
         lastId = std::max (lastId, event.id);
-        if (event.voiceId == voice && ! event.isGraceNote() && event.startTime < end
-            && first->start < event.startTime + event.duration)
-        {
-            status.setText ("That span overlaps an event in the destination voice.",
-                            juce::dontSendNotification);
-            return false;
-        }
-    }
     if (events.size() >= guerrero::limits::kMaxEventsPerComposition
         || lastId == std::numeric_limits<guerrero::EventId>::max())
     {
@@ -4222,7 +4233,21 @@ bool CompositionLabComponent::insertAtSlot (guerrero::VoiceId voice, std::uint32
     event.duration = end - first->start;
     event.pitch = guerrero::QuarterTonePitch {pitch};
     event.dynamics = dynamics;
-    events.push_back (event);
+    std::vector<guerrero::MusicalEvent> placed {event};
+    if (! storeWorkingMeshTimes (placed))
+        return false;
+    auto& note = placed.front();
+    const auto storedEnd = note.startTime + note.duration;
+    if (std::any_of (events.begin(), events.end(), [&] (const auto& existing)
+        {
+            return existing.voiceId == voice && ! existing.isGraceNote() && existing.startTime < storedEnd
+                && note.startTime < existing.startTime + existing.duration;
+        }))
+    {
+        status.setText ("That span overlaps an event in the destination voice.", juce::dontSendNotification);
+        return false;
+    }
+    events.push_back (std::move (note));
     std::stable_sort (events.begin(), events.end(), [] (const auto& a, const auto& b)
     {
         return a.startTime < b.startTime;
@@ -4245,7 +4270,8 @@ std::vector<guerrero::MusicalEvent> CompositionLabComponent::selectedScoreEvents
     for (const auto& ref : scoreView.selectedEvents())
         (ref.secondLayer ? secondIds : firstIds).insert (ref.id);
 
-    const auto& composition = document->composition();
+    const auto& composition = workingTupletMesh && tupletMeshPreview != nullptr
+                            ? *tupletMeshPreview : document->composition();
     std::vector<guerrero::MusicalEvent> copied;
     const auto copyFrom = [&copied] (const auto& events, const auto& ids)
     {
@@ -4507,6 +4533,8 @@ bool CompositionLabComponent::pasteScoreAtSlot (guerrero::VoiceId voice, std::ui
         pasted.push_back (std::move (event));
     }
 
+    if (! storeWorkingMeshTimes (pasted))
+        return false;
     const bool modified = pitch.has_value() || scale != guerrero::RationalBeatTime (1, 1) || retrograde || invert;
     const juce::String label = modified ? "Paste modified score events" : "Paste score events";
     events.insert (events.end(), pasted.begin(), pasted.end());

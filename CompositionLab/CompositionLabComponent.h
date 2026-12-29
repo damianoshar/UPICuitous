@@ -420,6 +420,7 @@ private:
     bool toggleTupletMeshPreview();
     bool toggleWorkingTupletMesh();
     bool showTupletMeshPreview (bool wholeScore);
+    bool storeWorkingMeshTimes (std::vector<guerrero::MusicalEvent>& events);
     void clearTupletMeshPreview();
     bool retimeSelectedTuplets (guerrero::Composition& composition, std::size_t& changed);
     void showFirstMeasureEditor();

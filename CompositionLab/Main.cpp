@@ -6442,14 +6442,41 @@ public:
             lab->onAuditionRequested = {};
             lab->onStopRequested = {};
             lab->onPlaybackState = {};
+            lab->refreshFromDocument();
+            const auto mappedStart = RationalBeatTime (9, 2);
+            const auto uniformStart = RationalBeatTime (178, 43);
+            const bool editedUnderMesh = lab->toggleWorkingTupletMeshForTest()
+                && lab->selectEventInScoreForTest (false, 0)
+                && lab->copyScoreSelectionForTest()
+                && lab->insertAtSlotForTest (1, 22, 1, 90)
+                && lab->pasteScoreAtSlotForTest (1, 22, 92);
+            const auto mappedMatrix = view.scoreMatrix();
+            const auto row = mappedMatrix.find (mappedStart);
+            bool editsRoundTrip = editedUnderMesh && row != mappedMatrix.end();
+            if (editsRoundTrip)
+            {
+                const auto cell = row->second.find ({1, false});
+                editsRoundTrip = cell != row->second.end()
+                    && cell->second.pitches == std::vector<int> {90, 92}
+                    && std::find (cell->second.durations.begin(), cell->second.durations.end(),
+                                  RationalBeatTime (17, 100)) != cell->second.durations.end();
+            }
+            editsRoundTrip = editsRoundTrip && std::count_if (document.composition().events.begin(),
+                document.composition().events.end(), [&] (const auto& event)
+                {
+                    return event.voiceId == 1 && event.startTime == uniformStart;
+                }) == 2 && lab->toggleWorkingTupletMeshForTest()
+                && document.undo() && document.undo() && document.identity() == beforeMesh;
             if (! meshApplied)
                 std::cout << "FAIL apply tuplet mesh: two layers, exact durations, or undo\n";
             if (! previewShown || ! auditionedSelection || ! previewHidden || ! previewClosedOnSelection)
                 std::cout << "FAIL temporary tuplet mesh preview or playback\n";
             if (! workingMeshRestored)
                 std::cout << "FAIL working tuplet mesh across selection, refresh or playback\n";
+            if (! editsRoundTrip)
+                std::cout << "FAIL working tuplet mesh copy, paste, insert or undo timing\n";
             ok = ok && meshApplied && previewShown && auditionedSelection && previewHidden
-                && previewClosedOnSelection && workingMeshRestored;
+                && previewClosedOnSelection && workingMeshRestored && editsRoundTrip;
             std::cout << (ok ? "Rhythm grid: manual editing, mesh application, 24 permutations, voice isolation, changing meter, validation, reload and history"
                              : "FAIL rhythm grid edit") << ' ' << realised.error << saved.error << loaded.error << '\n';
             setApplicationReturnValue (ok ? 0 : 1);
@@ -8372,7 +8399,7 @@ public:
             bool drewCursor = false;
             const auto cursorColour = juce::Colour (0xff80baff);
             for (int x = 0; x < image.getWidth(); ++x)
-                drewCursor |= image.getPixelAt (x, 20) == cursorColour;
+                drewCursor |= image.getPixelAt (x, image.getHeight() / 2) == cursorColour;
             ok = ok && drewCursor && original.success && afterJump.success
                  && original.text == afterJump.text
                  && ! lab->jumpToSlotForTest (2, std::numeric_limits<std::uint32_t>::max());
