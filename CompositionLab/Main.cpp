@@ -483,6 +483,21 @@ public:
             brownianOk = brownianOk && ordered.success && ordered.material.events.size() == 5
                 && ordered.material.events.front().pitch->value == 48
                 && ordered.material.events.back().pitch->value == 84;
+            auto pulseParams = brownianParams;
+            pulseParams["brownianAnchors"] = GeneratorParam::makeText ("1,0,0,0; 1,1,1,0; 1,2,2,0; 2,0,0,0; 2,1,1,0");
+            pulseParams["brownianNoteStep"] = GeneratorParam::makeNumber (1);
+            pulseParams["durationBeats"] = GeneratorParam::makeNumber (0.25);
+            const auto pulse = brownian (pulseParams);
+            using guerrero::RationalBeatTime;
+            const auto& pulseEvents = pulse.material.events;
+            const bool pulseOk = pulse.success && pulseEvents.size() == 8
+                && pulseEvents[5].voiceId == 2 && pulseEvents[5].startTime == RationalBeatTime (2, 1)
+                && pulseEvents.back().voiceId == 1 && pulseEvents.back().startTime == RationalBeatTime (4, 1)
+                && std::all_of (pulseEvents.begin(), pulseEvents.end(), [] (const auto& event)
+                               { return event.duration == RationalBeatTime (1, 1); });
+            if (! pulseOk)
+                std::cout << "FAIL Brownian fixed 1D pulse across unequal paths\n";
+            brownianOk = brownianOk && pulseOk;
             for (const auto* axis : {"x", "z"})
             {
                 brownianParams["brownianReading"] = GeneratorParam::makeText (axis);

@@ -3797,7 +3797,8 @@ void GeneratorLabPanel::rebuildForGenerator()
                     || spec.key == "lsystemFitXExtent" || spec.key == "lsystemMinY"
                     || spec.key == "lsystemMaxY" || spec.key == "lsystemMinZ" || spec.key == "lsystemMaxZ")
                     interval = 0.001;
-                if (spec.key == "cantorTerminalDuration" || spec.key == "cantorAttackDuration")
+                if (spec.key == "cantorTerminalDuration" || spec.key == "cantorAttackDuration"
+                    || spec.key == "brownianNoteStep")
                     interval = 0.001;
                 if (spec.key == "chaosCloudScale" || spec.key.compare (0, 8, "chaosDiv") == 0)
                     interval = 0.01;
