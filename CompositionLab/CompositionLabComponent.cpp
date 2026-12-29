@@ -635,7 +635,16 @@ CompositionLabComponent::CompositionLabComponent()
                        && ! document->composition().rhythmGrids.empty(), tupletMeshPreview != nullptr);
         menu.addItem (8, "Apply tuplet mesh to selection", hasComposition() && scoreView.hasSelection()
                        && ! document->composition().rhythmGrids.empty());
-        menu.addItem (3, "Open vertical staff window", hasComposition());
+        juce::PopupMenu::Item staff ("Open vertical staff window");
+        staff.itemID = 3;
+        staff.shortcutKeyDescription = "Ctrl+P";
+        staff.isEnabled = hasComposition();
+        menu.addItem (staff);
+        juce::PopupMenu::Item transpose ("Transpose selection...");
+        transpose.itemID = 10;
+        transpose.shortcutKeyDescription = "Ctrl+T";
+        transpose.isEnabled = hasComposition() && scoreView.hasSelection();
+        menu.addItem (transpose);
         menu.addItem (4, "Filter voices and materials...", hasComposition());
         menu.addItem (5, "Clear voice and material filters",
                       ! scoreView.scoreVoiceFilter().empty() || ! scoreView.scoreMaterialFilter().empty());
@@ -659,6 +668,8 @@ CompositionLabComponent::CompositionLabComponent()
                 safe->applySelectedTupletMesh();
             else if (item == 9)
                 safe->toggleTupletMeshPreview();
+            else if (item == 10)
+                safe->showTransposition();
             else if (item == 1 || item == 2)
                 safe->redrawScore (item == 2);
         });
@@ -667,6 +678,25 @@ CompositionLabComponent::CompositionLabComponent()
     scoreView.onToggleMeasures = [this]
     {
         measuresBtn.setToggleState (! measuresBtn.getToggleState(), juce::sendNotificationSync);
+    };
+    scoreView.onToolShortcut = [this] (int code)
+    {
+        if (! hasComposition())
+            return false;
+        if (code == 'P' || code == 'p')
+        {
+            scoreView.showVerticalStaffWindow();
+            return true;
+        }
+        if (! scoreView.hasSelection())
+            return false;
+        switch (code)
+        {
+            case 'T': case 't': showTransposition(); return true;
+            case 'D': case 'd': showEraser(); return true;
+            case 'E': case 'e': showEnharmony(); return true;
+            default: return false;
+        }
     };
     addLab (redrawScoreButton);
     editInstrumentsButton.onClick = [this] { showInstrumentEditor(); };
@@ -1066,7 +1096,7 @@ CompositionLabComponent::CompositionLabComponent()
     makeGraceButton.setTooltip ("Turn the selected pitched events into unmetered grace notes");
     makeGraceButton.onClick = [this] { makeSelectedGraceNotes(); };
     eraserButton.setEnabled (false);
-    eraserButton.setTooltip ("Erase notes or attributes within the current score selection");
+    eraserButton.setTooltip ("Erase notes or attributes within the current score selection (Ctrl+D)");
     eraserButton.onClick = [this] { showEraser(); };
     setMaterialButton.setEnabled (false);
     setMaterialButton.setTooltip ("Assign a material ID to the selected score events");
@@ -1078,7 +1108,7 @@ CompositionLabComponent::CompositionLabComponent()
     editDynamicsButton.setTooltip ("Assign dynamics or articulations, or hide repeated dynamics in the score selection");
     editDynamicsButton.onClick = [this] { showDynamicsEditor(); };
     enharmonyButton.setEnabled (false);
-    enharmonyButton.setTooltip ("Choose sharp or flat spelling for selected pitches");
+    enharmonyButton.setTooltip ("Choose sharp or flat spelling for selected pitches (Ctrl+E)");
     enharmonyButton.onClick = [this] { showEnharmony(); };
     scoreView.onSelectionChanged = [this]
     {
@@ -4401,6 +4431,84 @@ void CompositionLabComponent::makeSelectedGraceNotes()
         status.setText ("Grace notes created: " + juce::String (changed),
                         juce::dontSendNotification);
     }
+}
+
+void CompositionLabComponent::showTransposition()
+{
+    if (! hasComposition() || ! scoreView.hasSelection())
+        return;
+    auto* window = new juce::AlertWindow ("Transpose selection",
+        "Enter a signed interval in quarter tones, from −127 to 127.",
+        juce::MessageBoxIconType::NoIcon, this);
+    window->addTextEditor ("interval", {}, "Quarter tones");
+    window->addButton ("Apply", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    window->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    window->enterModalState (true, juce::ModalCallbackFunction::create (
+        [safe = juce::Component::SafePointer<CompositionLabComponent> (this),
+         dialog = juce::Component::SafePointer<juce::AlertWindow> (window), owner = document,
+         revision = document->revision(), selection = scoreView.selectedEvents()] (int choice)
+        {
+            if (choice != 1 || safe == nullptr || dialog == nullptr || safe->document != owner
+                || owner->revision() != revision || safe->scoreView.selectedEvents() != selection)
+                return;
+            auto text = dialog->getTextEditorContents ("interval").trim().toStdString();
+            if (text.size() > 1 && text[0] == '+' && text[1] >= '0' && text[1] <= '9')
+                text.erase (0, 1);
+            int amount = 0;
+            const auto* end = text.data() + text.size();
+            const auto parsed = std::from_chars (text.data(), end, amount);
+            if (parsed.ec != std::errc {} || parsed.ptr != end)
+                safe->status.setText ("Enter a whole number of quarter tones.", juce::dontSendNotification);
+            else
+                safe->transposeSelection (amount);
+        }), true);
+}
+
+bool CompositionLabComponent::transposeSelection (int quarterTones)
+{
+    if (! hasComposition() || ! scoreView.hasSelection() || quarterTones == 0)
+        return false;
+    if (quarterTones < -127 || quarterTones > 127)
+    {
+        status.setText ("Enter an interval from −127 to 127 quarter tones.", juce::dontSendNotification);
+        return false;
+    }
+
+    std::set<guerrero::EventId> firstIds, secondIds;
+    for (const auto& event : scoreView.selectedEvents())
+        (event.secondLayer ? secondIds : firstIds).insert (event.id);
+    std::vector<std::pair<guerrero::MusicalEvent*, guerrero::MusicalEvent>> edits;
+    const auto prepare = [&] (auto& events, const auto& ids)
+    {
+        for (auto& event : events)
+            if (event.pitch && ids.count (event.id) != 0)
+            {
+                auto shifted = event;
+                if (! guerrero::transposeEventPitch (shifted, quarterTones))
+                    return false;
+                edits.emplace_back (&event, std::move (shifted));
+            }
+        return true;
+    };
+    auto& score = document->composition();
+    if (! prepare (score.events, firstIds) || ! prepare (score.secondLayer, secondIds))
+    {
+        status.setText ("The transposition would move a selected pitch outside 0–127.", juce::dontSendNotification);
+        return false;
+    }
+    if (edits.empty())
+    {
+        status.setText ("Select pitched events to transpose.", juce::dontSendNotification);
+        return false;
+    }
+    for (auto& [original, shifted] : edits)
+        *original = std::move (shifted);
+    if (! recordDocumentChange ("Transpose score selection"))
+        return false;
+    refreshAfterEdit();
+    status.setText ("Transposed " + juce::String (static_cast<int> (edits.size())) + " events.",
+                    juce::dontSendNotification);
+    return true;
 }
 
 void CompositionLabComponent::showEnharmony()

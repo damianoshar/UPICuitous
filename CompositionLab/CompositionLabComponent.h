@@ -218,6 +218,7 @@ public:
     }
     void makeSelectedGraceNotesForTest() { makeSelectedGraceNotes(); }
     bool setSelectedSpellingForTest (bool preferFlats) { return setSelectedSpelling (preferFlats); }
+    bool transposeSelectionForTest (int quarterTones) { return transposeSelection (quarterTones); }
     enum class EraseMode
     {
         Events = 1, Dynamics, Articulations, GraceNotes, ArticulationPhrases,
@@ -396,6 +397,8 @@ private:
     void makeSelectedGraceNotes();
     void showEraser();
     void showEnharmony();
+    void showTransposition();
+    bool transposeSelection (int quarterTones);
     bool setSelectedSpelling (bool preferFlats);
     void showEraserFilter();
     bool eraseSelected (EraseMode mode, const juce::String& voices = {},

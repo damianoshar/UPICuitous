@@ -2672,6 +2672,8 @@ bool ScoreView::keyPressed (const juce::KeyPress& key)
             return true;
         }
     }
+    if (mods == juce::ModifierKeys::ctrlModifier && onToolShortcut != nullptr && onToolShortcut (code))
+        return true;
     if (key.getModifiers().isCommandDown())
     {
         if ((code == 'C' || code == 'c') && hasSelection() && onCopySelection != nullptr)

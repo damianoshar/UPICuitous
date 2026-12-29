@@ -196,6 +196,7 @@ public:
     std::function<void()> onPasteSelection;
     std::function<void (bool pitches)> onRedrawScore;
     std::function<void()> onToggleMeasures;
+    std::function<bool (int)> onToolShortcut;
     std::function<void (bool secondLayer, guerrero::EventId id)> onLongPressEvent;
 
     void paint (juce::Graphics& g) override;

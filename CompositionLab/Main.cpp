@@ -9478,7 +9478,29 @@ private:
         const bool flavourOk = flavourReady && flavourAssigned && flavourSaved && flavourUndone && flavourCleared;
         if (! flavourOk)
             std::cout << "FAIL score flavour assignment, native round trip or undo\n";
-        return filterOk && assignmentOk && flavourOk;
+        const auto transposeBefore = document.identity();
+        const auto transposeUndo = document.undoCount();
+        const auto selectedForTranspose = lab->selectEventInScoreForTest (false, 0)
+            && lab->selectEventInScoreForTest (true, 0, true);
+        const bool openedTransposition = selectedForTranspose
+            && filteredView.keyPressed (juce::KeyPress ('T', juce::ModifierKeys::ctrlModifier, 0));
+        auto* transposeDialog = dynamic_cast<juce::AlertWindow*> (
+            juce::ModalComponentManager::getInstance()->getModalComponent (0));
+        const bool shortcutOk = openedTransposition && transposeDialog != nullptr
+            && transposeDialog->getTextEditor ("interval") != nullptr;
+        if (transposeDialog != nullptr)
+            transposeDialog->exitModalState (0);
+        const bool transposeOk = shortcutOk && ! lab->transposeSelectionForTest (127)
+            && document.identity() == transposeBefore && document.undoCount() == transposeUndo
+            && lab->transposeSelectionForTest (2) && document.undoCount() == transposeUndo + 1
+            && document.composition().events[0].pitch->value == score.events[0].pitch->value + 2
+            && document.composition().events[0].chord.front().value == score.events[0].chord.front().value + 2
+            && document.composition().events[1].pitch == score.events[1].pitch
+            && document.composition().secondLayer[0].pitch->value == score.secondLayer[0].pitch->value + 2
+            && document.undo() && document.identity() == transposeBefore;
+        if (! transposeOk)
+            std::cout << "FAIL score transposition shortcut, bounds, layer selection or undo\n";
+        return filterOk && assignmentOk && flavourOk && transposeOk;
     }
 
     static bool checkVisualContracts()
