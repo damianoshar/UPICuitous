@@ -176,6 +176,7 @@ private:
     void captureScoreSeeds();
     void captureBrownianScoreModel();
     void captureCantorCurve (const std::string& key);
+    void captureFractalScoreModel();
     void showCantorCurve (bool dynamics);
     void showBrownianPathEditor();
     void chooseBrownianModel();

@@ -3804,6 +3804,68 @@ public:
             return;
         }
 
+        if (args.contains ("--fractal-score-model-check"))
+        {
+            using namespace guerrero;
+            using namespace guerrero::generator;
+            std::vector<MusicalEvent> selection (2);
+            selection[0].startTime = {1};
+            selection[0].pitch = QuarterTonePitch {60};
+            selection[0].chord = {{84}};
+            selection[1].startTime = {3};
+            selection[1].pitch = QuarterTonePitch {72};
+            auto panelStorage = std::make_unique<GeneratorLabPanel>();
+            auto& panel = *panelStorage;
+            panel.selectGenerator ("fractal-scape");
+            panel.getSelectedScoreEvents = [&selection] { return selection; };
+            const auto imported = findLabButton (panel, "From score");
+            if (imported != nullptr)
+                imported->onClick();
+            bool ok = imported != nullptr && panel.getParameterChoiceTextForTest ("mode") == "Score model"
+                && panel.getParameterListForTest ("fractalScoreModel") == juce::StringArray {"0,0", "0,1", "1,0.5"}
+                && panel.previewEvents() != nullptr && panel.previewEvents()->size() == 3;
+            juce::TemporaryFile recipe (".json");
+            auto restored = std::make_unique<GeneratorLabPanel>();
+            restored->selectGenerator ("fractal-scape");
+            ok = ok && panel.saveGeneratorSettingsForTest (recipe.getFile())
+                && restored->loadGeneratorSettingsForTest (recipe.getFile())
+                && restored->previewHashForTest() == panel.previewHashForTest();
+            std::size_t copied = 0;
+            panel.onCopyForPaste = [&copied] (auto events, const juce::String&) { copied = events.size(); };
+            if (auto* work = findLabButton (panel, "Work matrix..."))
+                work->onClick();
+            if (auto* dialog = dynamic_cast<juce::DialogWindow*> (
+                    juce::ModalComponentManager::getInstance()->getModalComponent (0)))
+            {
+                if (auto* copy = findLabButton (*dialog->getContentComponent(), "Copy for paste"))
+                    copy->onClick();
+                if (dialog->isCurrentlyModal())
+                    dialog->exitModalState (0);
+            }
+            ok = ok && copied == 3;
+            panel.onCopyForPaste = {};
+
+            FractalScapeGenerator generator;
+            GeneratorParams params {{"mode", GeneratorParam::makeText ("score-model")},
+                                    {"fractalScoreModel", GeneratorParam::makeText ("0.5,0.5")},
+                                    {"gridX", GeneratorParam::makeInteger (9)},
+                                    {"gridY", GeneratorParam::makeInteger (9)}};
+            const auto fixed = generator.generate (params, 1);
+            params["fractalModelSteps"] = GeneratorParam::makeInteger (1);
+            const auto moved = generator.generate (params, 1);
+            params["fractalModelShiftX"] = GeneratorParam::makeNumber (6.0);
+            const auto outside = generator.generate (params, 1);
+            ok = ok && fixed.success && fixed.fractalMatrix.cells[4 * 9 + 4].transferred
+                && moved.success && moved.fractalMatrix.cells[4 * 9 + 5].transferred
+                && ! moved.fractalMatrix.cells[4 * 9 + 4].transferred
+                && ! outside.success && outside.material.events.empty();
+            std::cout << (ok ? "Fractal score model: chord capture, orbit movement, settings reload and copy for paste"
+                             : "FAIL Fractal score model import, interaction or transfer") << '\n';
+            setApplicationReturnValue (ok ? 0 : 1);
+            quit();
+            return;
+        }
+
         if (args.contains ("--fractal-matrix-check"))
         {
             using guerrero::generator::FractalScapeGenerator;

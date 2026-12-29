@@ -257,7 +257,7 @@ class FractalBoundsEditor final : public juce::Component
 public:
     FractalBoundsEditor (const FractalViewport& view, double verticalSize,
                          std::function<bool (FractalViewport)> apply)
-        : fieldCount (view.mode == "mandelbrot" ? 4 : 6)
+        : fieldCount (view.mode == "julia" || view.mode == "inverse-julia" ? 6 : 4)
     {
         const std::array<double, 6> initial {
             view.x - view.span / 2.0, view.x + view.span / 2.0,
@@ -398,7 +398,8 @@ public:
                 });
             juce::DialogWindow::LaunchOptions options;
             options.content.setOwned (editor.release());
-            options.dialogTitle = view.mode == "mandelbrot" ? "Matrix bounds" : "Matrix bounds and Julia parameter";
+            options.dialogTitle = view.mode == "julia" || view.mode == "inverse-julia"
+                ? "Matrix bounds and Julia parameter" : "Matrix bounds";
             options.componentToCentreAround = this;
             options.escapeKeyTriggersCloseButton = true;
             options.useNativeTitleBar = true;
@@ -945,7 +946,7 @@ private:
 
     double defaultCentreX() const
     {
-        return view.mode == "mandelbrot" ? -0.5 : 0.0;
+        return view.mode == "mandelbrot" || view.mode == "score-model" ? -0.5 : 0.0;
     }
 
     static void scaleSpans (FractalViewport& window, double factor)
@@ -986,7 +987,7 @@ private:
         back.setEnabled (! history.empty());
         switchMatrix.setVisible (comparison.has_value());
         switchMatrix.setButtonText (view.mode == "julia" ? "Work on Mandelbrot" : "Work on Julia");
-        iterationFilter.setEnabled (view.mode != "inverse-julia");
+        iterationFilter.setEnabled (isPairedFractalMode (view.mode));
         const auto& range = iterationRanges[view.mode == "julia" ? 1 : 0];
         iterationFilter.setButtonText (range.enabled && iterationFilter.isEnabled()
             ? "Iterations " + juce::String (range.first) + juce::String::charToString (0x2013) + juce::String (range.last)
@@ -1024,7 +1025,8 @@ private:
         station.setEnabled (openInStation && hasCloud);
         saveCloud.setEnabled (hasCloud);
         const auto mode = view.mode == "mandelbrot" ? "Mandelbrot"
-                          : view.mode == "julia" ? "Julia" : "Inverse Julia";
+                          : view.mode == "julia" ? "Julia"
+                          : view.mode == "score-model" ? "Score model" : "Inverse Julia";
         const juce::String separator (L" \u00b7 ");
         juce::String message (mode);
         if (view.filterClass >= 0)
@@ -3300,6 +3302,12 @@ void GeneratorLabPanel::rebuildForGenerator()
                 };
                 content.addAndMakeVisible (*row.browse);
             }
+            if (spec.key == "fractalScoreModel")
+            {
+                row.browse = std::make_unique<juce::TextButton> ("From score");
+                row.browse->onClick = [this] { captureFractalScoreModel(); };
+                content.addAndMakeVisible (*row.browse);
+            }
             if (spec.key == "lsystemMaterialFilter")
             {
                 row.browse = std::make_unique<juce::TextButton> ("Material palette...");
@@ -4008,6 +4016,23 @@ void GeneratorLabPanel::captureBrownianScoreModel()
     if (setParameterList ("brownianAnchors", splitListItems (juce::String (model), ';'), false)
         && setParameterList ("brownianVoiceMaterials", splitListItems (juce::String (materials), ';'), false))
         refreshPreviewNow();
+}
+
+void GeneratorLabPanel::captureFractalScoreModel()
+{
+    const auto selected = getSelectedScoreEvents ? getSelectedScoreEvents()
+                                                : std::vector<guerrero::MusicalEvent> {};
+    std::string text;
+    const auto error = guerrero::generator::FractalScapeGenerator::captureScoreModel (selected, text);
+    if (! error.empty())
+    {
+        status.setText (juce::String (error), juce::dontSendNotification);
+        return;
+    }
+
+    setParameterList ("fractalScoreModel", splitListItems (juce::String (text), ';'), false);
+    setParameterChoice ("mode", "score-model", false);
+    refreshPreviewNow();
 }
 
 void GeneratorLabPanel::captureCantorCurve (const std::string& key)
@@ -4902,7 +4927,7 @@ void GeneratorLabPanel::showFractalMatrix()
     if (matrixView == nullptr)
     {
         juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Work matrix",
-            "Choose Mandelbrot, Julia, or Inverse Julia with its work matrix enabled, and check the parameters.");
+            "Choose a matrix reading or enable the Inverse Julia work matrix, then check its parameters.");
         return;
     }
     juce::DialogWindow::LaunchOptions options;
