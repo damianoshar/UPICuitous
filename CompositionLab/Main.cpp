@@ -10158,6 +10158,71 @@ private:
         return true;
     }
 
+    static bool checkIfsMapDrag (GeneratorLabPanel& panel, bool replace)
+    {
+        auto* draw = findLabButton (panel, "Draw map...");
+        if (draw == nullptr)
+            return false;
+        draw->onClick();
+        auto* dialog = dynamic_cast<juce::DialogWindow*> (
+            juce::ModalComponentManager::getInstance()->getModalComponent (0));
+        if (dialog == nullptr || dialog->getName() != "Draw IFS map")
+        {
+            std::cout << "FAIL Draw IFS map dialog: " << panel.statusTextForTest() << '\n';
+            return false;
+        }
+        const auto safeDialog = juce::Component::SafePointer<juce::DialogWindow> (dialog);
+        auto& editor = *dialog->getContentComponent();
+        auto* apply = findLabButton (editor, "Apply map");
+        if (apply == nullptr || apply->isEnabled())
+        {
+            dialog->exitModalState (0);
+            return false;
+        }
+        if (replace)
+            for (auto* child : editor.getChildren())
+                if (auto* choice = dynamic_cast<juce::ComboBox*> (child))
+                    choice->setSelectedId (2, juce::dontSendNotification);
+
+        const auto time = juce::Time::getCurrentTime();
+        const auto mouse = juce::Desktop::getInstance().getMainMouseSource();
+        const auto plot = editor.getLocalBounds().toFloat().withTrimmedLeft (48.0f).withTrimmedRight (12.0f)
+                                .withTrimmedTop (44.0f).withTrimmedBottom (64.0f);
+        const juce::Point<float> topRight {plot.getX() + 0.75f * plot.getWidth(),
+                                           plot.getBottom() - 76.0f / 127.0f * plot.getHeight()};
+        const juce::Point<float> bottomLeft {plot.getX() + 0.25f * plot.getWidth(),
+                                             plot.getBottom() - 56.0f / 127.0f * plot.getHeight()};
+        editor.mouseDown ({mouse, topRight, juce::ModifierKeys::leftButtonModifier,
+            1.0f, 0.0f, 0.0f, 0.0f, 0.0f, &editor, &editor, time, topRight, time, 1, false});
+        editor.mouseUp ({mouse, bottomLeft, juce::ModifierKeys(),
+            0.0f, 0.0f, 0.0f, 0.0f, 0.0f, &editor, &editor, time, topRight, time, 1, true});
+        if (apply->isEnabled())
+            apply->onClick();
+        if (safeDialog != nullptr && safeDialog->isCurrentlyModal())
+        {
+            for (auto* child : editor.getChildren())
+                if (auto* label = dynamic_cast<juce::Label*> (child))
+                    std::cout << "IFS map dialog: " << label->getText() << '\n';
+            safeDialog->exitModalState (0);
+        }
+
+        const auto* projected = panel.previewEvents();
+        const auto rows = panel.getParameterListForTest ("ifsMaps");
+        const bool ok = rows.size() == (replace ? 2 : 3) && projected != nullptr
+            && projected->size() == (replace ? 5u : 7u)
+            && std::any_of (projected->begin(), projected->end(), [replace] (const auto& event)
+                {
+                    return event.voiceId == (replace ? 1u : 5u) && event.startTime == guerrero::RationalBeatTime (1, 1)
+                        && event.duration == guerrero::RationalBeatTime (1, 1)
+                        && event.pitch == guerrero::QuarterTonePitch {56}
+                        && event.chord == std::vector<guerrero::QuarterTonePitch> {{66}};
+                });
+        if (! ok)
+            std::cout << "FAIL IFS drawn map coordinates (" << (replace ? "replace" : "append")
+                      << "): " << rows.joinIntoString ("; ") << '\n';
+        return ok;
+    }
+
     static bool checkIfsScore (CompositionLabComponent& lab)
     {
         auto& panel = lab.generatorPanelForTest();
@@ -10220,6 +10285,14 @@ private:
             && panel.statusTextForTest().contains ("available destination voices")
             && panel.loadGeneratorSettingsForTest (ifsRecipe.getFile())
             && panel.previewHashForTest() == selectionHash;
+        const bool dragOk = scoreOk && checkIfsMapDrag (panel, false)
+            && panel.loadGeneratorSettingsForTest (ifsRecipe.getFile())
+            && checkIfsMapDrag (panel, true)
+            && panel.loadGeneratorSettingsForTest (ifsRecipe.getFile())
+            && panel.previewHashForTest() == selectionHash;
+        if (! dragOk)
+            std::cout << "FAIL IFS graphical map append, replace or reload\n";
+        scoreOk = scoreOk && dragOk;
         if (scoreOk)
         {
             copy->onClick();

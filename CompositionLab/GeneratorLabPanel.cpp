@@ -1985,6 +1985,182 @@ private:
     juce::Rectangle<float> plot;
 };
 
+class IfsMapEditor final : public juce::Component
+{
+public:
+    using Apply = std::function<juce::String (const juce::String&, int)>;
+
+    IfsMapEditor (std::vector<guerrero::MusicalEvent> model, double span, int mapCount, Apply applyMap)
+        : notes (std::move (model)), timeExtent (span)
+    {
+        bounds = {notes.front().startTime.toDouble(), notes.front().startTime.toDouble(),
+                  notes.front().pitch->value, notes.front().pitch->value};
+        for (const auto& note : notes)
+        {
+            bounds.left = std::min (bounds.left, note.startTime.toDouble());
+            bounds.right = std::max (bounds.right, note.startTime.toDouble() + note.duration.toDouble());
+            bounds.low = std::min (bounds.low, note.pitch->value);
+            bounds.high = std::max (bounds.high, note.pitch->value);
+            for (const auto pitch : note.chord)
+                bounds.high = std::max (bounds.high, pitch.value);
+        }
+        timeExtent = std::max (timeExtent, bounds.right);
+        destination.setTitle ("Map destination");
+        destination.addItem ("New map", 1);
+        for (int i = 0; i < mapCount; ++i)
+            destination.addItem ("Replace map " + juce::String (i + 1), i + 2);
+        destination.setSelectedId (mapCount < 16 ? 1 : 2);
+        destination.setItemEnabled (1, mapCount < 16);
+        description.setText ("Drag a destination rectangle.", juce::dontSendNotification);
+        description.setAccessible (true);
+        apply.setEnabled (false);
+        apply.onClick = [this, applyMap = std::move (applyMap)]
+        {
+            const auto coefficients = mapCoefficients();
+            if (! coefficients)
+                return;
+            const auto [sx, sy, tx, ty] = *coefficients;
+            const auto row = juce::String (sx, 12) + ",0,0," + juce::String (sy, 12)
+                           + "," + juce::String (tx, 12) + "," + juce::String (ty, 12);
+            const auto error = applyMap (row, destination.getSelectedId() - 2);
+            if (error.isNotEmpty())
+                description.setText (error, juce::dontSendNotification);
+            else if (auto* dialog = findParentComponentOfClass<juce::DialogWindow>())
+                dialog->exitModalState (0);
+        };
+        for (auto* control : std::initializer_list<juce::Component*> {&description, &destination, &apply})
+            addAndMakeVisible (*control);
+    }
+
+    void resized() override
+    {
+        auto area = getLocalBounds().reduced (12);
+        description.setBounds (area.removeFromTop (28));
+        auto actions = area.removeFromBottom (28);
+        apply.setBounds (actions.removeFromRight (110));
+        destination.setBounds (actions.removeFromLeft (168));
+        plot = area.withTrimmedLeft (36).withTrimmedTop (4).withTrimmedBottom (24).toFloat();
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        g.fillAll (compositionlab::ui::labPanelColour());
+        g.setColour (juce::Colour (0xff0b0d11));
+        g.fillRect (plot);
+        g.setColour (compositionlab::ui::labOutlineColour());
+        for (int i = 0; i <= 4; ++i)
+        {
+            const auto x = plot.getX() + i * plot.getWidth() / 4;
+            g.drawVerticalLine ((int) x, plot.getY(), plot.getBottom());
+        }
+        g.drawRect (plot);
+        g.setColour (juce::Colour (0xffcbd3e1));
+        g.setFont (juce::Font (juce::FontOptions (12.0f)));
+        g.drawText ("127", 12, (int) plot.getY(), 32, 16, juce::Justification::centredRight);
+        g.drawText ("0", 12, (int) plot.getBottom() - 16, 32, 16, juce::Justification::centredRight);
+        g.drawText ("0", plot.toNearestInt().withY ((int) plot.getBottom()).withHeight (18),
+                    juce::Justification::centredLeft);
+        g.drawText (juce::String (timeExtent, 2) + " beats",
+                    plot.toNearestInt().withY ((int) plot.getBottom()).withHeight (18),
+                    juce::Justification::centredRight);
+        const auto drawModel = [&] (const std::array<double, 4>& map, juce::Colour colour)
+        {
+            const auto [sx, sy, tx, ty] = map;
+            g.setColour (colour);
+            for (const auto& note : notes)
+            {
+                const auto x = note.startTime.toDouble() * sx + tx;
+                const auto duration = note.duration.toDouble() * sx;
+                const auto drawPitch = [&] (guerrero::QuarterTonePitch pitch)
+                {
+                    const auto y = static_cast<float> (pitch.value * sy + ty) / 127.0f;
+                    const auto left = plot.getX() + static_cast<float> (x / timeExtent) * plot.getWidth();
+                    const auto width = static_cast<float> (duration / timeExtent) * plot.getWidth();
+                    g.fillRect (left, plot.getBottom() - y * plot.getHeight() - 1.0f, std::max (2.0f, width), 2.0f);
+                };
+                drawPitch (*note.pitch);
+                for (const auto pitch : note.chord)
+                    drawPitch (pitch);
+            }
+        };
+        juce::Graphics::ScopedSaveState clip (g);
+        g.reduceClipRegion (plot.getSmallestIntegerContainer());
+        drawModel ({1.0, 1.0, 0.0, 0.0}, juce::Colour (0xffa4cdee));
+        if (target)
+        {
+            g.setColour (juce::Colour (0x4465c1a8));
+            g.fillRect (*target);
+            g.setColour (juce::Colour (0xff65c1a8));
+            g.drawRect (*target);
+            if (const auto map = mapCoefficients())
+                drawModel (*map, juce::Colour (0xff87f6d2));
+        }
+    }
+
+    void mouseDown (const juce::MouseEvent& event) override
+    {
+        if (event.mods.isLeftButtonDown() && plot.contains (event.position))
+        {
+            anchor = event.position;
+            mouseDrag (event);
+        }
+    }
+
+    void mouseDrag (const juce::MouseEvent& event) override
+    {
+        if (! anchor)
+            return;
+        const auto point = juce::Point<float> {juce::jlimit (plot.getX(), plot.getRight(), event.position.x),
+                                               juce::jlimit (plot.getY(), plot.getBottom(), event.position.y)};
+        target = juce::Rectangle<float> (*anchor, point);
+        const auto map = mapCoefficients();
+        apply.setEnabled (map.has_value());
+        if (map)
+        {
+            const auto [sx, sy, tx, ty] = *map;
+            description.setText ("Time scale " + juce::String (sx, 3) + "   Pitch scale " + juce::String (sy, 3)
+                + "   Offset " + juce::String (tx, 3) + " beats, " + juce::String (ty, 2) + " q.t.",
+                juce::dontSendNotification);
+        }
+        else
+            description.setText ("Drag a destination rectangle.", juce::dontSendNotification);
+        repaint();
+    }
+
+    void mouseUp (const juce::MouseEvent& event) override
+    {
+        mouseDrag (event);
+        anchor.reset();
+    }
+
+private:
+    std::optional<std::array<double, 4>> mapCoefficients() const
+    {
+        if (! target || (target->getWidth() < 3.0f && bounds.right > bounds.left)
+            || (target->getHeight() < 3.0f && bounds.high > bounds.low))
+            return std::nullopt;
+        const auto x = (target->getX() - plot.getX()) / plot.getWidth() * timeExtent;
+        const auto w = target->getWidth() / plot.getWidth() * timeExtent;
+        const double y = (plot.getBottom() - target->getBottom()) / plot.getHeight() * 127.0;
+        const double h = target->getHeight() / plot.getHeight() * 127.0;
+        const auto sx = bounds.right > bounds.left ? w / (bounds.right - bounds.left) : 1.0;
+        const auto sy = bounds.high > bounds.low ? h / (bounds.high - bounds.low) : 1.0;
+        const auto tx = x - sx * bounds.left + (bounds.right == bounds.left ? w * 0.5 : 0.0);
+        const auto ty = y - sy * bounds.low + (bounds.high == bounds.low ? h * 0.5 : 0.0);
+        return std::array<double, 4> {sx, sy, tx, ty};
+    }
+
+    std::vector<guerrero::MusicalEvent> notes;
+    double timeExtent;
+    struct { double left, right; int low, high; } bounds;
+    juce::Rectangle<float> plot;
+    std::optional<juce::Point<float>> anchor;
+    std::optional<juce::Rectangle<float>> target;
+    juce::Label description;
+    juce::ComboBox destination;
+    juce::TextButton apply {"Apply map"};
+};
+
 class ImageContourView final : public juce::Component
 {
 public:
@@ -3475,6 +3651,12 @@ void GeneratorLabPanel::rebuildForGenerator()
                 row.browse->onClick = [this] { captureFractalScoreModel(); };
                 content.addAndMakeVisible (*row.browse);
             }
+            if (spec.key == "ifsMaps")
+            {
+                row.browse = std::make_unique<juce::TextButton> ("Draw map...");
+                row.browse->onClick = [this] { showIfsMapEditor(); };
+                content.addAndMakeVisible (*row.browse);
+            }
             if (spec.key == "lsystemMaterialFilter")
             {
                 row.browse = std::make_unique<juce::TextButton> ("Material palette...");
@@ -4233,6 +4415,68 @@ void GeneratorLabPanel::captureIfsScoreModel()
     setParameterText ("ifsScoreModel", juce::String (model), false);
     setParameterChoice ("mode", "ifs-score", false);
     refreshPreviewNow();
+}
+
+void GeneratorLabPanel::showIfsMapEditor()
+{
+    using guerrero::generator::ChaosGameGenerator;
+    using guerrero::generator::GeneratorParam;
+    const auto params = collectParams();
+    const auto model = params.at ("ifsScoreModel").text;
+    std::vector<guerrero::MusicalEvent> notes;
+    const auto error = ChaosGameGenerator::readIfsScore (model, notes);
+    if (! error.empty())
+    {
+        status.setText (juce::String (error), juce::dontSendNotification);
+        return;
+    }
+
+    const auto currentRows = splitListItems (juce::String (params.at ("ifsMaps").text), ';');
+    const auto safe = juce::Component::SafePointer<GeneratorLabPanel> (this);
+    auto editor = std::make_unique<IfsMapEditor> (std::move (notes), params.at ("durationBeats").number, currentRows.size(),
+        [safe, model, currentRows] (const juce::String& affine, int replace) -> juce::String
+        {
+            if (safe == nullptr || safe->selectedId() != "chaos-game")
+                return "Open Chaos Game to apply the map.";
+            auto candidate = safe->collectParams();
+            auto maps = splitListItems (juce::String (candidate.at ("ifsMaps").text), ';');
+            if (candidate.at ("ifsScoreModel").text != model || maps != currentRows)
+                return "The model or map list changed. Reopen Draw map.";
+
+            auto row = affine;
+            if (juce::isPositiveAndBelow (replace, maps.size()))
+            {
+                const auto fields = splitListItems (maps[replace], ',');
+                if (fields.size() == 7)
+                    row << "," << fields[6];
+                maps.set (replace, row);
+            }
+            else
+                maps.add (row);
+            auto unique = maps;
+            unique.removeDuplicates (false);
+            if (unique.size() != maps.size())
+                return "That affine map is already in the list.";
+
+            candidate["mode"] = GeneratorParam::makeText ("ifs-score");
+            candidate["ifsMaps"] = GeneratorParam::makeText (joinListItems (maps, ';').toStdString());
+            const auto checked = safe->registry.run ("chaos-game", candidate, 0);
+            if (! checked.success)
+                return juce::String (checked.error);
+            safe->setParameterList ("ifsMaps", maps, false);
+            safe->setParameterChoice ("mode", "ifs-score", false);
+            safe->refreshPreviewNow();
+            return {};
+        });
+    editor->setSize (560, 380);
+    juce::DialogWindow::LaunchOptions options;
+    options.content.setOwned (editor.release());
+    options.dialogTitle = "Draw IFS map";
+    options.componentToCentreAround = this;
+    options.escapeKeyTriggersCloseButton = true;
+    options.useNativeTitleBar = true;
+    options.resizable = false;
+    options.launchAsync();
 }
 
 void GeneratorLabPanel::captureCantorCurve (const std::string& key)
