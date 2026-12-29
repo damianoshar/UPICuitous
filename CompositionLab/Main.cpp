@@ -7646,6 +7646,19 @@ public:
                    && std::abs ((*layered)[1].dynamics - 0.275) < 1e-9
                    && std::abs ((*layered)[3].dynamics - 0.575) < 1e-9,
                "cantor interpolates the dynamics curve at the pitch curve's onsets");
+        check (panel.setParameterText ("cantorRotations", "0; 180")
+                   && panel.setParameterText ("cantorDynamicsRotations", "180"),
+               "cantor accepts independent rotation sequences");
+        const auto* rotated = panel.previewEvents();
+        check (rotated != nullptr && rotated->size() == 4
+                   && (*rotated)[1].startTime == guerrero::RationalBeatTime (1, 1)
+                   && (*rotated)[1].pitch == guerrero::QuarterTonePitch::fromHz (220.0 * std::pow (2.0, 0.8125))
+                   && std::abs ((*rotated)[1].dynamics - 0.425) < 1e-9,
+               "cantor rotates each layer in the specified generation");
+        check (panel.setParameterText ("cantorRotations", "90")
+                   && panel.statusTextForTest().contains ("0 or 180 degrees")
+                   && panel.setParameterText ("cantorRotations", "0"),
+               "cantor rejects unsupported rotations and accepts a corrected sequence");
         check (panel.setParameterList ("cantorDynamicsGenerator", {"0,0", "1,0"})
                    && panel.statusTextForTest().contains ("Dynamics curve: Use increasing x,y pairs")
                    && panel.setParameterBoolean ("cantorDynamicsLayer", false)
