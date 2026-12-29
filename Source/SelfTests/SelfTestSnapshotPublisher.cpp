@@ -1347,4 +1347,200 @@ void upic::runSnapshotPublisherChecks (upic::SelfTest& t)
             SelfTestAccess::closePerfView (*mc);
         }
     }
+
+    // U7h: the Ref knob, the last of the three sites U7f booked, and the only one of
+    // the three that already handed something over. It wrote the slot's refFreq and the
+    // refFreq of every arc that plays it - document state, saved by SampleCodec.h:68 and
+    // ArcCodec.h:49 and read by the engine on every render (UpicEngine.cpp:1065-1066 for
+    // the sample path, :1260 for the arc's own) - then published a reload and never
+    // marked. So the edit was heard and unsigned: no save prompt, no undo step, and a
+    // model reload on every tick of a drag. A fresh rig again, for the reason named at
+    // U7d: the claim is about the handler, and these rows need one slot with an arc on
+    // each of two pages playing it.
+    {
+        const juce::String refPiece =
+            "{\"master\":1,\"pages\":["
+            "{\"duration\":4,\"nextArcId\":2,\"arcs\":[{\"id\":1,\"mode\":1,\"sampleId\":1,"
+            "\"intensity\":1,\"refFreq\":220,"
+            "\"points\":[{\"t\":0,\"f\":220},{\"t\":4,\"f\":220}]}]},"
+            "{\"duration\":4,\"nextArcId\":2,\"arcs\":[{\"id\":1,\"mode\":1,\"sampleId\":1,"
+            "\"intensity\":1,\"refFreq\":330,"
+            "\"points\":[{\"t\":0,\"f\":220},{\"t\":4,\"f\":220}]}]}]}";
+        auto mc = std::make_unique<MainComponent> (true);
+        mc->setSize (1280, 800);
+        mc->loadFromVar (juce::JSON::parse (refPiece));
+        // The material carries audio, because the undo restores a piece through the file
+        // format and the format writes a slot only when it is loaded (PieceCodec.h:561:
+        // `if (s.loaded())`). An empty slot's Ref therefore does not survive the round
+        // trip at all - it comes back as kDefaultRefFreq, 261.63 - which is a persistence
+        // fault in its own right, booked as U7i, and not the transaction this unit changed.
+        // With audio in the slot the rows below measure the step, not the format.
+        juce::AudioBuffer<float> tone (1, 4410);
+        for (int i = 0; i < tone.getNumSamples(); ++i)
+            tone.setSample (0, i, 0.25f * (float) std::sin ((double) i * 0.05));
+        const bool installed = SelfTestAccess::setSampleSlot (*mc, 0, tone, 44100.0);
+        auto& pub = SelfTestAccess::snapshotPublisher (*mc);
+
+        SelfTestAccess::sampleMaterialMode (*mc);   // the Sample tab is where the slot's Ref lives
+        // The layer goes with it, because that is what the tab does: setMaterial sets
+        // drawMatMode AND score.setLayer in the same call (MainComponentInput.cpp:322-323),
+        // and the loader reads the mode back out of the layer (`drawMatMode =
+        // score.getLayer()`, MainComponentPiece.cpp:241). A rig that sets only the flag sits
+        // on a pairing the Sample tab cannot produce, and after an undo the mode comes back 0,
+        // so syncRefToSlot bails and the knob keeps the default the loader wrote - which is a
+        // real reachable fault on the arc-selection path (selecting a mode-1 arc sets the
+        // mode without moving the layer, MainComponentModel.cpp:1899) and is booked as U7j,
+        // not what this row is for.
+        SelfTestAccess::setScoreLayer (*mc, 1);
+        SelfTestAccess::selectSampleSlot (*mc, 0);
+        const int sid = SelfTestAccess::slotId (*mc, 0);
+        check (installed
+                   && sid == 1
+                   && SelfTestAccess::arcRefFreq (*mc, 0, 1) > 0.0
+                   && SelfTestAccess::arcRefFreq (*mc, 1, 1) > 0.0,
+               "U7h the Ref rig has a slot and an arc on each page that plays it",
+               "slot " + juce::String (sid) + (installed ? ", material loaded"
+                                                         : ", no material")
+                   + ", arcs at "
+                   + juce::String (SelfTestAccess::arcRefFreq (*mc, 0, 1), 2) + " / "
+                   + juce::String (SelfTestAccess::arcRefFreq (*mc, 1, 1), 2));
+
+        {
+            // The four claims the row was booked for: the write reaches everything the
+            // slot owns (it did before this unit too, which is why it is here - a mark
+            // that lost the fan-out would be a new fault, not a fix), the save prompt,
+            // the step, and the shape of the handover. The last is the one that
+            // discriminates against the old handler: it published, but published a
+            // reload, and `continuous` is the reader's instruction not to fade the
+            // voices a drag is holding (MainComponentAudio.cpp:230-232).
+            SelfTestAccess::document (*mc).markSaved ();
+            const auto pubs = mc->modelSnapshotPublishCount ();
+            const int depth = SelfTestAccess::undoDepth (*mc);
+            const double was = SelfTestAccess::slotRefFreq (*mc, 0);
+            const double want = was > 3000.0 ? was - 400.0 : was + 400.0;
+
+            SelfTestAccess::editRef (*mc, want);
+            const ModelSnapshot* s = pub.take ();
+            check (std::abs (SelfTestAccess::slotRefFreq (*mc, 0) - want) < 1e-6
+                       && std::abs (SelfTestAccess::arcRefFreq (*mc, 0, 1) - want) < 1e-6
+                       && std::abs (SelfTestAccess::arcRefFreq (*mc, 1, 1) - want) < 1e-6,
+                   "U7h a Ref turn moves the slot and every arc that plays it",
+                   "slot " + juce::String (SelfTestAccess::slotRefFreq (*mc, 0), 2)
+                       + ", arcs " + juce::String (SelfTestAccess::arcRefFreq (*mc, 0, 1), 2)
+                       + " / " + juce::String (SelfTestAccess::arcRefFreq (*mc, 1, 1), 2)
+                       + " (wanted " + juce::String (want, 2) + ")");
+            check (SelfTestAccess::pieceDirty (*mc),
+                   "U7h a Ref turn asks for a save",
+                   SelfTestAccess::pieceDirty (*mc) ? juce::String ("dirty")
+                                                    : juce::String ("clean"));
+            check (SelfTestAccess::undoDepth (*mc) == depth + 1,
+                   "U7h one Ref turn is one step on the history",
+                   juce::String (depth) + " -> "
+                       + juce::String (SelfTestAccess::undoDepth (*mc)));
+            check (s != nullptr && s->continuous
+                       && mc->modelSnapshotPublishCount () == pubs + 1,
+                   "U7h a Ref turn hands the model over without a reload",
+                   juce::String (mc->modelSnapshotPublishCount () - pubs)
+                       + " publish(es), "
+                       + (s == nullptr ? juce::String ("no snapshot")
+                             : (s->continuous ? juce::String ("continuous")
+                                              : juce::String ("a reload"))));
+        }
+        {
+            // The guard U7g learned: a command closes on the handler's word, not on a
+            // comparison (CommandDispatcher.h:83-101), and this handler's `changed` used
+            // to mean "the branch ran" - so a tick landing on the Ref the slot already
+            // held asked for a reload and, once the mark is in place, would book a
+            // labelled step of nothing. The publish count is in the assertion because
+            // that is what makes the row discriminate: the old handler published here too.
+            SelfTestAccess::document (*mc).markSaved ();
+            const int depth = SelfTestAccess::undoDepth (*mc);
+            const auto pubs = mc->modelSnapshotPublishCount ();
+            const double held = SelfTestAccess::slotRefFreq (*mc, 0);
+            SelfTestAccess::editRef (*mc, held);
+            check (SelfTestAccess::undoDepth (*mc) == depth
+                       && ! SelfTestAccess::pieceDirty (*mc)
+                       && mc->modelSnapshotPublishCount () == pubs,
+                   "U7h a Ref tick on the ref the slot holds is not an edit",
+                   juce::String (SelfTestAccess::undoDepth (*mc) - depth)
+                       + " step(s), "
+                       + juce::String (mc->modelSnapshotPublishCount () - pubs)
+                       + " publish(es), "
+                       + (SelfTestAccess::pieceDirty (*mc) ? juce::String ("dirty")
+                                                           : juce::String ("clean")));
+        }
+        {
+            // One drag, one step - and the undo is read in the same scope because the
+            // claim is the pair. The step the drag made is the step that takes the slot
+            // and both pages' arcs back, which is the half the old handler could not
+            // offer at all: it had no step to take back.
+            const int depth = SelfTestAccess::undoDepth (*mc);
+            const double was = SelfTestAccess::slotRefFreq (*mc, 0);
+            const double step = was > 3000.0 ? -15.0 : 15.0;
+            SelfTestAccess::beginRefDrag (*mc);
+            for (int i = 1; i <= 6; ++i)
+                SelfTestAccess::editRef (*mc, was + step * (double) i);
+            SelfTestAccess::endRefDrag (*mc);
+            const double dragged = was + step * 6.0;
+            check (SelfTestAccess::undoDepth (*mc) == depth + 1
+                       && std::abs (SelfTestAccess::slotRefFreq (*mc, 0) - dragged) < 1e-6,
+                   "U7h a Ref drag is one step, not one per tick",
+                   juce::String (SelfTestAccess::undoDepth (*mc) - depth)
+                       + " step(s) for six ticks, slot at "
+                       + juce::String (SelfTestAccess::slotRefFreq (*mc, 0), 2) + " (wanted "
+                       + juce::String (dragged, 2) + ")");
+
+            const int withDrag = SelfTestAccess::undoDepth (*mc);
+            SelfTestAccess::undoPiece (*mc);
+            check (SelfTestAccess::undoDepth (*mc) == withDrag - 1
+                       && std::abs (SelfTestAccess::slotRefFreq (*mc, 0) - was) < 1e-6
+                       && std::abs (SelfTestAccess::arcRefFreq (*mc, 1, 1) - was) < 1e-6,
+                   "U7h undoing the Ref drag takes the slot and the far page back",
+                   juce::String (dragged, 2) + " -> "
+                       + juce::String (SelfTestAccess::slotRefFreq (*mc, 0), 2) + " (wanted "
+                       + juce::String (was, 2) + "), other page at "
+                       + juce::String (SelfTestAccess::arcRefFreq (*mc, 1, 1), 2));
+
+            // The knob follows the undo. syncRefToSlot already rode refreshBoxes
+            // (MainComponentModel.cpp:336), so this passes on the old tree as well - it is
+            // a guard for the mark this unit added, not a discriminator: once the Ref signs
+            // an edit, a knob left showing a ref the slot does not hold is one click away
+            // from writing that stale number back.
+            check (std::abs (SelfTestAccess::refKnobValue (*mc)
+                                 - SelfTestAccess::slotRefFreq (*mc, 0)) < 1e-6,
+                   "U7h the knob reads back the ref the slot holds",
+                   juce::String (SelfTestAccess::refKnobValue (*mc), 2) + " vs "
+                       + juce::String (SelfTestAccess::slotRefFreq (*mc, 0), 2));
+        }
+        {
+            // The other door the same handler has. On the Live tab it writes only the
+            // selected arcs on the page the pen is on, and the score filters its
+            // selection by layer - curMode returns the layer (ScoreEditor.cpp:2520-2521)
+            // and setSelectedArcs drops an id the layer does not show, which is what
+            // gate35's empty selection taught the rows above to check first. setLayer
+            // clears the selection, so the layer goes down before the arcs are named.
+            SelfTestAccess::setDrawMatMode (*mc, 2);
+            SelfTestAccess::setScoreLayer (*mc, 1);
+            SelfTestAccess::selectArcs (*mc, { 1 });
+            const int n = SelfTestAccess::selectedArcCount (*mc);
+            SelfTestAccess::document (*mc).markSaved ();
+            const int depth = SelfTestAccess::undoDepth (*mc);
+            const double near = SelfTestAccess::arcRefFreq (*mc, 0, 1);
+            const double far = SelfTestAccess::arcRefFreq (*mc, 1, 1);
+            const double want = near > 3000.0 ? near - 300.0 : near + 300.0;
+            SelfTestAccess::editRef (*mc, want);
+            check (n == 1
+                       && std::abs (SelfTestAccess::arcRefFreq (*mc, 0, 1) - want) < 1e-6
+                       && std::abs (SelfTestAccess::arcRefFreq (*mc, 1, 1) - far) < 1e-6
+                       && SelfTestAccess::undoDepth (*mc) == depth + 1
+                       && SelfTestAccess::pieceDirty (*mc),
+                   "U7h the live tab's Ref moves the selected arc and signs it",
+                   juce::String (n) + " selected, this page at "
+                       + juce::String (SelfTestAccess::arcRefFreq (*mc, 0, 1), 2)
+                       + " (wanted " + juce::String (want, 2) + "), other page at "
+                       + juce::String (SelfTestAccess::arcRefFreq (*mc, 1, 1), 2) + ", "
+                       + juce::String (SelfTestAccess::undoDepth (*mc) - depth)
+                       + " step(s)");
+        }
+    }
 }

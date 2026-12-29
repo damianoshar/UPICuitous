@@ -1640,6 +1640,58 @@ static void closeAmpTableEditor (MainComponent& mc)           { mc.closeAmpTable
     {
         if (mc.perfView.onTempoDragEnd) mc.perfView.onTempoDragEnd();
     }
+    // U7h: the Ref knob's doors, in the same four shapes as the tempo's above - the
+    // turn, the gesture's two edges, and the widget's own value. The model reads are
+    // what the rows argue against: the slot's ref is the Sample tab's target and an
+    // arc's ref is both the Live tab's target and the fan-out the slot branch does
+    // across every page, so a row that only watched the knob would pass on a handler
+    // that moved nothing.
+    static void editRef (MainComponent& mc, double hz)
+    {
+        mc.refSlider.setValue (hz, juce::sendNotificationSync);
+    }
+    static void beginRefDrag (MainComponent& mc)
+    {
+        if (mc.refSlider.onDragStart) mc.refSlider.onDragStart();
+    }
+    static void endRefDrag (MainComponent& mc)
+    {
+        if (mc.refSlider.onDragEnd) mc.refSlider.onDragEnd();
+    }
+    static double refKnobValue (MainComponent& mc)
+    {
+        return mc.refSlider.getValue();
+    }
+    static double slotRefFreq (MainComponent& mc, int index)
+    {
+        if (index < 0 || index >= (int) mc.sampleSlots.size()) return -1.0;
+        const juce::ScopedLock sl (mc.dataLock);
+        return mc.sampleSlots[(size_t) index].refFreq;
+    }
+    static int slotId (MainComponent& mc, int index)
+    {
+        if (index < 0 || index >= (int) mc.sampleSlots.size()) return -1;
+        const juce::ScopedLock sl (mc.dataLock);
+        return mc.sampleSlots[(size_t) index].id;
+    }
+    static double arcRefFreq (MainComponent& mc, int page, int arcId)
+    {
+        if (page < 0 || page >= (int) mc.pages.size()) return -1.0;
+        const juce::ScopedLock sl (mc.dataLock);
+        for (const auto& a : mc.pages[(size_t) page].arcs)
+            if (a.id == arcId) return a.refFreq;
+        return -1.0;
+    }
+    static void selectSampleSlot (MainComponent& mc, int index)
+    {
+        if (index < 0 || index >= (int) mc.sampleSlots.size()) return;
+        mc.document.selection().sampleSlot = index;
+    }
+    // U7h: the Ref handler takes two different doors depending on which tab the
+    // pen is on, so a row has to be able to stand on either. This is the field the
+    // tab toggles write (setMaterial at MainComponentControls.cpp:2747-2750), not the
+    // toggle - the rows are about the handler, and a click here would test the shell.
+    static void setDrawMatMode (MainComponent& mc, int mode) { mc.drawMatMode = mode; }
     // The history's own door, for the row that asks whether a PM edit can be
     // taken back at all.
     static void undoPiece (MainComponent& mc)            { mc.undo(); }

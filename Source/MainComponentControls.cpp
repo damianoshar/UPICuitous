@@ -2757,47 +2757,75 @@ void MainComponent::buildMaterialTabs()
                          "pitch - every arc that plays the slot follows it); on the Live\n"
                          "tab it retunes the selected arc(s) and sets the reference for\n"
                          "new strokes.");
+    // U7h: the Ref is document state on both tabs - the slot's refFreq
+    // (SampleCodec.h:68) and every arc that plays it (ArcCodec.h:49) - and the
+    // engine reads it per render (UpicEngine.cpp:1065-1066 for the sample path,
+    // :1260 for the arc's own). It had a publish and no mark: the edit was heard
+    // and never signed, so it took no undo step and raised no save prompt, while
+    // every tick of a drag asked for a reload. Continuous is not a lighter
+    // payload - it is the reader's instruction to take the model in place instead
+    // of fading the voices a drag is still holding (MainComponentAudio.cpp:230-232).
     refSlider.onValueChange = [this]{
-        drawRef = refSlider.getValue();
-        const auto ids = score.getSelectedArcs();
-        bool changed = false;
-        if (drawMatMode == 1 && document.selection().sampleSlot >= 0 && document.selection().sampleSlot < (int) sampleSlots.size())
-        {
-            // M5: the Sample tab's Ref is the SLOT's - the material's base
-            // pitch (the UPIC's per-slot REF). Every arc that plays the
-            // slot follows it, on every page: the material has one unity
-            // point, so every arc on it shares it.
-            const int sid = sampleSlots[(size_t) document.selection().sampleSlot].id;
-            juce::ScopedLock l(dataLock);
-            sampleSlots[(size_t) document.selection().sampleSlot].refFreq = drawRef;
-            changed = true;
-            for (auto& pg : pages)
-                for (auto& a : pg.arcs)
-                    if (a.mode == 1 && a.sampleId == sid)
-                        a.refFreq = drawRef;
-        }
-        else if (! ids.empty())
-        {
-            // the Live tab: the selected arcs (the old behaviour)
-            juce::ScopedLock l(dataLock);
-            for (auto& a : curPage().arcs)
-                if (std::find(ids.begin(), ids.end(), a.id) != ids.end())
+        runEdit ("Ref", [this]{
+            drawRef = refSlider.getValue();
+            const auto ids = score.getSelectedArcs();
+            bool changed = false;
+            if (drawMatMode == 1 && document.selection().sampleSlot >= 0 && document.selection().sampleSlot < (int) sampleSlots.size())
+            {
+                // M5: the Sample tab's Ref is the SLOT's - the material's base
+                // pitch (the UPIC's per-slot REF). Every arc that plays the
+                // slot follows it, on every page: the material has one unity
+                // point, so every arc on it shares it.
+                const int sid = sampleSlots[(size_t) document.selection().sampleSlot].id;
                 {
-                    a.refFreq = drawRef;
-                    changed = true;
+                    const juce::ScopedLock sl (dataLock);
+                    auto& slot = sampleSlots[(size_t) document.selection().sampleSlot];
+                    // U7h: `changed` used to mean "this branch ran". A command closes on
+                    // the handler's word, not on a comparison of what it captured
+                    // (CommandDispatcher.h:83-101), so a tick landing on the Ref the slot
+                    // already holds booked a labelled step. Now each write compares - and
+                    // 1e-9 sits far under the 0.01 Hz interval the range was built with.
+                    if (std::abs (slot.refFreq - drawRef) > 1e-9)
+                    {
+                        slot.refFreq = drawRef;
+                        changed = true;
+                    }
+                    for (auto& pg : pages)
+                        for (auto& a : pg.arcs)
+                            if (a.mode == 1 && a.sampleId == sid && std::abs (a.refFreq - drawRef) > 1e-9)
+                            {
+                                a.refFreq = drawRef;
+                                changed = true;
+                            }
                 }
-        }
-        if (changed)
-        {
+            }
+            else if (! ids.empty())
+            {
+                // the Live tab: the selected arcs (the old behaviour)
+                juce::ScopedLock l(dataLock);
+                for (auto& a : curPage().arcs)
+                    if (std::find(ids.begin(), ids.end(), a.id) != ids.end()
+                        && std::abs (a.refFreq - drawRef) > 1e-9)
+                    {
+                        a.refFreq = drawRef;
+                        changed = true;
+                    }
+            }
+            if (! changed) return;
             // WP7: the slot Ref is part of the captured material's identity.
             // Invalidate an extraction source before publishing the new Ref.
             if (drawMatMode == 1 && document.selection().sampleSlot >= 0 && document.selection().sampleSlot < (int) sampleSlots.size())
                 invalidateSampleExtractSource();
-            publishModelSnapshot();
+            markModelChanged();
+            publishModelSnapshot (true);
             score.repaint();
-        }
+        });
         pushVoice();
     };
+    // U7h: the mark and the gesture edges are one change, for the reason U7g
+    // found - without the edges every tick of one drag opens its own command.
+    refSlider.onDragStart = [this]{ beginEdit ("Ref"); };
+    refSlider.onDragEnd   = [this]{ endEdit(); };
     tempoSlider.setNormalisableRange
         (juce::NormalisableRange<double> (upic::sequence_transport::kMinTempoBpm,
                                           upic::sequence_transport::kMaxTempoBpm,
