@@ -317,7 +317,8 @@ public:
     {
         return setScoreFilters (voices, materials);
     }
-    bool setSelectedMaterialForTest (const juce::String& text) { return setSelectedMaterial (text); }
+    bool setSelectedMaterialForTest (const juce::String& text) { return setSelectedCategory (text, false); }
+    bool setSelectedFlavourForTest (const juce::String& text) { return setSelectedCategory (text, true); }
     bool editSelectedDynamicsForTest (std::optional<double> level,
                                       guerrero::WrittenDynamic written = guerrero::WrittenDynamic::Automatic,
                                       std::optional<guerrero::MaterialId> material = std::nullopt)
@@ -363,8 +364,8 @@ private:
     void showInstrumentEditor();
     void showScoreFilterEditor();
     bool setScoreFilters (const juce::String& voices, const juce::String& materials);
-    void showMaterialEditor();
-    bool setSelectedMaterial (const juce::String& text);
+    void showCategoryEditor (bool isFlavour);
+    bool setSelectedCategory (const juce::String& text, bool isFlavour);
     void showDynamicsEditor (std::optional<guerrero::MaterialId> material = std::nullopt);
     bool editSelectedDynamics (std::optional<double> level,
                                guerrero::WrittenDynamic written = guerrero::WrittenDynamic::Automatic,
@@ -484,6 +485,7 @@ private:
     juce::TextButton makeGraceButton {"Make grace note"};
     juce::TextButton eraserButton {"Eraser..."};
     juce::TextButton setMaterialButton {"Set material..."};
+    juce::TextButton setFlavourButton {"Set flavour..."};
     juce::TextButton editDynamicsButton {"Set dynamics..."};
     juce::TextButton enharmonyButton {"Enharmony..."};
     juce::TextButton zoomTimeOutButton {"T -"};

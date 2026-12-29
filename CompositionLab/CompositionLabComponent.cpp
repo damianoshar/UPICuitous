@@ -497,6 +497,7 @@ CompositionLabComponent::CompositionLabComponent()
     addLab (makeGraceButton);
     addLab (eraserButton);
     addLab (setMaterialButton);
+    addLab (setFlavourButton);
     addLab (editDynamicsButton);
     addLab (enharmonyButton);
     addLab (zoomTimeOutButton);
@@ -1061,7 +1062,10 @@ CompositionLabComponent::CompositionLabComponent()
     eraserButton.onClick = [this] { showEraser(); };
     setMaterialButton.setEnabled (false);
     setMaterialButton.setTooltip ("Assign a material ID to the selected score events");
-    setMaterialButton.onClick = [this] { showMaterialEditor(); };
+    setMaterialButton.onClick = [this] { showCategoryEditor (false); };
+    setFlavourButton.setEnabled (false);
+    setFlavourButton.setTooltip ("Assign or clear the flavour colour of the selected score events");
+    setFlavourButton.onClick = [this] { showCategoryEditor (true); };
     editDynamicsButton.setEnabled (false);
     editDynamicsButton.setTooltip ("Assign dynamics or articulations, or hide repeated dynamics in the score selection");
     editDynamicsButton.onClick = [this] { showDynamicsEditor(); };
@@ -1074,6 +1078,7 @@ CompositionLabComponent::CompositionLabComponent()
         makeGraceButton.setEnabled (scoreView.hasSelection());
         eraserButton.setEnabled (scoreView.hasSelection());
         setMaterialButton.setEnabled (scoreView.hasSelection());
+        setFlavourButton.setEnabled (scoreView.hasSelection());
         editDynamicsButton.setEnabled (scoreView.hasSelection());
         enharmonyButton.setEnabled (scoreView.hasSelection());
         copyScoreButton.setEnabled (scoreView.hasSelection());
@@ -4350,38 +4355,40 @@ bool CompositionLabComponent::setSelectedSpelling (bool preferFlats)
     return true;
 }
 
-void CompositionLabComponent::showMaterialEditor()
+void CompositionLabComponent::showCategoryEditor (bool isFlavour)
 {
     if (! hasComposition() || ! scoreView.hasSelection())
         return;
-    auto* window = new juce::AlertWindow ("Set material",
-        "Enter a material ID from 0 to 255 for the selected score events.",
+    auto* window = new juce::AlertWindow (isFlavour ? "Set flavour" : "Set material",
+        isFlavour ? "Enter a flavour ID from 1 to 255 or enter 0 to clear it."
+                  : "Enter a material ID from 0 to 255 for the selected score events.",
         juce::MessageBoxIconType::NoIcon, this);
-    window->addTextEditor ("material", {}, "Material ID");
+    window->addTextEditor ("category", {}, isFlavour ? "Flavour ID" : "Material ID");
     window->addButton ("Apply", 1, juce::KeyPress (juce::KeyPress::returnKey));
     window->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
     window->enterModalState (true, juce::ModalCallbackFunction::create (
         [safe = juce::Component::SafePointer<CompositionLabComponent> (this),
          dialog = juce::Component::SafePointer<juce::AlertWindow> (window), owner = document,
-         revision = document->revision(), selection = scoreView.selectedEvents()] (int result)
+         revision = document->revision(), selection = scoreView.selectedEvents(), isFlavour] (int result)
         {
             if (result == 1 && safe != nullptr && dialog != nullptr && safe->document == owner
                 && owner->revision() == revision && safe->scoreView.selectedEvents() == selection)
-                safe->setSelectedMaterial (dialog->getTextEditorContents ("material"));
+                safe->setSelectedCategory (dialog->getTextEditorContents ("category"), isFlavour);
         }), true);
 }
 
-bool CompositionLabComponent::setSelectedMaterial (const juce::String& text)
+bool CompositionLabComponent::setSelectedCategory (const juce::String& text, bool isFlavour)
 {
     if (! hasComposition() || ! scoreView.hasSelection())
         return false;
-    guerrero::MaterialId material = 0;
+    std::uint32_t category = 0;
+    const juce::String name (isFlavour ? "flavour" : "material");
     const auto value = text.trim().toStdString();
     const auto* end = value.data() + value.size();
-    const auto parsed = std::from_chars (value.data(), end, material);
-    if (parsed.ec != std::errc {} || parsed.ptr != end || material > 255)
+    const auto parsed = std::from_chars (value.data(), end, category);
+    if (parsed.ec != std::errc {} || parsed.ptr != end || category > 255)
     {
-        status.setText ("Enter a material ID from 0 to 255.", juce::dontSendNotification);
+        status.setText ("Enter a " + name + " ID from 0 to 255.", juce::dontSendNotification);
         return false;
     }
     std::set<guerrero::EventId> firstIds, secondIds;
@@ -4393,9 +4400,12 @@ bool CompositionLabComponent::setSelectedMaterial (const juce::String& text)
     const auto apply = [&] (auto& events, const auto& ids)
     {
         for (auto& event : events)
-            if (event.materialId != material && ids.count (event.id) != 0)
+            if ((isFlavour ? event.flavour : event.materialId) != category && ids.count (event.id) != 0)
             {
-                event.materialId = material;
+                if (isFlavour)
+                    event.flavour = static_cast<std::uint8_t> (category);
+                else
+                    event.materialId = category;
                 ++changed;
             }
     };
@@ -4403,15 +4413,15 @@ bool CompositionLabComponent::setSelectedMaterial (const juce::String& text)
     apply (composition.secondLayer, secondIds);
     if (changed == 0)
     {
-        status.setText ("The selection already uses that material.", juce::dontSendNotification);
+        status.setText ("The selection already uses that " + name + ".", juce::dontSendNotification);
         return true;
     }
-    if (! recordDocumentChange ("Set selected material"))
+    if (! recordDocumentChange ("Set selected " + name))
         return false;
-    if (! scoreView.scoreMaterialFilter().empty())
+    if (! isFlavour && ! scoreView.scoreMaterialFilter().empty())
         scoreView.clearSelection();
     refreshAfterEdit();
-    status.setText ("Set material " + juce::String (material) + " on "
+    status.setText ("Set " + name + " " + juce::String (category) + " on "
                         + juce::String ((int) changed) + " events.", juce::dontSendNotification);
     return true;
 }
@@ -5146,6 +5156,7 @@ void CompositionLabComponent::resized()
             makeGraceButton.setBounds (row.take (135));
             eraserButton.setBounds (row.take (76));
             setMaterialButton.setBounds (row.take (102));
+            setFlavourButton.setBounds (row.take (102));
             editDynamicsButton.setBounds (row.take (110));
             enharmonyButton.setBounds (row.take (112));
             y += row.finish();

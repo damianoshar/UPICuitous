@@ -16,10 +16,11 @@ enum class ScoreColourMode
     Dynamics,
     Duration,
     DynamicsMono,
-    Instrument
+    Instrument,
+    Flavour
 };
 
-constexpr int kScoreColourModeCount = 7;
+constexpr int kScoreColourModeCount = 8;
 
 constexpr bool usesDynamicsColour (ScoreColourMode mode) noexcept
 {
@@ -37,6 +38,6 @@ juce::String scoreColourModeName (ScoreColourMode mode);
 juce::Colour scoreEventColour (ScoreColourMode mode, int materialId, int pitch,
                                int voiceId, double dynamics, double duration,
                                bool showMaterials, juce::Colour fallback,
-                               std::uint32_t instrumentId = 0);
+                               std::uint32_t instrumentId = 0, std::uint8_t flavour = 0);
 
 } // namespace compositionlab

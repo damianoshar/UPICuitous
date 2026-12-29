@@ -1520,7 +1520,7 @@ juce::Colour ScoreView::eventColour (const guerrero::MusicalEvent& event,
         colourMode, (int) event.materialId,
         event.pitch.has_value() ? (int) event.pitch->value : -1,
         (int) event.voiceId, dynamics, event.duration.toDouble(),
-        showMaterials, fallback, instrument);
+        showMaterials, fallback, instrument, event.flavour);
 }
 
 juce::String ScoreView::eventText (const guerrero::MusicalEvent& event) const
@@ -2134,6 +2134,7 @@ void ScoreView::paint (juce::Graphics& g)
                 continue;
             const bool owned = ownedBySelected (event.id);
             const bool usesScoreColour = colourMode == compositionlab::ScoreColourMode::Instrument
+                || colourMode == compositionlab::ScoreColourMode::Flavour
                 || compositionlab::usesDynamicsColour (colourMode);
             const auto ink = owned ? juce::Colour (0xffffc060)
                 : usesScoreColour ? eventColour (event, layerColour) : layerColour;

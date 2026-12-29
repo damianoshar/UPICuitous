@@ -6482,13 +6482,22 @@ public:
                                          duration, showMaterials, fallback);
             };
 
-            bool ok = kScoreColourModeCount == 7
+            bool ok = kScoreColourModeCount == 8
                 && scoreColourModeName (ScoreColourMode::Material) == "Material"
                 && scoreColourModeName (ScoreColourMode::Pitch) == "Pitch"
                 && scoreColourModeName (ScoreColourMode::Voice) == "Voice"
                 && scoreColourModeName (ScoreColourMode::Dynamics) == "Dynamics (poly)"
                 && scoreColourModeName (ScoreColourMode::DynamicsMono) == "Dynamics (mono)"
-                && scoreColourModeName (ScoreColourMode::Duration) == "Duration";
+                && scoreColourModeName (ScoreColourMode::Duration) == "Duration"
+                && scoreColourModeName (ScoreColourMode::Flavour) == "Flavour";
+            const auto taste = [&fallback] (int material, std::uint8_t flavour)
+            {
+                return scoreEventColour (ScoreColourMode::Flavour, material, 60, 1, 0.5,
+                                         1.0, true, fallback, 0, flavour);
+            };
+            ok = ok && taste (1, 0) == juce::Colours::white
+                && taste (1, 3) == taste (2, 3) && taste (1, 3) != taste (1, 4)
+                && taste (1, 3) != taste (1, 0);
 
             ok = ok && colour (ScoreColourMode::Material, 0)
                            != colour (ScoreColourMode::Material, 1)
@@ -9213,7 +9222,33 @@ private:
             std::cout << "FAIL material assignment: control " << initiallyDisabled << '/' << ready
                       << ", validation " << invalidRefused << ", edit " << assigned << '/' << saved
                       << ", history " << oneEdit << '/' << undone << '\n';
-        return filterOk && assignmentOk;
+        auto* flavourButton = findLabButton (*lab, "Set flavour...");
+        const bool flavourReady = flavourButton != nullptr && ! flavourButton->getBounds().isEmpty()
+            && lab->selectEventInScoreForTest (false, 0)
+            && lab->selectEventInScoreForTest (true, 0, true) && flavourButton->isEnabled();
+        const bool flavourAssigned = ! lab->setSelectedFlavourForTest ("256")
+            && document.identity() == priorIdentity && lab->setSelectedFlavourForTest ("23")
+            && document.undoCount() == priorUndo + 1;
+        const auto flavourFile = guerrero::saveComposition (document.composition());
+        const auto restoredFlavour = flavourFile.success ? guerrero::loadComposition (flavourFile.text)
+                                                         : guerrero::CompositionLoadResult {};
+        const bool flavourSaved = restoredFlavour.success
+            && restoredFlavour.composition.events[0].flavour == 23
+            && restoredFlavour.composition.events[1].flavour == 0
+            && restoredFlavour.composition.secondLayer[0].flavour == 23
+            && restoredFlavour.composition.events[0].materialId == score.events[0].materialId
+            && restoredFlavour.composition.secondLayer[0].materialId == score.secondLayer[0].materialId;
+        lab->undoDocument();
+        const bool flavourUndone = document.identity() == priorIdentity;
+        lab->redoDocument();
+        const bool flavourCleared = lab->selectEventInScoreForTest (false, 0)
+            && lab->selectEventInScoreForTest (true, 0, true)
+            && lab->setSelectedFlavourForTest ("0")
+            && document.identity() == priorIdentity;
+        const bool flavourOk = flavourReady && flavourAssigned && flavourSaved && flavourUndone && flavourCleared;
+        if (! flavourOk)
+            std::cout << "FAIL score flavour assignment, native round trip or undo\n";
+        return filterOk && assignmentOk && flavourOk;
     }
 
     static bool checkVisualContracts()
