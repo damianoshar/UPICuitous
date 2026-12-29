@@ -1420,6 +1420,24 @@ public:
             resetDrawingView();
         };
         addChildComponent (resetView);
+        const auto moveDrawing = [this] (float x, float y)
+        {
+            shape.setPan (shape.getPan() + juce::Point<float> {x, y});
+            coordinates.setText ({}, juce::dontSendNotification);
+        };
+        panLeft.onClick = [moveDrawing] { moveDrawing (-32, 0); };
+        panRight.onClick = [moveDrawing] { moveDrawing (32, 0); };
+        panUp.onClick = [moveDrawing] { moveDrawing (0, -32); };
+        panDown.onClick = [moveDrawing] { moveDrawing (0, 32); };
+        const auto scaleDrawing = [this] (double factor)
+        {
+            shape.setZoom (shape.getZoom() * factor);
+            coordinates.setText ({}, juce::dontSendNotification);
+        };
+        zoomIn.onClick = [scaleDrawing] { scaleDrawing (1.25); };
+        zoomOut.onClick = [scaleDrawing] { scaleDrawing (1.0 / 1.25); };
+        for (auto* button : navigationButtons())
+            addChildComponent (*button);
         viewChoice.setTitle ("L-system work view");
         viewChoice.addItem ("Drawing", 1);
         viewChoice.addItem ("Expanded text", 2);
@@ -1463,6 +1481,14 @@ public:
             allBranches.setBounds (branchRow.removeFromLeft (114).reduced (0, 3));
             horizontalOnly.setBounds (branchRow.reduced (8, 3));
         }
+        if (shape.isVisible())
+        {
+            auto navigation = bounds.removeFromTop (28);
+            const auto buttons = navigationButtons();
+            const auto width = std::min (76, navigation.getWidth() / static_cast<int> (buttons.size()));
+            for (auto* button : buttons)
+                button->setBounds (navigation.removeFromLeft (width).reduced (2, 2));
+        }
         summary.setBounds (bounds.removeFromBottom (25));
         coordinates.setBounds (bounds.removeFromBottom (24));
         shape.setBounds (bounds);
@@ -1470,6 +1496,11 @@ public:
     }
 
 private:
+    std::array<juce::TextButton*, 6> navigationButtons()
+    {
+        return {&panLeft, &panRight, &panUp, &panDown, &zoomOut, &zoomIn};
+    }
+
     void step (int offset)
     {
         const auto next = generation + offset;
@@ -1550,6 +1581,8 @@ private:
         horizontalOnly.setVisible (drawing);
         branch.setVisible (drawing);
         allBranches.setVisible (drawing);
+        for (auto* button : navigationButtons())
+            button->setVisible (drawing);
         coordinates.setVisible (drawing);
         coordinates.setText ({}, juce::dontSendNotification);
         expandedText.setVisible (! drawing);
@@ -1569,6 +1602,8 @@ private:
     juce::TextEditor expandedText;
     juce::ComboBox viewChoice, plane;
     juce::TextButton resetView {"Reset view"};
+    juce::TextButton panLeft {"Left"}, panRight {"Right"}, panUp {"Up"}, panDown {"Down"};
+    juce::TextButton zoomOut {"Zoom out"}, zoomIn {"Zoom in"};
     juce::TextButton previousGeneration {"Previous iteration"};
     juce::TextButton nextGeneration {"Next iteration"};
     juce::ToggleButton colourDynamics {"Colour dynamics"};

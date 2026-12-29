@@ -2928,13 +2928,31 @@ public:
                 if (drawingOk)
                 {
                     plane->setSelectedId (2, juce::sendNotificationSync);
+                    auto& workView = *dialog->getContentComponent();
+                    auto* right = findLabButton (workView, "Right");
+                    auto* up = findLabButton (workView, "Up");
+                    auto* zoom = findLabButton (workView, "Zoom in");
+                    auto* reset = findLabButton (workView, "Reset view");
+                    bool navigationOk = right != nullptr && up != nullptr && zoom != nullptr && reset != nullptr
+                        && right->isVisible() && zoom->isVisible();
+                    if (navigationOk)
+                    {
+                        right->onClick();
+                        up->onClick();
+                        zoom->onClick();
+                        navigationOk = shape->getPan() == juce::Point<float> (32, -32)
+                            && shape->getZoom() == 1.25 && panel.previewHashForTest() == previewHash;
+                        reset->onClick();
+                        navigationOk = navigationOk && shape->getPan() == juce::Point<float>()
+                            && shape->getZoom() == 1.0;
+                    }
                     const auto rendered = shape->createComponentSnapshot (shape->getLocalBounds());
                     const auto inkAt = [&] (double z)
                     {
                         const auto pixel = shape->projectPointForTest ({0.0, 0.0, z}).roundToInt();
                         return rendered.getPixelAt (pixel.x, pixel.y);
                     };
-                    drawingOk = shape->isVisible() && ! text->isVisible()
+                    drawingOk = navigationOk && shape->isVisible() && ! text->isVisible()
                         && shape->getAxisView() == Station3DView::AxisView::XZ
                         && inkAt (0.05) == inkAt (0.25) && inkAt (0.05) != inkAt (0.15);
                     colourDynamics->setToggleState (true, juce::sendNotificationSync);
