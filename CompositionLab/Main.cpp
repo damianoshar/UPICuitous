@@ -7316,6 +7316,25 @@ public:
                    && (*substituted)[1].pitch == guerrero::QuarterTonePitch::fromHz (220.0 * std::pow (2.0, 0.9375))
                    && (*substituted)[3].pitch == guerrero::QuarterTonePitch::fromHz (220.0 * std::pow (2.0, 0.5625)),
                "cantor fits the generator recursively into descending segments");
+        const auto cantorPitchHash = panel.previewHashForTest();
+        check (panel.setParameterNumber ("cantorDynamicsIterations", 1)
+                   && panel.setParameterList ("cantorDynamicsInitiator", {"0,0.25", "1,1"})
+                   && panel.setParameterList ("cantorDynamicsGenerator", {"0,0", "0.5,0.25", "1,1"})
+                   && panel.setParameterBoolean ("cantorDynamicsLayer", true),
+               "cantor accepts an independent dynamics curve");
+        const auto* layered = panel.previewEvents();
+        check (layered != nullptr && layered->size() == 4
+                   && (*layered)[1].startTime == guerrero::RationalBeatTime (1, 1)
+                   && (*layered)[1].pitch == guerrero::QuarterTonePitch::fromHz (220.0 * std::pow (2.0, 0.9375))
+                   && std::abs ((*layered)[0].dynamics - 0.2) < 1e-9
+                   && std::abs ((*layered)[1].dynamics - 0.275) < 1e-9
+                   && std::abs ((*layered)[3].dynamics - 0.575) < 1e-9,
+               "cantor interpolates the dynamics curve at the pitch curve's onsets");
+        check (panel.setParameterList ("cantorDynamicsGenerator", {"0,0", "1,0"})
+                   && panel.statusTextForTest().contains ("Dynamics curve: Use increasing x,y pairs")
+                   && panel.setParameterBoolean ("cantorDynamicsLayer", false)
+                   && panel.previewHashForTest() == cantorPitchHash,
+               "cantor reports invalid dynamics rows and restores constant dynamics when disabled");
         check (panel.setParameterList ("cantorGenerator", {"0,0", "0.5,0.25", "1,0"})
                    && panel.statusTextForTest().contains ("Use increasing x,y pairs in 0..1 for the generator curve"),
                "cantor rejects a generator curve with the wrong endpoint");
