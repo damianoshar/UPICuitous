@@ -36,6 +36,8 @@ public:
 
     void setShowPitch (bool on)       { showPitch = on; repaint(); }
     void setShowDynamics (bool on)    { showDynamics = on; repaint(); }
+    void setDynamicsBesideNotes (bool on) { dynamicsBesideNotes = on; repaint(); }
+    bool showsDynamicsBesideNotes() const { return dynamicsBesideNotes; }
     void setShowMaterials (bool on)   { showMaterials = on; repaint(); }
     void setShowMeasures (bool on)    { showMeasures = on; repaint(); }
     void setShowMasses (bool on)      { showMasses = on; repaint(); }
@@ -268,7 +270,7 @@ private:
     juce::Rectangle<float> staffPinBounds (juce::Rectangle<float> area) const;
     void toggleStaffPin();
     void scrollStaff (juce::Rectangle<float> area, int& firstRow, double amount) const;
-    void drawDynamicMarks (juce::Graphics& g, juce::Rectangle<float> ruler) const;
+    void drawDynamicMarks (juce::Graphics& g, juce::Rectangle<float> area, bool besideNotes) const;
 
     const guerrero::Composition* composition = nullptr;
     const std::vector<guerrero::MusicalEvent>* previewEvents = nullptr;
@@ -276,6 +278,7 @@ private:
     bool showPitch = true;
     bool showPointerPitch = false;
     bool showDynamics = true;
+    bool dynamicsBesideNotes = false;
     bool showMaterials = true;
     bool showMeasures = true;
     bool showMasses = true;

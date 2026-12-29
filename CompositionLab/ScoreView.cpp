@@ -906,7 +906,7 @@ juce::Rectangle<float> ScoreView::plotArea() const
     r.removeFromBottom (38.0f);
     if (showTempi)
         r.removeFromTop (20.0f);
-    if (showDynamics)
+    if (showDynamics && ! dynamicsBesideNotes)
         r.removeFromTop (kDynamicsRulerHeight);
     const auto staff = verticalStaffArea();
     if (! staff.isEmpty())
@@ -1649,9 +1649,13 @@ void ScoreView::drawStaff (juce::Graphics& g) const
     }
 }
 
-void ScoreView::drawDynamicMarks (juce::Graphics& g, juce::Rectangle<float> ruler) const
+void ScoreView::drawDynamicMarks (juce::Graphics& g, juce::Rectangle<float> area, bool besideNotes) const
 {
-    std::map<int, juce::StringArray> marks;
+    const auto clip = area.toNearestInt();
+    const int height = besideNotes ? 13 : clip.getHeight() - 3;
+    if (clip.isEmpty() || height <= 0)
+        return;
+    std::map<std::pair<int, int>, juce::StringArray> marks;
     const auto collect = [&] (const auto& events, bool secondLayer)
     {
         for (const auto& event : events)
@@ -1660,9 +1664,22 @@ void ScoreView::drawDynamicMarks (juce::Graphics& g, juce::Rectangle<float> rule
                 || ! eventIsVisible (event, secondLayer))
                 continue;
             const auto x = xForTime (event.startTime.toDouble());
-            if (x >= ruler.getX() && x < ruler.getRight())
-                marks[(int) x].addIfNotAlreadyThere (
-                    guerrero::dynamicMarkName (event.dynamics, event.writtenDynamic()));
+            if (x < area.getX() || x >= area.getRight())
+                continue;
+            int y = clip.getY();
+            if (besideNotes)
+            {
+                const auto note = eventRect (event);
+                if (! note.intersects (area))
+                    continue;
+                y = (int) std::ceil (note.getBottom()) + 6;
+                if (y + height > clip.getBottom())
+                    y = (int) std::floor (note.getY()) - height - 2;
+                if (y < clip.getY() || y + height > clip.getBottom())
+                    continue;
+            }
+            marks[{(int) x, y}].addIfNotAlreadyThere (
+                guerrero::dynamicMarkName (event.dynamics, event.writtenDynamic()));
         }
     };
     collect (composition->events, false);
@@ -1670,21 +1687,24 @@ void ScoreView::drawDynamicMarks (juce::Graphics& g, juce::Rectangle<float> rule
         collect (composition->secondLayer, true);
 
     juce::Graphics::ScopedSaveState clipState (g);
-    g.reduceClipRegion (ruler.toNearestInt());
+    g.reduceClipRegion (clip);
     g.setColour (juce::Colour (0xffd0d4de));
     const juce::Font font (juce::FontOptions (12.0f, juce::Font::italic));
     g.setFont (font);
-    int nextLabel = (int) ruler.getX();
-    for (const auto& [x, levels] : marks)
+    std::vector<int> nextLabel ((size_t) clip.getHeight(), clip.getX());
+    for (const auto& [position, levels] : marks)
     {
-        g.drawVerticalLine (x, ruler.getBottom() - 3.0f, ruler.getBottom());
+        const auto [x, y] = position;
+        if (! besideNotes)
+            g.drawVerticalLine (x, area.getBottom() - 3.0f, area.getBottom());
         const auto label = levels.joinIntoString (" / ");
         const int width = juce::GlyphArrangement::getStringWidthInt (font, label) + 2;
-        if (x >= nextLabel && x + width + 2 <= ruler.getRight())
+        const auto first = nextLabel.begin() + (y - clip.getY());
+        const auto last = first + height;
+        if (x + width + 2 <= clip.getRight() && x >= *std::max_element (first, last))
         {
-            g.drawText (label, x + 2, (int) ruler.getY(), width, (int) ruler.getHeight() - 3,
-                        juce::Justification::centredLeft);
-            nextLabel = x + width + 6;
+            g.drawText (label, x + 2, y, width, height, juce::Justification::centredLeft);
+            std::fill (first, last, x + width + 6);
         }
     }
 }
@@ -2151,14 +2171,18 @@ void ScoreView::paint (juce::Graphics& g)
         g.fillRect (x - 3.0f, plot.getBottom() - 6.0f, 7.0f, 6.0f);
     }
 
+    if (showDynamics && dynamicsBesideNotes)
+        drawDynamicMarks (g, plot, true);
+
     } // M41 view clip
 
     if (showVerticalStaff)
         drawVerticalStaff (g, verticalStaffArea(), verticalStaffFirstRow);
 
-    const auto headerBottom = plot.getY() - (showDynamics ? kDynamicsRulerHeight : 0.0f);
-    if (showDynamics)
-        drawDynamicMarks (g, plot.withY (headerBottom).withHeight (kDynamicsRulerHeight));
+    const bool showDynamicsRuler = showDynamics && ! dynamicsBesideNotes;
+    const auto headerBottom = plot.getY() - (showDynamicsRuler ? kDynamicsRulerHeight : 0.0f);
+    if (showDynamicsRuler)
+        drawDynamicMarks (g, plot.withY (headerBottom).withHeight (kDynamicsRulerHeight), false);
 
     if (showTempi)
     {

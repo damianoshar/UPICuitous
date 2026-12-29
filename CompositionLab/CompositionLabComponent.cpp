@@ -629,6 +629,7 @@ CompositionLabComponent::CompositionLabComponent()
         menu.addItem (pitches);
         menu.addSeparator();
         menu.addItem (6, "Complete pitch information", hasComposition(), scoreView.hasCompletePitchInformation());
+        menu.addItem (7, "Dynamics beside notes", hasComposition(), scoreView.showsDynamicsBesideNotes());
         menu.addItem (3, "Open vertical staff window", hasComposition());
         menu.addItem (4, "Filter voices and materials...", hasComposition());
         menu.addItem (5, "Clear voice and material filters",
@@ -647,6 +648,8 @@ CompositionLabComponent::CompositionLabComponent()
                 safe->setScoreFilters ({}, {});
             else if (item == 6)
                 safe->scoreView.setCompletePitchInformation (! safe->scoreView.hasCompletePitchInformation());
+            else if (item == 7)
+                safe->scoreView.setDynamicsBesideNotes (! safe->scoreView.showsDynamicsBesideNotes());
             else if (item == 1 || item == 2)
                 safe->redrawScore (item == 2);
         });

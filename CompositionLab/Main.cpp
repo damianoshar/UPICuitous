@@ -8844,6 +8844,45 @@ private:
         if (! marksOk)
             std::cout << "FAIL written dynamics round-trip, playback preservation or MusicXML\n";
         ok = ok && marksOk;
+
+        guerrero::Composition labelScore;
+        labelScore.events = {note (1, 0, 76, 0.30), note (2, 1, 68, 0.5)};
+        labelScore.secondLayer = {note (3, 1, 84, 0.8)};
+        labelScore.secondLayer[0].setWrittenDynamic (WrittenDynamic::Sfz);
+        auto view = std::make_unique<ScoreView>();
+        view->setSize (640, 380);
+        view->setComposition (&labelScore);
+        const auto rulerPosition = view->eventBounds (0).getY();
+        view->setDynamicsBesideNotes (true);
+        const auto primary = view->eventBounds (0);
+        const auto overlay = view->eventBounds (0, true);
+        const auto renderLabels = [&view] { return view->createComponentSnapshot (view->getLocalBounds()); };
+        const auto labelled = renderLabels();
+        const auto differsBelow = [] (const juce::Image& a, const juce::Image& b, juce::Rectangle<float> box)
+        {
+            const auto y = (int) std::ceil (box.getBottom()) + 6;
+            const auto x = (int) box.getX() + 2;
+            for (int dy = 0; dy < 13; ++dy)
+                for (int dx = 0; dx < 30; ++dx)
+                    if (a.getPixelAt (x + dx, y + dy) != b.getPixelAt (x + dx, y + dy))
+                        return true;
+            return false;
+        };
+        labelScore.events[0].notationFlags |= guerrero::MusicalEvent::kFlagHideDynamicMark;
+        const auto omittedPrimary = renderLabels();
+        view->setShowSecondLayer (false);
+        const auto omittedOverlay = renderLabels();
+        view->setShowSecondLayer (true);
+        view->setShowDynamics (false);
+        const auto disabled = renderLabels();
+        const bool placementOk = rulerPosition > primary.getY()
+            && differsBelow (labelled, omittedPrimary, primary)
+            && ! differsBelow (labelled, omittedPrimary, overlay)
+            && differsBelow (omittedPrimary, omittedOverlay, overlay)
+            && differsBelow (omittedPrimary, disabled, overlay);
+        if (! placementOk)
+            std::cout << "FAIL note dynamics placement or visibility\n";
+        ok = ok && placementOk;
         std::cout << (ok ? "Dynamics: palette, repeated marks by voice and layer, unchanged MIDI after cleanup, and undo"
                          : "FAIL selection dynamics palette or repeated markings") << '\n';
         return ok;
