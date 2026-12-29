@@ -2346,19 +2346,36 @@ void MainComponent::setModOnSelection (int modId, int target, double depth)
             {
                 if (modId >= 0 && (modId == a.id || modWouldCycle (a.id, modId)))
                 { ++refused; continue; }
+                const int tgt = juce::jlimit (mc::kPitchTarget, mc::kAmpTarget, target);
+                const double dpt = juce::jlimit (mc::kMinDepth, mc::kMaxDepth, depth);
+                // U7k: these three fields are the whole edit, so an arc that already carries
+                // them is not an apply. A counter alone cannot see that; the comparison can.
+                if (a.modulatorArcId == modId && a.modTarget == tgt
+                        && std::abs (a.modArcDepth - dpt) < 1e-9)
+                    continue;
                 a.modulatorArcId = modId;
-                a.modTarget = juce::jlimit (mc::kPitchTarget, mc::kAmpTarget, target);
-                a.modArcDepth = juce::jlimit (mc::kMinDepth, mc::kMaxDepth, depth);
+                a.modTarget = tgt;
+                a.modArcDepth = dpt;
                 ++applied;
             }
     }
-    markModelChanged();
-    endEdit();
-    publishModelSnapshot();
+    // U7k: applied is the number of arcs this call really wrote. markModelChanged() is
+    // document.reportChange(), and inside an open command the report - not the close - is what
+    // books the labelled step (CommandDispatcher.h:83-101, :147-162), so a refused or
+    // already-applied call has to stay silent and drop the transaction instead of signing it.
+    if (applied > 0)
+    {
+        markModelChanged();
+        endEdit();
+        publishModelSnapshot();
+    }
+    else
+        cancelEdit();
     refreshModBox();
     score.repaint();
     if (refused > 0) flash ("A modulator cannot loop back to the arc it drives");
     else if (applied > 0) flash (modId < 0 ? "Modulator cleared" : "Modulator assigned");
+    else flash (modId < 0 ? "No modulator to clear" : "Modulator already set");
 }
 // The arc's space: the assignment, the way a wave or an envelope is
 // assigned.

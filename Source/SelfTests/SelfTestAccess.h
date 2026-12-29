@@ -1514,6 +1514,10 @@ static void closeAmpTableEditor (MainComponent& mc)           { mc.closeAmpTable
     {
         mc.setModOnSelection (modId, target, depth);
     }
+    // U7k: the procedural generators, driven the way the card's buttons drive them. kind 0 is
+    // the stochastic arborescence; the page's duration is what decides whether it yields arcs,
+    // because runGenerator sets gp.t1 from it (MainComponentModel.cpp:2071).
+    static void runGenerator (MainComponent& mc, int kind) { mc.runGenerator (kind); }
 
     // --- the page, the banks and the selection ----------------------------
     static int pageCount (const MainComponent& mc)                { return (int) mc.pages.size(); }

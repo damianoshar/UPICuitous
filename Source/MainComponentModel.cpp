@@ -2115,9 +2115,18 @@ void MainComponent::runGenerator(int kind)
     // they must be marked as changed (the audio thread sees them right away
     // instead of at the next safety-net publish) - and the undo keeps the
     // state from before them.
-    markModelChanged();
-    publishModelSnapshot();
-    endEdit();
+    // U7k: added is the number of arcs this run really put on the page, and the sibling path
+    // below (MainComponentModel.cpp:2392) already reads its own. An empty run marked anyway,
+    // which booked a step called "Generate arcs" whose before-state is the current state - and
+    // the sentence one line later is the handler admitting that nothing was generated.
+    if (added > 0)
+    {
+        markModelChanged();
+        publishModelSnapshot();
+        endEdit();
+    }
+    else
+        cancelEdit();
     juce::String msg = gen.empty() ? ("Generator produced no arcs (" + name + ")")
                                    : ("Generated " + juce::String(added) + " arcs -- " + name);
     if (skipped > 0)

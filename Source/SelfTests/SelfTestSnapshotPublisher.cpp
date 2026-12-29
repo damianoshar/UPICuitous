@@ -1710,4 +1710,131 @@ void upic::runSnapshotPublisherChecks (upic::SelfTest& t)
                                                            : juce::String ("clean")));
         }
     }
+
+    // U7k: does an apply that wrote nothing still sign the undo list? Two handlers count
+    // their own outcomes and then mark without reading the count - setModOnSelection
+    // (MainComponentControls.cpp:2355) and runGenerator (MainComponentModel.cpp:2118) - and
+    // markModelChanged() IS document.reportChange() (MainComponent.h:244-247), the only
+    // thing that sets the dispatcher's changed_ flag (CommandDispatcher.h:147-162).
+    // endCommand() books the labelled step and moves the revision only when changed_ is set
+    // (:83-101), so the unconditional mark is the whole fault: a fully refused apply leaves
+    // "Modulating arc" on the history and asks the document to be saved, and the undo the
+    // user presses next takes back a change that never happened.
+    //
+    // The booking's own mechanism was wrong in one place and it is measured here rather than
+    // argued: it said the close books the step, so a guarded mark still signs and the guarded
+    // sibling at MainComponentModel.cpp:2392-2397 leaves a step behind. endCommand() commits
+    // only on changed_, and that sibling's added == 0 leg is unreachable except at the
+    // 4000-arc page cap, because the sidebar returns before beginEdit when it holds no
+    // preview (:2340-2348). Nothing needs changing there.
+    {
+        const juce::String modPiece =
+            "{\"master\":1,\"pages\":[{\"duration\":4,\"nextArcId\":3,\"arcs\":["
+            "{\"id\":1,\"mode\":0,\"intensity\":1,\"points\":[{\"t\":0,\"f\":220},"
+            "{\"t\":2,\"f\":220}]},"
+            "{\"id\":2,\"mode\":0,\"intensity\":1,\"points\":[{\"t\":2,\"f\":330},"
+            "{\"t\":4,\"f\":330}]}]}]}";
+        auto mc = std::make_unique<MainComponent> (true);
+        mc->setSize (1280, 800);
+        const bool opened = mc->loadFromVar (juce::JSON::parse (modPiece));
+        SelfTestAccess::clickOscTab (*mc);
+        SelfTestAccess::selectArcsAndSync (*mc, { 1 });
+        const int arcs = SelfTestAccess::pageArcCount (*mc, 0);
+        const int sel = SelfTestAccess::selectedArcCount (*mc);
+        check (opened && arcs == 2 && sel == 1, "U7k the two-arc rig opens with one arc selected",
+               juce::String (arcs) + " arc(s) on the page, " + juce::String (sel) + " selected");
+
+        // The control row. The handler can sign, so the rows that say it did not are measuring
+        // a guard and not a door that never fires. target 1 is the amplitude target and depth
+        // 0.4 an in-range depth; ModulationControls.h:145-176 owns both domains.
+        SelfTestAccess::document (*mc).markSaved();
+        const int d0 = SelfTestAccess::undoDepth (*mc);
+        const auto r0 = SelfTestAccess::documentRevision (*mc);
+        const int p0 = SelfTestAccess::snapshotPublisher (*mc).publishCount();
+        const juce::String b0 = juce::JSON::toString (mc->pieceToVar(), false);
+        SelfTestAccess::modApply (*mc, 2, 1, 0.4);
+        const int d1 = SelfTestAccess::undoDepth (*mc);
+        const auto r1 = SelfTestAccess::documentRevision (*mc);
+        const int p1 = SelfTestAccess::snapshotPublisher (*mc).publishCount();
+        const juce::String b1 = juce::JSON::toString (mc->pieceToVar(), false);
+        check (d1 == d0 + 1 && r1 != r0 && p1 > p0 && b1 != b0 && SelfTestAccess::pieceDirty (*mc),
+               "U7k an apply that writes signs one step and publishes",
+               juce::String (d1 - d0) + " step(s), " + juce::String (p1 - p0) + " publication(s), "
+                   + (b1 == b0 ? "bytes equal" : "bytes moved") + ", "
+                   + (SelfTestAccess::pieceDirty (*mc) ? "dirty" : "clean"));
+
+        // The refused apply: the arc named as its own modulator is turned down at :2347, so
+        // applied stays 0 and no arc is written. Nothing may move, and the line the user gets
+        // has to stay - the booking asked for the message, not for silence.
+        SelfTestAccess::document (*mc).markSaved();
+        const int d2 = SelfTestAccess::undoDepth (*mc);
+        const auto r2 = SelfTestAccess::documentRevision (*mc);
+        const int p2 = SelfTestAccess::snapshotPublisher (*mc).publishCount();
+        const juce::String b2 = juce::JSON::toString (mc->pieceToVar(), false);
+        SelfTestAccess::modApply (*mc, 1, 1, 0.4);
+        const int d3 = SelfTestAccess::undoDepth (*mc);
+        const auto r3 = SelfTestAccess::documentRevision (*mc);
+        const int p3 = SelfTestAccess::snapshotPublisher (*mc).publishCount();
+        const juce::String b3 = juce::JSON::toString (mc->pieceToVar(), false);
+        const juce::String refused = SelfTestAccess::flashMessage (*mc);
+        check (d3 == d2 && r3 == r2 && p3 == p2 && b3 == b2 && refused.contains ("loop back"),
+               "U7k an apply every selected arc refuses signs nothing and keeps its line",
+               juce::String (d3 - d2) + " step(s), " + juce::String (p3 - p2) + " publication(s), "
+                   + (b3 == b2 ? "bytes equal" : "bytes moved") + ", flash [" + refused + "]");
+
+        // The half a counter does not reach: an apply that writes the numbers the arc already
+        // carries changes nothing, yet counted as applied. The values have to be compared, the
+        // way the three sites that already do it do (MainComponentControls.cpp:2190, :2819,
+        // :2856). Same triple as the control row above, on the arc that now holds it.
+        SelfTestAccess::document (*mc).markSaved();
+        const int d4 = SelfTestAccess::undoDepth (*mc);
+        const auto r4 = SelfTestAccess::documentRevision (*mc);
+        const juce::String b4 = juce::JSON::toString (mc->pieceToVar(), false);
+        SelfTestAccess::modApply (*mc, 2, 1, 0.4);
+        const int d5 = SelfTestAccess::undoDepth (*mc);
+        const auto r5 = SelfTestAccess::documentRevision (*mc);
+        const juce::String b5 = juce::JSON::toString (mc->pieceToVar(), false);
+        check (d5 == d4 && r5 == r4 && b5 == b4 && ! SelfTestAccess::pieceDirty (*mc),
+               "U7k re-applying the modulator an arc already holds signs nothing",
+               juce::String (d5 - d4) + " step(s), " + (r5 == r4 ? "revision held" : "revision moved")
+                   + ", " + (b5 == b4 ? "bytes equal" : "bytes moved") + ", "
+                   + (SelfTestAccess::pieceDirty (*mc) ? juce::String ("dirty") : juce::String ("clean")));
+
+        // The generator's empty run, reached the way a user reaches it: runGenerator sets
+        // gp.t1 to 0.92 * the page's duration (MainComponentModel.cpp:2071) and gen::usable
+        // wants a span of 0.2 s (Generators.h:32), so a 5 ms page produces no arcs at all. The
+        // handler composes "Generator produced no arcs" one line after marking (:2118, :2121).
+        SelfTestAccess::editPageDuration (*mc, upic::kMinPageSeconds);
+        SelfTestAccess::document (*mc).markSaved();
+        const int a0 = SelfTestAccess::pageArcCount (*mc, 0);
+        const int d6 = SelfTestAccess::undoDepth (*mc);
+        const auto r6 = SelfTestAccess::documentRevision (*mc);
+        const int p4 = SelfTestAccess::snapshotPublisher (*mc).publishCount();
+        const juce::String b6 = juce::JSON::toString (mc->pieceToVar(), false);
+        SelfTestAccess::runGenerator (*mc, 0);
+        const int a1 = SelfTestAccess::pageArcCount (*mc, 0);
+        const int d7 = SelfTestAccess::undoDepth (*mc);
+        const auto r7 = SelfTestAccess::documentRevision (*mc);
+        const int p5 = SelfTestAccess::snapshotPublisher (*mc).publishCount();
+        const juce::String b7 = juce::JSON::toString (mc->pieceToVar(), false);
+        check (a1 == a0 && d7 == d6 && r7 == r6 && p5 == p4 && b7 == b6,
+               "U7k a generator that yields no arcs signs nothing",
+               juce::String (a1) + " arc(s), was " + juce::String (a0) + ", " + juce::String (d7 - d6)
+                   + " step(s), " + juce::String (p5 - p4) + " publication(s), "
+                   + (b7 == b6 ? "bytes equal" : "bytes moved"));
+
+        // And the other side of it: a page long enough to generate on still signs exactly one
+        // step, so the row above cannot be passing because nothing is ever written.
+        SelfTestAccess::editPageDuration (*mc, 6.0);
+        SelfTestAccess::document (*mc).markSaved();
+        const int a2 = SelfTestAccess::pageArcCount (*mc, 0);
+        const int d8 = SelfTestAccess::undoDepth (*mc);
+        const juce::String b8 = juce::JSON::toString (mc->pieceToVar(), false);
+        SelfTestAccess::runGenerator (*mc, 0);
+        const int a3 = SelfTestAccess::pageArcCount (*mc, 0);
+        const int d9 = SelfTestAccess::undoDepth (*mc);
+        const juce::String b9 = juce::JSON::toString (mc->pieceToVar(), false);
+        check (a3 > a2 && d9 == d8 + 1 && b9 != b8, "U7k a generator that yields arcs signs one step",
+               juce::String (a3 - a2) + " arc(s) added, " + juce::String (d9 - d8) + " step(s)");
+    }
 }
