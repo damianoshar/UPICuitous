@@ -221,6 +221,8 @@ private:
     void clampView();
     int voiceIndex (int voice) const;
     juce::Rectangle<float> eventRect (const guerrero::MusicalEvent& event) const;
+    void drawPitchLabels (juce::Graphics& g, const guerrero::MusicalEvent& event,
+                          juce::Rectangle<float> bounds, juce::Colour ink) const;
     void drawGraceNote (juce::Graphics& g, const guerrero::MusicalEvent& event,
                         juce::Colour colour, bool selected) const;
     void drawStaffOverlayEvent (juce::Graphics& g, const guerrero::MusicalEvent& event,

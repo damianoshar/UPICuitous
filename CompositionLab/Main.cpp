@@ -8395,6 +8395,25 @@ private:
         if (! staffOverlaysOk)
             std::cout << "FAIL voice staff chord selection, accidentals or preview chord/rest paint\n";
         ok = ok && staffOverlaysOk;
+
+        view.setShowStaff (false);
+        view.setShowPitch (true);
+        view.clearSelection();
+        view.setComposition (&score);
+        overlay.duration = {1, 1};
+        view.setShowNoteNames (true);
+        const auto sharpNames = render();
+        overlay.notationFlags ^= MusicalEvent::kFlagPreferFlats;
+        const bool changedSpelling = ! matches (sharpNames, render());
+        view.setShowNoteNames (false);
+        const auto hiddenNames = render();
+        overlay.notationFlags ^= MusicalEvent::kFlagPreferFlats;
+        if (! changedSpelling || ! matches (hiddenNames, render()))
+        {
+            std::cout << "FAIL pitch-view labels reflect written spelling only when enabled: "
+                      << changedSpelling << '/' << matches (hiddenNames, render()) << '\n';
+            ok = false;
+        }
         if (ok)
             std::cout << "Score layers: all " << std::size (cases)
                       << " switches, voice staff chord selection and preview chord/rest paint\n";

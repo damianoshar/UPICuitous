@@ -1312,6 +1312,30 @@ juce::Rectangle<float> ScoreView::eventRect (const guerrero::MusicalEvent& event
     return { x0, laneY + (laneHeight - height) * 0.5f, width, height };
 }
 
+void ScoreView::drawPitchLabels (juce::Graphics& g, const guerrero::MusicalEvent& event,
+                                 juce::Rectangle<float> bounds, juce::Colour ink) const
+{
+    if (! showNoteNames || ! showPitch || showStaff || ! event.pitch)
+        return;
+    const auto visible = bounds.getIntersection (plotArea().withY (bounds.getY()).withHeight (bounds.getHeight()));
+    if (visible.getWidth() < 12.0f)
+        return;
+    const juce::Font font (juce::FontOptions (10.0f));
+    g.setFont (font);
+    g.setColour (ink);
+    const auto draw = [&] (guerrero::QuarterTonePitch pitch)
+    {
+        const auto label = noteName (pitch.value, event.prefersFlats());
+        const auto width = juce::GlyphArrangement::getStringWidthInt (font, label) + 2;
+        if ((float) width <= visible.getWidth())
+            g.drawText (label, (int) visible.getX() + 1, (int) yForPitch (pitch.value) - 14,
+                        width, 11, juce::Justification::centredLeft, false);
+    };
+    draw (*event.pitch);
+    for (const auto& pitch : event.chord)
+        draw (pitch);
+}
+
 void ScoreView::drawEventMarks (juce::Graphics& g, const guerrero::MusicalEvent& event,
                                 juce::Rectangle<float> bounds) const
 {
@@ -1959,6 +1983,7 @@ void ScoreView::paint (juce::Graphics& g)
                 }
             }
             drawEventMarks (g, event, r);
+            drawPitchLabels (g, event, r, juce::Colour (0xffd0d4de));
             if (! hoveredSecondLayer && (int) i == hoveredEvent)
             {
                 g.setColour (juce::Colours::white);
@@ -2041,6 +2066,7 @@ void ScoreView::paint (juce::Graphics& g)
                                     r.getWidth(), 6.0f),
                                 1.0f);
             drawEventMarks (g, event, r);
+            drawPitchLabels (g, event, r, ink);
         }
     }
 
@@ -2078,6 +2104,7 @@ void ScoreView::paint (juce::Graphics& g)
                                     r.getX(), yForPitch (chordPitch.value) - 3.0f,
                                     r.getWidth(), 6.0f),
                                 1.0f);
+            drawPitchLabels (g, event, r, previewColour);
         }
     }
 
