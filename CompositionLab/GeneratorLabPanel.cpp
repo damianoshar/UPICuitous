@@ -145,17 +145,13 @@ struct FractalViewport
     static FractalViewport fromMatrix (const guerrero::generator::FractalWorkMatrix& matrix,
                                        const guerrero::generator::GeneratorParams& params)
     {
-        const bool usesPalette = params.at ("matrixMaterials").boolean
-            || params.at ("matrixPitchSource").text == "palette"
-            || ! params.at ("matrixRgbPalette").text.empty();
         juce::StringArray ids;
-        if (usesPalette)
-            for (const auto& entry : splitListItems (juce::String (params.at ("matrixPaletteIds").text), ','))
-                ids.addIfNotAlreadyThere (juce::String (entry.getIntValue()));
+        for (const auto& entry : splitListItems (juce::String (params.at ("matrixPaletteIds").text), ','))
+            ids.addIfNotAlreadyThere (juce::String (entry.getIntValue()));
         return {matrix.mode, matrix.centreX, matrix.centreY, matrix.span,
                 params.at ("juliaReal").number, params.at ("juliaImag").number,
                 params.at ("fractalVerticalSpan").number, (int) params.at ("matrixClass").integer,
-                usesPalette ? (int) params.at ("matrixPalette").integer : -1,
+                (int) params.at ("matrixPalette").integer,
                 params.at ("fractalArea").text, std::move (ids),
                 splitListItems (juce::String (params.at ("fractalExclusionLines").text), ';'),
                 params.at ("areaLeft").number, params.at ("areaRight").number,
@@ -1007,9 +1003,9 @@ private:
         juce::String message (mode);
         if (view.filterClass >= 0)
             message << separator << "Class " << view.filterClass;
-        if (! view.paletteIds.isEmpty())
+        if (matrix.usesPalette && ! view.paletteIds.isEmpty())
             message << separator << "Palette " << view.paletteIds.joinIntoString (", ");
-        else if (view.filterPalette >= 0)
+        else if (matrix.usesPalette && view.filterPalette >= 0)
             message << separator << "Palette " << view.filterPalette;
         if (! pendingArea.isEmpty())
             message << separator << pendingArea.getWidth() << juce::String (L" \u00d7 ")

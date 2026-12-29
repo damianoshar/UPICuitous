@@ -3520,6 +3520,44 @@ public:
                     && mergePanel.previewHashForTest() != mergedHash
                     && mergePanel.loadGeneratorSettingsForTest (mergedSettings.getFile())
                     && mergePanel.previewHashForTest() == mergedHash;
+                bool mergeNavigation = mergePanel.setParameterBoolean ("matrixMaterials", false)
+                    && mergePanel.setParameterList ("matrixPaletteIds", {"44"});
+                auto mergeView = mergePanel.makeFractalMatrixForTest();
+                auto* panRight = mergeView != nullptr ? findLabButton (*mergeView, "Right") : nullptr;
+                if (panRight != nullptr && panRight->isEnabled())
+                {
+                    panRight->onClick();
+                    mergeNavigation = mergeNavigation
+                        && mergePanel.getParameterListForTest ("matrixPaletteIds") == juce::StringArray {"44"};
+                }
+                else
+                    mergeNavigation = false;
+                mergeView = mergePanel.makeFractalMatrixForTest();
+                if (mergeView != nullptr)
+                {
+                    const juce::Point<float> centreCell {(float) mergeView->getWidth() / 2.0f, 50.0f};
+                    const auto time = juce::Time::getCurrentTime();
+                    auto* view = mergeView.get();
+                    view->mouseDown ({juce::Desktop::getInstance().getMainMouseSource(), centreCell,
+                        juce::ModifierKeys::leftButtonModifier, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                        view, view, time, centreCell, time, 1, false});
+                    auto* julia = findLabButton (*view, "Julia at point");
+                    if (julia != nullptr && julia->isEnabled())
+                        julia->onClick();
+                    mergeNavigation = mergeNavigation && mergePanel.getParameterChoiceTextForTest ("mode") == "Julia"
+                        && mergePanel.getParameterListForTest ("matrixPaletteIds").isEmpty();
+                    auto* sourceView = findLabButton (*view, "Work on Mandelbrot");
+                    if (sourceView != nullptr && sourceView->isEnabled())
+                        sourceView->onClick();
+                    mergeNavigation = mergeNavigation
+                        && mergePanel.getParameterChoiceTextForTest ("mode") == "Mandelbrot"
+                        && mergePanel.getParameterListForTest ("matrixPaletteIds") == juce::StringArray {"44"};
+                }
+                else
+                    mergeNavigation = false;
+                if (! mergeNavigation)
+                    std::cout << "FAIL merge-only palette filter after pan, reopen or matrix switch\n";
+                fusionOk = fusionOk && mergeNavigation;
                 if (! fusionOk)
                     std::cout << "FAIL Fractal Scape palette merge, filtering or settings\n";
                 ok = ok && fusionOk;
