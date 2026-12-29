@@ -318,6 +318,7 @@ public:
         return setScoreFilters (voices, materials);
     }
     bool setSelectedMaterialForTest (const juce::String& text) { return setSelectedMaterial (text); }
+    bool editSelectedDynamicsForTest (std::optional<double> level) { return editSelectedDynamics (level); }
     bool saveScoreSystem (guerrero::ScoreSystem system);
     void selectScoreSystem (std::uint32_t id);
     juce::String compositionData() const;
@@ -358,6 +359,8 @@ private:
     bool setScoreFilters (const juce::String& voices, const juce::String& materials);
     void showMaterialEditor();
     bool setSelectedMaterial (const juce::String& text);
+    void showDynamicsEditor();
+    bool editSelectedDynamics (std::optional<double> level);
     bool setVoiceInstruments (const juce::String& text);
     void redrawScore (bool pitches);
     void refreshMeasureBoxes();
@@ -471,6 +474,7 @@ private:
     juce::TextButton makeGraceButton {"Make grace note"};
     juce::TextButton eraserButton {"Eraser..."};
     juce::TextButton setMaterialButton {"Set material..."};
+    juce::TextButton editDynamicsButton {"Set dynamics..."};
     juce::TextButton enharmonyButton {"Enharmony..."};
     juce::TextButton zoomTimeOutButton {"T -"};
     juce::TextButton zoomTimeInButton {"T +"};

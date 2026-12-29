@@ -10,15 +10,18 @@
 #include "UpicCaptionTooltips.h"
 
 #include "guerrero/core/CompositionIO.h"
+#include "guerrero/core/DynamicMark.h"
 #include "guerrero/core/Rational.h"
 #include "guerrero/core/Segmentation.h"
 #include "guerrero/upic/CompositionMusicXml.h"
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <cstring>
 #include <iterator>
 #include <set>
+#include <string_view>
 #include <type_traits>
 
 namespace {
@@ -494,6 +497,7 @@ CompositionLabComponent::CompositionLabComponent()
     addLab (makeGraceButton);
     addLab (eraserButton);
     addLab (setMaterialButton);
+    addLab (editDynamicsButton);
     addLab (enharmonyButton);
     addLab (zoomTimeOutButton);
     addLab (zoomTimeInButton);
@@ -1052,6 +1056,9 @@ CompositionLabComponent::CompositionLabComponent()
     setMaterialButton.setEnabled (false);
     setMaterialButton.setTooltip ("Assign a material ID to the selected score events");
     setMaterialButton.onClick = [this] { showMaterialEditor(); };
+    editDynamicsButton.setEnabled (false);
+    editDynamicsButton.setTooltip ("Assign a dynamic level or hide repeated written marks in the score selection");
+    editDynamicsButton.onClick = [this] { showDynamicsEditor(); };
     enharmonyButton.setEnabled (false);
     enharmonyButton.setTooltip ("Choose sharp or flat spelling for selected pitches");
     enharmonyButton.onClick = [this] { showEnharmony(); };
@@ -1061,6 +1068,7 @@ CompositionLabComponent::CompositionLabComponent()
         makeGraceButton.setEnabled (scoreView.hasSelection());
         eraserButton.setEnabled (scoreView.hasSelection());
         setMaterialButton.setEnabled (scoreView.hasSelection());
+        editDynamicsButton.setEnabled (scoreView.hasSelection());
         enharmonyButton.setEnabled (scoreView.hasSelection());
         copyScoreButton.setEnabled (scoreView.hasSelection());
         syncSegmentSelectionFromScore();
@@ -4402,6 +4410,124 @@ bool CompositionLabComponent::setSelectedMaterial (const juce::String& text)
     return true;
 }
 
+void CompositionLabComponent::showDynamicsEditor()
+{
+    if (! hasComposition() || ! scoreView.hasSelection())
+        return;
+    constexpr std::array<double, 9> levels {0.05, 0.15, 0.25, 0.36, 0.50, 0.65, 0.77, 0.87, 0.96};
+    constexpr int removeRepeats = (int) levels.size() + 1;
+    juce::PopupMenu menu;
+    for (size_t i = 0; i < levels.size(); ++i)
+        menu.addItem ((int) i + 1, guerrero::dynamicMarkName (levels[i]));
+    menu.addSeparator();
+    menu.addItem (removeRepeats, "Hide repeated dynamics");
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&editDynamicsButton),
+        [safe = juce::Component::SafePointer<CompositionLabComponent> (this), owner = document,
+         revision = document->revision(), selection = scoreView.selectedEvents(), levels, removeRepeats] (int item)
+        {
+            if (item != 0 && safe != nullptr && safe->document == owner && owner->revision() == revision
+                && safe->scoreView.selectedEvents() == selection)
+                safe->editSelectedDynamics (item == removeRepeats ? std::nullopt
+                    : std::optional<double> (levels[(size_t) item - 1]));
+        });
+}
+
+bool CompositionLabComponent::editSelectedDynamics (std::optional<double> level)
+{
+    if (! hasComposition() || ! scoreView.hasSelection()
+        || (level && ! (0.0 <= *level && *level <= 1.0)))
+        return false;
+    std::set<guerrero::EventId> firstIds, secondIds;
+    for (const auto& ref : scoreView.selectedEvents())
+        (ref.secondLayer ? secondIds : firstIds).insert (ref.id);
+
+    size_t changed = 0;
+    const auto setLevel = [&] (auto& events, const auto& ids)
+    {
+        for (auto& event : events)
+            if (event.pitch && ! event.isGraceNote() && ids.count (event.id) != 0
+                && (event.dynamics != *level || ! event.hasDynamicMark()))
+            {
+                event.dynamics = *level;
+                event.notationFlags &= ~guerrero::MusicalEvent::kFlagHideDynamicMark;
+                ++changed;
+            }
+    };
+    const auto hideRepeats = [&] (auto& events, const auto& ids)
+    {
+        if (ids.empty())
+            return;
+        std::vector<guerrero::MusicalEvent*> marked;
+        for (auto& event : events)
+            if (event.pitch && ! event.isGraceNote() && event.hasDynamicMark())
+                marked.push_back (&event);
+        std::sort (marked.begin(), marked.end(), [] (const auto* a, const auto* b)
+        {
+            return std::tie (a->voiceId, a->startTime, a->id) < std::tie (b->voiceId, b->startTime, b->id);
+        });
+        std::string_view previous;
+        guerrero::VoiceId voice = 0;
+        for (auto first = marked.begin(); first != marked.end();)
+        {
+            if (voice != (*first)->voiceId)
+            {
+                voice = (*first)->voiceId;
+                previous = {};
+            }
+            const auto time = (*first)->startTime;
+            auto end = first + 1;
+            while (end != marked.end() && (*end)->voiceId == voice && (*end)->startTime == time)
+                ++end;
+            const std::string_view mark = guerrero::dynamicMarkName ((*first)->dynamics);
+            const bool uniform = std::all_of (first, end, [mark] (const auto* event)
+            {
+                return guerrero::dynamicMarkName (event->dynamics) == mark;
+            });
+            if (uniform)
+            {
+                bool alreadyWritten = mark == previous || std::any_of (first, end, [&] (const auto* event)
+                {
+                    return ids.count (event->id) == 0;
+                });
+                for (auto it = first; it != end; ++it)
+                    if (ids.count ((*it)->id) != 0)
+                    {
+                        if (alreadyWritten)
+                        {
+                            (*it)->notationFlags |= guerrero::MusicalEvent::kFlagHideDynamicMark;
+                            ++changed;
+                        }
+                        alreadyWritten = true;
+                    }
+            }
+            previous = uniform ? mark : std::string_view {};
+            first = end;
+        }
+    };
+    auto& composition = document->composition();
+    if (level)
+    {
+        setLevel (composition.events, firstIds);
+        setLevel (composition.secondLayer, secondIds);
+    }
+    else
+    {
+        hideRepeats (composition.events, firstIds);
+        hideRepeats (composition.secondLayer, secondIds);
+    }
+    if (changed == 0)
+    {
+        status.setText ("No selected dynamics needed changing.", juce::dontSendNotification);
+        return true;
+    }
+    if (! recordDocumentChange (level ? "Set selected dynamics" : "Hide repeated dynamics"))
+        return false;
+    refreshAfterEdit();
+    status.setText ((level ? "Set dynamics on " : "Hid repeated dynamics on ")
+                        + juce::String ((int) changed) + " events.", juce::dontSendNotification);
+    return true;
+}
+
 void CompositionLabComponent::showEraser()
 {
     if (! hasComposition() || ! scoreView.hasSelection())
@@ -4908,6 +5034,7 @@ void CompositionLabComponent::resized()
             makeGraceButton.setBounds (row.take (135));
             eraserButton.setBounds (row.take (76));
             setMaterialButton.setBounds (row.take (102));
+            editDynamicsButton.setBounds (row.take (110));
             enharmonyButton.setBounds (row.take (112));
             y += row.finish();
         }

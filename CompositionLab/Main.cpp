@@ -7129,6 +7129,7 @@ public:
             const auto original = guerrero::saveComposition (source);
             const auto restored = guerrero::saveComposition (document.composition());
             ok = ok && sixSteps && original.success && restored.success && original.text == restored.text;
+            ok = checkDynamicsEditing() && ok;
             std::cout << (ok ? "eraser: independent attributes, phrase spans, filters, reload and undo"
                              : "FAIL scoped eraser check") << '\n';
             setApplicationReturnValue (ok ? 0 : 1);
@@ -8209,6 +8210,64 @@ private:
                 return button;
         }
         return nullptr;
+    }
+
+    static bool checkDynamicsEditing()
+    {
+        guerrero::Composition score;
+        const auto note = [] (guerrero::EventId id, int beat, int pitch, double level)
+        {
+            guerrero::MusicalEvent event;
+            event.id = id;
+            event.voiceId = 1;
+            event.startTime = {beat, 1};
+            event.duration = {1, 2};
+            event.pitch = guerrero::QuarterTonePitch {pitch};
+            event.dynamics = level;
+            return event;
+        };
+        score.events = {note (1, 0, 60, 0.25), note (2, 1, 65, 0.26),
+                        note (3, 2, 60, 0.35), note (4, 2, 68, 0.80),
+                        note (5, 3, 63, 0.36), note (6, 4, 60, 0.38)};
+        score.secondLayer = {note (2, 1, 72, 0.26), note (3, 3, 75, 0.5)};
+        score.secondLayer[1].notationFlags = guerrero::MusicalEvent::kFlagHideDynamicMark;
+        upic::GuerreroDocument document;
+        document.setComposition (score);
+        auto lab = std::make_unique<CompositionLabComponent>();
+        lab->setSize (1280, 900);
+        lab->setDocument (&document);
+        const auto identity = document.identity();
+        const auto priorUndo = document.undoCount();
+        const auto midiBefore = guerrero::exportCompositionMidi (score);
+        auto* button = findLabButton (*lab, "Set dynamics...");
+        bool ok = button != nullptr && ! button->isEnabled();
+        for (int i = 0; i < (int) score.events.size(); ++i)
+            ok = lab->selectEventInScoreForTest (false, i, i != 0) && ok;
+        ok = ok && lab->selectEventInScoreForTest (true, 0, true)
+            && button->isEnabled() && lab->editSelectedDynamicsForTest (std::nullopt);
+        const auto midiAfter = guerrero::exportCompositionMidi (document.composition());
+        const auto& events = document.composition().events;
+        ok = ok && events[0].hasDynamicMark() && ! events[1].hasDynamicMark()
+            && events[2].hasDynamicMark() && events[3].hasDynamicMark()
+            && events[4].hasDynamicMark() && ! events[5].hasDynamicMark()
+            && document.composition().secondLayer[0].hasDynamicMark()
+            && document.undoCount() == priorUndo + 1
+            && midiBefore.success && midiAfter.success && midiBefore.bytes == midiAfter.bytes;
+        lab->undoDocument();
+        ok = ok && document.identity() == identity
+            && lab->selectEventInScoreForTest (false, 0)
+            && lab->selectEventInScoreForTest (true, 1, true)
+            && lab->editSelectedDynamicsForTest (0.05)
+            && document.composition().events[0].dynamics == 0.05
+            && document.composition().events[1].dynamics == 0.26
+            && document.composition().secondLayer[1].dynamics == 0.05
+            && document.composition().secondLayer[1].hasDynamicMark()
+            && document.undoCount() == priorUndo + 1;
+        lab->undoDocument();
+        ok = ok && document.identity() == identity;
+        std::cout << (ok ? "Dynamics: palette, repeated marks by voice and layer, unchanged MIDI after cleanup, and undo"
+                         : "FAIL selection dynamics palette or repeated markings") << '\n';
+        return ok;
     }
 
     static bool checkScoreFilters (guerrero::Composition score)
