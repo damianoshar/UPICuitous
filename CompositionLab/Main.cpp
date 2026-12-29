@@ -2089,17 +2089,30 @@ public:
             {
                 juce::TextButton* apply = nullptr;
                 int count = 0;
+                bool originalShown = false, copyShown = false;
+                auto& picker = *gridDialog->getContentComponent();
+                const auto snapshot = picker.createComponentSnapshot (picker.getLocalBounds());
                 for (auto* child : gridDialog->getContentComponent()->getChildren())
                     if (auto* toggle = dynamic_cast<juce::ToggleButton*> (child))
                     {
                         ++count;
                         const auto number = toggle->getButtonText().getIntValue();
+                        const auto tile = toggle->getBounds();
+                        const auto swatch = snapshot.getPixelAt (tile.getCentreX(), tile.getBottom() - 2);
+                        if (number == 2)
+                            originalShown = toggle->getTooltip().contains ("Material 19")
+                                && toggle->getTooltip().contains ("Original contour")
+                                && swatch == compositionlab::materialColour (19);
+                        if (number == 128)
+                            copyShown = toggle->getTooltip().contains ("Material 12")
+                                && toggle->getTooltip().contains ("Contour from 1")
+                                && swatch == compositionlab::materialColour (12);
                         toggle->setToggleState (number == 2 || number == 128, juce::dontSendNotification);
                     }
                     else if (auto* button = dynamic_cast<juce::TextButton*> (child);
                              button != nullptr && button->getButtonText() == "Apply")
                         apply = button;
-                gridOk = gridOk && count == 128 && apply != nullptr;
+                gridOk = gridOk && count == 128 && apply != nullptr && originalShown && copyShown;
                 if (apply != nullptr)
                     apply->onClick();
                 else

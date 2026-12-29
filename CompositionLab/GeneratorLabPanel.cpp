@@ -1199,14 +1199,19 @@ class TerritoryPicker final : public juce::Component
 {
 public:
     TerritoryPicker (int levels, const juce::StringArray& selected,
+                     const std::vector<std::pair<int, int>>& assignments,
                      std::function<void (const juce::StringArray&)> apply)
     {
         for (int i = 1; i <= levels; ++i)
         {
             const auto number = juce::String (i);
+            const auto [material, source] = assignments[(size_t) i - 1];
+            territoryMaterials.push_back (material);
             auto button = std::make_unique<juce::ToggleButton>();
             button->setButtonText (number);
             button->setTitle ("Territory " + number);
+            button->setTooltip ("Territory " + number + " · Material " + juce::String (material)
+                + (source == i ? " · Original contour" : " · Contour from " + juce::String (source)));
             button->setToggleState (selected.contains (number), juce::dontSendNotification);
             button->onClick = [this]
             {
@@ -1264,8 +1269,19 @@ public:
         }
     }
 
+    void paintOverChildren (juce::Graphics& g) override
+    {
+        for (size_t i = 0; i < territories.size(); ++i)
+        {
+            const auto bounds = territories[i]->getBounds().reduced (1, 0);
+            g.setColour (compositionlab::materialColour (territoryMaterials[i]));
+            g.fillRect (bounds.withTop (bounds.getBottom() - 3));
+        }
+    }
+
 private:
     std::vector<std::unique_ptr<juce::ToggleButton>> territories;
+    std::vector<int> territoryMaterials;
     juce::TextButton allButton {"Select all"};
     juce::TextButton clearButton {"Clear"};
     juce::TextButton applyButton {"Apply"};
@@ -4100,6 +4116,31 @@ void GeneratorLabPanel::showTerritoryPicker()
 {
     const auto params = collectParams();
     const auto levels = static_cast<int> (params.at ("levels").integer);
+    const auto fallbackMaterial = (int) params.at ("material").integer;
+    std::vector<std::pair<int, int>> assignments;
+    for (int i = 1; i <= levels; ++i)
+        assignments.emplace_back (fallbackMaterial, i);
+    const auto applyAssignments = [&] (const char* key, bool contour)
+    {
+        for (const auto& entry : splitListItems (juce::String (params.at (key).text), ';'))
+        {
+            const auto fields = splitListItems (entry, ',');
+            if (fields.size() != 2 || ! fields[0].containsOnly ("0123456789")
+                || ! fields[1].containsOnly ("0123456789") || fields[0].length() > 3 || fields[1].length() > 3)
+                continue;
+            const int territory = fields[0].getIntValue();
+            const int value = fields[1].getIntValue();
+            if (territory < 1 || territory > levels)
+                continue;
+            auto& assignment = assignments[(size_t) territory - 1];
+            if (contour && value >= 1 && value <= levels)
+                assignment.second = value;
+            else if (! contour && value <= 255)
+                assignment.first = value;
+        }
+    };
+    applyAssignments ("imageContourPalette", false);
+    applyAssignments ("imageContourCopies", true);
     auto active = splitListItems (juce::String (params.at ("imageContourActiveTerritories").text), ',');
     if (active.isEmpty())
     {
@@ -4111,7 +4152,7 @@ void GeneratorLabPanel::showTerritoryPicker()
                 active.add (juce::String (i));
     }
     const auto safe = juce::Component::SafePointer<GeneratorLabPanel> (this);
-    auto picker = std::make_unique<TerritoryPicker> (levels, active, [safe] (const auto& selected)
+    auto picker = std::make_unique<TerritoryPicker> (levels, active, assignments, [safe] (const auto& selected)
     {
         if (safe == nullptr || safe->selectedId() != "image-contours")
             return;
