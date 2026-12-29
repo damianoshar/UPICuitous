@@ -2923,7 +2923,8 @@ public:
                 && std::abs (drawing.segments[0].dynamics - 1.0 / 6) < 1e-10
                 && std::abs (drawing.segments[1].dynamics - 5.0 / 6) < 1e-10
                 && panel.setParameterBoolean ("lsystemDynamicsZ", true);
-            drawingOk = panel.setParameterText ("axiom", "Ff[F]") && drawingOk;
+            drawingOk = panel.setParameterList ("graftA", {"F"})
+                && panel.setParameterText ("axiom", "Ff[A]") && drawingOk;
             const auto previewHash = panel.previewHashForTest();
             for (auto* child : panel.getChildren())
                 if (auto* button = dynamic_cast<juce::TextButton*> (child);
@@ -3026,6 +3027,12 @@ public:
                         && first.contains ("Branch 0") && first.contains ("Material 0")
                         && first.contains ("Level 0.167")
                         && hover (0.15).isEmpty();
+                    drawingColour->setSelectedId (4, juce::sendNotificationSync);
+                    drawingOk = drawingOk
+                        && shape->segmentColour (0) == compositionlab::materialColour (0)
+                        && shape->segmentColour (1) == compositionlab::materialColour (1)
+                        && hover (0.05).contains ("Grammar") && hover (0.25).contains ("Graft A")
+                        && panel.previewHashForTest() == previewHash;
                     auto* horizontal = findLabButton (*dialog->getContentComponent(), "Horizontal only in drawing");
                     drawingOk = drawingOk && horizontal != nullptr;
                     if (horizontal != nullptr)
@@ -3058,7 +3065,7 @@ public:
                     drawingOk = drawingOk && hover (0.2).contains ("Z 0.2000");
                     choice->setSelectedId (2, juce::sendNotificationSync);
                     drawingOk = drawingOk && text->isVisible() && text->isReadOnly()
-                        && text->getText() == "Ff[F]" && ! shape->isVisible() && ! branch->isVisible();
+                        && text->getText() == "Ff[A]" && ! shape->isVisible() && ! branch->isVisible();
                 }
                 dialog->exitModalState (0);
             }
@@ -3695,6 +3702,11 @@ public:
                 {"graftB", GeneratorParam::makeText (captured.joinIntoString ("").toStdString())}
             }, 12345);
             ok = ok && replay.success && replay.provenance.outputHash == frozen;
+            guerrero::generator::LSystemDrawing scoreGraftDrawing;
+            ok = ok && LSystemGenerator().draw (replay.provenance.params, 12345, scoreGraftDrawing).empty()
+                 && ! scoreGraftDrawing.segments.empty()
+                 && std::all_of (scoreGraftDrawing.segments.begin(), scoreGraftDrawing.segments.end(),
+                                 [] (const auto& segment) { return segment.graftSlot == 1; });
 
             auto grace = source.events.front();
             grace.startTime = {3, 2};

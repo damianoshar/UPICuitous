@@ -1482,13 +1482,19 @@ public:
                                                           material, 0, 0, dynamics[index], 0, true, {});
             if (drawingColour.getSelectedId() == 3)
                 return branchColour (branches[index]);
+            if (drawingColour.getSelectedId() == 4)
+                return compositionlab::materialColour (graftSlots[index] + 1);
             return compositionlab::materialColour (material);
         };
         drawingColour.setTitle ("L-system drawing colours");
-        drawingColour.setTooltip ("Colour the drawing by material, dynamics or branch");
-        drawingColour.addItemList ({"Material colours", "Dynamics colours", "Branch colours"}, 1);
+        drawingColour.setTooltip ("Colour the drawing by material, dynamics, branch or source");
+        drawingColour.addItemList ({"Material colours", "Dynamics colours", "Branch colours", "Origin colours"}, 1);
         drawingColour.setSelectedId (1, juce::dontSendNotification);
-        drawingColour.onChange = [this] { shape.repaint(); };
+        drawingColour.onChange = [this]
+        {
+            coordinates.setText ({}, juce::dontSendNotification);
+            shape.repaint();
+        };
         addChildComponent (drawingColour);
         horizontalOnly.setTooltip ("Show only segments that are horizontal in XY in this drawing");
         horizontalOnly.onClick = [this] { updateBranch(); };
@@ -1502,7 +1508,11 @@ public:
                 return;
             }
             const auto& p = hit->position;
-            coordinates.setText ("X " + juce::String (p.x, 4)
+            const auto graft = graftSlots[hit->index];
+            const auto origin = graft < 0 ? juce::String ("Grammar")
+                                          : "Graft " + juce::String::charToString ('A' + graft);
+            const auto prefix = drawingColour.getSelectedId() == 4 ? origin + "   ·   " : juce::String();
+            coordinates.setText (prefix + "X " + juce::String (p.x, 4)
                 + "   Y " + juce::String (p.y, 4) + "   Z " + juce::String (p.z, 4)
                 + "   ·   Branch " + juce::String (static_cast<juce::int64> (branches[hit->index]))
                 + "   ·   Material " + juce::String (static_cast<int> (model.points[2 * hit->index].materialId))
@@ -1684,9 +1694,11 @@ private:
         model.points.clear();
         branches.clear();
         dynamics.clear();
+        graftSlots.clear();
         model.points.reserve (stage.drawing.segments.size() * 2);
         branches.reserve (stage.drawing.segments.size());
         dynamics.reserve (stage.drawing.segments.size());
+        graftSlots.reserve (stage.drawing.segments.size());
         for (const auto& segment : stage.drawing.segments)
         {
             guerrero::station::StationPoint point;
@@ -1697,6 +1709,7 @@ private:
             model.points.push_back (point);
             branches.push_back (segment.branch);
             dynamics.push_back (segment.dynamics);
+            graftSlots.push_back (segment.graftSlot);
         }
         std::map<std::int64_t, std::size_t> counts;
         for (const auto number : branches)
@@ -1781,6 +1794,7 @@ private:
     guerrero::station::StationModel model;
     std::vector<std::int64_t> branches;
     std::vector<double> dynamics;
+    std::vector<int> graftSlots;
     std::int64_t activeBranch = -1;
     std::int64_t lastBranch = 0;
     int generation, maxGeneration;
