@@ -6036,10 +6036,20 @@ public:
                     1, 0, 0, 0, 0, guide, guide, now, pin, now, 1, false});
                 hover ({320.0f, 60.0f});
                 floatingOk = floatingOk && view.verticalStaffBeat() > floatingBeat;
+                const auto closingBeat = view.verticalStaffBeat();
+                guide->mouseDown ({mouse, pin, juce::ModifierKeys::leftButtonModifier,
+                    1, 0, 0, 0, 0, guide, guide, now, pin, now, 1, false});
+                view.setShowVerticalStaff (true);
                 staffWindow->closeButtonPressed();
-                floatingOk = floatingOk && ! staffWindow->isVisible();
+                hover ({120.0f, 60.0f});
+                floatingOk = floatingOk && ! staffWindow->isVisible() && view.verticalStaffBeat() == closingBeat;
                 view.showVerticalStaffWindow();
                 floatingOk = floatingOk && staffWindow->isVisible();
+                view.setShowVerticalStaff (false);
+                staffWindow->closeButtonPressed();
+                view.showVerticalStaffWindow();
+                hover ({120.0f, 60.0f});
+                floatingOk = floatingOk && view.verticalStaffBeat() == floatingBeat;
                 staffWindow->closeButtonPressed();
             }
             if (! floatingOk)

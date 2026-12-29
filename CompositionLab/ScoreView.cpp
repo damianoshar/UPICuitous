@@ -154,9 +154,10 @@ class ScoreView::VerticalStaffWindow final : public juce::DocumentWindow
     };
 
 public:
-    explicit VerticalStaffWindow (ScoreView& score)
+    explicit VerticalStaffWindow (ScoreView& owner)
         : juce::DocumentWindow ("Vertical staff guide", juce::Colour (0xff151820),
-                                juce::DocumentWindow::closeButton)
+                                juce::DocumentWindow::closeButton),
+          score (owner)
     {
         setUsingNativeTitleBar (true);
         setContentOwned (new Guide (score), true);
@@ -165,9 +166,17 @@ public:
         centreAroundComponent (&score, getWidth(), getHeight());
     }
 
-    void closeButtonPressed() override { setVisible (false); }
+    void closeButtonPressed() override
+    {
+        setVisible (false);
+        if (! score.showVerticalStaff)
+            score.setShowVerticalStaff (false);
+    }
 
     void resetScroll() { static_cast<Guide*> (getContentComponent())->firstRow = 0; }
+
+private:
+    ScoreView& score;
 };
 
 void ScoreView::setComposition (const guerrero::Composition* newComposition)
@@ -892,6 +901,8 @@ void ScoreView::setShowVerticalStaff (bool on)
         verticalStaffHeldBeat.reset();
         verticalStaffPinnedBeat.reset();
         verticalStaffFirstRow = 0;
+        if (verticalStaffWindow)
+            static_cast<VerticalStaffWindow*> (verticalStaffWindow.get())->resetScroll();
     }
     repaint();
 }
