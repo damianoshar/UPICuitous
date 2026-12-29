@@ -9405,6 +9405,22 @@ private:
         filteredView.setSize (640, 300);
         const auto priorIdentity = document.identity();
         const auto priorUndo = document.undoCount();
+        const auto opensReport = [&filteredView] (int key, int modifiers, const juce::String& name)
+        {
+            const auto handled = filteredView.keyPressed (juce::KeyPress (key, modifiers, 0));
+            auto* dialog = juce::ModalComponentManager::getInstance()->getModalComponent (0);
+            const auto opened = handled && dialog != nullptr && dialog->getName() == name;
+            if (dialog != nullptr)
+                dialog->exitModalState (0);
+            return opened;
+        };
+        const auto matrixModifiers = juce::ModifierKeys::altModifier | juce::ModifierKeys::commandModifier;
+        const bool reviewShortcuts = opensReport ('R', matrixModifiers, "Total matrix")
+            && opensReport ('E', matrixModifiers, "Dynamics matrix")
+            && opensReport ('I', juce::ModifierKeys::ctrlModifier, "Score instruments")
+            && document.identity() == priorIdentity && document.undoCount() == priorUndo;
+        if (! reviewShortcuts)
+            std::cout << "FAIL score review and instrument shortcuts\n";
         bool filterOk = lab->setScoreFiltersForTest ("1,4-6", "7,10-12");
         auto intersection = filteredView.scoreMatrix();
         filterOk = filterOk && intersection.size() == 1 && intersection.begin()->second.size() == 1
@@ -9500,7 +9516,7 @@ private:
             && document.undo() && document.identity() == transposeBefore;
         if (! transposeOk)
             std::cout << "FAIL score transposition shortcut, bounds, layer selection or undo\n";
-        return filterOk && assignmentOk && flavourOk && transposeOk;
+        return reviewShortcuts && filterOk && assignmentOk && flavourOk && transposeOk;
     }
 
     static bool checkVisualContracts()

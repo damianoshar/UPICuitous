@@ -679,13 +679,30 @@ CompositionLabComponent::CompositionLabComponent()
     {
         measuresBtn.setToggleState (! measuresBtn.getToggleState(), juce::sendNotificationSync);
     };
-    scoreView.onToolShortcut = [this] (int code)
+    scoreView.onToolShortcut = [this] (const juce::KeyPress& key)
     {
         if (! hasComposition())
+            return false;
+        const auto code = key.getKeyCode();
+        const auto mods = key.getModifiers().getRawFlags() & juce::ModifierKeys::allKeyboardModifiers;
+        if (mods == (juce::ModifierKeys::altModifier | juce::ModifierKeys::commandModifier))
+        {
+            if (code == 'R' || code == 'r' || code == 'E' || code == 'e')
+            {
+                showScoreMatrix (code == 'E' || code == 'e');
+                return true;
+            }
+        }
+        if (mods != juce::ModifierKeys::ctrlModifier)
             return false;
         if (code == 'P' || code == 'p')
         {
             scoreView.showVerticalStaffWindow();
+            return true;
+        }
+        if (code == 'I' || code == 'i')
+        {
+            showInstrumentEditor();
             return true;
         }
         if (! scoreView.hasSelection())
@@ -700,6 +717,7 @@ CompositionLabComponent::CompositionLabComponent()
     };
     addLab (redrawScoreButton);
     editInstrumentsButton.onClick = [this] { showInstrumentEditor(); };
+    editInstrumentsButton.setTooltip ("Assign instruments to score voices (Ctrl+I)");
     addLab (editInstrumentsButton);
 
     voicePanel.onVoiceSelected = [this] (int voice)
@@ -1160,8 +1178,14 @@ CompositionLabComponent::CompositionLabComponent()
                         (std::uint32_t) positionSlotField.getValue());
     };
     dynamicsMatrixButton.onClick = [this] { showScoreMatrix (true); };
+    dynamicsMatrixButton.setTooltip ("Review dynamics for visible score events ("
+        + juce::KeyPress ('E', juce::ModifierKeys::altModifier | juce::ModifierKeys::commandModifier, 0)
+              .getTextDescription() + ")");
     addLab (dynamicsMatrixButton);
     scoreMatrixButton.onClick = [this] { showScoreMatrix (false); };
+    scoreMatrixButton.setTooltip ("Review pitches and durations for visible score events ("
+        + juce::KeyPress ('R', juce::ModifierKeys::altModifier | juce::ModifierKeys::commandModifier, 0)
+              .getTextDescription() + ")");
     addLab (scoreMatrixButton);
     polyphonyButton.onClick = [this] { showPolyphonyReview(); };
     addLab (polyphonyButton);
