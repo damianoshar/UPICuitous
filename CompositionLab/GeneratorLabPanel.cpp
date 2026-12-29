@@ -13,6 +13,7 @@
 #include <cstdlib>
 #include <iterator>
 #include <limits>
+#include <map>
 #include <utility>
 
 namespace {
@@ -1444,7 +1445,7 @@ private:
     juce::Label stage {"Cantor iteration", {}}, status {"Cantor curve status", {}};
 };
 
-class LSystemWorkView final : public juce::Component
+class LSystemWorkView final : public juce::Component, private juce::ListBoxModel
 {
 public:
     struct Stage
@@ -1480,7 +1481,7 @@ public:
                 return compositionlab::scoreEventColour (compositionlab::ScoreColourMode::Dynamics,
                                                           material, 0, 0, dynamics[index], 0, true, {});
             if (drawingColour.getSelectedId() == 3)
-                return compositionlab::instrumentColour (static_cast<std::uint32_t> (branches[index]) + 1u);
+                return branchColour (branches[index]);
             return compositionlab::materialColour (material);
         };
         drawingColour.setTitle ("L-system drawing colours");
@@ -1518,6 +1519,11 @@ public:
         expandedText.setMultiLine (true, true);
         expandedText.setReadOnly (true);
         addChildComponent (expandedText);
+        branchPalette.setName ("L-system branch palette");
+        branchPalette.setTitle ("Branch colours and segment counts");
+        branchPalette.setRowHeight (27);
+        branchPalette.setModel (this);
+        addChildComponent (branchPalette);
         plane.setTitle ("L-system drawing plane");
         plane.addItem ("XY", 1);
         plane.addItem ("XZ", 2);
@@ -1558,6 +1564,7 @@ public:
         viewChoice.addItem ("Expanded text", 2);
         viewChoice.addItem ("Material sequence", 3);
         viewChoice.addItem ("Instrument sequence", 4);
+        viewChoice.addItem ("Branch palette", 5);
         viewChoice.onChange = [this]
         {
             preferredView = viewChoice.getSelectedId();
@@ -1610,9 +1617,54 @@ public:
         coordinates.setBounds (bounds.removeFromBottom (24));
         shape.setBounds (bounds);
         expandedText.setBounds (bounds.reduced (0, 4));
+        branchPalette.setBounds (bounds.reduced (0, 4));
     }
 
 private:
+    static juce::Colour branchColour (std::int64_t number)
+    {
+        return compositionlab::instrumentColour (static_cast<std::uint32_t> (number) + 1u);
+    }
+
+    int getNumRows() override { return static_cast<int> (paletteRows.size()); }
+
+    void paintListBoxItem (int row, juce::Graphics& g, int width, int height, bool selected) override
+    {
+        if (row < 0 || row >= getNumRows())
+            return;
+        const auto [number, count] = paletteRows[static_cast<std::size_t> (row)];
+        if (selected)
+            g.fillAll (compositionlab::ui::labOutlineColour());
+        g.setColour (branchColour (number));
+        g.fillRoundedRectangle (7.0f, (height - 13.0f) * 0.5f, 19.0f, 13.0f, 2.0f);
+        g.setColour (compositionlab::ui::labTextColour());
+        auto bounds = juce::Rectangle<int> (36, 0, juce::jmax (0, width - 43), height);
+        g.drawText (juce::String (static_cast<juce::int64> (count)) + (count == 1 ? " segment" : " segments"),
+                    bounds.removeFromRight (110), juce::Justification::centredRight);
+        g.drawText ("Branch " + juce::String (static_cast<juce::int64> (number)),
+                    bounds, juce::Justification::centredLeft);
+    }
+
+    juce::String getNameForRow (int row) override
+    {
+        if (row < 0 || row >= getNumRows())
+            return {};
+        return "Branch " + juce::String (static_cast<juce::int64> (paletteRows[static_cast<std::size_t> (row)].first));
+    }
+
+    void listBoxItemClicked (int row, const juce::MouseEvent&) override { returnKeyPressed (row); }
+
+    void returnKeyPressed (int row) override
+    {
+        if (row < 0 || row >= getNumRows())
+            return;
+        branch.setValue (static_cast<double> (paletteRows[static_cast<std::size_t> (row)].first), true);
+        drawingColour.setSelectedId (3, juce::dontSendNotification);
+        preferredView = 1;
+        viewChoice.setSelectedId (1, juce::sendNotificationSync);
+        viewChoice.grabKeyboardFocus();
+    }
+
     std::array<juce::TextButton*, 6> navigationButtons()
     {
         return {&panLeft, &panRight, &panUp, &panDown, &zoomOut, &zoomIn};
@@ -1646,6 +1698,13 @@ private:
             branches.push_back (segment.branch);
             dynamics.push_back (segment.dynamics);
         }
+        std::map<std::int64_t, std::size_t> counts;
+        for (const auto number : branches)
+            ++counts[number];
+        paletteRows.assign (counts.begin(), counts.end());
+        branchPalette.deselectAllRows();
+        branchPalette.updateContent();
+        viewChoice.setItemEnabled (5, ! paletteRows.empty());
         lastBranch = stage.drawing.lastBranch;
         drawingErrorText = stage.error;
         branch.setRange (-1, static_cast<double> (lastBranch));
@@ -1654,7 +1713,8 @@ private:
         materialText = std::move (stage.materialText);
         instrumentText = std::move (stage.instrumentText);
         viewChoice.setItemEnabled (1, ! model.points.empty());
-        viewChoice.setSelectedId (preferredView == 1 && model.points.empty() ? 2 : preferredView,
+        const auto wantsGeometry = preferredView == 1 || preferredView == 5;
+        viewChoice.setSelectedId (wantsGeometry && model.points.empty() ? 2 : preferredView,
                                   juce::dontSendNotification);
         previousGeneration.setEnabled (generation > 0);
         nextGeneration.setEnabled (generation < maxGeneration);
@@ -1692,7 +1752,9 @@ private:
 
     void updateView()
     {
-        const auto drawing = viewChoice.getSelectedId() == 1;
+        const auto mode = viewChoice.getSelectedId();
+        const auto drawing = mode == 1;
+        const auto palette = mode == 5;
         shape.setVisible (drawing);
         plane.setVisible (drawing);
         resetView.setVisible (drawing);
@@ -1704,7 +1766,8 @@ private:
             button->setVisible (drawing);
         coordinates.setVisible (drawing);
         coordinates.setText ({}, juce::dontSendNotification);
-        expandedText.setVisible (! drawing);
+        expandedText.setVisible (! drawing && ! palette);
+        branchPalette.setVisible (palette);
         switch (viewChoice.getSelectedId())
         {
             case 3: expandedText.setText (materialText, false); break;
@@ -1726,6 +1789,8 @@ private:
     juce::String drawingErrorText, grammarText, materialText, instrumentText;
     Station3DView shape;
     juce::TextEditor expandedText;
+    std::vector<std::pair<std::int64_t, std::size_t>> paletteRows;
+    juce::ListBox branchPalette;
     juce::ComboBox viewChoice, plane;
     juce::TextButton resetView {"Reset view"};
     juce::TextButton panLeft {"Left"}, panRight {"Right"}, panUp {"Up"}, panDown {"Down"};

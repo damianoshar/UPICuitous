@@ -2940,6 +2940,7 @@ public:
                 juce::TextEditor* text = nullptr;
                 juce::Label* coordinates = nullptr;
                 juce::ComboBox* drawingColour = nullptr;
+                juce::ListBox* branchPalette = nullptr;
                 compositionlab::ui::LabNumberField* branch = nullptr;
                 juce::TextButton* allBranches = nullptr;
                 for (auto* child : dialog->getContentComponent()->getChildren())
@@ -2952,6 +2953,9 @@ public:
                         if (box->getTitle() == "L-system drawing colours") drawingColour = box;
                     }
                     if (auto* editor = dynamic_cast<juce::TextEditor*> (child)) text = editor;
+                    if (auto* list = dynamic_cast<juce::ListBox*> (child);
+                        list != nullptr && list->getName() == "L-system branch palette")
+                        branchPalette = list;
                     if (auto* field = dynamic_cast<compositionlab::ui::LabNumberField*> (child);
                         field != nullptr && field->getCaption() == "Branch")
                         branch = field;
@@ -2964,7 +2968,7 @@ public:
                 }
                 drawingOk = drawingOk && shape != nullptr && plane != nullptr && choice != nullptr
                     && text != nullptr && coordinates != nullptr && drawingColour != nullptr
-                    && branch != nullptr && allBranches != nullptr;
+                    && branch != nullptr && allBranches != nullptr && branchPalette != nullptr;
                 if (drawingOk)
                 {
                     plane->setSelectedId (2, juce::sendNotificationSync);
@@ -3033,8 +3037,17 @@ public:
                         drawingOk = drawingOk && hover (0.05).contains ("Branch 0");
                     }
                     const auto branchPoint = shape->projectPointForTest ({0.0, 0.0, 0.25});
-                    branch->setValue (1, true);
+                    choice->setSelectedId (5, juce::sendNotificationSync);
+                    auto* paletteModel = branchPalette->getListBoxModel();
+                    drawingOk = drawingOk && branchPalette->isVisible() && ! shape->isVisible()
+                        && paletteModel != nullptr && paletteModel->getNumRows() == 2
+                        && paletteModel->getNameForRow (0) == "Branch 0"
+                        && paletteModel->getNameForRow (1) == "Branch 1";
+                    if (paletteModel != nullptr)
+                        paletteModel->returnKeyPressed (1);
                     drawingOk = drawingOk && allBranches->isEnabled()
+                        && ! branchPalette->isVisible() && shape->isVisible()
+                        && drawingColour->getSelectedId() == 3 && panel.previewHashForTest() == previewHash
                         && shape->projectPointForTest ({0.0, 0.0, 0.25}) == branchPoint
                         && hover (0.05).isEmpty() && hover (0.25).contains ("Branch 1");
                     allBranches->onClick();
