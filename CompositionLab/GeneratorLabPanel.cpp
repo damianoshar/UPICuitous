@@ -1541,7 +1541,8 @@ class ImageContourView final : public juce::Component
 public:
     ImageContourView (guerrero::generator::GeneratedMaterial cloud,
                       std::vector<guerrero::MusicalEvent> notes, bool startInMatrix,
-                      std::function<void (std::vector<guerrero::MusicalEvent>)> copy)
+                      std::function<void (std::vector<guerrero::MusicalEvent>)> copy,
+                      std::function<juce::String (const std::vector<guerrero::MusicalEvent>&)> send)
         : points (std::move (cloud.objectPoints)), materials (std::move (cloud.objectMaterials)),
           events (std::move (notes))
     {
@@ -1563,6 +1564,7 @@ public:
         view.onChange = [this]
         {
             copyForPaste.setVisible (view.getSelectedId() == scoreMatrix);
+            sendToScore.setVisible (view.getSelectedId() == scoreMatrix);
             repaint();
         };
         addAndMakeVisible (view);
@@ -1578,13 +1580,35 @@ public:
                 dialog->exitModalState (1);
         };
         addChildComponent (copyForPaste);
+        sendToScore.setEnabled (send != nullptr && ! events.empty());
+        sendToScore.setVisible (view.getSelectedId() == scoreMatrix);
+        sendToScore.setTooltip ("Add the displayed score reading and its generator recipe to the document");
+        sendToScore.onClick = [this, send = std::move (send)]
+        {
+            if (! send || events.empty())
+                return;
+            const auto error = send (events);
+            if (error.isNotEmpty())
+            {
+                transferStatus.setText (error, juce::dontSendNotification);
+                return;
+            }
+            if (auto* dialog = findParentComponentOfClass<juce::DialogWindow>())
+                dialog->exitModalState (1);
+        };
+        addChildComponent (sendToScore);
+        transferStatus.setColour (juce::Label::textColourId, compositionlab::ui::labErrorColour());
+        addAndMakeVisible (transferStatus);
     }
 
     void resized() override
     {
-        auto controls = getLocalBounds().reduced (12).removeFromTop (28);
+        auto area = getLocalBounds().reduced (12);
+        auto controls = area.removeFromTop (28);
         view.setBounds (controls.removeFromLeft (168));
-        copyForPaste.setBounds (controls.removeFromRight (126));
+        sendToScore.setBounds (controls.removeFromRight (118));
+        copyForPaste.setBounds (controls.removeFromRight (126).withTrimmedRight (4));
+        transferStatus.setBounds (area.removeFromTop (24));
     }
 
     void paint (juce::Graphics& g) override
@@ -1691,6 +1715,8 @@ private:
     std::vector<guerrero::MusicalEvent> events;
     juce::ComboBox view;
     juce::TextButton copyForPaste {"Copy for paste"};
+    juce::TextButton sendToScore {"Send to score"};
+    juce::Label transferStatus;
 };
 
 class SpectrumChart final : public juce::Component
@@ -4217,9 +4243,17 @@ void GeneratorLabPanel::showImageContourView (bool startInMatrix)
             if (safe != nullptr && safe->onCopyForPaste)
                 safe->onCopyForPaste (std::move (events), "Image matrix");
         };
+    std::function<juce::String (const std::vector<guerrero::MusicalEvent>&)> send;
+    if (score.success && composition != nullptr)
+        send = [safe, destination = composition, recipe = std::move (score.provenance)] (const auto& events)
+        {
+            if (safe == nullptr || safe->composition != destination)
+                return juce::String ("Reopen the matrix from the destination score.");
+            return safe->appendGeneratedEvents (events, "Send image matrix to score", &recipe);
+        };
     auto inspector = std::make_unique<ImageContourView> (std::move (cloud.material),
                                                         std::move (score.material.events), startInMatrix,
-                                                        std::move (copy));
+                                                        std::move (copy), std::move (send));
     inspector->setSize (540, 420);
     juce::DialogWindow::LaunchOptions options;
     options.content.setOwned (inspector.release());

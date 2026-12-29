@@ -1852,16 +1852,16 @@ public:
             const auto priorFilaments = imagePanel.getParameterNumberForTest ("filamentCount");
             bool matrixOk = imagePanel.setParameterChoice ("contourMode", "filaments")
                 && imagePanel.setParameterNumber ("filamentCount", 2);
+            const auto matrixHash = imagePanel.previewHashForTest();
             const auto* projectedMatrix = imagePanel.previewEvents();
             auto matrixNotes = projectedMatrix != nullptr ? *projectedMatrix : std::vector<guerrero::MusicalEvent> {};
             std::stable_sort (matrixNotes.begin(), matrixNotes.end(), [] (const auto& a, const auto& b)
             {
                 return std::tie (a.startTime, a.voiceId, a.id) < std::tie (b.startTime, b.voiceId, b.id);
             });
-            for (auto* child : imagePanel.getChildren())
-                if (auto* button = dynamic_cast<juce::TextButton*> (child);
-                    button != nullptr && button->getButtonText() == "Pour into matrix...")
-                    button->onClick();
+            auto* pourMatrix = findLabButton (imagePanel, "Pour into matrix...");
+            if (pourMatrix != nullptr)
+                pourMatrix->onClick();
             auto* matrixDialog = dynamic_cast<juce::DialogWindow*> (
                 juce::ModalComponentManager::getInstance()->getModalComponent (0));
             matrixOk = matrixOk && matrixDialog != nullptr && matrixNotes.size() == 32;
@@ -1900,8 +1900,45 @@ public:
                 lab->undoDocument();
                 matrixOk = contourDocument.identity() == priorMatrixIdentity && matrixOk;
             }
+            if (pourMatrix != nullptr)
+                pourMatrix->onClick();
+            auto* sendDialog = dynamic_cast<juce::DialogWindow*> (
+                juce::ModalComponentManager::getInstance()->getModalComponent (0));
+            auto* sendMatrix = sendDialog != nullptr
+                ? findLabButton (*sendDialog->getContentComponent(), "Send to score") : nullptr;
+            bool sendOk = sendMatrix != nullptr && sendMatrix->isVisible() && sendMatrix->isEnabled()
+                && contourDocument.identity() == priorMatrixIdentity;
+            if (sendOk)
+            {
+                sendMatrix->onClick();
+                const auto& passages = contourDocument.composition().generatorPassages;
+                const bool committed = contourDocument.undoCount() == priorMatrixUndo + 1
+                    && contourDocument.composition().events.size() == matrixNotes.size();
+                const bool portable = passages.size() == 1 && passages.front().recipe.params.count ("path") == 0
+                    && passages.front().recipe.params.count ("contourGrid") == 1;
+                const bool replayed = imagePanel.replayPassageForTest (0)
+                    && imagePanel.previewHashForTest() == matrixHash;
+                sendOk = committed && portable && replayed;
+                if (! sendOk)
+                    std::cout << "Image matrix direct send: commit " << committed
+                              << ", portable recipe " << portable << ", replay " << replayed
+                              << " (" << imagePanel.statusTextForTest() << ")\n";
+            }
+            else
+                std::cout << "Image matrix direct send: dialog " << (sendDialog != nullptr)
+                          << ", button " << (sendMatrix != nullptr)
+                          << ", score identity " << (contourDocument.identity() == priorMatrixIdentity) << '\n';
+            if (sendDialog != nullptr && sendDialog->isCurrentlyModal())
+                sendDialog->exitModalState (0);
+            if (contourDocument.undoCount() > priorMatrixUndo)
+            {
+                lab->undoDocument();
+                sendOk = sendOk && contourDocument.identity() == priorMatrixIdentity;
+            }
+            if (! sendOk)
+                std::cout << "FAIL image matrix direct send, portable recipe or undo\n";
             matrixOk = imagePanel.setParameterChoice ("contourMode", "original")
-                && imagePanel.setParameterNumber ("filamentCount", priorFilaments) && matrixOk;
+                && imagePanel.setParameterNumber ("filamentCount", priorFilaments) && matrixOk && sendOk;
             std::cout << (matrixOk ? "Image matrix: preview, paste at a score slot, voice offsets and undo"
                                    : "FAIL image matrix paste handoff") << '\n';
             ok = ok && matrixOk;
