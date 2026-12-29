@@ -417,6 +417,31 @@ public:
                 && fixed.material.objectPoints.size() == 5
                 && fixed.material.objectPoints[0].x == 0 && fixed.material.objectPoints[2].y == 1
                 && fixed.material.objectPoints[4].x == 1 && fixed.material.objectPoints[4].z == 0;
+            auto contractionParams = brownianParams;
+            contractionParams["brownianAnchors"] = GeneratorParam::makeText ("0,0,0; 1,0,0; 2,0,0");
+            contractionParams["iterations"] = GeneratorParam::makeInteger (2);
+            const auto uncontracted = brownian (contractionParams);
+            contractionParams["brownianRetention"] = GeneratorParam::makeNumber (0);
+            contractionParams["brownianEndpointContraction"] = GeneratorParam::makeBoolean (true);
+            const auto contracted = brownian (contractionParams);
+            const auto& originalPath = uncontracted.material.objectPoints;
+            const auto& taperedPath = contracted.material.objectPoints;
+            bool contractionOk = uncontracted.success && contracted.success
+                && originalPath.size() == 9 && taperedPath.size() == originalPath.size()
+                && uncontracted.provenance.outputHash != contracted.provenance.outputHash;
+            for (size_t i = 0; contractionOk && i < originalPath.size(); ++i)
+            {
+                const auto& original = originalPath[i];
+                const auto& tapered = taperedPath[i];
+                const double midpointOrAnchor = i % 2 == 0 ? 1.0 : 0.75;
+                const double baseline = static_cast<double> (i) / 4.0;
+                contractionOk = std::abs (tapered.x - (baseline + midpointOrAnchor * (original.x - baseline))) < 1e-12
+                    && std::abs (tapered.y - midpointOrAnchor * original.y) < 1e-12
+                    && std::abs (tapered.z - midpointOrAnchor * original.z) < 1e-12;
+            }
+            if (! contractionOk)
+                std::cout << "FAIL Brownian endpoint contraction and midpoint preservation\n";
+            brownianOk = brownianOk && contractionOk;
             brownianParams["brownianSigma"] = GeneratorParam::makeNumber (0);
             brownianParams["brownianReading"] = GeneratorParam::makeText ("y");
             const auto ordered = brownian (brownianParams);
@@ -582,9 +607,11 @@ public:
                 brownianOk = false;
             }
             const auto spatialReading = panel.setParameterChoice ("brownianAxisOrder", "zxy")
+                && panel.setParameterBoolean ("brownianEndpointContraction", true)
                 && panel.setParameterChoice ("brownianReading", "xyz")
                 && panel.saveGeneratorSettingsForTest (brownianRecipe.getFile())
                 && panel.setParameterChoice ("brownianAxisOrder", "xyz")
+                && panel.setParameterBoolean ("brownianEndpointContraction", false)
                 && panel.loadGeneratorSettingsForTest (brownianRecipe.getFile())
                 && panel.getParameterChoiceTextForTest ("brownianAxisOrder") == "Z / X / Y";
             const auto sentHash = panel.previewHashForTest();
@@ -599,13 +626,15 @@ public:
             auto loadedBrownian = savedBrownian.success ? guerrero::loadComposition (savedBrownian.text)
                                                        : guerrero::CompositionLoadResult {};
             const auto& passages = loadedBrownian.composition.generatorPassages;
-            const bool savedAxes = passages.size() == 1 && passages.front().recipe.params.count ("brownianAxisOrder") == 1
-                && passages.front().recipe.params.at ("brownianAxisOrder").text == "zxy";
+            const bool savedReading = passages.size() == 1 && passages.front().recipe.params.count ("brownianAxisOrder") == 1
+                && passages.front().recipe.params.at ("brownianAxisOrder").text == "zxy"
+                && passages.front().recipe.params.count ("brownianEndpointContraction") == 1
+                && passages.front().recipe.params.at ("brownianEndpointContraction").boolean;
             GeneratorLabPanel replay;
             replay.setComposition (&loadedBrownian.composition);
             if (! spatialReading || ! previewMaterials || ! loadedBrownian.success
                 || loadedBrownian.composition.events.size() != previewCount
-                || ! savedAxes || ! replay.replayPassageForTest (0) || replay.previewHashForTest() != sentHash)
+                || ! savedReading || ! replay.replayPassageForTest (0) || replay.previewHashForTest() != sentHash)
             {
                 std::cout << "FAIL Brownian score and replay: " << panel.statusTextForTest() << ' '
                           << savedBrownian.error << loadedBrownian.error << replay.statusTextForTest() << '\n';
