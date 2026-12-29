@@ -1404,8 +1404,25 @@ void ScoreView::drawEventMarks (juce::Graphics& g, const guerrero::MusicalEvent&
                 case WrittenArticulation::Tenuto:
                     g.drawLine (x, y, x + 5, y, 1.3f);
                     break;
+                case WrittenArticulation::Trill:
+                    g.setFont (juce::Font (juce::FontOptions (9.0f, juce::Font::italic)));
+                    g.drawText ("tr", juce::Rectangle<float> (x, y - 5, 9, 10), juce::Justification::centredLeft);
+                    break;
+                case WrittenArticulation::Tremolo:
+                    for (int i = -2; i <= 2; i += 2)
+                        g.drawLine (x, y + i + 1, x + 5, y + i - 1, 1.0f);
+                    break;
+                case WrittenArticulation::Fermata:
+                {
+                    juce::Path arc;
+                    arc.startNewSubPath (x, y);
+                    arc.quadraticTo (x + 3.5f, y - 7, x + 7, y);
+                    g.strokePath (arc, juce::PathStrokeType (1.0f));
+                    g.fillEllipse (x + 2.5f, y - 1.0f, 2, 2);
+                    break;
+                }
             }
-            x += 8.0f;
+            x += item.mark == WrittenArticulation::Trill ? 10.0f : 8.0f;
         }
     }
     if (showArticulations && event.articulation != 0)

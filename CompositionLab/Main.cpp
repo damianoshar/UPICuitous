@@ -8890,7 +8890,10 @@ private:
         bool articulationOk = lab->selectEventInScoreForTest (false, 0)
             && lab->selectEventInScoreForTest (true, 0, true)
             && lab->toggleSelectedArticulationForTest (Articulation::Accent)
-            && lab->toggleSelectedArticulationForTest (Articulation::Staccato);
+            && lab->toggleSelectedArticulationForTest (Articulation::Staccato)
+            && lab->toggleSelectedArticulationForTest (Articulation::Trill)
+            && lab->toggleSelectedArticulationForTest (Articulation::Tremolo)
+            && lab->toggleSelectedArticulationForTest (Articulation::Fermata);
         const auto marksFile = guerrero::saveComposition (document.composition());
         const auto marksReload = marksFile.success ? guerrero::loadComposition (marksFile.text)
                                                   : guerrero::CompositionLoadResult {};
@@ -8899,9 +8902,14 @@ private:
         articulationOk = articulationOk && marksReload.success
             && marksReload.composition.events[0].hasWrittenArticulation (Articulation::Accent)
             && marksReload.composition.events[0].hasWrittenArticulation (Articulation::Staccato)
+            && marksReload.composition.events[0].hasWrittenArticulation (Articulation::Trill)
+            && marksReload.composition.events[0].hasWrittenArticulation (Articulation::Tremolo)
+            && marksReload.composition.secondLayer[0].hasWrittenArticulation (Articulation::Fermata)
             && marksReload.composition.secondLayer[0].hasWrittenArticulation (Articulation::Staccato)
             && marksReload.composition.events[0].articulation == 42
             && marksXml.success && marksXml.text.find ("<articulations><accent/><staccato/></articulations>") != std::string::npos
+            && marksXml.text.find ("<ornaments><trill-mark/><tremolo type=\"single\">3</tremolo></ornaments>") != std::string::npos
+            && marksXml.text.find ("<fermata type=\"upright\">normal</fermata>") != std::string::npos
             && unarticulatedMidi.success && articulatedMidi.success && articulatedMidi.bytes == unarticulatedMidi.bytes;
         view->setComposition (&document.composition());
         const auto noteWithArticulation = view->eventBounds (0);
