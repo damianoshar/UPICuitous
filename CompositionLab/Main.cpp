@@ -1817,6 +1817,48 @@ public:
             if (! copyOk)
                 std::cout << "FAIL Elements spectrum clipboard and slot handoff\n";
             ok = ok && copyOk;
+            auto selected = document.composition().events.front();
+            selected.pitch = guerrero::QuarterTonePitch {61};
+            selected.chord = {{64}, {70}};
+            selected.flavour = 12;
+            panel.getSelectedScoreEvents = [selected] { return std::vector<guerrero::MusicalEvent> {selected}; };
+            if (auto* open = findLabButton (panel, "Spectrum..."))
+                open->onClick();
+            auto* mappingDialog = dynamic_cast<juce::DialogWindow*> (
+                juce::ModalComponentManager::getInstance()->getModalComponent (0));
+            bool mappedOk = false;
+            if (mappingDialog != nullptr)
+            {
+                auto& chart = *mappingDialog->getContentComponent();
+                for (auto* child : chart.getChildren())
+                {
+                    if (auto* field = dynamic_cast<compositionlab::ui::LabNumberField*> (child))
+                    {
+                        if (field->getCaption() == "High pitch") field->setValue (72);
+                        if (field->getCaption() == "Low pitch") field->setValue (72);
+                    }
+                }
+                if (auto* map = findLabButton (chart, "Map score selection"); map != nullptr && map->isVisible())
+                {
+                    map->onClick();
+                    mappedOk = document.identity() == priorCopy && document.undoCount() == priorCopyUndo
+                        && lab->pasteScoreAtSlotForTest (8, 41);
+                    if (mappedOk)
+                    {
+                        const auto& pasted = document.composition().events.back();
+                        mappedOk = pasted.pitch == guerrero::QuarterTonePitch {72} && pasted.chord.empty()
+                            && pasted.duration == selected.duration && pasted.flavour == 12
+                            && pasted.materialId == selected.materialId && pasted.voiceId == 8;
+                        lab->undoDocument();
+                        mappedOk = mappedOk && document.identity() == priorCopy;
+                    }
+                }
+                if (juce::ModalComponentManager::getInstance()->getModalComponent (0) == mappingDialog)
+                    mappingDialog->exitModalState (0);
+            }
+            if (! mappedOk)
+                std::cout << "FAIL Elements score selection mapping and paste\n";
+            ok = ok && mappedOk;
             std::cout << (ok ? "Elements transfer: filtered readings, chart pitch mapping, destination and undo"
                              : "FAIL Elements filtered transfer") << '\n';
             setApplicationReturnValue (ok ? 0 : 1);
