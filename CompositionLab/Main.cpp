@@ -6416,6 +6416,21 @@ public:
                 && lab->selectEventInScoreForTest (false, 0)
                 && view.scoreMatrix().count (meshNote.startTime) == 1
                 && lab->selectEventInScoreForTest (true, secondIndex, true);
+            const auto workingMesh = lab->toggleWorkingTupletMeshForTest()
+                && view.scoreMatrix().count (RationalBeatTime (9, 2)) == 1
+                && lab->selectEventInScoreForTest (false, 0)
+                && view.scoreMatrix().count (RationalBeatTime (9, 2)) == 1
+                && ! lab->applySelectedTupletMeshForTest();
+            lab->refreshFromDocument();
+            const auto auditionedSelection = auditionedMesh;
+            auditionedMesh = false;
+            lab->togglePlayback();
+            const auto workingMeshRestored = workingMesh && auditionedMesh
+                && view.scoreMatrix().count (RationalBeatTime (9, 2)) == 1
+                && lab->toggleWorkingTupletMeshForTest() && ! auditionPlaying
+                && view.scoreMatrix().count (meshNote.startTime) == 1
+                && document.identity() == beforeMesh && document.undoCount() == meshUndo
+                && lab->selectEventInScoreForTest (true, secondIndex, true);
             const auto meshApplied = lab->toggleTupletMeshPreviewForTest() && lab->applySelectedTupletMeshForTest()
                 && document.undoCount() == meshUndo + 1
                 && document.composition().events.front().duration == RationalBeatTime (17, 100)
@@ -6429,9 +6444,12 @@ public:
             lab->onPlaybackState = {};
             if (! meshApplied)
                 std::cout << "FAIL apply tuplet mesh: two layers, exact durations, or undo\n";
-            if (! previewShown || ! auditionedMesh || ! previewHidden || ! previewClosedOnSelection)
+            if (! previewShown || ! auditionedSelection || ! previewHidden || ! previewClosedOnSelection)
                 std::cout << "FAIL temporary tuplet mesh preview or playback\n";
-            ok = ok && meshApplied && previewShown && auditionedMesh && previewHidden && previewClosedOnSelection;
+            if (! workingMeshRestored)
+                std::cout << "FAIL working tuplet mesh across selection, refresh or playback\n";
+            ok = ok && meshApplied && previewShown && auditionedSelection && previewHidden
+                && previewClosedOnSelection && workingMeshRestored;
             std::cout << (ok ? "Rhythm grid: manual editing, mesh application, 24 permutations, voice isolation, changing meter, validation, reload and history"
                              : "FAIL rhythm grid edit") << ' ' << realised.error << saved.error << loaded.error << '\n';
             setApplicationReturnValue (ok ? 0 : 1);

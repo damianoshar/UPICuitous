@@ -631,9 +631,11 @@ CompositionLabComponent::CompositionLabComponent()
         menu.addSeparator();
         menu.addItem (6, "Complete pitch information", hasComposition(), scoreView.hasCompletePitchInformation());
         menu.addItem (7, "Dynamics beside notes", hasComposition(), scoreView.showsDynamicsBesideNotes());
-        menu.addItem (9, "Preview tuplet mesh", hasComposition() && scoreView.hasSelection()
-                       && ! document->composition().rhythmGrids.empty(), tupletMeshPreview != nullptr);
-        menu.addItem (8, "Apply tuplet mesh to selection", hasComposition() && scoreView.hasSelection()
+        menu.addItem (11, "Working under tuplet mesh", hasComposition()
+                       && ! document->composition().rhythmGrids.empty(), workingTupletMesh);
+        menu.addItem (9, "Preview tuplet mesh", ! workingTupletMesh && hasComposition() && scoreView.hasSelection()
+                       && ! document->composition().rhythmGrids.empty(), ! workingTupletMesh && tupletMeshPreview != nullptr);
+        menu.addItem (8, "Apply tuplet mesh to selection", ! workingTupletMesh && hasComposition() && scoreView.hasSelection()
                        && ! document->composition().rhythmGrids.empty());
         juce::PopupMenu::Item staff ("Open vertical staff window");
         staff.itemID = 3;
@@ -670,6 +672,8 @@ CompositionLabComponent::CompositionLabComponent()
                 safe->toggleTupletMeshPreview();
             else if (item == 10)
                 safe->showTransposition();
+            else if (item == 11)
+                safe->toggleWorkingTupletMesh();
             else if (item == 1 || item == 2)
                 safe->redrawScore (item == 2);
         });
@@ -1130,7 +1134,8 @@ CompositionLabComponent::CompositionLabComponent()
     enharmonyButton.onClick = [this] { showEnharmony(); };
     scoreView.onSelectionChanged = [this]
     {
-        clearTupletMeshPreview();
+        if (! workingTupletMesh)
+            clearTupletMeshPreview();
         deleteEventButton.setEnabled (scoreView.hasSelection());
         makeGraceButton.setEnabled (scoreView.hasSelection());
         eraserButton.setEnabled (scoreView.hasSelection());
@@ -1246,6 +1251,7 @@ CompositionLabComponent::CompositionLabComponent()
 void CompositionLabComponent::setDocument (upic::GuerreroDocument* newDocument)
 {
     stopPlayback();
+    workingTupletMesh = false;
     clearTupletMeshPreview();
     if (newDocument != document)
         selectedSystemId = 0;
@@ -1340,6 +1346,8 @@ void CompositionLabComponent::syncDocumentViews (bool clearPreview, bool reopenS
     refreshSegments();
     refreshEvents();
     syncHistoryButtons();
+    if (workingTupletMesh)
+        workingTupletMesh = showTupletMeshPreview (true);
 }
 
 void CompositionLabComponent::importStationPassage()
@@ -2370,6 +2378,8 @@ void CompositionLabComponent::refreshAfterEdit()
     refreshSegments();
     refreshEvents();
     syncHistoryButtons();
+    if (workingTupletMesh)
+        workingTupletMesh = showTupletMeshPreview (true);
 }
 
 void CompositionLabComponent::refreshSegments()
@@ -3703,6 +3713,8 @@ bool CompositionLabComponent::retimeSelectedTuplets (guerrero::Composition& comp
 
 bool CompositionLabComponent::toggleTupletMeshPreview()
 {
+    if (workingTupletMesh)
+        return false;
     if (tupletMeshPreview != nullptr)
     {
         clearTupletMeshPreview();
@@ -3711,11 +3723,45 @@ bool CompositionLabComponent::toggleTupletMeshPreview()
     }
     if (! hasComposition() || ! scoreView.hasSelection())
         return false;
+    return showTupletMeshPreview (false);
+}
+
+bool CompositionLabComponent::toggleWorkingTupletMesh()
+{
+    clearTupletMeshPreview();
+    if (workingTupletMesh)
+    {
+        workingTupletMesh = false;
+        status.setText ("Showing the score's saved timing.", juce::dontSendNotification);
+        return true;
+    }
+    workingTupletMesh = showTupletMeshPreview (true);
+    return workingTupletMesh;
+}
+
+bool CompositionLabComponent::showTupletMeshPreview (bool wholeScore)
+{
+    if (! hasComposition() || document->composition().rhythmGrids.empty())
+        return false;
     auto preview = std::make_unique<guerrero::Composition> (document->composition());
     std::size_t changed = 0;
-    if (! retimeSelectedTuplets (*preview, changed))
+    if (wholeScore)
+    {
+        std::set<guerrero::EventId> primary, secondary;
+        for (const auto& event : preview->events)
+            primary.insert (event.id);
+        for (const auto& event : preview->secondLayer)
+            secondary.insert (event.id);
+        const auto result = guerrero::applyTupletMesh (*preview, primary, secondary);
+        if (! result.error.empty())
+        {
+            status.setText (juce::String (result.error), juce::dontSendNotification);
+            return false;
+        }
+    }
+    else if (! retimeSelectedTuplets (*preview, changed))
         return false;
-    if (changed == 0)
+    if (! wholeScore && changed == 0)
     {
         status.setText ("The tuplet mesh did not change the selected note times.", juce::dontSendNotification);
         return true;
@@ -3730,7 +3776,9 @@ bool CompositionLabComponent::toggleTupletMeshPreview()
         stopPlayback();
     tupletMeshPreview = std::move (preview);
     scoreView.setComposition (tupletMeshPreview.get(), true);
-    status.setText ("Previewing the tuplet mesh. Apply it to save the new timing.", juce::dontSendNotification);
+    status.setText (wholeScore ? "Working under the tuplet mesh. Score view and playback use the mapped timing."
+                               : "Previewing the tuplet mesh. Apply it to save the new timing.",
+                    juce::dontSendNotification);
     return true;
 }
 
@@ -3746,7 +3794,7 @@ void CompositionLabComponent::clearTupletMeshPreview()
 
 bool CompositionLabComponent::applySelectedTupletMesh()
 {
-    if (! hasComposition() || ! scoreView.hasSelection())
+    if (workingTupletMesh || ! hasComposition() || ! scoreView.hasSelection())
         return false;
     std::size_t changed = 0;
     if (! retimeSelectedTuplets (document->composition(), changed))

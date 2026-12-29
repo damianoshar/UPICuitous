@@ -237,6 +237,7 @@ public:
     { return setRhythmGrid (voice, bar, text); }
     bool applySelectedTupletMeshForTest() { return applySelectedTupletMesh(); }
     bool toggleTupletMeshPreviewForTest() { return toggleTupletMeshPreview(); }
+    bool toggleWorkingTupletMeshForTest() { return toggleWorkingTupletMesh(); }
     bool fillRhythmGridForTest (const juce::String& voices, std::uint32_t firstBar, std::uint32_t lastBar)
     { return fillRhythmGrid (voices, firstBar, lastBar); }
     bool insertAtSlotForTest (guerrero::VoiceId voice, std::uint32_t slot,
@@ -417,6 +418,8 @@ private:
     bool setRhythmGrid (guerrero::VoiceId voice, std::uint32_t bar, const juce::String& text);
     bool applySelectedTupletMesh();
     bool toggleTupletMeshPreview();
+    bool toggleWorkingTupletMesh();
+    bool showTupletMeshPreview (bool wholeScore);
     void clearTupletMeshPreview();
     bool retimeSelectedTuplets (guerrero::Composition& composition, std::size_t& changed);
     void showFirstMeasureEditor();
@@ -591,6 +594,7 @@ private:
 
     upic::GuerreroDocument* document = nullptr;
     std::unique_ptr<guerrero::Composition> tupletMeshPreview;
+    bool workingTupletMesh = false;
     std::vector<int> filterVoices;
     std::vector<guerrero::RationalBeatTime> measureBeatStarts;
     juce::StringArray recentFiles;
