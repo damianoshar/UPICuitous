@@ -7303,6 +7303,22 @@ public:
                    && panel.parameterControlKindForTest ("dynamics") == "number"
                    && panel.getParameterUnitForTest ("lowHz") == "Hz",
                "cantor exposes voice/material/dynamics controls");
+        check (panel.setParameterList ("cantorInitiator", {"0,1", "1,0"})
+                   && panel.setParameterList ("cantorGenerator", {"0,0", "0.5,0.25", "1,1"})
+                   && panel.setParameterNumber ("iterations", 2)
+                   && panel.setParameterChoice ("cantorMode", "curves"),
+               "cantor accepts initiating and generator curves");
+        const auto* substituted = panel.previewEvents();
+        check (substituted != nullptr && substituted->size() == 4
+                   && (*substituted)[1].startTime == guerrero::RationalBeatTime (1, 1)
+                   && (*substituted)[1].duration == guerrero::RationalBeatTime (1, 1)
+                   && (*substituted)[0].pitch == guerrero::QuarterTonePitch::fromHz (440.0)
+                   && (*substituted)[1].pitch == guerrero::QuarterTonePitch::fromHz (220.0 * std::pow (2.0, 0.9375))
+                   && (*substituted)[3].pitch == guerrero::QuarterTonePitch::fromHz (220.0 * std::pow (2.0, 0.5625)),
+               "cantor fits the generator recursively into descending segments");
+        check (panel.setParameterList ("cantorGenerator", {"0,0", "0.5,0.25", "1,0"})
+                   && panel.statusTextForTest().contains ("Use increasing x,y pairs in 0..1 for the generator curve"),
+               "cantor rejects a generator curve with the wrong endpoint");
 
         panel.selectGenerator ("chaos-game");
         check (panel.parameterControlKindForTest ("mode") == "choice"
