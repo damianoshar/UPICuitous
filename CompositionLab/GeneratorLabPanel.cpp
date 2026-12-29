@@ -2477,6 +2477,9 @@ GeneratorLabPanel::GeneratorLabPanel()
     addChildComponent (openObjectButton);
     openObjectButton.onClick = [this] { openObject(); };
     openObjectButton.setTooltip ("Load this point cloud into the 3D Station");
+    resetMandelbulbButton.onClick = [this] { resetMandelbulbSettings(); };
+    resetMandelbulbButton.setTooltip ("Restore the Mandelbulb bounds, escape and sampling settings");
+    addChildComponent (resetMandelbulbButton);
     imageContourViewButton.onClick = [this] { showImageContourView(); };
     addChildComponent (imageContourViewButton);
     imageContourMatrixButton.onClick = [this] { showImageContourView (true); };
@@ -2874,6 +2877,7 @@ void GeneratorLabPanel::rebuildForGenerator()
         || selectedId() == "fractal-scape" || selectedId() == "chaos-game";
     saveObjectButton.setVisible (producesObjects);
     openObjectButton.setVisible (producesObjects);
+    resetMandelbulbButton.setVisible (false);
     imageContourViewButton.setVisible (imageContours);
     imageContourMatrixButton.setVisible (imageContours);
     territoryPickerButton.setVisible (imageContours);
@@ -3360,9 +3364,13 @@ void GeneratorLabPanel::resized()
     if (saveObjectButton.isVisible())
     {
         auto objects = area.removeFromTop (26);
-        saveObjectButton.setBounds (objects.removeFromLeft (136));
+        const auto buttonWidth = resetMandelbulbButton.isVisible()
+            ? juce::jmin (136, juce::jmax (0, (objects.getWidth() - 8) / 3)) : 136;
+        saveObjectButton.setBounds (objects.removeFromLeft (buttonWidth));
         objects.removeFromLeft (4);
-        openObjectButton.setBounds (objects.removeFromLeft (132));
+        openObjectButton.setBounds (objects.removeFromLeft (juce::jmin (132, buttonWidth)));
+        if (resetMandelbulbButton.isVisible())
+            resetMandelbulbButton.setBounds (objects.removeFromLeft (buttonWidth + 4).withTrimmedLeft (4));
         if (imageContourViewButton.isVisible())
             imageContourViewButton.setBounds (objects.removeFromLeft (136).withTrimmedLeft (4));
         if (selectedId() == "brownian-3d")
@@ -4344,6 +4352,12 @@ void GeneratorLabPanel::syncFractalControlMode()
 {
     auto params = collectParams();
     const auto& current = params.at ("mode").text;
+    const bool showReset = current == "mandelbulb";
+    if (showReset != resetMandelbulbButton.isVisible())
+    {
+        resetMandelbulbButton.setVisible (showReset);
+        resized();
+    }
     const auto previous = std::exchange (fractalControlMode, current);
     if (suppressPreview || ! areLinkedFractals (previous, current) || linkedFractalViewport.empty()
         || linkedFractalViewport.at ("mode").text != current)
@@ -4357,6 +4371,21 @@ void GeneratorLabPanel::syncFractalControlMode()
 
     const juce::ScopedValueSetter<bool> guard (suppressPreview, true);
     applyFractalViewport (incoming);
+}
+
+void GeneratorLabPanel::resetMandelbulbSettings()
+{
+    const auto* generator = registry.find ("fractal-scape");
+    {
+        const juce::ScopedValueSetter<bool> guard (suppressPreview, true);
+        for (const auto& spec : generator->describe().params)
+            if (spec.key == "bulbCustomBounds" || spec.key == "bulbCustomEscape")
+                setParameterBoolean (spec.key, true, false);
+            else if (spec.key.compare (0, 4, "bulb") == 0 || spec.key == "centreZ" || spec.key == "objectScale")
+                setParameterNumber (spec.key, spec.defaultValue, false);
+    }
+    if (autoPreview)
+        requestPreview();
 }
 
 void GeneratorLabPanel::applyFractalViewport (const guerrero::generator::GeneratorParams& parameters)

@@ -3886,7 +3886,8 @@ public:
                     std::cout << "FAIL Fractal Scape linked matrix settings or reopen\n";
                 ok = ok && settingsOk && directModeOk;
             }
-            GeneratorLabPanel firstLinkPanel;
+            auto firstLinkStorage = std::make_unique<GeneratorLabPanel>();
+            auto& firstLinkPanel = *firstLinkStorage;
             firstLinkPanel.selectGenerator ("fractal-scape");
             const juce::StringArray sourceLines {"0.15,0,0.85,1"};
             bool firstLinkOk = firstLinkPanel.setParameterChoice ("fractalArea", "preserve")
@@ -3925,7 +3926,8 @@ public:
                 std::cout << "FAIL first Julia matrix inherited Mandelbrot area filters\n";
             ok = ok && firstLinkOk;
             guerrero::Composition transferredScore;
-            GeneratorLabPanel settingsPanel;
+            auto settingsStorage = std::make_unique<GeneratorLabPanel>();
+            auto& settingsPanel = *settingsStorage;
             settingsPanel.setComposition (&transferredScore);
             settingsPanel.selectGenerator ("fractal-scape");
             bool readingOk = settingsPanel.setParameterChoice ("matrixReading", "top-down")
@@ -4191,7 +4193,8 @@ public:
             pasteOk = pasteOk && openEmpty != nullptr && ! openEmpty->isEnabled()
                 && saveEmpty != nullptr && ! saveEmpty->isEnabled();
 
-            GeneratorLabPanel cloudPanel;
+            auto cloudStorage = std::make_unique<GeneratorLabPanel>();
+            auto& cloudPanel = *cloudStorage;
             cloudPanel.selectGenerator ("fractal-scape");
             guerrero::generator::GeneratedMaterial cloud;
             cloudPanel.onObjectOpened = [&] (const auto& object, const juce::String& name)
@@ -4510,6 +4513,7 @@ public:
         {
             auto generator = std::make_unique<GeneratorLabPanel>();
             auto station = std::make_unique<Station3DPanel>();
+            generator->setSize (290, 420);
             generator->selectGenerator ("fractal-scape");
             const auto mandelbrotHash = generator->previewHashForTest();
             bool ok = generator->setParameterChoice ("mode", "julia")
@@ -4580,7 +4584,41 @@ public:
                      && station->importObjectForTest (file)
                      && station->basePointCountForTest() == pointCount;
             }
-            std::cout << (ok ? "Mandelbulb: bounds, escape, selected planes and spacing, OBJ/PLY station import"
+            juce::TextButton* reset3D = nullptr;
+            for (auto* child : generator->getChildren())
+                if (auto* button = dynamic_cast<juce::TextButton*> (child);
+                    button != nullptr && button->getButtonText() == "3D defaults")
+                    reset3D = button;
+            bool resetOk = reset3D != nullptr && reset3D->isVisible() && reset3D->getWidth() >= 70
+                && generator->getLocalBounds().contains (reset3D->getBounds())
+                && generator->setParameterNumber ("centreX", 0.75)
+                && generator->setParameterNumber ("span", 0.1)
+                && generator->setParameterNumber ("matrixClass", 3);
+            if (resetOk)
+            {
+                reset3D->onClick();
+                generator->flushPreviewForTest();
+                const auto* restored = generator->preview();
+                resetOk = restored != nullptr && ! restored->objectPoints.empty()
+                    && std::any_of (restored->objectPoints.begin(), restored->objectPoints.end(),
+                                    [] (const auto& point) { return point.x < -0.5; })
+                    && generator->getParameterNumberForTest ("bulbSamples") == 24
+                    && generator->getParameterNumberForTest ("bulbPower") == 8
+                    && generator->getParameterNumberForTest ("bulbEscape") == 16
+                    && generator->getParameterNumberForTest ("bulbStartPlane") == 0
+                    && generator->getParameterNumberForTest ("bulbPlaneCount") == 0
+                    && generator->getParameterNumberForTest ("bulbPlaneSpacing") == 1
+                    && generator->getParameterNumberForTest ("objectScale") == 1
+                    && generator->getParameterNumberForTest ("centreX") == 0.75
+                    && std::abs (generator->getParameterNumberForTest ("span") - 0.1) < 1e-12
+                    && generator->getParameterNumberForTest ("matrixClass") == 3
+                    && generator->setParameterChoice ("mode", "julia")
+                    && ! reset3D->isVisible();
+            }
+            if (! resetOk)
+                std::cout << "FAIL scoped Mandelbulb defaults\n";
+            ok = ok && resetOk;
+            std::cout << (ok ? "Mandelbulb: bounds, escape, planes, scoped defaults and OBJ/PLY station import"
                              : "FAIL Mandelbulb controls or station import") << '\n';
             setApplicationReturnValue (ok ? 0 : 1);
             quit();

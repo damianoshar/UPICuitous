@@ -182,6 +182,7 @@ private:
     void chooseObjectFile();
     bool saveObject (const juce::File& file);
     bool openObject();
+    void resetMandelbulbSettings();
     void showElementPicker();
     void showSpectrumChart();
     void showImageContourView (bool startInMatrix = false);
@@ -276,6 +277,7 @@ private:
     juce::TextButton clearTerritoryEditsButton {"Clear territory edits"};
     juce::TextButton undoTerritoryEditButton {"Undo territory edit"};
     juce::TextButton openObjectButton {"Open in 3D Station"};
+    juce::TextButton resetMandelbulbButton {"3D defaults"};
     juce::TextButton elementsButton {"Periodic table..."};
     juce::TextButton spectrumButton {"Spectrum..."};
     juce::TextButton mosaicButton {"Mosaic..."};
