@@ -3795,7 +3795,6 @@ public:
             auto firstLinkView = firstLinkPanel.makeFractalMatrixForTest();
             if (firstLinkView != nullptr)
             {
-                firstLinkView->setSize (530, 454);
                 const auto sourceReading = firstLinkPanel.previewHashForTest();
                 const auto now = juce::Time::getCurrentTime();
                 const auto mouse = juce::Desktop::getInstance().getMainMouseSource();
@@ -3950,7 +3949,6 @@ public:
                 && settingsPanel.previewEvents() != nullptr;
             if (linesOk)
             {
-                workMatrix->setSize (530, 454);
                 const auto beforeLine = settingsPanel.previewHashForTest();
                 const auto count = settingsPanel.previewEvents()->size();
                 const auto now = juce::Time::getCurrentTime();
@@ -3981,7 +3979,6 @@ public:
             workMatrix = settingsPanel.makeFractalMatrixForTest();
             if (paletteOk && workMatrix != nullptr && nextColour != transferredIds.end())
             {
-                workMatrix->setSize (530, 454);
                 const auto pick = [&] (int palette)
                 {
                     const auto& cells = mapped.fractalMatrix.cells;
@@ -4100,6 +4097,38 @@ public:
                             && std::abs (p.x - (expected.centreX + ((double) col / (expected.columns - 1) - 0.5) * expected.span)) < 1e-10
                             && std::abs (p.y - (expected.centreY + ((double) row / (expected.rows - 1) - 0.5) * expected.verticalSpan)) < 1e-10;
                     }
+
+                const auto findOrder = [] (juce::Component& matrixView) -> juce::ComboBox*
+                {
+                    for (auto* child : matrixView.getChildren())
+                        if (auto* order = dynamic_cast<juce::ComboBox*> (child);
+                            order != nullptr && order->getName() == "3D scan order")
+                            return order;
+                    return nullptr;
+                };
+                const auto originalCloud = cloud;
+                auto* order = findOrder (*cloudView);
+                cloudOk = cloudOk && order != nullptr && order->getSelectedId() == 1;
+                if (order != nullptr)
+                {
+                    order->setSelectedId (4, juce::sendNotificationSync);
+                    auto reopened = cloudPanel.makeFractalMatrixForTest();
+                    auto* reopenedOrder = reopened != nullptr ? findOrder (*reopened) : nullptr;
+                    auto* reopenStation = reopened != nullptr ? findLabButton (*reopened, "3D Station") : nullptr;
+                    cloudOk = cloudOk && reopenedOrder != nullptr && reopenedOrder->getSelectedId() == 4
+                        && reopenStation != nullptr && reopenStation->isEnabled();
+                    if (cloudOk)
+                    {
+                        reopenStation->onClick();
+                        cloudOk = cloud.objectPoints.size() == originalCloud.objectPoints.size()
+                            && cloud.objectMaterials == originalCloud.objectMaterials
+                            && std::equal (cloud.objectPoints.begin(), cloud.objectPoints.end(),
+                                originalCloud.objectPoints.rbegin(), [] (const auto& a, const auto& b)
+                                {
+                                    return a.x == b.x && a.y == b.y && a.z == b.z;
+                                });
+                    }
+                }
             }
             if (! cloudOk)
                 std::cout << "FAIL Fractal Scape filtered work matrix point cloud\n";

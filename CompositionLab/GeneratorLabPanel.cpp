@@ -368,7 +368,8 @@ public:
                        std::function<void (Events)> copyReading, std::optional<Comparison> companion,
                        std::function<void (const FractalViewport&)> rememberCompanion,
                        std::array<FractalIterationRange, 2> filters, int material,
-                       std::function<void (const guerrero::generator::GeneratedMaterial&)> openCloud)
+                       std::function<void (const guerrero::generator::GeneratedMaterial&)> openCloud,
+                       int scanOrder, std::function<void (int)> rememberScanOrder)
         : matrix (std::move (initial.matrix)), comparison (std::move (companion)),
           comparisonVisible (comparison.has_value()), events (std::move (initial.events)),
           view (std::move (viewport)), rebuild (std::move (redraw)), stage (std::move (copyReading)),
@@ -429,6 +430,19 @@ public:
         addAndMakeVisible (saveCloud);
         saveCloud.setTooltip ("Save the active matrix's transferable cells as OBJ or PLY");
         saveCloud.onClick = [this] { chooseCloudFile(); };
+        cloudOrder.addItemList ({"Left to right, bottom to top", "Left to right, top to bottom",
+                                "Right to left, bottom to top", "Right to left, top to bottom"}, 1);
+        cloudOrder.setTitle ("3D scan order");
+        cloudOrder.setName ("3D scan order");
+        cloudOrder.setTooltip ("Point order for the 3D Station and OBJ or PLY export");
+        cloudOrder.setSelectedId (scanOrder, juce::dontSendNotification);
+        cloudOrder.onChange = [this, rememberScanOrder = std::move (rememberScanOrder)]
+        {
+            rememberScanOrder (cloudOrder.getSelectedId());
+        };
+        cloudOrderLabel.setText ("3D scan order", juce::dontSendNotification);
+        addAndMakeVisible (cloudOrderLabel);
+        addAndMakeVisible (cloudOrder);
         station.setTooltip ("Open transferable cells as a point cloud with escape iterations or visit counts on Z");
         station.onClick = [this]
         {
@@ -603,9 +617,12 @@ public:
         julia.setBounds (actions.removeFromLeft (114).reduced (2, 0));
         isolate.setBounds (actions.removeFromLeft (112).reduced (2, 0));
         unfilter.setBounds (actions.removeFromLeft (120).reduced (2, 0));
-        auto readout = area.removeFromBottom (30);
-        saveCloud.setBounds (readout.removeFromRight (100).reduced (2, 1));
-        details.setBounds (readout);
+        details.setBounds (area.removeFromBottom (30));
+        auto cloudActions = area.removeFromBottom (28);
+        cloudOrderLabel.setBounds (cloudActions.removeFromLeft (108));
+        saveCloud.setBounds (cloudActions.removeFromRight (100).reduced (2, 0));
+        station.setBounds (cloudActions.removeFromRight (82).reduced (2, 0));
+        cloudOrder.setBounds (cloudActions.reduced (2, 0));
         auto areas = area.removeFromBottom (28);
         preserve.setBounds (areas.removeFromLeft (108).reduced (2, 0));
         exclude.setBounds (areas.removeFromLeft (108).reduced (2, 0));
@@ -616,7 +633,6 @@ public:
         addLine.setBounds (lineActions.removeFromLeft (122).reduced (2, 0));
         clearLines.setBounds (lineActions.removeFromLeft (74).reduced (2, 0));
         copy.setBounds (lineActions.removeFromRight (104).reduced (2, 0));
-        station.setBounds (lineActions.removeFromRight (82).reduced (2, 0));
         switchMatrix.setBounds (lineActions.reduced (2, 0));
         auto navigation = area.removeFromBottom (28);
         for (auto* button : {&panLeft, &panRight, &panUp, &panDown})
@@ -756,9 +772,15 @@ private:
     guerrero::generator::GeneratedMaterial matrixCloud() const
     {
         guerrero::generator::GeneratedMaterial cloud;
-        for (int row = 0; row < matrix.rows; ++row)
-            for (int column = 0; column < matrix.columns; ++column)
+        const auto order = cloudOrder.getSelectedId();
+        const bool rightToLeft = order == 3 || order == 4;
+        const bool topToBottom = order == 2 || order == 4;
+        for (int i = 0; i < matrix.rows; ++i)
+        {
+            const int row = topToBottom ? matrix.rows - 1 - i : i;
+            for (int j = 0; j < matrix.columns; ++j)
             {
+                const int column = rightToLeft ? matrix.columns - 1 - j : j;
                 const auto& sample = cell ({column, row});
                 if (! sample.transferred)
                     continue;
@@ -767,6 +789,7 @@ private:
                 cloud.objectMaterials.push_back (static_cast<guerrero::MaterialId> (
                     sample.paletteIndex >= 0 ? sample.paletteIndex : fallbackMaterial));
             }
+        }
         return cloud;
     }
 
@@ -1036,6 +1059,8 @@ private:
     juce::TextButton copy {"Copy for paste"};
     juce::TextButton station {"3D Station"};
     juce::TextButton saveCloud {"Save 3D file..."};
+    juce::Label cloudOrderLabel;
+    juce::ComboBox cloudOrder;
     std::unique_ptr<juce::FileChooser> cloudChooser;
     juce::TextButton switchMatrix;
     juce::TextButton iterationFilter;
@@ -4223,7 +4248,6 @@ void GeneratorLabPanel::showFractalMatrix()
             "Choose Mandelbrot, Julia, or Inverse Julia with its work matrix enabled, and check the parameters.");
         return;
     }
-    matrixView->setSize (530, 454);
     juce::DialogWindow::LaunchOptions options;
     options.content.setOwned (matrixView.release());
     options.dialogTitle = "Fractal Scape Work Matrix";
@@ -4286,7 +4310,7 @@ std::unique_ptr<juce::Component> GeneratorLabPanel::makeFractalMatrix()
             if (safe != nullptr && safe->onObjectOpened)
                 safe->onObjectOpened (cloud, "Fractal Scape work matrix");
         };
-    return std::make_unique<FractalMatrixView> (std::move (reading), std::move (initialView),
+    auto matrixView = std::make_unique<FractalMatrixView> (std::move (reading), std::move (initialView),
         [safe, refreshReading] (const FractalViewport& next, std::optional<FractalIterationRange> range)
         {
             if (safe == nullptr || safe->selectedId() != "fractal-scape")
@@ -4320,7 +4344,14 @@ std::unique_ptr<juce::Component> GeneratorLabPanel::makeFractalMatrix()
         {
             if (safe != nullptr && safe->selectedId() == "fractal-scape")
                 safe->linkedFractalViewport = inactive.parameters();
-        }, filters, (int) params.at ("material").integer, std::move (openCloud));
+        }, filters, (int) params.at ("material").integer, std::move (openCloud),
+        fractalCloudScanOrder, [safe] (int order)
+        {
+            if (safe != nullptr)
+                safe->fractalCloudScanOrder = order;
+        });
+    matrixView->setSize (530, 482);
+    return matrixView;
 }
 
 namespace

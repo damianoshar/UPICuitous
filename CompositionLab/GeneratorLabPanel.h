@@ -206,6 +206,7 @@ private:
     bool pickElement (int atomicNumber);
     void showFractalMatrix();
     std::unique_ptr<juce::Component> makeFractalMatrix();
+    int fractalCloudScanOrder = 1;
     void showMosaicMenu();
     void chooseMosaicColour();
     bool addToMosaic (std::optional<guerrero::MaterialId> colour);
