@@ -5919,6 +5919,17 @@ public:
             if (! inspectorOk)
                 std::cout << "FAIL score event inspector: " << chord << " | " << second << '\n';
             ok = ok && inspectorOk;
+            const auto graceHead = view.eventBounds (2).getCentre();
+            hover (graceHead);
+            const bool exactGraceBeat = view.verticalStaffBeat() == time
+                && view.verticalStaffNotesAt (view.verticalStaffBeat())
+                    == Pitches {{56, true}, {64, false}, {73, true}, {82, false}, {92, false}};
+            view.setShowGraceNotes (false);
+            const bool hiddenGraceDoesNotSnap = view.verticalStaffBeat() != time;
+            view.setShowGraceNotes (true);
+            if (! exactGraceBeat || ! hiddenGraceDoesNotSnap)
+                std::cout << "FAIL vertical staff grace-note onset hit testing\n";
+            ok = ok && exactGraceBeat && hiddenGraceDoesNotSnap;
             ok = ok && view.verticalStaffNotesAt (RationalBeatTime (2, 1)) == Pitches {{64, false}};
             view.setShowSecondLayer (false);
             view.setShowGraceNotes (false);

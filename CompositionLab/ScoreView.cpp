@@ -905,6 +905,19 @@ guerrero::RationalBeatTime ScoreView::verticalStaffBeat() const
         const auto plot = plotArea();
         if (plot.contains (*plotPointer))
         {
+            // Grace glyphs sit beside their onset and have no sounding span.
+            if (showGraceNotes)
+            {
+                bool secondLayer = false;
+                int index = -1;
+                if (findEventAt (*plotPointer, secondLayer, index))
+                {
+                    const auto& events = secondLayer ? composition->secondLayer : composition->events;
+                    const auto& event = events[(size_t) index];
+                    if (event.isGraceNote())
+                        return event.startTime;
+                }
+            }
             const auto time = timeEnd * (viewTimeOffset
                 + (plotPointer->x - plot.getX()) / (plot.getWidth() * viewTimeZoom));
             const auto ticks = std::llround (std::clamp (time, 0.0, 9.0e12) * 1.0e6);
