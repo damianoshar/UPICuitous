@@ -224,6 +224,7 @@ private:
     guerrero::generator::GeneratorResult previewResult;
     std::optional<guerrero::generator::GeneratorParams> reservedRules;
     guerrero::generator::GeneratorParams linkedFractalViewport;
+    guerrero::generator::GeneratorParams suspendedFractalViewport;
     std::string fractalControlMode;
     std::vector<guerrero::generator::GeneratorParams> grammarModels;
     struct TerritoryEdit

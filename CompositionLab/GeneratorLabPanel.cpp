@@ -165,6 +165,11 @@ bool areLinkedFractals (const std::string& active, const std::string& companion)
     return (active == "mandelbrot" && companion == "julia") || (active == "julia" && companion == "mandelbrot");
 }
 
+bool isPairedFractalMode (const std::string& mode)
+{
+    return mode == "mandelbrot" || mode == "julia";
+}
+
 juce::String writePointCloud (const juce::File& file, const std::vector<guerrero::geometry::Point3>& points)
 {
     if (! file.hasFileExtension ("obj;ply"))
@@ -3198,7 +3203,10 @@ void GeneratorLabPanel::rebuildForGenerator()
     }
     syncMatrixPreset();
     if (selectedId() == "fractal-scape")
+    {
         fractalControlMode = collectParams().at ("mode").text;
+        suspendedFractalViewport.clear();
+    }
 
     previewScheduler.cancel();
     previewActive = false;
@@ -4350,7 +4358,7 @@ bool GeneratorLabPanel::pickElement (int atomicNumber)
 
 void GeneratorLabPanel::syncFractalControlMode()
 {
-    auto params = collectParams();
+    const auto params = collectParams();
     const auto& current = params.at ("mode").text;
     const bool showReset = current == "mandelbulb";
     if (showReset != resetMandelbulbButton.isVisible())
@@ -4359,18 +4367,35 @@ void GeneratorLabPanel::syncFractalControlMode()
         resized();
     }
     const auto previous = std::exchange (fractalControlMode, current);
-    if (suppressPreview || ! areLinkedFractals (previous, current) || linkedFractalViewport.empty()
-        || linkedFractalViewport.at ("mode").text != current)
+    if (suppressPreview || previous == current || linkedFractalViewport.empty())
         return;
 
-    params.at ("mode").text = previous;
-    auto incoming = std::move (linkedFractalViewport);
-    linkedFractalViewport.clear();
-    for (const auto& entry : incoming)
-        linkedFractalViewport.emplace (entry.first, params.at (entry.first));
+    const auto capturePrevious = [&]
+    {
+        guerrero::generator::GeneratorParams viewport;
+        for (const auto& entry : linkedFractalViewport)
+            viewport.emplace (entry.first, params.at (entry.first));
+        viewport.at ("mode").text = previous;
+        return viewport;
+    };
 
-    const juce::ScopedValueSetter<bool> guard (suppressPreview, true);
-    applyFractalViewport (incoming);
+    if (isPairedFractalMode (current))
+    {
+        if (suspendedFractalViewport.empty())
+        {
+            if (! areLinkedFractals (previous, current) || linkedFractalViewport.at ("mode").text != current)
+                return;
+            suspendedFractalViewport = capturePrevious();
+        }
+
+        if (linkedFractalViewport.at ("mode").text == current)
+            linkedFractalViewport.swap (suspendedFractalViewport);
+        const auto incoming = std::exchange (suspendedFractalViewport, {});
+        const juce::ScopedValueSetter<bool> guard (suppressPreview, true);
+        applyFractalViewport (incoming);
+    }
+    else if (areLinkedFractals (previous, linkedFractalViewport.at ("mode").text))
+        suspendedFractalViewport = capturePrevious();
 }
 
 void GeneratorLabPanel::resetMandelbulbSettings()
@@ -4613,9 +4638,20 @@ bool GeneratorLabPanel::saveGeneratorSettings (const juce::File& file)
     root.getDynamicObject()->setProperty ("parameters", params);
     if (id == "fractal-scape")
         root.getDynamicObject()->setProperty ("cloudScanOrder", fractalCloudScanOrder);
-    if (id == "fractal-scape" && ! linkedFractalViewport.empty()
-        && areLinkedFractals (current.at ("mode").text, linkedFractalViewport.at ("mode").text))
-        root.getDynamicObject()->setProperty ("linkedMatrix", encodeSettingsParameters (linkedFractalViewport));
+    if (id == "fractal-scape" && ! linkedFractalViewport.empty())
+    {
+        const auto& mode = current.at ("mode").text;
+        const auto& linkedMode = linkedFractalViewport.at ("mode").text;
+        if (areLinkedFractals (mode, linkedMode))
+            root.getDynamicObject()->setProperty ("linkedMatrix", encodeSettingsParameters (linkedFractalViewport));
+        else if (! isPairedFractalMode (mode) && ! suspendedFractalViewport.empty())
+        {
+            juce::var suspended (new juce::DynamicObject());
+            suspended.getDynamicObject()->setProperty ("active", encodeSettingsParameters (suspendedFractalViewport));
+            suspended.getDynamicObject()->setProperty ("companion", encodeSettingsParameters (linkedFractalViewport));
+            root.getDynamicObject()->setProperty ("suspendedMatrices", suspended);
+        }
+    }
     if (id == "image-contours")
     {
         const auto path = params["path"].toString().trim();
@@ -4736,24 +4772,42 @@ bool GeneratorLabPanel::loadGeneratorSettings (const juce::File& file)
             return fail ("invalid parameter " + juce::String (spec.label) + ".");
     }
 
-    guerrero::generator::GeneratorParams companion;
-    if (id == "fractal-scape" && root.hasProperty ("linkedMatrix"))
+    guerrero::generator::GeneratorParams companion, suspended;
+    if (id == "fractal-scape" && (root.hasProperty ("linkedMatrix") || root.hasProperty ("suspendedMatrices")))
     {
-        const auto linked = root["linkedMatrix"];
+        const auto& activeMode = params.at ("mode").text;
+        const auto archived = root["suspendedMatrices"];
+        const bool hasSuspended = root.hasProperty ("suspendedMatrices");
+        const auto linked = hasSuspended ? archived["companion"] : root["linkedMatrix"];
+        const auto parked = archived["active"];
+        const auto linkedMode = linked["mode"].toString().toStdString();
+        if (hasSuspended
+            ? root.hasProperty ("linkedMatrix") || isPairedFractalMode (activeMode)
+                || ! areLinkedFractals (parked["mode"].toString().toStdString(), linkedMode)
+            : ! areLinkedFractals (activeMode, linkedMode))
+            return fail ("invalid linked work matrix modes.");
         const auto viewportKeys = FractalViewport {}.parameters();
-        if (! linked.isObject() || ! areLinkedFractals (params.at ("mode").text, linked["mode"].toString().toStdString())
-            || (size_t) linked.getDynamicObject()->getProperties().size() != viewportKeys.size())
-            return fail ("invalid linked work matrix.");
-        for (const auto& spec : descriptor.params)
-            if (viewportKeys.count (spec.key) != 0
-                && ! decodeValue (spec, linked.getProperty (juce::Identifier (spec.key), {}), companion))
-                return fail ("invalid linked matrix parameter " + juce::String (spec.label) + ".");
-        auto companionParams = params;
-        for (const auto& [key, value] : companion)
-            companionParams.insert_or_assign (key, value);
-        const auto candidate = registry.run (id, companionParams, (std::uint64_t) (juce::int64) seed);
-        if (candidate.fractalMatrix.cells.empty())
-            return fail ("linked work matrix could not be rebuilt. " + juce::String (candidate.error));
+        const auto decodeMatrix = [&] (const juce::var& matrix, auto& viewport) -> juce::String
+        {
+            if (! matrix.isObject() || (size_t) matrix.getDynamicObject()->getProperties().size() != viewportKeys.size())
+                return "invalid linked work matrix.";
+            for (const auto& spec : descriptor.params)
+                if (viewportKeys.count (spec.key) != 0
+                    && ! decodeValue (spec, matrix.getProperty (juce::Identifier (spec.key), {}), viewport))
+                    return "invalid linked matrix parameter " + juce::String (spec.label) + ".";
+            auto matrixParams = params;
+            for (const auto& [key, value] : viewport)
+                matrixParams.insert_or_assign (key, value);
+            const auto candidate = registry.run (id, matrixParams, (std::uint64_t) (juce::int64) seed);
+            if (candidate.fractalMatrix.cells.empty())
+                return "linked work matrix could not be rebuilt. " + juce::String (candidate.error);
+            return {};
+        };
+        if (const auto error = decodeMatrix (linked, companion); error.isNotEmpty())
+            return fail (error);
+        if (hasSuspended)
+            if (const auto error = decodeMatrix (parked, suspended); error.isNotEmpty())
+                return fail (error);
     }
 
     std::unique_ptr<juce::TemporaryFile> restoredImage;
@@ -4812,6 +4866,7 @@ bool GeneratorLabPanel::loadGeneratorSettings (const juce::File& file)
     if (id == "fractal-scape")
     {
         linkedFractalViewport = std::move (companion);
+        suspendedFractalViewport = std::move (suspended);
         fractalCloudScanOrder = savedCloudOrder;
     }
     if (id == "image-contours")

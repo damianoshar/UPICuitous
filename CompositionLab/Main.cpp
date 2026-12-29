@@ -3862,6 +3862,31 @@ public:
                     && restored.previewHashForTest() == juliaReading;
                 if (! directModeOk)
                     std::cout << "FAIL linked Fractal Scape viewports from generator Mode control\n";
+                juce::TemporaryFile bulbSettings (".json");
+                bool detachedModeOk = directModeOk
+                    && restored.setParameterChoice ("mode", "mandelbulb")
+                    && restored.setParameterNumber ("centreX", 0.125)
+                    && restored.setParameterChoice ("mode", "inverse-julia")
+                    && restored.setParameterChoice ("fractalArea", "all")
+                    && restored.setParameterChoice ("mode", "julia")
+                    && restored.previewHashForTest() == juliaReading
+                    && restored.setParameterChoice ("mode", "mandelbulb")
+                    && restored.setParameterNumber ("centreX", -0.5)
+                    && restored.saveGeneratorSettingsForTest (bulbSettings.getFile())
+                    && restored.setParameterChoice ("mode", "mandelbrot")
+                    && restored.previewHashForTest() == mandelbrotReading
+                    && restored.loadGeneratorSettingsForTest (bulbSettings.getFile())
+                    && restored.getParameterChoiceTextForTest ("mode") == "Mandelbulb"
+                    && restored.getParameterNumberForTest ("centreX") == -0.5
+                    && restored.setParameterChoice ("mode", "mandelbrot")
+                    && restored.previewHashForTest() == mandelbrotReading
+                    && restored.setParameterChoice ("mode", "julia")
+                    && restored.previewHashForTest() == juliaReading;
+                const auto detachedSettings = juce::JSON::parse (bulbSettings.getFile().loadFileAsString());
+                detachedModeOk = detachedModeOk && detachedSettings.hasProperty ("suspendedMatrices")
+                    && ! detachedSettings.hasProperty ("linkedMatrix");
+                if (! detachedModeOk)
+                    std::cout << "FAIL linked matrices through Mandelbulb and Inverse Julia\n";
                 auto reopened = panel.makeFractalMatrixForTest();
                 const auto* reopenSwitch = reopened != nullptr ? findLabButton (*reopened, "Work on Julia") : nullptr;
                 settingsOk = settingsOk && reopenSwitch != nullptr && reopenSwitch->isVisible();
@@ -3884,7 +3909,7 @@ public:
                     settingsOk = false;
                 if (! settingsOk)
                     std::cout << "FAIL Fractal Scape linked matrix settings or reopen\n";
-                ok = ok && settingsOk && directModeOk;
+                ok = ok && settingsOk && directModeOk && detachedModeOk;
             }
             auto firstLinkStorage = std::make_unique<GeneratorLabPanel>();
             auto& firstLinkPanel = *firstLinkStorage;
