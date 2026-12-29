@@ -463,6 +463,32 @@ public:
                 std::cout << "FAIL Brownian XYZ dynamics and chord grouping: "
                           << spatial.error << " (" << xyz.size() << " events)\n";
             brownianOk = brownianOk && spatialOk;
+            auto remappedParams = spatialParams;
+            remappedParams["brownianAxisOrder"] = GeneratorParam::makeText ("zxy");
+            remappedParams["brownianAnchors"] = GeneratorParam::makeText ("0,0,1; 1,3,0; 2,1.5,1");
+            const auto remapped = brownian (remappedParams);
+            const auto& remappedEvents = remapped.material.events;
+            bool axesOk = remapped.success && remappedEvents.size() == 3
+                && remappedEvents[0].startTime == guerrero::RationalBeatTime (0, 1)
+                && remappedEvents[0].pitch->value == 66 && remappedEvents[0].dynamics == 0.8
+                && remappedEvents[1].startTime == guerrero::RationalBeatTime (2, 1)
+                && remappedEvents[1].pitch->value == 48
+                && std::abs (remappedEvents[1].dynamics - 0.8 / 127.0) < 1e-12
+                && remappedEvents[2].startTime == remappedEvents[1].startTime
+                && remappedEvents[2].pitch->value == 84
+                && std::abs (remappedEvents[2].dynamics - 0.8 * 64.0 / 127.0) < 1e-12;
+            remappedParams["brownianReading"] = GeneratorParam::makeText ("xy");
+            const auto remapped2D = brownian (remappedParams);
+            const auto& planarEvents = remapped2D.material.events;
+            axesOk = axesOk && remapped2D.success && planarEvents.size() == 2
+                && planarEvents[0].pitch->value == 66 && planarEvents[0].dynamics == 0.8
+                && planarEvents[1].pitch->value == 48 && planarEvents[1].chord.size() == 1
+                && planarEvents[1].chord[0].value == 84 && planarEvents[1].dynamics == 0.8;
+            remappedParams["brownianAxisOrder"] = GeneratorParam::makeText ("zxz");
+            axesOk = axesOk && ! brownian (remappedParams).success;
+            if (! axesOk)
+                std::cout << "FAIL Brownian score axis reassignment\n";
+            brownianOk = brownianOk && axesOk;
             brownianParams["brownianAnchors"] = GeneratorParam::makeText ("0,0,0; 1,,2,0");
             const auto invalid = brownian (brownianParams);
             brownianOk = brownianOk && ! invalid.success && invalid.material.empty();
@@ -544,7 +570,12 @@ public:
                 std::cout << "FAIL Brownian voice transfer or multiple-path settings\n";
                 brownianOk = false;
             }
-            const auto spatialReading = panel.setParameterChoice ("brownianReading", "xyz");
+            const auto spatialReading = panel.setParameterChoice ("brownianAxisOrder", "zxy")
+                && panel.setParameterChoice ("brownianReading", "xyz")
+                && panel.saveGeneratorSettingsForTest (brownianRecipe.getFile())
+                && panel.setParameterChoice ("brownianAxisOrder", "xyz")
+                && panel.loadGeneratorSettingsForTest (brownianRecipe.getFile())
+                && panel.getParameterChoiceTextForTest ("brownianAxisOrder") == "Z / X / Y";
             const auto sentHash = panel.previewHashForTest();
             const auto* spatialPreview = panel.previewEvents();
             const auto previewCount = spatialPreview != nullptr ? spatialPreview->size() : 0;
@@ -552,11 +583,14 @@ public:
             const auto savedBrownian = guerrero::saveComposition (brownianDocument.composition());
             auto loadedBrownian = savedBrownian.success ? guerrero::loadComposition (savedBrownian.text)
                                                        : guerrero::CompositionLoadResult {};
+            const auto& passages = loadedBrownian.composition.generatorPassages;
+            const bool savedAxes = passages.size() == 1 && passages.front().recipe.params.count ("brownianAxisOrder") == 1
+                && passages.front().recipe.params.at ("brownianAxisOrder").text == "zxy";
             GeneratorLabPanel replay;
             replay.setComposition (&loadedBrownian.composition);
             if (! spatialReading || previewCount == 0 || ! loadedBrownian.success
                 || loadedBrownian.composition.events.size() != previewCount
-                || ! replay.replayPassageForTest (0) || replay.previewHashForTest() != sentHash)
+                || ! savedAxes || ! replay.replayPassageForTest (0) || replay.previewHashForTest() != sentHash)
             {
                 std::cout << "FAIL Brownian score and replay: " << panel.statusTextForTest() << ' '
                           << savedBrownian.error << loadedBrownian.error << replay.statusTextForTest() << '\n';
