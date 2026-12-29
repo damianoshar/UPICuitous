@@ -1484,16 +1484,22 @@ public:
                 return branchColour (branches[index]);
             if (drawingColour.getSelectedId() == 4)
                 return compositionlab::materialColour (graftSlots[index] + 1);
+            if (drawingColour.getSelectedId() == 5 && voices[index].first != 0)
+            {
+                const auto [first, second] = voices[index];
+                const auto colour = compositionlab::instrumentColour (first);
+                return second == 0 ? colour : colour.interpolatedWith (compositionlab::instrumentColour (second), 0.5f);
+            }
             return compositionlab::materialColour (material);
         };
         drawingColour.setTitle ("L-system drawing colours");
-        drawingColour.setTooltip ("Colour the drawing by material, dynamics, branch or source");
-        drawingColour.addItemList ({"Material colours", "Dynamics colours", "Branch colours", "Origin colours"}, 1);
+        drawingColour.setTooltip ("Colour the drawing by material, dynamics, branch, source or score voice");
+        drawingColour.addItemList ({"Material colours", "Dynamics colours", "Branch colours", "Origin colours",
+                                    "Voice colours"}, 1);
         drawingColour.setSelectedId (1, juce::dontSendNotification);
         drawingColour.onChange = [this]
         {
-            coordinates.setText ({}, juce::dontSendNotification);
-            shape.repaint();
+            updateBranch();
         };
         addChildComponent (drawingColour);
         horizontalOnly.setTooltip ("Show only segments that are horizontal in XY in this drawing");
@@ -1511,7 +1517,16 @@ public:
             const auto graft = graftSlots[hit->index];
             const auto origin = graft < 0 ? juce::String ("Grammar")
                                           : "Graft " + juce::String::charToString ('A' + graft);
-            const auto prefix = drawingColour.getSelectedId() == 4 ? origin + "   ·   " : juce::String();
+            juce::String prefix;
+            if (drawingColour.getSelectedId() == 4)
+                prefix = origin + "   ·   ";
+            else if (drawingColour.getSelectedId() == 5 && voices[hit->index].first != 0)
+            {
+                const auto [first, second] = voices[hit->index];
+                prefix = second == 0 ? "Voice " + juce::String (first)
+                                     : "Voices " + juce::String (first) + " / " + juce::String (second);
+                prefix += "   ·   ";
+            }
             coordinates.setText (prefix + "X " + juce::String (p.x, 4)
                 + "   Y " + juce::String (p.y, 4) + "   Z " + juce::String (p.z, 4)
                 + "   ·   Branch " + juce::String (static_cast<juce::int64> (branches[hit->index]))
@@ -1695,10 +1710,12 @@ private:
         branches.clear();
         dynamics.clear();
         graftSlots.clear();
+        voices.clear();
         model.points.reserve (stage.drawing.segments.size() * 2);
         branches.reserve (stage.drawing.segments.size());
         dynamics.reserve (stage.drawing.segments.size());
         graftSlots.reserve (stage.drawing.segments.size());
+        voices.reserve (stage.drawing.segments.size());
         for (const auto& segment : stage.drawing.segments)
         {
             guerrero::station::StationPoint point;
@@ -1710,6 +1727,7 @@ private:
             branches.push_back (segment.branch);
             dynamics.push_back (segment.dynamics);
             graftSlots.push_back (segment.graftSlot);
+            voices.emplace_back (segment.firstVoice, segment.secondVoice);
         }
         std::map<std::int64_t, std::size_t> counts;
         for (const auto number : branches)
@@ -1720,6 +1738,7 @@ private:
         viewChoice.setItemEnabled (5, ! paletteRows.empty());
         lastBranch = stage.drawing.lastBranch;
         drawingErrorText = stage.error;
+        voiceErrorText = juce::String (stage.drawing.voiceError);
         branch.setRange (-1, static_cast<double> (lastBranch));
         branch.setValue (static_cast<double> (requestedBranch <= lastBranch ? requestedBranch : -1));
         grammarText = juce::String (stage.text);
@@ -1746,7 +1765,9 @@ private:
             if (shape.segmentVisible (index))
                 ++count;
         const juce::String range = "Branches 0–" + juce::String (static_cast<juce::int64> (lastBranch));
-        summary.setText (drawingErrorText.isNotEmpty() ? drawingErrorText
+        const auto error = drawingColour.getSelectedId() == 5 && voiceErrorText.isNotEmpty()
+            ? voiceErrorText : drawingErrorText;
+        summary.setText (error.isNotEmpty() ? error
             : count == 0 ? "No visible segments  ·  " + range
                          : juce::String (static_cast<juce::int64> (count)) + " segments  ·  " + range,
             juce::dontSendNotification);
@@ -1795,12 +1816,14 @@ private:
     std::vector<std::int64_t> branches;
     std::vector<double> dynamics;
     std::vector<int> graftSlots;
+    std::vector<std::pair<guerrero::VoiceId, guerrero::VoiceId>> voices;
     std::int64_t activeBranch = -1;
     std::int64_t lastBranch = 0;
     int generation, maxGeneration;
     std::function<Stage (int)> loadStage;
     int preferredView = 1;
     juce::String drawingErrorText, grammarText, materialText, instrumentText;
+    juce::String voiceErrorText;
     Station3DView shape;
     juce::TextEditor expandedText;
     std::vector<std::pair<std::int64_t, std::size_t>> paletteRows;
@@ -4425,6 +4448,11 @@ void GeneratorLabPanel::showLSystemWork()
     auto& branch = params.at ("lsystemBranch");
     const auto initialBranch = branch.integer;
     branch = guerrero::generator::GeneratorParam::makeInteger (-1);
+    if (params.at ("seedFromDocument").boolean && composition != nullptr)
+    {
+        std::string error;
+        guerrero::generator::LSystemGenerator::captureScoreSeeds (params, *composition, error);
+    }
     const auto depth = static_cast<int> (params.at ("iterations").integer);
     const auto seed = static_cast<std::uint64_t> (std::llround (seedField.getValue()));
     auto readStage = [params = std::move (params), seed] (int generation)

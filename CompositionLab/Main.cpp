@@ -3033,6 +3033,11 @@ public:
                         && shape->segmentColour (1) == compositionlab::materialColour (1)
                         && hover (0.05).contains ("Grammar") && hover (0.25).contains ("Graft A")
                         && panel.previewHashForTest() == previewHash;
+                    drawingColour->setSelectedId (5, juce::sendNotificationSync);
+                    drawingOk = drawingOk
+                        && shape->segmentColour (0) == compositionlab::instrumentColour (1)
+                        && shape->segmentColour (1) == compositionlab::instrumentColour (1)
+                        && hover (0.05).contains ("Voice 1");
                     auto* horizontal = findLabButton (*dialog->getContentComponent(), "Horizontal only in drawing");
                     drawingOk = drawingOk && horizontal != nullptr;
                     if (horizontal != nullptr)
@@ -3330,7 +3335,11 @@ public:
             const auto baselineVoices = LSystemGenerator().generate (voiceRecipe, 42);
             voiceRecipe["lsystemTwoVoices"] = GeneratorParam::makeBoolean (true);
             const auto allocated = LSystemGenerator().generate (voiceRecipe, 42);
+            guerrero::generator::LSystemDrawing voiceDrawing;
             bool voicesOk = baselineVoices.success && allocated.success && allocated.material.events.size() == 3
+                && LSystemGenerator().draw (voiceRecipe, 42, voiceDrawing).empty()
+                && voiceDrawing.voiceError.empty() && voiceDrawing.segments.size() == 1
+                && voiceDrawing.segments.front().firstVoice == 127 && voiceDrawing.segments.front().secondVoice == 128
                 && allocated.material.events[0].voiceId == 127 && allocated.material.events[1].voiceId == 128
                 && allocated.material.events[2].voiceId == 127
                 && std::equal (baselineVoices.material.events.begin(), baselineVoices.material.events.end(),
@@ -3339,6 +3348,9 @@ public:
                                      && before.duration == after.duration && before.dynamics == after.dynamics; });
             voiceRecipe["voice"] = GeneratorParam::makeInteger (128);
             const auto voiceOverflow = LSystemGenerator().generate (voiceRecipe, 42);
+            voicesOk = voicesOk && LSystemGenerator().draw (voiceRecipe, 42, voiceDrawing).empty()
+                && ! voiceDrawing.segments.empty() && voiceDrawing.segments.front().firstVoice == 0
+                && voiceDrawing.voiceError.find ("lower starting voice") != std::string::npos;
             voiceRecipe["manualSeedPoints"] = GeneratorParam::makeText ("0,72;0,80;0,84");
             const auto overlap = LSystemGenerator().generate (voiceRecipe, 42);
             voicesOk = voicesOk && ! voiceOverflow.success && voiceOverflow.material.empty()
