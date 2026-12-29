@@ -1346,6 +1346,7 @@ public:
         std::string text;
         std::string error;
         juce::String materialText;
+        juce::String instrumentText;
     };
 
     LSystemWorkView (Stage initial, int depth, std::int64_t initialBranch, std::function<Stage (int)> readStage)
@@ -1443,6 +1444,7 @@ public:
         viewChoice.addItem ("Drawing", 1);
         viewChoice.addItem ("Expanded text", 2);
         viewChoice.addItem ("Material sequence", 3);
+        viewChoice.addItem ("Instrument sequence", 4);
         viewChoice.onChange = [this]
         {
             preferredView = viewChoice.getSelectedId();
@@ -1537,6 +1539,7 @@ private:
         branch.setValue (static_cast<double> (requestedBranch <= lastBranch ? requestedBranch : -1));
         grammarText = juce::String (stage.text);
         materialText = std::move (stage.materialText);
+        instrumentText = std::move (stage.instrumentText);
         viewChoice.setItemEnabled (1, ! model.points.empty());
         viewChoice.setSelectedId (preferredView == 1 && model.points.empty() ? 2 : preferredView,
                                   juce::dontSendNotification);
@@ -1589,7 +1592,12 @@ private:
         coordinates.setVisible (drawing);
         coordinates.setText ({}, juce::dontSendNotification);
         expandedText.setVisible (! drawing);
-        expandedText.setText (viewChoice.getSelectedId() == 3 ? materialText : grammarText, false);
+        switch (viewChoice.getSelectedId())
+        {
+            case 3: expandedText.setText (materialText, false); break;
+            case 4: expandedText.setText (instrumentText, false); break;
+            default: expandedText.setText (grammarText, false); break;
+        }
         expandedText.moveCaretToTop (false);
         resized();
     }
@@ -1602,7 +1610,7 @@ private:
     int generation, maxGeneration;
     std::function<Stage (int)> loadStage;
     int preferredView = 1;
-    juce::String drawingErrorText, grammarText, materialText;
+    juce::String drawingErrorText, grammarText, materialText, instrumentText;
     Station3DView shape;
     juce::TextEditor expandedText;
     juce::ComboBox viewChoice, plane;
@@ -4141,6 +4149,14 @@ void GeneratorLabPanel::showLSystemWork()
                     ids.add (juce::String (material));
                 stage.materialText = ids.joinIntoString (", ");
             }
+            std::string instruments;
+            const auto instrumentError = LSystemGenerator::instrumentSequence (stepParams, instruments);
+            if (! instrumentError.empty())
+                stage.instrumentText = juce::String (instrumentError);
+            else if (instruments.empty())
+                stage.instrumentText = "No mapped letters in this generation.";
+            else
+                stage.instrumentText = juce::String (instruments);
         }
         return stage;
     };

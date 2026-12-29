@@ -3015,7 +3015,8 @@ public:
                 && stepPanel.setParameterText ("localRulesW", "F[+F]")
                 && stepPanel.setParameterNumber ("angleDegrees", 90)
                 && stepPanel.setParameterNumber ("iterations", 2)
-                && stepPanel.setParameterList ("lsystemSymbolMaterials", {"W,23", "F,7"});
+                && stepPanel.setParameterList ("lsystemSymbolMaterials", {"W,23", "F,7"})
+                && stepPanel.setParameterList ("lsystemSymbolInstruments", {"W,12", "F,8,4"});
             const auto fullPreview = stepPanel.previewHashForTest();
             if (auto* work = findLabButton (stepPanel, "Work L-system..."))
                 work->onClick();
@@ -3066,6 +3067,15 @@ public:
                         stepsOk = stepsOk && expanded->getText() == "7, 7";
                         previous->onClick();
                         stepsOk = stepsOk && expanded->getText() == "23" && ! shape->isVisible();
+                        mode->setSelectedId (4, juce::sendNotificationSync);
+                        bool instrumentsOk = expanded->isVisible() && expanded->getText() == "12";
+                        next->onClick();
+                        instrumentsOk = instrumentsOk && expanded->getText() == "8 + 4\n8 + 4";
+                        next->onClick();
+                        instrumentsOk = instrumentsOk && expanded->getText() == "8 + 4\n8 + 4\n8 + 4\n8 + 4";
+                        if (! instrumentsOk)
+                            std::cout << "FAIL L-system instrument sequence: " << expanded->getText() << '\n';
+                        stepsOk = stepsOk && instrumentsOk;
                     }
                 }
                 stepDialog->exitModalState (0);
@@ -3074,6 +3084,16 @@ public:
                 stepsOk = false;
             stepsOk = stepsOk && stepPanel.getParameterNumberForTest ("iterations") == 2
                 && stepPanel.previewHashForTest() == fullPreview;
+            juce::TemporaryFile instrumentRecipe (".json");
+            GeneratorLabPanel instrumentRestored;
+            instrumentRestored.selectGenerator ("l-system");
+            const bool instrumentRecipeOk = stepPanel.saveGeneratorSettingsForTest (instrumentRecipe.getFile())
+                && instrumentRestored.loadGeneratorSettingsForTest (instrumentRecipe.getFile())
+                && instrumentRestored.getParameterListForTest ("lsystemSymbolInstruments")
+                    == juce::StringArray {"W,12", "F,8,4"};
+            if (! instrumentRecipeOk)
+                std::cout << "FAIL L-system instrument recipe: " << instrumentRestored.statusTextForTest() << '\n';
+            stepsOk = stepsOk && instrumentRecipeOk;
             if (! stepsOk)
                 std::cout << "FAIL L-system work view rewrite steps\n";
             ok = ok && stepsOk;
