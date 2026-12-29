@@ -808,7 +808,8 @@ private:
                 const auto [x, y] = coordinates ({column, row}, matrix);
                 cloud.objectPoints.push_back ({x, y, (double) sample.sourceClass});
                 cloud.objectMaterials.push_back (static_cast<guerrero::MaterialId> (
-                    sample.paletteIndex >= 0 ? sample.paletteIndex : fallbackMaterial));
+                    sample.originMaterial >= 0 ? sample.originMaterial
+                        : (sample.paletteIndex >= 0 ? sample.paletteIndex : fallbackMaterial)));
             }
         }
         return cloud;
@@ -870,7 +871,13 @@ private:
             {
                 const auto& sample = matrix.cells[(size_t) (row * matrix.columns + column)];
                 auto colour = juce::Colour (0xff171b24);
-                if (sample.paletteIndex >= 0)
+                if (sample.originMaterial >= 0)
+                {
+                    colour = compositionlab::materialColour (sample.originMaterial);
+                    if (! sample.transferred)
+                        colour = colour.darker (2.5f);
+                }
+                else if (sample.paletteIndex >= 0)
                 {
                     colour = sample.paletteRgb != 0 ? juce::Colour (sample.paletteRgb)
                                                     : compositionlab::materialColour (sample.paletteIndex);
@@ -1048,6 +1055,8 @@ private:
                                                  .paddedLeft ('0', 6).toUpperCase();
             if (usesPalette)
                 message << separator << "Palette ID " << sample.paletteIndex;
+            if (sample.originMaterial >= 0)
+                message << separator << "Source material " << sample.originMaterial;
         }
         else if (view.mode == "julia" && ! comparisonGrid.isEmpty())
             message << separator << "c = (" << juce::String (view.juliaReal, 5) << ", "

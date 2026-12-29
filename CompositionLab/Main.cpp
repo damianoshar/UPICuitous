@@ -3812,8 +3812,10 @@ public:
             selection[0].startTime = {1};
             selection[0].pitch = QuarterTonePitch {60};
             selection[0].chord = {{84}};
+            selection[0].materialId = 170;
             selection[1].startTime = {3};
             selection[1].pitch = QuarterTonePitch {72};
+            selection[1].materialId = 42;
             auto panelStorage = std::make_unique<GeneratorLabPanel>();
             auto& panel = *panelStorage;
             panel.selectGenerator ("fractal-scape");
@@ -3822,16 +3824,22 @@ public:
             if (imported != nullptr)
                 imported->onClick();
             bool ok = imported != nullptr && panel.getParameterChoiceTextForTest ("mode") == "Score model"
-                && panel.getParameterListForTest ("fractalScoreModel") == juce::StringArray {"0,0", "0,1", "1,0.5"}
-                && panel.previewEvents() != nullptr && panel.previewEvents()->size() == 3;
+                && panel.getParameterListForTest ("fractalScoreModel") == juce::StringArray {"0,0,170", "0,1,170", "1,0.5,42"}
+                && panel.previewEvents() != nullptr && panel.previewEvents()->size() == 3
+                && panel.setParameterBoolean ("fractalModelColourByOrigin", true);
             juce::TemporaryFile recipe (".json");
             auto restored = std::make_unique<GeneratorLabPanel>();
             restored->selectGenerator ("fractal-scape");
             ok = ok && panel.saveGeneratorSettingsForTest (recipe.getFile())
                 && restored->loadGeneratorSettingsForTest (recipe.getFile())
                 && restored->previewHashForTest() == panel.previewHashForTest();
-            std::size_t copied = 0;
-            panel.onCopyForPaste = [&copied] (auto events, const juce::String&) { copied = events.size(); };
+            std::vector<MaterialId> copied;
+            panel.onCopyForPaste = [&copied] (auto events, const juce::String&)
+            {
+                for (const auto& event : events)
+                    copied.push_back (event.materialId);
+                std::sort (copied.begin(), copied.end());
+            };
             if (auto* work = findLabButton (panel, "Work matrix..."))
                 work->onClick();
             if (auto* dialog = dynamic_cast<juce::DialogWindow*> (
@@ -3842,8 +3850,26 @@ public:
                 if (dialog->isCurrentlyModal())
                     dialog->exitModalState (0);
             }
-            ok = ok && copied == 3;
+            ok = ok && copied == std::vector<MaterialId> {42, 170, 170};
             panel.onCopyForPaste = {};
+            std::vector<MaterialId> stationMaterials;
+            restored->onObjectOpened = [&stationMaterials] (const GeneratedMaterial& cloud, const juce::String&)
+            {
+                stationMaterials = cloud.objectMaterials;
+                std::sort (stationMaterials.begin(), stationMaterials.end());
+            };
+            if (auto* work = findLabButton (*restored, "Work matrix..."))
+                work->onClick();
+            if (auto* dialog = dynamic_cast<juce::DialogWindow*> (
+                    juce::ModalComponentManager::getInstance()->getModalComponent (0)))
+            {
+                if (auto* station = findLabButton (*dialog->getContentComponent(), "3D Station"))
+                    station->onClick();
+                if (dialog->isCurrentlyModal())
+                    dialog->exitModalState (0);
+            }
+            restored->onObjectOpened = {};
+            ok = ok && stationMaterials == copied;
 
             FractalScapeGenerator generator;
             GeneratorParams params {{"mode", GeneratorParam::makeText ("score-model")},
@@ -3855,11 +3881,19 @@ public:
             const auto moved = generator.generate (params, 1);
             params["fractalModelShiftX"] = GeneratorParam::makeNumber (6.0);
             const auto outside = generator.generate (params, 1);
+            params["fractalModelSteps"] = GeneratorParam::makeInteger (0);
+            params["fractalModelShiftX"] = GeneratorParam::makeNumber (0);
+            params["fractalModelColourByOrigin"] = GeneratorParam::makeBoolean (true);
+            params["fractalScoreModel"] = GeneratorParam::makeText ("0.5,0.5,170;0.51,0.5,17;0.52,0.5,170;0.53,0.5,17");
+            const auto collision = generator.generate (params, 1);
             ok = ok && fixed.success && fixed.fractalMatrix.cells[4 * 9 + 4].transferred
                 && moved.success && moved.fractalMatrix.cells[4 * 9 + 5].transferred
                 && ! moved.fractalMatrix.cells[4 * 9 + 4].transferred
-                && ! outside.success && outside.material.events.empty();
-            std::cout << (ok ? "Fractal score model: chord capture, orbit movement, settings reload and copy for paste"
+                && ! outside.success && outside.material.events.empty()
+                && collision.success && collision.fractalMatrix.cells[4 * 9 + 4].sourceClass == 4
+                && collision.fractalMatrix.cells[4 * 9 + 4].originMaterial == 17
+                && collision.material.events.front().materialId == 17;
+            std::cout << (ok ? "Fractal score model: chord capture, origin colours, orbit movement, settings reload and copy for paste"
                              : "FAIL Fractal score model import, interaction or transfer") << '\n';
             setApplicationReturnValue (ok ? 0 : 1);
             quit();
