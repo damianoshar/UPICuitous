@@ -1345,6 +1345,7 @@ public:
         guerrero::generator::LSystemDrawing drawing;
         std::string text;
         std::string error;
+        juce::String materialText;
     };
 
     LSystemWorkView (Stage initial, int depth, std::int64_t initialBranch, std::function<Stage (int)> readStage)
@@ -1441,9 +1442,10 @@ public:
         viewChoice.setTitle ("L-system work view");
         viewChoice.addItem ("Drawing", 1);
         viewChoice.addItem ("Expanded text", 2);
+        viewChoice.addItem ("Material sequence", 3);
         viewChoice.onChange = [this]
         {
-            preferDrawing = viewChoice.getSelectedId() == 1;
+            preferredView = viewChoice.getSelectedId();
             updateView();
         };
         addAndMakeVisible (viewChoice);
@@ -1533,10 +1535,11 @@ private:
         drawingErrorText = stage.error;
         branch.setRange (-1, static_cast<double> (lastBranch));
         branch.setValue (static_cast<double> (requestedBranch <= lastBranch ? requestedBranch : -1));
-        expandedText.setText (juce::String (stage.text), false);
-        expandedText.moveCaretToTop (false);
+        grammarText = juce::String (stage.text);
+        materialText = std::move (stage.materialText);
         viewChoice.setItemEnabled (1, ! model.points.empty());
-        viewChoice.setSelectedId (preferDrawing && ! model.points.empty() ? 1 : 2, juce::dontSendNotification);
+        viewChoice.setSelectedId (preferredView == 1 && model.points.empty() ? 2 : preferredView,
+                                  juce::dontSendNotification);
         previousGeneration.setEnabled (generation > 0);
         nextGeneration.setEnabled (generation < maxGeneration);
         generationLabel.setText (generation == 0 ? juce::String ("Axiom")
@@ -1586,6 +1589,8 @@ private:
         coordinates.setVisible (drawing);
         coordinates.setText ({}, juce::dontSendNotification);
         expandedText.setVisible (! drawing);
+        expandedText.setText (viewChoice.getSelectedId() == 3 ? materialText : grammarText, false);
+        expandedText.moveCaretToTop (false);
         resized();
     }
 
@@ -1596,8 +1601,8 @@ private:
     std::int64_t lastBranch = 0;
     int generation, maxGeneration;
     std::function<Stage (int)> loadStage;
-    bool preferDrawing = true;
-    juce::String drawingErrorText;
+    int preferredView = 1;
+    juce::String drawingErrorText, grammarText, materialText;
     Station3DView shape;
     juce::TextEditor expandedText;
     juce::ComboBox viewChoice, plane;
@@ -4113,9 +4118,6 @@ void GeneratorLabPanel::showLSystemWork()
     branch = guerrero::generator::GeneratorParam::makeInteger (-1);
     const auto depth = static_cast<int> (params.at ("iterations").integer);
     const auto seed = static_cast<std::uint64_t> (std::llround (seedField.getValue()));
-    LSystemWorkView::Stage initial;
-    initial.text = std::move (text);
-    initial.error = guerrero::generator::LSystemGenerator().draw (params, seed, initial.drawing);
     auto readStage = [params = std::move (params), seed] (int generation)
     {
         using namespace guerrero::generator;
@@ -4124,9 +4126,25 @@ void GeneratorLabPanel::showLSystemWork()
         LSystemWorkView::Stage stage;
         stage.error = LSystemGenerator::expandedText (stepParams, stage.text);
         if (stage.error.empty())
+        {
             stage.error = LSystemGenerator().draw (stepParams, seed, stage.drawing);
+            std::vector<guerrero::MaterialId> materials;
+            const auto error = LSystemGenerator::materialSequence (stepParams, materials);
+            if (! error.empty())
+                stage.materialText = juce::String (error);
+            else if (materials.empty())
+                stage.materialText = "No mapped letters in this generation.";
+            else
+            {
+                juce::StringArray ids;
+                for (const auto material : materials)
+                    ids.add (juce::String (material));
+                stage.materialText = ids.joinIntoString (", ");
+            }
+        }
         return stage;
     };
+    auto initial = readStage (depth);
     auto work = std::make_unique<LSystemWorkView> (std::move (initial), depth, initialBranch, std::move (readStage));
     work->setSize (560, 426);
     juce::DialogWindow::LaunchOptions options;

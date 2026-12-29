@@ -3014,7 +3014,8 @@ public:
                 && stepPanel.setParameterList ("rules", {"F=FF"})
                 && stepPanel.setParameterText ("localRulesW", "F[+F]")
                 && stepPanel.setParameterNumber ("angleDegrees", 90)
-                && stepPanel.setParameterNumber ("iterations", 2);
+                && stepPanel.setParameterNumber ("iterations", 2)
+                && stepPanel.setParameterList ("lsystemSymbolMaterials", {"W,23", "F,7"});
             const auto fullPreview = stepPanel.previewHashForTest();
             if (auto* work = findLabButton (stepPanel, "Work L-system..."))
                 work->onClick();
@@ -3026,10 +3027,14 @@ public:
                 auto* next = findLabButton (view, "Next iteration");
                 juce::TextEditor* expanded = nullptr;
                 Station3DView* shape = nullptr;
+                juce::ComboBox* mode = nullptr;
                 for (auto* child : view.getChildren())
                 {
                     if (auto* editor = dynamic_cast<juce::TextEditor*> (child)) expanded = editor;
                     if (auto* drawing = dynamic_cast<Station3DView*> (child)) shape = drawing;
+                    if (auto* box = dynamic_cast<juce::ComboBox*> (child);
+                        box != nullptr && box->getTitle() == "L-system work view")
+                        mode = box;
                 }
                 stepsOk = stepsOk && previous != nullptr && next != nullptr && expanded != nullptr && shape != nullptr
                     && previous->isEnabled() && ! next->isEnabled() && expanded->getText() == "FF[+FF]";
@@ -3052,6 +3057,16 @@ public:
                     stepsOk = stepsOk && expanded->getText() == "F[+F]" && shape->isVisible();
                     next->onClick();
                     stepsOk = stepsOk && expanded->getText() == "FF[+FF]" && ! next->isEnabled();
+                    stepsOk = stepsOk && mode != nullptr;
+                    if (mode != nullptr)
+                    {
+                        mode->setSelectedId (3, juce::sendNotificationSync);
+                        stepsOk = stepsOk && expanded->isVisible() && expanded->getText() == "7, 7, 7, 7";
+                        previous->onClick();
+                        stepsOk = stepsOk && expanded->getText() == "7, 7";
+                        previous->onClick();
+                        stepsOk = stepsOk && expanded->getText() == "23" && ! shape->isVisible();
+                    }
                 }
                 stepDialog->exitModalState (0);
             }
