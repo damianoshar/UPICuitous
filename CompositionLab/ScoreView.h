@@ -43,6 +43,8 @@ public:
     void setShowDensity (bool on)     { showDensity = on; repaint(); }
     void setShowArchitecturalPhrases (bool on) { showArchitecturalPhrases = on; repaint(); }
     void setShowNoteNames (bool on)   { showNoteNames = on; repaint(); }
+    void setCompletePitchInformation (bool on);
+    bool hasCompletePitchInformation() const { return completePitchInformation; }
     void setShowTechniques (bool on)  { showTechniques = on; repaint(); }
     void setShowArticulations (bool on) { showArticulations = on; repaint(); }
     void setShowTuplets (bool on)     { showTuplets = on; repaint(); }
@@ -233,6 +235,7 @@ private:
                              juce::Colour fallback) const;
     void cacheMonoDynamics();
     juce::String eventText (const guerrero::MusicalEvent& event) const;
+    const std::vector<guerrero::QuarterTonePitch>& displayedChordTones (const guerrero::MusicalEvent& event) const;
     juce::String eventSummary (const guerrero::MusicalEvent& event, bool secondLayer) const;
     const guerrero::MusicalEvent* inspectedEvent (bool& secondLayer) const;
     void computeExtents();
@@ -281,6 +284,7 @@ private:
     bool showArchitecturalPhrases = true;
     bool showArticulationPhrases = true;
     bool showNoteNames = true;
+    bool completePitchInformation = true;
     bool showTechniques = true;
     bool showArticulations = true;
     bool showGraceNotes = true;
