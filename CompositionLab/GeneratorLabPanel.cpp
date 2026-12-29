@@ -1387,8 +1387,10 @@ public:
         g.fillRect (plot);
         const auto fit = params.find (layer == Cantor::Layer::Dynamics ? "cantorDynamicsFit" : "cantorFit");
         const bool diagonal = fit != params.end() && fit->second.text == "diagonal";
+        const auto rotation = params.find (layer == Cantor::Layer::Dynamics ? "cantorDynamicsGlobalRotation" : "cantorGlobalRotation");
+        const bool fitGeometry = diagonal || (rotation != params.end() && rotation->second.number != 0.0);
         double minX = 0.0, maxX = 1.0, minY = 0.0, maxY = 1.0;
-        if (diagonal)
+        if (fitGeometry)
         {
             for (const auto* points : {&curve, &parent})
                 for (const auto& [x, y] : *points)
@@ -1402,7 +1404,7 @@ public:
         const auto width = static_cast<float> (maxX - minX);
         const auto height = static_cast<float> (maxY - minY);
         auto view = plot;
-        if (diagonal)
+        if (fitGeometry)
         {
             const auto scale = std::min (plot.getWidth() / width, plot.getHeight() / height);
             view = view.withSizeKeepingCentre (width * scale, height * scale);
@@ -3791,7 +3793,7 @@ void GeneratorLabPanel::rebuildForGenerator()
                     || spec.key == "lsystemFitXExtent" || spec.key == "lsystemMinY"
                     || spec.key == "lsystemMaxY" || spec.key == "lsystemMinZ" || spec.key == "lsystemMaxZ")
                     interval = 0.001;
-                if (spec.key == "cantorTerminalDuration")
+                if (spec.key == "cantorTerminalDuration" || spec.key == "cantorAttackDuration")
                     interval = 0.001;
                 if (spec.key == "chaosCloudScale" || spec.key.compare (0, 8, "chaosDiv") == 0)
                     interval = 0.01;

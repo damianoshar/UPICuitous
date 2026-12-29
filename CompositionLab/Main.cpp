@@ -7778,6 +7778,22 @@ public:
                    && selfSubstituted->back().pitch == (*selfSubstituted)[2].pitch
                    && std::abs (selfSubstituted->back().dynamics - 0.6) < 1e-9,
                "cantor appends the endpoint pitch and final dynamics after the generated span");
+        check (panel.setParameterList ("cantorInitiator", {"0,0", "1,1"})
+                   && panel.setParameterList ("cantorGenerator", {"0,0", "0.25,0.5", "0.75,0.5", "1,1"})
+                   && panel.setParameterChoice ("cantorGeneratorSource", "separate")
+                   && panel.setParameterChoice ("cantorFit", "rectangle")
+                   && panel.setParameterBoolean ("cantorAppendTerminal", false)
+                   && panel.setParameterBoolean ("cantorDynamicsLayer", false)
+                   && panel.setParameterNumber ("cantorGlobalRotation", -90)
+                   && panel.setParameterNumber ("cantorAttackDuration", 0.5)
+                   && panel.setParameterChoice ("cantorScoreReading", "impacts"),
+               "cantor exposes global rotation and the X onset reading");
+        const auto* rotatedImpacts = panel.previewEvents();
+        check (rotatedImpacts != nullptr && rotatedImpacts->size() == 2
+                   && rotatedImpacts->back().chord.size() == 1
+                   && rotatedImpacts->back().startTime == guerrero::RationalBeatTime (2, 1)
+                   && rotatedImpacts->back().duration == guerrero::RationalBeatTime (1, 2),
+               "cantor previews rotated pitches as a chord at a shared onset");
 
         auto cantorCapture = std::make_unique<GeneratorLabPanel>();
         cantorCapture->selectGenerator ("cantor-set");
@@ -9708,7 +9724,8 @@ private:
     static bool checkVisualContracts()
     {
         using namespace guerrero;
-        Composition score;
+        const auto scoreStorage = std::make_unique<Composition>();
+        auto& score = *scoreStorage;
         MusicalEvent note;
         note.id = 1;
         note.voiceId = 1;
@@ -9732,7 +9749,8 @@ private:
         segment.destinationDuration = {1, 1};
         score.segmentations.push_back (segment);
 
-        upic::GuerreroDocument document;
+        const auto documentStorage = std::make_unique<upic::GuerreroDocument>();
+        auto& document = *documentStorage;
         document.setComposition (score);
         auto lab = std::make_unique<CompositionLabComponent>();
         lab->setSize (1280, 900);
