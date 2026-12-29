@@ -1609,6 +1609,37 @@ static void closeAmpTableEditor (MainComponent& mc)           { mc.closeAmpTable
         if (itemId < 0) return;
         mc.pmPresetBox.setSelectedId (itemId, juce::sendNotificationSync);
     }
+    // U7g: the tempo knob's doors. The first is the user turning it - a notification,
+    // which is the whole point of the row. The next two are a gesture's edges: a drag
+    // calls them once each with many value changes in between, and firing them here is
+    // how a row can show the drag lands as one step instead of one per tick. The last
+    // pair does the same on the performance overlay, whose knob drives the same
+    // handler. Reading the page back is left to mc.pageForTest(), which the WP8 rows
+    // already use - the widget's value is not the claim, the model's is.
+    static void editTempo (MainComponent& mc, double bpm)
+    {
+        mc.tempoSlider.setValue (bpm, juce::sendNotificationSync);
+    }
+    static void beginTempoDrag (MainComponent& mc)
+    {
+        if (mc.tempoSlider.onDragStart) mc.tempoSlider.onDragStart();
+    }
+    static void endTempoDrag (MainComponent& mc)
+    {
+        if (mc.tempoSlider.onDragEnd) mc.tempoSlider.onDragEnd();
+    }
+    static double tempoKnobValue (const MainComponent& mc)
+    {
+        return mc.tempoSlider.getValue();
+    }
+    static void perfBeginTempoDrag (MainComponent& mc)
+    {
+        if (mc.perfView.onTempoDragBegin) mc.perfView.onTempoDragBegin();
+    }
+    static void perfEndTempoDrag (MainComponent& mc)
+    {
+        if (mc.perfView.onTempoDragEnd) mc.perfView.onTempoDragEnd();
+    }
     // The history's own door, for the row that asks whether a PM edit can be
     // taken back at all.
     static void undoPiece (MainComponent& mc)            { mc.undo(); }

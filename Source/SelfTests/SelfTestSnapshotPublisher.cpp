@@ -1230,5 +1230,121 @@ void upic::runSnapshotPublisherChecks (upic::SelfTest& t)
                    "U7f every step standing in a played rig is reachable by undo",
                    juce::String (drained) + " step(s) [" + names + "]");
         }
+
+        // U7g: the tempo row U7f left open, taken on its own door. The page's tempo is
+        // saved with the piece (PageCodec.h:61) and the exporter reads it
+        // (MainComponentExport.cpp:310), but the audio path never does - Page.h's
+        // beatsToSeconds has no caller and UpicEngine.h holds no copy - so the control
+        // needs a mark and no publish. Before this it had neither: turning the knob
+        // moved a document field that left no step on the history and asked for no save.
+        // The rows count publishes as well as steps, because "no publish" is the half of
+        // the decision that would otherwise only be an assertion in a comment.
+        {
+            SelfTestAccess::document (*mc).markSaved ();
+            const auto pubs = mc->modelSnapshotPublishCount ();
+            const int depth = SelfTestAccess::undoDepth (*mc);
+            const double was = mc->pageForTest ().tempoBpm;
+            // 40..240 at a 1 BPM interval: step away from whichever end the page sits near.
+            const double want = was > 200.0 ? was - 12.0 : was + 12.0;
+
+            SelfTestAccess::editTempo (*mc, want);
+            check (std::abs (mc->pageForTest ().tempoBpm - want) < 1e-6
+                       && std::abs (SelfTestAccess::tempoKnobValue (*mc) - want) < 1e-6,
+                   "U7g turning the tempo moves the page and the knob",
+                   juce::String (mc->pageForTest ().tempoBpm, 2) + " / knob "
+                       + juce::String (SelfTestAccess::tempoKnobValue (*mc), 2)
+                       + " (wanted " + juce::String (want, 2) + ")");
+            check (SelfTestAccess::pieceDirty (*mc),
+                   "U7g a tempo turn asks for a save",
+                   SelfTestAccess::pieceDirty (*mc) ? juce::String ("dirty")
+                                                    : juce::String ("clean"));
+            check (SelfTestAccess::undoDepth (*mc) == depth + 1,
+                   "U7g one tempo turn is one step on the history",
+                   juce::String (depth) + " -> "
+                       + juce::String (SelfTestAccess::undoDepth (*mc)));
+            check (mc->modelSnapshotPublishCount () == pubs,
+                   "U7g the tempo turn hands nothing to the engine",
+                   juce::String (mc->modelSnapshotPublishCount () - pubs)
+                       + " publish(es) for a tempo the audio path never reads");
+        }
+        {
+            // The guard, which is U7f's other finding arriving at this door. A command
+            // commits on the handler's word, not on a comparison of what it captured
+            // (CommandDispatcher.h:87-91), so a value change that lands on the tempo the
+            // page already holds would be a labelled step of nothing at all.
+            SelfTestAccess::document (*mc).markSaved ();
+            const int depth = SelfTestAccess::undoDepth (*mc);
+            const double held = mc->pageForTest ().tempoBpm;
+            SelfTestAccess::editTempo (*mc, held);
+            check (SelfTestAccess::undoDepth (*mc) == depth
+                       && ! SelfTestAccess::pieceDirty (*mc),
+                   "U7g a tempo tick on the tempo the page holds is not an edit",
+                   juce::String (depth) + " -> "
+                       + juce::String (SelfTestAccess::undoDepth (*mc)) + ", "
+                       + (SelfTestAccess::pieceDirty (*mc) ? juce::String ("dirty")
+                                                           : juce::String ("clean")));
+        }
+        {
+            // A drag is one edit with two edges and a row of value changes between them;
+            // without the edges each tick closes a command of its own, which is the
+            // history U7d and U7e spent this wave avoiding on every other knob. The undo
+            // is read in the same scope because the claim is about the pair: the step that
+            // the drag made is the step that takes the page back.
+            const int depth = SelfTestAccess::undoDepth (*mc);
+            const double held = mc->pageForTest ().tempoBpm;
+            const double step = held > 200.0 ? -3.0 : 3.0;
+            SelfTestAccess::beginTempoDrag (*mc);
+            for (int i = 1; i <= 6; ++i)
+                SelfTestAccess::editTempo (*mc, held + step * (double) i);
+            SelfTestAccess::endTempoDrag (*mc);
+            const double dragged = held + step * 6.0;
+            check (SelfTestAccess::undoDepth (*mc) == depth + 1
+                       && std::abs (mc->pageForTest ().tempoBpm - dragged) < 1e-6,
+                   "U7g a tempo drag is one step, not one per tick",
+                   juce::String (SelfTestAccess::undoDepth (*mc) - depth)
+                       + " step(s) for six ticks, page at "
+                       + juce::String (mc->pageForTest ().tempoBpm, 2) + " (wanted "
+                       + juce::String (dragged, 2) + ")");
+
+            // The knob has to follow the undo. The read-back in refreshBoxes
+            // (MainComponentModel.cpp:263-269) is what does it; before this unit the tempo
+            // knob was the only page field it left alone, so an undone tempo left the
+            // control promising a number the page no longer held.
+            const int withDrag = SelfTestAccess::undoDepth (*mc);
+            SelfTestAccess::undoPiece (*mc);
+            check (SelfTestAccess::undoDepth (*mc) == withDrag - 1
+                       && std::abs (mc->pageForTest ().tempoBpm - held) < 1e-6,
+                   "U7g undoing the tempo drag moves the page back",
+                   juce::String (dragged, 2) + " -> "
+                       + juce::String (mc->pageForTest ().tempoBpm, 2) + " (wanted "
+                       + juce::String (held, 2) + ")");
+            check (std::abs (SelfTestAccess::tempoKnobValue (*mc)
+                                 - mc->pageForTest ().tempoBpm) < 1e-6,
+                   "U7g the knob reads back the tempo the page holds",
+                   juce::String (SelfTestAccess::tempoKnobValue (*mc), 2) + " vs "
+                       + juce::String (mc->pageForTest ().tempoBpm, 2));
+        }
+        {
+            // The overlay's knob drives the same handler through the main slider
+            // (MainComponentControls.cpp:1645-1653), so it inherits the mark - but it has
+            // its own gesture, and a drag there is a different pointer. The two edges are
+            // wired separately for exactly that reason.
+            SelfTestAccess::openPerfView (*mc);
+            const int depth = SelfTestAccess::undoDepth (*mc);
+            const double held = mc->pageForTest ().tempoBpm;
+            const double step = held > 200.0 ? -4.0 : 4.0;
+            SelfTestAccess::perfBeginTempoDrag (*mc);
+            for (int i = 1; i <= 4; ++i)
+                SelfTestAccess::perfSetTempo (*mc, held + step * (double) i);
+            SelfTestAccess::perfEndTempoDrag (*mc);
+            check (SelfTestAccess::undoDepth (*mc) == depth + 1
+                       && std::abs (mc->pageForTest ().tempoBpm - (held + step * 4.0)) < 1e-6,
+                   "U7g the performance view's tempo drag is one step too",
+                   juce::String (SelfTestAccess::undoDepth (*mc) - depth)
+                       + " step(s) for four ticks, page at "
+                       + juce::String (mc->pageForTest ().tempoBpm, 2) + " (wanted "
+                       + juce::String (held + step * 4.0, 2) + ")");
+            SelfTestAccess::closePerfView (*mc);
+        }
     }
 }

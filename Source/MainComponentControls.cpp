@@ -1646,6 +1646,12 @@ void MainComponent::showPerformanceView()
     {
         tempoSlider.setValue (bpm, juce::sendNotificationSync);
     };
+    // U7g: the overlay's knob drives the same handler through the same slider, so
+    // it needs the same two edges - one drag, one undo step. The sendNotificationSync
+    // above is deliberate: this is the user turning a knob, not a builder choosing
+    // for them, which is the line U7f drew.
+    perfView.onTempoDragBegin = [this] { beginEdit ("Tempo"); };
+    perfView.onTempoDragEnd   = [this] { endEdit(); };
     perfView.onGroupMuteSolo = [this] (int i, bool muted, bool solo)
     {
         editGroupMuteSolo (i, muted, solo);
@@ -2800,14 +2806,34 @@ void MainComponent::buildMaterialTabs()
     tempoSlider.setValue (120.0, juce::dontSendNotification);
     tempoSlider.setName ("tempoSlider");
     tempoSlider.setTooltip (upic::sequence_transport::tempoTooltip());
+    // U7g: the page's tempo is document state - the codec saves it
+    // (PageCodec.h:61) and the exporter reads it (MainComponentExport.cpp:310) -
+    // but the audio path never does, so this handler needs a mark and no publish.
+    // Before it had neither: turning the knob moved the page and left the document
+    // looking saved, so the change could not be undone and raised no save prompt.
+    // The guard is the other half of the row. A command commits on the handler's
+    // word, not on a comparison of what it captured (CommandDispatcher.h:87-91),
+    // so a tick landing on the tempo the page already holds would still be a
+    // labelled step - the fault U7f named, arriving here by a different door.
     tempoSlider.onValueChange = [this]
     {
+        runEdit ("Tempo", [this]
         {
-            const juce::ScopedLock sl (dataLock);
-            curPage().tempoBpm = (double) tempoSlider.getValue();
-        }
+            const double bpm = (double) tempoSlider.getValue();
+            {
+                const juce::ScopedLock sl (dataLock);
+                if (std::abs (curPage().tempoBpm - bpm) < 1e-6) return;
+                curPage().tempoBpm = bpm;
+            }
+            markModelChanged();
+        });
         refreshBoxes();
     };
+    // A drag is one edit: its ticks join the command the gesture opened, the shape
+    // pmFeedbackSlider uses above. The tempo's own interval is 1 BPM, so the
+    // tolerance in the guard is far under a real step and far over the noise.
+    tempoSlider.onDragStart = [this] { beginEdit ("Tempo"); };
+    tempoSlider.onDragEnd   = [this] { endEdit(); };
 }
 
 void MainComponent::buildPmControls()

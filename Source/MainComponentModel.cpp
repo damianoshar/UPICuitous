@@ -261,6 +261,12 @@ void MainComponent::refreshBoxes()
         pageBox.addItem("Page " + juce::String((int)i + 1) + "  (" + juce::String(pages[i].arcs.size()) + " arcs)", (int)i + 1);
     pageBox.setSelectedId(currentPage + 1, juce::dontSendNotification);
     durSlider.setValue(curPage().durationSec, juce::dontSendNotification);
+    // U7g: the tempo knob joins the duration knob's read-back. It is a per-page field
+    // that only the page selector used to sync (MainComponent.cpp:1456), so loading a
+    // piece or undoing a tempo step left the knob showing a tempo the page did not
+    // hold - and after this unit's mark, that stale value is one click away from being
+    // taken as an edit. Silent like the line above it: a read-back is not the user.
+    tempoSlider.setValue(curPage().tempoBpm, juce::dontSendNotification);
 
     // v1.33: the page's four frequency spaces
     for (int i = 0; i < 4; ++i)

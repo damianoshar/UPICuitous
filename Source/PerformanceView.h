@@ -61,6 +61,10 @@ public:
     std::function<void (bool)> onScrubToggle;
     std::function<void (bool)> onReverseToggle;
     std::function<void (double bpm)> onTempoChange;
+    // U7g: the tempo knob is document state on this side too, so the app needs the
+    // gesture's edges to make a drag one edit rather than one step per tick - the
+    // same shape onGroupLevelsBegin/End give the group knobs below.
+    std::function<void()> onTempoDragBegin, onTempoDragEnd;
     std::function<void (bool)> onLoopToggle;
     std::function<void()> onSequenceRecord, onSequencePlay, onSequenceLoop;
     std::function<void()> onClose;
@@ -147,6 +151,8 @@ public:
         {
             if (onTempoChange) onTempoChange (tempoSlider.getValue());
         };
+        tempoSlider.onDragStart = [this] { if (onTempoDragBegin) onTempoDragBegin(); };
+        tempoSlider.onDragEnd   = [this] { if (onTempoDragEnd) onTempoDragEnd(); };
         themeSlider (tempoSlider);
         addAndMakeVisible (tempoSlider);
 
