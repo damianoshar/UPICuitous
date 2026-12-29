@@ -7760,6 +7760,24 @@ public:
                    && (*folded)[1].pitch == guerrero::QuarterTonePitch::fromHz (220.0)
                    && (*folded)[2].startTime == (*folded)[1].startTime,
                "cantor preserves overlapping score spans from a backward diagonal segment");
+        check (panel.setParameterList ("cantorInitiator", {"0,0.25", "0.5,1", "1,0.5"})
+                   && panel.setParameterChoice ("cantorGeneratorSource", "initiator")
+                   && panel.setParameterChoice ("cantorFit", "positive")
+                   && panel.setParameterList ("cantorDynamicsInitiator", {"0,0.2", "0.5,0.5", "1,0.75"})
+                   && panel.setParameterChoice ("cantorDynamicsGeneratorSource", "initiator")
+                   && panel.setParameterChoice ("cantorDynamicsFit", "rectangle")
+                   && panel.setParameterBoolean ("cantorDynamicsLayer", true)
+                   && panel.setParameterNumber ("cantorTerminalDuration", 0.5)
+                   && panel.setParameterBoolean ("cantorAppendTerminal", true),
+               "cantor can reuse both initiating curves and append a final note");
+        const auto* selfSubstituted = panel.previewEvents();
+        check (selfSubstituted != nullptr && selfSubstituted->size() == 5
+                   && (*selfSubstituted)[2].pitch == guerrero::QuarterTonePitch::fromHz (220.0 * std::sqrt (2.0))
+                   && selfSubstituted->back().startTime == guerrero::RationalBeatTime (4, 1)
+                   && selfSubstituted->back().duration == guerrero::RationalBeatTime (1, 2)
+                   && selfSubstituted->back().pitch == (*selfSubstituted)[2].pitch
+                   && std::abs (selfSubstituted->back().dynamics - 0.6) < 1e-9,
+               "cantor appends the endpoint pitch and final dynamics after the generated span");
 
         auto cantorCapture = std::make_unique<GeneratorLabPanel>();
         cantorCapture->selectGenerator ("cantor-set");

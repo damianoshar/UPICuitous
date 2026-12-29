@@ -3791,6 +3791,8 @@ void GeneratorLabPanel::rebuildForGenerator()
                     || spec.key == "lsystemFitXExtent" || spec.key == "lsystemMinY"
                     || spec.key == "lsystemMaxY" || spec.key == "lsystemMinZ" || spec.key == "lsystemMaxZ")
                     interval = 0.001;
+                if (spec.key == "cantorTerminalDuration")
+                    interval = 0.001;
                 if (spec.key == "chaosCloudScale" || spec.key.compare (0, 8, "chaosDiv") == 0)
                     interval = 0.01;
                 if (spec.key.compare (0, 7, "bulbMin") == 0 || spec.key.compare (0, 7, "bulbMax") == 0)
@@ -4500,6 +4502,8 @@ void GeneratorLabPanel::captureCantorCurve (const std::string& key)
     const juce::ScopedValueSetter<bool> guard (suppressPreview, true);
     setParameterList (key, splitListItems (juce::String (text), ';'), false);
     setParameterChoice ("cantorMode", "curves", false);
+    if (generator)
+        setParameterChoice (dynamics ? "cantorDynamicsGeneratorSource" : "cantorGeneratorSource", "separate", false);
     if (dynamics)
         setParameterBoolean ("cantorDynamicsLayer", true, false);
     refreshPreviewNow();
