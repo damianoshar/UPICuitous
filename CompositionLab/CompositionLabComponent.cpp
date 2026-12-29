@@ -1210,8 +1210,20 @@ CompositionLabComponent::CompositionLabComponent()
     pasteScoreButton.setTooltip ("Paste at the chosen voice and slot");
     pasteModifyButton.setTooltip ("Transpose, scale, reverse in time or invert the copied events while pasting");
     loadScoreClipboardButton.setTooltip ("Stage notes from a saved Lab composition or handoff");
-    loadScoreClipboardButton.onClick = [this] { chooseScoreClipboardFile(); };
+    loadScoreClipboardButton.onClick = [this] { chooseScoreClipboardFile (false); };
     addLab (loadScoreClipboardButton);
+    saveScoreClipboardButton.setEnabled (false);
+    saveScoreClipboardButton.setTooltip ("Save the staged score events as a Lab handoff file");
+    saveScoreClipboardButton.onClick = [this] { chooseScoreClipboardFile (true); };
+    addLab (saveScoreClipboardButton);
+    clearScoreClipboardButton.setEnabled (false);
+    clearScoreClipboardButton.setTooltip ("Release the staged score events");
+    clearScoreClipboardButton.onClick = [this]
+    {
+        setScoreClipboard ({});
+        status.setText ("Cleared the score copy.", juce::dontSendNotification);
+    };
+    addLab (clearScoreClipboardButton);
     copyScoreButton.onClick = [this] { copyScoreSelection(); };
     pasteScoreButton.onClick = [this]
     {
@@ -4214,20 +4226,59 @@ void CompositionLabComponent::setScoreClipboard (std::vector<guerrero::MusicalEv
 {
     copiedScoreEvents = std::move (events);
     ++scoreClipboardRevision;
-    pasteScoreButton.setEnabled (! copiedScoreEvents.empty());
-    pasteModifyButton.setEnabled (! copiedScoreEvents.empty());
+    const auto hasCopy = ! copiedScoreEvents.empty();
+    pasteScoreButton.setEnabled (hasCopy);
+    pasteModifyButton.setEnabled (hasCopy);
+    saveScoreClipboardButton.setEnabled (hasCopy);
+    clearScoreClipboardButton.setEnabled (hasCopy);
 }
 
-void CompositionLabComponent::chooseScoreClipboardFile()
+void CompositionLabComponent::chooseScoreClipboardFile (bool save)
 {
-    fileChooser = std::make_unique<juce::FileChooser> ("Load score events for pasting", juce::File(), "*.json");
+    if (save && copiedScoreEvents.empty())
+        return;
+    fileChooser = std::make_unique<juce::FileChooser> (
+        save ? "Save score copy for pasting" : "Load score events for pasting", juce::File(), "*.json");
     const auto safe = juce::Component::SafePointer<CompositionLabComponent> (this);
-    fileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
-        [safe] (const juce::FileChooser& chooser)
+    const auto chooserMode = save ? juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::warnAboutOverwriting
+                                  : juce::FileBrowserComponent::openMode;
+    fileChooser->launchAsync (chooserMode | juce::FileBrowserComponent::canSelectFiles,
+        [safe, save, revision = scoreClipboardRevision] (const juce::FileChooser& chooser)
         {
-            if (safe != nullptr && chooser.getResult() != juce::File())
+            if (safe == nullptr || chooser.getResult() == juce::File())
+                return;
+            if (! save)
                 safe->loadScoreClipboard (chooser.getResult());
+            else if (safe->scoreClipboardRevision == revision)
+                safe->saveScoreClipboard (chooser.getResult());
+            else
+                safe->status.setText ("The score copy changed while choosing a file.", juce::dontSendNotification);
         });
+}
+
+bool CompositionLabComponent::saveScoreClipboard (const juce::File& file)
+{
+    if (copiedScoreEvents.empty())
+        return false;
+    guerrero::Composition handoff;
+    handoff.name = "Score copy";
+    handoff.events = copiedScoreEvents;
+    guerrero::EventId id = 1;
+    for (auto& event : handoff.events)
+    {
+        event.id = id++;
+        event.sourceCurveId = guerrero::kInvalidId;
+        event.rhythmicProvenance.reset();
+    }
+    const auto saved = guerrero::saveComposition (handoff);
+    if (! saved.success || ! file.replaceWithText (juce::String (saved.text)))
+    {
+        status.setText ("Could not save score copy. " + (saved.success ? file.getFileName() : juce::String (saved.error)),
+                        juce::dontSendNotification);
+        return false;
+    }
+    status.setText ("Saved score copy to " + file.getFileName() + ".", juce::dontSendNotification);
+    return true;
 }
 
 bool CompositionLabComponent::loadScoreClipboard (const juce::File& file)
@@ -4256,7 +4307,8 @@ bool CompositionLabComponent::loadScoreClipboard (const juce::File& file)
         return fail ("The file must contain at least one event and fit within one score layer.");
     first.reserve (count);
     first.insert (first.end(), std::make_move_iterator (second.begin()), std::make_move_iterator (second.end()));
-    sortClipboardEvents (first);    setScoreClipboard (std::move (first));
+    sortClipboardEvents (first);
+    setScoreClipboard (std::move (first));
     status.setText ("Loaded " + juce::String ((int) count) + " events for pasting from " + file.getFileName() + ".",
                     juce::dontSendNotification);
     return true;
@@ -5352,6 +5404,8 @@ void CompositionLabComponent::resized()
             repeatNotesButton.setBounds (row.take (119, false));
             insertSlotButton.setBounds (row.take (104, false));
             loadScoreClipboardButton.setBounds (row.take (116, false));
+            saveScoreClipboardButton.setBounds (row.take (100, false));
+            clearScoreClipboardButton.setBounds (row.take (95, false));
             copyScoreButton.setBounds (row.take (58, false));
             pasteScoreButton.setBounds (row.take (63, false));
             pasteModifyButton.setBounds (row.take (115, false));

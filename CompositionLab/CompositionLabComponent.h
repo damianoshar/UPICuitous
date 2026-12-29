@@ -250,6 +250,7 @@ public:
     bool setDensityTargetsForTest (const juce::String& text) { return setDensityTargets (text); }
     juce::String densityComparisonForTest() const { return densityComparison(); }
     bool loadScoreClipboardForTest (const juce::File& file) { return loadScoreClipboard (file); }
+    bool saveScoreClipboardForTest (const juce::File& file) { return saveScoreClipboard (file); }
     bool copyScoreSelectionForTest() { return copyScoreSelection(); }
     bool pasteScoreAtSlotForTest (guerrero::VoiceId voice, std::uint32_t slot,
                                   std::optional<int> pitch = {}, guerrero::RationalBeatTime scale = {1, 1},
@@ -433,8 +434,9 @@ private:
     bool copyScoreSelection();
     void setScoreClipboard (std::vector<guerrero::MusicalEvent> events);
     std::vector<guerrero::MusicalEvent> selectedScoreEvents() const;
-    void chooseScoreClipboardFile();
+    void chooseScoreClipboardFile (bool save);
     bool loadScoreClipboard (const juce::File& file);
+    bool saveScoreClipboard (const juce::File& file);
     void showPasteModify();
     bool pasteScoreAtSlot (guerrero::VoiceId voice, std::uint32_t slot,
                            std::optional<int> pitch, guerrero::RationalBeatTime scale = {1, 1},
@@ -514,6 +516,8 @@ private:
     juce::TextButton densityMapButton {"Density map..."};
     juce::TextButton insertSlotButton {"Insert note..."};
     juce::TextButton loadScoreClipboardButton {"Load for paste..."};
+    juce::TextButton saveScoreClipboardButton {"Save copy..."};
+    juce::TextButton clearScoreClipboardButton {"Clear copy"};
     juce::TextButton copyScoreButton {"Copy"};
     juce::TextButton pasteScoreButton {"Paste"};
     juce::TextButton pasteModifyButton {"Paste modify..."};

@@ -8235,7 +8235,29 @@ public:
                       && document.undoCount() == priorUndoCount
                       && document.composition().events.size() == 3 && handoffOk;
 
-            ok = ok && lab->pasteScoreAtSlotForTest (8, 25, 72)
+            auto* clearCopy = findLabButton (*lab, "Clear copy");
+            auto* saveCopy = findLabButton (*lab, "Save copy...");
+            bool saveCopyOk = ok && clearCopy != nullptr && clearCopy->isEnabled()
+                && saveCopy != nullptr && saveCopy->isEnabled()
+                && lab->saveScoreClipboardForTest (file);
+            if (saveCopyOk)
+            {
+                const auto portable = guerrero::loadComposition (file.loadFileAsString().toStdString());
+                saveCopyOk = portable.success && portable.composition.events.size() == 4
+                    && portable.composition.secondLayer.empty()
+                    && portable.composition.events[0].chord.size() == 2
+                    && portable.composition.events[1].isRest()
+                    && portable.composition.events[2].isGraceNote()
+                    && portable.composition.events[0].id != portable.composition.events[2].id;
+                clearCopy->onClick();
+                saveCopyOk = saveCopyOk && ! clearCopy->isEnabled() && ! saveCopy->isEnabled()
+                    && ! lab->pasteScoreAtSlotForTest (8, 25) && ! lab->saveScoreClipboardForTest (file)
+                    && lab->loadScoreClipboardForTest (file) && clearCopy->isEnabled() && saveCopy->isEnabled()
+                    && document.identity() == beforeLoad && document.undoCount() == priorUndoCount;
+            }
+            if (! saveCopyOk)
+                std::cout << "FAIL score copy save, release or reopen\n";
+            ok = ok && saveCopyOk && lab->pasteScoreAtSlotForTest (8, 25, 72)
                  && document.undoCount() == priorUndoCount + 1
                  && lab->pasteScoreAtSlotForTest (8, 41)
                  && document.undoCount() == priorUndoCount + 2;
