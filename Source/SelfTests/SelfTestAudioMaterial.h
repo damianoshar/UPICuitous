@@ -415,6 +415,16 @@ void upic::runMaterialChecks (upic::SelfTest& t)
                "U7l a piece that omits the slot gives it the Ref of the arc that plays it",
                "slot " + juce::String (slot, 2) + " (wanted 220.00), arc " + juce::String (arc, 2));
 
+        // U7l's third assertion, the one the booking left for a message door
+        // (the door is SelfTestAccess::flashMessage). An inherited Ref leaves
+        // the arc and its material agreeing, so the load says nothing. A slot
+        // that landed on the app default instead is counted as an arc that
+        // "had a Ref of its own", and that count was the only tell that the
+        // file's number was being thrown away.
+        check (! SelfTestAccess::flashMessage (mc).contains ("Ref of its own"),
+               "U7l the load that inherits says nothing about adjusted Refs",
+               "flash [" + SelfTestAccess::flashMessage (mc) + "]");
+
         // The same load, seen from the writer: the inherited Ref is the model's number now, so
         // it travels back out (H7 - the thing that changes the sound is in the file).
         // The written piece is bound to a local first: the condition's own temporary dies when
