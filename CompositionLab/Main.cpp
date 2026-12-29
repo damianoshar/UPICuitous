@@ -3638,6 +3638,34 @@ public:
             }, 12345);
             ok = ok && replay.success && replay.provenance.outputHash == frozen;
 
+            auto grace = source.events.front();
+            grace.startTime = {3, 2};
+            grace.duration = {0};
+            grace.notationFlags |= guerrero::MusicalEvent::kFlagGraceNote;
+            grace.chord.clear();
+            std::string graceGraft;
+            const auto captureGrace = LSystemGenerator::captureScoreGraft ({source.events.front(), grace}, graceGraft);
+            guerrero::generator::GeneratorParams graceRecipe {
+                {"rules", GeneratorParam::makeText ("")}, {"axiom", GeneratorParam::makeText ("B")},
+                {"graftB", GeneratorParam::makeText (graceGraft)}};
+            const auto gracePassage = LSystemGenerator().generate (graceRecipe, 12345);
+            const bool capturedGrace = captureGrace.empty() && gracePassage.success
+                && gracePassage.material.events.size() == 2
+                && gracePassage.material.events.front().duration == RationalBeatTime (4)
+                && gracePassage.material.events.back().startTime == RationalBeatTime (4)
+                && gracePassage.material.events.back().duration == RationalBeatTime (0)
+                && gracePassage.material.events.back().isGraceNote()
+                && gracePassage.material.events.back().flavour == grace.flavour;
+            const auto captureSingleGrace = LSystemGenerator::captureScoreGraft ({grace}, graceGraft);
+            graceRecipe["graftB"] = GeneratorParam::makeText (graceGraft);
+            const auto singleGrace = LSystemGenerator().generate (graceRecipe, 12345);
+            const bool singleGraceOk = captureSingleGrace.empty() && singleGrace.success
+                && singleGrace.material.events.size() == 1 && singleGrace.material.events.front().isGraceNote()
+                && singleGrace.material.events.front().startTime == RationalBeatTime (0);
+            if (! capturedGrace || ! singleGraceOk)
+                std::cout << "FAIL score graft grace-note timing\n";
+            ok = ok && capturedGrace && singleGraceOk;
+
             auto triad = source.events.front();
             triad.chord.push_back ({72});
             std::string triadText;
