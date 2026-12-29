@@ -500,6 +500,15 @@ public:
                 && multiScore.material.events[1].voiceId == 11 && multiScore.material.events[1].pitch->value == 72
                 && multiScore.material.events[3].chord.size() == 1
                 && multiScore.material.events[3].chord.front().value == 84;
+            auto colouredParams = brownianParams;
+            colouredParams["material"] = GeneratorParam::makeInteger (17);
+            colouredParams["brownianVoiceMaterials"] = GeneratorParam::makeText ("7,0");
+            const auto coloured = brownian (colouredParams);
+            brownianOk = brownianOk && coloured.success && coloured.material.events.size() == 4
+                && std::all_of (coloured.material.events.begin(), coloured.material.events.end(), [] (const auto& event)
+                               { return event.materialId == (event.voiceId == 7 ? 0u : 17u); });
+            colouredParams["brownianVoiceMaterials"] = GeneratorParam::makeText ("7,0; 7,1");
+            brownianOk = brownianOk && ! brownian (colouredParams).success;
             brownianParams["brownianReading"] = GeneratorParam::makeText ("object");
             brownianParams["brownianSigma"] = GeneratorParam::makeNumber (0.25);
             const auto multiObject = brownian (brownianParams);
@@ -550,7 +559,8 @@ public:
                 brownianOk = false;
             }
             const bool multiVoice = panel.setParameterList (
-                "brownianAnchors", {"7,0,0,0", "11,0,2,0", "7,1,1,1", "11,1,3,1"});
+                "brownianAnchors", {"7,0,0,0", "11,0,2,0", "7,1,1,1", "11,1,3,1"})
+                && panel.setParameterList ("brownianVoiceMaterials", {"7,12", "11,34"});
             const auto multiHash = panel.previewHashForTest();
             const bool transferred = multiVoice && panel.openObjectForTest();
             auto& station = lab->stationPanelForTest();
@@ -558,11 +568,12 @@ public:
             const auto* projected = station.previewEvents();
             const bool voiceTransfer = transferred && projected != nullptr && projected->size() == 66
                 && std::count_if (projected->begin(), projected->end(),
-                                  [] (const auto& event) { return event.voiceId == 7; }) == 33
+                                  [] (const auto& event) { return event.voiceId == 7 && event.materialId == 12; }) == 33
                 && std::count_if (projected->begin(), projected->end(),
-                                  [] (const auto& event) { return event.voiceId == 11; }) == 33;
+                                  [] (const auto& event) { return event.voiceId == 11 && event.materialId == 34; }) == 33;
             const bool multiplePathsSaved = panel.saveGeneratorSettingsForTest (brownianRecipe.getFile())
                 && panel.setParameterList ("brownianAnchors", {"0,0,0", "1,1,1"})
+                && panel.setParameterList ("brownianVoiceMaterials", {})
                 && panel.loadGeneratorSettingsForTest (brownianRecipe.getFile())
                 && panel.previewHashForTest() == multiHash;
             if (! voiceTransfer || ! multiplePathsSaved)
@@ -579,6 +590,10 @@ public:
             const auto sentHash = panel.previewHashForTest();
             const auto* spatialPreview = panel.previewEvents();
             const auto previewCount = spatialPreview != nullptr ? spatialPreview->size() : 0;
+            const bool previewMaterials = previewCount > 0
+                && std::all_of (spatialPreview->begin(), spatialPreview->end(), [] (const auto& event)
+                               { return (event.voiceId == 7 && event.materialId == 12)
+                                     || (event.voiceId == 11 && event.materialId == 34); });
             panel.sendToDocumentForTest();
             const auto savedBrownian = guerrero::saveComposition (brownianDocument.composition());
             auto loadedBrownian = savedBrownian.success ? guerrero::loadComposition (savedBrownian.text)
@@ -588,7 +603,7 @@ public:
                 && passages.front().recipe.params.at ("brownianAxisOrder").text == "zxy";
             GeneratorLabPanel replay;
             replay.setComposition (&loadedBrownian.composition);
-            if (! spatialReading || previewCount == 0 || ! loadedBrownian.success
+            if (! spatialReading || ! previewMaterials || ! loadedBrownian.success
                 || loadedBrownian.composition.events.size() != previewCount
                 || ! savedAxes || ! replay.replayPassageForTest (0) || replay.previewHashForTest() != sentHash)
             {
@@ -603,6 +618,7 @@ public:
             source.startTime = {5, 1};
             source.duration = {1, 4};
             source.pitch = guerrero::QuarterTonePitch {61};
+            source.materialId = 29;
             source.chord = {{65}};
             source.dynamics = 0.25;
             sourceNotes.events.push_back (source);
@@ -627,16 +643,24 @@ public:
                 const auto anchors = panel.getParameterListForTest ("brownianAnchors");
                 const auto* shape = panel.preview();
                 captureOk = anchors == juce::StringArray {"205,0,61,0.25", "205,0,65,0.25", "205,0.25,67,0.75"}
+                    && panel.getParameterListForTest ("brownianVoiceMaterials") == juce::StringArray {"205,29"}
                     && shape != nullptr && shape->objectPoints.size() == 3
                     && shape->objectVoices == std::vector<guerrero::VoiceId> {205, 205, 205}
+                    && shape->objectMaterials == std::vector<guerrero::MaterialId> {29, 29, 29}
                     && brownianDocument.identity() == priorScore && lab->selectEventInScoreForTest (true, 0);
                 fromScore->onClick();
                 captureOk = captureOk && panel.statusTextForTest().contains ("at least two points")
-                    && panel.getParameterListForTest ("brownianAnchors") == anchors;
+                    && panel.getParameterListForTest ("brownianAnchors") == anchors
+                    && panel.getParameterListForTest ("brownianVoiceMaterials") == juce::StringArray {"205,29"};
             }
             if (! captureOk)
                 std::cout << "FAIL Brownian score selection capture: " << panel.statusTextForTest() << '\n';
             brownianOk = brownianOk && captureOk;
+            std::string mixedModel, mixedMaterials = "205,29";
+            source.materialId = 30;
+            brownianOk = brownianOk && guerrero::generator::captureBrownianScorePaths (
+                {sourceNotes.events.front(), source}, mixedModel, &mixedMaterials).empty()
+                && ! mixedModel.empty() && mixedMaterials.empty();
             using namespace guerrero::geometry;
             std::vector<Point3> modelPath;
             for (int i = 0; i < 18; ++i)

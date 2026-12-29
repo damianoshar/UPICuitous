@@ -3717,15 +3717,16 @@ void GeneratorLabPanel::captureBrownianScoreModel()
 {
     const auto selected = getSelectedScoreEvents ? getSelectedScoreEvents()
                                                 : std::vector<guerrero::MusicalEvent> {};
-    std::string model;
-    const auto error = guerrero::generator::captureBrownianScorePaths (selected, model);
+    std::string model, materials;
+    const auto error = guerrero::generator::captureBrownianScorePaths (selected, model, &materials);
     if (! error.empty())
     {
         status.setText (juce::String (error), juce::dontSendNotification);
         return;
     }
 
-    if (setParameterList ("brownianAnchors", splitListItems (juce::String (model), ';'), false))
+    if (setParameterList ("brownianAnchors", splitListItems (juce::String (model), ';'), false)
+        && setParameterList ("brownianVoiceMaterials", splitListItems (juce::String (materials), ';'), false))
         refreshPreviewNow();
 }
 
