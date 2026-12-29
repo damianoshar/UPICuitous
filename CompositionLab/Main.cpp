@@ -722,6 +722,60 @@ public:
             if (! modelFilesOk)
                 std::cout << "FAIL Brownian 3D model file workflow: " << panel.statusTextForTest() << '\n';
             brownianOk = brownianOk && modelFilesOk;
+            auto* drawPath = findLabButton (panel, "Draw path...");
+            bool drawingOk = drawPath != nullptr;
+            for (const bool append : {true, false})
+            {
+                if (! drawingOk || ! panel.setParameterNumber ("voice", append ? 7 : 9))
+                {
+                    drawingOk = false;
+                    break;
+                }
+                drawPath->onClick();
+                auto* dialog = dynamic_cast<juce::DialogWindow*> (
+                    juce::ModalComponentManager::getInstance()->getModalComponent (0));
+                if (dialog == nullptr || dialog->getName() != "Draw Brownian path")
+                {
+                    drawingOk = false;
+                    break;
+                }
+                auto& editor = *dialog->getContentComponent();
+                auto* commit = findLabButton (editor, append ? "Append points" : "Replace model");
+                auto* undoPoint = findLabButton (editor, "Undo point");
+                const auto click = [&editor] (juce::Point<float> pos)
+                {
+                    const auto time = juce::Time::getCurrentTime();
+                    const auto mouse = juce::Desktop::getInstance().getMainMouseSource();
+                    editor.mouseDown ({mouse, pos, juce::ModifierKeys::leftButtonModifier,
+                                       1, 0, 0, 0, 0, &editor, &editor, time, pos, time, 1, false});
+                };
+                drawingOk = commit != nullptr && undoPoint != nullptr && ! commit->isEnabled();
+                if (drawingOk)
+                {
+                    click ({100, 110});
+                    click ({200, 150});
+                    drawingOk = commit->isEnabled() && undoPoint->isEnabled();
+                    undoPoint->onClick();
+                    drawingOk = drawingOk && ! commit->isEnabled();
+                    click ({280, 210});
+                    commit->onClick();
+                    const auto* pathPreview = panel.preview();
+                    const auto expected = append ? modelPath.size() + 2 : 2;
+                    drawingOk = drawingOk && pathPreview != nullptr && pathPreview->objectPoints.size() == expected
+                        && pathPreview->objectVoices == std::vector<guerrero::VoiceId> (expected, append ? 7 : 9)
+                        && pathPreview->objectPoints[expected - 2].x < pathPreview->objectPoints.back().x
+                        && pathPreview->objectPoints[expected - 2].y > pathPreview->objectPoints.back().y
+                        && brownianDocument.identity() == priorScore;
+                }
+                if (juce::ModalComponentManager::getInstance()->getModalComponent (0) == dialog)
+                {
+                    drawingOk = false;
+                    dialog->exitModalState (0);
+                }
+            }
+            if (! drawingOk)
+                std::cout << "FAIL drawing Brownian model points\n";
+            brownianOk = brownianOk && drawingOk;
             if (! brownianOk)
                 ++failures;
             std::cout << (brownianOk ? "3D Brownian: score and file model input, independent paths, readings, replay and Station transfer"

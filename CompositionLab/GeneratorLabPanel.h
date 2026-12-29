@@ -174,6 +174,7 @@ private:
     bool storeCapturedGraft (size_t slot, const std::string& text);
     void captureScoreSeeds();
     void captureBrownianScoreModel();
+    void showBrownianPathEditor();
     void chooseBrownianModel();
     bool loadBrownianModel (const juce::File& file);
     bool seeGraft (size_t slot);
@@ -283,6 +284,7 @@ private:
     juce::TextButton undoTerritoryEditButton {"Undo territory edit"};
     juce::TextButton openObjectButton {"Open in 3D Station"};
     juce::TextButton brownianModelFileButton {"From 3D file..."};
+    juce::TextButton drawBrownianPathButton {"Draw path..."};
     juce::TextButton resetMandelbulbButton {"3D defaults"};
     juce::TextButton elementsButton {"Periodic table..."};
     juce::TextButton spectrumButton {"Spectrum..."};

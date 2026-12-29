@@ -1580,6 +1580,119 @@ private:
     juce::Label generationLabel;
 };
 
+class BrownianPathEditor final : public juce::Component
+{
+public:
+    using Points = std::vector<guerrero::geometry::Point3>;
+
+    BrownianPathEditor (guerrero::VoiceId voice, std::function<juce::String (const Points&, bool)> apply)
+    {
+        setName ("Brownian model plot");
+        span.setValue (1.0);
+        summary.setText ("Voice " + juce::String (voice) + " · Click to add points in order",
+                         juce::dontSendNotification);
+        undo.onClick = [this]
+        {
+            if (! points.empty())
+                points.pop_back();
+            updateButtons();
+        };
+        const auto commit = [this, apply = std::move (apply)] (bool appendToModel)
+        {
+            if (points.size() < 2)
+                return;
+            const auto error = apply (points, appendToModel);
+            if (error.isNotEmpty())
+                summary.setText (error, juce::dontSendNotification);
+            else if (auto* dialog = findParentComponentOfClass<juce::DialogWindow>())
+                dialog->exitModalState (0);
+        };
+        replace.onClick = [commit] { commit (false); };
+        append.onClick = [commit] { commit (true); };
+        span.onValueChanged = [this] { repaint(); };
+        for (auto* control : std::initializer_list<juce::Component*> {&span, &z, &summary, &undo, &replace, &append})
+            addAndMakeVisible (*control);
+        updateButtons();
+    }
+
+    void resized() override
+    {
+        auto area = getLocalBounds().reduced (12);
+        summary.setBounds (area.removeFromTop (26));
+        auto inputs = area.removeFromTop (28);
+        span.setBounds (inputs.removeFromLeft (212));
+        z.setBounds (inputs.removeFromLeft (190));
+        auto actions = area.removeFromBottom (28);
+        undo.setBounds (actions.removeFromLeft (116).reduced (2, 0));
+        append.setBounds (actions.removeFromRight (128).reduced (2, 0));
+        replace.setBounds (actions.removeFromRight (128).reduced (2, 0));
+        plot = area.reduced (16, 10).withTrimmedBottom (18).toFloat();
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        g.fillAll (compositionlab::ui::labPanelColour());
+        g.setColour (juce::Colour (0xff0b0d11));
+        g.fillRect (plot);
+        g.setColour (compositionlab::ui::labOutlineColour());
+        for (int i = 0; i <= 4; ++i)
+        {
+            const auto x = plot.getX() + i * plot.getWidth() / 4;
+            const auto y = plot.getY() + i * plot.getHeight() / 4;
+            g.drawVerticalLine ((int) x, plot.getY(), plot.getBottom());
+            g.drawHorizontalLine ((int) y, plot.getX(), plot.getRight());
+        }
+        g.setColour (juce::Colour (0xffcbd3e1));
+        g.drawText ("Y", plot.toNearestInt().translated (-14, 0).withWidth (12).withHeight (18),
+                    juce::Justification::centred);
+        g.drawText ("X", plot.toNearestInt().withY ((int) plot.getBottom()).withHeight (18),
+                    juce::Justification::centredRight);
+        g.setColour (juce::Colour (0xffa4cdee));
+        juce::Graphics::ScopedSaveState clip (g);
+        g.reduceClipRegion (plot.expanded (4).toNearestInt());
+        juce::Point<float> previous;
+        bool havePrevious = false;
+        for (const auto& point : points)
+        {
+            const auto x = plot.getX() + float (point.x / span.getValue()) * plot.getWidth();
+            const auto y = plot.getBottom() - float (point.y / span.getValue()) * plot.getHeight();
+            const juce::Point<float> current {x, y};
+            if (havePrevious)
+                g.drawLine ({previous, current}, 1.5f);
+            g.fillEllipse (x - 3.5f, y - 3.5f, 7.0f, 7.0f);
+            previous = current;
+            havePrevious = true;
+        }
+    }
+
+    void mouseDown (const juce::MouseEvent& event) override
+    {
+        if (! event.mods.isLeftButtonDown() || ! plot.contains (event.position)
+            || points.size() >= guerrero::geometry::kMaxPointCloudVertices || ! span.commit() || ! z.commit())
+            return;
+        const auto x = (double) (event.position.x - plot.getX()) / plot.getWidth() * span.getValue();
+        const auto y = (double) (plot.getBottom() - event.position.y) / plot.getHeight() * span.getValue();
+        points.push_back ({x, y, z.getValue()});
+        updateButtons();
+    }
+
+private:
+    void updateButtons()
+    {
+        undo.setEnabled (! points.empty());
+        replace.setEnabled (points.size() >= 2);
+        append.setEnabled (points.size() >= 2);
+        repaint();
+    }
+
+    compositionlab::ui::LabNumberField span {"XY span", 0.01, 10000.0, 0.1, 2, {}};
+    compositionlab::ui::LabNumberField z {"Z", -10000.0, 10000.0, 0.1, 2, {}};
+    juce::Label summary;
+    juce::TextButton undo {"Undo point"}, replace {"Replace model"}, append {"Append points"};
+    Points points;
+    juce::Rectangle<float> plot;
+};
+
 class ImageContourView final : public juce::Component
 {
 public:
@@ -2485,6 +2598,8 @@ GeneratorLabPanel::GeneratorLabPanel()
     brownianModelFileButton.onClick = [this] { chooseBrownianModel(); };
     brownianModelFileButton.setTooltip ("Import ordered XYZ coordinates as an editable Brownian model");
     addChildComponent (brownianModelFileButton);
+    drawBrownianPathButton.onClick = [this] { showBrownianPathEditor(); };
+    addChildComponent (drawBrownianPathButton);
     resetMandelbulbButton.onClick = [this] { resetMandelbulbSettings(); };
     resetMandelbulbButton.setTooltip ("Restore the Mandelbulb bounds, escape and sampling settings");
     addChildComponent (resetMandelbulbButton);
@@ -2882,6 +2997,7 @@ void GeneratorLabPanel::rebuildForGenerator()
     const bool imageContours = selectedId() == "image-contours";
     const bool brownian = selectedId() == "brownian-3d";
     brownianModelFileButton.setVisible (brownian);
+    drawBrownianPathButton.setVisible (brownian);
     const bool producesObjects = lSystem || imageContours || brownian
         || selectedId() == "fractal-scape" || selectedId() == "chaos-game";
     saveObjectButton.setVisible (producesObjects);
@@ -3396,9 +3512,10 @@ void GeneratorLabPanel::resized()
         {
             area.removeFromTop (4);
             auto modelRow = area.removeFromTop (26);
-            generatorSettingsButton.setBounds (modelRow.removeFromLeft (104));
-            modelRow.removeFromLeft (4);
-            brownianModelFileButton.setBounds (modelRow.removeFromLeft (136));
+            const auto width = juce::jlimit (0, 120, modelRow.getWidth() / 3);
+            generatorSettingsButton.setBounds (modelRow.removeFromLeft (width).withTrimmedRight (4));
+            drawBrownianPathButton.setBounds (modelRow.removeFromLeft (width).withTrimmedRight (4));
+            brownianModelFileButton.setBounds (modelRow.removeFromLeft (width));
         }
         area.removeFromTop (4);
     }
@@ -3728,6 +3845,42 @@ void GeneratorLabPanel::captureBrownianScoreModel()
     if (setParameterList ("brownianAnchors", splitListItems (juce::String (model), ';'), false)
         && setParameterList ("brownianVoiceMaterials", splitListItems (juce::String (materials), ';'), false))
         refreshPreviewNow();
+}
+
+void GeneratorLabPanel::showBrownianPathEditor()
+{
+    const auto voice = static_cast<guerrero::VoiceId> (collectParams().at ("voice").integer);
+    const auto safe = juce::Component::SafePointer<GeneratorLabPanel> (this);
+    auto editor = std::make_unique<BrownianPathEditor> (
+        voice, [safe, voice] (const BrownianPathEditor::Points& points, bool append) -> juce::String
+        {
+            if (safe == nullptr || safe->selectedId() != "brownian-3d")
+                return "Select 3D Brownian before applying the path.";
+            std::string model;
+            const auto error = guerrero::generator::captureBrownianPointCloud (points, model);
+            if (! error.empty())
+                return juce::String (error);
+            auto lines = append ? splitListItems (juce::String (safe->collectParams().at ("brownianAnchors").text), ';')
+                                : juce::StringArray {};
+            for (const auto& point : splitListItems (juce::String (model), ';'))
+                lines.add (juce::String (voice) + "," + point);
+            if ((size_t) lines.size() > guerrero::geometry::kMaxPointCloudVertices
+                || joinListItems (lines, ';').getNumBytesAsUTF8() > guerrero::generator::kMaxBrownianModelBytes)
+                return "The model exceeds its point or text limit.";
+            if (! safe->setParameterList ("brownianAnchors", lines, false))
+                return "The model points are unavailable.";
+            safe->refreshPreviewNow();
+            return {};
+        });
+    editor->setSize (480, 360);
+    juce::DialogWindow::LaunchOptions options;
+    options.content.setOwned (editor.release());
+    options.dialogTitle = "Draw Brownian path";
+    options.componentToCentreAround = this;
+    options.escapeKeyTriggersCloseButton = true;
+    options.useNativeTitleBar = true;
+    options.resizable = false;
+    options.launchAsync();
 }
 
 void GeneratorLabPanel::chooseBrownianModel()
