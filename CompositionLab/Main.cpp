@@ -8365,6 +8365,12 @@ private:
         const auto& selected = view.selectedEvents();
         const bool chordSelectable = selected.size() == 1 && selected.front().secondLayer
             && selected.front().id == overlay.id;
+        overlay.pitch = QuarterTonePitch {72};
+        const auto naturalOverlay = render();
+        const auto naturalBounds = view.eventBounds (0, true);
+        overlay.pitch = QuarterTonePitch {73};
+        const bool overlayAccidental = naturalBounds == view.eventBounds (0, true)
+            && ! matches (naturalOverlay, render());
 
         auto previewNote = overlay;
         previewNote.startTime = {5, 1};
@@ -8377,13 +8383,17 @@ private:
         const auto previewWithChord = render();
         preview.front().chord.clear();
         const auto previewWithoutChord = render();
+        preview.front().pitch = QuarterTonePitch {72};
+        const auto naturalPreview = render();
+        const bool previewAccidental = ! matches (previewWithoutChord, naturalPreview);
         preview.push_back (previewRest);
-        const bool previewRestVisible = ! matches (previewWithoutChord, render());
+        const bool previewRestVisible = ! matches (naturalPreview, render());
         view.setPreviewEvents (nullptr);
         const bool staffOverlaysOk = layerChordVisible && chordSelectable && previewRestVisible
+            && overlayAccidental && previewAccidental
             && ! matches (previewWithChord, previewWithoutChord);
         if (! staffOverlaysOk)
-            std::cout << "FAIL voice staff layer chord selection or preview chord/rest paint\n";
+            std::cout << "FAIL voice staff chord selection, accidentals or preview chord/rest paint\n";
         ok = ok && staffOverlaysOk;
         if (ok)
             std::cout << "Score layers: all " << std::size (cases)

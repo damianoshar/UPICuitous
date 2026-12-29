@@ -68,6 +68,35 @@ const char* accidentalText (int quarters)
     return signs[quarters + 3];
 }
 
+void drawStaffLedgerLines (juce::Graphics& g, int line, int bottomPitch,
+                           float x, float bottom, float gap)
+{
+    const auto clip = g.getClipBounds();
+    for (int ledger = bottomPitch - 2; ledger >= line; ledger -= 2)
+    {
+        const auto y = bottom - (float) (ledger - bottomPitch) * gap * 0.5f;
+        if (y >= (float) clip.getBottom())
+            break;
+        g.drawHorizontalLine ((int) y, x - 8.0f, x + 8.0f);
+    }
+    for (int ledger = bottomPitch + 10; ledger <= line; ledger += 2)
+    {
+        const auto y = bottom - (float) (ledger - bottomPitch) * gap * 0.5f;
+        if (y < (float) clip.getY())
+            break;
+        g.drawHorizontalLine ((int) y, x - 8.0f, x + 8.0f);
+    }
+}
+
+void drawStaffAccidental (juce::Graphics& g, int quarters, float x, float y)
+{
+    if (quarters == 0)
+        return;
+    g.setFont (juce::Font (juce::FontOptions (11.0f)));
+    g.drawText (accidentalText (quarters), (int) x - 16, (int) y - 7,
+                12, 14, juce::Justification::centredLeft, false);
+}
+
 juce::String noteName (int quarterTone, bool preferFlats)
 {
     const auto spelling = guerrero::spellQuarterTonePitch ({quarterTone}, preferFlats);
@@ -1349,9 +1378,15 @@ void ScoreView::drawStaffOverlayEvent (juce::Graphics& g, const guerrero::Musica
 
     const auto drawHead = [&] (guerrero::QuarterTonePitch pitch)
     {
-        const float y = staffY (pitch.value, (int) event.voiceId, event.prefersFlats());
-        g.drawEllipse (bounds.withCentre ({bounds.getCentreX(), y}).reduced (0.0f, 1.0f),
-                       strokeWidth);
+        const auto note = guerrero::spellQuarterTonePitch (pitch, event.prefersFlats());
+        const auto line = note.octave * 7 + note.step;
+        const auto bottom = staffBottomLine ((int) event.voiceId);
+        const auto gap = staffLineGap();
+        const auto x = bounds.getCentreX();
+        const auto y = bottom - (float) (line - staffBottomPitch()) * gap * 0.5f;
+        drawStaffLedgerLines (g, line, staffBottomPitch(), x, bottom, gap);
+        g.drawEllipse (bounds.withCentre ({x, y}).reduced (0.0f, 1.0f), strokeWidth);
+        drawStaffAccidental (g, note.accidentalQuarters, x, y);
     };
     drawHead (*event.pitch);
     for (const auto& pitch : event.chord)
@@ -1532,29 +1567,14 @@ void ScoreView::drawStaff (juce::Graphics& g) const
                 const float headY =
                     bottom - static_cast<float> (line - bottomPitch) * (gap * 0.5f);
 
-                if (line < bottomPitch)
-                    for (int l = bottomPitch - 2; l >= line; l -= 2)
-                        g.drawHorizontalLine (
-                            (int) (bottom - (float) (l - bottomPitch) * gap * 0.5f),
-                            x - 8.0f, x + 8.0f);
-                if (line > bottomPitch + 8)
-                    for (int l = bottomPitch + 10; l <= line; l += 2)
-                        g.drawHorizontalLine (
-                            (int) (bottom - (float) (l - bottomPitch) * gap * 0.5f),
-                            x - 8.0f, x + 8.0f);
-
                 g.setColour (colour);
+                drawStaffLedgerLines (g, line, bottomPitch, x, bottom, gap);
                 g.fillEllipse (x - 4.0f, headY - 2.5f, 9.0f, 5.0f);
                 if (! chordNote)
                     g.drawLine (x + 4.0f, headY, x + 4.0f,
                                 headY - gap * 2.6f, 1.2f);
 
-                if (note.accidentalQuarters != 0)
-                {
-                    g.setFont (juce::Font (juce::FontOptions (11.0f)));
-                    g.drawText (accidentalText (note.accidentalQuarters), (int) x - 16, (int) headY - 7,
-                                12, 14, juce::Justification::centredLeft, false);
-                }
+                drawStaffAccidental (g, note.accidentalQuarters, x, headY);
             };
 
             drawHead (event.pitch->value, false);
