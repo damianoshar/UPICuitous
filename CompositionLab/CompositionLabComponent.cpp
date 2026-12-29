@@ -4418,24 +4418,39 @@ void CompositionLabComponent::showDynamicsEditor()
     if (! hasComposition() || ! scoreView.hasSelection())
         return;
     constexpr std::array<double, 9> levels {0.05, 0.15, 0.25, 0.36, 0.50, 0.65, 0.77, 0.87, 0.96};
-    constexpr int removeRepeats = (int) levels.size() + 1;
+    constexpr int writtenOffset = (int) levels.size();
+    constexpr int removeRepeats = writtenOffset + (int) guerrero::kWrittenDynamicNames.size();
     juce::PopupMenu menu;
     for (size_t i = 0; i < levels.size(); ++i)
         menu.addItem ((int) i + 1, guerrero::dynamicMarkName (levels[i]));
+    menu.addItem (writtenOffset + 1, "ffff");
+    juce::PopupMenu accents;
+    for (size_t i = 2; i < guerrero::kWrittenDynamicNames.size(); ++i)
+        accents.addItem (writtenOffset + (int) i, guerrero::kWrittenDynamicNames[i]);
+    menu.addSubMenu ("Sforzando markings", accents);
     menu.addSeparator();
     menu.addItem (removeRepeats, "Hide repeated dynamics");
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&editDynamicsButton),
         [safe = juce::Component::SafePointer<CompositionLabComponent> (this), owner = document,
-         revision = document->revision(), selection = scoreView.selectedEvents(), levels, removeRepeats] (int item)
+         revision = document->revision(), selection = scoreView.selectedEvents(), levels, removeRepeats, writtenOffset] (int item)
         {
-            if (item != 0 && safe != nullptr && safe->document == owner && owner->revision() == revision
-                && safe->scoreView.selectedEvents() == selection)
-                safe->editSelectedDynamics (item == removeRepeats ? std::nullopt
-                    : std::optional<double> (levels[(size_t) item - 1]));
+            if (item == 0 || safe == nullptr || safe->document != owner || owner->revision() != revision
+                || safe->scoreView.selectedEvents() != selection)
+                return;
+            if (item == removeRepeats)
+                safe->editSelectedDynamics (std::nullopt);
+            else if (item <= writtenOffset)
+                safe->editSelectedDynamics (levels[(size_t) item - 1]);
+            else
+            {
+                const auto mark = static_cast<guerrero::WrittenDynamic> (item - writtenOffset);
+                safe->editSelectedDynamics (mark == guerrero::WrittenDynamic::Ffff ? std::optional<double> (1.0)
+                                                                                  : std::nullopt, mark);
+            }
         });
 }
 
-bool CompositionLabComponent::editSelectedDynamics (std::optional<double> level)
+bool CompositionLabComponent::editSelectedDynamics (std::optional<double> level, guerrero::WrittenDynamic written)
 {
     if (! hasComposition() || ! scoreView.hasSelection()
         || (level && ! (0.0 <= *level && *level <= 1.0)))
@@ -4449,9 +4464,11 @@ bool CompositionLabComponent::editSelectedDynamics (std::optional<double> level)
     {
         for (auto& event : events)
             if (event.pitch && ! event.isGraceNote() && ids.count (event.id) != 0
-                && (event.dynamics != *level || ! event.hasDynamicMark()))
+                && ((level && event.dynamics != *level) || ! event.hasDynamicMark() || event.writtenDynamic() != written))
             {
-                event.dynamics = *level;
+                if (level)
+                    event.dynamics = *level;
+                event.setWrittenDynamic (written);
                 event.notationFlags &= ~guerrero::MusicalEvent::kFlagHideDynamicMark;
                 ++changed;
             }
@@ -4462,7 +4479,8 @@ bool CompositionLabComponent::editSelectedDynamics (std::optional<double> level)
             return;
         std::vector<guerrero::MusicalEvent*> marked;
         for (auto& event : events)
-            if (event.pitch && ! event.isGraceNote() && event.hasDynamicMark())
+            if (event.pitch && ! event.isGraceNote() && event.hasDynamicMark()
+                && ! guerrero::isDynamicAccent (event.writtenDynamic()))
                 marked.push_back (&event);
         std::sort (marked.begin(), marked.end(), [] (const auto* a, const auto* b)
         {
@@ -4481,10 +4499,10 @@ bool CompositionLabComponent::editSelectedDynamics (std::optional<double> level)
             auto end = first + 1;
             while (end != marked.end() && (*end)->voiceId == voice && (*end)->startTime == time)
                 ++end;
-            const std::string_view mark = guerrero::dynamicMarkName ((*first)->dynamics);
+            const std::string_view mark = guerrero::dynamicMarkName ((*first)->dynamics, (*first)->writtenDynamic());
             const bool uniform = std::all_of (first, end, [mark] (const auto* event)
             {
-                return guerrero::dynamicMarkName (event->dynamics) == mark;
+                return guerrero::dynamicMarkName (event->dynamics, event->writtenDynamic()) == mark;
             });
             if (uniform)
             {
@@ -4508,7 +4526,8 @@ bool CompositionLabComponent::editSelectedDynamics (std::optional<double> level)
         }
     };
     auto& composition = document->composition();
-    if (level)
+    const bool setMark = level || written != guerrero::WrittenDynamic::Automatic;
+    if (setMark)
     {
         setLevel (composition.events, firstIds);
         setLevel (composition.secondLayer, secondIds);
@@ -4523,10 +4542,10 @@ bool CompositionLabComponent::editSelectedDynamics (std::optional<double> level)
         status.setText ("No selected dynamics needed changing.", juce::dontSendNotification);
         return true;
     }
-    if (! recordDocumentChange (level ? "Set selected dynamics" : "Hide repeated dynamics"))
+    if (! recordDocumentChange (setMark ? "Set selected dynamics" : "Hide repeated dynamics"))
         return false;
     refreshAfterEdit();
-    status.setText ((level ? "Set dynamics on " : "Hid repeated dynamics on ")
+    status.setText ((setMark ? "Set dynamics on " : "Hid repeated dynamics on ")
                         + juce::String ((int) changed) + " events.", juce::dontSendNotification);
     return true;
 }

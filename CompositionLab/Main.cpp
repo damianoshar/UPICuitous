@@ -8811,6 +8811,39 @@ private:
             && document.undoCount() == priorUndo + 1;
         lab->undoDocument();
         ok = ok && document.identity() == identity;
+        using guerrero::WrittenDynamic;
+        bool marksOk = lab->selectEventInScoreForTest (false, 0)
+            && lab->selectEventInScoreForTest (false, 1, true)
+            && lab->selectEventInScoreForTest (true, 1, true)
+            && lab->editSelectedDynamicsForTest (std::nullopt, WrittenDynamic::Sfz)
+            && lab->editSelectedDynamicsForTest (std::nullopt);
+        const auto accentedMidi = guerrero::exportCompositionMidi (document.composition());
+        marksOk = marksOk && document.composition().events[0].hasDynamicMark()
+            && document.composition().events[1].hasDynamicMark()
+            && document.composition().events[0].writtenDynamic() == WrittenDynamic::Sfz
+            && document.composition().secondLayer[1].writtenDynamic() == WrittenDynamic::Sfz
+            && accentedMidi.success && accentedMidi.bytes == midiBefore.bytes
+            && lab->selectEventInScoreForTest (false, 2)
+            && lab->editSelectedDynamicsForTest (1.0, WrittenDynamic::Ffff)
+            && lab->selectEventInScoreForTest (false, 4)
+            && lab->editSelectedDynamicsForTest (std::nullopt, WrittenDynamic::Sffff);
+        const auto written = guerrero::saveComposition (document.composition());
+        const auto restored = written.success ? guerrero::loadComposition (written.text) : guerrero::CompositionLoadResult {};
+        const auto xml = guerrero::exportCompositionMusicXml (document.composition());
+        const auto firstSfz = xml.text.find ("<sfz/>");
+        marksOk = marksOk && restored.success && restored.composition.events[2].writtenDynamic() == WrittenDynamic::Ffff
+            && restored.composition.events[4].writtenDynamic() == WrittenDynamic::Sffff
+            && restored.composition.secondLayer[1].writtenDynamic() == WrittenDynamic::Sfz
+            && xml.success && firstSfz != std::string::npos && xml.text.find ("<sfz/>", firstSfz + 6) != std::string::npos
+            && xml.text.find ("<ffff/>") != std::string::npos
+            && xml.text.find ("<other-dynamics>sffff</other-dynamics>") != std::string::npos;
+        marksOk = marksOk && lab->editSelectedDynamicsForTest (0.36)
+            && document.composition().events[4].writtenDynamic() == WrittenDynamic::Automatic;
+        lab->undoDocument();
+        marksOk = marksOk && document.composition().events[4].writtenDynamic() == WrittenDynamic::Sffff;
+        if (! marksOk)
+            std::cout << "FAIL written dynamics round-trip, playback preservation or MusicXML\n";
+        ok = ok && marksOk;
         std::cout << (ok ? "Dynamics: palette, repeated marks by voice and layer, unchanged MIDI after cleanup, and undo"
                          : "FAIL selection dynamics palette or repeated markings") << '\n';
         return ok;

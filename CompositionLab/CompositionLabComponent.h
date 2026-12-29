@@ -318,7 +318,9 @@ public:
         return setScoreFilters (voices, materials);
     }
     bool setSelectedMaterialForTest (const juce::String& text) { return setSelectedMaterial (text); }
-    bool editSelectedDynamicsForTest (std::optional<double> level) { return editSelectedDynamics (level); }
+    bool editSelectedDynamicsForTest (std::optional<double> level,
+                                      guerrero::WrittenDynamic written = guerrero::WrittenDynamic::Automatic)
+    { return editSelectedDynamics (level, written); }
     bool saveScoreSystem (guerrero::ScoreSystem system);
     void selectScoreSystem (std::uint32_t id);
     juce::String compositionData() const;
@@ -360,7 +362,8 @@ private:
     void showMaterialEditor();
     bool setSelectedMaterial (const juce::String& text);
     void showDynamicsEditor();
-    bool editSelectedDynamics (std::optional<double> level);
+    bool editSelectedDynamics (std::optional<double> level,
+                               guerrero::WrittenDynamic written = guerrero::WrittenDynamic::Automatic);
     bool setVoiceInstruments (const juce::String& text);
     void redrawScore (bool pitches);
     void refreshMeasureBoxes();

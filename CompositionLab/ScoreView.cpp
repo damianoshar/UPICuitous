@@ -1482,6 +1482,8 @@ juce::String ScoreView::eventText (const guerrero::MusicalEvent& event) const
       << "  dyn " << juce::String (event.dynamics, 2);
     if (! event.hasDynamicMark())
         s << " (unmarked)";
+    else if (event.writtenDynamic() != guerrero::WrittenDynamic::Automatic)
+        s << " (" << guerrero::writtenDynamicName (event.writtenDynamic()) << ")";
     if (event.articulation != 0 || event.flags != 0)
         s << "  art " << (int) event.articulation << " flags " << (int) event.flags;
 
@@ -1659,7 +1661,8 @@ void ScoreView::drawDynamicMarks (juce::Graphics& g, juce::Rectangle<float> rule
                 continue;
             const auto x = xForTime (event.startTime.toDouble());
             if (x >= ruler.getX() && x < ruler.getRight())
-                marks[(int) x].addIfNotAlreadyThere (guerrero::dynamicMarkName (event.dynamics));
+                marks[(int) x].addIfNotAlreadyThere (
+                    guerrero::dynamicMarkName (event.dynamics, event.writtenDynamic()));
         }
     };
     collect (composition->events, false);
