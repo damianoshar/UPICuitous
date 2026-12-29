@@ -6071,7 +6071,31 @@ public:
                 lab->refreshFromDocument();
                 ok = ok && document.identity() == filledIdentity;
             }
-            std::cout << (ok ? "Rhythm grid: manual editing, 24 permutations, voice isolation, changing meter, validation, reload and history"
+            auto meshFixture = document.composition();
+            MusicalEvent meshNote = realised.events.front();
+            meshNote.id = 900001;
+            meshNote.startTime = RationalBeatTime (178, 43);
+            meshNote.duration = RationalBeatTime (21, 86);
+            meshNote.rhythmicProvenance.reset();
+            meshFixture.secondLayer.push_back (meshNote);
+            document.setComposition (meshFixture);
+            lab->refreshFromDocument();
+            const auto beforeMesh = document.identity();
+            const auto meshUndo = document.undoCount();
+            const auto meshApplied = lab->selectEventInScoreForTest (false, 0)
+                && lab->selectEventInScoreForTest (true, static_cast<int> (meshFixture.secondLayer.size() - 1), true)
+                && lab->applySelectedTupletMeshForTest()
+                && document.undoCount() == meshUndo + 1
+                && document.composition().events.front().duration == RationalBeatTime (17, 100)
+                && ! document.composition().events[1].rhythmicProvenance
+                && document.composition().events[1].startTime == meshFixture.events[1].startTime
+                && document.composition().secondLayer.back().startTime == RationalBeatTime (9, 2)
+                && document.composition().secondLayer.back().duration == RationalBeatTime (1, 2)
+                && document.undo() && document.identity() == beforeMesh;
+            if (! meshApplied)
+                std::cout << "FAIL apply tuplet mesh: two layers, exact durations, or undo\n";
+            ok = ok && meshApplied;
+            std::cout << (ok ? "Rhythm grid: manual editing, mesh application, 24 permutations, voice isolation, changing meter, validation, reload and history"
                              : "FAIL rhythm grid edit") << ' ' << realised.error << saved.error << loaded.error << '\n';
             setApplicationReturnValue (ok ? 0 : 1);
             quit();

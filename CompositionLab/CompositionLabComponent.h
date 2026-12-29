@@ -234,6 +234,7 @@ public:
     bool repeatSelectedNotesForTest (int repeats) { return repeatSelectedNotes (repeats); }
     bool setRhythmGridForTest (guerrero::VoiceId voice, std::uint32_t bar, const juce::String& text)
     { return setRhythmGrid (voice, bar, text); }
+    bool applySelectedTupletMeshForTest() { return applySelectedTupletMesh(); }
     bool fillRhythmGridForTest (const juce::String& voices, std::uint32_t firstBar, std::uint32_t lastBar)
     { return fillRhythmGrid (voices, firstBar, lastBar); }
     bool insertAtSlotForTest (guerrero::VoiceId voice, std::uint32_t slot,
@@ -409,6 +410,7 @@ private:
     void showRhythmGridFill (guerrero::VoiceId voice, std::uint32_t firstBar);
     bool fillRhythmGrid (const juce::String& voices, std::uint32_t firstBar, std::uint32_t lastBar);
     bool setRhythmGrid (guerrero::VoiceId voice, std::uint32_t bar, const juce::String& text);
+    bool applySelectedTupletMesh();
     void showFirstMeasureEditor();
     void showTempoMapEditor();
     void showTempoMapMenu();

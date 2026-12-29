@@ -631,6 +631,8 @@ CompositionLabComponent::CompositionLabComponent()
         menu.addSeparator();
         menu.addItem (6, "Complete pitch information", hasComposition(), scoreView.hasCompletePitchInformation());
         menu.addItem (7, "Dynamics beside notes", hasComposition(), scoreView.showsDynamicsBesideNotes());
+        menu.addItem (8, "Apply tuplet mesh to selection", hasComposition() && scoreView.hasSelection()
+                       && ! document->composition().rhythmGrids.empty());
         menu.addItem (3, "Open vertical staff window", hasComposition());
         menu.addItem (4, "Filter voices and materials...", hasComposition());
         menu.addItem (5, "Clear voice and material filters",
@@ -651,6 +653,8 @@ CompositionLabComponent::CompositionLabComponent()
                 safe->scoreView.setCompletePitchInformation (! safe->scoreView.hasCompletePitchInformation());
             else if (item == 7)
                 safe->scoreView.setDynamicsBesideNotes (! safe->scoreView.showsDynamicsBesideNotes());
+            else if (item == 8)
+                safe->applySelectedTupletMesh();
             else if (item == 1 || item == 2)
                 safe->redrawScore (item == 2);
         });
@@ -3584,6 +3588,33 @@ bool CompositionLabComponent::fillRhythmGrid (const juce::String& text,
     tupletMeshBtn.setToggleState (true, juce::dontSendNotification);
     scoreView.setShowTupletMesh (true);
     status.setText ("Filled the rhythm grid for the selected voices and bars.",
+                    juce::dontSendNotification);
+    return true;
+}
+
+bool CompositionLabComponent::applySelectedTupletMesh()
+{
+    if (! hasComposition() || ! scoreView.hasSelection())
+        return false;
+    std::set<guerrero::EventId> primary, secondary;
+    for (const auto& event : scoreView.selectedEvents())
+        (event.secondLayer ? secondary : primary).insert (event.id);
+
+    const auto result = guerrero::applyTupletMesh (document->composition(), primary, secondary);
+    if (! result.error.empty())
+    {
+        status.setText (juce::String (result.error), juce::dontSendNotification);
+        return false;
+    }
+    if (result.changedEvents == 0)
+    {
+        status.setText ("The tuplet mesh did not change the selected note times.", juce::dontSendNotification);
+        return true;
+    }
+    if (! recordDocumentChange ("Apply tuplet mesh"))
+        return false;
+    refreshAfterEdit();
+    status.setText ("Applied the tuplet mesh to " + juce::String (static_cast<int> (result.changedEvents)) + " events.",
                     juce::dontSendNotification);
     return true;
 }
