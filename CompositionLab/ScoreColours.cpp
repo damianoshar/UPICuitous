@@ -21,6 +21,13 @@ juce::Colour instrumentColour (std::uint32_t instrument)
     return juce::Colour::fromHSV (hue, 0.62f, 0.92f, 1.0f);
 }
 
+juce::Colour dynamicsColour (double dynamics)
+{
+    const float level = juce::jlimit (0.0f, 1.0f, (float) dynamics);
+    return juce::Colour (0xff2f4f7f).interpolatedWith (
+        juce::Colour (0xfff0c070), level);
+}
+
 namespace {
 
 juce::Colour pitchColour (int quarterTone)
@@ -37,13 +44,6 @@ juce::Colour voiceColour (int voice)
 {
     const float hue = std::fmod ((float) voice * 0.13f, 1.0f);
     return juce::Colour::fromHSV (hue, 0.55f, 0.95f, 1.0f);
-}
-
-juce::Colour dynamicsColour (double dynamics)
-{
-    const float level = juce::jlimit (0.0f, 1.0f, (float) dynamics);
-    return juce::Colour (0xff2f4f7f).interpolatedWith (
-        juce::Colour (0xfff0c070), level);
 }
 
 juce::Colour durationColour (double duration)

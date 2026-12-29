@@ -30,6 +30,7 @@ constexpr bool usesDynamicsColour (ScoreColourMode mode) noexcept
 // The six-colour material palette used by the score and the palette picker.
 juce::Colour materialColour (int material);
 juce::Colour instrumentColour (std::uint32_t instrument);
+juce::Colour dynamicsColour (double level);
 
 juce::String scoreColourModeName (ScoreColourMode mode);
 

@@ -2266,6 +2266,18 @@ void ScoreView::paint (juce::Graphics& g)
     auto readout = getLocalBounds().removeFromBottom (34).reduced (8, 3).toFloat();
     g.setColour (juce::Colour (0xff101014));
     g.fillRect (readout);
+    if (compositionlab::usesDynamicsColour (colourMode) && readout.getWidth() >= 280.0f)
+    {
+        auto legend = readout.removeFromRight (112.0f).reduced (4.0f, 2.0f);
+        const auto bar = legend.removeFromTop (7.0f);
+        g.setGradientFill ({compositionlab::dynamicsColour (0.0), bar.getTopLeft(),
+                            compositionlab::dynamicsColour (1.0), bar.getTopRight(), false});
+        g.fillRect (bar);
+        g.setColour (juce::Colour (0xffd8dbe4));
+        g.setFont (juce::Font (juce::FontOptions (11.0f)));
+        g.drawText ("Soft", legend.toNearestInt(), juce::Justification::centredLeft);
+        g.drawText ("Loud", legend.toNearestInt(), juce::Justification::centredRight);
+    }
     g.setColour (juce::Colour (0xffd8dbe4));
     g.setFont (juce::Font (juce::FontOptions (13.0f)));
 

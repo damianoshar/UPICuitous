@@ -6848,8 +6848,25 @@ public:
             const auto inkArea = view.eventBounds (1, true).expanded (2.0f).getSmallestIntegerContainer();
             const auto monoLayer = view.createComponentSnapshot (inkArea);
             const bool sharedPeak = view.eventColourForTest (score.events[2]) == loud;
+            const juce::Rectangle<int> readoutArea (0, 266, 640, 34);
+            const auto monoReadout = view.createComponentSnapshot (readoutArea);
             view.setColourMode (ScoreColourMode::Dynamics);
             const auto polyLayer = view.createComponentSnapshot (inkArea);
+            const auto polyReadout = view.createComponentSnapshot (readoutArea);
+            view.setColourMode (ScoreColourMode::Material);
+            const auto materialReadout = view.createComponentSnapshot (readoutArea);
+            const auto softEnd = polyReadout.getPixelAt (525, 8);
+            const auto loudEnd = polyReadout.getPixelAt (625, 8);
+            if (std::abs (softEnd.getBrightness() - dynamicsColour (0.0).getBrightness()) > 0.03f
+                || std::abs (loudEnd.getBrightness() - dynamicsColour (1.0).getBrightness()) > 0.03f
+                || monoReadout.getPixelAt (525, 8) != softEnd
+                || monoReadout.getPixelAt (625, 8) != loudEnd
+                || materialReadout.getPixelAt (525, 8) == softEnd)
+            {
+                std::cout << "FAIL score dynamics colour legend\n";
+                ok = false;
+            }
+            view.setColourMode (ScoreColourMode::Dynamics);
             bool layerRecoloured = false;
             for (int y = 0; y < inkArea.getHeight() && ! layerRecoloured; ++y)
                 for (int x = 0; x < inkArea.getWidth() && ! layerRecoloured; ++x)
