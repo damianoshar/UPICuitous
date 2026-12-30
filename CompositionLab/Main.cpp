@@ -2391,6 +2391,28 @@ public:
                 && contourDocument.identity() == priorMatrixIdentity;
             if (sendOk)
             {
+                auto* territories = findLabButton (*sendDialog->getContentComponent(), "Territories...");
+                if (territories != nullptr)
+                    territories->onClick();
+                auto* territoryDialog = dynamic_cast<juce::DialogWindow*> (
+                    juce::ModalComponentManager::getInstance()->getModalComponent (0));
+                bool territorySelectionOk = false;
+                if (territoryDialog != nullptr && territoryDialog != sendDialog)
+                {
+                    auto& picker = *territoryDialog->getContentComponent();
+                    auto* secondTerritory = findLabButton (picker, "2");
+                    auto* activate = findLabButton (picker, "Apply");
+                    if (secondTerritory != nullptr && activate != nullptr)
+                    {
+                        secondTerritory->setToggleState (false, juce::sendNotificationSync);
+                        activate->onClick();
+                        territorySelectionOk = ! territoryDialog->isCurrentlyModal() && sendDialog->isCurrentlyModal()
+                            && contourDocument.identity() == priorMatrixIdentity
+                            && imagePanel.getParameterListForTest ("imageContourActiveTerritories").isEmpty();
+                    }
+                    if (territoryDialog->isCurrentlyModal())
+                        territoryDialog->exitModalState (0);
+                }
                 auto* pitchRanges = findLabButton (*sendDialog->getContentComponent(), "Pitch ranges...");
                 if (pitchRanges != nullptr)
                     pitchRanges->onClick();
@@ -2419,23 +2441,24 @@ public:
                     return std::tie (a.startTime, a.voiceId, a.id) < std::tie (b.startTime, b.voiceId, b.id);
                 });
                 const bool committed = contourDocument.undoCount() == priorMatrixUndo + 1
-                    && sentNotes.size() == matrixNotes.size()
-                    && std::equal (matrixNotes.begin(), matrixNotes.end(), sentNotes.begin(), [] (const auto& before, const auto& after)
+                    && sentNotes.size() == 16
+                    && std::all_of (sentNotes.begin(), sentNotes.end(), [] (const auto& note)
                     {
-                        return before.pitch && after.pitch && after.pitch->value == 63
-                            && before.startTime == after.startTime && before.duration == after.duration
-                            && before.voiceId == after.voiceId && before.materialId == after.materialId;
+                        return note.pitch && note.pitch->value == 63
+                            && note.duration == guerrero::RationalBeatTime (1, 2)
+                            && (note.voiceId == 1 || note.voiceId == 2);
                     });
                 const bool portable = passages.size() == 1 && passages.front().recipe.params.count ("path") == 0
                     && passages.front().recipe.params.count ("contourGrid") == 1
                     && passages.front().recipe.params.at ("imageContourTranspose").integer == 3
+                    && passages.front().recipe.params.at ("imageContourActiveTerritories").text == "1"
                     && passages.front().recipe.params.at ("lowPitch").integer == 60
                     && passages.front().recipe.params.at ("highPitch").integer == 60
                     && ! passages.front().recipe.params.at ("imageContourQuarterTones").boolean;
                 const bool replayed = portable && passages.front().recipe.outputHash != matrixHash
                     && imagePanel.replayPassageForTest (0)
                     && imagePanel.previewHashForTest() == passages.front().recipe.outputHash;
-                sendOk = rangesOk && committed && portable && replayed;
+                sendOk = territorySelectionOk && rangesOk && committed && portable && replayed;
                 if (! sendOk)
                     std::cout << "Image matrix direct send: commit " << committed
                               << ", portable recipe " << portable << ", replay " << replayed

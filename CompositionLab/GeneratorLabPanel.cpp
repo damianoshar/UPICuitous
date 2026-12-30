@@ -1789,7 +1789,7 @@ class TerritoryPicker final : public juce::Component
 public:
     TerritoryPicker (int levels, const juce::StringArray& selected,
                      const std::vector<std::pair<int, int>>& assignments,
-                     std::function<void (const juce::StringArray&)> apply)
+                     std::function<juce::String (const juce::StringArray&)> apply)
     {
         for (int i = 1; i <= levels; ++i)
         {
@@ -1813,6 +1813,8 @@ public:
         addAndMakeVisible (allButton);
         addAndMakeVisible (clearButton);
         addAndMakeVisible (applyButton);
+        addAndMakeVisible (feedback);
+        feedback.setColour (juce::Label::textColourId, compositionlab::ui::labErrorColour());
         applyButton.setEnabled (! selected.isEmpty());
         allButton.onClick = [this]
         {
@@ -1834,11 +1836,15 @@ public:
                     active.add (territory->getButtonText());
             if (static_cast<size_t> (active.size()) == territories.size())
                 active.clear();
-            apply (active);
+            if (const auto error = apply (active); error.isNotEmpty())
+            {
+                feedback.setText (error, juce::dontSendNotification);
+                return;
+            }
             if (auto* dialog = findParentComponentOfClass<juce::DialogWindow>())
                 dialog->exitModalState (1);
         };
-        setSize (540, 52 + static_cast<int> ((territories.size() + 9) / 10) * 28);
+        setSize (540, 72 + static_cast<int> ((territories.size() + 9) / 10) * 28);
     }
 
     void resized() override
@@ -1848,6 +1854,7 @@ public:
         allButton.setBounds (buttons.removeFromLeft (108).reduced (2, 0));
         clearButton.setBounds (buttons.removeFromLeft (88).reduced (2, 0));
         applyButton.setBounds (buttons.removeFromRight (100).reduced (2, 0));
+        feedback.setBounds (area.removeFromBottom (24));
         const auto width = area.getWidth() / 10;
         auto row = area.removeFromTop (28);
         for (size_t i = 0; i < territories.size(); ++i)
@@ -1874,7 +1881,11 @@ private:
     juce::TextButton allButton {"Select all"};
     juce::TextButton clearButton {"Clear"};
     juce::TextButton applyButton {"Apply"};
+    juce::Label feedback;
 };
+
+void openImageTerritoryPicker (juce::Component& target, const guerrero::generator::GeneratorParams& params,
+                               std::function<juce::String (const juce::StringArray&)> apply);
 
 class LSystemGrammarGuide final : public juce::DocumentWindow
 {
@@ -2863,6 +2874,7 @@ public:
             sendToScore.setVisible (view.getSelectedId() == scoreMatrix);
             transpose.setVisible (view.getSelectedId() == scoreMatrix);
             pitchRanges.setVisible (view.getSelectedId() == scoreMatrix);
+            chooseTerritories.setVisible (view.getSelectedId() == scoreMatrix);
             updateExclusionButtons();
             resized();
             repaint();
@@ -2922,6 +2934,23 @@ public:
         pitchRanges.setVisible (view.getSelectedId() == scoreMatrix);
         pitchRanges.setEnabled (reading.success);
         pitchRanges.onClick = [this] { editPitchRanges(); };
+        addChildComponent (chooseTerritories);
+        chooseTerritories.setVisible (view.getSelectedId() == scoreMatrix);
+        chooseTerritories.setEnabled (reading.success);
+        chooseTerritories.onClick = [this]
+        {
+            const juce::Component::SafePointer<ImageContourView> safe (this);
+            openImageTerritoryPicker (*this, recipe.params, [safe] (const juce::StringArray& selected)
+            {
+                if (safe == nullptr)
+                    return juce::String ("Reopen the matrix to choose territories.");
+                using P = guerrero::generator::GeneratorParam;
+                auto candidate = safe->recipe.params;
+                candidate["imageContourTerritory"] = P::makeInteger (0);
+                candidate["imageContourActiveTerritories"] = P::makeText (joinListItems (selected, ',').toStdString());
+                return safe->replaceReading (candidate, true);
+            });
+        };
         addChildComponent (addExclusion);
         addChildComponent (clearExclusions);
         addExclusion.setTooltip ("Drag on the image, then keep the points on the left side of the arrow");
@@ -2962,6 +2991,8 @@ public:
         transpose.setBounds (detailRow.removeFromRight (192).reduced (2, 1));
         if (pitchRanges.isVisible())
             pitchRanges.setBounds (detailRow.removeFromRight (114).reduced (2, 1));
+        if (chooseTerritories.isVisible())
+            chooseTerritories.setBounds (detailRow.removeFromRight (96).reduced (2, 1));
         transferStatus.setBounds (detailRow);
     }
 
@@ -3102,13 +3133,23 @@ public:
 
 private:
     enum { contour = 1, luminance, pitches, durations, scoreMatrix, materialColours };
-    juce::String replaceReading (const Params& candidate)
+    juce::String replaceReading (const Params& candidate, bool refreshGeometry = false)
     {
         auto updated = regenerate (candidate);
         if (! updated.success)
             return juce::String (updated.error);
         events = std::move (updated.material.events);
         recipe = std::move (updated.provenance);
+        if (refreshGeometry)
+        {
+            auto geometryParams = recipe.params;
+            geometryParams["imageContourOutput"] = guerrero::generator::GeneratorParam::makeText ("point-cloud");
+            auto geometry = regenerate (geometryParams);
+            points = std::move (geometry.material.objectPoints);
+            materials = std::move (geometry.material.objectMaterials);
+            for (const int mode : {contour, luminance, materialColours})
+                view.setItemEnabled (mode, ! points.empty());
+        }
         transferStatus.setText ({}, juce::dontSendNotification);
         repaint();
         return {};
@@ -3231,6 +3272,7 @@ private:
     juce::TextButton sendToScore {"Send to score"};
     compositionlab::ui::LabNumberField transpose {"Transpose", -127, 127, 1, 0, "q.t."};
     juce::TextButton pitchRanges {"Pitch ranges..."};
+    juce::TextButton chooseTerritories {"Territories..."};
     juce::TextButton addExclusion {"Add exclusion line"};
     juce::TextButton clearExclusions {"Clear lines"};
     juce::Label transferStatus;
@@ -6166,9 +6208,11 @@ void GeneratorLabPanel::showSpectrumChart()
     options.launchAsync();
 }
 
-void GeneratorLabPanel::showTerritoryPicker()
+namespace
 {
-    const auto params = collectParams();
+void openImageTerritoryPicker (juce::Component& target, const guerrero::generator::GeneratorParams& params,
+                               std::function<juce::String (const juce::StringArray&)> apply)
+{
     const auto levels = static_cast<int> (params.at ("levels").integer);
     const auto fallbackMaterial = (int) params.at ("material").integer;
     std::vector<std::pair<int, int>> assignments;
@@ -6205,26 +6249,32 @@ void GeneratorLabPanel::showTerritoryPicker()
             for (int i = 1; i <= levels; ++i)
                 active.add (juce::String (i));
     }
+    juce::DialogWindow::LaunchOptions options;
+    options.content.setOwned (new TerritoryPicker (levels, active, assignments, std::move (apply)));
+    options.dialogTitle = "Image territories";
+    options.componentToCentreAround = &target;
+    options.escapeKeyTriggersCloseButton = true;
+    options.useNativeTitleBar = true;
+    options.resizable = false;
+    options.launchAsync();
+}
+}
+
+void GeneratorLabPanel::showTerritoryPicker()
+{
     const auto safe = juce::Component::SafePointer<GeneratorLabPanel> (this);
-    auto picker = std::make_unique<TerritoryPicker> (levels, active, assignments, [safe] (const auto& selected)
+    openImageTerritoryPicker (*this, collectParams(), [safe] (const auto& selected)
     {
         if (safe == nullptr || safe->selectedId() != "image-contours")
-            return;
+            return juce::String ("Reopen Image Contours to choose territories.");
         {
             const juce::ScopedValueSetter<bool> guard (safe->suppressPreview, true);
             safe->setParameterNumber ("imageContourTerritory", 0, false);
             safe->setParameterList ("imageContourActiveTerritories", selected, false);
         }
         safe->refreshPreviewNow();
+        return juce::String {};
     });
-    juce::DialogWindow::LaunchOptions options;
-    options.content.setOwned (picker.release());
-    options.dialogTitle = "Image territories";
-    options.componentToCentreAround = this;
-    options.escapeKeyTriggersCloseButton = true;
-    options.useNativeTitleBar = true;
-    options.resizable = false;
-    options.launchAsync();
 }
 
 void GeneratorLabPanel::showTerritoryCopyMenu (bool contour)
