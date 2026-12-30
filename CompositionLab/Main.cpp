@@ -2380,18 +2380,39 @@ public:
                 juce::ModalComponentManager::getInstance()->getModalComponent (0));
             auto* sendMatrix = sendDialog != nullptr
                 ? findLabButton (*sendDialog->getContentComponent(), "Send to score") : nullptr;
+            compositionlab::ui::LabNumberField* matrixTranspose = nullptr;
+            if (sendDialog != nullptr)
+                for (auto* child : sendDialog->getContentComponent()->getChildren())
+                    if (auto* field = dynamic_cast<compositionlab::ui::LabNumberField*> (child);
+                        field != nullptr && field->getCaption() == "Transpose")
+                        matrixTranspose = field;
             bool sendOk = sendMatrix != nullptr && sendMatrix->isVisible() && sendMatrix->isEnabled()
+                && matrixTranspose != nullptr && matrixTranspose->isVisible() && matrixTranspose->isEnabled()
                 && contourDocument.identity() == priorMatrixIdentity;
             if (sendOk)
             {
+                matrixTranspose->setValue (3, true);
                 sendMatrix->onClick();
                 const auto& passages = contourDocument.composition().generatorPassages;
+                auto sentNotes = contourDocument.composition().events;
+                std::stable_sort (sentNotes.begin(), sentNotes.end(), [] (const auto& a, const auto& b)
+                {
+                    return std::tie (a.startTime, a.voiceId, a.id) < std::tie (b.startTime, b.voiceId, b.id);
+                });
                 const bool committed = contourDocument.undoCount() == priorMatrixUndo + 1
-                    && contourDocument.composition().events.size() == matrixNotes.size();
+                    && sentNotes.size() == matrixNotes.size()
+                    && std::equal (matrixNotes.begin(), matrixNotes.end(), sentNotes.begin(), [] (const auto& before, const auto& after)
+                    {
+                        return before.pitch && after.pitch && after.pitch->value == std::min (127, before.pitch->value + 3)
+                            && before.startTime == after.startTime && before.duration == after.duration
+                            && before.voiceId == after.voiceId && before.materialId == after.materialId;
+                    });
                 const bool portable = passages.size() == 1 && passages.front().recipe.params.count ("path") == 0
-                    && passages.front().recipe.params.count ("contourGrid") == 1;
-                const bool replayed = imagePanel.replayPassageForTest (0)
-                    && imagePanel.previewHashForTest() == matrixHash;
+                    && passages.front().recipe.params.count ("contourGrid") == 1
+                    && passages.front().recipe.params.at ("imageContourTranspose").integer == 3;
+                const bool replayed = portable && passages.front().recipe.outputHash != matrixHash
+                    && imagePanel.replayPassageForTest (0)
+                    && imagePanel.previewHashForTest() == passages.front().recipe.outputHash;
                 sendOk = committed && portable && replayed;
                 if (! sendOk)
                     std::cout << "Image matrix direct send: commit " << committed

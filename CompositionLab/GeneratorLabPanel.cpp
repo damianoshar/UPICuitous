@@ -2828,14 +2828,18 @@ private:
 class ImageContourView final : public juce::Component
 {
 public:
+    using Recipe = guerrero::generator::GeneratorProvenance;
+    using Result = guerrero::generator::GeneratorResult;
     ImageContourView (guerrero::generator::GeneratedMaterial cloud,
-                      std::vector<guerrero::MusicalEvent> notes, bool startInMatrix,
+                      Result reading, bool startInMatrix,
                       juce::StringArray exclusionLines,
                       std::function<juce::String (juce::String)> editExclusions,
                       std::function<void (std::vector<guerrero::MusicalEvent>)> copy,
-                      std::function<juce::String (const std::vector<guerrero::MusicalEvent>&)> send)
+                      std::function<juce::String (const std::vector<guerrero::MusicalEvent>&, const Recipe&)> send,
+                      std::function<Result (const Recipe&, int)> transposeReading)
         : points (std::move (cloud.objectPoints)), materials (std::move (cloud.objectMaterials)),
-          events (std::move (notes)), lines (std::move (exclusionLines))
+          events (std::move (reading.material.events)), recipe (std::move (reading.provenance)),
+          lines (std::move (exclusionLines))
     {
         view.setName ("Image contour view");
         view.addItem ("Contour", contour);
@@ -2856,6 +2860,7 @@ public:
         {
             copyForPaste.setVisible (view.getSelectedId() == scoreMatrix);
             sendToScore.setVisible (view.getSelectedId() == scoreMatrix);
+            transpose.setVisible (view.getSelectedId() == scoreMatrix);
             updateExclusionButtons();
             repaint();
         };
@@ -2879,7 +2884,7 @@ public:
         {
             if (! send || events.empty())
                 return;
-            const auto error = send (events);
+            const auto error = send (events, recipe);
             if (error.isNotEmpty())
             {
                 transferStatus.setText (error, juce::dontSendNotification);
@@ -2889,6 +2894,31 @@ public:
                 dialog->exitModalState (1);
         };
         addChildComponent (sendToScore);
+        addChildComponent (transpose);
+        transpose.setVisible (view.getSelectedId() == scoreMatrix);
+        transpose.setFieldEnabled (reading.success);
+        transpose.setCaptionWidth (72);
+        transpose.setTooltip ("Transpose the matrix's score reading in quarter tones");
+        if (reading.success)
+            transpose.setValue ((double) recipe.params.at ("imageContourTranspose").integer);
+        transpose.onValueChanged = [this, transposeReading = std::move (transposeReading)]
+        {
+            const auto previous = (int) recipe.params.at ("imageContourTranspose").integer;
+            const auto shift = (int) transpose.getValue();
+            if (previous == shift)
+                return;
+            auto updated = transposeReading (recipe, shift);
+            if (! updated.success)
+            {
+                transferStatus.setText (juce::String (updated.error), juce::dontSendNotification);
+                transpose.setValue (previous);
+                return;
+            }
+            events = std::move (updated.material.events);
+            recipe = std::move (updated.provenance);
+            transferStatus.setText ({}, juce::dontSendNotification);
+            repaint();
+        };
         addChildComponent (addExclusion);
         addChildComponent (clearExclusions);
         addExclusion.setTooltip ("Drag on the image, then keep the points on the left side of the arrow");
@@ -2925,7 +2955,9 @@ public:
         clearExclusions.setBounds (geometryControls.removeFromLeft (90).withTrimmedLeft (4));
         sendToScore.setBounds (controls.removeFromRight (118));
         copyForPaste.setBounds (controls.removeFromRight (126).withTrimmedRight (4));
-        transferStatus.setBounds (area.removeFromTop (24));
+        auto detailRow = area.removeFromTop (24);
+        transpose.setBounds (detailRow.removeFromRight (192).reduced (2, 1));
+        transferStatus.setBounds (detailRow);
     }
 
     void mouseDown (const juce::MouseEvent& event) override
@@ -3091,12 +3123,14 @@ private:
     std::vector<guerrero::geometry::Point3> points;
     std::vector<guerrero::MaterialId> materials;
     std::vector<guerrero::MusicalEvent> events;
+    Recipe recipe;
     juce::StringArray lines;
     std::optional<std::pair<juce::Point<float>, juce::Point<float>>> pendingLine;
     bool drawingExclusion = false;
     juce::ComboBox view;
     juce::TextButton copyForPaste {"Copy for paste"};
     juce::TextButton sendToScore {"Send to score"};
+    compositionlab::ui::LabNumberField transpose {"Transpose", -127, 127, 1, 0, "q.t."};
     juce::TextButton addExclusion {"Add exclusion line"};
     juce::TextButton clearExclusions {"Clear lines"};
     juce::Label transferStatus;
@@ -6227,14 +6261,26 @@ void GeneratorLabPanel::showImageContourView (bool startInMatrix)
             if (safe != nullptr && safe->onCopyForPaste)
                 safe->onCopyForPaste (std::move (events), "Image matrix");
         };
-    std::function<juce::String (const std::vector<guerrero::MusicalEvent>&)> send;
+    std::function<juce::String (const std::vector<guerrero::MusicalEvent>&, const ImageContourView::Recipe&)> send;
     if (score.success && composition != nullptr)
-        send = [safe, destination = composition, recipe = std::move (score.provenance)] (const auto& events)
+        send = [safe, destination = composition] (const auto& events, const auto& recipe)
         {
             if (safe == nullptr || safe->composition != destination)
                 return juce::String ("Reopen the matrix from the destination score.");
             return safe->appendGeneratedEvents (events, "Send image matrix to score", &recipe);
         };
+    auto transposeReading = [safe, seed] (const ImageContourView::Recipe& recipe, int shift)
+    {
+        ImageContourView::Result result;
+        if (safe == nullptr || safe->selectedId() != "image-contours")
+        {
+            result.error = "Reopen the image matrix before transposing.";
+            return result;
+        }
+        auto candidate = recipe.params;
+        candidate["imageContourTranspose"] = GeneratorParam::makeInteger (shift);
+        return safe->registry.run ("image-contours", candidate, seed);
+    };
     const auto exclusions = splitListItems (juce::String (params.at ("imageContourExclusionLines").text), ';');
     auto editExclusions = [safe, seed] (juce::String entry)
     {
@@ -6261,9 +6307,9 @@ void GeneratorLabPanel::showImageContourView (bool startInMatrix)
         return juce::String {};
     };
     auto inspector = std::make_unique<ImageContourView> (std::move (cloud.material),
-                                                        std::move (score.material.events), startInMatrix,
+                                                        std::move (score), startInMatrix,
                                                         exclusions, std::move (editExclusions),
-                                                        std::move (copy), std::move (send));
+                                                        std::move (copy), std::move (send), std::move (transposeReading));
     inspector->setSize (540, 420);
     juce::DialogWindow::LaunchOptions options;
     options.content.setOwned (inspector.release());
