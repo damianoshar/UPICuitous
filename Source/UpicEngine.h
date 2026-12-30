@@ -496,9 +496,11 @@ private:
     // A voice that is not freed when its arc stops holds its slot until the next reset, so
     // every sounding pool has a release by id, PM included. noteOffArc is the one place
     // that uses them, and nothing calls noteOffArc yet: a stopped arc's sample voice has a
-    // read position and a vocoder tail, and the bank pool keeps free-running state across a
-    // stop on purpose (v1.15), so releasing on the arc's own edge is a sound question and not
-    // only a capacity one.
+    // read position and a vocoder tail, and no sounding pool carries its voice across a reset
+    // anyway - each one re-anchors on the next acquire (U13, U15) - so releasing an arc on its
+    // own edge is a sound question before it is a capacity one. The phase pool is the state a
+    // reset deliberately keeps (v1.15), and noteOffArc is the one path that releases a phase
+    // slot, which is a difference between the two that matters whenever it gets wired in.
     void releaseAdditiveSlots();
 
     void releaseAdditiveSlot (int id);

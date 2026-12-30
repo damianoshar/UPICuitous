@@ -1234,6 +1234,17 @@ struct SelfTestAccess
         return activeVoiceCount (mc.engine);
     }
 
+    // How many ids the oscillator phase pool is holding. Counted separately from
+    // activeVoiceCount because reset() empties the sounding pools and deliberately
+    // leaves this one alone (v1.15), so its occupancy is what a whole performance
+    // accumulates rather than what a page is sounding.
+    static int phaseOccupancy (const UpicEngine& engine)
+    {
+        int count = 0;
+        for (const auto& s : engine.phases) if (s.id >= 0) ++count;
+        return count;
+    }
+
     static void injectRaw (MidiHub& hub, int type, int channel, int number, int value)
     {
         hub.publishRaw (type, channel, number, value);

@@ -963,7 +963,9 @@ double& UpicEngine::phaseFor(int id)
             return s.phase;
         }
         // the pool is full (more arcs than the piece format allows): fall
-        // back to a scratch phase so the arc still sounds
+        // back to a scratch phase so the arc still sounds. One scratch shared by
+        // every arc past the reach of the pool, zeroed on each call, so those arcs
+        // lose the cross-block continuity above it - U15's last row measures it.
         overflowPhase = 0.0;
         return overflowPhase;
     }

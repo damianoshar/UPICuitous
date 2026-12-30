@@ -408,6 +408,156 @@ void upic::runContinuityChecks (upic::SelfTest& t)
                            + juce::String (SelfTestAccess::activeVoiceCount (e)) + " voiced");
             }
         }
+
+        // U15: reset() frees the four sounding pools by id and deliberately leaves the phase pool
+        // alone - that is what v1.15 is for - so the two questions nobody had asked are what the
+        // survivor costs, and whether the pools it does free really do restart. A bulk release marks
+        // a slot free and keeps the voice behind it (UpicEngine.cpp:971-1004), so the answer comes
+        // from what the next acquire does with a stamped-but-free slot.
+        {
+            auto waves = upic::defaultWaveforms();
+            auto envs = upic::defaultEnvelopes();
+            const std::vector<upic::SampleSlot> noSlots;
+            // sr44, not the enclosing scope's sr (48000): these rows prepare the engine at 44.1k,
+            // so the playhead arithmetic and the prepared block have to agree on one number.
+            const int sr44 = 44100;
+            const int half = sr44 / 2;
+            const int cap = SelfTestAccess::poolCapacity();
+
+            // 233 Hz is not a whole number of cycles in a half second, so a re-seeded phase is
+            // visible in the samples rather than landing back on the same point of the cycle.
+            auto bankArc = [] (int id) {
+                upic::Arc a;
+                a.id = id; a.mode = 5; a.intensity = 1.0f; a.addCount = 8;
+                a.points = { { 0.0, 233.0 }, { 1.0, 233.0 } };
+                return a;
+            };
+            auto bankPage = [&bankArc] { upic::Page pg; pg.durationSec = 1.0;
+                                         pg.arcs.push_back (bankArc (1)); return pg; };
+            // An oscillator arc with its intensity at zero still reaches phaseFor, so it stamps a
+            // phase slot without contributing to the output - which is how the last two rows put
+            // thousands of ids through the pool while measuring one audible arc.
+            auto oscArc = [] (int id, float inten) {
+                upic::Arc a;
+                a.id = id; a.mode = 0; a.intensity = inten;
+                a.points = { { 0.0, 233.0 }, { 2.0, 233.0 } };
+                return a;
+            };
+            // The guard drops arcs from loud pages, which is a different reason than a pool or a
+            // phase slot being unavailable, so all four rows take it off.
+            auto rawEngine = [] (UpicEngine& e) {
+                e.prepare (44100.0, 8192);
+                e.setOverloadGuardEnabled (false);
+            };
+            auto peak = [] (const std::vector<float>& b, int from, int n) {
+                double m = 0.0;
+                for (int i = from; i < from + n; ++i)
+                    m = juce::jmax (m, (double) std::abs (b[(size_t) i]));
+                return m;
+            };
+            // render() returns without writing when the call is wider than the block it was
+            // prepared for (UpicEngine.cpp:253), so a half second arrives as blocks the way the
+            // audio thread sends them. This is also the shape the held-slot row needs: the
+            // question is what survives between calls, and one call answers nothing.
+            auto renderHalf = [&] (UpicEngine& e, double from, float* dest) {
+                const int blk = 512;
+                for (int done = 0; done < half; done += blk)
+                {
+                    const int n = std::min (blk, half - done);
+                    e.render (bankPage(), from + (double) done / sr44, waves, envs, noSlots,
+                              dest + done, nullptr, n, 1.0f);
+                }
+            };
+
+            // One bank, two halves of the same arc, three ways to get to the second half.
+            std::vector<float> fresh (half, 0.0f), joined (half, 0.0f), held (half, 0.0f);
+            {
+                UpicEngine e; rawEngine (e);
+                renderHalf (e, (double) half / sr44, fresh.data());
+            }
+            {
+                UpicEngine e; rawEngine (e);
+                std::vector<float> first (half, 0.0f);
+                renderHalf (e, 0.0, first.data());
+                e.reset();
+                renderHalf (e, (double) half / sr44, joined.data());
+            }
+            {
+                UpicEngine e; rawEngine (e);
+                std::vector<float> first (half, 0.0f);
+                renderHalf (e, 0.0, first.data());
+                renderHalf (e, (double) half / sr44, held.data());
+            }
+            double diffJoined = 0.0, diffHeld = 0.0;
+            for (int i = 0; i < half; ++i)
+            {
+                diffJoined = juce::jmax (diffJoined, (double) std::abs (joined[(size_t) i] - fresh[(size_t) i]));
+                diffHeld   = juce::jmax (diffHeld,   (double) std::abs (held[(size_t) i]   - fresh[(size_t) i]));
+            }
+            // Equal to an engine that never heard the first half, because acquiring a released slot
+            // invalidates the shape stamp (UpicEngine.cpp:1049) and the bank re-seeds. The comment
+            // this unit corrects claimed the opposite.
+            check (diffJoined == 0.0 && peak (fresh, 0, half) > 0.001,
+                   "U15 a reset re-anchors the bank even when its shape has not changed",
+                   "max diff " + juce::String (diffJoined, 8) + ", peak "
+                       + juce::String (peak (fresh, 0, half), 4));
+            // The control, or the row above would also pass on a bank that never keeps phase at
+            // all: with its slot held the same bank does continue, which is the glissando v1.15
+            // protects for the oscillator and the shape stamp protects for the bank.
+            check (diffHeld > 0.001 && peak (held, 0, half) > 0.001,
+                   "U15 the same bank keeps its partial phases while its slot is held",
+                   "max diff " + juce::String (diffHeld, 4) + ", peak "
+                       + juce::String (peak (held, 0, half), 4));
+
+            // The pool a reset skips: ids are page-local and start again at 1 on every page, so a
+            // piece whose pages use disjoint ranges drives their union through it and a join gives
+            // none of it back.
+            {
+                UpicEngine e; rawEngine (e);
+                std::vector<float> out (256, 0.0f);
+                upic::Page a; a.durationSec = 2.0;
+                for (int i = 1; i <= 2200; ++i) a.arcs.push_back (oscArc (i, 0.0f));
+                upic::Page b; b.durationSec = 2.0;
+                for (int i = 2201; i <= cap + 204; ++i) b.arcs.push_back (oscArc (i, 0.0f));
+                e.render (a, 0.0, waves, envs, noSlots, out.data(), nullptr, 256, 1.0f);
+                e.reset();
+                e.render (b, 0.0, waves, envs, noSlots, out.data(), nullptr, 256, 1.0f);
+                const int held2 = SelfTestAccess::phaseOccupancy (e);
+                check (held2 == cap && SelfTestAccess::activeVoiceCount (e) == 0,
+                       "U15 a page join leaves every id the piece has used in the phase pool",
+                       juce::String (held2) + " phase slots for "
+                           + juce::String (cap + 204) + " ids across two pages, "
+                           + juce::String (SelfTestAccess::activeVoiceCount (e)) + " voices held");
+            }
+
+            // And what the overflow costs: phaseFor hands out one shared scratch zeroed on every
+            // call, so the arc still sounds but its phase starts again at every block, which is the
+            // exact click v1.15 exists to prevent.
+            {
+                const int n = 1024;
+                upic::Page pg; pg.durationSec = 2.0;
+                for (int i = 1; i <= cap; ++i) pg.arcs.push_back (oscArc (i, 0.0f));
+                pg.arcs.push_back (oscArc (cap + 1, 1.0f));   // the id that cannot get a slot
+                std::vector<float> once (n, 0.0f), twice (n, 0.0f);
+                {
+                    UpicEngine e; rawEngine (e);
+                    e.render (pg, 0.0, waves, envs, noSlots, once.data(), nullptr, n, 1.0f);
+                }
+                {
+                    UpicEngine e; rawEngine (e);
+                    e.render (pg, 0.0, waves, envs, noSlots, twice.data(), nullptr, n / 2, 1.0f);
+                    e.render (pg, (double) (n / 2) / sr44, waves, envs, noSlots,
+                              twice.data() + n / 2, nullptr, n - n / 2, 1.0f);
+                }
+                double d = 0.0;
+                for (int i = n / 2; i < n; ++i)
+                    d = juce::jmax (d, (double) std::abs (once[(size_t) i] - twice[(size_t) i]));
+                check (peak (once, n / 2, n / 2) > 0.001 && d > 0.001,
+                       "U15 an arc past the phase pool's reach sounds and restarts every block",
+                       "peak " + juce::String (peak (once, n / 2, n / 2), 4) + ", max diff "
+                           + juce::String (d, 4));
+            }
+        }
     }
 
     // 19. v1.16 host latency: the host can only compensate ONE number for
