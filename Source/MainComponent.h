@@ -963,6 +963,7 @@ private:
     void buildMidiControls();
     void buildMaterialTabs();
     void buildPmControls();
+    void buildAdditiveControls();   // U9g: the Bank tab's card
     void buildSampleControls();
     void buildLiveInputControls();
     void buildScoreArea();
@@ -1072,7 +1073,7 @@ private:
     std::vector<upic::SampleSlot> sampleSlots; // fixed 8 slots, ids 1..8
     std::vector<upic::Page> pages;
     int currentPage = 0;
-    int drawMatMode = 0;                 // 0 = oscillator, 1 = sample pitch-shift
+    int drawMatMode = 0;                 // the material the canvas is on (0 osc / 1 sample / 2 live / 3 PM / 5 bank)
     double drawRef = upic::kDefaultRefFreq;
     float drawIntensity = 0.8f;
 
@@ -1640,6 +1641,12 @@ private:
     juce::TextButton pmImportBtn{ "Import" }, pmExportBtn{ "Export" };
     juce::TextButton pageAddBtn{ "+" }, pageDupBtn{ "Duplicate" }, pageDelBtn{ "-" };
     upic::Knob durSlider, masterSlider, intenSlider, pmRatioSlider, pmIndexSlider, pmFeedbackSlider, tempoSlider;
+    // U9g: the additive bank's own controls. The three dials are the arc's
+    // addCount / addRatioBase / addRolloff and the two buttons its switches;
+    // they belong to the Bank tab's card and to no other material.
+    upic::Knob addCountSlider, addBaseSlider, addRolloffSlider;
+    juce::Label addCountLab{ {}, "Partials" }, addBaseLab{ {}, "Base" }, addRolloffLab{ {}, "Rolloff" };
+    juce::TextButton addOddBtn{ "Odd only" }, addNormBtn{ "Normalise" };
     juce::Label durLab{ {}, "Duration" }, masterLab{ {}, "Master" }, intenLab{ {}, "Intensity" };
     juce::Label dynLab{ {}, "Dynamic" };   // U10: the dynamic the next stroke takes
     juce::Label timeLab, statusLab;
@@ -2146,6 +2153,11 @@ private:
     bool transportActive() const { return transportMachine.active(); }
     bool transportStopping() const { return transportMachine.stopping(); }
     void pushVoice();                 // UI -> ScoreEditor current voice
+    // U9g: the Bank card's own values, written onto an arc that is being born on
+    // the bank layer. Every door that makes an arc takes the bank on show, the
+    // same rule the PM block at each of those doors follows - an arc left at
+    // Arc.h's addCount 0 is silent.
+    void applyBankVoice (upic::Arc& a) const;
     void updateStrokeLabel();         // U10: the label the next stroke is drawn under
     bool prepareWaveEdit();           // v1.27: fork the wavetable for a selection
     // F3 (2026-11-17): fork the selected arcs' envelope when it is shared.
@@ -2205,7 +2217,7 @@ private:
 
     void updateMidiLabels();      // v1.23: the learn buttons and the bindings
     void refreshMidiDevices();    // v1.23: rebuild the device list
-    void setMaterial(int m);          // v1.8: tab + canvas layer (0 osc, 1 sample, 2 live)
+    void setMaterial(int m);          // v1.8: tab + canvas layer (0 osc, 1 sample, 2 live, 3 PM, 5 bank)
     void syncMaterialTabs();          // tab toggles follow drawMatMode
     void loadSampleIntoSlot(int slotIndex);
     void pushSieve();                 // sieve UI -> state + ScoreEditor

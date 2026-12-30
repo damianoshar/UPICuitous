@@ -206,6 +206,13 @@ public:
     void setCurrentPmVoice(double ratio, double index, int indexEnv,
                            double feedback, int ops);
 
+    // U9g: the bank a new arc is born with. Same rule as the PM voice above: a
+    // bank arc drawn while the card shows eight partials must sound eight
+    // partials, not the Arc.h default of none - an empty bank is silent, so a
+    // stroke that ignored the card would look drawn and play nothing.
+    void setCurrentBankVoice(int count, double ratioBase, double rolloff,
+                             bool oddOnly, bool normalise);
+
     // --- selection ---
     // selection is layer-aware: in the live tab only live arcs are selectable
     void setSelectedArc(int id);
@@ -603,6 +610,12 @@ private:
     double curRef = upic::kDefaultRefFreq;
     double curPmRatio = 2.0, curPmIndex = 1.5, curPmFeedback = 0.0;
     int curPmIndexEnv = 0, curPmOps = 2;
+    // U9g: the bank the next stroke is drawn with. These mirror the Bank card's
+    // own starting values rather than Arc.h's, because the card is what the user
+    // sees and an arc born at Arc.h's addCount 0 would be silent.
+    int curAddCount = 8;
+    double curAddRatioBase = 1.0, curAddRolloff = 0.5;
+    bool curAddOddOnly = false, curAddNormalise = true;
     int curStep = 0;             // v1.32: the discrete frequency space (0 = continuum)
     int curSpace = 0;            // v1.33: the frequency space (0..3)
     std::vector<int> selArcs;   // multi-selection (sorted by insertion)
@@ -614,7 +627,7 @@ private:
     // D7: Shift's 0/45/90 lock on Line/Polyline owns the gesture's exact
     // angle, so geometry snapping is suppressed for that commit.
     bool angleLockedGesture = false;
-    int layer = 0;               // v1.8: 0 osc / 1 sample / 2 live - the tab is the material
+    int layer = 0;               // v1.8: the tab is the material (0 osc / 1 sample / 2 live / 3 PM / 5 bank)
     bool showHints = true;       // v1.7: instruction lines on/off
     bool showGuides = true;      // the sieve's pitches and the zones' time grids
     double timeZoom = 1.0, timeOffset = 0.0;

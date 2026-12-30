@@ -3,9 +3,9 @@
 //==============================================================================
 // R5.6 (the review's R048, section 28): the material inspector.
 //
-// The score canvas's material is one of four tabs - Osc, Sample, Live, PM -
-// and each tab has its own controls in the material card. The review asks for
-// the inspector to be decomposed:
+// The score canvas's material is one of five tabs - Osc, Sample, Live, PM,
+// Bank - and each tab has its own controls in the material card. The review
+// asks for the inspector to be decomposed:
 //
 //   "| `buildMaterialControls()`                                | MaterialInspector          |"
 //   "| `buildPmControls()`                                      | PhaseModulationPanel       |"
@@ -32,13 +32,20 @@
 
 namespace upic::material_inspector
 {
-    /** The four materials (the tabs above the canvas). */
+    /** The five materials (the tabs above the canvas).
+     *
+     *  4 is not a material: GENDYN is mode 4 on the *host material*
+     *  (`GuerreroHostMaterial.mode`, Source/GuerreroImport.h:36) and never on an
+     *  arc, and the engine has no mode-4 branch. `describe` routes a 4 onto the
+     *  PM description for the same reason `ArcCodec.h` does - a caller still
+     *  holding a 4 keeps the card it had before the bank existed. */
     enum class Material
     {
         Osc = 0,      // the wavetable arcs
         Sample = 1,   // the sample slot, transposed
         Live = 2,     // the microphone, transposed
-        Pm = 3        // the phase modulation arcs
+        Pm = 3,       // the phase modulation arcs
+        Bank = 5      // the additive bank, partials riding the arc
     };
 
     /** A control of the material inspector. */
@@ -58,6 +65,9 @@ namespace upic::material_inspector
         // the PM tab
         PmOps, PmPreset, PmRatio, PmIndex, PmIndexEnv, PmFeedback,
         PmImport, PmExport,
+        // the Bank tab - the additive bank (U9g). Its domains are the voice's
+        // own (Source/AdditiveVoice.h); the roles here only name them.
+        BankCount, BankBase, BankRolloff, BankOdd, BankNormalise,
         count
     };
 
@@ -194,17 +204,83 @@ namespace upic::material_inspector
                     Control::PmIndex, Control::PmIndexEnv, Control::PmFeedback,
                     Control::PmImport, Control::PmExport
                 }
+            },
+            // --- the Bank tab: the additive bank (U9g) -----------------------
+            //
+            // No Ref and no carrier wave, and that is the material rather than an
+            // omission: every partial is a multiple of the frequency the arc is
+            // drawn at, so there is no slot or microphone to anchor and no stored
+            // cycle to shape - the sum of sines is the timbre (U9e's reason).
+            {
+                Material::Bank, "Bank",
+                "Bank tab: additive partials riding the arc",
+                "Bank: every partial rides the arc's pitch\n"
+                "Count = voices, Rolloff tilts them down",
+                {
+                    { Control::BankOdd,      Kind::Plain,     0,  74 },
+                    { Control::BankNormalise, Kind::Plain,    0,  94 },
+                    { Control::BankCount,    Kind::Knob,     42,   0 },
+                    { Control::BankBase,     Kind::Knob,     34,   0 },
+                    { Control::BankRolloff,  Kind::Knob,     46,   0 }
+                },
+                {
+                    Control::BankCount, Control::BankBase, Control::BankRolloff,
+                    Control::BankOdd, Control::BankNormalise
+                }
             }
         };
 
-        const int m = (mode < 0 || mode > 3) ? 0 : mode;
-        return descriptions[m];
+        // The description is found by the mode, not by its position: the modes
+        // run 0, 1, 2, 3, 5 and the table runs 0..4. A positional index made any
+        // fifth material read as the first one, which is how a bank arc came to
+        // show the oscillator's card.
+        int slot = 0;
+        switch (mode)
+        {
+            case 1:  slot = 1; break;
+            case 2:  slot = 2; break;
+            case 3:
+            case 4:  slot = 3; break;   // 4 is the gap; it keeps PM's card
+            case 5:  slot = 4; break;
+            default: slot = 0; break;   // negative and unknown modes stay Osc
+        }
+        return descriptions[slot];
     }
 
     /** The material's description, by the material itself. */
     inline const Description& describe (Material material)
     {
         return describe ((int) material);
+    }
+
+    /** The mode a canvas can hold, from any mode it was handed.
+     *
+     *  The rule the piece format already applies (`ArcCodec.h`): the mode is
+     *  clamped into the materials that exist, and 4 - which is GENDYN on the
+     *  host material and no arc at all - closes onto the material beside it.
+     *  Three sites need this (`setMaterial`, the selection's read-back, and the
+     *  canvas's layer) and a canvas whose layer disagrees with its tab shows one
+     *  material's card while drawing another's arcs, so they share the door. */
+    inline int canvasModeFor (int mode)
+    {
+        if (mode < 0) return 0;
+        if (mode == 4) return 3;
+        return mode > (int) Material::Bank ? (int) Material::Bank : mode;
+    }
+
+    /** The mode a host voice material can hold, from the layer it was handed.
+     *
+     *  The host's material is a different domain from an arc's: its 4 is GENDYN
+     *  (`GuerreroImport.h`) and `PieceCodec.h` refuses a stored row outside 0..3
+     *  outright, so a row written past 3 is not clamped on read - it is dropped,
+     *  and the voice loses its material at the next open. The bank therefore has
+     *  no host reading: it comes back as the oscillator's, which is what a bank
+     *  is built from (the arc's pitch and envelope, partials instead of one
+     *  cycle) and keeps the projected events sounding instead of vanishing. */
+    inline int hostMaterialModeFor (int mode)
+    {
+        const int canvas = canvasModeFor (mode);
+        return canvas == (int) Material::Bank ? (int) Material::Osc : canvas;
     }
 
     /** Every control the inspector knows - the ones the visibility pass walks. */
@@ -221,7 +297,9 @@ namespace upic::material_inspector
             Control::LivePitch, Control::LiveGrain, Control::LiveReverseLength,
             Control::LiveReverse,
             Control::PmOps, Control::PmPreset, Control::PmRatio, Control::PmIndex,
-            Control::PmIndexEnv, Control::PmFeedback, Control::PmImport, Control::PmExport
+            Control::PmIndexEnv, Control::PmFeedback, Control::PmImport, Control::PmExport,
+            Control::BankCount, Control::BankBase, Control::BankRolloff,
+            Control::BankOdd, Control::BankNormalise
         };
         return controls;
     }

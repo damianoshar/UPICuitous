@@ -6,6 +6,7 @@
 #include "FilePickerService.h"
 #include "PickedFile.h"
 #include "GuerreroProjection.h"
+#include "MaterialInspector.h"   // U9g: the host's material domain, not the canvas's
 #if UPIC_LAB_WORKSPACE
 #include "LabWorkspace.h"
 #include "RecentDocuments.h"
@@ -79,7 +80,7 @@ upic::GuerreroHostMaterial MainComponent::currentGuerreroMaterial() const
 
     material.waveformId = document.selection().wave;
     material.envelopeId = document.selection().envelope;
-    material.mode = drawMatMode;
+    material.mode = upic::material_inspector::hostMaterialModeFor (drawMatMode);
     material.sampleId = drawSampleId;
     material.refFreq = drawRef;
 

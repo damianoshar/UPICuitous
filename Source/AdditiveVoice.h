@@ -48,6 +48,13 @@ namespace upic::additive
     constexpr double kDefaultRatioStep = 1.0;
     constexpr double kDefaultAmplitudeStep = 0.5;
 
+    // The tilt's domain. The voice itself accepts any rolloff - it is only a
+    // divisor in the amplitude - so this is the range a file and a knob are
+    // read inside: below it the bank is flat, above it one partial is left
+    // standing, and a negative tilt is a file that meant something else.
+    constexpr double kRolloffMin = 0.0;
+    constexpr double kRolloffMax = 8.0;
+
     /** One partial of a bank, expressed relative to the arc it rides on. */
     struct Partial
     {

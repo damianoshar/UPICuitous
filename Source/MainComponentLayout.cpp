@@ -1073,6 +1073,7 @@ void MainComponent::buildEditors()
                 a.intensity = (float) intenSlider.getValue();
                 a.mode = drawMatMode; // the current tab's material
                 if (drawMatMode == 3) { int _ei = pmIndexEnvBox.getSelectedId(); a.pmIndexEnv = (_ei >= 2 && _ei - 2 < (int) envelopes.size()) ? envelopes[(size_t)(_ei - 2)].id : 0; }
+                if (drawMatMode == 5) applyBankVoice (a); // U9g: an arc reassigned to the bank layer is born with the bank on show
                 int si = upic::sample_material::slotIndexForItemId (sampleBox.getSelectedId());
                 if (si >= 0 && si < (int) sampleSlots.size()) a.sampleId = sampleSlots[(size_t) si].id;
                 a.refFreq = refSlider.getValue();

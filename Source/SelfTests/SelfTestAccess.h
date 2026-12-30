@@ -1766,6 +1766,86 @@ static void closeAmpTableEditor (MainComponent& mc)           { mc.closeAmpTable
     }
     static int scoreLayerOf (MainComponent& mc)         { return mc.score.getLayer(); }
     static int drawMatModeOf (const MainComponent& mc)  { return mc.drawMatMode; }
+    // U9g: the Bank material has no tab button yet (that is U9h), so a row that
+    // wants it takes the door the tabs use - setMaterial pairs the flag with the
+    // canvas's layer and the workspace's layers. setDrawMatMode above is the flag
+    // alone, which is the state the U7j booking was read out of.
+    static void setMaterialMode (MainComponent& mc, int mode) { mc.setMaterial (mode); }
+    // U9g: the bank's dials and switches, driven the way a drag drives them.
+    // sendNotificationSync is what runs the slider's own handler on the spot
+    // (juce_Slider.cpp:351-361); a silent set plus a hand-call of the member would
+    // skip the range check the real drag passes through.
+    static void bankCount (MainComponent& mc, double value)
+    {
+        mc.addCountSlider.setValue (value, juce::sendNotificationSync);
+    }
+    static void bankBase (MainComponent& mc, double value)
+    {
+        mc.addBaseSlider.setValue (value, juce::sendNotificationSync);
+    }
+    static void bankRolloff (MainComponent& mc, double value)
+    {
+        mc.addRolloffSlider.setValue (value, juce::sendNotificationSync);
+    }
+    static void bankOdd (MainComponent& mc, bool on)
+    {
+        mc.addOddBtn.setToggleState (on, juce::dontSendNotification);
+        mc.addOddBtn.onClick();
+    }
+    static void bankNormalise (MainComponent& mc, bool on)
+    {
+        mc.addNormBtn.setToggleState (on, juce::dontSendNotification);
+        mc.addNormBtn.onClick();
+    }
+    // U9g: the partials dial's drag edges. A turn of a knob opens one transaction
+    // and every tick joins it (runEdit at MainComponentJobs.cpp:72-86), so a row
+    // that wants a drag has to take the gesture, not just the value.
+    static void bankDragBegin (MainComponent& mc)
+    {
+        if (mc.addCountSlider.onDragStart) mc.addCountSlider.onDragStart();
+    }
+    static void bankDragEnd (MainComponent& mc)
+    {
+        if (mc.addCountSlider.onDragEnd) mc.addCountSlider.onDragEnd();
+    }
+    // U9g: the arc on the current page, read back where a dial wrote it. A copy,
+    // so the row cannot hold the model open past the lock.
+    static upic::Arc arcOnPage (const MainComponent& mc, int id)
+    {
+        const juce::ScopedLock l (mc.dataLock);
+        for (auto& a : mc.curPage().arcs)
+            if (a.id == id) return a;
+        return {};
+    }
+    // U9g: the three doors an arc reaches the bank layer through without the card
+    // being turned - a drawn stroke, a paste across layers, and an assign. Each runs
+    // the same member the mouse or the button runs. The stroke is given in score
+    // coordinates and mapped through the editor's own screen mapping, because the
+    // mapping is the editor's business and a hard-coded pixel would be a second
+    // answer to it.
+    static bool strokeOnScore (MainComponent& mc,
+                               const std::vector<std::pair<double, double>>& points)
+    {
+        std::vector<juce::Point<float>> screen;
+        for (const auto& p : points)
+            screen.push_back ({ mc.score.timeToX (p.first), mc.score.freqToY (p.second) });
+        return commitStroke (mc.score, screen);
+    }
+    static void copySelection (MainComponent& mc) { mc.copySelectedArcs(); }
+    static void pasteArcsNow (MainComponent& mc)  { mc.pasteArcs(); }
+    static void clickAssign (MainComponent& mc)   { mc.assignBtn.onClick(); }
+    // U9g: the score's own bank, pushed past the dial's range to show the clamp
+    // lives at the door and not only in the widget.
+    static void pushBankVoice (MainComponent& mc, int count, double ratioBase,
+                               double rolloff, bool oddOnly, bool normalise)
+    { mc.score.setCurrentBankVoice (count, ratioBase, rolloff, oddOnly, normalise); }
+    // U9g: the arc a birth door has just made, read off the page it landed on.
+    static upic::Arc lastArcOnPage (const MainComponent& mc)
+    {
+        const juce::ScopedLock l (mc.dataLock);
+        const auto& arcs = mc.curPage().arcs;
+        return arcs.empty() ? upic::Arc{} : arcs.back();
+    }
     // The history's own door, for the row that asks whether a PM edit can be
     // taken back at all.
     static void undoPiece (MainComponent& mc)            { mc.undo(); }

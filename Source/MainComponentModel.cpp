@@ -1820,6 +1820,11 @@ void MainComponent::pushVoice()
     score.setCurrentPmVoice(pmRatioSlider.getValue(), pmIndexSlider.getValue(),
                             pmEnvId, pmFeedbackSlider.getValue(),
                             upic::phase_modulation::opsCountForItemId (pmOpsBox.getSelectedId()));
+    // U9g: and with the bank on show, so a stroke drawn on the bank layer is born
+    // audible rather than as an empty bank.
+    score.setCurrentBankVoice ((int) addCountSlider.getValue(),
+                               addBaseSlider.getValue(), addRolloffSlider.getValue(),
+                               addOddBtn.getToggleState(), addNormBtn.getToggleState());
     updateStrokeLabel();
 }
 
@@ -1879,6 +1884,17 @@ void MainComponent::syncControlsToArc(int arcId)
             pmIndexSlider.setValue (a.pmIndex, juce::dontSendNotification);
             pmFeedbackSlider.setValue (a.pmFeedback, juce::dontSendNotification);
             pmOpsBox.setSelectedId (upic::phase_modulation::opsItemId (a.pmOps), juce::dontSendNotification);
+            // U9g: the bank's card reads the arc's own bank back, so selecting a
+            // bank arc shows what it plays instead of the last one's settings. An
+            // empty bank (count 0, which sounds nothing) reads as the dial's floor
+            // because the dial has no lower stop - the arc keeps its 0 until the
+            // dial is touched, which is the honest direction of the disagreement.
+            addCountSlider.setValue ((double) juce::jlimit (1, upic::additive::kMaxPartials,
+                                       a.addCount), juce::dontSendNotification);
+            addBaseSlider.setValue (a.addRatioBase, juce::dontSendNotification);
+            addRolloffSlider.setValue (a.addRolloff, juce::dontSendNotification);
+            addOddBtn.setToggleState (a.addOddOnly, juce::dontSendNotification);
+            addNormBtn.setToggleState (a.addNormalise, juce::dontSendNotification);
             intenSlider.setValue(a.intensity, juce::dontSendNotification);
             drawIntensity = a.intensity; // keep new strokes in sync with the slider
             // U10: the toolbar reads the arc's own label back, so selecting an
@@ -1900,7 +1916,8 @@ void MainComponent::syncControlsToArc(int arcId)
             score.setCurrentSpace (juce::jlimit (0, 3, a.space));
             refreshSpaceBox();
             // reflect material in the tabs (the arc is in this tab's layer)
-            drawMatMode = juce::jlimit(0, 3, a.mode);
+            // U9g: a bank arc's selection now follows its own tab.
+            drawMatMode = upic::material_inspector::canvasModeFor (a.mode);
             syncMaterialTabs();
             for (size_t i = 0; i < sampleSlots.size(); ++i)
                 if (sampleSlots[i].id == a.sampleId) { document.selection().sampleSlot = (int) i; break; }
@@ -2106,6 +2123,8 @@ void MainComponent::runGenerator(int kind)
                 a.pmFeedback = pmFeedbackSlider.getValue();
                 a.pmOps = upic::phase_modulation::opsCountForItemId (pmOpsBox.getSelectedId());
             }
+            else if (a.mode == 5)
+                applyBankVoice (a);   // U9g: the bank on show, not the silent default
             created.push_back(a.id);
             pg.arcs.push_back(std::move(a));
             ++added;
@@ -2393,6 +2412,8 @@ bool MainComponent::applyGeneratorSidebar()
                 a.pmOps = upic::phase_modulation::opsCountForItemId (
                     pmOpsBox.getSelectedId());
             }
+            else if (a.mode == 5)
+                applyBankVoice (a);   // U9g: the sidebar's own arc is born on the bank layer too
             created.push_back (a.id);
             pg.arcs.push_back (std::move (a));
             ++added;
@@ -2520,6 +2541,8 @@ int MainComponent::insertGuerreroArcsInCommand (upic::Page& pg,
                 a.pmFeedback = pmFeedbackSlider.getValue();
                 a.pmOps = upic::phase_modulation::opsCountForItemId (pmOpsBox.getSelectedId());
             }
+            else if (a.mode == 5)
+                applyBankVoice (a);   // U9g: same reasoning as the PM branch above, for the bank
 
             a.points.reserve(in.points.size());
             bool bad = false;

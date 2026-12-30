@@ -37,6 +37,13 @@ void MainComponent::buildMaterialControls()
     addAndMakeVisible (pmPresetLab); addAndMakeVisible (pmPresetBox);
     addAndMakeVisible (pmFeedbackLab); addAndMakeVisible (pmFeedbackSlider);
     addAndMakeVisible (pmImportBtn); addAndMakeVisible (pmExportBtn);
+    // U9g: the Bank tab's card. The widgets are added and bound here, with the
+    // other material roles, and configured in buildAdditiveControls - the
+    // visibility walk needs a binding for every role the edge declares.
+    addAndMakeVisible (addCountLab); addAndMakeVisible (addCountSlider);
+    addAndMakeVisible (addBaseLab); addAndMakeVisible (addBaseSlider);
+    addAndMakeVisible (addRolloffLab); addAndMakeVisible (addRolloffSlider);
+    addAndMakeVisible (addOddBtn); addAndMakeVisible (addNormBtn);
 
     // R5.6: the material inspector's roles. The edge
     // (Source/MaterialInspector.h) says which control belongs to which
@@ -85,6 +92,13 @@ void MainComponent::buildMaterialControls()
     bindMaterialControl (mi::Control::PmFeedback, &pmFeedbackLab, &pmFeedbackSlider);
     bindMaterialControl (mi::Control::PmImport, nullptr, &pmImportBtn);
     bindMaterialControl (mi::Control::PmExport, nullptr, &pmExportBtn);
+
+    // the Bank tab - the additive bank (U9g)
+    bindMaterialControl (mi::Control::BankCount,     &addCountLab,   &addCountSlider);
+    bindMaterialControl (mi::Control::BankBase,      &addBaseLab,    &addBaseSlider);
+    bindMaterialControl (mi::Control::BankRolloff,   &addRolloffLab, &addRolloffSlider);
+    bindMaterialControl (mi::Control::BankOdd,       nullptr,        &addOddBtn);
+    bindMaterialControl (mi::Control::BankNormalise, nullptr,        &addNormBtn);
 
     // R5.10: the panels' own descriptions. The material inspector still says
     // where the cells go; these edges own the words, the domains and the
@@ -3093,6 +3107,120 @@ void MainComponent::buildPmControls()
     };
     pmIndexSlider.onDragStart = [this]{ beginEdit ("PM index"); };
     pmIndexSlider.onDragEnd = [this]{ endEdit(); };
+}
+
+void MainComponent::buildAdditiveControls()
+{
+    // U9g: the Bank tab's card. The domains are the voice's own
+    // (Source/AdditiveVoice.h), so a dial cannot offer a value the codec would
+    // refuse on the way back in.
+    namespace additive = upic::additive;
+
+    addCountSlider.setName ("addCountSlider");
+    addCountSlider.setNormalisableRange (juce::NormalisableRange<double> (1.0,
+                                          (double) additive::kMaxPartials, 1.0));
+    addCountSlider.setValue (8.0, juce::dontSendNotification);
+
+    addBaseSlider.setName ("addBaseSlider");
+    addBaseSlider.setNormalisableRange (juce::NormalisableRange<double> (additive::kRatioMin,
+                                          additive::kRatioMax, 0.01, 0.35));
+    addBaseSlider.setValue (1.0, juce::dontSendNotification);
+    addBaseSlider.setTextValueSuffix ("x");
+
+    addRolloffSlider.setName ("addRolloffSlider");
+    addRolloffSlider.setNormalisableRange (juce::NormalisableRange<double> (additive::kRolloffMin,
+                                          additive::kRolloffMax, 0.01, 0.6));
+    addRolloffSlider.setValue (0.5, juce::dontSendNotification);
+
+    addOddBtn.setName ("addOddBtn");
+    addNormBtn.setName ("addNormBtn");
+    addOddBtn.setClickingTogglesState (true);
+    addNormBtn.setClickingTogglesState (true);
+    addNormBtn.setToggleState (true, juce::dontSendNotification);
+
+    // Every write is filtered on mode 5. The bank fields are part of
+    // Arc::operator==, so an unfiltered sweep of a dial would mark arcs changed
+    // that the dial cannot sound - and put them in the undo history for it.
+    auto applyBank = [this] (const char* what, std::function<void (upic::Arc&)> write)
+    {
+        if (score.getSelectedArcs().empty())
+        {
+            // U9g: nothing selected means no arc to write, but the card still
+            // holds the bank the next one is born with - the same half of the rule
+            // the PM dials follow, so it is pushed either way.
+            flash ("Select a Bank arc first");
+            pushVoice();
+            return;
+        }
+        runEdit (what, [this, write]
+        {
+            const auto ids = score.getSelectedArcs();
+            {
+                const juce::ScopedLock sl (dataLock);
+                for (auto& a : curPage().arcs)
+                    if (a.mode == 5
+                        && std::find (ids.begin(), ids.end(), a.id) != ids.end())
+                        write (a);
+            }
+            markModelChanged();
+            publishModelSnapshot (true);
+            pushVoice();
+        });
+    };
+
+    // The bank is rebuilt from the snapshot's arc on every render (the engine's
+    // mode-5 branch makes its Preset per block), so a dial is continuous and a
+    // drag is one undo step rather than one per tick. pushVoice carries the card to
+    // the score so a stroke drawn afterwards is born with the bank on show; the
+    // host's own material is a separate domain and takes the bank through
+    // material_inspector::hostMaterialModeFor.
+    addCountSlider.onValueChange = [this, applyBank]
+    {
+        applyBank ("Bank partials", [this] (upic::Arc& a)
+            { a.addCount = (int) addCountSlider.getValue(); });
+    };
+    addCountSlider.onDragStart = [this] { beginEdit ("Bank partials"); };
+    addCountSlider.onDragEnd   = [this] { endEdit(); };
+
+    addBaseSlider.onValueChange = [this, applyBank]
+    {
+        applyBank ("Bank ratio base", [this] (upic::Arc& a)
+            { a.addRatioBase = addBaseSlider.getValue(); });
+    };
+    addBaseSlider.onDragStart = [this] { beginEdit ("Bank ratio base"); };
+    addBaseSlider.onDragEnd   = [this] { endEdit(); };
+
+    addRolloffSlider.onValueChange = [this, applyBank]
+    {
+        applyBank ("Bank rolloff", [this] (upic::Arc& a)
+            { a.addRolloff = addRolloffSlider.getValue(); });
+    };
+    addRolloffSlider.onDragStart = [this] { beginEdit ("Bank rolloff"); };
+    addRolloffSlider.onDragEnd   = [this] { endEdit(); };
+
+    addOddBtn.onClick = [this, applyBank]
+    {
+        const bool on = addOddBtn.getToggleState();
+        applyBank ("Bank odd partials only", [on] (upic::Arc& a) { a.addOddOnly = on; });
+    };
+    addNormBtn.onClick = [this, applyBank]
+    {
+        const bool on = addNormBtn.getToggleState();
+        applyBank ("Bank normalisation", [on] (upic::Arc& a) { a.addNormalise = on; });
+    };
+}
+
+void MainComponent::applyBankVoice (upic::Arc& a) const
+{
+    // U9g: the door every "an arc is being made on the bank layer" site uses. The
+    // reading is the card's, because the card is what the user sees; the count is
+    // clamped the way the dial was built, so a card left untouched at its floor
+    // still gives an arc with one partial rather than the silent none.
+    a.addCount     = juce::jlimit (1, upic::additive::kMaxPartials, (int) addCountSlider.getValue());
+    a.addRatioBase = addBaseSlider.getValue();
+    a.addRolloff   = addRolloffSlider.getValue();
+    a.addOddOnly   = addOddBtn.getToggleState();
+    a.addNormalise = addNormBtn.getToggleState();
 }
 
 void MainComponent::buildSampleControls()

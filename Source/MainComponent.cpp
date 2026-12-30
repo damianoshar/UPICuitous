@@ -191,6 +191,7 @@ MainComponent::MainComponent(bool pluginMode)
     buildMidiControls();
     buildMaterialTabs();
     buildPmControls();
+    buildAdditiveControls();   // U9g: the Bank tab's card
     buildSampleControls();
     buildLiveInputControls();
     buildScoreArea();
@@ -216,7 +217,9 @@ MainComponent::MainComponent(bool pluginMode)
     const std::vector<juce::Slider*> themedSliders = {
         &durSlider, &masterSlider, &intenSlider,
         &refSlider, &tempoSlider, &pmRatioSlider,
-        &pmIndexSlider, &pmFeedbackSlider, &stickSlider,
+        &pmIndexSlider, &pmFeedbackSlider,
+        &addCountSlider, &addBaseSlider, &addRolloffSlider,
+        &stickSlider,
         &inGainSlider, &scrubLenSlider, &scrubCrossSlider,
         &scrubTailSlider, &scrubGrainSlider, &grainSlider,
         &dragSmoothSlider, &liveGrainSlider, &oscPortSlider,

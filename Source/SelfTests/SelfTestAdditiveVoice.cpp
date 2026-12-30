@@ -7,6 +7,7 @@
 
 #include "../AdditiveVoice.h"
 #include "../MainComponent.h"
+#include "../MaterialInspector.h"
 #include "SelfTestAccess.h"
 
 //==============================================================================
@@ -30,7 +31,11 @@
 // - the reuse: a slot taken from the engine's pool starts at the new bank's own
 //   start phases, because the alternative is an arc inheriting a timbre;
 // - the wiring: a mode-5 arc is routed to the voice, carries its own bank fields
-//   to it, and gives the slot back when the engine stops.
+//   to it, and gives the slot back when the engine stops;
+// - the panel: the Bank card's dials and switches write the selected bank arc and
+//   read it back, one drag being one undo step (U9g);
+// - the birth: a stroke drawn on the bank layer and a copy pasted onto it take the
+//   bank the card shows, because an empty bank is silent (U9g).
 
 namespace
 {
@@ -396,6 +401,271 @@ void upic::runAdditiveVoiceChecks (upic::SelfTest& t)
             check (held == 2 && after == 0,
                    "U9e two banks hold two voices and a stop empties the pool",
                    juce::String (held) + " held, " + juce::String (after) + " after reset");
+        }
+    }
+
+    // --- the panel writes it (U9g) ----------------------------------------
+    //
+    // The Bank card is the bank's only way in. Turning a dial has to land on the
+    // selected arc's own bank, on bank arcs only, and as one undo step - the
+    // alternative is a piece that looks edited and sounds untouched, or an undo
+    // history with one entry per pixel. The rows drive the real handlers, the same
+    // notification a drag sends, and read the arc back out of the model.
+    {
+        namespace mi = upic::material_inspector;
+
+        auto mcHolder = std::make_unique<MainComponent>();
+        auto& mc = *mcHolder;
+        mc.setSize (1280, 800);
+
+        // The anchor: the arcs are really on the page and the card is really bound.
+        // Every row below reads through these, so a row cannot pass on an absence.
+        check (mc.loadFromVar (juce::JSON::parse (
+                   "{\"pages\":[{\"duration\":4,\"nextArcId\":4,\"arcs\":["
+                   "{\"id\":1,\"mode\":5,\"addCount\":4,\"addRatioBase\":1.0,\"addRolloff\":0.5,"
+                   "\"points\":[{\"t\":0,\"f\":220},{\"t\":2,\"f\":440}]},"
+                   "{\"id\":2,\"mode\":0,"
+                   "\"points\":[{\"t\":0,\"f\":330},{\"t\":2,\"f\":330}]},"
+                   "{\"id\":3,\"mode\":5,\"addCount\":9,\"addRatioBase\":2.0,\"addRolloff\":1.5,"
+                   "\"addOddOnly\":true,\"addNormalise\":false,"
+                   "\"points\":[{\"t\":0,\"f\":200},{\"t\":2,\"f\":200}]}]}]}")),
+               "U9g a piece with two bank arcs and an oscillator arc loads");
+
+        auto arc = [&mc] (int id) { return SelfTestAccess::arcOnPage (mc, id); };
+        auto dial = [&mc] (mi::Control role) -> double
+        {
+            auto* s = dynamic_cast<juce::Slider*> (
+                          SelfTestAccess::materialControl (mc, (int) role));
+            return s != nullptr ? s->getValue() : -1.0;
+        };
+        auto switchOn = [&mc] (mi::Control role)
+        {
+            auto* b = dynamic_cast<juce::Button*> (
+                          SelfTestAccess::materialControl (mc, (int) role));
+            return b != nullptr && b->getToggleState();
+        };
+
+        check (arc (1).addCount == 4 && arc (2).id == 2 && arc (3).addCount == 9
+               && dial (mi::Control::BankCount) >= 0.0
+               && dial (mi::Control::BankBase) >= 0.0
+               && dial (mi::Control::BankRolloff) >= 0.0,
+               "U9g the bank arcs are on the page and the card is bound");
+
+        // The Bank material has no tab to click yet (U9h), so the rows stand on the
+        // material through the door the tabs use - which is also the canvas's layer,
+        // and the score filters its selection by layer.
+        SelfTestAccess::setMaterialMode (mc, 5);
+
+        SelfTestAccess::selectArcsAndSync (mc, { 1 });
+        check (SelfTestAccess::selectedArcCount (mc) == 1
+               && std::abs (dial (mi::Control::BankCount) - 4.0) < 1e-9
+               && std::abs (dial (mi::Control::BankBase) - 1.0) < 1e-9
+               && std::abs (dial (mi::Control::BankRolloff) - 0.5) < 1e-9
+               && ! switchOn (mi::Control::BankOdd)
+               && switchOn (mi::Control::BankNormalise),
+               "U9g selecting a bank arc puts its bank on the dials",
+               juce::String (dial (mi::Control::BankCount)) + "/"
+                 + juce::String (dial (mi::Control::BankBase)) + "/"
+                 + juce::String (dial (mi::Control::BankRolloff)));
+
+        SelfTestAccess::selectArcsAndSync (mc, { 3 });
+        check (std::abs (dial (mi::Control::BankCount) - 9.0) < 1e-9
+               && std::abs (dial (mi::Control::BankBase) - 2.0) < 1e-9
+               && std::abs (dial (mi::Control::BankRolloff) - 1.5) < 1e-9
+               && switchOn (mi::Control::BankOdd)
+               && ! switchOn (mi::Control::BankNormalise),
+               "U9g a bank arc with its switches off reads back off",
+               juce::String (switchOn (mi::Control::BankOdd) ? 1 : 0) + "/"
+                 + juce::String (switchOn (mi::Control::BankNormalise) ? 1 : 0));
+
+        // --- the dials write the selection, and only the selection -----------
+        SelfTestAccess::selectArcsAndSync (mc, { 1 });
+        SelfTestAccess::bankCount (mc, 20.0);
+        check (arc (1).addCount == 20,
+               "U9g the partials dial writes the selected bank arc",
+               juce::String (arc (1).addCount));
+
+        SelfTestAccess::bankBase (mc, 2.5);
+        SelfTestAccess::bankRolloff (mc, 3.0);
+        const auto written = arc (1);
+        check (std::abs (written.addRatioBase - 2.5) < 1e-9
+               && std::abs (written.addRolloff - 3.0) < 1e-9
+               && written.addCount == 20,
+               "U9g the base and the rolloff dials write the same arc",
+               juce::String (written.addRatioBase) + "/"
+                 + juce::String (written.addRolloff));
+
+        // Arc 2 is another material and arc 3 is this material unselected: a write
+        // that swept the page would move both, and a sweep of every mode-5 arc would
+        // move the second one alone.
+        check (arc (2).addCount == 0 && arc (3).addCount == 9,
+               "U9g a bank dial writes the selection and not the page",
+               juce::String (arc (2).addCount) + " / " + juce::String (arc (3).addCount));
+
+        SelfTestAccess::bankOdd (mc, true);
+        SelfTestAccess::bankNormalise (mc, false);
+        const auto switched = arc (1);
+        check (switched.addOddOnly && ! switched.addNormalise,
+               "U9g the two switches write the selected bank arc",
+               juce::String (switched.addOddOnly ? "odd" : "all") + ", "
+                 + juce::String (switched.addNormalise ? "normalised" : "raw"));
+
+        // The 20 the dial above left, kept where both later blocks can read it.
+        const int before = arc (1).addCount;
+
+        // --- a drag is one step ---------------------------------------------
+        {
+            SelfTestAccess::bankDragBegin (mc);
+            SelfTestAccess::bankCount (mc, 32.0);
+            SelfTestAccess::bankCount (mc, 48.0);
+            SelfTestAccess::bankCount (mc, 64.0);
+            SelfTestAccess::bankDragEnd (mc);
+            check (arc (1).addCount == 64,
+                   "U9g a drag of the partials dial reaches the arc it started on",
+                   juce::String (arc (1).addCount));
+
+            SelfTestAccess::undoPiece (mc);
+            check (arc (1).addCount == before,
+                   "U9g one undo takes back the whole dial drag",
+                   juce::String (arc (1).addCount) + " after one undo, "
+                     + juce::String (before) + " before the drag");
+        }
+
+        // --- with nothing selected the dial does nothing ---------------------
+        SelfTestAccess::selectArcsAndSync (mc, {});
+        SelfTestAccess::bankCount (mc, 12.0);
+        check (SelfTestAccess::selectedArcCount (mc) == 0
+               && arc (1).addCount == before && arc (3).addCount == 9,
+               "U9g a dial with nothing selected writes no arc",
+               juce::String (SelfTestAccess::selectedArcCount (mc)) + " selected, "
+                 + juce::String (arc (1).addCount) + " / " + juce::String (arc (3).addCount));
+
+        // --- the panel's bank is the file's bank ----------------------------
+        //
+        // The codec's own rows are U9f's; this one is about the panel: the values
+        // the dials wrote are the values that come back, so the card and the piece
+        // cannot drift apart.
+        {
+            const auto piece = mc.pieceToVar();
+            check (mc.loadFromVar (piece), "U9g the piece the dials wrote loads back");
+            const auto kept = arc (1);
+            check (kept.addCount == before
+                   && std::abs (kept.addRatioBase - 2.5) < 1e-9
+                   && std::abs (kept.addRolloff - 3.0) < 1e-9
+                   && kept.addOddOnly && ! kept.addNormalise,
+                   "U9g the reloaded arc keeps the bank the dials set",
+                   juce::String (kept.addCount) + "/" + juce::String (kept.addRatioBase)
+                     + "/" + juce::String (kept.addRolloff)
+                     + (kept.addOddOnly ? " odd" : " all")
+                     + (kept.addNormalise ? " norm" : " raw"));
+        }
+
+        // --- an arc born on the bank layer is born with the card (U9g) --------
+        //
+        // Two doors make an arc without a dial being turned: a stroke drawn on the
+        // layer, and a copy pasted onto it from another one. Both used to leave the
+        // bank empty - and an empty bank is silent, so the Bank layer accepted work
+        // the user could not hear. The rule is the one the PM voice follows: what the
+        // card shows is what the arc is born with.
+        {
+            // The card is set from here on, so no row below inherits a value an
+            // earlier row happened to leave behind.
+            SelfTestAccess::bankCount (mc, 12.0);
+            SelfTestAccess::bankBase (mc, 2.5);
+            SelfTestAccess::bankRolloff (mc, 3.0);
+            SelfTestAccess::bankOdd (mc, true);
+            SelfTestAccess::bankNormalise (mc, false);
+            check (SelfTestAccess::selectedArcCount (mc) == 0
+                   && std::abs (dial (mi::Control::BankCount) - 12.0) < 1e-9
+                   && std::abs (dial (mi::Control::BankBase) - 2.5) < 1e-9
+                   && std::abs (dial (mi::Control::BankRolloff) - 3.0) < 1e-9
+                   && switchOn (mi::Control::BankOdd)
+                   && ! switchOn (mi::Control::BankNormalise),
+                   "U9g the card holds the bank the birth rows are written against",
+                   juce::String (dial (mi::Control::BankCount)) + " / "
+                     + juce::String (dial (mi::Control::BankBase)) + " / "
+                     + juce::String (dial (mi::Control::BankRolloff)));
+
+            // A stroke the page did not have before, read back as the arc it made. An
+            // arc that was not made has no mode and no partials, so no row below can
+            // pass on an absence.
+            auto draw = [&mc] {
+                const int before = SelfTestAccess::pageArcCount (mc, 0);
+                const bool ok = SelfTestAccess::strokeOnScore (
+                                    mc, { { 0.5, 330.0 }, { 2.5, 660.0 } });
+                return (ok && SelfTestAccess::pageArcCount (mc, 0) == before + 1)
+                           ? SelfTestAccess::lastArcOnPage (mc) : upic::Arc {};
+            };
+
+            const auto born = draw();
+            check (born.mode == 5 && born.addCount == 12
+                   && std::abs (born.addRatioBase - 2.5) < 1e-9
+                   && std::abs (born.addRolloff - 3.0) < 1e-9
+                   && born.addOddOnly && ! born.addNormalise,
+                   "U9g a stroke on the bank layer is born with the bank on show",
+                   juce::String (born.mode) + " / " + juce::String (born.addCount)
+                     + " / " + juce::String (born.addRatioBase) + " / "
+                     + juce::String (born.addRolloff));
+
+            // The card moved, so the next stroke moves with it - the alternative is a
+            // layer that keeps birthing the bank that happened to be first.
+            SelfTestAccess::bankCount (mc, 7.0);
+            const auto second = draw();
+            check (second.mode == 5 && second.addCount == 7 && second.id != born.id
+                   && std::abs (second.addRatioBase - 2.5) < 1e-9,
+                   "U9g the next stroke takes the bank the card moved to",
+                   juce::String (second.addCount) + " partials, base "
+                     + juce::String (second.addRatioBase));
+
+            // The clamp is at the door, not in the widget: something that reaches the
+            // score past the dial (a file, a later OSC message) cannot carry a bank the
+            // voice would refuse.
+            SelfTestAccess::pushBankVoice (mc, 100000, 1e9, -4.0, false, true);
+            const auto clamped = draw();
+            check (clamped.addCount == kMaxPartials
+                   && std::abs (clamped.addRatioBase - kRatioMax) < 1e-9
+                   && std::abs (clamped.addRolloff - kRolloffMin) < 1e-9
+                   && ! clamped.addOddOnly && clamped.addNormalise,
+                   "U9g the bank is clamped where it is pushed, not where it is shown",
+                   juce::String (clamped.addCount) + " / "
+                     + juce::String (clamped.addRatioBase) + " / "
+                     + juce::String (clamped.addRolloff));
+
+            // The other half of the rule: the fill is keyed to the layer, so an
+            // oscillator stroke stays the empty bank it always was.
+            SelfTestAccess::setMaterialMode (mc, 0);
+            const auto osc = draw();
+            check (osc.mode == 0 && osc.addCount == 0,
+                   "U9g a stroke on the oscillator layer is still born with no bank",
+                   juce::String (osc.mode) + " / " + juce::String (osc.addCount));
+
+            // --- a copy pasted across layers takes the card ---------------------
+            //
+            // The paste is the second door: a copy made on the oscillator layer and
+            // landed on the bank one has to sound, and a copy made here and landed
+            // there has to keep its own partials. Selection does not survive a layer
+            // change (ScoreEditor.cpp:456), so the copy is taken where the arc lives.
+            SelfTestAccess::selectArcsAndSync (mc, { 2 });
+            SelfTestAccess::copySelection (mc);
+            SelfTestAccess::selectArcsAndSync (mc, {});
+            SelfTestAccess::bankCount (mc, 30.0);
+            SelfTestAccess::bankBase (mc, 4.0);
+            SelfTestAccess::bankRolloff (mc, 0.25);
+            SelfTestAccess::bankOdd (mc, false);
+            SelfTestAccess::bankNormalise (mc, true);
+            SelfTestAccess::setMaterialMode (mc, 5);
+            const int beforePaste = SelfTestAccess::pageArcCount (mc, 0);
+            SelfTestAccess::pasteArcsNow (mc);
+            const auto pasted = SelfTestAccess::lastArcOnPage (mc);
+            check (SelfTestAccess::pageArcCount (mc, 0) == beforePaste + 1
+                   && pasted.mode == 5 && pasted.addCount == 30
+                   && std::abs (pasted.addRatioBase - 4.0) < 1e-9
+                   && std::abs (pasted.addRolloff - 0.25) < 1e-9
+                   && ! pasted.addOddOnly && pasted.addNormalise,
+                   "U9g a copy pasted onto the bank layer takes the bank on show",
+                   juce::String (pasted.mode) + " / " + juce::String (pasted.addCount)
+                     + " / " + juce::String (pasted.addRatioBase) + " / "
+                     + juce::String (pasted.addRolloff));
         }
     }
 }

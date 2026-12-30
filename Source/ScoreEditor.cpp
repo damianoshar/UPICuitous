@@ -6,6 +6,8 @@
 // R5.4: the editing tools - the canvas's controllers. Their bodies are in
 // the header, and the header needs the canvas's own definition.
 #include "ScoreEditingTools.h"
+#include "MaterialInspector.h"   // U9g: the layer IS the material, so the gap at 4 is the edge's rule
+#include "AdditiveVoice.h"       // U9g: the bank a stroke is born inside the voice's own domains
 #include "FreqSpace.h"      // U7: the hovering pen says the pitch the grain reads
 #include "ReferenceImage.h"
 #include "CurveBeautify.h"
@@ -369,6 +371,18 @@ void ScoreEditor::setCurrentPmVoice(double ratio, double index, int indexEnv, do
         curPmOps = (ops == 4 ? 4 : 2);
     }
 
+void ScoreEditor::setCurrentBankVoice(int count, double ratioBase, double rolloff,
+                                      bool oddOnly, bool normalise)
+{
+        // The voice's own domains (Source/AdditiveVoice.h), so the bank a stroke
+        // is born with is one the engine can actually be handed.
+        curAddCount = juce::jlimit(1, upic::additive::kMaxPartials, count);
+        curAddRatioBase = juce::jlimit(upic::additive::kRatioMin, upic::additive::kRatioMax, ratioBase);
+        curAddRolloff = juce::jlimit(upic::additive::kRolloffMin, upic::additive::kRolloffMax, rolloff);
+        curAddOddOnly = oddOnly;
+        curAddNormalise = normalise;
+    }
+
 void ScoreEditor::setSelectedArc(int id)
 {
         selArcs.clear();
@@ -433,7 +447,7 @@ bool ScoreEditor::getShowGrid() const
 
 void ScoreEditor::setLayer(int m)
 {
-        m = juce::jlimit(0, 3, m);
+        m = upic::material_inspector::canvasModeFor (m);
         if (layer == m) return;
         stopDrawingTone();
         layer = m;
@@ -3468,6 +3482,14 @@ upic::Arc ScoreEditor::makeDefaultArc() const
             a.pmRatio = curPmRatio; a.pmIndex = curPmIndex;
             a.pmIndexEnv = curPmIndexEnv; a.pmFeedback = curPmFeedback;
             a.pmOps = curPmOps;
+        }
+        else if (a.mode == 5)
+        {
+            // U9g: the bank on show, not the struct's empty one - an arc with no
+            // partials sounds nothing, and the stroke would look accepted.
+            a.addCount = curAddCount; a.addRatioBase = curAddRatioBase;
+            a.addRolloff = curAddRolloff; a.addOddOnly = curAddOddOnly;
+            a.addNormalise = curAddNormalise;
         }
         return a;
 }

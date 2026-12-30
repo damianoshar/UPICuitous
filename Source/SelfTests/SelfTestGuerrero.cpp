@@ -3148,6 +3148,43 @@ void upic::runGuerreroScheduleChecks (SelfTest& t)
                  "Guerrero material: the deeper stages come from the selected arc");
     }
 
+    // U9g: the bank layer names the host a material the piece can hold.
+    //
+    // The canvas has five materials, the host's own domain has four: a stored
+    // guerreroVoiceMaterials row outside 0..3 is not clamped on the way back in, it
+    // is dropped outright (Source/PieceCodec.h:507), so a voice captured while the
+    // Bank layer was current used to lose its row at the next load - the piece
+    // remembered the notes and forgot what they were played with. The door is
+    // material_inspector::hostMaterialModeFor; this is the row that says the bank
+    // goes to the host as the oscillator the bank is mixed into, while the canvas
+    // stays where the arc is.
+    {
+        auto mcOwner = std::make_unique<MainComponent>();
+        auto& mc = *mcOwner;
+        mc.setSize (1280, 800);
+
+        t.check (mc.loadFromVar (juce::JSON::parse (
+                     "{\"pages\":[{\"duration\":4,\"nextArcId\":2,\"arcs\":["
+                     "{\"id\":1,\"mode\":5,\"addCount\":8,\"addRatioBase\":1.0,"
+                     "\"points\":[{\"t\":0,\"f\":220},{\"t\":2,\"f\":440}]}]}]}")),
+                 "U9g the piece the host material is read from loads");
+
+        // Selecting the arc pulls the host onto its layer (MainComponentModel.cpp:1920),
+        // which is the route that has no tab to click yet: the card reading the arc's
+        // own eight partials back is the witness that the layer really is the bank one.
+        SelfTestAccess::selectArcsAndSync (mc, { 1 });
+        auto* bankDial = dynamic_cast<juce::Slider*> (
+            SelfTestAccess::materialControl (mc, (int) upic::material_inspector::Control::BankCount));
+        const auto host = mc.guerreroMaterialForTest();
+        t.check (host.mode == 0 && SelfTestAccess::arcOnPage (mc, 1).mode == 5
+                     && bankDial != nullptr && std::abs (bankDial->getValue() - 8.0) < 1.0e-9,
+                 "Guerrero material: the bank layer names the host a stored material",
+                 juce::String (host.mode) + " / "
+                     + juce::String (SelfTestAccess::arcOnPage (mc, 1).mode) + " / "
+                     + (bankDial != nullptr ? juce::String ((int) bankDial->getValue())
+                                            : juce::String ("no dial")));
+    }
+
     // P0.2d: seeking re-positions the composition timeline. The first note runs
     // at samples 0-250; a seek back to zero retriggers it, while a seek to
     // 0.5 s (sample 500) lands after the note and before the next one.

@@ -435,7 +435,7 @@ void upic::runArcChecks (upic::SelfTest& t)
         // pass while the two drifted apart.
         check (a.addCount == upic::additive::kMaxPartials
                && a.addRatioBase == upic::additive::kRatioMax
-               && a.addRolloff == 0.0,
+               && a.addRolloff == upic::additive::kRolloffMin,
                "an impossible bank is clamped to the ceiling the voice owns",
                juce::String (a.addCount) + ", " + juce::String (a.addRatioBase, 2)
                + ", " + juce::String (a.addRolloff, 2));

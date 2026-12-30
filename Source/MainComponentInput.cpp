@@ -319,7 +319,9 @@ void MainComponent::ensureLiveInputFor(std::function<void(bool)> done)
 // the tabs double as the old Score / Live pitch layer switch.
 void MainComponent::setMaterial(int m)
 {
-    drawMatMode = juce::jlimit(0, 3, m);
+    // U9g: the tab holds any of the five materials, and the gap at 4 closes onto
+    // PM here rather than per site, so the layer, the tab and the card agree.
+    drawMatMode = upic::material_inspector::canvasModeFor (m);
     score.setLayer(drawMatMode);
     // WP9: the workspace's canvases show the same material layer.
     for (auto& c : workspaceScores)

@@ -124,7 +124,8 @@ namespace upic
                                        (int) v.getProperty ("addCount", 0));
         a.addRatioBase = limits::clampFinite ((double) v.getProperty ("addRatioBase", 1.0),
                                               additive::kRatioMin, additive::kRatioMax);
-        a.addRolloff   = limits::clampFinite ((double) v.getProperty ("addRolloff", 0.5), 0.0, 8.0);
+        a.addRolloff   = limits::clampFinite ((double) v.getProperty ("addRolloff", 0.5),
+                                              additive::kRolloffMin, additive::kRolloffMax);
         a.addOddOnly   = (bool) v.getProperty ("addOddOnly", false);
         a.addNormalise = (bool) v.getProperty ("addNormalise", true);
         a.pmRatio    = limits::clampFinite((double) v.getProperty("pmRatio", 2.0), 0.25, 16.0);
