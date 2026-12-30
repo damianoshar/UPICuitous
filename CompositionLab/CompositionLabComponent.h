@@ -371,6 +371,8 @@ private:
     void removeSelectedSystem();
     void showCompositionData();
     void showScoreMatrix (bool showDynamics);
+    juce::DocumentWindow* standaloneWindow() const;
+    bool toggleFullScreen();
     void showDensityMenu();
     void showDensityTargetEditor();
     bool setDensityTargets (const juce::String& text);

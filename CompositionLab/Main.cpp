@@ -10583,7 +10583,7 @@ public:
     class MainWindow : public juce::DocumentWindow
     {
     public:
-        explicit MainWindow (juce::String name)
+        explicit MainWindow (juce::String name, bool showWindow = true)
             : DocumentWindow (name, juce::Colours::black, DocumentWindow::allButtons)
         {
             setUsingNativeTitleBar (true);
@@ -10593,7 +10593,13 @@ public:
             lab->setDocument (&document);
             setContentOwned (lab, true);
             centreWithSize (1440, 860);
-            setVisible (true);
+            setVisible (showWindow);
+        }
+
+        ~MainWindow() override
+        {
+            if (isKioskMode())
+                juce::Desktop::getInstance().setKioskModeComponent (nullptr);
         }
 
         void closeButtonPressed() override
@@ -11478,6 +11484,26 @@ private:
         };
 
         using Mod = ModulationKind;
+        const juce::KeyPress fullScreenKey (juce::KeyPress::F11Key);
+        check (! lab->keyPressed (fullScreenKey), "an embedded Lab leaves full screen to its host");
+        {
+            MainWindow window ("CompositionLab full screen check", false);
+            auto& standalone = window.getLabComponent();
+            auto& desktop = juce::Desktop::getInstance();
+            const auto originalBounds = window.getBounds();
+            const auto* display = desktop.getDisplays().getDisplayForRect (window.getScreenBounds());
+            check (display != nullptr && standalone.keyPressed (fullScreenKey)
+                       && desktop.getKioskModeComponent() == &window
+                       && window.getBounds() == display->logicalBounds.getSmallestIntegerContainer(),
+                   "standalone F11 fills the current display");
+            check (standalone.keyPressed (fullScreenKey)
+                       && desktop.getKioskModeComponent() == nullptr && window.getBounds() == originalBounds,
+                   "standalone F11 exits full screen and restores window bounds");
+            standalone.keyPressed (fullScreenKey);
+        }
+        check (juce::Desktop::getInstance().getKioskModeComponent() == nullptr,
+               "closing the standalone during full screen releases the display");
+
         const std::pair<Mod, juce::StringArray> modulationFields[] = {
             {Mod::TransposePitch, {"Amount"}}, {Mod::InvertPitch, {"Invert centre"}},
             {Mod::RetrogradeTime, {}}, {Mod::ScaleDurations, {"Amount"}}, {Mod::OffsetTime, {"Amount"}},

@@ -751,6 +751,13 @@ CompositionLabComponent::CompositionLabComponent()
         pitches.itemID = 2;
         pitches.shortcutKeyDescription = "Ctrl+A";
         menu.addItem (pitches);
+        if (auto* window = standaloneWindow())
+        {
+            juce::PopupMenu::Item fullScreen (window->isKioskMode() ? "Exit full screen" : "Enter full screen");
+            fullScreen.itemID = 25;
+            fullScreen.shortcutKeyDescription = "F11";
+            menu.addItem (fullScreen);
+        }
         menu.addSeparator();
         menu.addItem (12, "Duration overview", hasComposition(), scoreView.showsDurationOverview());
         menu.addItem (13, "Measure bar below score", hasComposition(), scoreView.isMeasureBarBelowScore());
@@ -830,6 +837,8 @@ CompositionLabComponent::CompositionLabComponent()
                 safe->scrollSelectedNotes (item == 21 || item == 23, item >= 22);
             else if (item == 24)
                 safe->showInstrumentColourEditor();
+            else if (item == 25)
+                safe->toggleFullScreen();
             else if (item == 1 || item == 2)
                 safe->redrawScore (item == 2);
         });
@@ -2966,10 +2975,30 @@ void CompositionLabComponent::redoDocument()
     refreshAfterHistory ("Redid " + changeLabel (label));
 }
 
+juce::DocumentWindow* CompositionLabComponent::standaloneWindow() const
+{
+    auto* window = findParentComponentOfClass<juce::DocumentWindow>();
+    return window != nullptr && window->isOnDesktop() && window->getContentComponent() == this
+        ? window : nullptr;
+}
+
+bool CompositionLabComponent::toggleFullScreen()
+{
+    auto* window = standaloneWindow();
+    if (window == nullptr)
+        return false;
+
+    auto& desktop = juce::Desktop::getInstance();
+    desktop.setKioskModeComponent (window->isKioskMode() ? nullptr : window);
+    return true;
+}
+
 bool CompositionLabComponent::keyPressed (const juce::KeyPress& key)
 {
     const auto mods = key.getModifiers();
     const auto code = key.getKeyCode();
+    if (code == juce::KeyPress::F11Key && ! mods.isAnyModifierKeyDown())
+        return toggleFullScreen();
     // Escape closes the start screen when there is a document behind it
     // (the same rule as its Cancel button); with no document it is the only
     // surface in the workspace.
