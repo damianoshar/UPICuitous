@@ -326,6 +326,10 @@ int upic::runSelfTest()
     upic::runTransportChecks (t);
     upic::runTransportStateChecks (t);
     upic::runChooserChecks (t);
+    // U9: the additive voice - its ceiling, its clamps, its tracking and its level.
+    // Deliberately above the guard below: the bank is a model rule, not a workbench
+    // one, so it is booked in the CI configuration too (see U7p).
+    upic::runAdditiveVoiceChecks (t);
     // Guerrero engine -> UPIC arc checks (only when the engine is present).
 #if GUERRERO_INTEGRATION
     upic::runGuerreroChecks (t);
