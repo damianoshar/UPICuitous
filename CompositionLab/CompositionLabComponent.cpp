@@ -823,6 +823,11 @@ CompositionLabComponent::CompositionLabComponent()
         stationPanel.loadGeometryPoints (material.objectPoints, source, material.objectVoices, material.objectMaterials);
         selectTab (3);
     };
+    generatorPanel.onObjectFileRequested = [this]
+    {
+        selectTab (3);
+        stationPanel.importGeometryFile();
+    };
     generatorPanel.onCopyForPaste = [this] (auto events, const juce::String& source)
     {
         sortClipboardEvents (events);

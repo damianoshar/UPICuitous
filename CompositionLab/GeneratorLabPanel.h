@@ -105,6 +105,7 @@ public:
     std::function<void()> onAuditionStopped;
     std::function<void (const guerrero::generator::GeneratedMaterial&,
                         const juce::String&)> onObjectOpened;
+    std::function<void()> onObjectFileRequested;
     std::function<void (std::vector<guerrero::MusicalEvent>, const juce::String&)> onCopyForPaste;
 
     void resized() override;
@@ -281,6 +282,7 @@ private:
     juce::TextButton saveGrammarButton {"Save resulting text..."};
     juce::Label grammarReport;
     juce::TextButton saveObjectButton {"Save 3D object..."};
+    juce::TextButton openObjectFileButton {"Open 3D file..."};
     juce::TextButton imageContourViewButton {"Inspect contours..."};
     juce::TextButton imageContourMatrixButton {"Pour into matrix..."};
     juce::TextButton territoryPickerButton {"Territories..."};

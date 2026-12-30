@@ -3159,6 +3159,13 @@ GeneratorLabPanel::GeneratorLabPanel()
     addChildComponent (openObjectButton);
     openObjectButton.onClick = [this] { openObject(); };
     openObjectButton.setTooltip ("Load this point cloud into the 3D Station");
+    addChildComponent (openObjectFileButton);
+    openObjectFileButton.onClick = [this]
+    {
+        if (onObjectFileRequested)
+            onObjectFileRequested();
+    };
+    openObjectFileButton.setTooltip ("Import an OBJ or PLY point cloud into the 3D Station");
     brownianModelFileButton.onClick = [this] { chooseBrownianModel(); };
     brownianModelFileButton.setTooltip ("Import ordered XYZ coordinates as an editable Brownian model");
     addChildComponent (brownianModelFileButton);
@@ -3560,12 +3567,14 @@ void GeneratorLabPanel::rebuildForGenerator()
     grammarReport.setVisible (lSystem);
     const bool imageContours = selectedId() == "image-contours";
     const bool brownian = selectedId() == "brownian-3d";
+    const bool chaos = selectedId() == "chaos-game";
     brownianModelFileButton.setVisible (brownian);
     drawBrownianPathButton.setVisible (brownian);
     const bool producesObjects = lSystem || imageContours || brownian
-        || selectedId() == "fractal-scape" || selectedId() == "chaos-game";
+        || selectedId() == "fractal-scape" || chaos;
     saveObjectButton.setVisible (producesObjects);
     openObjectButton.setVisible (producesObjects);
+    openObjectFileButton.setVisible (chaos);
     resetMandelbulbButton.setVisible (false);
     imageContourViewButton.setVisible (imageContours);
     imageContourMatrixButton.setVisible (imageContours);
@@ -3579,7 +3588,7 @@ void GeneratorLabPanel::rebuildForGenerator()
     mosaicButton.setVisible (selectedId() == "fractal-scape");
     matrixButton.setVisible (mosaicButton.isVisible());
     generatorSettingsButton.setVisible (mosaicButton.isVisible() || imageContours || brownian
-                                        || selectedId() == "chaos-game");
+                                        || chaos);
     showingMosaic = false;
     elementsButton.setVisible (selectedId() == "spectra-to-pitch");
     spectrumButton.setVisible (elementsButton.isVisible());
@@ -4113,13 +4122,15 @@ void GeneratorLabPanel::resized()
     if (saveObjectButton.isVisible())
     {
         auto objects = area.removeFromTop (26);
-        const auto buttonWidth = resetMandelbulbButton.isVisible()
+        const auto buttonWidth = resetMandelbulbButton.isVisible() || openObjectFileButton.isVisible()
             ? juce::jmin (136, juce::jmax (0, (objects.getWidth() - 8) / 3)) : 136;
         saveObjectButton.setBounds (objects.removeFromLeft (buttonWidth));
         objects.removeFromLeft (4);
         openObjectButton.setBounds (objects.removeFromLeft (juce::jmin (132, buttonWidth)));
         if (resetMandelbulbButton.isVisible())
             resetMandelbulbButton.setBounds (objects.removeFromLeft (buttonWidth + 4).withTrimmedLeft (4));
+        if (openObjectFileButton.isVisible())
+            openObjectFileButton.setBounds (objects.removeFromLeft (buttonWidth + 4).withTrimmedLeft (4));
         if (imageContourViewButton.isVisible())
             imageContourViewButton.setBounds (objects.removeFromLeft (136).withTrimmedLeft (4));
         if (selectedId() == "brownian-3d")

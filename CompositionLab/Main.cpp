@@ -59,6 +59,7 @@ juce::int64 processPeakWorkingSet()
 #include <cstdint>
 #include <iostream>
 #include <set>
+#include <utility>
 
 // Phase 0: the composition laboratory shell. A separate JUCE app that links
 // the same JUCE-free engine and the canonical composition document. The score,
@@ -1985,6 +1986,13 @@ public:
             auto& panel = lab->generatorPanelForTest();
             auto& station = lab->stationPanelForTest();
             lab->selectGenerator ("chaos-game");
+            auto* openFile = findLabButton (panel, "Open 3D file...");
+            bool importRequested = false;
+            auto importFile = std::exchange (panel.onObjectFileRequested, [&] { importRequested = true; });
+            if (openFile != nullptr && openFile->isVisible() && openFile->isEnabled())
+                openFile->onClick();
+            panel.onObjectFileRequested = std::move (importFile);
+            ok = ok && importRequested;
             ok = ok && panel.setParameterChoice ("mode", "ifs")
                  && panel.setParameterNumber ("iterations", 128)
                  && panel.setParameterChoice ("ifsProjection", "sphere")
