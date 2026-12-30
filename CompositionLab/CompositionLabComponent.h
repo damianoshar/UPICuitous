@@ -219,6 +219,7 @@ public:
         return ! scoreView.hasSelection();
     }
     void makeSelectedGraceNotesForTest() { makeSelectedGraceNotes(); }
+    bool editSelectedDurationsForTest (bool extend) { return editSelectedDurations (extend); }
     bool setSelectedSpellingForTest (bool preferFlats) { return setSelectedSpelling (preferFlats); }
     bool transposeSelectionForTest (int quarterTones) { return transposeSelection (quarterTones); }
     enum class EraseMode
@@ -407,6 +408,7 @@ private:
     void deleteSelectedEvent (bool secondLayer, guerrero::EventId id);
     void deleteSelectedEvents();
     void makeSelectedGraceNotes();
+    bool editSelectedDurations (bool extend);
     void showEraser();
     void showEnharmony();
     void showTransposition();

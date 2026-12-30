@@ -6922,8 +6922,9 @@ public:
             ok = ok && view.scoreMatrix().empty() && view.polyphonySummary().isEmpty();
 
             ok = checkScoreFilters (score) && ok;
-            std::cout << (ok ? "Score matrices and polyphony: exact times, chords, rests, dynamics and filters"
-                             : "FAIL score matrices or polyphony") << '\n';
+            ok = checkScoreDurationEditing() && ok;
+            std::cout << (ok ? "Score matrices and polyphony: exact times, chords, rests, dynamics, filters and duration edits"
+                             : "FAIL score matrices, polyphony or duration edits") << '\n';
             setApplicationReturnValue (ok ? 0 : 1);
             quit();
             return;
@@ -10931,6 +10932,105 @@ private:
         ok = ok && scopeOk;
         std::cout << (ok ? "Dynamics: palette, repeated marks by voice and layer, unchanged MIDI after cleanup, and undo"
                          : "FAIL selection dynamics palette or repeated markings") << '\n';
+        return ok;
+    }
+
+    static bool checkScoreDurationEditing()
+    {
+        using namespace guerrero;
+        const auto makeNote = [] (EventId id, VoiceId voice, RationalBeatTime time, RationalBeatTime duration)
+        {
+            MusicalEvent note;
+            note.id = id;
+            note.voiceId = voice;
+            note.startTime = time;
+            note.duration = duration;
+            note.pitch = QuarterTonePitch {80};
+            return note;
+        };
+        auto chord = makeNote (1, 1, {1, 5}, {3, 5});
+        chord.chord = {{90}};
+        chord.dynamics = 0.3;
+        auto grace = makeNote (5, 1, {4, 5}, {0, 1});
+        grace.notationFlags = MusicalEvent::kFlagGraceNote;
+        auto rest = makeNote (6, 1, {1, 1}, {1, 10});
+        rest.pitch.reset();
+
+        Composition score;
+        score.rhythmGrids = {{1, {{0, {4, 8, 4, 4}}}}};
+        score.events = {chord, makeNote (2, 1, {6, 5}, {1, 5}), makeNote (3, 2, {1, 2}, {1, 5}),
+                        makeNote (4, 1, {1, 5}, {1, 5}), grace, rest};
+        score.secondLayer = {makeNote (1, 1, {1, 5}, {1, 10}), makeNote (2, 1, {9, 10}, {1, 10})};
+        upic::GuerreroDocument document;
+        document.setComposition (score);
+        auto lab = std::make_unique<CompositionLabComponent>();
+        lab->setDocument (&document);
+        const auto original = document.identity();
+        const auto originalUndo = document.undoCount();
+        const auto& edited = document.composition();
+        const bool extended = lab->selectEventInScoreForTest (false, 0)
+            && lab->selectEventInScoreForTest (true, 0, true)
+            && lab->editSelectedDurationsForTest (true)
+            && edited.events[0].startTime == chord.startTime && edited.events[0].duration == RationalBeatTime (1)
+            && edited.events[0].chord == chord.chord && edited.events[0].dynamics == chord.dynamics
+            && edited.secondLayer[0].duration == RationalBeatTime (7, 10)
+            && edited.events[3].duration == RationalBeatTime (1, 5)
+            && document.undoCount() == originalUndo + 1;
+        const auto extendedFile = saveComposition (edited);
+        const auto reopened = extendedFile.success ? loadComposition (extendedFile.text) : CompositionLoadResult {};
+        const bool undo = document.undo() && document.identity() == original;
+        lab->refreshFromDocument();
+        const bool shortest = lab->selectEventInScoreForTest (false, 0)
+            && lab->selectEventInScoreForTest (true, 0, true)
+            && lab->editSelectedDurationsForTest (false)
+            && edited.events[0].duration == RationalBeatTime (1, 4)
+            && edited.secondLayer[0].duration == RationalBeatTime (1, 10);
+        const bool originalRestored = document.undo() && document.identity() == original;
+        lab->refreshFromDocument();
+        const bool working = lab->toggleWorkingTupletMeshForTest()
+            && lab->selectEventInScoreForTest (false, 0)
+            && lab->editSelectedDurationsForTest (false)
+            && edited.events[0].startTime == chord.startTime
+            && edited.events[0].duration == RationalBeatTime (1, 5)
+            && lab->scoreViewForTest().scoreMatrix().at ({1, 4}).at ({1, false}).durations
+                == std::vector<RationalBeatTime> {{1, 4}};
+        const auto beforeNoop = document.undoCount();
+        const bool lastUnaffected = lab->selectEventInScoreForTest (false, 1)
+            && ! lab->editSelectedDurationsForTest (true) && document.undoCount() == beforeNoop;
+
+        auto realised = makeRealisedScoreFixture();
+        if (! realised)
+            return false;
+        auto& events = realised->events;
+        events.erase (std::remove_if (events.begin(), events.end(),
+            [] (const auto& event) { return event.voiceId == 1; }), events.end());
+        DurationSequence durations;
+        durations.durations = {{2}, {2}};
+        const auto longNotes = realizeThreadToEvents (*realised, realised->threads.front().id, {1, {{0, {4, 4, 4, 4}}}},
+            durations, {firstRealisedSequence, {220.0, 60}, {0, 127, InstrumentRangePolicy::Reject}});
+        if (! longNotes.success)
+        {
+            std::cout << "FAIL duration edit fixture: " << longNotes.error << '\n';
+            return false;
+        }
+        events.insert (events.begin(), longNotes.events.begin(), longNotes.events.end());
+        lab->toggleWorkingTupletMeshForTest();
+        document.setComposition (*realised);
+        lab->refreshFromDocument();
+        const auto priorRealisation = document.identity();
+        const bool detached = lab->selectEventInScoreForTest (false, 0)
+            && lab->editSelectedDurationsForTest (false)
+            && edited.events[0].duration == RationalBeatTime (1, 4)
+            && std::all_of (edited.events.begin(), edited.events.end(), [] (const auto& event)
+                { return event.rhythmicProvenance.has_value() == (event.voiceId == 2); })
+            && document.undo() && document.identity() == priorRealisation;
+
+        const bool ok = extended && reopened.success && undo && shortest && originalRestored && working && lastUnaffected && detached;
+        if (! ok)
+            std::cout << "FAIL duration edit: extension=" << extended << " reload=" << reopened.success
+                      << " undo=" << undo << " one slot=" << shortest << " restore=" << originalRestored
+                      << " working mesh=" << working << " last note=" << lastUnaffected
+                      << " detached sequence=" << detached << '\n';
         return ok;
     }
 
