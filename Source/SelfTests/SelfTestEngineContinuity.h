@@ -560,6 +560,161 @@ void upic::runContinuityChecks (upic::SelfTest& t)
         }
     }
 
+    // U16: what the phase pool's survivor costs in sound. U15 pinned that reset() leaves the pool's
+    // occupancy alone; nobody had pinned that an arc therefore resumes mid-cycle instead of re-seeding,
+    // what happens when a *different* arc takes over an id the pool still holds, that the pool is keyed
+    // on the id alone, and what the one path that does give a slot back does. All four answers come
+    // from phaseFor (UpicEngine.cpp:952): an id hit returns the stored phase, and only a slot that has
+    // to be re-taken is zeroed.
+    {
+        auto waves = upic::defaultWaveforms();
+        auto envs = upic::defaultEnvelopes();
+        const std::vector<upic::SampleSlot> noSlots;
+        const int sr = 44100;
+        const int blk = 512;
+        const int half = sr / 2;
+
+        // 233 Hz is 116.5 cycles in the half second these rows render before they measure, so an
+        // inherited phase sits half a cycle from a re-seeded one rather than landing back on it.
+        auto oscArc = [] (int id, double hz, float inten) {
+            upic::Arc a;
+            a.id = id; a.mode = 0; a.intensity = inten;
+            a.points = { { 0.0, hz }, { 1.0, hz } };
+            return a;
+        };
+        // One page per call, built on the message thread, and rendered in blocks: a call wider than
+        // the prepared block is refused in silence (UpicEngine.cpp:253, the lesson gate78 learned).
+        auto renderArc = [&] (UpicEngine& e, const upic::Arc& a, double from, float* dest, int total) {
+            upic::Page pg; pg.durationSec = 1.0; pg.arcs.push_back (a);
+            for (int done = 0; done < total; done += blk)
+            {
+                const int n = std::min (blk, total - done);
+                e.render (pg, from + (double) done / sr, waves, envs, noSlots,
+                          dest + done, nullptr, n, 1.0f);
+            }
+        };
+        auto raw = [&] (UpicEngine& e) {
+            e.prepare ((double) sr, 8192);
+            e.setOverloadGuardEnabled (false);
+        };
+        auto peak = [] (const std::vector<float>& b, int n) {
+            double m = 0.0;
+            for (int i = 0; i < n; ++i) m = juce::jmax (m, (double) std::abs (b[(size_t) i]));
+            return m;
+        };
+        auto diffOf = [] (const std::vector<float>& x, const std::vector<float>& y, int n) {
+            double m = 0.0;
+            for (int i = 0; i < n; ++i)
+                m = juce::jmax (m, (double) std::abs (x[(size_t) i] - y[(size_t) i]));
+            return m;
+        };
+
+        // The survivor's sound. v1.15's whole purpose, asserted on samples rather than on a count.
+        {
+            const upic::Arc a = oscArc (7, 233.0, 1.0f);
+            std::vector<float> resumed (half, 0.0f), cold (half, 0.0f);
+            {
+                UpicEngine e; raw (e);
+                std::vector<float> first (half, 0.0f);
+                renderArc (e, a, 0.0, first.data(), half);
+                e.reset();
+                renderArc (e, a, (double) half / sr, resumed.data(), half);
+            }
+            {
+                UpicEngine e; raw (e);
+                renderArc (e, a, (double) half / sr, cold.data(), half);
+            }
+            const double d = diffOf (resumed, cold, half);
+            // The opposite of U15's bank row, and that is the point: reset() re-anchors the additive
+            // pool and deliberately does not anchor this one. Both sides must be audible or the diff
+            // is two silences agreeing.
+            check (d > 0.001 && peak (resumed, half) > 0.001 && peak (cold, half) > 0.001,
+                   "U16 an arc resumes mid-cycle after a reset rather than re-seeding",
+                   "max diff " + juce::String (d, 4) + ", peaks "
+                       + juce::String (peak (resumed, half), 4) + " / "
+                       + juce::String (peak (cold, half), 4));
+        }
+
+        // What the survivor costs an edit: ids are page-local and the pool is not told the arc changed,
+        // so an arc drawn over a dead one's id inherits its place in the cycle.
+        {
+            const upic::Arc gone = oscArc (7, 233.0, 1.0f);
+            const upic::Arc born = oscArc (7, 587.0, 1.0f);
+            std::vector<float> handed (half, 0.0f), alone (half, 0.0f);
+            {
+                UpicEngine e; raw (e);
+                std::vector<float> first (half, 0.0f);
+                renderArc (e, gone, 0.0, first.data(), half);
+                renderArc (e, born, (double) half / sr, handed.data(), half);
+            }
+            {
+                UpicEngine e; raw (e);
+                renderArc (e, born, (double) half / sr, alone.data(), half);
+            }
+            const double d = diffOf (handed, alone, half);
+            check (d > 0.001 && peak (handed, half) > 0.001 && peak (alone, half) > 0.001,
+                   "U16 a new arc in a recycled id inherits the phase the old arc left",
+                   "max diff " + juce::String (d, 4) + ", peaks "
+                       + juce::String (peak (handed, half), 4) + " / "
+                       + juce::String (peak (alone, half), 4));
+        }
+
+        // The bound on the accumulation U15 showed: the pool is keyed on the id alone, so a piece whose
+        // pages re-use their ids holds one slot per id across the whole performance, not one per
+        // page. Rendered without a reset, which is what a page turn is; with a reset both cases read
+        // the same number and the row would prove nothing.
+        {
+            std::vector<float> out (256, 0.0f);
+            upic::Page p1; p1.durationSec = 1.0;
+            upic::Page p2; p2.durationSec = 1.0;
+            for (int i = 1; i <= 1500; ++i)
+            {
+                p1.arcs.push_back (oscArc (i, 233.0, 0.0f));
+                p2.arcs.push_back (oscArc (i, 233.0, 0.0f));
+            }
+            UpicEngine e; raw (e);
+            e.render (p1, 0.0, waves, envs, noSlots, out.data(), nullptr, 256, 1.0f);
+            const int afterFirst = SelfTestAccess::phaseOccupancy (e);
+            e.render (p2, 0.0, waves, envs, noSlots, out.data(), nullptr, 256, 1.0f);
+            const int afterJoin = SelfTestAccess::phaseOccupancy (e);
+            check (afterFirst == 1500 && afterJoin == 1500,
+                   "U16 a page that re-uses its ids adds nothing to the phase pool",
+                   juce::String (afterJoin) + " slots after two pages of " + juce::String (1500)
+                       + " ids (" + juce::String (afterFirst) + " after the first)");
+        }
+
+        // And the one path that does give a phase slot back, which nothing calls yet: it frees the
+        // slot, and because a re-taken slot is zeroed the arc starts again at the origin of its cycle.
+        // The pair of clauses is what makes the row mean something - a release that did nothing fails
+        // the count, and a release that merely left the id stamped would fail the count too.
+        {
+            const upic::Arc a = oscArc (11, 196.0, 1.0f);
+            const int n = 2048;
+            std::vector<float> after (n, 0.0f), fresh (n, 0.0f);
+            {
+                UpicEngine e; raw (e);
+                std::vector<float> heard (n, 0.0f);
+                renderArc (e, a, 0.0, heard.data(), n);
+                const int held = SelfTestAccess::phaseOccupancy (e);
+                e.noteOffArc (11);
+                const int freed = SelfTestAccess::phaseOccupancy (e);
+                renderArc (e, a, 0.0, after.data(), n);
+                check (held == 1 && freed == 0,
+                       "U16 noteOffArc is the path that hands a phase slot back",
+                       juce::String (held) + " held before the release, "
+                           + juce::String (freed) + " after");
+            }
+            {
+                UpicEngine e; raw (e);
+                renderArc (e, a, 0.0, fresh.data(), n);
+            }
+            const double d = diffOf (after, fresh, n);
+            check (d == 0.0 && peak (after, n) > 0.001,
+                   "U16 an arc released by noteOffArc starts again at the origin of its cycle",
+                   "max diff " + juce::String (d, 8) + ", peak " + juce::String (peak (after, n), 4));
+        }
+    }
+
     // 19. v1.16 host latency: the host can only compensate ONE number for
     //     the whole plugin. The score paths have no delay, the live path
     //     has a lot - so the latency is only reported when the page is
