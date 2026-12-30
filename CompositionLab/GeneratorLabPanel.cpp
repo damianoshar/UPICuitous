@@ -1926,7 +1926,8 @@ class CantorCurveView final : public juce::Component
 public:
     using Cantor = guerrero::generator::CantorSetGenerator;
 
-    CantorCurveView (guerrero::generator::GeneratorParams parameters, Cantor::Layer curveLayer, int depth)
+    CantorCurveView (guerrero::generator::GeneratorParams parameters, Cantor::Layer curveLayer, int depth,
+                     std::function<juce::String (int)> useIteration)
         : params (std::move (parameters)), layer (curveLayer), iteration (depth), maxIteration (depth)
     {
         previous.onClick = [this] { --iteration; updateCurve(); };
@@ -1937,6 +1938,15 @@ public:
         addAndMakeVisible (next);
         addAndMakeVisible (stage);
         addAndMakeVisible (status);
+        addAndMakeVisible (applyIteration);
+        applyIteration.onClick = [this, useIteration = std::move (useIteration)]
+        {
+            const auto error = useIteration (iteration);
+            if (error.isNotEmpty())
+                status.setText (error, juce::dontSendNotification);
+            else if (auto* dialog = findParentComponentOfClass<juce::DialogWindow>())
+                dialog->exitModalState (1);
+        };
         const auto companionKey = layer == Cantor::Layer::Pitch ? "cantorDynamicsIterations" : "iterations";
         const auto companionLayer = layer == Cantor::Layer::Pitch ? Cantor::Layer::Dynamics : Cantor::Layer::Pitch;
         const bool compareAvailable = params.at ("cantorDynamicsLayer").boolean;
@@ -1962,6 +1972,7 @@ public:
         next.setBounds (controls.removeFromRight (108));
         stage.setBounds (controls);
         auto footer = area.removeFromBottom (42);
+        applyIteration.setBounds (footer.removeFromRight (126).reduced (2, 7));
         if (compareLayers.isVisible())
             compareLayers.setBounds (footer.removeFromRight (162));
         status.setBounds (footer);
@@ -2062,6 +2073,7 @@ private:
             message = juce::String (count) + (count == 1 ? " segment" : " segments");
         }
         status.setText (message, juce::dontSendNotification);
+        applyIteration.setEnabled (error.empty());
         stage.setText (iteration == 0 ? juce::String ("Initiating curve")
                                       : "Iteration " + juce::String (iteration),
                        juce::dontSendNotification);
@@ -2077,6 +2089,7 @@ private:
     Cantor::Curve curve, parent, companion;
     juce::Rectangle<float> plot;
     juce::TextButton previous {"Previous"}, next {"Next"};
+    juce::TextButton applyIteration {"Use this iteration"};
     juce::ToggleButton compareLayers;
     juce::Label stage {"Cantor iteration", {}}, status {"Cantor curve status", {}};
 };
@@ -5437,8 +5450,30 @@ void GeneratorLabPanel::showCantorCurve (bool dynamics)
     auto params = collectParams();
     const auto depth = static_cast<int> (params.at (key).integer);
     const auto layer = dynamics ? Cantor::Layer::Dynamics : Cantor::Layer::Pitch;
+    const juce::Component::SafePointer<GeneratorLabPanel> safe (this);
+    auto apply = [safe, key, dynamics] (int iteration) -> juce::String
+    {
+        if (safe == nullptr || safe->selectedId() != "cantor-set")
+            return "Reopen the Cantor work curve to apply an iteration.";
+        auto candidate = safe->collectParams();
+        using P = guerrero::generator::GeneratorParam;
+        candidate["cantorMode"] = P::makeText ("curves");
+        candidate[key] = P::makeInteger (iteration);
+        if (dynamics)
+            candidate["cantorDynamicsLayer"] = P::makeBoolean (true);
+        const auto generated = safe->registry.run ("cantor-set", candidate, (std::uint64_t) safe->seedField.getValue());
+        if (! generated.success)
+            return juce::String (generated.error);
+        const juce::ScopedValueSetter<bool> guard (safe->suppressPreview, true);
+        safe->setParameterChoice ("cantorMode", "curves", false);
+        safe->setParameterNumber (key, iteration, false);
+        if (dynamics)
+            safe->setParameterBoolean ("cantorDynamicsLayer", true, false);
+        safe->refreshPreviewNow();
+        return {};
+    };
     juce::DialogWindow::LaunchOptions options;
-    options.content.setOwned (new CantorCurveView (std::move (params), layer, depth));
+    options.content.setOwned (new CantorCurveView (std::move (params), layer, depth, std::move (apply)));
     options.dialogTitle = dynamics ? "Cantor dynamics curve" : "Cantor pitch curve";
     options.componentToCentreAround = this;
     options.escapeKeyTriggersCloseButton = true;

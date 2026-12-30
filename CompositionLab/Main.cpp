@@ -8805,6 +8805,35 @@ public:
         }
         check (cantorWorkOk && panel.previewHashForTest() == cantorPitchHash,
                "cantor work view steps through curves independently of score preview");
+        bool initiatingReading = false;
+        if (auto* work = findLabButton (panel, "Work curve..."))
+        {
+            work->onClick();
+            if (auto* dialog = dynamic_cast<juce::DialogWindow*> (
+                    juce::ModalComponentManager::getInstance()->getModalComponent (0)))
+            {
+                auto& view = *dialog->getContentComponent();
+                auto* previous = findLabButton (view, "Previous");
+                auto* use = findLabButton (view, "Use this iteration");
+                if (previous != nullptr && use != nullptr)
+                {
+                    previous->onClick();
+                    previous->onClick();
+                    use->onClick();
+                    const auto* notes = panel.previewEvents();
+                    initiatingReading = ! dialog->isCurrentlyModal()
+                        && panel.getParameterNumberForTest ("iterations") == 0
+                        && notes != nullptr && notes->size() == 1
+                        && notes->front().duration == guerrero::RationalBeatTime (4, 1)
+                        && notes->front().pitch == guerrero::QuarterTonePitch::fromHz (440.0);
+                }
+                if (dialog->isCurrentlyModal())
+                    dialog->exitModalState (0);
+            }
+        }
+        check (initiatingReading && panel.setParameterNumber ("iterations", 2)
+                    && panel.previewHashForTest() == cantorPitchHash,
+               "cantor uses the initiating stage as the score reading and restores the original generation");
         check (panel.setParameterNumber ("cantorDynamicsIterations", 1)
                    && panel.setParameterList ("cantorDynamicsInitiator", {"0,0.25", "1,1"})
                    && panel.setParameterList ("cantorDynamicsGenerator", {"0,0", "0.5,0.25", "1,1"})
