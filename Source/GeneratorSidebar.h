@@ -250,7 +250,7 @@ public:
         suppressEvents = true;
         generatorField.setSelectedId (keepKind + 1, false);
         targetField.setSelectedId (1, false);
-        setFieldValue ("seed", 1.0);
+        setFieldValue ("seed", (double) upic::generatorDefaultSeed);
         setFieldValue ("t0", 0.0);
         const double fallback = juce::jlimit (0.2, 3600.0,
                                               pageDurationSeconds * 0.92);

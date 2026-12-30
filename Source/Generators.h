@@ -27,6 +27,13 @@ namespace upic
     // stamps page ids and voice settings.
     struct GenParams { double t0 = 0.0, t1 = 10.0; double f0 = 90.0, f1 = 3000.0; };
 
+    // The seed the generators open on. The panel's Seed field shows it, so a composer can
+    // change it and watch the arcs change with it; the toolbar action has no field of its
+    // own and starts from this same number, so one choice does not answer two ways
+    // depending on which build is running. Wall clock was the old answer, and it made the
+    // result unrepeatable: nothing recorded what had been rolled, and nothing could.
+    inline constexpr std::uint64_t generatorDefaultSeed = 1;
+
     namespace gen
     {
         inline bool usable(const GenParams& p)

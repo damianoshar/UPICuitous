@@ -1908,5 +1908,83 @@ void upic::runSnapshotPublisherChecks (upic::SelfTest& t)
         const juce::String b9 = juce::JSON::toString (mc->pieceToVar(), false);
         check (a3 > a2 && d9 == d8 + 1 && b9 != b8, "U7k a generator that yields arcs signs one step",
                juce::String (a3 - a2) + " arc(s) added, " + juce::String (d9 - d8) + " step(s)");
+
+        // U9i: the action's seed is a number the app owns rather than the clock. Two runs on
+        // the same page, the first taken back, must give the same arcs - which is the whole
+        // point of a generated page: it can be reproduced. It could not be before, and the
+        // suite showed it without meaning to: gate7p's two shapes read 5 and 4 arcs for the
+        // row above from the same code, because each press rolled a different number.
+        {
+            auto signature = [] (MainComponent& m)
+            {
+                juce::String s;
+                for (const auto& a : m.pageForTest (0).arcs)
+                {
+                    s << a.mode << ":";
+                    for (const auto& pt : a.points) s << pt.t << "/" << pt.freq << ";";
+                    s << "|";
+                }
+                return s;
+            };
+            const juce::String was = signature (*mc);
+            SelfTestAccess::runGenerator (*mc, 0);
+            const juce::String first = signature (*mc);
+            const int firstCount = SelfTestAccess::pageArcCount (*mc, 0);
+            SelfTestAccess::undoPiece (*mc);
+            const juce::String rolledBack = signature (*mc);
+            SelfTestAccess::runGenerator (*mc, 0);
+            const juce::String again = signature (*mc);
+            const int repeatCount = SelfTestAccess::pageArcCount (*mc, 0);
+            check (first != was && rolledBack == was && first == again
+                       && repeatCount == firstCount,
+                   "U9i the generator's answer repeats when its seed does",
+                   juce::String (firstCount) + " arc(s) on the page, "
+                       + (rolledBack == was ? juce::String ("undo restored it") : juce::String ("undo left it changed"))
+                       + ", " + (first == again ? juce::String ("the repeat matched") : juce::String ("the repeat differed")));
+            SelfTestAccess::undoPiece (*mc);
+        }
+
+#if GUERRERO_INTEGRATION
+        // The two paths are now one answer. Opened on its defaults the panel previews the shape
+        // the toolbar action inserts on the same page, because both start from Generators.h's
+        // seed rather than one from a field and one from the clock. Reset ends with a
+        // notification, so the ghost is rebuilt from the defaults and not from the fields the
+        // panel happened to hold before.
+        {
+            auto& sb = mc->generatorSidebarForTest ();
+            SelfTestAccess::showGeneratorSidebar (*mc, 0);
+            sb.pressResetForTest();          // the defaults: seed, t0, t1 = 0.92 * the page, f0, f1
+            const auto preview = SelfTestAccess::generatorPreviewArcs (*mc);
+            SelfTestAccess::closeGeneratorSidebar (*mc);
+
+            const int beforeN = SelfTestAccess::pageArcCount (*mc, 0);
+            SelfTestAccess::runGenerator (*mc, 0);
+            const auto& arcs = mc->pageForTest (0).arcs;
+            auto near = [] (double x, double y)
+            { const double d = x - y; return d > -1e-6 && d < 1e-6; };
+
+            bool same = ! preview.empty () && (int) arcs.size () == beforeN + (int) preview.size ();
+            juce::String why = same ? juce::String () : juce::String ("count differs");
+            for (size_t i = 0; same && i < preview.size (); ++i)
+            {
+                const auto& p = preview[i];
+                const auto& a = arcs[(size_t) beforeN + i];
+                // The shape only. A preview arc is bare and an inserted arc carries the page's
+                // voice stamp - material, wave, intensity - which is the insert's own work and
+                // depends on which tab is lit, so it says nothing about the seed.
+                if (a.points.size () != p.points.size ())
+                { same = false; why = "arc " + juce::String ((int) i) + " is not the shape it previewed"; break; }
+                for (size_t k = 0; k < p.points.size (); ++k)
+                    if (! near (a.points[k].t, p.points[k].t) || ! near (a.points[k].freq, p.points[k].freq))
+                    { same = false; why = "arc " + juce::String ((int) i) + " point " + juce::String ((int) k)
+                                              + " moved between preview and insert"; break; }
+            }
+            check (same, "U9i the panel's opening seed previews the shape the action inserts",
+                   why.isNotEmpty () ? why
+                       : juce::String ((int) preview.size ()) + " previewed, "
+                           + juce::String ((int) arcs.size () - beforeN) + " inserted");
+            SelfTestAccess::undoPiece (*mc);
+        }
+#endif
     }
 }

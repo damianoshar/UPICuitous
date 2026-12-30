@@ -2076,7 +2076,7 @@ void MainComponent::pushSieve()
 // Generated arcs are stamped with the current voice and selected afterwards.
 void MainComponent::runGenerator(int kind)
 {
-    juce::Random rng((int) juce::Time::getMillisecondCounter());
+    juce::Random rng ((juce::int64) upic::generatorDefaultSeed);
     upic::GenParams gp;
     std::vector<upic::Arc> gen;
     juce::String name = "generator";
