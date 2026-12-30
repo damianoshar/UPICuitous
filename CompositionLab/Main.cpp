@@ -1355,6 +1355,7 @@ public:
             const guerrero::generator::SpectraToPitchGenerator spectra;
             int presetCount = 0;
             int measuredCount = 0;
+            int expandedCount = 0, expandedLines = 0;
             bool catalogOk = true;
             for (const auto& element : guerrero::generator::elementSpectra)
             {
@@ -1365,6 +1366,19 @@ public:
                 presetCount += hasPreset ? 1 : 0;
                 std::string error;
                 const auto source = spectra.resolveLines (params, error);
+                auto fullParams = params;
+                fullParams["expandedSpectrum"] = GeneratorParam::makeBoolean (true);
+                fullParams["eliminateRepeated"] = GeneratorParam::makeBoolean (false);
+                std::string fullError;
+                const auto fullLines = spectra.resolveLines (fullParams, fullError);
+                const auto fullReading = spectra.generate (fullParams, 0);
+                expandedCount += ! fullLines.empty();
+                expandedLines += (int) fullLines.size();
+                catalogOk = catalogOk && fullLines.size() <= 64
+                    && fullReading.success == ! fullLines.empty()
+                    && fullReading.material.events.size() == fullLines.size()
+                    && std::is_sorted (fullLines.begin(), fullLines.end(),
+                        [] (const auto& a, const auto& b) { return a.relativeIntensity > b.relativeIntensity; });
                 measuredCount += (int) std::count_if (source.begin(), source.end(),
                     [] (const auto& line) { return line.relativeIntensity > 0; });
                 catalogOk = catalogOk && result.success == hasPreset
@@ -1375,7 +1389,8 @@ public:
             const auto hydrogenSource = spectra.resolveLines ({}, lineError);
             const auto customSource = spectra.resolveLines ({
                 {"wavelengths", GeneratorParam::makeText ("656.3;400")}}, lineError);
-            catalogOk = catalogOk && measuredCount == 749 && hydrogenSource.size() == 4
+            catalogOk = catalogOk && expandedCount == 99 && expandedLines == 4514
+                        && measuredCount == 749 && hydrogenSource.size() == 4
                         && hydrogenSource.front().relativeIntensity == 180
                         && customSource.size() == 2 && customSource.front().relativeIntensity == 0
                         && std::abs (customSource.back().frequencyHz() / 1.0e12 - 749.481145) < 0.0001
@@ -1385,6 +1400,48 @@ public:
             panel->setComposition (&score);
             panel->selectGenerator ("spectra-to-pitch");
             const auto hydrogen = panel->previewHashForTest();
+            bool expandedOk = panel->setParameterBoolean ("expandedSpectrum", true)
+                && panel->setParameterBoolean ("eliminateRepeated", false)
+                && panel->previewEvents() && panel->previewEvents()->size() == 19;
+            if (auto* open = findLabButton (*panel, "Spectrum..."))
+                open->onClick();
+            auto* fullChart = dynamic_cast<juce::DialogWindow*> (juce::Component::getCurrentlyModalComponent());
+            if (fullChart != nullptr)
+            {
+                auto& chart = *fullChart->getContentComponent();
+                juce::Slider* minimum = nullptr;
+                juce::ComboBox* lines = nullptr;
+                for (auto* child : chart.getChildren())
+                {
+                    if (child->getTitle() == "Chart minimum intensity") minimum = dynamic_cast<juce::Slider*> (child);
+                    if (child->getTitle() == "First interval line") lines = dynamic_cast<juce::ComboBox*> (child);
+                }
+                expandedOk = expandedOk && minimum && minimum->isEnabled() && lines && lines->getNumItems() == 19;
+                if (auto* change = findLabButton (chart, "Element: Hydrogen"))
+                    change->onClick();
+                auto* picker = dynamic_cast<juce::DialogWindow*> (juce::Component::getCurrentlyModalComponent());
+                if (picker && picker != fullChart)
+                {
+                    auto* fr = findLabButton (*picker->getContentComponent(), "Fr");
+                    if (fr && fr->isEnabled())
+                        fr->onClick();
+                    else
+                        picker->exitModalState (0);
+                }
+                expandedOk = expandedOk && lines->getNumItems() == 4 && ! minimum->isEnabled()
+                    && lines->getItemText (0) == "422.5655 nm"
+                    && findLabButton (chart, "Element: Francium") != nullptr;
+                fullChart->exitModalState (0);
+            }
+            else
+                expandedOk = false;
+            panel->setParameterBoolean ("eliminateRepeated", true);
+            panel->setParameterBoolean ("expandedSpectrum", false);
+            if (! expandedOk || panel->previewHashForTest() != hydrogen)
+            {
+                std::cout << "FAIL expanded NIST chart, element switching or compact replay\n";
+                catalogOk = false;
+            }
             guerrero::Composition heard;
             guerrero::OfflineRenderTimbre heardTimbre = guerrero::OfflineRenderTimbre::Sine;
             std::vector<float> auditionSamples;
