@@ -3602,6 +3602,21 @@ public:
             ok = ok && isolated != nullptr && isolated->size() == 3
                 && std::all_of (isolated->begin(), isolated->end(),
                                 [] (const auto& event) { return event.materialId == 67; });
+            bool routedCloud = panel.setParameterList ("lsystemSymbolInstruments", {"A,4,8", "D,9"})
+                && panel.setParameterBoolean ("lsystemApplySymbolVoices", true);
+            const auto* cloud = panel.preview();
+            routedCloud = routedCloud && cloud != nullptr && cloud->objectPoints.size() == 9
+                && cloud->objectVoices == std::vector<VoiceId> {4, 4, 4, 8, 8, 8, 9, 9, 9}
+                && cloud->objectPoints[0].y == cloud->objectPoints[3].y
+                && panel.openObjectForTest() && station.basePointCountForTest() == 9
+                && station.setFilterListsForTest ({"8"}, {});
+            const auto* isolatedVoice = station.previewEvents();
+            routedCloud = routedCloud && isolatedVoice != nullptr && isolatedVoice->size() == 3
+                && std::all_of (isolatedVoice->begin(), isolatedVoice->end(),
+                                [] (const auto& event) { return event.voiceId == 8 && event.materialId == 45; });
+            if (! routedCloud)
+                std::cout << "FAIL L-system Station routing or voice filter\n";
+            ok = ok && routedCloud;
             std::cout << (ok ? "L-system colours: graft overrides, iteration inheritance, Station transfer and filtering"
                              : "FAIL L-system graft colours or transfer filter") << '\n';
             setApplicationReturnValue (ok ? 0 : 1);
