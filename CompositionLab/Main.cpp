@@ -5641,6 +5641,7 @@ public:
             workMatrix = settingsPanel.makeFractalMatrixForTest();
             if (paletteOk && workMatrix != nullptr && nextColour != transferredIds.end())
             {
+                juce::Point<int> pickedPixel;
                 const auto pick = [&] (int palette)
                 {
                     const auto& cells = mapped.fractalMatrix.cells;
@@ -5653,6 +5654,7 @@ public:
                     const auto y = index / matrix.columns;
                     const juce::Point<float> point {12.0f + (x + 0.5f) * 506.0f / matrix.columns,
                         324.0f - (y + 0.5f) * 280.0f / matrix.rows};
+                    pickedPixel = point.toInt();
                     const auto mouse = juce::Desktop::getInstance().getMainMouseSource();
                     const auto now = juce::Time::getCurrentTime();
                     auto* view = workMatrix.get();
@@ -5662,7 +5664,18 @@ public:
                 };
                 const auto beforePalette = settingsPanel.previewHashForTest();
                 const int other = *nextColour;
-                paletteOk = pick (20) && click ("Keep palette ID")
+                const auto render = [&] { return workMatrix->createComponentSnapshot (workMatrix->getLocalBounds()); };
+                const bool pickedOther = pick (other);
+                const auto otherPixel = pickedPixel;
+                const bool pickedSolo = pick (20);
+                const auto initialColour = render().getPixelAt (otherPixel.x, otherPixel.y);
+                const auto soloOk = pickedOther && pickedSolo && initialColour != juce::Colour (0xff171b24)
+                    && click ("Solo colour") && render().getPixelAt (otherPixel.x, otherPixel.y) == juce::Colour (0xff171b24)
+                    && settingsPanel.previewHashForTest() == beforePalette
+                    && click ("Show all colours") && render().getPixelAt (otherPixel.x, otherPixel.y) == initialColour;
+                if (! soloOk)
+                    std::cout << "FAIL Fractal Scape display-only colour isolation\n";
+                paletteOk = soloOk && click ("Keep palette ID")
                     && pick (other) && click ("Add palette ID")
                     && settingsPanel.getParameterListForTest ("matrixPaletteIds") == juce::StringArray {"20", juce::String (other)}
                     && settingsPanel.previewEvents() != nullptr

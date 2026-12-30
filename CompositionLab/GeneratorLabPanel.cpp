@@ -1063,6 +1063,17 @@ public:
                 updateControls();
             }
         };
+        soloColour.setTooltip ("Show only cells with the selected colour. Score and 3D transfers keep their current filters.");
+        soloColour.onClick = [this]
+        {
+            if (displayColour)
+                displayColour.reset();
+            else if (selected.x >= 0)
+                displayColour = cellColour (cell (selected));
+            updateControls();
+            repaint();
+        };
+        addAndMakeVisible (soloColour);
         updateControls();
     }
 
@@ -1081,7 +1092,9 @@ public:
         isolate.setBounds (actions.removeFromLeft (92).reduced (2, 0));
         unfilter.setBounds (actions.removeFromLeft (102).reduced (2, 0));
         editColourFilter.setBounds (actions.reduced (2, 0));
-        details.setBounds (area.removeFromBottom (30));
+        auto detailRow = area.removeFromBottom (30);
+        soloColour.setBounds (detailRow.removeFromRight (110).reduced (2, 2));
+        details.setBounds (detailRow);
         auto cloudActions = area.removeFromBottom (28);
         cloudOrderLabel.setBounds (cloudActions.removeFromLeft (108));
         saveCloud.setBounds (cloudActions.removeFromRight (100).reduced (2, 0));
@@ -1152,7 +1165,7 @@ public:
     void paint (juce::Graphics& g) override
     {
         g.fillAll (findColour (juce::ResizableWindow::backgroundColourId));
-        drawGrid (g, matrix, grid);
+        drawGrid (g, matrix, grid, displayColour);
         if (! comparisonGrid.isEmpty())
         {
             const bool juliaActive = view.mode == "julia";
@@ -1331,31 +1344,33 @@ private:
         return cellBounds (position, matrix, grid);
     }
 
-    static void drawGrid (juce::Graphics& g, const Matrix& matrix, juce::Rectangle<int> grid)
+    static std::optional<juce::Colour> cellColour (const Matrix::Cell& sample)
+    {
+        if (sample.originMaterial >= 0)
+            return compositionlab::materialColour (sample.originMaterial);
+        if (sample.paletteIndex >= 0)
+            return sample.paletteRgb != 0 ? juce::Colour (sample.paletteRgb)
+                                          : compositionlab::materialColour (sample.paletteIndex);
+        if (sample.sourceClass >= 0)
+            return juce::Colour (sample.sourceRgb);
+        return std::nullopt;
+    }
+
+    static void drawGrid (juce::Graphics& g, const Matrix& matrix, juce::Rectangle<int> grid,
+                          std::optional<juce::Colour> displayColour = std::nullopt)
     {
         for (int row = 0; row < matrix.rows; ++row)
             for (int column = 0; column < matrix.columns; ++column)
             {
                 const auto& sample = matrix.cells[(size_t) (row * matrix.columns + column)];
                 auto colour = juce::Colour (0xff171b24);
-                if (sample.originMaterial >= 0)
+                const auto base = cellColour (sample);
+                if (base && (! displayColour || base == displayColour))
                 {
-                    colour = compositionlab::materialColour (sample.originMaterial);
+                    colour = *base;
                     if (! sample.transferred)
-                        colour = colour.darker (2.5f);
-                }
-                else if (sample.paletteIndex >= 0)
-                {
-                    colour = sample.paletteRgb != 0 ? juce::Colour (sample.paletteRgb)
-                                                    : compositionlab::materialColour (sample.paletteIndex);
-                    if (! sample.transferred)
-                        colour = colour.darker (2.5f);
-                }
-                else if (sample.sourceClass >= 0)
-                {
-                    colour = juce::Colour (sample.sourceRgb);
-                    if (! sample.transferred)
-                        colour = colour.withBrightness (0.30f);
+                        colour = sample.originMaterial >= 0 || sample.paletteIndex >= 0
+                            ? colour.darker (2.5f) : colour.withBrightness (0.30f);
                 }
                 g.setColour (colour);
                 g.fillRect (cellBounds ({column, row}, matrix, grid));
@@ -1405,6 +1420,8 @@ private:
             remember (comparison->viewport);
         }
         comparisonVisible = showComparison.value_or (comparisonVisible);
+        if (view.mode != next.mode)
+            displayColour.reset();
         view = next;
         view.x = replacement.matrix.centreX;
         view.y = replacement.matrix.centreY;
@@ -1552,6 +1569,8 @@ private:
                                 || view.span != 3.0 || view.verticalSpan != 0.0);
         julia.setEnabled (picked && inRange && view.mode == "mandelbrot");
         const auto sample = picked ? cell (selected) : Matrix::Cell {};
+        soloColour.setEnabled (displayColour.has_value() || (picked && cellColour (sample).has_value()));
+        soloColour.setButtonText (displayColour ? "Show all colours" : "Solo colour");
         const bool usesPalette = sample.paletteIndex >= 0;
         const auto id = juce::String (sample.paletteIndex);
         const bool inPalette = view.paletteIds.isEmpty() ? view.filterPalette == sample.paletteIndex
@@ -1614,6 +1633,7 @@ private:
         else
             message << separator << "Select a cell or drag an area";
         details.setText (message, juce::dontSendNotification);
+        details.setTooltip (message);
     }
 
     struct HistoryEntry { FractalViewport viewport; bool comparisonVisible; };
@@ -1687,6 +1707,8 @@ private:
     juce::TextButton preserve {"Preserve area"};
     juce::TextButton exclude {"Exclude area"};
     juce::TextButton clearArea {"Clear area"};
+    std::optional<juce::Colour> displayColour;
+    juce::TextButton soloColour {"Solo colour"};
     juce::Label details;
 };
 
