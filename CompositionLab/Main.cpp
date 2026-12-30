@@ -7996,6 +7996,24 @@ public:
             if (! exactGraceBeat || ! hiddenGraceDoesNotSnap)
                 std::cout << "FAIL vertical staff grace-note onset hit testing\n";
             ok = ok && exactGraceBeat && hiddenGraceDoesNotSnap;
+            view.setShowDurationOverview (true);
+            const auto lanes = view.durationOverviewBoundsForTest();
+            const juce::Point<float> overlap {view.eventBounds (1).getX() + 1.0f,
+                                               lanes.getY() + lanes.getHeight() * 0.75f};
+            bool overviewHit = hover (overlap).contains ("Layer 2");
+            view.setShowSecondLayer (false);
+            overviewHit = overviewHit && view.eventReadoutForTest().contains ("Grace");
+            view.setShowGraceNotes (false);
+            overviewHit = overviewHit && view.eventReadoutForTest().contains ("(64)")
+                && hover (overlap).contains ("(64)");
+            view.setShowGraceNotes (true);
+            overviewHit = overviewHit && view.eventReadoutForTest().contains ("Grace");
+            view.setShowSecondLayer (true);
+            overviewHit = overviewHit && view.eventReadoutForTest().contains ("Layer 2");
+            view.setShowDurationOverview (false);
+            if (! overviewHit)
+                std::cout << "FAIL duration overview hit after layer or grace visibility change\n";
+            ok = ok && overviewHit;
             view.setShowStaff (true);
             view.setShowGraceNotes (false);
             const auto staffOnset = [&] (int index, bool secondLayer, float offset)

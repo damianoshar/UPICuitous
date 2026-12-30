@@ -66,7 +66,7 @@ public:
     void setShowArticulationPhrases (bool on) { showArticulationPhrases = on; repaint(); }
     void setShowTempi (bool on)       { showTempi = on; repaint(); }
     void setShowTupletMesh (bool on)  { showTupletMesh = on; repaint(); }
-    void setShowGraceNotes (bool on)  { showGraceNotes = on; repaint(); }
+    void setShowGraceNotes (bool on);
 
     void setColourMode (compositionlab::ScoreColourMode mode);
     void setShowPointerPitch (bool on) { showPointerPitch = on; repaint(); }
@@ -276,6 +276,7 @@ private:
     const guerrero::MusicalEvent* inspectedEvent (bool& secondLayer) const;
     void computeExtents();
     void timerCallback() override;
+    void refreshHoveredEvent();
     bool findEventAt (juce::Point<float> pos, bool& secondLayer, int& index) const;
     void selectEvent (bool secondLayer, int index, bool toggle = false);
     bool isSelected (bool secondLayer, guerrero::EventId id) const;

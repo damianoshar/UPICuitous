@@ -317,12 +317,11 @@ void ScoreView::setShowSecondLayer (bool on)
     if (voicePeakFilter != 0)
     {
         verticalStaffFirstRow = 0;
-        hoveredEvent = -1;
         clearSelection();
         if (verticalStaffWindow)
             verticalStaffWindow->getContentComponent()->repaint();
     }
-    repaint();
+    refreshHoveredEvent();
 }
 
 void ScoreView::setScoreFilters (std::optional<IdRanges> voiceRanges, IdRanges materialRanges, IdRanges instrumentRanges)
@@ -736,13 +735,26 @@ const std::vector<guerrero::QuarterTonePitch>& ScoreView::displayedChordTones (
     return completePitchInformation ? event.chord : empty;
 }
 
+void ScoreView::setShowGraceNotes (bool on)
+{
+    if (showGraceNotes == on)
+        return;
+    showGraceNotes = on;
+    refreshHoveredEvent();
+}
+
 void ScoreView::setCompletePitchInformation (bool on)
 {
     if (completePitchInformation == on)
         return;
     completePitchInformation = on;
+    refreshHoveredEvent();
+}
+
+void ScoreView::refreshHoveredEvent()
+{
     hoveredEvent = -1;
-    if (plotPointer)
+    if (plotPointer && (plotArea().contains (*plotPointer) || durationOverviewArea().contains (*plotPointer)))
         findEventAt (*plotPointer, hoveredSecondLayer, hoveredEvent);
     repaint();
     if (verticalStaffWindow && verticalStaffWindow->isVisible())
@@ -1597,6 +1609,8 @@ juce::Rectangle<float> ScoreView::eventRect (const guerrero::MusicalEvent& event
 juce::Rectangle<float> ScoreView::durationLaneBounds (const guerrero::MusicalEvent& event,
                                                       juce::Rectangle<float> area, bool compact) const
 {
+    if (event.isGraceNote() && ! showGraceNotes)
+        return {};
     const auto start = event.startTime.toDouble();
     const auto x0 = xForTime (start);
     const auto x1 = xForTime (start + event.duration.toDouble());
