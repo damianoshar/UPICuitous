@@ -1821,7 +1821,7 @@ void CompositionLabComponent::layoutTabPages()
         { &generatorPanel,  srf::labTabMinContentWidth, 420 },
         { &modulationPanel, srf::labTabMinContentWidth, 780 },
         { &reductionPanel,  srf::labTabMinContentWidth, 756 },
-        { &stationPanel,    srf::labTabMinContentWidth, 1400 },
+        { &stationPanel,    srf::labTabMinContentWidth, Station3DPanel::minimumContentHeight },
         { &exportPanel,     srf::labTabMinContentWidth, 680 },
         { &voicePanel,      srf::labTabMinContentWidth, 340 },
         { &compositionTree, srf::labTabMinContentWidth, 420 },

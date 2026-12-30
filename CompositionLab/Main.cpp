@@ -11563,7 +11563,7 @@ private:
             check (false, "the export viewport has no loss table");
 
         auto& station = lab->stationPanelForTest();
-        station.setSize (450, 1400);
+        station.setSize (450, Station3DPanel::minimumContentHeight);
         station.importCurrentSelection();
         auto& viewport = station.viewForTest();
         const auto identity = document.identity();
@@ -11805,6 +11805,26 @@ private:
             retrieve->onClick();
         check (station.basePointCountForTest() == 2 && station.displayedPointCountForTest() == 2,
                "retrieving the primal geometry recovers deleted points");
+
+        station.loadGeometryPoints ({{1, 60, 0.5}, {2, 65, 0.8}}, "Inspection fixture", {1, 2}, {7, 8});
+        station.resetViewForTest();
+        const bool inspectionView = station.setNumberForTest ("moveX", 1, false)
+            && station.setViewChoiceForTest ("axis", "XZ");
+        viewport.setZoom (0.75);
+        viewport.setPan ({4, -4});
+        viewport.inspectPointAt (viewport.projectPointForTest ({3, 65, 0.8}));
+        const auto inspected = station.pointReadoutForTest();
+        check (inspectionView && inspected.contains ("X 3.000") && inspected.contains ("Y 65.000")
+                   && inspected.contains ("Z 0.800") && inspected.contains ("Voice 2")
+                   && inspected.contains ("Material 8"),
+               "Station point inspection reports transformed coordinates and tags after projection, zoom and pan");
+        check (station.setOptionalNumberForTest ("zoneMaxX", 2.5, false)
+                   && station.pointReadoutForTest().isEmpty() && station.displayedPointCountForTest() == 1,
+               "Station point inspection clears when its point is filtered out");
+        viewport.inspectPointAt (viewport.projectPointForTest ({2, 60, 0.5}));
+        check (station.pointReadoutForTest().contains ("Voice 1"), "Station point inspection follows the filtered points");
+        viewport.inspectPointAt ({-12, -12});
+        check (station.pointReadoutForTest().isEmpty(), "Station clears the point readout away from the plot");
 
         if (ok)
             std::cout << "Visual contracts: score layers, voice clicks, StartScreen, export table, operation fields and Station gestures\n";

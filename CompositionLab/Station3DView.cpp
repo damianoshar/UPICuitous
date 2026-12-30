@@ -43,6 +43,7 @@ void Station3DView::setModel (
 {
     model = newModel;
     drawSegments = false;
+    clearPointHover();
     repaint();
 }
 
@@ -50,6 +51,7 @@ void Station3DView::setSegmentModel (const guerrero::station::StationModel* newM
 {
     model = newModel;
     drawSegments = true;
+    clearPointHover();
     repaint();
 }
 
@@ -88,6 +90,7 @@ std::optional<Station3DView::SegmentHit> Station3DView::segmentAt (juce::Point<f
 void Station3DView::setAxisView (AxisView view)
 {
     axisView = view;
+    clearPointHover();
     repaint();
 }
 
@@ -95,6 +98,7 @@ void Station3DView::setViewAngles (double yawDegrees, double pitchDegrees)
 {
     viewYaw = yawDegrees;
     viewPitch = juce::jlimit (-90.0, 90.0, pitchDegrees);
+    clearPointHover();
     repaint();
 }
 
@@ -113,12 +117,14 @@ void Station3DView::setTracerMode (TracerMode mode)
 void Station3DView::setZoom (double newZoom)
 {
     viewZoom = juce::jlimit (0.25, 8.0, newZoom);
+    clearPointHover();
     repaint();
 }
 
 void Station3DView::setPan (juce::Point<float> newPan)
 {
     viewPan = newPan;
+    clearPointHover();
     repaint();
 }
 
@@ -126,6 +132,7 @@ void Station3DView::resetView()
 {
     viewZoom = 1.0;
     viewPan = { 0.0f, 0.0f };
+    clearPointHover();
     repaint();
 }
 
@@ -451,14 +458,44 @@ void Station3DView::paint (juce::Graphics& g)
                 juce::Justification::centredRight, false);
 }
 
+void Station3DView::inspectPointAt (juce::Point<float> screen)
+{
+    if (! onPointHover)
+        return;
+    const guerrero::station::StationPoint* closest = nullptr;
+    if (! drawSegments && model != nullptr && getLocalBounds().toFloat().reduced (6).contains (screen))
+    {
+        const auto frame = projectionFrame();
+        float distanceSquared = 8.0f * 8.0f;
+        for (const auto& point : model->points)
+        {
+            const auto distance = projectedPoint (frame, point.position).getDistanceSquaredFrom (screen);
+            if (distance <= distanceSquared)
+            {
+                distanceSquared = distance;
+                closest = &point;
+            }
+        }
+    }
+    onPointHover (closest);
+}
+
+void Station3DView::clearPointHover()
+{
+    if (onPointHover)
+        onPointHover (nullptr);
+}
+
 void Station3DView::mouseMove (const juce::MouseEvent& e)
 {
+    inspectPointAt (e.position);
     if (onSegmentHover)
         onSegmentHover (segmentAt (e.position));
 }
 
 void Station3DView::mouseExit (const juce::MouseEvent&)
 {
+    clearPointHover();
     if (onSegmentHover)
         onSegmentHover (std::nullopt);
 }
@@ -471,6 +508,7 @@ void Station3DView::mouseDown (const juce::MouseEvent& e)
 
 void Station3DView::mouseDrag (const juce::MouseEvent& e)
 {
+    clearPointHover();
     if (onSegmentHover)
         onSegmentHover (std::nullopt);
     pointerMove (e.source.getIndex(), e.getPosition().toFloat());

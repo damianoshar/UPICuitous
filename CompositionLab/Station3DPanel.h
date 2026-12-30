@@ -24,6 +24,7 @@
 class Station3DPanel : public juce::Component
 {
 public:
+    static constexpr int minimumContentHeight = 1440;
     Station3DPanel();
 
     void setComposition (guerrero::Composition* composition, bool reopen = false);
@@ -121,6 +122,7 @@ public:
     void pressUndoForTest() { undo(); }
     void cancelPreviewForTest() { cancelPreview(); }
     juce::String statusTextForTest() const { return status.getText(); }
+    juce::String pointReadoutForTest() const { return pointReadout.getText(); }
 
     void resized() override;
     void paint (juce::Graphics& g) override;
@@ -188,6 +190,7 @@ private:
     juce::Label title;
     Station3DView view;
     juce::Label info;
+    juce::Label pointReadout;
 
     juce::Label selectionTitle;
     compositionlab::ui::LabListField voicesField {"Voices (empty = all)"};

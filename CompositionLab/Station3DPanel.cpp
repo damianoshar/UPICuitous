@@ -85,6 +85,24 @@ Station3DPanel::Station3DPanel()
     info.setJustificationType (juce::Justification::topLeft);
     info.setText ("No station model.", juce::dontSendNotification);
     addAndMakeVisible (info);
+    pointReadout.setFont (juce::Font (juce::FontOptions (11.0f)));
+    pointReadout.setColour (juce::Label::textColourId, compositionlab::ui::labTextColour());
+    pointReadout.setJustificationType (juce::Justification::centredLeft);
+    addAndMakeVisible (pointReadout);
+    view.onPointHover = [this] (const guerrero::station::StationPoint* point)
+    {
+        juce::String text;
+        if (point != nullptr)
+        {
+            const auto& p = point->position;
+            text << "X " << juce::String (p.x, 3) << "   Y " << juce::String (p.y, 3)
+                 << "   Z " << juce::String (p.z, 3) << "\nVoice " << juce::String (point->voiceId)
+                 << "   Material " << juce::String (point->materialId);
+            if (point->sourceId != 0)
+                text << "   Source " << juce::String (static_cast<juce::uint64> (point->sourceId));
+        }
+        pointReadout.setText (text, juce::dontSendNotification);
+    };
 
     selectionTitle.setText ("Import selection", juce::dontSendNotification);
     selectionTitle.setFont (juce::Font (juce::FontOptions (13.0f)));
@@ -2071,6 +2089,7 @@ void Station3DPanel::resized()
     view.setBounds (area.removeFromTop (200));
     area.removeFromTop (2);
     info.setBounds (area.removeFromTop (30));
+    pointReadout.setBounds (area.removeFromTop (28));
     area.removeFromTop (4);
 
     auto selectionHeading = area.removeFromTop (24);

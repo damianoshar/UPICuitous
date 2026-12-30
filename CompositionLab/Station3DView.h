@@ -34,6 +34,7 @@ public:
         guerrero::geometry::Point3 position;
     };
     std::optional<SegmentHit> segmentAt (juce::Point<float> screen) const;
+    void inspectPointAt (juce::Point<float> screen);
     void setShowAxes (bool on) { showAxes = on; repaint(); }
     void setShowGrid (bool on) { showGrid = on; repaint(); }
     using RotationAxis = std::pair<guerrero::geometry::Point3, guerrero::geometry::Point3>;
@@ -57,6 +58,7 @@ public:
 
     std::function<void (double deltaYawDegrees, double deltaPitchDegrees)> onRotate;
     std::function<void (std::optional<SegmentHit>)> onSegmentHover;
+    std::function<void (const guerrero::station::StationPoint*)> onPointHover;
     std::function<juce::Colour (size_t)> segmentColour;
     std::function<bool (size_t)> segmentVisible;
 
@@ -105,6 +107,7 @@ private:
     ProjectionFrame projectionFrame() const;
     void beginPinch();
     void updatePinch();
+    void clearPointHover();
 
     const guerrero::station::StationModel* model = nullptr;
     bool drawSegments = false;
