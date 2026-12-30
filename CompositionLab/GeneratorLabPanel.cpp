@@ -4856,7 +4856,7 @@ void GeneratorLabPanel::rebuildForGenerator()
     mosaicButton.setVisible (selectedId() == "fractal-scape");
     matrixButton.setVisible (mosaicButton.isVisible());
     generatorSettingsButton.setVisible (mosaicButton.isVisible() || imageContours || brownian
-                                        || chaos || selectedId() == "cantor-set");
+                                        || chaos || selectedId() == "cantor-set" || selectedId() == "bezier-contour");
     showingMosaic = false;
     elementsButton.setVisible (selectedId() == "spectra-to-pitch");
     spectrumButton.setVisible (elementsButton.isVisible());
@@ -5076,6 +5076,17 @@ void GeneratorLabPanel::rebuildForGenerator()
 
             if (spec.key == "matrixVoicePolyphony")
                 row.text->setTooltip ("For column readings, enter one limit for all voices or comma-separated limits in destination order. Empty uses one pitch per voice.");
+            if (spec.key == "bezierPitches")
+            {
+                row.text->setTooltip ("Comma-separated quarter-tone pitches. Clear for a single curve.");
+                row.browse = std::make_unique<juce::TextButton> ("From score");
+                row.browse->setTooltip ("Join the selected pitches in score order, including chord tones");
+                row.browse->onClick = [this] { captureBezierPitches(); };
+                content.addAndMakeVisible (*row.browse);
+                row.capture = std::make_unique<juce::TextButton> ("Copy for paste");
+                row.capture->onClick = [this] { copyScorePreviewForPaste ("Bezier"); };
+                content.addAndMakeVisible (*row.capture);
+            }
             if (spec.key == "ifsScoreModel")
             {
                 row.browse = std::make_unique<juce::TextButton> ("From score");
@@ -5485,7 +5496,7 @@ void GeneratorLabPanel::resized()
         area.removeFromTop (4);
     }
 
-    if (selectedId() == "chaos-game" || selectedId() == "cantor-set")
+    if (selectedId() == "chaos-game" || selectedId() == "cantor-set" || selectedId() == "bezier-contour")
         generatorSettingsButton.setBounds (area.removeFromTop (28).removeFromLeft (122).reduced (0, 1));
 
     if (validateRulesButton.isVisible())
@@ -5835,6 +5846,43 @@ juce::String GeneratorLabPanel::captureFractalScoreModel()
         applyFractalViewport (model.parameters());
     }
     return {};
+}
+
+void GeneratorLabPanel::captureBezierPitches()
+{
+    const auto selected = getSelectedScoreEvents ? getSelectedScoreEvents()
+                                                : std::vector<guerrero::MusicalEvent> {};
+    std::vector<int> pitches;
+    for (const auto& event : selected)
+    {
+        if (! event.pitch)
+            continue;
+        pitches.push_back (event.pitch->value);
+        for (const auto& tone : event.chord)
+            pitches.push_back (tone.value);
+        if (pitches.size() > 256)
+            break;
+    }
+    if (pitches.size() < 2 || pitches.size() > 256)
+    {
+        status.setText ("Select 2 to 256 pitches, including chord tones.", juce::dontSendNotification);
+        return;
+    }
+    const auto [low, high] = std::minmax_element (pitches.begin(), pitches.end());
+    if (*low < 0 || *high > 127)
+    {
+        status.setText ("Bezier sequence pitches must be in 0..127.", juce::dontSendNotification);
+        return;
+    }
+    juce::StringArray values;
+    for (const auto pitch : pitches)
+        values.add (juce::String (pitch));
+    const auto params = collectParams();
+    setParameterNumber ("lowPitch", std::min (*low, (int) params.at ("lowPitch").integer), false);
+    setParameterNumber ("highPitch", std::max (*high, (int) params.at ("highPitch").integer), false);
+    setParameterNumber ("steps", std::max (2 * values.size() - 1, (int) params.at ("steps").integer), false);
+    setParameterText ("bezierPitches", values.joinIntoString (", "), false);
+    refreshPreviewNow();
 }
 
 void GeneratorLabPanel::captureIfsScoreModel()
@@ -7215,7 +7263,7 @@ namespace
 size_t settingsSizeLimit (const std::string& id)
 {
     if (id == "l-system") return 4 * 1024 * 1024;
-    if (id == "fractal-scape" || id == "cantor-set") return 65536;
+    if (id == "fractal-scape" || id == "cantor-set" || id == "bezier-contour") return 65536;
     if (id == "chaos-game") return 2 * 1024 * 1024;
     if (id == "brownian-3d") return guerrero::generator::kMaxBrownianModelBytes + 65536;
     if (id == "image-contours") return 4 * ((guerrero::image::kMaxPgmFileBytes + 2) / 3) + 65536;
@@ -7265,6 +7313,7 @@ void GeneratorLabPanel::chooseGeneratorSettingsFile (bool save, std::function<vo
     const auto id = selectedId();
     const juce::String name = id == "l-system" ? "L-system"
                             : id == "cantor-set" ? "Cantor"
+                            : id == "bezier-contour" ? "Bezier contour"
                             : id == "image-contours" ? "image contour"
                             : id == "chaos-game" ? "Chaos Game"
                             : id == "brownian-3d" ? "3D Brownian" : "Fractal Scape";
@@ -7302,7 +7351,7 @@ bool GeneratorLabPanel::saveGeneratorSettings (const juce::File& file)
             return false;
         }
     const auto current = collectParams();
-    if (id == "cantor-set")
+    if (id == "cantor-set" || id == "bezier-contour")
     {
         const auto candidate = registry.run (id, current, static_cast<std::uint64_t> (seedField.getValue()));
         if (! candidate.success)
@@ -7516,7 +7565,7 @@ bool GeneratorLabPanel::loadGeneratorSettings (const juce::File& file)
             path.text = source.getFullPathName().toStdString();
         }
     }
-    if (id == "image-contours" || id == "brownian-3d" || id == "cantor-set")
+    if (id == "image-contours" || id == "brownian-3d" || id == "cantor-set" || id == "bezier-contour")
     {
         const auto candidate = registry.run (id, params, static_cast<std::uint64_t> ((juce::int64) seed));
         if (! candidate.success)

@@ -189,6 +189,7 @@ private:
     void captureCantorCurve (const std::string& key);
     juce::String captureFractalScoreModel();
     void captureIfsScoreModel();
+    void captureBezierPitches();
     void showIfsMapEditor();
     void showCantorCurve (bool dynamics);
     void showBrownianPathEditor();

@@ -2244,7 +2244,7 @@ public:
             using guerrero::generator::GeneratorParam;
             using guerrero::generator::GeneratorParams;
             const auto registry = guerrero::generator::GeneratorRegistry::builtins();
-            bool ok = true;
+            bool ok = checkBezierSequence();
             for (const auto* id : {"bezier-contour", "spline-contour", "image-contours"})
             {
                 const auto original = registry.run (id, {}, 17);
@@ -13060,6 +13060,66 @@ private:
         if (! ok)
             std::cout << "FAIL IFS drawn map coordinates (" << (replace ? "replace" : "append")
                       << "): " << rows.joinIntoString ("; ") << '\n';
+        return ok;
+    }
+
+    static bool checkBezierSequence()
+    {
+        auto source = std::make_unique<upic::GuerreroDocument>();
+        guerrero::Composition score;
+        guerrero::MusicalEvent note;
+        note.id = 1;
+        note.voiceId = 1;
+        note.pitch = guerrero::QuarterTonePitch {42};
+        note.chord = {{64}};
+        note.duration = {1, 1};
+        score.events.push_back (note);
+        note.id = 2;
+        note.startTime = {1, 1};
+        note.chord.clear();
+        note.pitch = guerrero::QuarterTonePitch {89};
+        score.secondLayer.push_back (note);
+        source->setComposition (score);
+        const auto before = source->identity();
+        auto lab = std::make_unique<CompositionLabComponent>();
+        lab->setDocument (source.get());
+        lab->selectGenerator ("bezier-contour");
+        auto& panel = lab->generatorPanelForTest();
+        auto* capture = findLabButton (panel, "From score");
+        auto* copy = findLabButton (panel, "Copy for paste");
+        bool ok = capture && copy && panel.setParameterNumber ("steps", 2)
+            && lab->selectEventInScoreForTest (true, 0)
+            && lab->selectEventInScoreForTest (false, 0, true);
+        if (ok)
+            capture->onClick();
+        const auto* notes = panel.previewEvents();
+        ok = ok && notes && notes->size() == 5 && source->identity() == before
+            && notes->front().pitch == guerrero::QuarterTonePitch {42}
+            && notes->at (2).pitch == guerrero::QuarterTonePitch {64}
+            && notes->back().pitch == guerrero::QuarterTonePitch {89};
+        const auto hash = panel.previewHashForTest();
+        juce::TemporaryFile settings (".json");
+        ok = ok && panel.saveGeneratorSettingsForTest (settings.getFile());
+        if (ok)
+        {
+            copy->onClick();
+            ok = lab->pasteScoreAtSlotForTest (5, 33) && source->composition().events.size() == 6;
+            lab->undoDocument();
+            ok = ok && source->identity() == before
+                && panel.loadGeneratorSettingsForTest (settings.getFile()) && panel.previewHashForTest() == hash;
+        }
+        if (ok)
+        {
+            panel.sendToDocumentForTest();
+            const auto saved = guerrero::saveComposition (source->composition());
+            auto loaded = guerrero::loadComposition (saved.text);
+            auto replay = std::make_unique<GeneratorLabPanel>();
+            replay->setComposition (&loaded.composition);
+            ok = saved.success && loaded.success && loaded.composition.events.size() == 6
+                && replay->replayPassageForTest (0) && replay->previewHashForTest() == hash;
+        }
+        if (! ok)
+            std::cout << "FAIL Bezier capture, interpolation, paste or recipe replay " << panel.statusTextForTest() << '\n';
         return ok;
     }
 
