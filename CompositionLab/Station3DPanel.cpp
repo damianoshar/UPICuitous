@@ -331,7 +331,7 @@ Station3DPanel::Station3DPanel()
     plasticButton.onClick = [this] { applyPlastic(); };
     toroidalButton.onClick = [this] { applyToroidal(); };
     perspectiveButton.onClick = [this] { applyPerspectiveExtra(); };
-    rotationAxisButton.setTooltip ("Rotate the current geometry around a line through a chosen pivot");
+    rotationAxisButton.setTooltip ("Rotate around a pivot with optional angle and position increments per point");
     rotationAxisButton.onClick = [this] { chooseRotationAxis(); };
     invertDynamicsButton.setTooltip ("Reflect Z around the midpoint of the current model's Z range");
     invertDynamicsButton.onClick = [this] { invertDynamics(); };
@@ -1097,11 +1097,13 @@ void Station3DPanel::chooseRotationAxis()
         return juce::String (point.x, 12) + " " + juce::String (point.y, 12) + " " + juce::String (point.z, 12);
     };
     auto* window = new juce::AlertWindow ("Rotate about axis",
-        "Enter X Y Z for a point on the axis and its direction. Use a signed angle in degrees.",
+        "The first point uses the initial angle. Each following point adds one more angle and XYZ step in model order. Translation follows rotation.",
         juce::MessageBoxIconType::NoIcon, this);
     window->addTextEditor ("pivot", format (pivot), "Pivot X Y Z");
     window->addTextEditor ("direction", format (direction), "Direction X Y Z");
-    window->addTextEditor ("angle", juce::String (lastRotationAngle, 8), "Angle");
+    window->addTextEditor ("angle", juce::String (lastRotationAngle, 8), "Initial angle (deg)");
+    window->addTextEditor ("angleStep", "0", "Degrees per point");
+    window->addTextEditor ("shiftStep", "0 0 0", "X Y Z per point");
     window->addButton ("Rotate", 1, juce::KeyPress (juce::KeyPress::returnKey));
     window->addButton ("Show guide", 2);
     window->addButton ("Hide guide", 3);
@@ -1117,12 +1119,14 @@ void Station3DPanel::chooseRotationAxis()
                 safe->view.setRotationGuide (std::nullopt);
                 return;
             }
-            double anchor[3], vector[3], angle = 0.0;
+            double anchor[3], vector[3], angle = 0.0, step = 0.0, shift[3] {};
             if (! readCoordinates (dialog->getTextEditorContents ("pivot"), anchor, 3)
                 || ! readCoordinates (dialog->getTextEditorContents ("direction"), vector, 3)
-                || (choice == 1 && ! readCoordinates (dialog->getTextEditorContents ("angle"), &angle, 1)))
+                || (choice == 1 && (! readCoordinates (dialog->getTextEditorContents ("angle"), &angle, 1)
+                    || ! readCoordinates (dialog->getTextEditorContents ("angleStep"), &step, 1)
+                    || ! readCoordinates (dialog->getTextEditorContents ("shiftStep"), shift, 3))))
             {
-                safe->status.setText ("Enter finite coordinates and an angle.", juce::dontSendNotification);
+                safe->status.setText ("Enter finite coordinates, angles and per-point steps.", juce::dontSendNotification);
                 return;
             }
             const auto length = std::hypot (vector[0], vector[1], vector[2]);
@@ -1134,7 +1138,7 @@ void Station3DPanel::chooseRotationAxis()
             const guerrero::geometry::Point3 point {anchor[0], anchor[1], anchor[2]};
             const guerrero::geometry::Point3 unit {vector[0] / length, vector[1] / length, vector[2] / length};
             if (choice == 1)
-                safe->rotateAboutAxis (point, unit, angle);
+                safe->rotateAboutAxis (point, unit, angle, step, {shift[0], shift[1], shift[2]});
             else if (choice == 2)
             {
                 safe->lastRotationAxis = Station3DView::RotationAxis {point, unit};
@@ -1143,29 +1147,39 @@ void Station3DPanel::chooseRotationAxis()
         }), true);
 }
 
-bool Station3DPanel::rotateAboutAxis (guerrero::geometry::Point3 pivot, guerrero::geometry::Point3 axis, double degrees)
+bool Station3DPanel::rotateAboutAxis (guerrero::geometry::Point3 pivot, guerrero::geometry::Point3 axis,
+                                     double degrees, double step, guerrero::geometry::Point3 shift)
 {
     if (! hasModel)
         return false;
     auto candidate = transformedModel();
-    const auto radians = juce::degreesToRadians (std::remainder (degrees, 360.0));
-    const auto cosine = std::cos (radians);
-    const auto sine = std::sin (radians);
-    for (auto& point : candidate.points)
+    const auto initial = std::remainder (degrees, 360.0);
+    const auto increment = std::remainder (step, 360.0);
+    auto cosine = std::cos (juce::degreesToRadians (initial));
+    auto sine = std::sin (juce::degreesToRadians (initial));
+    for (size_t i = 0; i < candidate.points.size(); ++i)
     {
+        auto& point = candidate.points[i];
+        const auto index = static_cast<double> (i);
+        if (increment != 0.0 && i != 0)
+        {
+            const auto radians = juce::degreesToRadians (std::remainder (initial + index * increment, 360.0));
+            cosine = std::cos (radians);
+            sine = std::sin (radians);
+        }
         const auto x = point.position.x - pivot.x;
         const auto y = point.position.y - pivot.y;
         const auto z = point.position.z - pivot.z;
         const auto along = (axis.x * x + axis.y * y + axis.z * z) * (1.0 - cosine);
         // Rodrigues' formula adds the parallel component and the cross product.
         point.position = {
-            pivot.x + x * cosine + (axis.y * z - axis.z * y) * sine + axis.x * along,
-            pivot.y + y * cosine + (axis.z * x - axis.x * z) * sine + axis.y * along,
-            pivot.z + z * cosine + (axis.x * y - axis.y * x) * sine + axis.z * along};
+            pivot.x + x * cosine + (axis.y * z - axis.z * y) * sine + axis.x * along + index * shift.x,
+            pivot.y + y * cosine + (axis.z * x - axis.x * z) * sine + axis.y * along + index * shift.y,
+            pivot.z + z * cosine + (axis.x * y - axis.y * x) * sine + axis.z * along + index * shift.z};
     }
     if (! commitGeometry (std::move (candidate), "Axis rotation"))
         return false;
-    lastRotationAngle = std::remainder (degrees, 360.0);
+    lastRotationAngle = initial;
     lastRotationAxis = Station3DView::RotationAxis {pivot, axis};
     view.setRotationGuide (lastRotationAxis);
     return true;

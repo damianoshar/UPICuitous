@@ -107,9 +107,10 @@ public:
     bool importSelectionForTest() { importPassage(); return hasModel; }
     bool importObjectForTest (const juce::File& file) { return loadGeometryFile (file); }
     bool exportObjectForTest (const juce::File& file) { return writeGeometryFile (file); }
-    bool rotateAboutAxisForTest (guerrero::geometry::Point3 pivot, guerrero::geometry::Point3 unit, double degrees)
+    bool rotateAboutAxisForTest (guerrero::geometry::Point3 pivot, guerrero::geometry::Point3 unit, double degrees,
+                                 double step = 0, guerrero::geometry::Point3 shift = {})
     {
-        return rotateAboutAxis (pivot, unit, degrees);
+        return rotateAboutAxis (pivot, unit, degrees, step, shift);
     }
     bool scaleAxesForTest (guerrero::geometry::Point3 factors) { return scaleAxes (factors); }
     bool changePointColourForTest (guerrero::MaterialId material) { return changePointColour (material); }
@@ -150,7 +151,8 @@ private:
                              std::string& error);
     void removeFilteredPoints();
     void chooseRotationAxis();
-    bool rotateAboutAxis (guerrero::geometry::Point3 pivot, guerrero::geometry::Point3 direction, double degrees);
+    bool rotateAboutAxis (guerrero::geometry::Point3 pivot, guerrero::geometry::Point3 direction, double degrees,
+                          double step, guerrero::geometry::Point3 shift);
     void invertDynamics();
     void chooseAxisScale();
     bool scaleAxes (guerrero::geometry::Point3 factors);

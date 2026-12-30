@@ -12030,6 +12030,8 @@ private:
         auto* axisDialog = dynamic_cast<juce::AlertWindow*> (juce::Component::getCurrentlyModalComponent());
         check (hasAxisButton && axisDialog != nullptr && axisDialog->getName() == "Rotate about axis"
                    && axisDialog->getTextEditor ("direction") != nullptr
+                   && axisDialog->getTextEditorContents ("angleStep") == "0"
+                   && axisDialog->getTextEditorContents ("shiftStep") == "0 0 0"
                    && findLabButton (*axisDialog, "Show guide") != nullptr,
                "Station arbitrary rotation opens its axis and guide controls");
         if (axisDialog != nullptr)
@@ -12083,6 +12085,37 @@ private:
                     && point.voiceId == 1u + i % 2 && point.materialId == 7u + i;
             }
         check (exactRotation, "120 degree rotation about the diagonal preserves expected coordinates and point tags on reload");
+
+        station.loadGeometryPoints ({{1, 0, 0}, {1, 0, 1}, {1, 0, 2}},
+                                    "Progressive axis fixture", {1, 2, 1}, {7, 8, 9});
+        juce::TemporaryFile originalPath (".xyz"), restoredPath (".xyz");
+        auto* undoRotation = findLabButton (station, "Undo model edit");
+        const auto beforeSweep = document.identity();
+        bool restored = station.exportObjectForTest (originalPath.getFile())
+            && station.rotateAboutAxisForTest ({}, {0, 0, 1}, 90, -45, {0, -1, 0.5})
+            && undoRotation != nullptr && undoRotation->isEnabled();
+        if (restored)
+            undoRotation->onClick();
+        check (restored && station.exportObjectForTest (restoredPath.getFile())
+                   && originalPath.getFile().loadFileAsString() == restoredPath.getFile().loadFileAsString()
+                   && document.identity() == beforeSweep,
+               "one model undo restores the entire per-point rotation and translation");
+        const bool swept = station.rotateAboutAxisForTest ({}, {0, 0, 1}, 0, 2, {1.2, 0, 0})
+            && document.identity() == beforeSweep && station.keepWorkspaceForTest();
+        const auto sweepSave = guerrero::saveComposition (document.composition());
+        const auto sweepLoad = guerrero::loadComposition (sweepSave.text);
+        const auto sweepWorkspace = sweepLoad.composition.stationWorkspace;
+        bool sweepOk = swept && sweepSave.success && sweepLoad.success && sweepWorkspace
+            && sweepWorkspace->source.points.size() == 3;
+        for (size_t i = 0; sweepOk && i < 3; ++i)
+        {
+            const auto& point = sweepWorkspace->source.points[i];
+            const auto angle = juce::degreesToRadians (2.0 * (double) i);
+            sweepOk = std::abs (point.position.x - (std::cos (angle) + 1.2 * (double) i)) < 1.0e-9
+                && std::abs (point.position.y - std::sin (angle)) < 1.0e-9
+                && point.position.z == (double) i && point.voiceId == 1u + i % 2 && point.materialId == 7u + i;
+        }
+        check (sweepOk, "two degrees and 1.2 X units per point survive workspace reload with voice and material tags");
 
         auto* invertDynamics = findLabButton (station, "Invert dynamics");
         check (invertDynamics != nullptr && ! invertDynamics->getBounds().isEmpty(),
