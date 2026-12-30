@@ -1390,7 +1390,7 @@ CompositionLabComponent::CompositionLabComponent()
     rhythmGridButton.setTooltip ("Edit beat subdivisions for a voice and measure");
     addLab (rhythmGridButton);
     repeatNotesButton.onClick = [this] { showRepeatedNotesEditor(); };
-    repeatNotesButton.setTooltip ("Apply Material C repeated notes to selected notes in one voice");
+    repeatNotesButton.setTooltip ("Split notes in one voice into equal attacks or a weighted duration pattern");
     addLab (repeatNotesButton);
 
     positionVoiceField.setCaptionWidth (40);
@@ -3783,9 +3783,10 @@ void CompositionLabComponent::showRepeatedNotesEditor()
     }
 
     auto* window = new juce::AlertWindow ("Repeated notes · Material C",
-        "Divide each selected primary-layer note into 2–64 equal attacks.",
+        "Enter a count from 2 to 64 for equal attacks, or comma-separated weights. "
+        "For example, 3,1,2 divides each selected note into half, a sixth and a third.",
         juce::MessageBoxIconType::NoIcon, this);
-    window->addTextEditor ("repeats", "2", "Attacks per note");
+    window->addTextEditor ("repeats", "2", "Count or weights");
     window->addButton ("Apply", 1, juce::KeyPress (juce::KeyPress::returnKey));
     window->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
     window->enterModalState (true, juce::ModalCallbackFunction::create (
@@ -3796,20 +3797,41 @@ void CompositionLabComponent::showRepeatedNotesEditor()
             if (result != 1 || safe == nullptr || dialog == nullptr || ! safe->hasComposition()
                 || safe->document != owner || owner->revision() != revision || safe->scoreView.selectedEvents() != selected)
                 return;
-            std::uint32_t count = 0;
-            if (! readUnsignedNumber (dialog->getTextEditorContents ("repeats"), count) || count < 2 || count > 64)
-            {
-                safe->status.setText ("Enter a whole number from 2 to 64.", juce::dontSendNotification);
-                return;
-            }
-            safe->repeatSelectedNotes ((int) count);
+            safe->repeatSelectedNotes (dialog->getTextEditorContents ("repeats"));
         }), true);
 }
 
-bool CompositionLabComponent::repeatSelectedNotes (int repeats)
+bool CompositionLabComponent::repeatSelectedNotes (const juce::String& input)
 {
-    if (! hasComposition() || repeats < 2 || repeats > 64)
+    if (! hasComposition())
         return false;
+    guerrero::MaterialBehaviourOptions options;
+    options.kind = guerrero::MaterialType::RepeatedNotes;
+    if (input.containsChar (','))
+    {
+        const auto tokens = juce::StringArray::fromTokens (input, ",", "");
+        for (const auto& token : tokens)
+        {
+            std::uint32_t weight = 0;
+            if (tokens.size() > guerrero::kMaxMaterialRepeats || ! readUnsignedNumber (token, weight) || weight == 0)
+            {
+                status.setText ("Enter 2 to 64 positive whole weights separated by commas.", juce::dontSendNotification);
+                return false;
+            }
+            options.repeatWeights.push_back (weight);
+        }
+        options.repeatCount = tokens.size();
+    }
+    else
+    {
+        std::uint32_t count = 0;
+        if (! readUnsignedNumber (input, count) || count < 2 || count > guerrero::kMaxMaterialRepeats)
+        {
+            status.setText ("Enter a count from 2 to 64 or a pattern such as 3,1,2.", juce::dontSendNotification);
+            return false;
+        }
+        options.repeatCount = (int) count;
+    }
     const auto& selection = scoreView.selectedEvents();
     if (selection.empty() || std::any_of (selection.begin(), selection.end(),
                                          [] (const auto& ref) { return ref.secondLayer; }))
@@ -3838,7 +3860,7 @@ bool CompositionLabComponent::repeatSelectedNotes (int repeats)
         status.setText ("Select pitched notes in one voice.", juce::dontSendNotification);
         return false;
     }
-    const auto added = line.size() * (size_t) (repeats - 1);
+    const auto added = line.size() * (size_t) (options.repeatCount - 1);
     constexpr auto maxId = (guerrero::EventId) std::numeric_limits<std::int64_t>::max();
     if (added > guerrero::limits::kMaxEventsPerComposition - score.events.size()
         || highest > maxId || added > maxId - highest)
@@ -3849,9 +3871,6 @@ bool CompositionLabComponent::repeatSelectedNotes (int repeats)
 
     std::stable_sort (line.begin(), line.end(),
         [] (const auto& a, const auto& b) { return a.startTime < b.startTime; });
-    guerrero::MaterialBehaviourOptions options;
-    options.kind = guerrero::MaterialType::RepeatedNotes;
-    options.repeatCount = repeats;
     auto result = guerrero::applyMaterialBehaviour (line, options);
     if (! result.success)
     {

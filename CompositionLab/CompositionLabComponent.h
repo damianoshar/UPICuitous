@@ -239,7 +239,8 @@ public:
     bool jumpToSlotForTest (guerrero::VoiceId voice, std::uint32_t slot)
     { return jumpToSlot (voice, slot); }
     bool jumpToSectionForTest (guerrero::SectionId section) { return jumpToSection (section); }
-    bool repeatSelectedNotesForTest (int repeats) { return repeatSelectedNotes (repeats); }
+    bool repeatSelectedNotesForTest (int repeats) { return repeatSelectedNotes (juce::String (repeats)); }
+    bool repeatSelectedNotesForTest (const juce::String& pattern) { return repeatSelectedNotes (pattern); }
     bool setRhythmGridForTest (guerrero::VoiceId voice, std::uint32_t bar, const juce::String& text)
     { return setRhythmGrid (voice, bar, text); }
     bool applySelectedTupletMeshForTest() { return applySelectedTupletMesh(); }
@@ -436,7 +437,7 @@ private:
     void showSectionJumpList();
     bool jumpToSection (guerrero::SectionId section);
     void showRepeatedNotesEditor();
-    bool repeatSelectedNotes (int repeats);
+    bool repeatSelectedNotes (const juce::String& input);
     void chooseRhythmGridMeasure();
     void showRhythmGridEditor (guerrero::VoiceId voice, std::uint32_t bar);
     void showRhythmGridFill (guerrero::VoiceId voice, std::uint32_t firstBar);

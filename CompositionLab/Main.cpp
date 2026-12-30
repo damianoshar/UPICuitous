@@ -7431,7 +7431,28 @@ public:
                 }
             ok = ok && document.nextUndoLabel() == "Repeat notes (Material C)"
                 && document.undo() && document.identity() == priorIdentity;
-            std::cout << (ok ? "Material C: score selection, repeated attacks, reload, schedule, UPIC arcs and undo"
+            bool patternOk = lab->selectEventInScoreForTest (false, 0)
+                && lab->selectEventInScoreForTest (false, 1, true)
+                && ! lab->repeatSelectedNotesForTest ("1,0,2")
+                && ! lab->repeatSelectedNotesForTest ("1,,2")
+                && ! lab->repeatSelectedNotesForTest ("1,")
+                && ! lab->repeatSelectedNotesForTest ("3,-2")
+                && document.identity() == priorIdentity && document.undoCount() == priorUndo
+                && lab->repeatSelectedNotesForTest ("3, 1, 2");
+            const auto patternFile = saveComposition (document.composition());
+            const auto patterned = loadComposition (patternFile.text);
+            const auto& split = patterned.composition.events;
+            patternOk = patternOk && patternFile.success && patterned.success && split.size() == 7
+                && split[0].duration == RationalBeatTime (1, 2) && split[1].duration == RationalBeatTime (1, 6)
+                && split[2].duration == RationalBeatTime (1, 3) && split[3].id == 2
+                && split[4].startTime == RationalBeatTime (5, 2) && split[5].startTime == RationalBeatTime (8, 3)
+                && split[5].startTime + split[5].duration == RationalBeatTime (3, 1)
+                && split[6].id == 3 && patterned.composition.secondLayer.size() == 1
+                && document.undoCount() == priorUndo + 1 && document.undo() && document.identity() == priorIdentity;
+            if (! patternOk)
+                std::cout << "FAIL weighted note split, invalid pattern refusal, persistence or undo\n";
+            ok = ok && patternOk;
+            std::cout << (ok ? "Material C: equal and weighted attacks, reload, schedule, UPIC arcs and undo"
                              : "FAIL Material C repeated notes")
                       << ' ' << saved.error << loaded.error << schedule.error << projected.error << '\n';
             setApplicationReturnValue (ok ? 0 : 1);
