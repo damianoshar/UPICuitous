@@ -8818,6 +8818,45 @@ public:
                    && std::abs ((*layered)[1].dynamics - 0.275) < 1e-9
                    && std::abs ((*layered)[3].dynamics - 0.575) < 1e-9,
                "cantor interpolates the dynamics curve at the pitch curve's onsets");
+        const auto layeredHash = panel.previewHashForTest();
+        bool cantorOverlayOk = false;
+        if (auto* work = findLabButton (panel, "Work curve..."))
+        {
+            work->onClick();
+            if (auto* dialog = dynamic_cast<juce::DialogWindow*> (
+                    juce::ModalComponentManager::getInstance()->getModalComponent (0)))
+            {
+                auto& view = *dialog->getContentComponent();
+                auto* overlay = findLabButton (view, "Overlay dynamics curve");
+                auto* previous = findLabButton (view, "Previous");
+                if (overlay != nullptr && previous != nullptr && overlay->isEnabled())
+                {
+                    const juce::Rectangle<int> plot (16, 50, 508, 250);
+                    const auto containsOverlay = [&]
+                    {
+                        const auto image = view.createComponentSnapshot (plot);
+                        for (int y = 0; y < image.getHeight(); ++y)
+                            for (int x = 0; x < image.getWidth(); ++x)
+                            {
+                                const auto pixel = image.getPixelAt (x, y);
+                                if (pixel.getRed() > 175 && pixel.getGreen() > 112 && pixel.getBlue() < 130)
+                                    return true;
+                            }
+                        return false;
+                    };
+                    cantorOverlayOk = ! containsOverlay();
+                    overlay->setToggleState (true, juce::sendNotificationSync);
+                    cantorOverlayOk = cantorOverlayOk && containsOverlay();
+                    previous->onClick();
+                    cantorOverlayOk = cantorOverlayOk && containsOverlay();
+                    overlay->setToggleState (false, juce::sendNotificationSync);
+                    cantorOverlayOk = cantorOverlayOk && ! containsOverlay();
+                }
+                dialog->exitModalState (0);
+            }
+        }
+        check (cantorOverlayOk && panel.previewHashForTest() == layeredHash,
+               "cantor work view compares pitch and dynamics without changing the score preview");
         check (panel.setParameterText ("cantorRotations", "0; 180")
                    && panel.setParameterText ("cantorDynamicsRotations", "180"),
                "cantor accepts independent rotation sequences");

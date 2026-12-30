@@ -1937,6 +1937,19 @@ public:
         addAndMakeVisible (next);
         addAndMakeVisible (stage);
         addAndMakeVisible (status);
+        const auto companionKey = layer == Cantor::Layer::Pitch ? "cantorDynamicsIterations" : "iterations";
+        const auto companionLayer = layer == Cantor::Layer::Pitch ? Cantor::Layer::Dynamics : Cantor::Layer::Pitch;
+        const bool compareAvailable = params.at ("cantorDynamicsLayer").boolean;
+        if (compareAvailable)
+        {
+            const auto error = Cantor::curveAtIteration (params, companionLayer, (int) params.at (companionKey).integer, companion);
+            if (! error.empty())
+                compareLayers.setTooltip (juce::String (error));
+            compareLayers.setButtonText (layer == Cantor::Layer::Pitch ? "Overlay dynamics curve" : "Overlay pitch curve");
+            compareLayers.setEnabled (error.empty() && ! companion.empty());
+            compareLayers.onClick = [this] { repaint(); };
+            addAndMakeVisible (compareLayers);
+        }
         setSize (540, 360);
         updateCurve();
     }
@@ -1948,7 +1961,10 @@ public:
         previous.setBounds (controls.removeFromLeft (108));
         next.setBounds (controls.removeFromRight (108));
         stage.setBounds (controls);
-        status.setBounds (area.removeFromBottom (42));
+        auto footer = area.removeFromBottom (42);
+        if (compareLayers.isVisible())
+            compareLayers.setBounds (footer.removeFromRight (162));
+        status.setBounds (footer);
         plot = area.withTrimmedTop (8).withTrimmedBottom (8).toFloat();
     }
 
@@ -1962,20 +1978,27 @@ public:
         const auto rotation = params.find (layer == Cantor::Layer::Dynamics ? "cantorDynamicsGlobalRotation" : "cantorGlobalRotation");
         const auto scaleX = params.find (layer == Cantor::Layer::Dynamics ? "cantorDynamicsScaleX" : "cantorScaleX");
         const auto scaleY = params.find (layer == Cantor::Layer::Dynamics ? "cantorDynamicsScaleY" : "cantorScaleY");
-        const bool fitGeometry = diagonal || (rotation != params.end() && rotation->second.number != 0.0)
+        const bool compare = compareLayers.getToggleState();
+        const bool fitGeometry = compare || diagonal || (rotation != params.end() && rotation->second.number != 0.0)
             || (scaleX != params.end() && scaleX->second.number != 1.0)
             || (scaleY != params.end() && scaleY->second.number != 1.0);
         double minX = 0.0, maxX = 1.0, minY = 0.0, maxY = 1.0;
         if (fitGeometry)
         {
-            for (const auto* points : {&curve, &parent})
-                for (const auto& [x, y] : *points)
+            const auto includeBounds = [&] (const Cantor::Curve& points)
+            {
+                for (const auto& [x, y] : points)
                 {
                     minX = std::min (minX, x);
                     maxX = std::max (maxX, x);
                     minY = std::min (minY, y);
                     maxY = std::max (maxY, y);
                 }
+            };
+            includeBounds (curve);
+            includeBounds (parent);
+            if (compare)
+                includeBounds (companion);
         }
         const auto width = static_cast<float> (maxX - minX);
         const auto height = static_cast<float> (maxY - minY);
@@ -2005,15 +2028,20 @@ public:
                     g.drawRect (juce::Rectangle<float> (from, to));
             }
         }
-        if (! curve.empty())
+        const auto drawCurve = [&] (const Cantor::Curve& points, juce::Colour colour)
         {
+            if (points.empty())
+                return;
             juce::Path line;
-            line.startNewSubPath (position (curve.front()));
-            for (auto point = std::next (curve.begin()); point != curve.end(); ++point)
+            line.startNewSubPath (position (points.front()));
+            for (auto point = std::next (points.begin()); point != points.end(); ++point)
                 line.lineTo (position (*point));
-            g.setColour (juce::Colour (0xff7ddfc7));
+            g.setColour (colour);
             g.strokePath (line, juce::PathStrokeType (1.5f));
-        }
+        };
+        if (compare)
+            drawCurve (companion, juce::Colour (0xfff0ac62));
+        drawCurve (curve, juce::Colour (0xff7ddfc7));
         g.restoreState();
         g.setColour (juce::Colour (0xff526575));
         g.drawRect (plot);
@@ -2046,9 +2074,10 @@ private:
     Cantor::Layer layer;
     int iteration;
     const int maxIteration;
-    Cantor::Curve curve, parent;
+    Cantor::Curve curve, parent, companion;
     juce::Rectangle<float> plot;
     juce::TextButton previous {"Previous"}, next {"Next"};
+    juce::ToggleButton compareLayers;
     juce::Label stage {"Cantor iteration", {}}, status {"Cantor curve status", {}};
 };
 
