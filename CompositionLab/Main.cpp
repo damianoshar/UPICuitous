@@ -2012,6 +2012,22 @@ public:
             ok = ok && weighted.success && weighted.provenance.outputHash != flat.provenance.outputHash
                  && std::count_if (weighted.material.objectPoints.begin(), weighted.material.objectPoints.end(),
                                    [] (const auto& point) { return point.x == 0.0; }) > 120;
+            params["ifsMaps"] = GeneratorParam::makeText ("0,0,0,0,0,0; 0,0,0,0,1,0");
+            const auto uncoloured = engine.generate (params, 17);
+            params["ifsColourCopies"] = GeneratorParam::makeBoolean (true);
+            params["material"] = GeneratorParam::makeInteger (254);
+            const auto coloured = engine.generate (params, 17);
+            const auto ifsColourReplay = engine.generate (coloured.provenance.params, 17);
+            bool colourOk = coloured.success && uncoloured.success && uncoloured.material.objectMaterials.empty()
+                && coloured.material.objectPoints.size() == 128 && coloured.material.objectMaterials.size() == 128
+                && ifsColourReplay.success && ifsColourReplay.provenance.outputHash == coloured.provenance.outputHash
+                && coloured.provenance.outputHash != uncoloured.provenance.outputHash;
+            for (std::size_t i = 0; colourOk && i < coloured.material.objectPoints.size(); ++i)
+                colourOk = coloured.material.objectPoints[i].x == uncoloured.material.objectPoints[i].x
+                    && coloured.material.objectMaterials[i] == 254u + static_cast<unsigned> (coloured.material.objectPoints[i].x);
+            params["material"] = GeneratorParam::makeInteger (255);
+            const auto invalidColour = engine.generate (params, 17);
+            ok = ok && colourOk && ! invalidColour.success && invalidColour.material.empty();
 
             auto lab = std::make_unique<CompositionLabComponent>();
             auto& panel = lab->generatorPanelForTest();
@@ -2027,19 +2043,27 @@ public:
             ok = ok && panel.setParameterChoice ("mode", "ifs")
                  && panel.setParameterNumber ("iterations", 128)
                  && panel.setParameterChoice ("ifsProjection", "sphere")
-                 && panel.setParameterNumber ("ifsRadius", 2);
+                 && panel.setParameterNumber ("ifsRadius", 2)
+                 && panel.setParameterNumber ("material", 10)
+                 && panel.setParameterBoolean ("ifsColourCopies", true);
             const auto* sphere = panel.preview();
-            ok = ok && sphere != nullptr && sphere->objectPoints.size() == 128
+            ok = ok && sphere != nullptr && sphere->objectPoints.size() == 128 && sphere->objectMaterials.size() == 128
                  && std::all_of (sphere->objectPoints.begin(), sphere->objectPoints.end(), [] (const auto& p)
                                 { return std::abs (std::hypot (p.x, p.y, p.z) - 2.0) < 1e-10; })
+                 && panel.chaosObjectViewForTest().colourModeForTest() == Station3DView::ColourMode::Material
                  && panel.openObjectForTest() && station.basePointCountForTest() == 128;
             station.flushPreviewForTest();
             ok = ok && station.previewEventCount() == 128;
+            const auto sphereMaterials = sphere != nullptr ? sphere->objectMaterials : std::vector<guerrero::MaterialId> {};
+            const auto mapPointCount = static_cast<int> (std::count (sphereMaterials.begin(), sphereMaterials.end(), 10u));
+            ok = ok && mapPointCount > 0 && mapPointCount < 128
+                 && station.setFilterListsForTest ({}, {"10"}) && station.previewEventCount() == mapPointCount;
             const auto sphereHash = panel.previewHashForTest();
             ok = ok && panel.setParameterChoice ("ifsProjection", "pseudosphere")
                  && panel.previewHashForTest() != sphereHash;
             const auto* pseudo = panel.preview();
             ok = ok && pseudo != nullptr && pseudo->objectPoints.size() == 128
+                 && pseudo->objectMaterials == sphereMaterials
                  && std::all_of (pseudo->objectPoints.begin(), pseudo->objectPoints.end(), [] (const auto& p)
                                 {
                                     const auto ring = std::hypot (p.x, p.y);
