@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <locale>
+#include <set>
 #include <sstream>
 
 namespace {
@@ -69,6 +70,9 @@ Station3DPanel::Station3DPanel()
     title.setColour (juce::Label::textColourId,
                      compositionlab::ui::labTextColour());
     addAndMakeVisible (title);
+    modelInformationButton.setEnabled (false);
+    modelInformationButton.onClick = [this] { showModelInformation(); };
+    addAndMakeVisible (modelInformationButton);
 
     addAndMakeVisible (view);
     view.onRotate = [this] (double deltaYaw, double deltaPitch)
@@ -1343,6 +1347,7 @@ void Station3DPanel::resetTransform()
 void Station3DPanel::updateInfo()
 {
     keepWorkspaceButton.setEnabled (hasModel && composition != nullptr && onWorkspaceChange != nullptr);
+    modelInformationButton.setEnabled (hasModel);
     if (! hasModel)
     {
         info.setText ("No station model.", juce::dontSendNotification);
@@ -1363,6 +1368,61 @@ void Station3DPanel::updateInfo()
                       + "  z " + juce::String (ranges.minZ, 2) + ".."
                       + juce::String (ranges.maxZ, 2),
                   juce::dontSendNotification);
+}
+
+void Station3DPanel::showModelInformation()
+{
+    if (! hasModel)
+        return;
+
+    const auto ranges = guerrero::station::rangesOf (model);
+    std::set<guerrero::MaterialId> materials;
+    for (const auto& point : model.points)
+        materials.insert (point.materialId);
+
+    juce::String report;
+    report << "Points: " << (int) model.points.size() << " of " << (int) baseModel.points.size()
+           << "\nVoices: " << (int) ranges.voices << "\nMaterials: " << (int) materials.size();
+    const auto appendRange = [&report] (const char* axis, double minimum, double maximum)
+    {
+        report << "\n" << axis << ": " << juce::String (minimum, 3) << " to " << juce::String (maximum, 3)
+               << "  (span " << juce::String (maximum - minimum, 3) << ")";
+    };
+    if (! ranges.empty)
+    {
+        report << "\n";
+        appendRange ("X", ranges.minX, ranges.maxX);
+        appendRange ("Y", ranges.minY, ranges.maxY);
+        appendRange ("Z", ranges.minZ, ranges.maxZ);
+    }
+
+    const auto projection = guerrero::station::projectBack (model, projectionOptions());
+    report << "\n\nScore projection";
+    if (projection.success)
+    {
+        const auto polyphony = guerrero::station::polyphonyOf (projection.events, guerrero::station::PolyphonyUnit::Pitches);
+        report << "\nEvents: " << (int) projection.events.size()
+               << "\nDropped points: " << (int) projection.dropped
+               << "\nPeak simultaneous pitches: " << (int) polyphony.peakPolyphony;
+    }
+    else
+    {
+        report << "\n" << juce::String (projection.error);
+    }
+
+    auto content = std::make_unique<juce::TextEditor>();
+    content->setMultiLine (true);
+    content->setReadOnly (true);
+    content->setText (report, false);
+    content->setSize (400, 246);
+    juce::DialogWindow::LaunchOptions options;
+    options.content.setOwned (content.release());
+    options.dialogTitle = "Station information";
+    options.componentToCentreAround = this;
+    options.escapeKeyTriggersCloseButton = true;
+    options.useNativeTitleBar = true;
+    options.resizable = true;
+    options.launchAsync();
 }
 
 bool Station3DPanel::commitProjectionFields (std::string& error)
@@ -2155,7 +2215,9 @@ double Station3DPanel::getNumberForTest (const juce::String& key) const
 void Station3DPanel::resized()
 {
     auto area = getLocalBounds().reduced (8);
-    title.setBounds (area.removeFromTop (20));
+    auto heading = area.removeFromTop (24);
+    modelInformationButton.setBounds (heading.removeFromRight (110).reduced (0, 1));
+    title.setBounds (heading);
     view.setBounds (area.removeFromTop (200));
     area.removeFromTop (2);
     info.setBounds (area.removeFromTop (30));

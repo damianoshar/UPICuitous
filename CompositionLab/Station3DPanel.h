@@ -183,6 +183,7 @@ private:
     void cancelPreview();
     void undo();
     void updateInfo();
+    void showModelInformation();
     bool buildSelection (guerrero::station::StationSelection& selection,
                          std::string& error);
     bool commitProjectionFields (std::string& error);
@@ -191,6 +192,7 @@ private:
     juce::Label title;
     Station3DView view;
     juce::Label info;
+    juce::TextButton modelInformationButton {"Information..."};
     juce::Label pointReadout;
 
     juce::Label selectionTitle;

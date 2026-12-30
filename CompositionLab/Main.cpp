@@ -12023,6 +12023,25 @@ private:
         viewport.inspectPointAt ({-12, -12});
         check (station.pointReadoutForTest().isEmpty(), "Station clears the point readout away from the plot");
 
+        auto* information = findLabButton (station, "Information...");
+        const auto beforeInformation = document.identity();
+        const bool canInspect = information != nullptr && information->isEnabled()
+            && ! information->getBounds().isEmpty();
+        if (canInspect)
+            information->onClick();
+        auto* informationWindow = dynamic_cast<juce::DialogWindow*> (juce::Component::getCurrentlyModalComponent());
+        auto* reportText = informationWindow != nullptr
+            ? dynamic_cast<juce::TextEditor*> (informationWindow->getContentComponent()) : nullptr;
+        const auto report = reportText != nullptr ? reportText->getText() : juce::String();
+        check (canInspect && reportText != nullptr && reportText->isReadOnly()
+                   && report.contains ("Points: 1 of 2") && report.contains ("Voices: 1\nMaterials: 1")
+                   && report.contains ("X: 2.000 to 2.000  (span 0.000)")
+                   && report.contains ("Events: 1\nDropped points: 0\nPeak simultaneous pitches: 1")
+                   && document.identity() == beforeInformation,
+               "Station information describes the filtered model and projected score without editing the document");
+        if (informationWindow != nullptr)
+            informationWindow->exitModalState (0);
+
         auto* draw = findLabButton (station, "Draw model...");
         const auto beforeDrawing = document.identity();
         const bool canDraw = draw != nullptr && ! draw->getBounds().isEmpty();
