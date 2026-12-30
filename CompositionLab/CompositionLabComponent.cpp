@@ -863,6 +863,16 @@ CompositionLabComponent::CompositionLabComponent()
     reductionPanel.getScoreCopy = [this] { return copiedScoreEvents; };
     reductionPanel.onCopyForPaste = [this] (auto events) { setScoreClipboard (std::move (events)); };
     stationPanel.onDocumentChanged = refreshDocument;
+    stationPanel.scoreEventsForImport = [this]() -> const std::vector<guerrero::MusicalEvent>&
+    {
+        const auto& score = workingTupletMesh && tupletMeshPreview != nullptr
+            ? *tupletMeshPreview : document->composition();
+        return score.events;
+    };
+    stationPanel.prepareScoreTiming = [this] (auto& events)
+    {
+        return storeWorkingMeshTimes (events) ? juce::String() : status.getText();
+    };
     stationPanel.onWorkspaceChange = [this] (std::shared_ptr<const guerrero::station::Workspace> workspace,
                                               std::string& error)
     {

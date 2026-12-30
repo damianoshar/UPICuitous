@@ -521,8 +521,8 @@ void Station3DPanel::importPassage()
     }
 
     guerrero::station::StationModel imported;
-    if (! guerrero::station::exportPassage (composition->events, selection,
-                                            imported, error))
+    const auto& source = scoreEventsForImport ? scoreEventsForImport() : composition->events;
+    if (! guerrero::station::exportPassage (source, selection, imported, error))
     {
         status.setText ("Import refused: " + juce::String (error),
                         juce::dontSendNotification);
@@ -1170,11 +1170,19 @@ void Station3DPanel::sendToDocument()
         nextId = std::max (nextId, event.id + 1);
 
     const int sent = (int) result.events.size();
-    for (auto event : result.events)
-    {
+    for (auto& event : result.events)
         event.id = nextId++;
-        composition->events.push_back (std::move (event));
+    if (prepareScoreTiming)
+    {
+        const auto timingError = prepareScoreTiming (result.events);
+        if (timingError.isNotEmpty())
+        {
+            status.setText ("Send refused: " + timingError, juce::dontSendNotification);
+            return;
+        }
     }
+    for (auto& event : result.events)
+        composition->events.push_back (std::move (event));
 
     previewResult = {};
     previewActive = false;

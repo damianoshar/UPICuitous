@@ -6784,6 +6784,41 @@ public:
                     return event.voiceId == 1 && event.startTime == uniformStart;
                 }) == 2 && lab->toggleWorkingTupletMeshForTest()
                 && document.undo() && document.undo() && document.identity() == beforeMesh;
+            lab->refreshFromDocument();
+            auto& station = lab->stationPanelForTest();
+            bool stationMesh = lab->toggleWorkingTupletMeshForTest()
+                && lab->insertAtSlotForTest (1, 22, 1, 90)
+                && station.setSelectionListsForTest ({"1"}, {})
+                && station.setSelectionRangeForTest (4.49, 4.51)
+                && station.setToggleForTest ("compress", false)
+                && station.importSelectionForTest();
+            station.flushPreviewForTest();
+            const auto* stationPreview = station.previewEvents();
+            stationMesh = stationMesh && stationPreview != nullptr && stationPreview->size() == 1
+                && stationPreview->front().startTime == mappedStart;
+            if (stationMesh)
+            {
+                const auto projectedDuration = stationPreview->front().duration;
+                const auto beforeSend = document.undoCount();
+                station.sendToDocumentForTest();
+                const auto matrix = view.scoreMatrix();
+                const auto found = matrix.find (mappedStart);
+                stationMesh = document.undoCount() == beforeSend + 1
+                    && document.composition().events.back().startTime == uniformStart
+                    && found != matrix.end();
+                if (stationMesh)
+                {
+                    const auto voice = found->second.find ({1, false});
+                    stationMesh = voice != found->second.end()
+                        && std::find (voice->second.durations.begin(), voice->second.durations.end(), projectedDuration)
+                            != voice->second.durations.end();
+                }
+            }
+            stationMesh = stationMesh && lab->toggleWorkingTupletMeshForTest()
+                && document.undo() && document.undo() && document.identity() == beforeMesh;
+            if (! stationMesh)
+                std::cout << "FAIL working tuplet mesh Station import, direct send or undo: "
+                          << station.statusTextForTest() << '\n';
             if (! meshApplied)
                 std::cout << "FAIL apply tuplet mesh: two layers, exact durations, or undo\n";
             if (! previewShown || ! auditionedSelection || ! previewHidden || ! previewClosedOnSelection)
@@ -6793,7 +6828,7 @@ public:
             if (! editsRoundTrip)
                 std::cout << "FAIL working tuplet mesh copy, paste, insert or undo timing\n";
             ok = ok && meshApplied && previewShown && auditionedSelection && previewHidden
-                && previewClosedOnSelection && workingMeshRestored && editsRoundTrip;
+                && previewClosedOnSelection && workingMeshRestored && editsRoundTrip && stationMesh;
             std::cout << (ok ? "Rhythm grid: manual editing, mesh application, 24 permutations, voice isolation, changing meter, validation, reload and history"
                              : "FAIL rhythm grid edit") << ' ' << realised.error << saved.error << loaded.error << '\n';
             setApplicationReturnValue (ok ? 0 : 1);

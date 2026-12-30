@@ -56,6 +56,8 @@ public:
     void exportGeometryFile (bool openMusic = false);
 
     std::function<void()> onPreviewChanged;
+    std::function<const std::vector<guerrero::MusicalEvent>&()> scoreEventsForImport;
+    std::function<juce::String (std::vector<guerrero::MusicalEvent>&)> prepareScoreTiming;
     std::function<void (const juce::String&)> onDocumentChanged;
     std::function<bool (std::shared_ptr<const guerrero::station::Workspace>, std::string&)> onWorkspaceChange;
     std::function<void (const std::vector<guerrero::MusicalEvent>&)> onCopyForPaste;
