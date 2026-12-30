@@ -11708,6 +11708,27 @@ private:
             && scaled->source.points[1].voiceId == 2;
         check (scaledGeometry, "independent axis scaling preserves the expected coordinates and point tags");
 
+        auto* retrieve = findLabButton (station, "Retrieve primal");
+        const auto beforeRetrieve = document.identity();
+        const bool filtered = station.setOptionalNumberForTest ("zoneMinX", 5.0, false)
+            && station.displayedPointCountForTest() == 1;
+        check (filtered, "the zone filter narrows the scaled model");
+        check (retrieve != nullptr && ! retrieve->getBounds().isEmpty() && retrieve->isEnabled(),
+               "the Station lays out and enables retrieval after import");
+        if (retrieve != nullptr && retrieve->isEnabled())
+            retrieve->onClick();
+        check (station.displayedPointCountForTest() == 2 && document.identity() == beforeRetrieve,
+               "retrieving the primal model clears filters without editing the score");
+        check (station.keepWorkspaceForTest(), "the recovered Station model can be kept with the score");
+        const auto primal = document.composition().stationWorkspace;
+        check (primal && primal->source.points.size() == 2 && ! primal->filter.zone.minX
+                   && primal->source.points[0].position.x == 1 && primal->source.points[0].position.y == 60
+                   && primal->source.points[0].position.z == 0.5
+                   && primal->source.points[1].position.x == 2 && primal->source.points[1].position.y == 65
+                   && primal->source.points[1].position.z == 0.8
+                   && primal->source.points[1].voiceId == 2 && primal->source.points[1].materialId == 8,
+               "the retrieved snapshot restores the last imported coordinates and point tags");
+
         if (ok)
             std::cout << "Visual contracts: score layers, voice clicks, StartScreen, export table, operation fields and Station gestures\n";
         return ok;

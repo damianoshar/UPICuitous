@@ -152,6 +152,8 @@ private:
     void resetView();
     void centre();
     void resetTransform();
+    void rememberPrimalModel();
+    void retrievePrimalModel();
     void requestPreview();
     void refreshPreviewNow();
     void notifyPreviewChanged();
@@ -262,6 +264,7 @@ private:
     juce::TextButton geometryButton {"3D file..."};
     juce::TextButton centreButton {"Centre"};
     juce::TextButton resetButton {"Reset transform"};
+    juce::TextButton retrievePrimalButton {"Retrieve primal"};
     juce::TextButton previewButton {"Preview back"};
     juce::TextButton sendButton {"Send to document"};
     juce::TextButton copyForPasteButton {"Copy for paste"};
@@ -273,6 +276,7 @@ private:
     guerrero::Composition* composition = nullptr;
     std::shared_ptr<const guerrero::station::Workspace> savedWorkspace;
     guerrero::station::StationModel baseModel;
+    guerrero::station::StationModel primalModel;
     guerrero::station::StationModel model;
     bool hasModel = false;
     guerrero::station::ProjectionResult previewResult;

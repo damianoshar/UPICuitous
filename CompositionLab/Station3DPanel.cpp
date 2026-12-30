@@ -397,6 +397,9 @@ Station3DPanel::Station3DPanel()
     };
     addAndMakeVisible (geometryButton);
     centreButton.onClick = [this] { centre(); };
+    retrievePrimalButton.setEnabled (false);
+    retrievePrimalButton.setTooltip ("Restore the imported geometry and clear its transforms and filters");
+    retrievePrimalButton.onClick = [this] { retrievePrimalModel(); };
     resetButton.onClick = [this]
     {
         if (! hasModel)
@@ -423,7 +426,7 @@ Station3DPanel::Station3DPanel()
     undoButton.onClick = [this] { undo(); };
     cancelButton.onClick = [this] { cancelPreview(); };
     for (auto* button : { &importButton, &importSelectionButton, &loadButton, &saveButton,
-                          &centreButton, &resetButton, &previewButton,
+                          &centreButton, &resetButton, &retrievePrimalButton, &previewButton,
                           &sendButton, &copyForPasteButton, &keepWorkspaceButton, &undoButton, &cancelButton })
         addAndMakeVisible (*button);
 
@@ -575,6 +578,7 @@ void Station3DPanel::importScoreEvents (const std::vector<guerrero::MusicalEvent
     const bool hadPreview = previewActive;
     previewScheduler.cancel();
     baseModel = std::move (imported);
+    rememberPrimalModel();
     model = baseModel;
     hasModel = true;
     previewActive = false;
@@ -604,6 +608,28 @@ void Station3DPanel::resetFilters()
     zoneMinZField.clearValue();
     zoneMaxZField.clearValue();
     suppressCallbacks = false;
+}
+
+void Station3DPanel::rememberPrimalModel()
+{
+    primalModel = baseModel;
+    retrievePrimalButton.setEnabled (! primalModel.points.empty());
+    lastRotationAxis.reset();
+    lastRotationAngle = 90.0;
+    view.setRotationGuide (std::nullopt);
+}
+
+void Station3DPanel::retrievePrimalModel()
+{
+    if (primalModel.points.empty())
+        return;
+    resetFilters();
+    if (commitGeometry (primalModel, "Retrieved primal model"))
+    {
+        lastRotationAxis.reset();
+        lastRotationAngle = 90.0;
+        view.setRotationGuide (std::nullopt);
+    }
 }
 
 bool Station3DPanel::buildFilter (guerrero::station::StationFilter& filter,
@@ -1308,6 +1334,7 @@ void Station3DPanel::restoreWorkspace()
 {
     hasModel = savedWorkspace != nullptr;
     baseModel = hasModel ? savedWorkspace->source : guerrero::station::StationModel {};
+    rememberPrimalModel();
     resetFilters();
     resetTransform();
     setProjection (hasModel ? savedWorkspace->projection : guerrero::station::ProjectionOptions {});
@@ -1486,6 +1513,7 @@ void Station3DPanel::loadFile (bool collOnly)
             const bool hadPreview = previewActive;
             previewScheduler.cancel();
             baseModel = std::move (loaded);
+            rememberPrimalModel();
             model = baseModel;
             hasModel = true;
             previewActive = false;
@@ -1617,6 +1645,7 @@ void Station3DPanel::loadGeometryPoints (const std::vector<guerrero::geometry::P
     if (pointMaterials.size() == baseModel.points.size())
         for (size_t i = 0; i < pointMaterials.size(); ++i)
             baseModel.points[i].materialId = pointMaterials[i];
+    rememberPrimalModel();
     model = baseModel;
     hasModel = true;
     previewActive = false;
@@ -1975,6 +2004,8 @@ void Station3DPanel::resized()
     area.removeFromTop (4);
     status.setBounds (area.removeFromBottom (34));
     auto buttons = area.removeFromBottom (26);
+    retrievePrimalButton.setBounds (buttons.removeFromLeft (122).reduced (0, 1));
+    buttons = area.removeFromBottom (26);
     importButton.setBounds (buttons.removeFromLeft (85).reduced (0, 1));
     buttons.removeFromLeft (4);
     loadButton.setBounds (buttons.removeFromLeft (70).reduced (0, 1));
