@@ -5580,10 +5580,15 @@ public:
                       && inverse.success && inverseWithRanges.success
                       && inverseWithRanges.provenance.outputHash == inverse.provenance.outputHash
                       && ! invalid.success && invalid.error.find ("iteration range") != std::string::npos;
-            const auto editWorkRange = [&] (int start, int end, bool checkReversed)
+            const auto editWorkRange = [&] (int start, int end, bool checkReversed, int maxIterations = 64, double radius = 4.0)
             {
                 auto matrixView = settingsPanel.makeFractalMatrixForTest();
-                auto* editRange = matrixView != nullptr ? findLabButton (*matrixView, "Iteration filter") : nullptr;
+                if (matrixView == nullptr)
+                    return false;
+                const auto rangeLabel = "Iterations " + juce::String (start) + juce::String::charToString (0x2013) + juce::String (end);
+                auto* editRange = findLabButton (*matrixView, "Iteration filter");
+                if (editRange == nullptr)
+                    editRange = findLabButton (*matrixView, rangeLabel);
                 if (editRange == nullptr || ! editRange->isEnabled())
                     return false;
                 editRange->onClick();
@@ -5596,18 +5601,25 @@ public:
                 auto* apply = findLabButton (picker, "Apply");
                 compositionlab::ui::LabNumberField* first = nullptr;
                 compositionlab::ui::LabNumberField* last = nullptr;
+                compositionlab::ui::LabNumberField* iterationLimit = nullptr;
+                compositionlab::ui::LabNumberField* escapeRadius = nullptr;
                 for (auto* child : picker.getChildren())
                     if (auto* field = dynamic_cast<compositionlab::ui::LabNumberField*> (child))
                     {
                         if (field->getCaption() == "First iteration") first = field;
                         if (field->getCaption() == "Last iteration") last = field;
+                        if (field->getCaption() == "Maximum iterations") iterationLimit = field;
+                        if (field->getCaption() == "Escape radius") escapeRadius = field;
                     }
-                if (enable == nullptr || apply == nullptr || first == nullptr || last == nullptr)
+                if (enable == nullptr || apply == nullptr || first == nullptr || last == nullptr
+                    || iterationLimit == nullptr || escapeRadius == nullptr)
                 {
                     dialog->exitModalState (0);
                     return false;
                 }
                 enable->setToggleState (true, juce::sendNotificationSync);
+                iterationLimit->setValue (maxIterations);
+                escapeRadius->setValue (radius);
                 bool rejected = true;
                 if (checkReversed)
                 {
@@ -5622,8 +5634,7 @@ public:
                 first->setValue (start);
                 last->setValue (end);
                 apply->onClick();
-                return rejected && editRange->getButtonText()
-                    == "Iterations " + juce::String (start) + juce::String::charToString (0x2013) + juce::String (end);
+                return rejected && ! dialog->isCurrentlyModal() && editRange->getButtonText() == rangeLabel;
             };
             rangesOk = rangesOk && editWorkRange (2, 2, true)
                  && settingsPanel.previewHashForTest() == mandelbrot.provenance.outputHash
@@ -5641,6 +5652,25 @@ public:
             if (! rangesOk)
                 std::cout << "FAIL independent Mandelbrot and Julia iteration ranges\n";
             ok = ok && rangesOk;
+            auto samplingParams = params;
+            samplingParams["mandelbrotFilterMin"] = GeneratorParam::makeInteger (2);
+            samplingParams["maxIterations"] = GeneratorParam::makeInteger (28);
+            samplingParams["escapeRadius"] = GeneratorParam::makeNumber (2.5);
+            samplingParams["mode"] = GeneratorParam::makeText ("julia");
+            const auto sampledJulia = engine.generate (samplingParams, 0);
+            samplingParams["mode"] = GeneratorParam::makeText ("mandelbrot");
+            const auto sampledMandelbrot = engine.generate (samplingParams, 0);
+            const bool samplingOk = editWorkRange (1, 3, true, 28, 2.5)
+                && sampledJulia.success && sampledMandelbrot.success
+                && sampledJulia.provenance.outputHash != julia.provenance.outputHash
+                && settingsPanel.previewHashForTest() == sampledJulia.provenance.outputHash
+                && settingsPanel.setParameterChoice ("mode", "mandelbrot")
+                && settingsPanel.getParameterNumberForTest ("maxIterations") == 28
+                && settingsPanel.getParameterNumberForTest ("escapeRadius") == 2.5
+                && settingsPanel.previewHashForTest() == sampledMandelbrot.provenance.outputHash;
+            if (! samplingOk)
+                std::cout << "FAIL shared Work matrix sampling and independent iteration filters\n";
+            ok = ok && samplingOk;
             std::cout << (ok ? "Fractal matrix: class and palette transfer, navigation, area filters and settings round-trip"
                              : "FAIL Fractal work-matrix inspection or navigation") << '\n';
             setApplicationReturnValue (ok ? 0 : 1);

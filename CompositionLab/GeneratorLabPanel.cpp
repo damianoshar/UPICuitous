@@ -188,16 +188,34 @@ struct FractalIterationRange
     int first, last;
 };
 
+struct FractalSampling
+{
+    int maxIterations;
+    double escapeRadius;
+};
+
+struct FractalIterationEdit
+{
+    FractalIterationRange range;
+    FractalSampling sampling;
+};
+
 class FractalIterationPicker final : public juce::Component
 {
 public:
-    FractalIterationPicker (FractalIterationRange range, std::function<bool (FractalIterationRange)> apply)
+    FractalIterationPicker (FractalIterationEdit initial, std::function<bool (FractalIterationEdit)> apply)
     {
+        maxIterations.setCaptionWidth (124);
+        escapeRadius.setCaptionWidth (124);
+        maxIterations.setValue (initial.sampling.maxIterations);
+        escapeRadius.setValue (initial.sampling.escapeRadius);
+        addAndMakeVisible (maxIterations);
+        addAndMakeVisible (escapeRadius);
         first.setCaptionWidth (112);
         last.setCaptionWidth (112);
-        first.setValue (range.first);
-        last.setValue (range.last);
-        enabled.setToggleState (range.enabled, juce::dontSendNotification);
+        first.setValue (initial.range.first);
+        last.setValue (initial.range.last);
+        enabled.setToggleState (initial.range.enabled, juce::dontSendNotification);
         enabled.onClick = [this] { updateFields(); };
         updateFields();
         addAndMakeVisible (enabled);
@@ -205,19 +223,22 @@ public:
         addAndMakeVisible (last);
         addAndMakeVisible (status);
         addAndMakeVisible (applyButton);
-        applyButton.onClick = [this, apply = std::move (apply), range]
+        applyButton.onClick = [this, apply = std::move (apply), initial]
         {
-            auto next = range;
-            next.enabled = enabled.getToggleState();
-            if (next.enabled)
+            if (! maxIterations.commit() || ! escapeRadius.commit())
+                return;
+            auto next = initial;
+            next.sampling = {(int) maxIterations.getValue(), escapeRadius.getValue()};
+            next.range.enabled = enabled.getToggleState();
+            if (next.range.enabled)
             {
                 if (! first.commit() || ! last.commit() || first.getValue() > last.getValue())
                 {
                     status.setText ("Enter an ordered range from 0 to 511.", juce::dontSendNotification);
                     return;
                 }
-                next.first = (int) first.getValue();
-                next.last = (int) last.getValue();
+                next.range.first = (int) first.getValue();
+                next.range.last = (int) last.getValue();
             }
             if (! apply (next))
             {
@@ -227,12 +248,14 @@ public:
             if (auto* dialog = findParentComponentOfClass<juce::DialogWindow>())
                 dialog->exitModalState (1);
         };
-        setSize (318, 156);
+        setSize (318, 212);
     }
 
     void resized() override
     {
         auto area = getLocalBounds().reduced (8);
+        maxIterations.setBounds (area.removeFromTop (28).reduced (2));
+        escapeRadius.setBounds (area.removeFromTop (28).reduced (2));
         enabled.setBounds (area.removeFromTop (28));
         first.setBounds (area.removeFromTop (28).reduced (2));
         last.setBounds (area.removeFromTop (28).reduced (2));
@@ -247,6 +270,8 @@ private:
         last.setEnabled (enabled.getToggleState());
     }
 
+    compositionlab::ui::LabNumberField maxIterations {"Maximum iterations", 8, 512, 1};
+    compositionlab::ui::LabNumberField escapeRadius {"Escape radius", 1.5, 16, 0.1, 1};
     juce::ToggleButton enabled {"Filter by iteration"};
     compositionlab::ui::LabNumberField first {"First iteration", 0, 511, 1};
     compositionlab::ui::LabNumberField last {"Last iteration", 0, 511, 1};
@@ -531,11 +556,12 @@ public:
     static constexpr std::array<const char*, 3> filamentModes {"off", "rgb", "unit"};
 
     FractalMatrixView (Reading initial, FractalViewport viewport, ScoreReading initialScoreReading,
-                       std::function<Reading (const FractalViewport&, std::optional<FractalIterationRange>,
+                       std::function<Reading (const FractalViewport&, std::optional<FractalIterationEdit>,
                                               std::optional<ScoreReading>)> redraw,
                        std::function<void (Events)> copyReading, std::optional<Comparison> companion,
                        std::function<void (const FractalViewport&)> rememberCompanion,
-                       std::array<FractalIterationRange, 2> filters, int material,
+                       std::array<FractalIterationRange, 2> filters, FractalSampling samplingSettings,
+                       std::function<Matrix (const FractalViewport&)> redrawCompanion, int material,
                        std::function<void (const guerrero::generator::GeneratedMaterial&)> openCloud,
                        int scanOrder, std::function<void (int)> rememberScanOrder,
                        std::function<juce::String (const Events&, const Recipe&)> send,
@@ -545,7 +571,8 @@ public:
           comparisonVisible (comparison.has_value()), events (std::move (initial.events)),
           recipe (std::move (initial.recipe)),
           view (std::move (viewport)), rebuild (std::move (redraw)), stage (std::move (copyReading)),
-          remember (std::move (rememberCompanion)), iterationRanges (filters),
+          remember (std::move (rememberCompanion)), iterationRanges (filters), sampling (samplingSettings),
+          rebuildCompanion (std::move (redrawCompanion)),
           fallbackMaterial (material), openInStation (std::move (openCloud)), scoreReading (initialScoreReading),
           mosaic (std::move (mosaicActions))
     {
@@ -597,12 +624,24 @@ public:
             const auto mode = view.mode;
             const size_t index = mode == "julia" ? 1 : 0;
             const juce::Component::SafePointer<FractalMatrixView> safe (this);
-            auto picker = std::make_unique<FractalIterationPicker> (iterationRanges[index],
-                [safe, mode, index] (FractalIterationRange range)
+            auto picker = std::make_unique<FractalIterationPicker> (FractalIterationEdit {iterationRanges[index], sampling},
+                [safe, mode, index] (FractalIterationEdit edit)
                 {
-                    if (safe == nullptr || safe->view.mode != mode || ! safe->update (safe->view, std::nullopt, range))
+                    if (safe == nullptr || safe->view.mode != mode || ! safe->update (safe->view, std::nullopt, edit))
                         return false;
-                    safe->iterationRanges[index] = range;
+                    const bool changed = safe->sampling.maxIterations != edit.sampling.maxIterations
+                        || safe->sampling.escapeRadius != edit.sampling.escapeRadius;
+                    safe->iterationRanges[index] = edit.range;
+                    safe->sampling = edit.sampling;
+                    if (changed && safe->comparison)
+                    {
+                        auto matrix = safe->rebuildCompanion (safe->comparison->viewport);
+                        if (! matrix.cells.empty())
+                        {
+                            safe->comparison->matrix = std::move (matrix);
+                            safe->repaint();
+                        }
+                    }
                     safe->updateControls();
                     return true;
                 });
@@ -1237,10 +1276,10 @@ private:
     }
 
     bool update (const FractalViewport& next, std::optional<bool> showComparison = std::nullopt,
-                 std::optional<FractalIterationRange> range = std::nullopt,
+                 std::optional<FractalIterationEdit> iterationEdit = std::nullopt,
                  std::optional<ScoreReading> reading = std::nullopt)
     {
-        auto replacement = rebuild (next, range, reading);
+        auto replacement = rebuild (next, iterationEdit, reading);
         if (replacement.matrix.cells.empty())
         {
             details.setText ("The requested view has no work matrix.", juce::dontSendNotification);
@@ -1420,10 +1459,12 @@ private:
     Events events;
     Recipe recipe;
     FractalViewport view;
-    std::function<Reading (const FractalViewport&, std::optional<FractalIterationRange>, std::optional<ScoreReading>)> rebuild;
+    std::function<Reading (const FractalViewport&, std::optional<FractalIterationEdit>, std::optional<ScoreReading>)> rebuild;
     std::function<void (Events)> stage;
     std::function<void (const FractalViewport&)> remember;
     std::array<FractalIterationRange, 2> iterationRanges;
+    FractalSampling sampling;
+    std::function<Matrix (const FractalViewport&)> rebuildCompanion;
     int fallbackMaterial;
     std::function<void (const guerrero::generator::GeneratedMaterial&)> openInStation;
     ScoreReading scoreReading;
@@ -6081,17 +6122,23 @@ std::unique_ptr<juce::Component> GeneratorLabPanel::makeFractalMatrix()
     };
     const std::array<FractalIterationRange, 2> filters {
         iterationRange ("mandelbrotFilter"), iterationRange ("juliaFilter")};
+    const FractalSampling sampling {(int) params.at ("maxIterations").integer, params.at ("escapeRadius").number};
+    const auto sampleCompanion = [] (GeneratorLabPanel& panel, const auto& viewport)
+    {
+        auto companionParams = panel.collectParams();
+        for (const auto& [key, value] : viewport)
+            companionParams.insert_or_assign (key, value);
+        auto result = panel.registry.run ("fractal-scape", companionParams, (std::uint64_t) panel.seedField.getValue());
+        return std::pair {std::move (result.fractalMatrix), std::move (companionParams)};
+    };
     std::optional<FractalMatrixView::Comparison> companion;
     if (! linkedFractalViewport.empty()
         && areLinkedFractals (initialView.mode, linkedFractalViewport.at ("mode").text))
     {
-        auto companionParams = params;
-        for (const auto& [key, value] : linkedFractalViewport)
-            companionParams.insert_or_assign (key, value);
-        auto result = registry.run ("fractal-scape", companionParams, (std::uint64_t) seedField.getValue());
-        if (! result.fractalMatrix.cells.empty())
+        auto [companionMatrix, companionParams] = sampleCompanion (*this, linkedFractalViewport);
+        if (! companionMatrix.cells.empty())
             companion.emplace (FractalMatrixView::Comparison {
-                FractalViewport::fromMatrix (result.fractalMatrix, companionParams), std::move (result.fractalMatrix)});
+                FractalViewport::fromMatrix (companionMatrix, companionParams), std::move (companionMatrix)});
     }
     const auto safe = juce::Component::SafePointer<GeneratorLabPanel> (this);
     std::function<void (FractalMatrixView::Events)> copyReading;
@@ -6180,7 +6227,7 @@ std::unique_ptr<juce::Component> GeneratorLabPanel::makeFractalMatrix()
     };
     const auto initialScoreReading = readScoreReading (params);
     auto matrixView = std::make_unique<FractalMatrixView> (std::move (reading), std::move (initialView), initialScoreReading,
-        [safe, refreshReading, readScoreReading] (const FractalViewport& next, std::optional<FractalIterationRange> range,
+        [safe, refreshReading, readScoreReading] (const FractalViewport& next, std::optional<FractalIterationEdit> iterationEdit,
                                 std::optional<FractalMatrixView::ScoreReading> scoreReading)
         {
             if (safe == nullptr || safe->selectedId() != "fractal-scape")
@@ -6189,12 +6236,29 @@ std::unique_ptr<juce::Component> GeneratorLabPanel::makeFractalMatrix()
             if (isPairedFractalMode (next.mode) && ! isPairedFractalMode (safe->fractalControlMode))
                 safe->suspendedFractalViewport.clear();
             safe->applyFractalViewport (next.parameters());
-            if (range)
+            if (iterationEdit)
             {
                 const std::string prefix = next.mode == "julia" ? "juliaFilter" : "mandelbrotFilter";
-                safe->setParameterNumber (prefix + "Min", range->first, false);
-                safe->setParameterNumber (prefix + "Max", range->last, false);
-                safe->setParameterBoolean (prefix + "Enabled", range->enabled, false);
+                const auto applyIterations = [safe, &prefix] (const FractalIterationEdit& edit)
+                {
+                    safe->setParameterNumber (prefix + "Min", edit.range.first, false);
+                    safe->setParameterNumber (prefix + "Max", edit.range.last, false);
+                    safe->setParameterBoolean (prefix + "Enabled", edit.range.enabled, false);
+                    safe->setParameterNumber ("maxIterations", edit.sampling.maxIterations, false);
+                    safe->setParameterNumber ("escapeRadius", edit.sampling.escapeRadius, false);
+                };
+                const auto before = safe->collectParams();
+                const FractalIterationEdit previous {{before.at (prefix + "Enabled").boolean,
+                    (int) before.at (prefix + "Min").integer, (int) before.at (prefix + "Max").integer},
+                    {(int) before.at ("maxIterations").integer, before.at ("escapeRadius").number}};
+                applyIterations (*iterationEdit);
+                auto result = refreshReading (*safe);
+                if (result.matrix.cells.empty())
+                {
+                    applyIterations (previous);
+                    refreshReading (*safe);
+                }
+                return result;
             }
             if (! scoreReading)
                 return refreshReading (*safe);
@@ -6235,7 +6299,10 @@ std::unique_ptr<juce::Component> GeneratorLabPanel::makeFractalMatrix()
         {
             if (safe != nullptr && safe->selectedId() == "fractal-scape")
                 safe->linkedFractalViewport = inactive.parameters();
-        }, filters, (int) params.at ("material").integer, std::move (openCloud),
+        }, filters, sampling, [safe, sampleCompanion] (const FractalViewport& viewport)
+        {
+            return safe != nullptr ? sampleCompanion (*safe, viewport.parameters()).first : FractalMatrixView::Matrix {};
+        }, (int) params.at ("material").integer, std::move (openCloud),
         fractalCloudScanOrder, [safe] (int order)
         {
             if (safe != nullptr)
