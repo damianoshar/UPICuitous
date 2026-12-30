@@ -4734,6 +4734,23 @@ public:
                 matrixImportOk = matrixImportOk && panel.getParameterChoiceTextForTest ("mode") == "Score model"
                     && panel.getParameterNumberForTest ("centreX") == -0.5
                     && panel.previewEvents() != nullptr && panel.previewEvents()->size() == 3 && backToMatrix->isEnabled();
+                const auto firstImportHash = panel.previewHashForTest();
+                panel.getSelectedScoreEvents = [&selection] { return std::vector<MusicalEvent> {selection.back()}; };
+                importInMatrix->onClick();
+                matrixImportOk = matrixImportOk && panel.previewEvents() != nullptr && panel.previewEvents()->size() == 1
+                    && panel.getParameterListForTest ("fractalScoreModel") == juce::StringArray {"0.5,0.5,42"};
+                backToMatrix->onClick();
+                panel.getSelectedScoreEvents = [&selection] { return selection; };
+                matrixImportOk = matrixImportOk && panel.previewHashForTest() == firstImportHash
+                    && panel.getParameterListForTest ("fractalScoreModel") == originalModel
+                    && backToMatrix->isEnabled();
+                if (! matrixImportOk)
+                {
+                    std::cout << "FAIL restoring the previous Fractal Scape score selection\n";
+                    setApplicationReturnValue (1);
+                    quit();
+                    return;
+                }
                 backToMatrix->onClick();
                 matrixImportOk = matrixImportOk && panel.previewHashForTest() == mandelbrotHash
                     && panel.getParameterNumberForTest ("centreX") == 0.25

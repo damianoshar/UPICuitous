@@ -132,6 +132,7 @@ struct FractalViewport
     juce::StringArray paletteIds;
     juce::StringArray exclusionLines;
     double areaLeft, areaRight, areaLow, areaHigh;
+    juce::String scoreModel;
 
     guerrero::generator::GeneratorParams parameters() const
     {
@@ -161,7 +162,8 @@ struct FractalViewport
                 params.at ("fractalArea").text, std::move (ids),
                 splitListItems (juce::String (params.at ("fractalExclusionLines").text), ';'),
                 params.at ("areaLeft").number, params.at ("areaRight").number,
-                params.at ("areaLow").number, params.at ("areaHigh").number};
+                params.at ("areaLow").number, params.at ("areaHigh").number,
+                matrix.mode == "score-model" ? juce::String (params.at ("fractalScoreModel").text) : juce::String {}};
     }
 };
 
@@ -872,7 +874,7 @@ public:
                 details.setText (error, juce::dontSendNotification);
                 return;
             }
-            if (next.mode != view.mode)
+            if (next.mode != view.mode || next.scoreModel != view.scoreModel)
                 history.push_back ({view, comparisonVisible});
             selected = {-1, -1};
             pendingArea = {};
@@ -1462,7 +1464,7 @@ private:
             remember (comparison->viewport);
         }
         comparisonVisible = showComparison.value_or (comparisonVisible);
-        if (view.mode != next.mode)
+        if (view.mode != next.mode || view.scoreModel != next.scoreModel)
             displayColour.reset();
         view = next;
         view.x = replacement.matrix.centreX;
@@ -5788,7 +5790,7 @@ juce::String GeneratorLabPanel::captureFractalScoreModel()
         const juce::ScopedValueSetter<bool> guard (suppressPreview, true);
         const FractalViewport model {"score-model", -0.5, 0.0, 3.0,
                                      previous.at ("juliaReal").number, previous.at ("juliaImag").number,
-                                     0.0, -1, -1, "all", {}, {}, 0.0, 1.0, 0.0, 1.0};
+                                     0.0, -1, -1, "all", {}, {}, 0.0, 1.0, 0.0, 1.0, {}};
         applyFractalViewport (model.parameters());
     }
     return {};
@@ -7002,6 +7004,28 @@ std::unique_ptr<juce::Component> GeneratorLabPanel::makeFractalMatrix()
             if (safe == nullptr || safe->selectedId() != "fractal-scape")
                 return Reading {};
             const juce::ScopedValueSetter<bool> guard (safe->suppressPreview, true);
+            // Back can revisit an earlier selection even when the viewport did not move.
+            if (next.mode == "score-model" && ! scoreReading && ! iterationEdit)
+            {
+                const auto prior = safe->collectParams();
+                const juce::String current (prior.at ("fractalScoreModel").text);
+                if (current != next.scoreModel)
+                {
+                    safe->setParameterList ("fractalScoreModel", splitListItems (next.scoreModel, ';'), false);
+                    safe->applyFractalViewport (next.parameters());
+                    auto restored = refreshReading (*safe);
+                    if (restored.matrix.cells.empty())
+                    {
+                        safe->setParameterList ("fractalScoreModel", splitListItems (current, ';'), false);
+                        auto previousView = next.parameters();
+                        for (auto& [key, value] : previousView)
+                            value = prior.at (key);
+                        safe->applyFractalViewport (previousView);
+                        refreshReading (*safe);
+                    }
+                    return restored;
+                }
+            }
             const bool enteringInverse = next.mode == "inverse-julia" && safe->fractalControlMode == "julia";
             guerrero::generator::GeneratorParams priorViewport, priorSuspended;
             bool priorInverseMatrix = false;
