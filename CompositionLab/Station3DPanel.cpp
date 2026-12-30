@@ -400,10 +400,15 @@ Station3DPanel::Station3DPanel()
     oneTickDurationsToggle.setTooltip ("Give each projected note a duration of 1/960 beat and keep the projected onsets");
     oneTickDurationsToggle.onClick = [this]
     {
-        scaleDurationsToggle.setEnabled (! oneTickDurationsToggle.getToggleState());
+        updateProjectionControls();
         if (! suppressCallbacks && hasModel)
             requestPreview();
     };
+    pitchReadingChoice.setCaptionWidth (150);
+    pitchReadingChoice.setOptions ({"Time / pitch / dynamics", "Pitch from X", "Pitch from Y", "Pitch from Z"}, 1);
+    pitchReadingChoice.setTooltip ("Read one coordinate as a pitch sequence in model point order");
+    pitchReadingChoice.onChange = oneTickDurationsToggle.onClick;
+    addAndMakeVisible (pitchReadingChoice);
     axesToggle.onClick = [this]
     { view.setShowAxes (axesToggle.getToggleState()); };
     gridToggle.onClick = [this]
@@ -1471,6 +1476,7 @@ Station3DPanel::projectionOptions() const
     options.onsetGridTicks = static_cast<std::uint32_t> (std::llround (onsetGridField.getValue()));
     options.perspective = projectPerspectiveToggle.getToggleState() ? perspectiveField.getValue() : 0.0;
     options.oneTickDurations = oneTickDurationsToggle.getToggleState();
+    options.pitchReading = static_cast<guerrero::station::PitchReading> (pitchReadingChoice.getSelectedId() - 1);
     return options;
 }
 
@@ -1613,13 +1619,22 @@ void Station3DPanel::setProjection (const guerrero::station::ProjectionOptions& 
     joinChordsToggle.setToggleState (p.joinCoincidentPitches, juce::dontSendNotification);
     projectPerspectiveToggle.setToggleState (p.perspective > 0.0, juce::dontSendNotification);
     oneTickDurationsToggle.setToggleState (p.oneTickDurations, juce::dontSendNotification);
-    scaleDurationsToggle.setEnabled (! p.oneTickDurations);
+    pitchReadingChoice.setSelectedId (static_cast<int> (p.pitchReading) + 1, false);
+    updateProjectionControls();
     if (p.perspective > 0.0)
     {
         perspectiveField.setValue (p.perspective);
         if (perspectiveViewToggle.getToggleState())
             view.setPerspective (perspectiveField.getValue());
     }
+}
+
+void Station3DPanel::updateProjectionControls()
+{
+    const bool spatial = pitchReadingChoice.getSelectedId() == 1;
+    oneTickDurationsToggle.setEnabled (spatial);
+    scaleDurationsToggle.setEnabled (spatial && ! oneTickDurationsToggle.getToggleState());
+    joinChordsToggle.setEnabled (spatial);
 }
 
 void Station3DPanel::restoreWorkspace()
@@ -2170,6 +2185,7 @@ bool Station3DPanel::setViewChoiceForTest (const juce::String& key,
     if (key == "axis" || key == "axisView") field = &axisViewChoice;
     else if (key == "colourMode" || key == "colour") field = &colourModeChoice;
     else if (key == "tracer") field = &tracerChoice;
+    else if (key == "pitchReading") field = &pitchReadingChoice;
     if (field == nullptr)
         return false;
     const auto& combo = field->getComboBox();
@@ -2187,8 +2203,10 @@ bool Station3DPanel::setViewChoiceForTest (const juce::String& key,
         applyAxisViewChoice();
     else if (field == &colourModeChoice)
         applyColourModeChoice();
-    else
+    else if (field == &tracerChoice)
         applyTracerChoice();
+    else
+        pitchReadingChoice.onChange();
     return true;
 }
 
@@ -2344,6 +2362,8 @@ void Station3DPanel::resized()
     fieldRow (pitchMinField);
     fieldRow (pitchMaxField);
     onsetGridField.setBounds (area.removeFromTop (24));
+    area.removeFromTop (2);
+    pitchReadingChoice.setBounds (area.removeFromTop (24));
     area.removeFromTop (2);
 
     auto toggles = area.removeFromTop (22);

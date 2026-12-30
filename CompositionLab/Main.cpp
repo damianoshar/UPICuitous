@@ -6547,6 +6547,7 @@ public:
             ok = checkStationChordProjection() && ok;
             ok = checkStationPerspectiveTransfer() && ok;
             ok = checkStationOneTickTransfer() && ok;
+            ok = checkStationPitchSequence() && ok;
 
             if (ok)
                 for (const auto& event : projected.events)
@@ -12345,6 +12346,72 @@ private:
         const bool ok = roundTrip && pasted && workspace;
         std::cout << (ok ? "Station one-tick transfer: onset gaps, preview, paste, file and workspace reload"
                          : "FAIL Station one-tick transfer") << '\n';
+        return ok;
+    }
+
+    static bool checkStationPitchSequence()
+    {
+        using namespace guerrero;
+        using namespace guerrero::station;
+        const std::vector<geometry::Point3> points {{10, 60, 1}, {2, 67, 3}, {6, 62, 2}};
+        const auto model = modelFromPoints (points);
+        const auto matches = [] (const auto& events, std::array<int, 3> pitches, RationalBeatTime firstOnset)
+        {
+            if (events.size() != pitches.size())
+                return false;
+            for (size_t i = 0; i < events.size(); ++i)
+                if (events[i].startTime != firstOnset + RationalBeatTime (static_cast<int>(i), 4)
+                    || events[i].pitch != QuarterTonePitch {pitches[i]}
+                    || events[i].duration != RationalBeatTime (1, 960) || events[i].dynamics != 0.75)
+                    return false;
+            return true;
+        };
+        ProjectionOptions options;
+        options.minPitch = 40;
+        options.maxPitch = 80;
+        options.onsetGridTicks = 240;
+        options.pitchReading = PitchReading::X;
+        const auto x = projectBack (model, options);
+        options.pitchReading = PitchReading::Y;
+        const auto y = projectBack (model, options);
+        options.pitchReading = PitchReading::Z;
+        const auto z = projectBack (model, options);
+        const auto file = saveStationModel (model, &options);
+        StationModel reopenedModel;
+        std::optional<ProjectionOptions> reopenedOptions;
+        std::string error;
+        const bool axes = x.success && y.success && z.success && matches (x.events, {80, 40, 60}, {0, 1})
+            && matches (y.events, {40, 80, 51}, {0, 1}) && matches (z.events, {40, 80, 60}, {0, 1})
+            && loadStationModel (file, reopenedModel, error, &reopenedOptions)
+            && reopenedOptions && reopenedOptions->pitchReading == PitchReading::Z
+            && projectBack (reopenedModel, *reopenedOptions).outputHash == z.outputHash;
+        options.maxBeat = 0.5;
+        const auto shortRegion = projectBack (model, options);
+        const bool clipped = shortRegion.success && shortRegion.events.size() == 2
+            && shortRegion.droppedPointIndices == std::vector<size_t> {2};
+
+        upic::GuerreroDocument document;
+        document.setComposition (Composition {});
+        auto lab = std::make_unique<CompositionLabComponent>();
+        lab->setDocument (&document);
+        auto& station = lab->stationPanelForTest();
+        station.loadGeometryPoints (points, "One-axis transfer fixture");
+        const bool configured = station.setNumberForTest ("pitchMin", 40)
+            && station.setNumberForTest ("pitchMax", 80) && station.setNumberForTest ("onsetGridTicks", 240)
+            && station.setViewChoiceForTest ("pitchReading", "Pitch from Z");
+        station.flushPreviewForTest();
+        const auto* preview = station.previewEvents();
+        const bool pasted = configured && preview != nullptr && matches (*preview, {40, 80, 60}, {0, 1})
+            && station.copyForPasteForTest() && lab->pasteScoreAtSlotForTest (2, 9)
+            && matches (document.composition().events, {40, 80, 60}, {2, 1});
+        const bool kept = station.keepWorkspaceForTest();
+        const auto saved = saveComposition (document.composition());
+        const auto restored = saved.success ? loadComposition (saved.text) : CompositionLoadResult {};
+        const bool workspace = kept && restored.success && restored.composition.stationWorkspace != nullptr
+            && restored.composition.stationWorkspace->projection.pitchReading == PitchReading::Z;
+        const bool ok = axes && clipped && pasted && workspace;
+        std::cout << (ok ? "Station pitch sequence: X/Y/Z, point order, region limits, paste, file and workspace reload"
+                         : "FAIL Station pitch sequence") << '\n';
         return ok;
     }
 

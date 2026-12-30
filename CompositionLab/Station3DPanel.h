@@ -24,7 +24,7 @@
 class Station3DPanel : public juce::Component
 {
 public:
-    static constexpr int minimumContentHeight = 1555;
+    static constexpr int minimumContentHeight = 1585;
     Station3DPanel();
 
     void setComposition (guerrero::Composition* composition, bool reopen = false);
@@ -180,6 +180,7 @@ private:
     void removeWorkspace();
     void restoreWorkspace();
     void setProjection (const guerrero::station::ProjectionOptions& projection);
+    void updateProjectionControls();
     void cancelPreview();
     void undo();
     void updateInfo();
@@ -280,6 +281,7 @@ private:
     juce::ToggleButton gridToggle {"Grid"};
     juce::ToggleButton projectPerspectiveToggle {"Perspective on transfer"};
     juce::ToggleButton oneTickDurationsToggle {"One-tick durations"};
+    compositionlab::ui::LabChoiceField pitchReadingChoice {"Score reading"};
 
     juce::TextButton importButton {"Import passage"};
     juce::TextButton importSelectionButton {"From score selection"};
