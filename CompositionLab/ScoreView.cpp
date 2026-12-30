@@ -17,6 +17,8 @@ constexpr int kVerticalStaffRow = 156;
 constexpr int kVerticalStaffLowestLine = 2;
 constexpr int kVerticalStaffHighestLine = 54;
 constexpr float kDynamicsRulerHeight = 18.0f;
+constexpr int kDynamicLabelHeight = 13;
+constexpr float kMinLabelLane = kDynamicLabelHeight + 8.0f;
 
 struct VerticalStaffRegister
 {
@@ -1656,6 +1658,13 @@ juce::Rectangle<float> ScoreView::durationLaneBounds (const guerrero::MusicalEve
     const float laneHeight = area.getHeight()
                              / static_cast<float> (juce::jmax (static_cast<size_t> (1), voices.size()));
     const float laneY = area.getY() + static_cast<float> (index) * laneHeight;
+    if (showDynamics && dynamicsBesideNotes && laneHeight >= kMinLabelLane)
+    {
+        // Reserve the same strip for every onset, even when a mark is erased.
+        const float barArea = laneHeight - kDynamicLabelHeight - 3.0f;
+        const float height = juce::jlimit (2.0f, laneHeight * 0.6f, barArea - 3.0f);
+        return {x0, laneY + (barArea - height) * 0.5f, juce::jmax (2.0f, x1 - x0), height};
+    }
     const float height = compact ? std::min (laneHeight, juce::jmax (1.0f, laneHeight * 0.6f))
                                  : juce::jmax (3.0f, laneHeight * 0.6f);
     return { x0, laneY + (laneHeight - height) * 0.5f, juce::jmax (2.0f, x1 - x0), height };
@@ -1701,6 +1710,8 @@ void ScoreView::drawDurationOverview (juce::Graphics& g, juce::Rectangle<float> 
     drawEvents (composition->events, false);
     if (showSecondLayer)
         drawEvents (composition->secondLayer, true);
+    if (showDynamics && dynamicsBesideNotes)
+        drawDynamicMarks (g, area, DynamicPlacement::Overview);
     if (playheadBeat >= 0.0)
     {
         g.setColour (juce::Colour (0xffffa040));
@@ -2096,12 +2107,18 @@ void ScoreView::drawStaff (juce::Graphics& g) const
     }
 }
 
-void ScoreView::drawDynamicMarks (juce::Graphics& g, juce::Rectangle<float> area, bool besideNotes) const
+void ScoreView::drawDynamicMarks (juce::Graphics& g, juce::Rectangle<float> area, DynamicPlacement placement) const
 {
     const auto clip = area.toNearestInt();
-    const int height = besideNotes ? 13 : clip.getHeight() - 3;
+    const bool ruler = placement == DynamicPlacement::Ruler;
+    const bool lanes = placement == DynamicPlacement::Duration || placement == DynamicPlacement::Overview;
+    const float laneHeight = area.getHeight() / (float) std::max (size_t {1}, voices.size());
+    const int height = ruler ? clip.getHeight() - 3 : kDynamicLabelHeight;
     if (clip.isEmpty() || height <= 0)
         return;
+    juce::Graphics::ScopedSaveState clipState (g);
+    g.reduceClipRegion (clip);
+    g.setColour (juce::Colour (0xffd0d4de));
     std::map<std::pair<int, int>, juce::StringArray> marks;
     const auto collect = [&] (const auto& events, bool secondLayer)
     {
@@ -2114,7 +2131,19 @@ void ScoreView::drawDynamicMarks (juce::Graphics& g, juce::Rectangle<float> area
             if (x < area.getX() || x >= area.getRight())
                 continue;
             int y = clip.getY();
-            if (besideNotes)
+            if (lanes)
+            {
+                const auto bar = durationLaneBounds (event, area, placement == DynamicPlacement::Overview);
+                const auto laneEnd = area.getY() + (float) (voiceIndex ((int) event.voiceId) + 1) * laneHeight;
+                g.drawVerticalLine ((int) x, std::max (laneEnd - laneHeight, bar.getY() - 1.0f),
+                                    std::min (laneEnd, bar.getBottom() + 1.0f));
+                if (laneHeight < kMinLabelLane)
+                    continue;
+                y = (int) std::floor (laneEnd) - height - 1;
+                if (y < clip.getY() || y + height > clip.getBottom())
+                    continue;
+            }
+            else if (! ruler)
             {
                 const auto note = eventRect (event);
                 if (! note.intersects (area))
@@ -2135,16 +2164,13 @@ void ScoreView::drawDynamicMarks (juce::Graphics& g, juce::Rectangle<float> area
     if (showSecondLayer)
         collect (composition->secondLayer, true);
 
-    juce::Graphics::ScopedSaveState clipState (g);
-    g.reduceClipRegion (clip);
-    g.setColour (juce::Colour (0xffd0d4de));
     const juce::Font font (juce::FontOptions (12.0f, juce::Font::italic));
     g.setFont (font);
     std::vector<int> nextLabel ((size_t) clip.getHeight(), clip.getX());
     for (const auto& [position, levels] : marks)
     {
         const auto [x, y] = position;
-        if (! besideNotes)
+        if (ruler)
             g.drawVerticalLine (x, area.getBottom() - 3.0f, area.getBottom());
         const auto label = levels.joinIntoString (" / ");
         const int width = juce::GlyphArrangement::getStringWidthInt (font, label) + 2;
@@ -2590,7 +2616,7 @@ void ScoreView::paint (juce::Graphics& g)
     }
 
     if (showDynamics && dynamicsBesideNotes)
-        drawDynamicMarks (g, plot, true);
+        drawDynamicMarks (g, plot, showPitch || showStaff ? DynamicPlacement::Notes : DynamicPlacement::Duration);
 
     } // M41 view clip
 
@@ -2606,7 +2632,7 @@ void ScoreView::paint (juce::Graphics& g)
         drawDurationOverview (g, overview);
     const auto headerBottom = timelineArea().getY() - (showDynamicsRuler ? kDynamicsRulerHeight : 0.0f);
     if (showDynamicsRuler)
-        drawDynamicMarks (g, plot.withY (headerBottom).withHeight (kDynamicsRulerHeight), false);
+        drawDynamicMarks (g, plot.withY (headerBottom).withHeight (kDynamicsRulerHeight), DynamicPlacement::Ruler);
 
     if (showTempi)
     {

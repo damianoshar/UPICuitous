@@ -38,8 +38,8 @@ public:
     void setShowDurationOverview (bool on) { showDurationOverview = on; repaint(); }
     bool showsDurationOverview() const noexcept { return showDurationOverview; }
     juce::Rectangle<float> durationOverviewBoundsForTest() const { return durationOverviewArea(); }
-    void setShowDynamics (bool on)    { showDynamics = on; repaint(); }
-    void setDynamicsBesideNotes (bool on) { dynamicsBesideNotes = on; repaint(); }
+    void setShowDynamics (bool on)    { showDynamics = on; refreshHoveredEvent(); }
+    void setDynamicsBesideNotes (bool on) { dynamicsBesideNotes = on; refreshHoveredEvent(); }
     bool showsDynamicsBesideNotes() const { return dynamicsBesideNotes; }
     void setShowMaterials (bool on)   { showMaterials = on; repaint(); }
     void setShowMeasures (bool on)    { showMeasures = on; repaint(); }
@@ -306,7 +306,8 @@ private:
     juce::Rectangle<float> staffPinBounds (juce::Rectangle<float> area) const;
     void toggleStaffPin();
     void scrollStaff (juce::Rectangle<float> area, int& firstRow, double amount) const;
-    void drawDynamicMarks (juce::Graphics& g, juce::Rectangle<float> area, bool besideNotes) const;
+    enum class DynamicPlacement { Ruler, Notes, Duration, Overview };
+    void drawDynamicMarks (juce::Graphics&, juce::Rectangle<float>, DynamicPlacement) const;
 
     const guerrero::Composition* composition = nullptr;
     const std::vector<guerrero::MusicalEvent>* previewEvents = nullptr;

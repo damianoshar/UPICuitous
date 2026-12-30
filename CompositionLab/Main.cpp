@@ -11323,6 +11323,81 @@ private:
         if (! placementOk)
             std::cout << "FAIL note dynamics placement or visibility\n";
         ok = ok && placementOk;
+        // A written change must affect only its own voice's label strip.
+        auto laneScore = labelScore;
+        laneScore.events[0].notationFlags = 0;
+        laneScore.secondLayer[0].voiceId = 2;
+        ScoreView lanes;
+        lanes.setSize (640, 380);
+        lanes.setComposition (&laneScore);
+        lanes.setDynamicsBesideNotes (true);
+        lanes.setShowDurationOverview (true);
+        const auto snapshot = [&] { return lanes.createComponentSnapshot (lanes.getLocalBounds()); };
+        const auto stripChanged = [] (const juce::Image& a, const juce::Image& b, int bottom)
+        {
+            for (int y = bottom - 14; y < bottom - 1; ++y)
+                for (int x = 0; x < a.getWidth(); ++x)
+                    if (a.getPixelAt (x, y) != b.getPixelAt (x, y))
+                        return true;
+            return false;
+        };
+        const auto checkLanes = [&] (int middle, int bottom)
+        {
+            const auto both = snapshot();
+            laneScore.events[0].notationFlags |= guerrero::MusicalEvent::kFlagHideDynamicMark;
+            const auto primaryHidden = snapshot();
+            laneScore.secondLayer[0].notationFlags |= guerrero::MusicalEvent::kFlagHideDynamicMark;
+            const auto bothHidden = snapshot();
+            laneScore.events[0].notationFlags = 0;
+            laneScore.secondLayer[0].notationFlags = 0;
+            laneScore.secondLayer[0].setWrittenDynamic (WrittenDynamic::Sfz);
+            return stripChanged (both, primaryHidden, middle)
+                && ! stripChanged (both, primaryHidden, bottom)
+                && ! stripChanged (primaryHidden, bothHidden, middle)
+                && stripChanged (primaryHidden, bothHidden, bottom);
+        };
+        const auto overview = lanes.durationOverviewBoundsForTest();
+        bool lanesOk = checkLanes ((int) overview.getCentreY(), (int) overview.getBottom());
+        lanes.setShowPitch (false);
+        const auto firstBar = lanes.eventBounds (0);
+        const auto secondBar = lanes.eventBounds (0, true);
+        const auto laneHeight = secondBar.getY() - firstBar.getY();
+        const auto laneEnd = firstBar.getCentreY() + (laneHeight + 16.0f) * 0.5f;
+        lanesOk = lanesOk && checkLanes ((int) laneEnd, (int) (laneEnd + laneHeight));
+        // Eight compact lanes leave room for the attack tick only. Changing
+        // the mark's text must not spill ink into any neighbouring lane.
+        lanes.setShowPitch (true);
+        for (int voice = 3; voice <= 8; ++voice)
+        {
+            auto extra = note ((guerrero::EventId) voice + 1, 0, 76, 0.5);
+            extra.voiceId = (guerrero::VoiceId) voice;
+            laneScore.events.push_back (extra);
+        }
+        lanes.setComposition (&laneScore);
+        const auto compact = lanes.durationOverviewBoundsForTest().toNearestInt();
+        const auto compactSnapshot = [&] { return lanes.createComponentSnapshot (compact); };
+        const auto compactMarked = compactSnapshot();
+        laneScore.secondLayer[0].setWrittenDynamic (WrittenDynamic::Sffff);
+        const auto compactRenamed = compactSnapshot();
+        laneScore.secondLayer[0].notationFlags |= guerrero::MusicalEvent::kFlagHideDynamicMark;
+        const auto compactErased = compactSnapshot();
+        bool foundTick = false;
+        for (int y = 0; y < compact.getHeight(); ++y)
+            for (int x = 0; x < compact.getWidth(); ++x)
+            {
+                const auto pixel = compactMarked.getPixelAt (x, y);
+                lanesOk = lanesOk && pixel == compactRenamed.getPixelAt (x, y);
+                if (pixel != compactErased.getPixelAt (x, y))
+                {
+                    foundTick = true;
+                    lanesOk = lanesOk && y >= compact.getHeight() / 8 && y < (compact.getHeight() + 3) / 4;
+                }
+            }
+        lanesOk = lanesOk && foundTick;
+        if (! lanesOk)
+            std::cout << "FAIL voice dynamics in duration view or overview\n";
+        ok = ok && lanesOk;
+
         using Articulation = guerrero::WrittenArticulation;
         score.events[0].articulation = 42;
         document.setComposition (score);
