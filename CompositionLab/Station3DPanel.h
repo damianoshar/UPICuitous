@@ -250,7 +250,8 @@ private:
     juce::TextButton goldenButton {"Golden"};
     juce::TextButton plasticButton {"Plastic"};
     juce::TextButton toroidalButton {"Toroidal"};
-    juce::TextButton perspectiveButton {"Perspective"};
+    juce::TextButton perspectiveButton {"Apply perspective"};
+    juce::ToggleButton perspectiveViewToggle {"Perspective view"};
     juce::TextButton rotationAxisButton {"Rotate about axis..."};
     juce::TextButton invertDynamicsButton {"Invert dynamics"};
     juce::TextButton scaleAxesButton {"Scale X/Y/Z..."};

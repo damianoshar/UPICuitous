@@ -1,6 +1,6 @@
 #pragma once
 
-// The 3D station viewport: an orthographic view of the station points in the
+// The 3D station viewport: an orthographic or perspective view of the points in the
 // chosen axis view (XY time/pitch, XZ time/dynamics, YZ pitch/dynamics or an
 // arbitrary yaw/pitch), with zoom/pan, colour modes and voice/material tracers.
 // Dragging rotates the model; Shift-drag or middle/right-drag pans; two touch
@@ -43,6 +43,7 @@ public:
     void setAxisView (AxisView view);
     AxisView getAxisView() const noexcept { return axisView; }
     void setViewAngles (double yawDegrees, double pitchDegrees);
+    void setPerspective (double amount);
     double getViewYawDegrees() const noexcept { return viewYaw; }
     double getViewPitchDegrees() const noexcept { return viewPitch; }
     void setColourMode (ColourMode mode);
@@ -99,9 +100,11 @@ private:
         juce::Rectangle<float> plot;
         double minH = 0.0, maxH = 1.0;
         double minV = 0.0, maxV = 1.0;
+        double minDepth = 0.0, maxDepth = 0.0;
     };
 
     juce::Rectangle<float> plotArea() const;
+    guerrero::geometry::Point3 viewCoordinates (const guerrero::geometry::Point3& point) const;
     juce::Point<float> projectedPoint (const ProjectionFrame& frame,
                                        const guerrero::geometry::Point3& point) const;
     ProjectionFrame projectionFrame() const;
@@ -118,6 +121,7 @@ private:
     AxisView axisView = AxisView::XY;
     double viewYaw = 0.0;
     double viewPitch = 0.0;
+    double perspective = 0.0;
     ColourMode colourMode = ColourMode::Voice;
     TracerMode tracerMode = TracerMode::None;
 

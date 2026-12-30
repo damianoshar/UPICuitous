@@ -108,6 +108,13 @@ void Station3DView::setColourMode (ColourMode mode)
     repaint();
 }
 
+void Station3DView::setPerspective (double amount)
+{
+    perspective = juce::jlimit (0.0, 1.0, amount);
+    clearPointHover();
+    repaint();
+}
+
 void Station3DView::setTracerMode (TracerMode mode)
 {
     tracerMode = mode;
@@ -141,6 +148,27 @@ juce::Rectangle<float> Station3DView::plotArea() const
     return getLocalBounds().toFloat().reduced (6.0f).reduced (18.0f);
 }
 
+guerrero::geometry::Point3 Station3DView::viewCoordinates (const guerrero::geometry::Point3& point) const
+{
+    switch (axisView)
+    {
+        case AxisView::XZ: return {point.x, point.z, -point.y};
+        case AxisView::YZ: return {point.y, point.z, point.x};
+        case AxisView::Arbitrary:
+        {
+            constexpr double kDegrees = 3.14159265358979323846 / 180.0;
+            const double yaw = viewYaw * kDegrees;
+            const double pitch = viewPitch * kDegrees;
+            const double h = point.x * std::cos (yaw) - point.z * std::sin (yaw);
+            const double z = point.x * std::sin (yaw) + point.z * std::cos (yaw);
+            return {h, point.y * std::cos (pitch) - z * std::sin (pitch),
+                       point.y * std::sin (pitch) + z * std::cos (pitch)};
+        }
+        case AxisView::XY: return point;
+    }
+    return point;
+}
+
 Station3DView::ProjectionFrame Station3DView::projectionFrame() const
 {
     ProjectionFrame frame;
@@ -148,45 +176,19 @@ Station3DView::ProjectionFrame Station3DView::projectionFrame() const
     if (model == nullptr || model->points.empty())
         return frame;
 
-    constexpr double kDegrees = 3.14159265358979323846 / 180.0;
-    const double yaw = viewYaw * kDegrees;
-    const double pitch = viewPitch * kDegrees;
-    auto axes = [this, yaw, pitch] (const guerrero::geometry::Point3& p)
-    {
-        switch (axisView)
-        {
-            case AxisView::XZ: return std::pair<double, double> (p.x, p.z);
-            case AxisView::YZ: return std::pair<double, double> (p.y, p.z);
-            case AxisView::Arbitrary:
-            {
-                const double x1 = p.x * std::cos (yaw) - p.z * std::sin (yaw);
-                const double z1 = p.x * std::sin (yaw) + p.z * std::cos (yaw);
-                const double v = p.y * std::cos (pitch)
-                                 - z1 * std::sin (pitch);
-                return std::pair<double, double> (x1, v);
-            }
-            case AxisView::XY:
-            default: return std::pair<double, double> (p.x, p.y);
-        }
-    };
-
-    bool first = true;
+    const auto first = viewCoordinates (model->points.front().position);
+    frame.minH = frame.maxH = first.x;
+    frame.minV = frame.maxV = first.y;
+    frame.minDepth = frame.maxDepth = first.z;
     for (const auto& point : model->points)
     {
-        const auto hv = axes (point.position);
-        if (first)
-        {
-            frame.minH = frame.maxH = hv.first;
-            frame.minV = frame.maxV = hv.second;
-            first = false;
-        }
-        else
-        {
-            frame.minH = std::min (frame.minH, hv.first);
-            frame.maxH = std::max (frame.maxH, hv.first);
-            frame.minV = std::min (frame.minV, hv.second);
-            frame.maxV = std::max (frame.maxV, hv.second);
-        }
+        const auto position = viewCoordinates (point.position);
+        frame.minH = std::min (frame.minH, position.x);
+        frame.maxH = std::max (frame.maxH, position.x);
+        frame.minV = std::min (frame.minV, position.y);
+        frame.maxV = std::max (frame.maxV, position.y);
+        frame.minDepth = std::min (frame.minDepth, position.z);
+        frame.maxDepth = std::max (frame.maxDepth, position.z);
     }
     if (drawSegments && frame.plot.getWidth() > 0.0f && frame.plot.getHeight() > 0.0f)
     {
@@ -208,46 +210,19 @@ juce::Point<float> Station3DView::projectedPoint (
     const ProjectionFrame& frame,
     const guerrero::geometry::Point3& point) const
 {
-    constexpr double kDegrees = 3.14159265358979323846 / 180.0;
-    const double yaw = viewYaw * kDegrees;
-    const double pitch = viewPitch * kDegrees;
-    double h = point.x;
-    double v = point.y;
-    switch (axisView)
-    {
-        case AxisView::XZ:
-            h = point.x;
-            v = point.z;
-            break;
-        case AxisView::YZ:
-            h = point.y;
-            v = point.z;
-            break;
-        case AxisView::Arbitrary:
-        {
-            const double x1 = point.x * std::cos (yaw)
-                              - point.z * std::sin (yaw);
-            const double z1 = point.x * std::sin (yaw)
-                              + point.z * std::cos (yaw);
-            h = x1;
-            v = point.y * std::cos (pitch) - z1 * std::sin (pitch);
-            break;
-        }
-        case AxisView::XY:
-        default:
-            h = point.x;
-            v = point.y;
-            break;
-    }
+    const auto position = viewCoordinates (point);
     const double spanH = std::max (1.0e-9, frame.maxH - frame.minH);
     const double spanV = std::max (1.0e-9, frame.maxV - frame.minV);
-    const float u = (float) ((h - frame.minH) / spanH);
-    const float w = (float) ((v - frame.minV) / spanV);
+    const float u = (float) ((position.x - frame.minH) / spanH);
+    const float w = (float) ((position.y - frame.minV) / spanV);
     const juce::Point<float> base (
         frame.plot.getX() + u * frame.plot.getWidth(),
         frame.plot.getBottom() - w * frame.plot.getHeight());
     const auto centre = frame.plot.getCentre();
-    return centre + (base - centre) * (float) viewZoom + viewPan;
+    const double depthSpan = frame.maxDepth - frame.minDepth;
+    const double depth = perspective > 0.0 && depthSpan > 0.0
+        ? juce::jlimit (0.0, 1.0, (position.z - frame.minDepth) / depthSpan) : 0.0;
+    return centre + (base - centre) * (float) (viewZoom / (1.0 + perspective * depth)) + viewPan;
 }
 
 juce::Point<float> Station3DView::projectPointForTest (

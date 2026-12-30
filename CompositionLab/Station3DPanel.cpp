@@ -298,11 +298,11 @@ Station3DPanel::Station3DPanel()
 
     perspectiveField.setCaptionWidth (150);
     perspectiveField.setValue (0.5);
-    perspectiveField.setTooltip ("Perspective strength 0..1; Z is depth");
+    perspectiveField.setTooltip ("Strength of the perspective view or the applied geometry transform (0–1)");
     perspectiveField.onValueChanged = [this]
     {
-        if (! suppressCallbacks && hasModel)
-            requestPreview();
+        if (perspectiveViewToggle.getToggleState())
+            view.setPerspective (perspectiveField.getValue());
     };
     perspectiveField.onValidationError = [this] (const juce::String& message)
     {
@@ -310,11 +310,17 @@ Station3DPanel::Station3DPanel()
                         juce::dontSendNotification);
     };
     addAndMakeVisible (perspectiveField);
+    perspectiveViewToggle.setTooltip ("Show depth in the Station viewport");
+    perspectiveViewToggle.onClick = [this]
+    {
+        view.setPerspective (perspectiveViewToggle.getToggleState() ? perspectiveField.getValue() : 0.0);
+    };
+    addAndMakeVisible (perspectiveViewToggle);
 
     goldenButton.setTooltip ("Scale by the golden ratio and rotate XY by the golden angle");
     plasticButton.setTooltip ("Scale by the plastic number and apply a cyclic shear");
     toroidalButton.setTooltip ("Fold the model into the projection region (torus wrap)");
-    perspectiveButton.setTooltip ("Perspective divide in XY using Z as depth");
+    perspectiveButton.setTooltip ("Transform the working model in XY using Z as depth");
     goldenButton.onClick = [this] { applyGolden(); };
     plasticButton.onClick = [this] { applyPlastic(); };
     toroidalButton.onClick = [this] { applyToroidal(); };
@@ -1997,6 +2003,7 @@ bool Station3DPanel::setToggleForTest (const juce::String& key, bool value,
     else if (key == "joinCoincidentPitches") toggle = &joinChordsToggle;
     else if (key == "axes") toggle = &axesToggle;
     else if (key == "grid") toggle = &gridToggle;
+    else if (key == "perspectiveView") toggle = &perspectiveViewToggle;
     if (toggle == nullptr)
         return false;
     toggle->setToggleState (value, juce::dontSendNotification);
@@ -2226,7 +2233,7 @@ void Station3DPanel::resized()
     extras.removeFromLeft (4);
     toroidalButton.setBounds (extras.removeFromLeft (72).reduced (0, 1));
     extras.removeFromLeft (4);
-    perspectiveButton.setBounds (extras.removeFromLeft (92).reduced (0, 1));
+    perspectiveButton.setBounds (extras.removeFromLeft (120).reduced (0, 1));
     area.removeFromTop (2);
     auto axisRow = area.removeFromTop (24);
     rotationAxisButton.setBounds (axisRow.removeFromRight (142).reduced (2, 1));
@@ -2236,6 +2243,7 @@ void Station3DPanel::resized()
     invertDynamicsButton.setBounds (extraActions.removeFromLeft (122).reduced (0, 1));
     extraActions.removeFromLeft (4);
     scaleAxesButton.setBounds (extraActions.removeFromLeft (122).reduced (0, 1));
+    perspectiveViewToggle.setBounds (extraActions.reduced (4, 0));
 
     area.removeFromTop (4);
     projectionTitle.setBounds (area.removeFromTop (16));

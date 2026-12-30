@@ -11995,6 +11995,26 @@ private:
                    && inspected.contains ("Z 0.800") && inspected.contains ("Voice 2")
                    && inspected.contains ("Material 8"),
                "Station point inspection reports transformed coordinates and tags after projection, zoom and pan");
+        const guerrero::geometry::Point3 farPoint {2, 60, 0.5};
+        const auto orthographic = viewport.projectPointForTest (farPoint);
+        const auto beforePerspective = document.identity();
+        const auto* perspectiveView = findLabButton (station, "Perspective view");
+        check (perspectiveView != nullptr && ! perspectiveView->getBounds().isEmpty()
+                   && station.setToggleForTest ("perspectiveView", true, false),
+               "the Station presents a perspective view toggle");
+        const auto perspective = viewport.projectPointForTest (farPoint);
+        viewport.inspectPointAt (perspective);
+        check (perspective.getDistanceFrom (orthographic) > 8.0f
+                   && station.pointReadoutForTest().contains ("X 2.000")
+                   && station.pointReadoutForTest().contains ("Y 60.000")
+                   && station.pointReadoutForTest().contains ("Voice 1")
+                   && station.setNumberForTest ("perspective", 1.0, false)
+                   && viewport.projectPointForTest (farPoint).getDistanceFrom (orthographic)
+                       > perspective.getDistanceFrom (orthographic)
+                   && station.setToggleForTest ("perspectiveView", false, false)
+                   && viewport.projectPointForTest (farPoint) == orthographic
+                   && document.identity() == beforePerspective,
+               "Station perspective follows the view depth, preserves point picking and restores the flat view");
         check (station.setOptionalNumberForTest ("zoneMaxX", 2.5, false)
                    && station.pointReadoutForTest().isEmpty() && station.displayedPointCountForTest() == 1,
                "Station point inspection clears when its point is filtered out");
