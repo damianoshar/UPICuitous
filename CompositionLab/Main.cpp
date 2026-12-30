@@ -4602,9 +4602,52 @@ public:
                     && mergePanel.previewHashForTest() != mergedHash
                     && mergePanel.loadGeneratorSettingsForTest (mergedSettings.getFile())
                     && mergePanel.previewHashForTest() == mergedHash;
-                bool mergeNavigation = mergePanel.setParameterBoolean ("matrixMaterials", false)
-                    && mergePanel.setParameterList ("matrixPaletteIds", {"44"});
+                bool mergeNavigation = mergePanel.setParameterBoolean ("matrixMaterials", false);
                 auto mergeView = mergePanel.makeFractalMatrixForTest();
+                auto* filter = mergeView != nullptr ? findLabButton (*mergeView, "Colour filter...") : nullptr;
+                bool colourFilterOk = false;
+                if (filter != nullptr && filter->isEnabled())
+                {
+                    filter->onClick();
+                    auto* filterDialog = dynamic_cast<juce::DialogWindow*> (
+                        juce::ModalComponentManager::getInstance()->getModalComponent (0));
+                    if (filterDialog != nullptr)
+                    {
+                        auto& editor = *filterDialog->getContentComponent();
+                        auto* apply = findLabButton (editor, "Apply");
+                        juce::TextEditor* ids = nullptr;
+                        compositionlab::ui::LabNumberField* sourceClass = nullptr;
+                        for (auto* child : editor.getChildren())
+                        {
+                            if (auto* field = dynamic_cast<juce::TextEditor*> (child); field != nullptr && field->getName() == "Palette IDs")
+                                ids = field;
+                            if (auto* field = dynamic_cast<compositionlab::ui::LabNumberField*> (child))
+                                sourceClass = field;
+                        }
+                        if (apply != nullptr && ids != nullptr && ids->isEnabled() && sourceClass != nullptr)
+                        {
+                            const auto unfiltered = mergePanel.previewHashForTest();
+                            sourceClass->setValue (3);
+                            ids->setText ("44, 128");
+                            apply->onClick();
+                            colourFilterOk = filterDialog->isCurrentlyModal() && mergePanel.previewHashForTest() == unfiltered
+                                && mergePanel.getParameterNumberForTest ("matrixClass") == -1;
+                            ids->setText ("44, 044");
+                            apply->onClick();
+                            colourFilterOk = colourFilterOk && ! filterDialog->isCurrentlyModal()
+                                && mergePanel.getParameterNumberForTest ("matrixClass") == 3
+                                && mergePanel.getParameterListForTest ("matrixPaletteIds") == juce::StringArray {"44"};
+                            const auto* filtered = mergePanel.previewEvents();
+                            colourFilterOk = colourFilterOk && filtered != nullptr && ! filtered->empty()
+                                && mergePanel.previewHashForTest() != unfiltered;
+                        }
+                        if (filterDialog->isCurrentlyModal())
+                            filterDialog->exitModalState (0);
+                    }
+                }
+                if (! colourFilterOk)
+                    std::cout << "FAIL Work matrix numeric colour filter\n";
+                mergeNavigation = mergeNavigation && colourFilterOk;
                 auto* panRight = mergeView != nullptr ? findLabButton (*mergeView, "Right") : nullptr;
                 if (panRight != nullptr && panRight->isEnabled())
                 {

@@ -254,6 +254,82 @@ private:
     juce::TextButton applyButton {"Apply"};
 };
 
+class FractalColourFilterEditor final : public juce::Component
+{
+public:
+    FractalColourFilterEditor (const FractalViewport& view, bool usesPalette,
+                               std::function<bool (FractalViewport)> apply)
+    {
+        sourceClass.setCaptionWidth (145);
+        sourceClass.setValue (view.filterClass);
+        sourceClass.setTooltip ("Escape iteration or visit count. Enter -1 for all classes.");
+        paletteIds.setName ("Palette IDs");
+        paletteIds.setTextToShowWhenEmpty ("All palette IDs", compositionlab::ui::labDimTextColour());
+        paletteIds.setInputRestrictions (1024);
+        paletteIds.setText (view.paletteIds.isEmpty() && view.filterPalette >= 0
+                                ? juce::String (view.filterPalette) : view.paletteIds.joinIntoString (", "), false);
+        paletteIds.setEnabled (usesPalette);
+        paletteLabel.setText (usesPalette ? "Palette IDs (0 to 127)" : "Palette is inactive", juce::dontSendNotification);
+        addAndMakeVisible (sourceClass);
+        addAndMakeVisible (paletteLabel);
+        addAndMakeVisible (paletteIds);
+        addAndMakeVisible (status);
+        addAndMakeVisible (applyButton);
+        applyButton.onClick = [this, view, usesPalette, apply = std::move (apply)]
+        {
+            if (! sourceClass.commit())
+                return;
+            auto next = view;
+            next.filterClass = (int) sourceClass.getValue();
+            if (usesPalette)
+            {
+                next.filterPalette = -1;
+                next.paletteIds.clear();
+                for (const auto& entry : splitListItems (paletteIds.getText(), ','))
+                {
+                    const auto text = entry.toStdString();
+                    const auto* end = text.data() + text.size();
+                    int id = -1;
+                    const auto parsed = std::from_chars (text.data(), end, id);
+                    if (parsed.ec != std::errc {} || parsed.ptr != end || id < 0 || id > 127)
+                    {
+                        status.setText ("Enter comma-separated palette IDs from 0 to 127.", juce::dontSendNotification);
+                        return;
+                    }
+                    next.paletteIds.addIfNotAlreadyThere (juce::String (id));
+                }
+            }
+            if (! apply (std::move (next)))
+            {
+                status.setText ("Could not update the work matrix.", juce::dontSendNotification);
+                return;
+            }
+            if (auto* dialog = findParentComponentOfClass<juce::DialogWindow>())
+                dialog->exitModalState (1);
+        };
+        setSize (400, 126);
+    }
+
+    void resized() override
+    {
+        auto area = getLocalBounds().reduced (8);
+        sourceClass.setBounds (area.removeFromTop (28).reduced (2));
+        auto paletteRow = area.removeFromTop (28);
+        paletteLabel.setBounds (paletteRow.removeFromLeft (145));
+        paletteIds.setBounds (paletteRow.reduced (2));
+        status.setBounds (area.removeFromTop (24));
+        applyButton.setBounds (area.removeFromTop (28).removeFromRight (84));
+    }
+
+private:
+    compositionlab::ui::LabNumberField sourceClass {"Source class (-1 = all)", -1,
+        (double) guerrero::limits::kMaxEventsPerComposition, 1};
+    juce::Label paletteLabel;
+    juce::TextEditor paletteIds;
+    juce::Label status;
+    juce::TextButton applyButton {"Apply"};
+};
+
 class FractalBoundsEditor final : public juce::Component
 {
 public:
@@ -412,6 +488,24 @@ public:
         for (auto* button : {&panLeft, &panRight, &panUp, &panDown, &zoomOut, &defaultView})
             addAndMakeVisible (*button);
         addAndMakeVisible (editBounds);
+        addAndMakeVisible (editColourFilter);
+        editColourFilter.onClick = [this]
+        {
+            const auto safe = juce::Component::SafePointer<FractalMatrixView> (this);
+            auto editor = std::make_unique<FractalColourFilterEditor> (view, matrix.usesPalette,
+                [safe] (FractalViewport next)
+                {
+                    return safe != nullptr && safe->view.mode == next.mode && safe->update (next);
+                });
+            juce::DialogWindow::LaunchOptions options;
+            options.content.setOwned (editor.release());
+            options.dialogTitle = "Matrix colour filter";
+            options.componentToCentreAround = this;
+            options.escapeKeyTriggersCloseButton = true;
+            options.useNativeTitleBar = true;
+            options.resizable = false;
+            options.launchAsync();
+        };
         editBounds.onClick = [this]
         {
             const auto safe = juce::Component::SafePointer<FractalMatrixView> (this);
@@ -735,11 +829,12 @@ public:
     {
         auto area = getLocalBounds().reduced (10);
         auto actions = area.removeFromTop (28);
-        back.setBounds (actions.removeFromLeft (58).reduced (2, 0));
-        zoom.setBounds (actions.removeFromLeft (64).reduced (2, 0));
-        julia.setBounds (actions.removeFromLeft (114).reduced (2, 0));
-        isolate.setBounds (actions.removeFromLeft (112).reduced (2, 0));
-        unfilter.setBounds (actions.removeFromLeft (120).reduced (2, 0));
+        back.setBounds (actions.removeFromLeft (49).reduced (2, 0));
+        zoom.setBounds (actions.removeFromLeft (61).reduced (2, 0));
+        julia.setBounds (actions.removeFromLeft (99).reduced (2, 0));
+        isolate.setBounds (actions.removeFromLeft (92).reduced (2, 0));
+        unfilter.setBounds (actions.removeFromLeft (102).reduced (2, 0));
+        editColourFilter.setBounds (actions.reduced (2, 0));
         details.setBounds (area.removeFromBottom (30));
         auto cloudActions = area.removeFromBottom (28);
         cloudOrderLabel.setBounds (cloudActions.removeFromLeft (108));
@@ -1255,6 +1350,7 @@ private:
     juce::TextButton panDown {"Down"};
     juce::TextButton defaultView {"Default view"};
     juce::TextButton editBounds {"Bounds..."};
+    juce::TextButton editColourFilter {"Colour filter..."};
     juce::TextButton julia {"Julia at point"};
     juce::TextButton isolate {"Keep this class"};
     juce::TextButton unfilter {"Clear class filter"};
