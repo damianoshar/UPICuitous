@@ -2433,6 +2433,34 @@ public:
                         ranges->exitModalState (0);
                 }
                 matrixTranspose->setValue (3, true);
+                auto& matrix = *sendDialog->getContentComponent();
+                auto* copyContour = findLabButton (matrix, "Copy contour...");
+                auto* undoTerritory = findLabButton (matrix, "Undo territory edit");
+                const auto copyToActiveTerritory = [&]
+                {
+                    if (copyContour == nullptr || ! copyContour->isEnabled())
+                        return false;
+                    copyContour->onClick();
+                    auto* copy = dynamic_cast<juce::AlertWindow*> (
+                        juce::ModalComponentManager::getInstance()->getModalComponent (0));
+                    if (copy == nullptr)
+                        return false;
+                    copy->getComboBoxComponent ("source")->setSelectedId (2, juce::dontSendNotification);
+                    copy->getComboBoxComponent ("destination")->setSelectedId (1, juce::dontSendNotification);
+                    copy->getButton ("Copy")->onClick();
+                    if (! copy->isCurrentlyModal())
+                        return true;
+                    copy->exitModalState (0);
+                    return false;
+                };
+                bool editsOk = undoTerritory != nullptr && ! undoTerritory->isEnabled()
+                    && copyToActiveTerritory() && undoTerritory->isEnabled();
+                if (editsOk)
+                {
+                    undoTerritory->onClick();
+                    editsOk = ! undoTerritory->isEnabled() && copyToActiveTerritory()
+                        && imagePanel.getParameterListForTest ("imageContourCopies").isEmpty();
+                }
                 sendMatrix->onClick();
                 const auto& passages = contourDocument.composition().generatorPassages;
                 auto sentNotes = contourDocument.composition().events;
@@ -2452,13 +2480,14 @@ public:
                     && passages.front().recipe.params.count ("contourGrid") == 1
                     && passages.front().recipe.params.at ("imageContourTranspose").integer == 3
                     && passages.front().recipe.params.at ("imageContourActiveTerritories").text == "1"
+                    && passages.front().recipe.params.at ("imageContourCopies").text == "1,2"
                     && passages.front().recipe.params.at ("lowPitch").integer == 60
                     && passages.front().recipe.params.at ("highPitch").integer == 60
                     && ! passages.front().recipe.params.at ("imageContourQuarterTones").boolean;
                 const bool replayed = portable && passages.front().recipe.outputHash != matrixHash
                     && imagePanel.replayPassageForTest (0)
                     && imagePanel.previewHashForTest() == passages.front().recipe.outputHash;
-                sendOk = territorySelectionOk && rangesOk && committed && portable && replayed;
+                sendOk = territorySelectionOk && rangesOk && editsOk && committed && portable && replayed;
                 if (! sendOk)
                     std::cout << "Image matrix direct send: commit " << committed
                               << ", portable recipe " << portable << ", replay " << replayed

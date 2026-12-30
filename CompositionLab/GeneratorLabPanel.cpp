@@ -1887,6 +1887,35 @@ private:
 void openImageTerritoryPicker (juce::Component& target, const guerrero::generator::GeneratorParams& params,
                                std::function<juce::String (const juce::StringArray&)> apply);
 
+void openTerritoryCopyDialog (juce::Component& target, int levels, bool contour,
+                              std::function<juce::String (int, int)> copy)
+{
+    juce::StringArray territories;
+    for (int i = 1; i <= levels; ++i)
+        territories.add (juce::String (i));
+    auto* alert = new juce::AlertWindow (contour ? "Copy contour" : "Copy colour", {},
+                                        juce::MessageBoxIconType::NoIcon, &target);
+    alert->addComboBox ("source", territories, "Source territory");
+    alert->addComboBox ("destination", territories, "Destination territory");
+    alert->getComboBoxComponent ("source")->setSelectedId (1, juce::dontSendNotification);
+    alert->getComboBoxComponent ("destination")->setSelectedId (2, juce::dontSendNotification);
+    alert->addButton ("Copy", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    alert->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    const juce::Component::SafePointer<juce::AlertWindow> dialog (alert);
+    alert->getButton ("Copy")->onClick = [dialog, copy = std::move (copy)]
+    {
+        if (dialog == nullptr)
+            return;
+        const auto error = copy (dialog->getComboBoxComponent ("source")->getSelectedId(),
+                                 dialog->getComboBoxComponent ("destination")->getSelectedId());
+        if (error.isNotEmpty())
+            dialog->setMessage (error);
+        else
+            dialog->exitModalState (1);
+    };
+    alert->enterModalState (true, nullptr, true);
+}
+
 class LSystemGrammarGuide final : public juce::DocumentWindow
 {
 public:
@@ -2875,6 +2904,7 @@ public:
             transpose.setVisible (view.getSelectedId() == scoreMatrix);
             pitchRanges.setVisible (view.getSelectedId() == scoreMatrix);
             chooseTerritories.setVisible (view.getSelectedId() == scoreMatrix);
+            updateTerritoryButtons();
             updateExclusionButtons();
             resized();
             repaint();
@@ -2951,6 +2981,22 @@ public:
                 return safe->replaceReading (candidate, true);
             });
         };
+        for (auto* button : {&copyContour, &copyColour, &clearTerritories, &undoTerritories})
+            addChildComponent (*button);
+        copyContour.onClick = [this] { copyTerritoryInMatrix (true); };
+        copyColour.onClick = [this] { copyTerritoryInMatrix (false); };
+        clearTerritories.onClick = [this] { showTerritoryError (setTerritoryEdits ({"", ""}, true)); };
+        undoTerritories.onClick = [this]
+        {
+            if (territoryEdits.empty())
+                return;
+            const auto error = setTerritoryEdits (territoryEdits.back(), false);
+            if (error.isEmpty())
+                territoryEdits.pop_back();
+            showTerritoryError (error);
+            updateTerritoryButtons();
+        };
+        updateTerritoryButtons();
         addChildComponent (addExclusion);
         addChildComponent (clearExclusions);
         addExclusion.setTooltip ("Drag on the image, then keep the points on the left side of the arrow");
@@ -2994,6 +3040,12 @@ public:
         if (chooseTerritories.isVisible())
             chooseTerritories.setBounds (detailRow.removeFromRight (96).reduced (2, 1));
         transferStatus.setBounds (detailRow);
+        if (copyContour.isVisible())
+        {
+            auto edits = area.removeFromTop (28);
+            for (auto* button : {&copyContour, &copyColour, &clearTerritories, &undoTerritories})
+                button->setBounds (edits.removeFromLeft (122).reduced (2, 1));
+        }
     }
 
     void mouseDown (const juce::MouseEvent& event) override
@@ -3133,6 +3185,69 @@ public:
 
 private:
     enum { contour = 1, luminance, pitches, durations, scoreMatrix, materialColours };
+    using TerritoryEdits = std::pair<std::string, std::string>;
+
+    void showTerritoryError (const juce::String& error)
+    {
+        transferStatus.setText (error, juce::dontSendNotification);
+    }
+
+    static TerritoryEdits getTerritoryEdits (const Params& params)
+    {
+        return {params.at ("imageContourPalette").text, params.at ("imageContourCopies").text};
+    }
+
+    void updateTerritoryButtons()
+    {
+        const bool matrix = view.getSelectedId() == scoreMatrix && ! events.empty();
+        for (auto* button : {&copyContour, &copyColour, &clearTerritories, &undoTerritories})
+            button->setVisible (matrix);
+        if (! matrix)
+            return;
+        const bool multiple = recipe.params.at ("levels").integer > 1;
+        copyContour.setEnabled (multiple);
+        copyColour.setEnabled (multiple);
+        const auto [palette, copies] = getTerritoryEdits (recipe.params);
+        clearTerritories.setEnabled (! palette.empty() || ! copies.empty());
+        undoTerritories.setEnabled (! territoryEdits.empty());
+    }
+
+    juce::String setTerritoryEdits (const TerritoryEdits& edits, bool remember)
+    {
+        const auto previous = getTerritoryEdits (recipe.params);
+        if (previous == edits)
+            return {};
+        using P = guerrero::generator::GeneratorParam;
+        auto candidate = recipe.params;
+        candidate["imageContourPalette"] = P::makeText (edits.first);
+        candidate["imageContourCopies"] = P::makeText (edits.second);
+        const auto error = replaceReading (candidate, true);
+        if (error.isEmpty() && remember)
+        {
+            if (territoryEdits.size() == 32)
+                territoryEdits.erase (territoryEdits.begin());
+            territoryEdits.push_back (previous);
+        }
+        updateTerritoryButtons();
+        return error;
+    }
+
+    void copyTerritoryInMatrix (bool contour)
+    {
+        const juce::Component::SafePointer<ImageContourView> safe (this);
+        openTerritoryCopyDialog (*this, (int) recipe.params.at ("levels").integer, contour,
+            [safe, contour] (int source, int destination)
+            {
+                if (safe == nullptr)
+                    return juce::String ("Reopen the matrix to edit territories.");
+                using guerrero::generator::ImageContoursGenerator;
+                auto candidate = safe->recipe.params;
+                const auto error = contour ? ImageContoursGenerator::copyTerritoryContour (candidate, source, destination)
+                                           : ImageContoursGenerator::copyTerritoryColour (candidate, source, destination);
+                return error.empty() ? safe->setTerritoryEdits (getTerritoryEdits (candidate), true) : juce::String (error);
+            });
+    }
+
     juce::String replaceReading (const Params& candidate, bool refreshGeometry = false)
     {
         auto updated = regenerate (candidate);
@@ -3243,7 +3358,8 @@ private:
     }
     juce::Rectangle<float> plotBounds() const
     {
-        return getLocalBounds().reduced (12).withTrimmedTop (60).withTrimmedLeft (52).withTrimmedBottom (38).toFloat();
+        return getLocalBounds().reduced (12).withTrimmedTop (copyContour.isVisible() ? 88 : 60)
+            .withTrimmedLeft (52).withTrimmedBottom (38).toFloat();
     }
     juce::Point<float> imagePoint (juce::Point<float> position) const
     {
@@ -3265,6 +3381,7 @@ private:
     Recipe recipe;
     juce::StringArray lines;
     std::function<Result (const Params&)> regenerate;
+    std::vector<TerritoryEdits> territoryEdits;
     std::optional<std::pair<juce::Point<float>, juce::Point<float>>> pendingLine;
     bool drawingExclusion = false;
     juce::ComboBox view;
@@ -3273,6 +3390,8 @@ private:
     compositionlab::ui::LabNumberField transpose {"Transpose", -127, 127, 1, 0, "q.t."};
     juce::TextButton pitchRanges {"Pitch ranges..."};
     juce::TextButton chooseTerritories {"Territories..."};
+    juce::TextButton copyContour {"Copy contour..."}, copyColour {"Copy colour..."};
+    juce::TextButton clearTerritories {"Clear edits"}, undoTerritories {"Undo territory edit"};
     juce::TextButton addExclusion {"Add exclusion line"};
     juce::TextButton clearExclusions {"Clear lines"};
     juce::Label transferStatus;
@@ -6279,31 +6398,19 @@ void GeneratorLabPanel::showTerritoryPicker()
 
 void GeneratorLabPanel::showTerritoryCopyMenu (bool contour)
 {
-    const auto levels = collectParams().at ("levels").integer;
+    const auto levels = (int) collectParams().at ("levels").integer;
     if (levels < 2)
     {
         status.setText ("Set at least two contour levels to copy between territories.", juce::dontSendNotification);
         return;
     }
-    juce::StringArray territories;
-    for (int i = 1; i <= levels; ++i)
-        territories.add (juce::String (i));
     const auto safe = juce::Component::SafePointer<GeneratorLabPanel> (this);
-    auto* alert = new juce::AlertWindow (contour ? "Copy contour" : "Copy colour", {},
-                                        juce::MessageBoxIconType::NoIcon, this);
-    alert->addComboBox ("source", territories, "Source territory");
-    alert->addComboBox ("destination", territories, "Destination territory");
-    alert->getComboBoxComponent ("source")->setSelectedId (1, juce::dontSendNotification);
-    alert->getComboBoxComponent ("destination")->setSelectedId (2, juce::dontSendNotification);
-    alert->addButton ("Copy", 1, juce::KeyPress (juce::KeyPress::returnKey));
-    alert->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
-    const auto dialog = juce::Component::SafePointer<juce::AlertWindow> (alert);
-    alert->enterModalState (true, juce::ModalCallbackFunction::create ([safe, dialog, contour] (int item)
+    openTerritoryCopyDialog (*this, levels, contour, [safe, contour] (int source, int destination)
     {
-        if (item == 1 && safe != nullptr && dialog != nullptr && safe->selectedId() == "image-contours")
-            safe->copyTerritory (dialog->getComboBoxComponent ("source")->getSelectedId(),
-                                 dialog->getComboBoxComponent ("destination")->getSelectedId(), contour);
-    }), true);
+        if (safe == nullptr || safe->selectedId() != "image-contours")
+            return juce::String ("Reopen Image Contours to edit territories.");
+        return safe->copyTerritory (source, destination, contour) ? juce::String() : safe->status.getText();
+    });
 }
 
 bool GeneratorLabPanel::copyTerritory (int source, int destination, bool contour)
