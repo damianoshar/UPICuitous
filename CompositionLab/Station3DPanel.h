@@ -141,6 +141,10 @@ private:
                             const guerrero::station::StationFilter& filter, std::string& error);
     void choosePointColour();
     bool changePointColour (guerrero::MaterialId material);
+    bool findFilteredPoints (const guerrero::station::StationModel& candidate,
+                             guerrero::station::StationFilter& filter, std::vector<std::size_t>& indices,
+                             std::string& error);
+    void removeFilteredPoints();
     void chooseRotationAxis();
     bool rotateAboutAxis (guerrero::geometry::Point3 pivot, guerrero::geometry::Point3 direction, double degrees);
     void invertDynamics();
@@ -271,6 +275,7 @@ private:
     juce::TextButton resetButton {"Reset transform"};
     juce::TextButton retrievePrimalButton {"Retrieve primal"};
     juce::TextButton pointColourButton {"Point colour..."};
+    juce::TextButton removePointsButton {"Remove filtered points"};
     juce::TextButton previewButton {"Preview back"};
     juce::TextButton sendButton {"Send to document"};
     juce::TextButton copyForPasteButton {"Copy for paste"};

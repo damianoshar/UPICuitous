@@ -403,6 +403,9 @@ Station3DPanel::Station3DPanel()
     pointColourButton.setEnabled (false);
     pointColourButton.setTooltip ("Change or remove the material colour of points matching the current filters");
     pointColourButton.onClick = [this] { choosePointColour(); };
+    removePointsButton.setEnabled (false);
+    removePointsButton.setTooltip ("Remove the matching points from the working model. Retrieve primal recovers the import.");
+    removePointsButton.onClick = [this] { removeFilteredPoints(); };
     resetButton.onClick = [this]
     {
         if (! hasModel)
@@ -429,7 +432,7 @@ Station3DPanel::Station3DPanel()
     undoButton.onClick = [this] { undo(); };
     cancelButton.onClick = [this] { cancelPreview(); };
     for (auto* button : { &importButton, &importSelectionButton, &loadButton, &saveButton,
-                          &centreButton, &resetButton, &retrievePrimalButton, &pointColourButton, &previewButton,
+                          &centreButton, &resetButton, &retrievePrimalButton, &pointColourButton, &removePointsButton, &previewButton,
                           &sendButton, &copyForPasteButton, &keepWorkspaceButton, &undoButton, &cancelButton })
         addAndMakeVisible (*button);
 
@@ -618,6 +621,7 @@ void Station3DPanel::rememberPrimalModel()
     primalModel = baseModel;
     retrievePrimalButton.setEnabled (! primalModel.points.empty());
     pointColourButton.setEnabled (! primalModel.points.empty());
+    removePointsButton.setEnabled (! primalModel.points.empty());
     lastRotationAxis.reset();
     lastRotationAngle = 90.0;
     view.setRotationGuide (std::nullopt);
@@ -770,11 +774,9 @@ bool Station3DPanel::changePointColour (guerrero::MaterialId material)
         return false;
     auto candidate = transformedModel();
     guerrero::station::StationFilter filter;
-    guerrero::station::StationModel selected;
     std::vector<std::size_t> indices;
     std::string error;
-    if (! buildFilter (filter, error)
-        || ! guerrero::station::filterModel (candidate, filter, selected, error, &indices))
+    if (! findFilteredPoints (candidate, filter, indices, error))
     {
         status.setText ("Colour edit refused: " + juce::String (error), juce::dontSendNotification);
         return false;
@@ -797,6 +799,64 @@ bool Station3DPanel::changePointColour (guerrero::MaterialId material)
     applyColourModeChoice();
     requestPreview();
     return true;
+}
+
+bool Station3DPanel::findFilteredPoints (const guerrero::station::StationModel& candidate,
+                                        guerrero::station::StationFilter& filter,
+                                        std::vector<std::size_t>& indices, std::string& error)
+{
+    guerrero::station::StationModel selected;
+    return buildFilter (filter, error) && guerrero::station::filterModel (candidate, filter, selected, error, &indices);
+}
+
+void Station3DPanel::removeFilteredPoints()
+{
+    if (! hasModel)
+        return;
+    auto candidate = transformedModel();
+    guerrero::station::StationFilter filter;
+    std::vector<std::size_t> indices;
+    std::string error;
+    if (! findFilteredPoints (candidate, filter, indices, error))
+    {
+        status.setText ("Point removal refused: " + juce::String (error), juce::dontSendNotification);
+        return;
+    }
+    if (indices.size() == candidate.points.size())
+    {
+        status.setText ("The filter matches every point. Narrow it to leave part of the model.",
+                        juce::dontSendNotification);
+        return;
+    }
+
+    // filterModel returns source indices in order. Compact each geometry in that order.
+    const auto remove = [&indices] (auto& points)
+    {
+        auto marked = indices.begin();
+        std::size_t kept = 0;
+        for (std::size_t i = 0; i < points.size(); ++i)
+        {
+            if (marked != indices.end() && *marked == i)
+            {
+                ++marked;
+                continue;
+            }
+            if (kept != i)
+                points[kept] = std::move (points[i]);
+            ++kept;
+        }
+        points.resize (kept);
+    };
+
+    remove (candidate.points);
+    if (! showFilteredModel (candidate, {}, error))
+    {
+        status.setText ("Point removal refused: " + juce::String (error), juce::dontSendNotification);
+        return;
+    }
+    remove (baseModel.points);
+    resetFilters();
+    requestPreview();
 }
 
 void Station3DPanel::onFilterChanged()
@@ -2006,7 +2066,9 @@ void Station3DPanel::resized()
     };
 
     area.removeFromTop (4);
-    filterTitle.setBounds (area.removeFromTop (16));
+    auto filterHeading = area.removeFromTop (24);
+    removePointsButton.setBounds (filterHeading.removeFromRight (150).reduced (0, 1));
+    filterTitle.setBounds (filterHeading);
     pairRow (filterVoicesField, filterMaterialsField, 76);
     colourField.setBounds (area.removeFromTop (24));
     area.removeFromTop (2);

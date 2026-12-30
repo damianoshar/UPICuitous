@@ -11764,6 +11764,34 @@ private:
                    && document.composition().stationWorkspace->source.points[1].materialId == 0,
                "removing colour assigns material zero to the matching point");
 
+        auto* removePoints = findLabButton (station, "Remove filtered points");
+        const bool removeControl = removePoints != nullptr && removePoints->isEnabled()
+            && ! removePoints->getBounds().isEmpty();
+        const auto beforeRemoval = document.identity();
+        if (removeControl)
+            removePoints->onClick();
+        check (removeControl && station.basePointCountForTest() == 2 && document.identity() == beforeRemoval
+                   && station.statusTextForTest().contains ("matches every point"),
+               "Station refuses removal of the entire working model");
+        const bool markedForRemoval = removeControl
+            && station.setOptionalNumberForTest ("zoneMinX", 2.5, false)
+            && station.displayedPointCountForTest() == 1;
+        if (markedForRemoval)
+            removePoints->onClick();
+        check (markedForRemoval && station.basePointCountForTest() == 1
+                   && station.displayedPointCountForTest() == 1 && document.identity() == beforeRemoval
+                   && station.keepWorkspaceForTest(),
+               "Station removes only the points matching the transformed zone");
+        const auto pruned = document.composition().stationWorkspace;
+        check (pruned && pruned->source.points.size() == 1 && pruned->source.points.front().position.x == 1
+                   && pruned->source.points.front().materialId == 42 && pruned->translation.x == 1
+                   && ! pruned->filter.zone.minX,
+               "removal preserves the surviving point and its transform and clears the filter");
+        if (retrieve != nullptr && retrieve->isEnabled())
+            retrieve->onClick();
+        check (station.basePointCountForTest() == 2 && station.displayedPointCountForTest() == 2,
+               "retrieving the primal geometry recovers deleted points");
+
         if (ok)
             std::cout << "Visual contracts: score layers, voice clicks, StartScreen, export table, operation fields and Station gestures\n";
         return ok;
