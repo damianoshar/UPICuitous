@@ -262,6 +262,15 @@ Station3DPanel::Station3DPanel()
             field->setStep (rotationStepField.getValue());
     };
     addAndMakeVisible (rotationStepField);
+    moveStepField.setCaptionWidth (150);
+    moveStepField.setValue (1.0);
+    moveStepField.setTooltip ("Set the distance added or subtracted by each movement button");
+    moveStepField.onValueChanged = [this]
+    {
+        for (auto* field : {&moveXField, &moveYField, &moveZField})
+            field->setStep (moveStepField.getValue());
+    };
+    addAndMakeVisible (moveStepField);
 
     for (auto* field : { &rotXField, &rotYField, &rotZField, &scaleField,
                          &moveXField, &moveYField, &moveZField })
@@ -1959,6 +1968,7 @@ bool Station3DPanel::setNumberForTest (const juce::String& key, double value,
     else if (key == "rotY") field = &rotYField;
     else if (key == "rotZ") field = &rotZField;
     else if (key == "scale") field = &scaleField;
+    else if (key == "moveStep") field = &moveStepField;
     else if (key == "moveX") field = &moveXField;
     else if (key == "moveY") field = &moveYField;
     else if (key == "moveZ") field = &moveZField;
@@ -2202,6 +2212,7 @@ void Station3DPanel::resized()
     fieldRow (rotYField);
     fieldRow (rotZField);
     fieldRow (scaleField);
+    fieldRow (moveStepField);
     fieldRow (moveXField);
     fieldRow (moveYField);
     moveZField.setBounds (area.removeFromTop (24));

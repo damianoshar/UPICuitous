@@ -24,7 +24,7 @@
 class Station3DPanel : public juce::Component
 {
 public:
-    static constexpr int minimumContentHeight = 1500;
+    static constexpr int minimumContentHeight = 1530;
     Station3DPanel();
 
     void setComposition (guerrero::Composition* composition, bool reopen = false);
@@ -238,12 +238,13 @@ private:
                                                   2, "deg"};
     compositionlab::ui::LabNumberField scaleField {"Scale", 0.01, 1000.0, 0.1,
                                                    3};
+    compositionlab::ui::LabNumberField moveStepField {"Move step", 0.01, 100000.0, 1.0, 2};
     compositionlab::ui::LabNumberField moveXField {"Move X", -100000.0, 100000.0,
-                                                   0.5, 2};
+                                                   1.0, 2};
     compositionlab::ui::LabNumberField moveYField {"Move Y", -100000.0, 100000.0,
-                                                   0.5, 2};
+                                                   1.0, 2};
     compositionlab::ui::LabNumberField moveZField {"Move Z", -100000.0, 100000.0,
-                                                   0.5, 2};
+                                                   1.0, 2};
 
     juce::Label extrasTitle;
     juce::TextButton goldenButton {"Golden"};
