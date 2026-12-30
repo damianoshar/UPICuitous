@@ -7996,6 +7996,22 @@ public:
             if (! exactGraceBeat || ! hiddenGraceDoesNotSnap)
                 std::cout << "FAIL vertical staff grace-note onset hit testing\n";
             ok = ok && exactGraceBeat && hiddenGraceDoesNotSnap;
+            view.setShowStaff (true);
+            view.setShowGraceNotes (false);
+            const auto staffOnset = [&] (int index, bool secondLayer, float offset)
+            {
+                hover (view.eventBounds (index, secondLayer).getCentre().translated (offset, 0.0f));
+                return view.verticalStaffBeat();
+            };
+            const bool exactStaffBeat = staffOnset (1, false, -3.0f) == time
+                && staffOnset (0, true, 3.0f) == time
+                && view.verticalStaffNotesAt (view.verticalStaffBeat())
+                    == Pitches {{56, true}, {64, false}, {73, true}, {92, false}};
+            view.setShowStaff (false);
+            view.setShowGraceNotes (true);
+            if (! exactStaffBeat)
+                std::cout << "FAIL vertical staff fractional notehead onset\n";
+            ok = ok && exactStaffBeat;
             ok = ok && view.verticalStaffNotesAt (RationalBeatTime (2, 1)) == Pitches {{64, false}};
             view.setShowSecondLayer (false);
             view.setShowGraceNotes (false);

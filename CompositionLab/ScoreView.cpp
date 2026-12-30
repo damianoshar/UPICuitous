@@ -1125,8 +1125,10 @@ guerrero::RationalBeatTime ScoreView::verticalStaffBeat() const
         const auto plot = plotArea();
         if (plot.contains (*plotPointer) || durationOverviewArea().contains (*plotPointer))
         {
-            // Grace glyphs sit beside their onset and have no sounding span.
-            if (showGraceNotes)
+            // Staff heads extend to both sides of their exact onset. Duration
+            // bars still track time continuously across the sounding span.
+            const bool overStaff = showStaff && plot.contains (*plotPointer);
+            if (showGraceNotes || overStaff)
             {
                 bool secondLayer = false;
                 int index = -1;
@@ -1134,7 +1136,7 @@ guerrero::RationalBeatTime ScoreView::verticalStaffBeat() const
                 {
                     const auto& events = secondLayer ? composition->secondLayer : composition->events;
                     const auto& event = events[(size_t) index];
-                    if (event.isGraceNote())
+                    if (event.isGraceNote() || (overStaff && event.pitch))
                         return event.startTime;
                 }
             }
