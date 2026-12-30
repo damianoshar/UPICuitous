@@ -1767,6 +1767,7 @@ guerrero::generator::GeneratorResult generateVisibleSpectrum (
 {
     using guerrero::generator::GeneratorParam;
     std::string wavelengths;
+    const bool useBands = params.at ("spectrumDynamics").boolean;
     for (const auto& line : selected)
     {
         char buffer[32];
@@ -1780,7 +1781,11 @@ guerrero::generator::GeneratorResult generateVisibleSpectrum (
         if (! wavelengths.empty())
             wavelengths += ',';
         wavelengths.append (buffer, converted.ptr);
+        if (useBands && line.relativeIntensity > 0)
+            wavelengths += ":" + std::to_string (line.relativeIntensity);
     }
+    if (useBands && ! selected.empty())
+        params["spectrumPeak"] = GeneratorParam::makeInteger (selected.front().sourcePeak);
     params["wavelengths"] = GeneratorParam::makeText (std::move (wavelengths));
     params["lowPitch"] = GeneratorParam::makeInteger (mapping.low);
     params["highPitch"] = GeneratorParam::makeInteger (mapping.high);
@@ -3787,7 +3792,7 @@ private:
 
     size_t bandFor (const Line& line) const
     {
-        return std::min (bands.size() - 1, (size_t) (fraction (line) * (float) bands.size()));
+        return (size_t) std::max (0, line.dynamicBand());
     }
 
     bool visible (const Line& line) const

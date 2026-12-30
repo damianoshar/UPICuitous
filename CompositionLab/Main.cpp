@@ -1356,7 +1356,7 @@ public:
             int presetCount = 0;
             int measuredCount = 0;
             int expandedCount = 0, expandedLines = 0;
-            bool catalogOk = true;
+            bool catalogOk = checkSpectrumDynamics();
             for (const auto& element : guerrero::generator::elementSpectra)
             {
                 const guerrero::generator::GeneratorParams params {
@@ -13177,6 +13177,50 @@ private:
         if (! ok)
             std::cout << "FAIL IFS drawn map coordinates (" << (replace ? "replace" : "append")
                       << "): " << rows.joinIntoString ("; ") << '\n';
+        return ok;
+    }
+
+    static bool checkSpectrumDynamics()
+    {
+        guerrero::Composition score;
+        auto panel = std::make_unique<GeneratorLabPanel>();
+        panel->setComposition (&score);
+        panel->selectGenerator ("spectra-to-pitch");
+        double heard = -1;
+        panel->onAuditionRequested = [&] (const guerrero::Composition& clip, auto, bool)
+        {
+            if (clip.events.size() == 1)
+                heard = clip.events.front().dynamics;
+            return juce::String();
+        };
+        auto* open = findLabButton (*panel, "Spectrum...");
+        if (! open || ! panel->setParameterBoolean ("spectrumDynamics", true))
+            return false;
+        open->onClick();
+        auto* dialog = dynamic_cast<juce::DialogWindow*> (juce::Component::getCurrentlyModalComponent());
+        if (! dialog)
+            return false;
+        auto& chart = *dialog->getContentComponent();
+        auto* soft = findLabButton (chart, "ppp");
+        auto* listen = findLabButton (chart, "Listen to line");
+        auto* send = findLabButton (chart, "Horizontal reading");
+        if (soft && listen && send)
+        {
+            soft->setToggleState (true, juce::sendNotificationSync);
+            listen->onClick();
+            send->onClick();
+        }
+        dialog->exitModalState (0);
+        const auto saved = guerrero::saveComposition (score);
+        auto loaded = guerrero::loadComposition (saved.text);
+        panel->setComposition (&loaded.composition);
+        const bool ok = heard == 0.15 && saved.success && loaded.success
+            && loaded.composition.events.size() == 1 && loaded.composition.events.front().dynamics == heard
+            && panel->replayPassageForTest (0) && panel->previewEvents()
+            && panel->previewEvents()->size() == 1 && panel->previewEvents()->front().dynamics == heard;
+        if (! ok)
+            std::cout << "FAIL filtered spectral dynamics in audition, transfer or replay " << heard
+                      << " " << panel->statusTextForTest() << '\n';
         return ok;
     }
 
