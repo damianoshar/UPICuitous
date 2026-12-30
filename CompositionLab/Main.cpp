@@ -4432,6 +4432,28 @@ public:
                 && collision.success && collision.fractalMatrix.cells[4 * 9 + 4].sourceClass == 4
                 && collision.fractalMatrix.cells[4 * 9 + 4].originMaterial == 17
                 && collision.material.events.front().materialId == 17;
+            params["fractalScoreModel"] = GeneratorParam::makeText ("0.25,0.5,17;0.75,0.5,17");
+            params["matrixReading"] = GeneratorParam::makeText ("top-down");
+            params["durationBeats"] = GeneratorParam::makeNumber (9);
+            const auto withGap = generator.generate (params, 1);
+            params["matrixSkipEmptyColumns"] = GeneratorParam::makeBoolean (true);
+            const auto compact = generator.generate (params, 1);
+            const auto compactReplay = generator.generate (compact.provenance.params, 1);
+            const bool compactOk = withGap.success && withGap.material.events.size() == 2
+                && withGap.material.events.front().startTime == RationalBeatTime (2)
+                && withGap.material.events.back().startTime == RationalBeatTime (6)
+                && compact.success && compact.material.events.size() == 1
+                && compact.material.events.front().startTime == RationalBeatTime (0)
+                && compact.material.events.front().duration == RationalBeatTime (9)
+                && compact.material.events.front().materialId == 17
+                && compact.fractalMatrix.cells[4 * 9 + 2].transferred
+                && compact.fractalMatrix.cells[4 * 9 + 6].transferred
+                && compactReplay.success && compactReplay.provenance.outputHash == compact.provenance.outputHash;
+            params["matrixReading"] = GeneratorParam::makeText ("rows");
+            const auto literal = generator.generate (params, 1);
+            if (! compactOk || ! literal.success || literal.provenance.outputHash != withGap.provenance.outputHash)
+                std::cout << "FAIL compact matrix columns, join or preserved row positions\n";
+            ok = ok && compactOk && literal.success && literal.provenance.outputHash == withGap.provenance.outputHash;
             std::cout << (ok ? "Fractal score model: chord capture, origin colours, orbit movement, settings reload and copy for paste"
                              : "FAIL Fractal score model import, interaction or transfer") << '\n';
             setApplicationReturnValue (ok ? 0 : 1);
