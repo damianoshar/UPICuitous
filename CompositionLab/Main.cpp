@@ -4469,6 +4469,24 @@ public:
             const auto limited = LSystemGenerator().generate (triadRecipe, 12345);
             chordVoicesOk = chordVoicesOk && limited.success && limited.material.events.size() == 1
                 && limited.material.events.front().voiceId == 1 && limited.material.events.front().chord.size() == 2;
+            auto rotatedRecipe = triadRecipe;
+            rotatedRecipe["globalRotateX"] = GeneratorParam::makeNumber (180);
+            const auto rotated = LSystemGenerator().generate (rotatedRecipe, 12345);
+            guerrero::Composition rotatedScore;
+            rotatedScore.events = rotated.material.events;
+            const auto savedTriad = guerrero::saveComposition (rotatedScore);
+            const auto loadedTriad = guerrero::loadComposition (savedTriad.text);
+            const auto& notesAfterLoad = loadedTriad.composition.events;
+            const bool rotationOk = rotated.success && savedTriad.success
+                && loadedTriad.success && notesAfterLoad.size() == 1 && notesAfterLoad[0].pitch
+                && notesAfterLoad[0].chord.size() == 2
+                && notesAfterLoad[0].pitch->value < notesAfterLoad[0].chord[0].value
+                && notesAfterLoad[0].chord[0].value < notesAfterLoad[0].chord[1].value
+                && notesAfterLoad[0].dynamics == triad.dynamics;
+            if (! rotationOk)
+                std::cout << "FAIL rotated score graft chord ordering or reload\n";
+            ok = ok && rotationOk;
+
             auto shortRecipe = triadRecipe;
             shortRecipe["durationBeats"] = GeneratorParam::makeNumber (0.001);
             const auto oneTickChord = LSystemGenerator().generate (shortRecipe, 12345);
