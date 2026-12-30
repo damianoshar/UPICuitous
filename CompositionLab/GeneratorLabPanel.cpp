@@ -3058,7 +3058,8 @@ public:
             saveCloud.setBounds (detailRow.removeFromRight (110).reduced (2, 1));
             station.setBounds (detailRow.removeFromRight (96).reduced (2, 1));
         }
-        transpose.setBounds (detailRow.removeFromRight (192).reduced (2, 1));
+        if (transpose.isVisible())
+            transpose.setBounds (detailRow.removeFromRight (192).reduced (2, 1));
         if (pitchRanges.isVisible())
             pitchRanges.setBounds (detailRow.removeFromRight (114).reduced (2, 1));
         if (chooseTerritories.isVisible())
