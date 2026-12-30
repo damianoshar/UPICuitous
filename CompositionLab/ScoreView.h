@@ -100,8 +100,9 @@ public:
     const IdRanges& scoreInstrumentFilter() const noexcept { return scoreInstrumentRanges; }
     void setSystemVoices (std::optional<std::vector<guerrero::VoiceId>> voices);
 
-    // 0..1 across the score's time range; negative hides the playhead.
-    void setPlayhead (double fraction) { playhead = fraction; repaint(); }
+    // Seconds since playback began. A negative value hides the playhead.
+    void setPlayheadSeconds (double seconds);
+    float playheadXForTest() const { return xForTime (playheadBeat); }
 
     struct RhythmAddress
     {
@@ -338,7 +339,13 @@ private:
     std::optional<guerrero::RationalBeatTime> verticalStaffPinnedBeat;
     std::unique_ptr<juce::DocumentWindow> verticalStaffWindow;
     std::optional<juce::Point<float>> plotPointer;
-    double playhead = -1.0;
+    struct PlaybackTempo
+    {
+        double beat, seconds, bpm;
+    };
+    std::vector<PlaybackTempo> playbackTempi;
+    void cachePlaybackTempi();
+    double playheadBeat = -1.0;
     std::optional<RhythmAddress> editCursor;
     // A zero count means two realised events disagreed about the beat's mesh.
     std::map<std::tuple<guerrero::VoiceId, std::uint32_t, std::uint32_t>, std::uint32_t> inferredMesh;

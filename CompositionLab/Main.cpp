@@ -8408,6 +8408,37 @@ public:
                 && source.getNextReadPosition() == 1
                 && block.getSample (0, 0) == 7.0f && block.getSample (1, 0) == 8.0f
                 && block.getSample (0, 1) == 1.0f && block.getSample (1, 1) == 2.0f;
+            guerrero::Composition score;
+            score.tempoMap = {{{4, 1}, 60.0}, {{0, 1}, 120.0}, {{4, 1}, 90.0}};
+            guerrero::MusicalEvent event;
+            event.id = 1;
+            event.startTime = {5, 1};
+            event.duration = {3, 1};
+            event.pitch = guerrero::QuarterTonePitch {72};
+            score.events.push_back (event);
+            ScoreView scoreView;
+            scoreView.setSize (640, 380);
+            scoreView.setComposition (&score);
+            scoreView.setShowDurationOverview (true);
+            scoreView.setPlayheadSeconds (guerrero::secondsAtBeat (score, 5.0));
+            const auto initialX = scoreView.playheadXForTest();
+            scoreView.zoomTime (0.75);
+            scoreView.panTime (0.1);
+            const auto movedX = scoreView.playheadXForTest();
+            const auto overview = scoreView.durationOverviewBoundsForTest().toNearestInt();
+            const auto snapshot = scoreView.createComponentSnapshot (scoreView.getLocalBounds());
+            const auto playheadColour = juce::Colour (0xffffa040);
+            const bool aligned = std::abs (initialX - movedX) > 1.0f
+                && std::abs (movedX - scoreView.eventBounds (0).getX()) < 0.01f
+                && (int) movedX >= overview.getX() && (int) movedX < overview.getRight()
+                && snapshot.getPixelAt ((int) movedX, overview.getY() + 2) == playheadColour
+                && snapshot.getPixelAt ((int) movedX, overview.getBottom() + 16) == playheadColour;
+            if (! aligned)
+                std::cout << "FAIL score playhead alignment after tempo changes, zoom and pan "
+                          << initialX << ' ' << movedX << ' ' << scoreView.eventBounds (0).getX()
+                          << " overview " << overview.toString()
+                          << '\n';
+            ok = ok && aligned;
             std::cout << (ok ? "playback: seek, cursor, silence at the end, reset and repeat"
                              : "FAIL the playback cursor")
                       << std::endl;

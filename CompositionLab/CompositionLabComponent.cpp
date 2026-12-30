@@ -952,7 +952,7 @@ CompositionLabComponent::CompositionLabComponent()
                 timeText (fraction * state.lengthSeconds) + " / "
                     + timeText (state.lengthSeconds),
                 juce::dontSendNotification);
-            scoreView.setPlayhead (fraction);
+            scoreView.setPlayheadSeconds (fraction * state.lengthSeconds);
             return;
         }
         if (playback == nullptr)
@@ -963,7 +963,7 @@ CompositionLabComponent::CompositionLabComponent()
             timeText (playheadSlider.getValue() * length) + " / "
                 + timeText (length),
             juce::dontSendNotification);
-        scoreView.setPlayhead (playheadSlider.getValue());
+        scoreView.setPlayheadSeconds (playheadSlider.getValue() * length);
     };
     addLab (playheadSlider);
     playheadLabel.setFont (juce::Font (juce::FontOptions (11.0f)));
@@ -2854,7 +2854,7 @@ void CompositionLabComponent::stopPlayback()
     playheadSlider.setValue (0.0, juce::dontSendNotification);
     playheadSlider.setEnabled (false);
     playheadLabel.setText ("0:00 / 0:00", juce::dontSendNotification);
-    scoreView.setPlayhead (-1.0);
+    scoreView.setPlayheadSeconds (-1.0);
     stopTimer();
 }
 
@@ -2875,7 +2875,7 @@ void CompositionLabComponent::updatePlayheadUi()
             playheadLabel.setText (
                 timeText (position) + " / " + timeText (length),
                 juce::dontSendNotification);
-            scoreView.setPlayhead (position / length);
+            scoreView.setPlayheadSeconds (position);
         }
         return;
     }
@@ -2890,7 +2890,7 @@ void CompositionLabComponent::updatePlayheadUi()
             juce::dontSendNotification);
         playheadLabel.setText (timeText (position) + " / " + timeText (length),
                                juce::dontSendNotification);
-        scoreView.setPlayhead (position / length);
+        scoreView.setPlayheadSeconds (position);
     }
 }
 

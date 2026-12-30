@@ -186,6 +186,7 @@ void ScoreView::setComposition (const guerrero::Composition* newComposition, boo
     hoveredEvent = -1;
     if (changed && ! keepView)
     {
+        playheadBeat = -1.0;
         treeFilter.clear();
         selection.clear();
         editCursor.reset();
@@ -198,11 +199,49 @@ void ScoreView::setComposition (const guerrero::Composition* newComposition, boo
         resetView();
     }
     cacheInferredMesh();
+    cachePlaybackTempi();
     cacheMonoDynamics();
     computeExtents();
     repaint();
     if (verticalStaffWindow)
         verticalStaffWindow->getContentComponent()->repaint();
+}
+
+void ScoreView::cachePlaybackTempi()
+{
+    playbackTempi = {{0.0, 0.0, 120.0}};
+    if (composition == nullptr)
+        return;
+    auto tempi = composition->tempoMap;
+    std::stable_sort (tempi.begin(), tempi.end(), [] (const auto& a, const auto& b)
+    {
+        return a.beatPosition < b.beatPosition;
+    });
+    for (const auto& marker : tempi)
+    {
+        if (! std::isfinite (marker.bpm) || marker.bpm <= 0.0)
+            continue;
+        const auto beat = marker.beatPosition.toDouble();
+        auto& previous = playbackTempi.back();
+        // Match secondsAtBeat in OfflineRender, including duplicate tempo markers.
+        if (beat <= previous.beat)
+            previous.bpm = marker.bpm;
+        else
+            playbackTempi.push_back ({beat, previous.seconds + (beat - previous.beat) * 60.0 / previous.bpm, marker.bpm});
+    }
+}
+
+void ScoreView::setPlayheadSeconds (double seconds)
+{
+    playheadBeat = -1.0;
+    if (std::isfinite (seconds) && seconds >= 0.0 && ! playbackTempi.empty())
+    {
+        const auto point = std::upper_bound (playbackTempi.begin(), playbackTempi.end(), seconds,
+            [] (double position, const PlaybackTempo& tempo) { return position < tempo.seconds; });
+        const auto& tempo = *std::prev (point);
+        playheadBeat = tempo.beat + (seconds - tempo.seconds) * tempo.bpm / 60.0;
+    }
+    repaint();
 }
 
 void ScoreView::setSystemVoices (std::optional<std::vector<guerrero::VoiceId>> listedVoices)
@@ -1487,10 +1526,12 @@ void ScoreView::drawDurationOverview (juce::Graphics& g, juce::Rectangle<float> 
     drawEvents (composition->events, false);
     if (showSecondLayer)
         drawEvents (composition->secondLayer, true);
-    if (playhead >= 0.0)
+    if (playheadBeat >= 0.0)
     {
         g.setColour (juce::Colour (0xffffa040));
-        const auto x = area.getX() + (float) juce::jlimit (0.0, 1.0, playhead) * area.getWidth();
+        const auto x = xForTime (playheadBeat);
+        if (x < area.getX() || x >= area.getRight())
+            return;
         g.drawVerticalLine ((int) x, area.getY(), area.getBottom());
     }
 }
@@ -2227,14 +2268,16 @@ void ScoreView::paint (juce::Graphics& g)
         }
     }
 
-    if (playhead >= 0.0)
+    if (playheadBeat >= 0.0)
     {
         const auto playheadArea = plotArea();
-        const float x = playheadArea.getX()
-            + (float) juce::jlimit (0.0, 1.0, playhead) * playheadArea.getWidth();
-        g.setColour (juce::Colour (0xffffa040));
-        g.drawVerticalLine ((int) x, playheadArea.getY(), playheadArea.getBottom());
-        g.fillRect (x - 3.0f, playheadArea.getY(), 6.0f, 5.0f);
+        const auto x = xForTime (playheadBeat);
+        if (x >= playheadArea.getX() && x < playheadArea.getRight())
+        {
+            g.setColour (juce::Colour (0xffffa040));
+            g.drawVerticalLine ((int) x, playheadArea.getY(), playheadArea.getBottom());
+            g.fillRect (x - 3.0f, playheadArea.getY(), 6.0f, 5.0f);
+        }
     }
 
     if (showSecondLayer)
