@@ -29,6 +29,7 @@ usage and exit with code 2.
 | `--first-measure-check` | None |
 | `--fractal-matrix-check` | None |
 | `--fractal-mosaic-check` | None |
+| `--fractal-score-model-check` | None |
 | `--generator-check` | None |
 | `--gesture-check` | None |
 | `--grace-check` | None |

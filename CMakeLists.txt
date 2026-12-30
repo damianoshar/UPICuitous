@@ -302,6 +302,7 @@ if (UPIC_BUILD_COMPOSITION_LAB AND GUERRERO_AVAILABLE)
         "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/ModulationPanel.h"
         "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/PlaybackEngine.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/PlaybackEngine.h"
+        "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/PointPathEditor.h"
         "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/RecentDocuments.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/RecentDocuments.h"
         "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/ReductionPanel.cpp"
