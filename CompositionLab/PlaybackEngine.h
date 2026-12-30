@@ -20,7 +20,7 @@ public:
     PlaybackBufferSource() = default;
 
     void setBuffer (std::shared_ptr<const std::vector<float>> samples,
-                    int channels, double sampleRate);
+                    int channels, double sampleRate, bool repeat = false);
     void reset();
 
     bool isFinished() const { return finished.load(); }
@@ -31,11 +31,12 @@ public:
     void setNextReadPosition (juce::int64 newPosition) override;
     juce::int64 getNextReadPosition() const override { return position; }
     juce::int64 getTotalLength() const override { return totalFrames; }
-    bool isLooping() const override { return false; }
+    bool isLooping() const override { return repeating; }
 
 private:
     std::shared_ptr<const std::vector<float>> data;
     int channelCount = 2;
+    bool repeating = false;
     juce::int64 totalFrames = 0;
     juce::int64 position = 0;
     std::atomic<bool> finished { false };
@@ -49,7 +50,8 @@ public:
 
     bool open();
     bool play (const guerrero::Composition& composition,
-               guerrero::OfflineRenderTimbre timbre = guerrero::OfflineRenderTimbre::Sine);
+               guerrero::OfflineRenderTimbre timbre = guerrero::OfflineRenderTimbre::Sine,
+               bool repeat = false);
     void stop();
 
     bool isPlaying() const;

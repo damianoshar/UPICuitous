@@ -440,7 +440,7 @@ static int checkLabWorkspace (const juce::String&)
         audition.events = { note };
         audition.events.front().duration = guerrero::RationalBeatTime (4, 1);
         const auto auditionError = labAudio.onAuditionRequested
-            ? labAudio.onAuditionRequested (audition, guerrero::OfflineRenderTimbre::Bands)
+            ? labAudio.onAuditionRequested (audition, guerrero::OfflineRenderTimbre::Bands, false)
             : juce::String ("Missing audition callback.");
         audio.clear();
         component.getNextAudioBlock (info);
@@ -448,14 +448,28 @@ static int checkLabWorkspace (const juce::String&)
             && std::abs (component.labPlaybackLengthForTest() - 2.5) < 0.001
             && audio.getMagnitude (0, 0, 256) > 0.0f && doc.revision() == auditionRevision;
         labAudio.stopPlayback();
+        bool repeatOk = labAudio.onAuditionRequested && labAudio.onSeekRequested
+            && labAudio.onAuditionRequested (audition, guerrero::OfflineRenderTimbre::Bands, true).isEmpty();
+        if (repeatOk)
+        {
+            labAudio.onSeekRequested (0.999);
+            audio.clear();
+            component.getNextAudioBlock (info);
+            const auto position = component.labPlaybackPositionForTest();
+            repeatOk = component.labPlaybackActiveForTest() && position > 0.0 && position < 0.01
+                && audio.getMagnitude (0, 128, 128) > 0.0f && doc.revision() == auditionRevision;
+        }
+        labAudio.stopPlayback();
+        repeatOk = repeatOk && ! component.labPlaybackActiveForTest();
         const bool noPrivateEngine = ! labAudio.isStandalonePlayback();
         std::cout << "audio: lab-playback=" << (labStarted ? "host" : "FAIL")
                   << " audible=" << (labAudible ? "yes" : "FAIL")
                   << " stopped=" << (labStopped ? "yes" : "FAIL")
                   << " audition=" << (auditionOk ? "host" : "FAIL")
+                  << " repeat=" << (repeatOk ? "wrapped" : "FAIL")
                   << " private-engine=" << (noPrivateEngine ? "no" : "FAIL")
                   << '\n';
-        ok = ok && labStarted && labAudible && labStopped && auditionOk && noPrivateEngine;
+        ok = ok && labStarted && labAudible && labStopped && auditionOk && repeatOk && noPrivateEngine;
 
         const auto projectedNotes = component.projectGuerreroEventsForTest();
         const auto treeSelected = lab.compositionTreeForTest().selectPathForTest (

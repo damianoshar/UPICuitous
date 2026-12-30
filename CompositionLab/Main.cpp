@@ -1390,11 +1390,13 @@ public:
             std::vector<float> auditionSamples;
             bool renderedAudition = false;
             int stops = 0;
+            bool heardRepeat = false;
             panel->onAuditionRequested = [&] (const guerrero::Composition& audition,
-                                               guerrero::OfflineRenderTimbre timbre)
+                                               guerrero::OfflineRenderTimbre timbre, bool repeat)
             {
                 heard = audition;
                 heardTimbre = timbre;
+                heardRepeat = repeat;
                 guerrero::OfflineRenderOptions options;
                 options.timbre = timbre;
                 auto rendered = guerrero::renderComposition (audition, options);
@@ -1576,6 +1578,18 @@ public:
                         && panel->previewHashForTest() == hydrogen;
 
                     auto& chart = *dialog->getContentComponent();
+                    auto* repeat = findLabButton (chart, "Repeat");
+                    if (repeat != nullptr)
+                    {
+                        chartOk = chartOk && ! heardRepeat && ! repeat->getToggleState();
+                        repeat->setToggleState (true, juce::sendNotificationSync);
+                        listen->onClick();
+                        chartOk = chartOk && heardRepeat && stop->isEnabled();
+                        repeat->setToggleState (false, juce::sendNotificationSync);
+                        chartOk = chartOk && ! stop->isEnabled();
+                    }
+                    else
+                        chartOk = false;
                     auto* listenToLine = findLabButton (chart, "Listen to line");
                     auto* previous = findLabButton (chart, "Previous line");
                     auto* next = findLabButton (chart, "Next line");
@@ -6764,7 +6778,7 @@ public:
                 && document.undoCount() == meshUndo;
             bool auditionedMesh = false, auditionPlaying = false;
             lab->setStandalonePlayback (false);
-            lab->onAuditionRequested = [&] (const Composition& audition, OfflineRenderTimbre)
+            lab->onAuditionRequested = [&] (const Composition& audition, OfflineRenderTimbre, bool)
             {
                 auditionedMesh = audition.events.front().duration == RationalBeatTime (17, 100)
                     && audition.secondLayer.back().startTime == RationalBeatTime (9, 2);
@@ -7972,7 +7986,14 @@ public:
             ok = ok && source.getNextReadPosition() == 0
                 && ! source.isFinished();
 
-            std::cout << (ok ? "playback: seek, cursor, silence at the end and reset"
+            source.setBuffer (samples, 2, 44100.0, true);
+            source.setNextReadPosition (3);
+            source.getNextAudioBlock (info);
+            ok = ok && source.isLooping() && ! source.isFinished()
+                && source.getNextReadPosition() == 1
+                && block.getSample (0, 0) == 7.0f && block.getSample (1, 0) == 8.0f
+                && block.getSample (0, 1) == 1.0f && block.getSample (1, 1) == 2.0f;
+            std::cout << (ok ? "playback: seek, cursor, silence at the end, reset and repeat"
                              : "FAIL the playback cursor")
                       << std::endl;
             if (! ok)

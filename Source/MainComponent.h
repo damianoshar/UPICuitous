@@ -99,6 +99,7 @@ struct LabPlaybackSnapshot : SnapshotBase
     int channels = 2;
     double sampleRate = 44100.0;
     std::uint64_t generation = 0;
+    bool repeat = false;
 };
 #endif
 
@@ -1666,7 +1667,8 @@ private:
     // which renders the shared composition offline and streams the buffer
     // through the host's audio callback.
     void startLabPlayback (const guerrero::Composition* audition = nullptr,
-                           guerrero::OfflineRenderTimbre timbre = guerrero::OfflineRenderTimbre::Sine);
+                           guerrero::OfflineRenderTimbre timbre = guerrero::OfflineRenderTimbre::Sine,
+                           bool repeat = false);
     void stopLabPlayback();
     void toggleLabPlayback();
     void seekLabPlayback (double fraction);

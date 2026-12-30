@@ -809,12 +809,12 @@ CompositionLabComponent::CompositionLabComponent()
     };
     generatorPanel.getSelectedScoreEvents = [this] { return selectedScoreEvents(); };
     generatorPanel.onAuditionRequested = [this] (const guerrero::Composition& audition,
-                                                 guerrero::OfflineRenderTimbre timbre)
+                                                 guerrero::OfflineRenderTimbre timbre, bool repeat)
     {
         stopPlayback();
         if (standalonePlayback)
-            return startStandalonePlayback (audition, timbre);
-        return onAuditionRequested != nullptr ? onAuditionRequested (audition, timbre)
+            return startStandalonePlayback (audition, timbre, repeat);
+        return onAuditionRequested != nullptr ? onAuditionRequested (audition, timbre, repeat)
                                               : juce::String ("Playback needs the shared host audio.");
     };
     generatorPanel.onAuditionStopped = [this] { stopPlayback(); };
@@ -2746,7 +2746,7 @@ void CompositionLabComponent::togglePlayback()
                 return;
             }
             const auto error = onAuditionRequested != nullptr
-                ? onAuditionRequested (*tupletMeshPreview, guerrero::OfflineRenderTimbre::Sine)
+                ? onAuditionRequested (*tupletMeshPreview, guerrero::OfflineRenderTimbre::Sine, false)
                 : juce::String ("Mesh audition needs the shared host audio.");
             if (error.isNotEmpty())
             {
@@ -2809,7 +2809,7 @@ void CompositionLabComponent::togglePlayback()
 }
 
 juce::String CompositionLabComponent::startStandalonePlayback (const guerrero::Composition& composition,
-                                                              guerrero::OfflineRenderTimbre timbre)
+                                                              guerrero::OfflineRenderTimbre timbre, bool repeat)
 {
     if (playback == nullptr)
     {
@@ -2822,7 +2822,7 @@ juce::String CompositionLabComponent::startStandalonePlayback (const guerrero::C
         }
     }
 
-    if (! playback->play (composition, timbre))
+    if (! playback->play (composition, timbre, repeat))
         return "Playback failed: " + playback->lastError();
     return {};
 }

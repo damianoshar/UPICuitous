@@ -2471,7 +2471,7 @@ public:
     using Line = guerrero::generator::SpectralLine;
     using PitchMapping = guerrero::generator::SpectrumPitchMapping;
     using Timbre = guerrero::OfflineRenderTimbre;
-    using PlayReading = std::function<juce::String (const std::vector<Line>&, const PitchMapping&, Timbre, bool)>;
+    using PlayReading = std::function<juce::String (const std::vector<Line>&, const PitchMapping&, Timbre, bool, bool)>;
     using SendReading = std::function<juce::String (const std::vector<Line>&, const PitchMapping&, const char*, bool, bool)>;
     using MapSelection = std::function<juce::String (const std::vector<Line>&, const PitchMapping&)>;
 
@@ -2597,6 +2597,10 @@ public:
         addAndMakeVisible (auditionLine);
         stopButton.setEnabled (false);
         stopButton.onClick = [this] { stopListening(); };
+        repeatAudition.setTooltip ("Repeat the spectrum or selected line until stopped.");
+        repeatAudition.onClick = [this] { stopListening(); };
+        repeatAudition.setEnabled (playVisible != nullptr);
+        addAndMakeVisible (repeatAudition);
         timbre.setTitle ("Audition sound");
         timbre.addItem ("Sine waves", 1);
         timbre.addItem ("Piano", 2);
@@ -2649,6 +2653,7 @@ public:
         listen.setBounds (audition.removeFromLeft (108).reduced (2, 0));
         stopButton.setBounds (audition.removeFromLeft (56).reduced (2, 0));
         timbre.setBounds (audition.removeFromLeft (130).reduced (2, 0));
+        repeatAudition.setBounds (audition.removeFromLeft (90).reduced (2, 0));
         auto lineAudition = area.removeFromBottom (28);
         previousLine.setBounds (lineAudition.removeFromLeft (100).reduced (2, 0));
         nextLine.setBounds (lineAudition.removeFromLeft (86).reduced (2, 0));
@@ -2896,7 +2901,8 @@ private:
             return;
         const auto id = timbre.getSelectedId();
         const auto sound = id == 2 ? Timbre::Piano : id == 3 ? Timbre::Bands : Timbre::Sine;
-        const auto error = playVisible (selected, pitchMapping(), sound, uniqueAudition.getToggleState());
+        const auto error = playVisible (selected, pitchMapping(), sound, uniqueAudition.getToggleState(),
+                                        repeatAudition.getToggleState());
         auditionStarted = error.isEmpty();
         stopButton.setEnabled (auditionStarted);
         sendStatus.setText (auditionStarted ? "Audition started." : error, juce::dontSendNotification);
@@ -3042,6 +3048,7 @@ private:
     juce::Label sendStatus;
     juce::TextButton listen {"Listen to"};
     juce::TextButton stopButton {"Stop"};
+    juce::ToggleButton repeatAudition {"Repeat"};
     juce::TextButton previousLine {"Previous line"};
     juce::TextButton nextLine {"Next line"};
     juce::TextButton listenToLine {"Listen to line"};
@@ -5257,7 +5264,7 @@ void GeneratorLabPanel::showSpectrumChart()
                                               static_cast<int> (params.at ("highPitch").integer),
                                               params.at ("spectrumContractor").number};
     auto play = [safe, params] (const auto& selected, const auto& pitchMapping,
-                                guerrero::OfflineRenderTimbre timbre, bool unique)
+                                guerrero::OfflineRenderTimbre timbre, bool unique, bool repeat)
     {
         if (safe == nullptr || ! safe->onAuditionRequested)
             return juce::String ("Playback is unavailable.");
@@ -5273,7 +5280,7 @@ void GeneratorLabPanel::showSpectrumChart()
         guerrero::Composition audition;
         audition.name = "Elements spectrum";
         audition.events = std::move (result.material.events);
-        return safe->onAuditionRequested (audition, timbre);
+        return safe->onAuditionRequested (audition, timbre, repeat);
     };
     auto stop = [safe]
     {
