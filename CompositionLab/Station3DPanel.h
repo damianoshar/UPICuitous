@@ -24,7 +24,7 @@
 class Station3DPanel : public juce::Component
 {
 public:
-    static constexpr int minimumContentHeight = 1530;
+    static constexpr int minimumContentHeight = 1555;
     Station3DPanel();
 
     void setComposition (guerrero::Composition* composition, bool reopen = false);
@@ -278,6 +278,7 @@ private:
     juce::ToggleButton joinChordsToggle {"Join coincident pitches"};
     juce::ToggleButton axesToggle {"Axes"};
     juce::ToggleButton gridToggle {"Grid"};
+    juce::ToggleButton projectPerspectiveToggle {"Perspective on transfer"};
 
     juce::TextButton importButton {"Import passage"};
     juce::TextButton importSelectionButton {"From score selection"};

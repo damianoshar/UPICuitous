@@ -6545,6 +6545,7 @@ public:
                  && polyWarningOk && polyCleanOk && handoff;
             ok = checkSavedStationWorkspace (composition) && ok;
             ok = checkStationChordProjection() && ok;
+            ok = checkStationPerspectiveTransfer() && ok;
 
             if (ok)
                 for (const auto& event : projected.events)
@@ -12230,6 +12231,65 @@ private:
                       << " workspace=" << workspace << " grid=" << snappedToGrid
                       << " grid reload=" << reloadedGrid << " empty grid=" << refusesEmptyGrid
                       << " selection capture=" << captured << '\n';
+        return ok;
+    }
+
+    static bool checkStationPerspectiveTransfer()
+    {
+        using namespace guerrero;
+        using namespace guerrero::station;
+        const std::vector<geometry::Point3> points {{1, 60, 0.2}, {3, 72, 0.8}};
+        const auto model = modelFromPoints (points);
+        const auto matches = [] (const auto& events, RationalBeatTime firstOnset)
+        {
+            return events.size() == 2 && events[0].startTime == firstOnset
+                && events[1].startTime == firstOnset + RationalBeatTime (3, 2)
+                && events[0].pitch == QuarterTonePitch {60} && events[1].pitch == QuarterTonePitch {69};
+        };
+        ProjectionOptions options;
+        options.compressOutOfRange = false;
+        const auto plain = projectBack (model, options);
+        options.perspective = 1.0;
+        const auto adjusted = projectBack (model, options);
+        const auto file = saveStationModel (model, &options);
+        StationModel reopenedModel;
+        std::optional<ProjectionOptions> reopenedOptions;
+        std::string error;
+        const bool roundTrip = plain.success && adjusted.success && matches (adjusted.events, {1, 1})
+            && plain.outputHash != adjusted.outputHash
+            && loadStationModel (file, reopenedModel, error, &reopenedOptions)
+            && reopenedOptions && reopenedOptions->perspective == 1.0
+            && reopenedModel.points.size() == 2 && reopenedModel.points[1].position.x == 3.0
+            && projectBack (reopenedModel, *reopenedOptions).outputHash == adjusted.outputHash;
+
+        upic::GuerreroDocument document;
+        document.setComposition (Composition {});
+        auto lab = std::make_unique<CompositionLabComponent>();
+        lab->setDocument (&document);
+        auto& station = lab->stationPanelForTest();
+        station.loadGeometryPoints (points, "Perspective transfer fixture");
+        const auto identity = document.identity();
+        const bool configured = station.setToggleForTest ("compress", false)
+            && station.setNumberForTest ("perspective", 1.0)
+            && station.setToggleForTest ("perspectiveTransfer", true);
+        const auto* preview = station.previewEvents();
+        const bool previewed = configured && preview != nullptr
+            && matches (*preview, {1, 1}) && document.identity() == identity;
+        const bool pasted = previewed && station.copyForPasteForTest() && lab->pasteScoreAtSlotForTest (2, 9)
+            && matches (document.composition().events, {2, 1});
+        station.sendToDocumentForTest();
+        const auto& score = document.composition();
+        const bool sent = score.events.size() == 4 && score.events.back().startTime == RationalBeatTime (5, 2)
+            && score.events.back().pitch == QuarterTonePitch {69};
+        const bool kept = station.keepWorkspaceForTest();
+        const auto saved = saveComposition (score);
+        const auto restored = saved.success ? loadComposition (saved.text) : CompositionLoadResult {};
+        const bool workspace = kept && restored.success && restored.composition.stationWorkspace != nullptr
+            && restored.composition.stationWorkspace->projection.perspective == 1.0
+            && restored.composition.stationWorkspace->source.points[1].position.x == 3.0;
+        const bool ok = roundTrip && previewed && pasted && sent && workspace;
+        std::cout << (ok ? "Station perspective transfer: preview, paste, send, file and workspace reload"
+                         : "FAIL Station perspective transfer") << '\n';
         return ok;
     }
 

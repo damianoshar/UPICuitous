@@ -307,6 +307,8 @@ Station3DPanel::Station3DPanel()
     {
         if (perspectiveViewToggle.getToggleState())
             view.setPerspective (perspectiveField.getValue());
+        if (! suppressCallbacks && hasModel && projectPerspectiveToggle.getToggleState())
+            requestPreview();
     };
     perspectiveField.onValidationError = [this] (const juce::String& message)
     {
@@ -375,6 +377,7 @@ Station3DPanel::Station3DPanel()
     addAndMakeVisible (compressToggle);
     addAndMakeVisible (scaleDurationsToggle);
     addAndMakeVisible (joinChordsToggle);
+    addAndMakeVisible (projectPerspectiveToggle);
     addAndMakeVisible (axesToggle);
     addAndMakeVisible (gridToggle);
     compressToggle.setToggleState (true, juce::dontSendNotification);
@@ -387,7 +390,8 @@ Station3DPanel::Station3DPanel()
             requestPreview();
     };
     joinChordsToggle.setTooltip ("Form chords from distinct pitches with matching onset, duration, voice, material and dynamics");
-    scaleDurationsToggle.onClick = joinChordsToggle.onClick = [this]
+    projectPerspectiveToggle.setTooltip ("Apply the perspective strength to score transfers while keeping the Station model intact");
+    scaleDurationsToggle.onClick = joinChordsToggle.onClick = projectPerspectiveToggle.onClick = [this]
     {
         if (! suppressCallbacks && hasModel)
             requestPreview();
@@ -1437,6 +1441,11 @@ bool Station3DPanel::commitProjectionFields (std::string& error)
             return false;
         }
     }
+    if (projectPerspectiveToggle.getToggleState() && ! perspectiveField.commit())
+    {
+        error = perspectiveField.getValidationError().toStdString();
+        return false;
+    }
     return true;
 }
 
@@ -1452,6 +1461,7 @@ Station3DPanel::projectionOptions() const
     options.scaleDurations = scaleDurationsToggle.getToggleState();
     options.joinCoincidentPitches = joinChordsToggle.getToggleState();
     options.onsetGridTicks = static_cast<std::uint32_t> (std::llround (onsetGridField.getValue()));
+    options.perspective = projectPerspectiveToggle.getToggleState() ? perspectiveField.getValue() : 0.0;
     return options;
 }
 
@@ -1592,6 +1602,13 @@ void Station3DPanel::setProjection (const guerrero::station::ProjectionOptions& 
     compressToggle.setToggleState (p.compressOutOfRange, juce::dontSendNotification);
     scaleDurationsToggle.setToggleState (p.scaleDurations, juce::dontSendNotification);
     joinChordsToggle.setToggleState (p.joinCoincidentPitches, juce::dontSendNotification);
+    projectPerspectiveToggle.setToggleState (p.perspective > 0.0, juce::dontSendNotification);
+    if (p.perspective > 0.0)
+    {
+        perspectiveField.setValue (p.perspective);
+        if (perspectiveViewToggle.getToggleState())
+            view.setPerspective (perspectiveField.getValue());
+    }
 }
 
 void Station3DPanel::restoreWorkspace()
@@ -2064,6 +2081,7 @@ bool Station3DPanel::setToggleForTest (const juce::String& key, bool value,
     else if (key == "axes") toggle = &axesToggle;
     else if (key == "grid") toggle = &gridToggle;
     else if (key == "perspectiveView") toggle = &perspectiveViewToggle;
+    else if (key == "perspectiveTransfer") toggle = &projectPerspectiveToggle;
     if (toggle == nullptr)
         return false;
     toggle->setToggleState (value, juce::dontSendNotification);
@@ -2323,6 +2341,7 @@ void Station3DPanel::resized()
     joinChordsToggle.setBounds (toggles.removeFromLeft (164));
     axesToggle.setBounds (toggles.removeFromLeft (70));
     gridToggle.setBounds (toggles.removeFromLeft (70));
+    projectPerspectiveToggle.setBounds (area.removeFromTop (22).removeFromLeft (172));
 
     area.removeFromTop (4);
     status.setBounds (area.removeFromBottom (34));
