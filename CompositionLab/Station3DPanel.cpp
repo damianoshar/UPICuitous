@@ -378,6 +378,7 @@ Station3DPanel::Station3DPanel()
     addAndMakeVisible (scaleDurationsToggle);
     addAndMakeVisible (joinChordsToggle);
     addAndMakeVisible (projectPerspectiveToggle);
+    addAndMakeVisible (oneTickDurationsToggle);
     addAndMakeVisible (axesToggle);
     addAndMakeVisible (gridToggle);
     compressToggle.setToggleState (true, juce::dontSendNotification);
@@ -393,6 +394,13 @@ Station3DPanel::Station3DPanel()
     projectPerspectiveToggle.setTooltip ("Apply the perspective strength to score transfers while keeping the Station model intact");
     scaleDurationsToggle.onClick = joinChordsToggle.onClick = projectPerspectiveToggle.onClick = [this]
     {
+        if (! suppressCallbacks && hasModel)
+            requestPreview();
+    };
+    oneTickDurationsToggle.setTooltip ("Give each projected note a duration of 1/960 beat and keep the projected onsets");
+    oneTickDurationsToggle.onClick = [this]
+    {
+        scaleDurationsToggle.setEnabled (! oneTickDurationsToggle.getToggleState());
         if (! suppressCallbacks && hasModel)
             requestPreview();
     };
@@ -1462,6 +1470,7 @@ Station3DPanel::projectionOptions() const
     options.joinCoincidentPitches = joinChordsToggle.getToggleState();
     options.onsetGridTicks = static_cast<std::uint32_t> (std::llround (onsetGridField.getValue()));
     options.perspective = projectPerspectiveToggle.getToggleState() ? perspectiveField.getValue() : 0.0;
+    options.oneTickDurations = oneTickDurationsToggle.getToggleState();
     return options;
 }
 
@@ -1603,6 +1612,8 @@ void Station3DPanel::setProjection (const guerrero::station::ProjectionOptions& 
     scaleDurationsToggle.setToggleState (p.scaleDurations, juce::dontSendNotification);
     joinChordsToggle.setToggleState (p.joinCoincidentPitches, juce::dontSendNotification);
     projectPerspectiveToggle.setToggleState (p.perspective > 0.0, juce::dontSendNotification);
+    oneTickDurationsToggle.setToggleState (p.oneTickDurations, juce::dontSendNotification);
+    scaleDurationsToggle.setEnabled (! p.oneTickDurations);
     if (p.perspective > 0.0)
     {
         perspectiveField.setValue (p.perspective);
@@ -2082,6 +2093,7 @@ bool Station3DPanel::setToggleForTest (const juce::String& key, bool value,
     else if (key == "grid") toggle = &gridToggle;
     else if (key == "perspectiveView") toggle = &perspectiveViewToggle;
     else if (key == "perspectiveTransfer") toggle = &projectPerspectiveToggle;
+    else if (key == "oneTickDurations") toggle = &oneTickDurationsToggle;
     if (toggle == nullptr)
         return false;
     toggle->setToggleState (value, juce::dontSendNotification);
@@ -2341,7 +2353,9 @@ void Station3DPanel::resized()
     joinChordsToggle.setBounds (toggles.removeFromLeft (164));
     axesToggle.setBounds (toggles.removeFromLeft (70));
     gridToggle.setBounds (toggles.removeFromLeft (70));
-    projectPerspectiveToggle.setBounds (area.removeFromTop (22).removeFromLeft (172));
+    toggles = area.removeFromTop (22);
+    projectPerspectiveToggle.setBounds (toggles.removeFromLeft (172));
+    oneTickDurationsToggle.setBounds (toggles.removeFromLeft (128));
 
     area.removeFromTop (4);
     status.setBounds (area.removeFromBottom (34));

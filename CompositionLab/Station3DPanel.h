@@ -279,6 +279,7 @@ private:
     juce::ToggleButton axesToggle {"Axes"};
     juce::ToggleButton gridToggle {"Grid"};
     juce::ToggleButton projectPerspectiveToggle {"Perspective on transfer"};
+    juce::ToggleButton oneTickDurationsToggle {"One-tick durations"};
 
     juce::TextButton importButton {"Import passage"};
     juce::TextButton importSelectionButton {"From score selection"};

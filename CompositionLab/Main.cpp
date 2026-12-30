@@ -6546,6 +6546,7 @@ public:
             ok = checkSavedStationWorkspace (composition) && ok;
             ok = checkStationChordProjection() && ok;
             ok = checkStationPerspectiveTransfer() && ok;
+            ok = checkStationOneTickTransfer() && ok;
 
             if (ok)
                 for (const auto& event : projected.events)
@@ -12290,6 +12291,60 @@ private:
         const bool ok = roundTrip && previewed && pasted && sent && workspace;
         std::cout << (ok ? "Station perspective transfer: preview, paste, send, file and workspace reload"
                          : "FAIL Station perspective transfer") << '\n';
+        return ok;
+    }
+
+    static bool checkStationOneTickTransfer()
+    {
+        using namespace guerrero;
+        using namespace guerrero::station;
+        const std::vector<geometry::Point3> points {{1.13, 60, 0.2}, {3.10, 72, 0.8}};
+        const auto model = modelFromPoints (points);
+        const RationalBeatTime oneTick (1, 960);
+        const auto matches = [&oneTick] (const auto& events, RationalBeatTime firstOnset)
+        {
+            return events.size() == 2 && events[0].startTime == firstOnset
+                && events[1].startTime == firstOnset + RationalBeatTime (7, 4)
+                && events[0].duration == oneTick && events[1].duration == oneTick;
+        };
+        ProjectionOptions options;
+        options.compressOutOfRange = false;
+        options.onsetGridTicks = 240;
+        const auto original = projectBack (model, options);
+        options.oneTickDurations = true;
+        const auto reduced = projectBack (model, options);
+        StationModel reopenedModel;
+        std::optional<ProjectionOptions> reopenedOptions;
+        std::string error;
+        const auto file = saveStationModel (model, &options);
+        const bool roundTrip = original.success && original.events.front().duration != oneTick
+            && reduced.success && matches (reduced.events, {5, 4})
+            && loadStationModel (file, reopenedModel, error, &reopenedOptions)
+            && reopenedOptions && reopenedOptions->oneTickDurations && reopenedOptions->onsetGridTicks == 240
+            && reopenedModel.points.size() == 2 && reopenedModel.points.front().duration != oneTick
+            && projectBack (reopenedModel, *reopenedOptions).outputHash == reduced.outputHash;
+
+        upic::GuerreroDocument document;
+        document.setComposition (Composition {});
+        auto lab = std::make_unique<CompositionLabComponent>();
+        lab->setDocument (&document);
+        auto& station = lab->stationPanelForTest();
+        station.loadGeometryPoints (points, "One-tick transfer fixture");
+        const bool configured = station.setToggleForTest ("compress", false)
+            && station.setNumberForTest ("onsetGridTicks", 240)
+            && station.setToggleForTest ("oneTickDurations", true);
+        const auto* preview = station.previewEvents();
+        const bool pasted = configured && preview != nullptr && matches (*preview, {5, 4})
+            && station.copyForPasteForTest() && lab->pasteScoreAtSlotForTest (2, 9)
+            && matches (document.composition().events, {2, 1});
+        const bool kept = station.keepWorkspaceForTest();
+        const auto saved = saveComposition (document.composition());
+        const auto restored = saved.success ? loadComposition (saved.text) : CompositionLoadResult {};
+        const bool workspace = kept && restored.success && restored.composition.stationWorkspace != nullptr
+            && restored.composition.stationWorkspace->projection.oneTickDurations;
+        const bool ok = roundTrip && pasted && workspace;
+        std::cout << (ok ? "Station one-tick transfer: onset gaps, preview, paste, file and workspace reload"
+                         : "FAIL Station one-tick transfer") << '\n';
         return ok;
     }
 
