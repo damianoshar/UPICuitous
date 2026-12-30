@@ -8009,8 +8009,14 @@ public:
             const auto root = view.eventBounds (0).getCentre();
             const auto other = view.eventBounds (1).getCentre();
             const auto chord = hover ({root.x, root.y + (other.y - root.y) * (17.0f / 8.0f)});
+            view.setCompletePitchInformation (false);
+            const auto firstPitch = hover (root);
+            view.setCompletePitchInformation (true);
+            const auto fullChord = view.eventReadoutForTest();
             const auto second = hover (view.eventBounds (0, true).getCentre());
             const bool inspectorOk = chord.contains ("Voice 1") && chord.contains ("Slot 1")
+                && chord.contains ("E3 Db-4") && fullChord.contains ("E3 Db-4")
+                && firstPitch.contains ("E3 (56)") && ! firstPitch.contains ("Db-4")
                 && chord.contains ("Chord (2)") && chord.contains ("Material 0")
                 && second.contains ("Voice 2") && second.contains ("Layer 2");
             if (! inspectorOk)

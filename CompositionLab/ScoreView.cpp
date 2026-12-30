@@ -1887,8 +1887,12 @@ juce::String ScoreView::eventText (const guerrero::MusicalEvent& event) const
           << " figu " << (int) address->subdivisions
           << " pos " << (int) address->subdivision + 1;
     }
-    for (const auto& pitch : displayedChordTones (event))
-        s << "  + " << noteName (pitch.value, event.prefersFlats()) << " (" << pitch.value << ")";
+    if (event.pitch && ! displayedChordTones (event).empty())
+    {
+        s << "  q.t. " << event.pitch->value;
+        for (const auto& pitch : displayedChordTones (event))
+            s << ", " << pitch.value;
+    }
     return s;
 }
 
@@ -1900,7 +1904,13 @@ juce::String ScoreView::eventSummary (const guerrero::MusicalEvent& event, bool 
         text << "  Slot " << juce::String (address->slot);
     if (event.isGraceNote())
         text << "  Grace";
-    if (event.pitch)
+    if (event.pitch && ! displayedChordTones (event).empty())
+    {
+        text << "  " << noteName (event.pitch->value, event.prefersFlats());
+        for (const auto& tone : displayedChordTones (event))
+            text << " " << noteName (tone.value, event.prefersFlats());
+    }
+    else if (event.pitch)
         text << "  " << noteName (event.pitch->value, event.prefersFlats()) << " (" << event.pitch->value << ")";
     else
         text << "  Rest";
@@ -2650,6 +2660,13 @@ void ScoreView::paint (juce::Graphics& g)
         appendDetail (eventText (*inspected));
     if (details.isNotEmpty())
     {
+        // Give long chords both rows before sacrificing any written pitches.
+        if (inspected != nullptr && ! displayedChordTones (*inspected).empty()
+            && juce::GlyphArrangement::getStringWidthInt (g.getCurrentFont(), text) * 0.75f > readoutText.getWidth())
+        {
+            g.drawFittedText (text, readoutText, juce::Justification::centredLeft, 2, 0.75f);
+            return;
+        }
         g.drawFittedText (text, readoutText.removeFromTop (readoutText.getHeight() / 2),
                           juce::Justification::centredLeft, 1, 0.75f);
         g.drawText (details, readoutText, juce::Justification::centredLeft, true);
