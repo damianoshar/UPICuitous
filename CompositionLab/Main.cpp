@@ -4057,6 +4057,18 @@ public:
             const auto limited = LSystemGenerator().generate (triadRecipe, 12345);
             chordVoicesOk = chordVoicesOk && limited.success && limited.material.events.size() == 1
                 && limited.material.events.front().voiceId == 1 && limited.material.events.front().chord.size() == 2;
+            auto shortRecipe = triadRecipe;
+            shortRecipe["durationBeats"] = GeneratorParam::makeNumber (0.001);
+            const auto oneTickChord = LSystemGenerator().generate (shortRecipe, 12345);
+            shortRecipe["axiom"] = GeneratorParam::makeText ("FFB");
+            const auto tooManySteps = LSystemGenerator().generate (shortRecipe, 12345);
+            const bool shortGraftOk = oneTickChord.success && oneTickChord.material.events.size() == 1
+                && oneTickChord.material.events.front().chord.size() == 2
+                && oneTickChord.material.events.front().duration == RationalBeatTime (1, 960)
+                && ! tooManySteps.success && tooManySteps.error.find ("too short") != std::string::npos;
+            if (! shortGraftOk)
+                std::cout << "FAIL single-tick chord graft or ordinary step duration limit\n";
+            chordVoicesOk = chordVoicesOk && shortGraftOk;
             triadRecipe["manualSeedPoints"] = GeneratorParam::makeText ("2,90");
             const auto seededChord = LSystemGenerator().generate (triadRecipe, 12345);
             chordVoicesOk = chordVoicesOk && seededChord.success && seededChord.material.events.size() == 1
