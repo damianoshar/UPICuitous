@@ -8895,6 +8895,30 @@ public:
                    && (*rotated)[1].pitch == guerrero::QuarterTonePitch::fromHz (220.0 * std::pow (2.0, 0.8125))
                    && std::abs ((*rotated)[1].dynamics - 0.425) < 1e-9,
                "cantor rotates each layer in the specified generation");
+        {
+            const auto savedHash = panel.previewHashForTest();
+            juce::TemporaryFile settings (".json");
+            auto restored = std::make_unique<GeneratorLabPanel>();
+            restored->selectGenerator ("cantor-set");
+            const auto* settingsButton = findLabButton (panel, juce::String (L"Settings\u2026"));
+            bool cantorSettingsOk = settingsButton != nullptr && settingsButton->isVisible()
+                && panel.saveGeneratorSettingsForTest (settings.getFile())
+                && restored->loadGeneratorSettingsForTest (settings.getFile())
+                && restored->previewHashForTest() == savedHash
+                && restored->getParameterListForTest ("cantorDynamicsInitiator")
+                    == juce::StringArray {"0,0.25", "1,1"};
+            const auto saved = settings.getFile().loadFileAsString();
+            auto invalid = juce::JSON::parse (saved);
+            if (auto* values = invalid["parameters"].getDynamicObject())
+                values->setProperty ("cantorDynamicsGenerator", "0,0;1,0");
+            else
+                cantorSettingsOk = false;
+            cantorSettingsOk = cantorSettingsOk && settings.getFile().replaceWithText (juce::JSON::toString (invalid))
+                && ! restored->loadGeneratorSettingsForTest (settings.getFile())
+                && restored->statusTextForTest().contains ("Dynamics curve")
+                && restored->previewHashForTest() == savedHash;
+            check (cantorSettingsOk, "cantor restores both saved curve layers and rejects a malformed dynamics curve");
+        }
         check (panel.setParameterText ("cantorRotations", "90")
                    && panel.statusTextForTest().contains ("0 or 180 degrees")
                    && panel.setParameterText ("cantorRotations", "0"),

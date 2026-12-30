@@ -4389,7 +4389,7 @@ void GeneratorLabPanel::rebuildForGenerator()
     mosaicButton.setVisible (selectedId() == "fractal-scape");
     matrixButton.setVisible (mosaicButton.isVisible());
     generatorSettingsButton.setVisible (mosaicButton.isVisible() || imageContours || brownian
-                                        || chaos);
+                                        || chaos || selectedId() == "cantor-set");
     showingMosaic = false;
     elementsButton.setVisible (selectedId() == "spectra-to-pitch");
     spectrumButton.setVisible (elementsButton.isVisible());
@@ -5011,7 +5011,7 @@ void GeneratorLabPanel::resized()
         area.removeFromTop (4);
     }
 
-    if (selectedId() == "chaos-game")
+    if (selectedId() == "chaos-game" || selectedId() == "cantor-set")
         generatorSettingsButton.setBounds (area.removeFromTop (28).removeFromLeft (122).reduced (0, 1));
 
     if (validateRulesButton.isVisible())
@@ -6669,7 +6669,7 @@ namespace
 size_t settingsSizeLimit (const std::string& id)
 {
     if (id == "l-system") return 4 * 1024 * 1024;
-    if (id == "fractal-scape") return 65536;
+    if (id == "fractal-scape" || id == "cantor-set") return 65536;
     if (id == "chaos-game") return 2 * 1024 * 1024;
     if (id == "brownian-3d") return guerrero::generator::kMaxBrownianModelBytes + 65536;
     if (id == "image-contours") return 4 * ((guerrero::image::kMaxPgmFileBytes + 2) / 3) + 65536;
@@ -6718,6 +6718,7 @@ void GeneratorLabPanel::chooseGeneratorSettingsFile (bool save, std::function<vo
 {
     const auto id = selectedId();
     const juce::String name = id == "l-system" ? "L-system"
+                            : id == "cantor-set" ? "Cantor"
                             : id == "image-contours" ? "image contour"
                             : id == "chaos-game" ? "Chaos Game"
                             : id == "brownian-3d" ? "3D Brownian" : "Fractal Scape";
@@ -6755,6 +6756,15 @@ bool GeneratorLabPanel::saveGeneratorSettings (const juce::File& file)
             return false;
         }
     const auto current = collectParams();
+    if (id == "cantor-set")
+    {
+        const auto candidate = registry.run (id, current, static_cast<std::uint64_t> (seedField.getValue()));
+        if (! candidate.success)
+        {
+            status.setText ("Settings not saved: " + juce::String (candidate.error), juce::dontSendNotification);
+            return false;
+        }
+    }
     auto params = encodeSettingsParameters (current);
     auto root = juce::var (new juce::DynamicObject());
     root.getDynamicObject()->setProperty ("format", juce::String (id));
@@ -6960,7 +6970,7 @@ bool GeneratorLabPanel::loadGeneratorSettings (const juce::File& file)
             path.text = source.getFullPathName().toStdString();
         }
     }
-    if (id == "image-contours" || id == "brownian-3d")
+    if (id == "image-contours" || id == "brownian-3d" || id == "cantor-set")
     {
         const auto candidate = registry.run (id, params, static_cast<std::uint64_t> ((juce::int64) seed));
         if (! candidate.success)
