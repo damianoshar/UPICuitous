@@ -431,6 +431,70 @@ private:
     juce::TextButton applyButton {"Apply"};
 };
 
+struct FractalModelSettings
+{
+    double shiftX = 0;
+    double shiftY = 0;
+    int steps = 0;
+    int durationBreaks = 0;
+    bool colourByOrigin = false;
+};
+
+class FractalModelEditor final : public juce::Component
+{
+public:
+    FractalModelEditor (FractalModelSettings settings, std::function<bool (FractalModelSettings)> apply)
+    {
+        shiftX.setValue (settings.shiftX);
+        shiftY.setValue (settings.shiftY);
+        steps.setValue (settings.steps);
+        durationBreaks.setValue (settings.durationBreaks);
+        colourByOrigin.setToggleState (settings.colourByOrigin, juce::dontSendNotification);
+        for (auto* field : {&shiftX, &shiftY, &steps, &durationBreaks})
+        {
+            field->setCaptionWidth (134);
+            addAndMakeVisible (*field);
+        }
+        addAndMakeVisible (colourByOrigin);
+        addAndMakeVisible (status);
+        addAndMakeVisible (applyButton);
+        applyButton.onClick = [this, apply = std::move (apply)]
+        {
+            if (! shiftX.commit() || ! shiftY.commit() || ! steps.commit() || ! durationBreaks.commit())
+                return;
+            const FractalModelSettings next {shiftX.getValue(), shiftY.getValue(), (int) steps.getValue(),
+                                             (int) durationBreaks.getValue(), colourByOrigin.getToggleState()};
+            if (! apply (next))
+            {
+                status.setText ("Could not update the score model.", juce::dontSendNotification);
+                return;
+            }
+            if (auto* dialog = findParentComponentOfClass<juce::DialogWindow>())
+                dialog->exitModalState (1);
+        };
+        setSize (350, 210);
+    }
+
+    void resized() override
+    {
+        auto area = getLocalBounds().reduced (8);
+        for (auto* field : {&shiftX, &shiftY, &steps, &durationBreaks})
+            field->setBounds (area.removeFromTop (28).reduced (2));
+        colourByOrigin.setBounds (area.removeFromTop (28));
+        status.setBounds (area.removeFromTop (24));
+        applyButton.setBounds (area.removeFromTop (28).removeFromRight (84));
+    }
+
+private:
+    compositionlab::ui::LabNumberField shiftX {"Shift model X", -6, 6, 0.1, 1};
+    compositionlab::ui::LabNumberField shiftY {"Shift model Y", -6, 6, 0.1, 1};
+    compositionlab::ui::LabNumberField steps {"Mandelbrot steps", 0, 32, 1};
+    compositionlab::ui::LabNumberField durationBreaks {"Breaks per duration", 0, 31, 1};
+    juce::ToggleButton colourByOrigin {"Colour by origin"};
+    juce::Label status;
+    juce::TextButton applyButton {"Apply"};
+};
+
 class FractalMatrixView final : public juce::Component
 {
 public:
@@ -461,6 +525,7 @@ public:
         double microintervalDepth = 1.0;
         int filamentMode = 1;
         int filamentColours = 8;
+        FractalModelSettings model;
     };
     static constexpr std::array<const char*, 4> scoreReadingModes {"points", "top-down", "bottom-up", "rows"};
     static constexpr std::array<const char*, 3> filamentModes {"off", "rgb", "unit"};
@@ -611,6 +676,31 @@ public:
         };
         addAndMakeVisible (sendToScore);
         addAndMakeVisible (fromScore);
+        addChildComponent (editModel);
+        editModel.onClick = [this]
+        {
+            const auto safe = juce::Component::SafePointer<FractalMatrixView> (this);
+            auto editor = std::make_unique<FractalModelEditor> (scoreReading.model,
+                [safe] (FractalModelSettings model)
+                {
+                    if (safe == nullptr || safe->view.mode != "score-model")
+                        return false;
+                    auto next = safe->scoreReading;
+                    next.model = model;
+                    if (! safe->update (safe->view, std::nullopt, std::nullopt, next))
+                        return false;
+                    safe->scoreReading = next;
+                    return true;
+                });
+            juce::DialogWindow::LaunchOptions options;
+            options.content.setOwned (editor.release());
+            options.dialogTitle = "Score model settings";
+            options.componentToCentreAround = this;
+            options.escapeKeyTriggersCloseButton = true;
+            options.useNativeTitleBar = true;
+            options.resizable = false;
+            options.launchAsync();
+        };
         fromScore.setEnabled (captureModel != nullptr);
         fromScore.setTooltip ("Import selected pitched onsets and chord tones into the work matrix");
         fromScore.onClick = [this, captureModel = std::move (captureModel)]
@@ -681,7 +771,7 @@ public:
         {
             const ScoreReading next {readingMode.getSelectedId(), skipColumns.getToggleState(), joinPitches.getToggleState(),
                                      contractPitch.getValue(), (int) shiftPitch.getValue(), microintervalDepth.getValue(),
-                                     filamentMode.getSelectedId(), (int) filamentColours.getValue()};
+                                     filamentMode.getSelectedId(), (int) filamentColours.getValue(), scoreReading.model};
             if (update (view, std::nullopt, std::nullopt, next))
                 scoreReading = next;
             else
@@ -886,6 +976,7 @@ public:
         copy.setBounds (lineActions.removeFromRight (104).reduced (2, 0));
         sendToScore.setBounds (lineActions.removeFromRight (94).reduced (2, 0));
         switchMatrix.setBounds (lineActions.reduced (2, 0));
+        editModel.setBounds (lineActions.reduced (2, 0));
         auto pitchActions = area.removeFromBottom (28);
         contractPitch.setBounds (pitchActions.removeFromLeft (153).reduced (2, 2));
         shiftPitch.setBounds (pitchActions.removeFromLeft (145).reduced (2, 2));
@@ -1241,6 +1332,7 @@ private:
         const bool inRange = std::abs (x) <= 2.0 && std::abs (y) <= 2.0;
         back.setEnabled (! history.empty());
         switchMatrix.setVisible (comparison.has_value() && areLinkedFractals (view.mode, comparison->viewport.mode));
+        editModel.setVisible (view.mode == "score-model");
         switchMatrix.setButtonText (view.mode == "julia" ? "Work on Mandelbrot" : "Work on Julia");
         iterationFilter.setEnabled (isPairedFractalMode (view.mode));
         const auto& range = iterationRanges[view.mode == "julia" ? 1 : 0];
@@ -1380,6 +1472,7 @@ private:
     juce::TextButton editBounds {"Bounds..."};
     juce::TextButton editColourFilter {"Colour filter..."};
     juce::TextButton fromScore {"From score"};
+    juce::TextButton editModel {"Model settings..."};
     juce::TextButton julia {"Julia at point"};
     juce::TextButton isolate {"Keep this class"};
     juce::TextButton unfilter {"Clear class filter"};
@@ -6080,7 +6173,10 @@ std::unique_ptr<juce::Component> GeneratorLabPanel::makeFractalMatrix()
             parameters.at ("matrixSkipEmptyColumns").boolean, parameters.at ("matrixJoinRepeats").boolean,
             parameters.at ("fractalContractY").number, (int) parameters.at ("fractalShiftY").integer,
             parameters.at ("fractalMicrointervalDepth").number,
-            choiceId ("filamentMode", FractalMatrixView::filamentModes), (int) parameters.at ("filamentColours").integer};
+            choiceId ("filamentMode", FractalMatrixView::filamentModes), (int) parameters.at ("filamentColours").integer,
+            {parameters.at ("fractalModelShiftX").number, parameters.at ("fractalModelShiftY").number,
+             (int) parameters.at ("fractalModelSteps").integer, (int) parameters.at ("fractalDurationBreaks").integer,
+             parameters.at ("fractalModelColourByOrigin").boolean}};
     };
     const auto initialScoreReading = readScoreReading (params);
     auto matrixView = std::make_unique<FractalMatrixView> (std::move (reading), std::move (initialView), initialScoreReading,
@@ -6107,7 +6203,7 @@ std::unique_ptr<juce::Component> GeneratorLabPanel::makeFractalMatrix()
             if (scoreReading->mode < 1 || scoreReading->mode > (int) choices.size()
                 || scoreReading->filamentMode < 1 || scoreReading->filamentMode > (int) filaments.size())
                 return Reading {};
-            const auto applyReading = [safe, &choices, &filaments] (const auto& settings)
+            const auto applyReading = [safe, &choices, &filaments, &next] (const auto& settings)
             {
                 safe->setParameterChoice ("matrixReading", choices[(size_t) settings.mode - 1], false);
                 safe->setParameterBoolean ("matrixSkipEmptyColumns", settings.skipEmptyColumns, false);
@@ -6117,6 +6213,14 @@ std::unique_ptr<juce::Component> GeneratorLabPanel::makeFractalMatrix()
                 safe->setParameterNumber ("fractalMicrointervalDepth", settings.microintervalDepth, false);
                 safe->setParameterChoice ("filamentMode", filaments[(size_t) settings.filamentMode - 1], false);
                 safe->setParameterNumber ("filamentColours", settings.filamentColours, false);
+                if (next.mode == "score-model")
+                {
+                    safe->setParameterNumber ("fractalModelShiftX", settings.model.shiftX, false);
+                    safe->setParameterNumber ("fractalModelShiftY", settings.model.shiftY, false);
+                    safe->setParameterNumber ("fractalModelSteps", settings.model.steps, false);
+                    safe->setParameterNumber ("fractalDurationBreaks", settings.model.durationBreaks, false);
+                    safe->setParameterBoolean ("fractalModelColourByOrigin", settings.model.colourByOrigin, false);
+                }
             };
             const auto previous = readScoreReading (safe->collectParams());
             applyReading (*scoreReading);

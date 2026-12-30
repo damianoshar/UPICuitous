@@ -4396,6 +4396,53 @@ public:
             if (! matrixImportOk)
                 std::cout << "FAIL score import directly into the Work matrix\n";
             ok = ok && matrixImportOk;
+            const auto updateModel = [&sourceMatrix] (double x, double y, int steps, int breaks, bool origin)
+            {
+                auto* settings = sourceMatrix != nullptr ? findLabButton (*sourceMatrix, "Model settings...") : nullptr;
+                if (settings == nullptr || ! settings->isVisible())
+                    return false;
+                settings->onClick();
+                auto* dialog = dynamic_cast<juce::DialogWindow*> (
+                    juce::ModalComponentManager::getInstance()->getModalComponent (0));
+                if (dialog == nullptr)
+                    return false;
+                auto& editor = *dialog->getContentComponent();
+                auto* apply = findLabButton (editor, "Apply");
+                auto* colour = findLabButton (editor, "Colour by origin");
+                int fields = 0;
+                for (auto* child : editor.getChildren())
+                    if (auto* field = dynamic_cast<compositionlab::ui::LabNumberField*> (child))
+                    {
+                        const auto caption = field->getCaption();
+                        if (caption == "Shift model X") field->setValue (x);
+                        else if (caption == "Shift model Y") field->setValue (y);
+                        else if (caption == "Mandelbrot steps") field->setValue (steps);
+                        else if (caption == "Breaks per duration") field->setValue (breaks);
+                        else continue;
+                        ++fields;
+                    }
+                if (apply != nullptr && colour != nullptr && fields == 4)
+                {
+                    colour->setToggleState (origin, juce::dontSendNotification);
+                    apply->onClick();
+                    if (! dialog->isCurrentlyModal())
+                        return true;
+                }
+                dialog->exitModalState (0);
+                return false;
+            };
+            const auto originalModelHash = panel.previewHashForTest();
+            bool modelControlsOk = matrixImportOk && updateModel (0.1, 0.2, 0, 1, false);
+            const auto* changed = panel.previewEvents();
+            modelControlsOk = modelControlsOk && changed != nullptr && changed->size() == 2
+                && changed->front().materialId == 0 && panel.previewHashForTest() != originalModelHash
+                && updateModel (6, 0, 1, 0, true)
+                && panel.getParameterNumberForTest ("fractalModelSteps") == 1
+                && panel.previewEvents() == nullptr
+                && updateModel (0, 0, 0, 0, true) && panel.previewHashForTest() == originalModelHash;
+            if (! modelControlsOk)
+                std::cout << "FAIL Work matrix model settings, empty view or restore\n";
+            ok = ok && modelControlsOk;
             sourceMatrix.reset();
             juce::TemporaryFile recipe (".json");
             auto restored = std::make_unique<GeneratorLabPanel>();
