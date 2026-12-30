@@ -8011,7 +8011,34 @@ public:
             };
             const auto root = view.eventBounds (0).getCentre();
             const auto other = view.eventBounds (1).getCentre();
+            view.setShowPointerPitch (true);
             const auto chord = hover ({root.x, root.y + (other.y - root.y) * (17.0f / 8.0f)});
+            const auto flatPitch = view.pointerPitchText();
+            bool pointerOk = flatPitch.startsWith ("Db-4   73 q.t.") && flatPitch.endsWith (" Hz");
+            view.setShowStaff (true);
+            const auto staffRoot = view.eventBounds (0).getCentre();
+            // E3 to written D4 spans six diatonic steps at five pixels each.
+            hover (staffRoot.translated (0, -30));
+            pointerOk = pointerOk && view.pointerPitchText() == flatPitch;
+            view.setCompletePitchInformation (false);
+            pointerOk = pointerOk && view.pointerPitchText().isEmpty();
+            view.setCompletePitchInformation (true);
+            pointerOk = pointerOk && view.pointerPitchText() == flatPitch;
+            hover (view.eventBounds (0, true).getCentre());
+            pointerOk = pointerOk && view.pointerPitchText().contains ("92 q.t.");
+            view.setShowSecondLayer (false);
+            pointerOk = pointerOk && view.pointerPitchText().isEmpty();
+            view.setShowSecondLayer (true);
+            hover (view.eventBounds (2).getCentre());
+            pointerOk = pointerOk && view.pointerPitchText().contains ("82 q.t.");
+            view.setShowGraceNotes (false);
+            pointerOk = pointerOk && view.pointerPitchText().isEmpty();
+            view.setShowGraceNotes (true);
+            view.setShowStaff (false);
+            view.setShowPointerPitch (false);
+            if (! pointerOk)
+                std::cout << "FAIL pointer spelling, staff chord, second layer or grace note " << flatPitch << '\n';
+            ok = ok && pointerOk;
             view.setCompletePitchInformation (false);
             const auto firstPitch = hover (root);
             view.setCompletePitchInformation (true);

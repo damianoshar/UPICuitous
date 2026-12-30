@@ -34,7 +34,7 @@ public:
         return previewEvents != nullptr ? (int) previewEvents->size() : 0;
     }
 
-    void setShowPitch (bool on)       { showPitch = on; repaint(); }
+    void setShowPitch (bool on)       { showPitch = on; refreshHoveredEvent(); }
     void setShowDurationOverview (bool on) { showDurationOverview = on; repaint(); }
     bool showsDurationOverview() const noexcept { return showDurationOverview; }
     juce::Rectangle<float> durationOverviewBoundsForTest() const { return durationOverviewArea(); }
@@ -55,12 +55,12 @@ public:
     void setShowTechniques (bool on)  { showTechniques = on; repaint(); }
     void setShowArticulations (bool on) { showArticulations = on; repaint(); }
     void setShowTuplets (bool on)     { showTuplets = on; repaint(); }
-    void setShowStaff (bool on)       { showStaff = on; repaint(); }
+    void setShowStaff (bool on)       { showStaff = on; refreshHoveredEvent(); }
     void setShowVerticalStaff (bool on);
     void showVerticalStaffWindow();
     void setPlotTint (std::optional<juce::Colour> tint);
     std::optional<juce::Colour> getPlotTint() const noexcept { return plotTint; }
-    void setBassClef (bool on) { bassClef = on; repaint(); }
+    void setBassClef (bool on) { bassClef = on; refreshHoveredEvent(); }
     void setShowSegments (bool on)    { showSegments = on; repaint(); }
     void setShowSecondLayer (bool on);
     void setShowArticulationPhrases (bool on) { showArticulationPhrases = on; repaint(); }

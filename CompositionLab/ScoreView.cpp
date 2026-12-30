@@ -1390,15 +1390,47 @@ float ScoreView::yForPitch (int quarterTone) const
 
 juce::String ScoreView::pointerPitchText() const
 {
-    if (! showPointerPitch || ! showPitch || showStaff || composition == nullptr || ! plotPointer)
+    if (! showPointerPitch || (! showPitch && ! showStaff) || composition == nullptr || ! plotPointer)
         return {};
     const auto plot = plotArea();
     if (! plot.contains (*plotPointer))
         return {};
+    // A selected event is not a pointer hit. Use only the hovered layer.
+    const auto& events = hoveredSecondLayer ? composition->secondLayer : composition->events;
+    const auto* hit = hoveredEvent >= 0 && (size_t) hoveredEvent < events.size()
+        && eventIsVisible (events[(size_t) hoveredEvent], hoveredSecondLayer)
+        ? &events[(size_t) hoveredEvent] : nullptr;
+    if (showStaff)
+    {
+        if (hit == nullptr || ! hit->pitch)
+            return {};
+        const auto bounds = eventRect (*hit);
+        if (bounds.isEmpty() || std::abs (plotPointer->x - bounds.getCentreX()) > bounds.getWidth() / 2 + 1)
+            return {};
+        float nearest = 4.0f;
+        juce::StringArray names;
+        const auto consider = [&] (guerrero::QuarterTonePitch pitch)
+        {
+            const auto distance = std::abs (staffY (pitch.value, (int) hit->voiceId, hit->prefersFlats()) - plotPointer->y);
+            if (distance > nearest)
+                return;
+            if (distance < nearest)
+                names.clear();
+            nearest = distance;
+            names.add (pitchInformation (pitch, hit->prefersFlats()));
+        };
+        consider (*hit->pitch);
+        for (const auto pitch : displayedChordTones (*hit))
+            consider (pitch);
+        return names.joinIntoString (" / ");
+    }
     const double position = viewPitchOffset
         + (plot.getBottom() - plotPointer->y) / (plot.getHeight() * viewPitchZoom);
     const int value = pitchLo + juce::roundToInt (position * std::max (1, pitchHi - pitchLo));
-    return pitchInformation ({value}, false);
+    const bool preferFlats = hit && hit->pitch && hit->prefersFlats()
+        && (hit->pitch->value == value || std::any_of (displayedChordTones (*hit).begin(),
+            displayedChordTones (*hit).end(), [value] (const auto& pitch) { return pitch.value == value; }));
+    return pitchInformation ({value}, preferFlats);
 }
 
 ScoreView::TupletGuides ScoreView::visibleTupletGuides() const
@@ -2647,7 +2679,8 @@ void ScoreView::paint (juce::Graphics& g)
                + juce::String ((int) voices.size()) + " voices, "
                + juce::String ((int) measureStarts.size()) + " measures";
     auto readoutText = readout.reduced (4.0f, 0.0f).toNearestInt();
-    auto details = pointerTimeText();
+    const auto pointerPitch = pointerPitchText();
+    auto details = pointerPitch;
     const auto appendDetail = [&details] (const juce::String& value)
     {
         if (value.isEmpty())
@@ -2656,14 +2689,14 @@ void ScoreView::paint (juce::Graphics& g)
             details << "   |   ";
         details << value;
     };
+    appendDetail (pointerTimeText());
     appendDetail (pointerTupletText (tupletGuides));
-    appendDetail (pointerPitchText());
     if (inspected != nullptr)
         appendDetail (eventText (*inspected));
     if (details.isNotEmpty())
     {
         // Give long chords both rows before sacrificing any written pitches.
-        if (inspected != nullptr && ! displayedChordTones (*inspected).empty()
+        if (pointerPitch.isEmpty() && inspected != nullptr && ! displayedChordTones (*inspected).empty()
             && juce::GlyphArrangement::getStringWidthInt (g.getCurrentFont(), text) * 0.75f > readoutText.getWidth())
         {
             g.drawFittedText (text, readoutText, juce::Justification::centredLeft, 2, 0.75f);
