@@ -5560,29 +5560,64 @@ public:
             const auto preserved = count();
             ok = ok && panel->setParameterChoice ("fractalArea", "exclude")
                  && preserved > 0 && count() > 0 && count() + preserved == unitCount
-                 && panel->setParameterChoice ("fractalArea", "all")
-                 && panel->addToMosaicForTest()
+                 && panel->setParameterChoice ("fractalArea", "preserve");
+            auto mandelbrotMatrix = panel->makeFractalMatrixForTest();
+            auto* addTile = mandelbrotMatrix != nullptr ? findLabButton (*mandelbrotMatrix, "Add to mosaic") : nullptr;
+            auto* emptyMosaic = mandelbrotMatrix != nullptr ? findLabButton (*mandelbrotMatrix, "See mosaic") : nullptr;
+            ok = ok && addTile != nullptr && addTile->isEnabled()
+                && emptyMosaic != nullptr && ! emptyMosaic->isEnabled();
+            if (ok)
+            {
+                addTile->onClick();
+                ok = emptyMosaic->isEnabled();
+            }
+            mandelbrotMatrix.reset();
+            ok = ok && panel->setParameterChoice ("fractalArea", "all")
                  && panel->setParameterChoice ("mode", "julia")
                  && panel->setParameterChoice ("filamentMode", "off")
                  && panel->setParameterNumber ("startBeat", 8);
             const auto* julia = panel->previewEvents();
             const auto juliaCount = julia == nullptr ? 0u : julia->size();
-            ok = ok && juliaCount > 0 && panel->addToMosaicForTest (27)
-                 && panel->seeMosaicForTest() && score.events.empty();
+            auto juliaMatrix = panel->makeFractalMatrixForTest();
+            auto* addColour = juliaMatrix != nullptr ? findLabButton (*juliaMatrix, "Add with colour") : nullptr;
+            auto* see = juliaMatrix != nullptr ? findLabButton (*juliaMatrix, "See mosaic") : nullptr;
+            auto* clear = juliaMatrix != nullptr ? findLabButton (*juliaMatrix, "Delete mosaic") : nullptr;
+            compositionlab::ui::LabNumberField* material = nullptr;
+            if (juliaMatrix != nullptr)
+                for (auto* child : juliaMatrix->getChildren())
+                    if (auto* field = dynamic_cast<compositionlab::ui::LabNumberField*> (child);
+                        field != nullptr && field->getCaption() == "ID")
+                        material = field;
+            ok = ok && juliaCount > 0 && addColour != nullptr && addColour->isEnabled()
+                && material != nullptr && see != nullptr && see->isEnabled() && clear != nullptr && clear->isEnabled();
+            if (ok)
+            {
+                material->setValue (27);
+                addColour->onClick();
+                see->onClick();
+                ok = score.events.empty();
+            }
             const auto* mosaic = panel->previewEvents();
-            ok = ok && mosaic != nullptr && mosaic->size() == unitCount + juliaCount
-                 && std::all_of (mosaic->begin(), mosaic->begin() + unitCount, [] (const auto& event)
+            ok = ok && mosaic != nullptr && mosaic->size() == preserved + juliaCount
+                 && std::all_of (mosaic->begin(), mosaic->begin() + preserved, [] (const auto& event)
                                 { return event.materialId == 0 && event.startTime < RationalBeatTime (8, 1); })
-                 && std::all_of (mosaic->begin() + unitCount, mosaic->end(), [] (const auto& event)
+                 && std::all_of (mosaic->begin() + preserved, mosaic->end(), [] (const auto& event)
                                 { return event.materialId == 27 && event.startTime >= RationalBeatTime (8, 1); });
             panel->sendToDocumentForTest();
             const auto saved = guerrero::saveComposition (score);
             const auto reloaded = saved.success ? guerrero::loadComposition (saved.text)
                                                 : guerrero::CompositionLoadResult{};
-            ok = ok && reloaded.success && reloaded.composition.events.size() == unitCount + juliaCount;
-            panel->clearMosaicForTest();
-            ok = ok && ! panel->seeMosaicForTest() && score.events.size() == unitCount + juliaCount;
-            std::cout << (ok ? "Fractal Scape: filament modes, palette, area, mosaic colour, transfer and reload"
+            ok = ok && reloaded.success && reloaded.composition.events.size() == preserved + juliaCount
+                && reloaded.composition.generatorPassages.size() == 2
+                && reloaded.composition.generatorPassages[0].recipe.params.at ("mode").text == "mandelbrot"
+                && reloaded.composition.generatorPassages[0].recipe.params.at ("fractalArea").text == "preserve"
+                && reloaded.composition.generatorPassages[1].recipe.params.at ("mode").text == "julia"
+                && reloaded.composition.generatorPassages[1].materialOverride == guerrero::MaterialId {27};
+            if (clear != nullptr)
+                clear->onClick();
+            ok = ok && ! see->isEnabled() && ! clear->isEnabled()
+                && ! panel->seeMosaicForTest() && score.events.size() == preserved + juliaCount;
+            std::cout << (ok ? "Fractal Scape: filament modes, palette, area, Work matrix mosaic, transfer and reload"
                              : "FAIL Fractal Scape filament or mosaic workflow") << '\n';
             setApplicationReturnValue (ok ? 0 : 1);
             quit();

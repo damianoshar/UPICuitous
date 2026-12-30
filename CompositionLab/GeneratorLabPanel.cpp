@@ -361,6 +361,13 @@ public:
     using Matrix = guerrero::generator::FractalWorkMatrix;
     using Events = std::vector<guerrero::MusicalEvent>;
     using Recipe = guerrero::generator::GeneratorProvenance;
+    struct MosaicActions
+    {
+        std::function<juce::String (const Events&, const Recipe&, std::optional<guerrero::MaterialId>)> add;
+        std::function<bool()> hasTiles;
+        std::function<bool()> see;
+        std::function<void()> clear;
+    };
     struct Reading
     {
         Matrix matrix;
@@ -387,13 +394,15 @@ public:
                        std::array<FractalIterationRange, 2> filters, int material,
                        std::function<void (const guerrero::generator::GeneratedMaterial&)> openCloud,
                        int scanOrder, std::function<void (int)> rememberScanOrder,
-                       std::function<juce::String (const Events&, const Recipe&)> send)
+                       std::function<juce::String (const Events&, const Recipe&)> send,
+                       MosaicActions mosaicActions)
         : matrix (std::move (initial.matrix)), comparison (std::move (companion)),
           comparisonVisible (comparison.has_value()), events (std::move (initial.events)),
           recipe (std::move (initial.recipe)),
           view (std::move (viewport)), rebuild (std::move (redraw)), stage (std::move (copyReading)),
           remember (std::move (rememberCompanion)), iterationRanges (filters),
-          fallbackMaterial (material), openInStation (std::move (openCloud)), scoreReading (initialScoreReading)
+          fallbackMaterial (material), openInStation (std::move (openCloud)), scoreReading (initialScoreReading),
+          mosaic (std::move (mosaicActions))
     {
         for (auto* button : {&back, &zoom, &julia, &isolate, &unfilter, &preserve, &exclude, &clearArea, &togglePalette})
             addAndMakeVisible (*button);
@@ -503,6 +512,35 @@ public:
                 dialog->exitModalState (1);
         };
         addAndMakeVisible (sendToScore);
+        const auto addTile = [this] (std::optional<guerrero::MaterialId> colour)
+        {
+            if (events.empty())
+                return;
+            const auto error = mosaic.add (events, recipe, colour);
+            updateControls();
+            details.setText (error.isEmpty() ? "Added " + juce::String ((int) events.size()) + " events to the mosaic."
+                                             : error, juce::dontSendNotification);
+        };
+        addToMosaic.onClick = [addTile] { addTile (std::nullopt); };
+        addColouredTile.onClick = [this, addTile] { addTile ((guerrero::MaterialId) mosaicColour.getValue()); };
+        viewMosaic.onClick = [this]
+        {
+            if (mosaic.see())
+                if (auto* dialog = findParentComponentOfClass<juce::DialogWindow>())
+                    dialog->exitModalState (1);
+        };
+        deleteMosaic.onClick = [this]
+        {
+            mosaic.clear();
+            updateControls();
+            details.setText ("Mosaic deleted.", juce::dontSendNotification);
+        };
+        for (auto* button : {&addToMosaic, &addColouredTile, &viewMosaic, &deleteMosaic})
+            addAndMakeVisible (*button);
+        mosaicColour.setValue (1);
+        mosaicColour.setCaptionWidth (23);
+        mosaicColour.setTooltip ("Material ID for Add with colour");
+        addAndMakeVisible (mosaicColour);
         readingMode.setTitle ("Matrix reading");
         readingMode.addItemList ({"Direct points", "Top down into voices", "Bottom up into voices", "Rows into voices"}, 1);
         const auto showReading = [this]
@@ -694,6 +732,12 @@ public:
         saveCloud.setBounds (cloudActions.removeFromRight (100).reduced (2, 0));
         station.setBounds (cloudActions.removeFromRight (82).reduced (2, 0));
         cloudOrder.setBounds (cloudActions.reduced (2, 0));
+        auto mosaicRow = area.removeFromBottom (28);
+        addToMosaic.setBounds (mosaicRow.removeFromLeft (108).reduced (2, 0));
+        addColouredTile.setBounds (mosaicRow.removeFromLeft (110).reduced (2, 0));
+        mosaicColour.setBounds (mosaicRow.removeFromLeft (109).reduced (2, 2));
+        viewMosaic.setBounds (mosaicRow.removeFromLeft (83).reduced (2, 0));
+        deleteMosaic.setBounds (mosaicRow.reduced (2, 0));
         auto readingActions = area.removeFromBottom (28);
         readingMode.setBounds (readingActions.removeFromLeft (168).reduced (2, 0));
         skipColumns.setBounds (readingActions.removeFromLeft (156).reduced (2, 0));
@@ -1090,6 +1134,12 @@ private:
         clearLines.setEnabled (! view.exclusionLines.isEmpty());
         copy.setEnabled (stage && ! events.empty());
         sendToScore.setEnabled (canSend && ! events.empty());
+        addToMosaic.setEnabled (! events.empty());
+        addColouredTile.setEnabled (! events.empty());
+        mosaicColour.setFieldEnabled (! events.empty());
+        const bool hasTiles = mosaic.hasTiles();
+        viewMosaic.setEnabled (hasTiles);
+        deleteMosaic.setEnabled (hasTiles);
         const bool hasCloud = std::any_of (matrix.cells.begin(), matrix.cells.end(),
             [] (const auto& sample) { return sample.transferred; });
         station.setEnabled (openInStation && hasCloud);
@@ -1149,6 +1199,12 @@ private:
     compositionlab::ui::LabNumberField contractPitch {"Contract Y", 0, 1, 0.01, 2};
     compositionlab::ui::LabNumberField shiftPitch {"Shift Y", -127, 127, 1};
     compositionlab::ui::LabNumberField microintervalDepth {"Microinterval depth", 0, 1, 0.01, 2};
+    MosaicActions mosaic;
+    juce::TextButton addToMosaic {"Add to mosaic"};
+    juce::TextButton addColouredTile {"Add with colour"};
+    compositionlab::ui::LabNumberField mosaicColour {"ID", 0, 255, 1};
+    juce::TextButton viewMosaic {"See mosaic"};
+    juce::TextButton deleteMosaic {"Delete mosaic"};
     std::vector<HistoryEntry> history;
     juce::Point<int> dragEnd {-1, -1};
     juce::Point<int> selected {-1, -1};
@@ -5873,8 +5929,22 @@ std::unique_ptr<juce::Component> GeneratorLabPanel::makeFractalMatrix()
         {
             if (safe != nullptr)
                 safe->fractalCloudScanOrder = order;
-        }, std::move (send));
-    matrixView->setSize (530, 538);
+        }, std::move (send), FractalMatrixView::MosaicActions {
+            [safe] (const auto& events, const auto& recipe, auto colour)
+            {
+                if (safe == nullptr || safe->selectedId() != "fractal-scape")
+                    return juce::String ("Reopen the matrix from Fractal Scape.");
+                return safe->appendMosaicTile (events, recipe, colour);
+            },
+            [safe] { return safe != nullptr && ! safe->mosaic.events.empty(); },
+            [safe] { return safe != nullptr && safe->seeMosaic(); },
+            [safe]
+            {
+                if (safe != nullptr && safe->selectedId() == "fractal-scape")
+                    safe->clearMosaic();
+            }
+        });
+    matrixView->setSize (530, 566);
     return matrixView;
 }
 
@@ -6279,10 +6349,20 @@ bool GeneratorLabPanel::addToMosaic (std::optional<guerrero::MaterialId> colour)
                         juce::dontSendNotification);
         return false;
     }
+    const auto error = appendMosaicTile (tile, previewResult.provenance, colour, previewMaterialOverride);
+    if (error.isNotEmpty())
+        status.setText (error, juce::dontSendNotification);
+    return error.isEmpty();
+}
+
+juce::String GeneratorLabPanel::appendMosaicTile (const std::vector<guerrero::MusicalEvent>& tile,
+                                                  const guerrero::generator::GeneratorProvenance& recipe,
+                                                  std::optional<guerrero::MaterialId> colour,
+                                                  std::optional<guerrero::MaterialId> sourceOverride)
+{
     if (tile.size() > guerrero::limits::kMaxEventsPerComposition - mosaic.events.size())
     {
-        status.setText ("This tile would exceed the mosaic event limit.", juce::dontSendNotification);
-        return false;
+        return "This tile would exceed the mosaic event limit.";
     }
     for (auto event : tile)
     {
@@ -6291,13 +6371,12 @@ bool GeneratorLabPanel::addToMosaic (std::optional<guerrero::MaterialId> colour)
             event.materialId = *colour;
         mosaic.events.push_back (std::move (event));
     }
-    mosaicTiles.push_back ({previewResult.provenance, tile.size(),
-                            colour ? colour : previewMaterialOverride});
+    mosaicTiles.push_back ({recipe, tile.size(), colour ? colour : sourceOverride});
     status.setText ("Added " + juce::String ((int) tile.size()) + " events to the mosaic.",
                     juce::dontSendNotification);
     if (showingMosaic)
         notifyPreviewChanged();
-    return true;
+    return {};
 }
 
 bool GeneratorLabPanel::seeMosaic()

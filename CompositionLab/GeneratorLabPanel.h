@@ -228,6 +228,10 @@ private:
     void showMosaicMenu();
     void chooseMosaicColour();
     bool addToMosaic (std::optional<guerrero::MaterialId> colour);
+    juce::String appendMosaicTile (const std::vector<guerrero::MusicalEvent>& events,
+                                  const guerrero::generator::GeneratorProvenance& recipe,
+                                  std::optional<guerrero::MaterialId> colour,
+                                  std::optional<guerrero::MaterialId> sourceOverride = {});
     bool seeMosaic();
     void clearMosaic();
     void leaveMosaic();
