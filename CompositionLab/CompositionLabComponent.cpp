@@ -768,7 +768,17 @@ CompositionLabComponent::CompositionLabComponent()
         juce::PopupMenu durationsMenu;
         durationsMenu.addItem (16, "Extend to next note");
         durationsMenu.addItem (17, "Shorten to one slot");
-        menu.addSubMenu ("Note duration", durationsMenu, hasComposition() && scoreView.hasSelection());
+        durationsMenu.addSeparator();
+        durationsMenu.addItem (18, "Lengthen by one slot");
+        durationsMenu.addItem (19, "Shorten by one slot");
+        const bool hasSelection = hasComposition() && scoreView.hasSelection();
+        menu.addSubMenu ("Note duration", durationsMenu, hasSelection);
+        juce::PopupMenu scrollMenu;
+        scrollMenu.addItem (20, "Left by one slot");
+        scrollMenu.addItem (21, "Right by one slot");
+        scrollMenu.addItem (22, "Left to limit");
+        scrollMenu.addItem (23, "Right to limit");
+        menu.addSubMenu ("Scroll selection", scrollMenu, hasSelection);
         menu.addItem (4, "Score filters...", hasComposition());
         menu.addItem (15, "Choose voices...", hasComposition());
         menu.addItem (5, "Clear score filters", scoreView.scoreVoiceFilter().has_value()
@@ -805,8 +815,10 @@ CompositionLabComponent::CompositionLabComponent()
                 safe->scoreView.setShowPointerTime (! safe->scoreView.showsPointerTime());
             else if (item == 15)
                 safe->showScoreVoicePicker();
-            else if (item == 16 || item == 17)
-                safe->editSelectedDurations (item == 16);
+            else if (item >= 16 && item <= 19)
+                safe->editSelectedDurations (item == 16 || item == 18, item >= 18);
+            else if (item >= 20 && item <= 23)
+                safe->scrollSelectedNotes (item == 21 || item == 23, item >= 22);
             else if (item == 1 || item == 2)
                 safe->redrawScore (item == 2);
         });
@@ -4765,7 +4777,7 @@ bool CompositionLabComponent::pasteScoreAtSlot (guerrero::VoiceId voice, std::ui
     return true;
 }
 
-bool CompositionLabComponent::editSelectedDurations (bool extend)
+bool CompositionLabComponent::editSelectedDurations (bool extend, bool relative)
 {
     if (! hasComposition() || ! scoreView.hasSelection())
         return false;
@@ -4797,16 +4809,33 @@ bool CompositionLabComponent::editSelectedDurations (bool extend)
             if (! event.pitch || event.isGraceNote() || selected.count (event.id) == 0)
                 continue;
             RationalBeatTime duration = event.duration;
+            const auto slot = relative || ! extend ? scoreView.positionAtBeat (event.voiceId, event.startTime) : std::nullopt;
+            if ((relative || ! extend) && ! slot)
+                continue;
             if (extend)
             {
                 const auto& times = attacks.at (event.voiceId);
                 const auto next = std::upper_bound (times.begin(), times.end(), event.startTime);
-                if (next != times.end() && event.startTime + event.duration < *next)
-                    duration = *next - event.startTime;
+                if (relative)
+                    duration = event.duration + slot->duration;
+                if (next != times.end() && duration.isValid())
+                {
+                    const auto gap = *next - event.startTime;
+                    if (! gap.isValid())
+                    {
+                        status.setText ("The next attack exceeds the score's timing limits.", juce::dontSendNotification);
+                        return false;
+                    }
+                    const auto target = relative ? std::min (duration, gap) : gap;
+                    duration = std::max (event.duration, target);
+                }
             }
-            else if (const auto slot = scoreView.positionAtBeat (event.voiceId, event.startTime);
-                     slot && slot->duration < event.duration)
-                duration = slot->duration;
+            else if (slot->duration < event.duration)
+            {
+                duration = relative ? event.duration - slot->duration : slot->duration;
+                if (duration.isValid() && duration < slot->duration)
+                    duration = slot->duration;
+            }
             if (! duration.isValid() || duration <= RationalBeatTime (0) || ! (event.startTime + duration).isValid())
             {
                 status.setText ("The new duration would exceed the score's timing limits.", juce::dontSendNotification);
@@ -4833,18 +4862,154 @@ bool CompositionLabComponent::editSelectedDurations (bool extend)
         status.setText ("No selected notes need a duration change.", juce::dontSendNotification);
         return false;
     }
+    const juce::String label = extend ? (relative ? "Lengthen by one slot" : "Extend to next note")
+                                      : (relative ? "Shorten by one slot" : "Shorten to one slot");
+    if (! commitScoreTimingEdits (firstEdits, secondEdits, label))
+        return false;
+    status.setText ("Changed the duration of " + juce::String ((int) count) + " notes.", juce::dontSendNotification);
+    return true;
+}
 
+bool CompositionLabComponent::scrollSelectedNotes (bool right, bool toLimit)
+{
+    if (! hasComposition() || ! scoreView.hasSelection())
+        return false;
+    if (! workingTupletMesh)
+        clearTupletMeshPreview();
+
+    using namespace guerrero;
+    const auto& score = document->composition();
+    const auto& displayed = workingTupletMesh && tupletMeshPreview != nullptr ? *tupletMeshPreview : score;
+    std::set<EventId> primary, secondary;
+    for (const auto& ref : scoreView.selectedEvents())
+        (ref.secondLayer ? secondary : primary).insert (ref.id);
+
+    const RationalBeatTime zero (0);
+    const MusicalEvent* first = nullptr;
+    std::optional<RationalBeatTime> limit;
+    const auto includeLimit = [&] (RationalBeatTime gap)
+    {
+        if (! gap.isValid())
+            return false;
+        const auto available = std::max (zero, gap);
+        limit = limit ? std::min (*limit, available) : available;
+        return true;
+    };
+    const auto collect = [&] (const auto& events, const auto& selected, auto& moved)
+    {
+        if (selected.empty())
+            return true;
+        std::map<VoiceId, std::vector<RationalBeatTime>> edges;
+        for (const auto& event : events)
+        {
+            if (selected.count (event.id) != 0)
+            {
+                if (first == nullptr || std::tie (event.startTime, event.voiceId) < std::tie (first->startTime, first->voiceId))
+                    first = &event;
+                auto& edit = moved.emplace_back();
+                edit.id = event.id;
+                edit.voiceId = event.voiceId;
+                edit.startTime = event.startTime;
+                edit.duration = event.duration;
+                edit.notationFlags = event.notationFlags;
+            }
+            else if (event.pitch && ! event.isGraceNote())
+            {
+                const auto edge = right ? event.startTime : event.startTime + event.duration;
+                if (! edge.isValid())
+                    return false;
+                edges[event.voiceId].push_back (edge);
+            }
+        }
+        for (auto& entry : edges)
+            std::sort (entry.second.begin(), entry.second.end());
+        for (const auto& edit : moved)
+        {
+            const auto& times = edges[edit.voiceId];
+            const auto end = edit.startTime + edit.duration;
+            if (! end.isValid())
+                return false;
+            if (right)
+            {
+                const auto next = std::lower_bound (times.begin(), times.end(), edit.startTime);
+                if (next != times.end() && ! includeLimit (*next - end))
+                    return false;
+            }
+            else
+            {
+                const auto previous = std::upper_bound (times.begin(), times.end(), end);
+                const auto edge = previous == times.begin() ? zero : std::max (zero, *std::prev (previous));
+                if (! includeLimit (edit.startTime - edge))
+                    return false;
+            }
+        }
+        return true;
+    };
+
+    std::vector<MusicalEvent> firstEdits, secondEdits;
+    if (! collect (displayed.events, primary, firstEdits) || ! collect (displayed.secondLayer, secondary, secondEdits))
+    {
+        status.setText ("The selection exceeds the score's timing limits.", juce::dontSendNotification);
+        return false;
+    }
+    if (first == nullptr)
+        return false;
+    if (! toLimit)
+    {
+        const auto slot = scoreView.positionAtBeat (first->voiceId, first->startTime);
+        if (! slot || ! includeLimit (slot->duration))
+        {
+            status.setText ("The first selected event is outside the voice grid.", juce::dontSendNotification);
+            return false;
+        }
+    }
+    if (! limit || *limit == zero)
+    {
+        status.setText (limit ? "The selection is already at its limit." : "There is no later attack to scroll to.",
+                        juce::dontSendNotification);
+        return false;
+    }
+
+    const auto shift = right ? *limit : -*limit;
+    const auto move = [&] (auto& edits)
+    {
+        for (auto& event : edits)
+        {
+            event.startTime = event.startTime + shift;
+            if (! event.startTime.isValid() || event.startTime < zero || ! (event.startTime + event.duration).isValid())
+            {
+                status.setText ("Scrolling would exceed the score's timing limits.", juce::dontSendNotification);
+                return false;
+            }
+        }
+        return edits.empty() || convertWorkingMeshTimes (edits);
+    };
+    if (! move (firstEdits) || ! move (secondEdits)
+        || ! commitScoreTimingEdits (firstEdits, secondEdits, right ? "Scroll selection right" : "Scroll selection left"))
+        return false;
+    status.setText ("Scrolled " + juce::String ((int) (firstEdits.size() + secondEdits.size())) + " score events.",
+                    juce::dontSendNotification);
+    return true;
+}
+
+bool CompositionLabComponent::commitScoreTimingEdits (const std::vector<guerrero::MusicalEvent>& firstEdits,
+                                                       const std::vector<guerrero::MusicalEvent>& secondEdits,
+                                                       const juce::String& label)
+{
+    using namespace guerrero;
+    auto& score = document->composition();
     // Timing edits invalidate the original rhythmic sequence as a whole.
     std::set<EventId> detached;
     const auto apply = [&] (auto& events, const auto& edits)
     {
-        std::map<EventId, RationalBeatTime> byId;
+        std::map<EventId, const MusicalEvent*> byId;
         for (const auto& edit : edits)
-            byId.emplace (edit.id, edit.duration);
+            byId.emplace (edit.id, &edit);
         for (auto& event : events)
             if (const auto found = byId.find (event.id); found != byId.end())
             {
-                event.duration = found->second;
+                event.startTime = found->second->startTime;
+                event.duration = found->second->duration;
                 if (event.rhythmicProvenance)
                     detached.insert (event.rhythmicProvenance->sequenceId);
             }
@@ -4857,10 +5022,9 @@ bool CompositionLabComponent::editSelectedDurations (bool extend)
                 if (event.rhythmicProvenance && detached.count (event.rhythmicProvenance->sequenceId) != 0)
                     event.rhythmicProvenance.reset();
 
-    if (! recordDocumentChange (extend ? "Extend to next note" : "Shorten to one slot"))
+    if (! recordDocumentChange (label))
         return false;
     refreshAfterEdit();
-    status.setText ("Changed the duration of " + juce::String ((int) count) + " notes.", juce::dontSendNotification);
     return true;
 }
 

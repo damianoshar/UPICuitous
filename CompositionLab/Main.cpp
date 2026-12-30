@@ -6923,8 +6923,9 @@ public:
 
             ok = checkScoreFilters (score) && ok;
             ok = checkScoreDurationEditing() && ok;
-            std::cout << (ok ? "Score matrices and polyphony: exact times, chords, rests, dynamics, filters and duration edits"
-                             : "FAIL score matrices, polyphony or duration edits") << '\n';
+            ok = checkScoreScrolling() && ok;
+            std::cout << (ok ? "Score matrices and polyphony: exact times, chords, rests, dynamics, filters and timing edits"
+                             : "FAIL score matrices, polyphony or timing edits") << '\n';
             setApplicationReturnValue (ok ? 0 : 1);
             quit();
             return;
@@ -10987,6 +10988,15 @@ private:
             && edited.secondLayer[0].duration == RationalBeatTime (1, 10);
         const bool originalRestored = document.undo() && document.identity() == original;
         lab->refreshFromDocument();
+        const auto relativeDuration = [&] (bool extend, RationalBeatTime expected)
+        {
+            return lab->selectEventInScoreForTest (false, 0)
+                && lab->editSelectedDurationsForTest (extend, true) && edited.events[0].duration == expected;
+        };
+        const bool relative = relativeDuration (true, {17, 20}) && relativeDuration (true, {1, 1})
+            && relativeDuration (false, {3, 4}) && document.undo() && document.undo() && document.undo()
+            && document.identity() == original;
+        lab->refreshFromDocument();
         const bool working = lab->toggleWorkingTupletMeshForTest()
             && lab->selectEventInScoreForTest (false, 0)
             && lab->editSelectedDurationsForTest (false)
@@ -11025,12 +11035,82 @@ private:
                 { return event.rhythmicProvenance.has_value() == (event.voiceId == 2); })
             && document.undo() && document.identity() == priorRealisation;
 
-        const bool ok = extended && reopened.success && undo && shortest && originalRestored && working && lastUnaffected && detached;
+        const bool ok = extended && reopened.success && undo && shortest && originalRestored
+            && relative && working && lastUnaffected && detached;
         if (! ok)
             std::cout << "FAIL duration edit: extension=" << extended << " reload=" << reopened.success
                       << " undo=" << undo << " one slot=" << shortest << " restore=" << originalRestored
-                      << " working mesh=" << working << " last note=" << lastUnaffected
+                      << " relative=" << relative << " working mesh=" << working << " last note=" << lastUnaffected
                       << " detached sequence=" << detached << '\n';
+        return ok;
+    }
+
+    static bool checkScoreScrolling()
+    {
+        using namespace guerrero;
+        const auto noteAt = [] (EventId id, VoiceId voice, RationalBeatTime start, RationalBeatTime duration)
+        {
+            MusicalEvent note;
+            note.id = id;
+            note.voiceId = voice;
+            note.startTime = start;
+            note.duration = duration;
+            note.pitch = QuarterTonePitch {80};
+            return note;
+        };
+        Composition score;
+        score.events = {noteAt (1, 1, {0, 1}, {1, 2}), noteAt (2, 1, {1, 1}, {1, 4}),
+                        noteAt (3, 1, {2, 1}, {1, 4}), noteAt (4, 1, {3, 1}, {1, 4})};
+        score.secondLayer = {noteAt (2, 2, {1, 4}, {1, 4}), noteAt (3, 2, {3, 2}, {1, 2}),
+                             noteAt (4, 2, {3, 1}, {1, 4})};
+        upic::GuerreroDocument document;
+        document.setComposition (score);
+        auto lab = std::make_unique<CompositionLabComponent>();
+        lab->setDocument (&document);
+        const auto& edited = document.composition();
+        const auto checkShift = [&] (RationalBeatTime shift)
+        {
+            return edited.events[1].startTime == score.events[1].startTime + shift
+                && edited.events[2].startTime == score.events[2].startTime + shift
+                && edited.secondLayer[1].startTime == score.secondLayer[1].startTime + shift
+                && edited.events[0].startTime == score.events[0].startTime
+                && edited.events[3].startTime == score.events[3].startTime
+                && edited.secondLayer[1].duration == score.secondLayer[1].duration;
+        };
+        const auto beforeUndo = document.undoCount();
+        const bool selected = lab->selectEventInScoreForTest (false, 1)
+            && lab->selectEventInScoreForTest (false, 2, true) && lab->selectEventInScoreForTest (true, 1, true);
+        const bool nudge = selected && lab->scrollSelectedNotesForTest (true, false) && checkShift ({1, 4});
+        const bool right = nudge && lab->scrollSelectedNotesForTest (true, true) && checkShift ({3, 4});
+        const auto saved = saveComposition (edited);
+        const auto reloaded = saved.success ? loadComposition (saved.text) : CompositionLoadResult {};
+        const bool persisted = reloaded.success
+            && reloaded.composition.events[2].startTime == RationalBeatTime (11, 4)
+            && reloaded.composition.secondLayer[1].startTime == RationalBeatTime (9, 4);
+        const bool left = right && lab->scrollSelectedNotesForTest (false, true) && checkShift ({-1, 2});
+        const bool undo = left && ! lab->scrollSelectedNotesForTest (false, false)
+            && document.undoCount() == beforeUndo + 3 && document.undo() && checkShift ({3, 4});
+        lab->refreshFromDocument();
+        const bool lastNote = lab->selectEventInScoreForTest (false, 3) && ! lab->scrollSelectedNotesForTest (true, true)
+            && lab->scrollSelectedNotesForTest (true, false) && edited.events[3].startTime == RationalBeatTime (13, 4);
+
+        Composition mesh;
+        mesh.rhythmGrids = {{1, {{0, {4, 8, 4, 4}}}}};
+        auto grace = noteAt (2, 1, {2, 5}, {0, 1});
+        grace.notationFlags = MusicalEvent::kFlagGraceNote;
+        mesh.events = {noteAt (1, 1, {1, 5}, {1, 5}), grace};
+        document.setComposition (mesh);
+        lab->refreshFromDocument();
+        const bool meshScroll = lab->toggleWorkingTupletMeshForTest() && lab->selectEventInScoreForTest (false, 0)
+            && lab->selectEventInScoreForTest (false, 1, true) && lab->scrollSelectedNotesForTest (true, false)
+            && edited.events[0].startTime == RationalBeatTime (2, 5) && edited.events[0].duration == RationalBeatTime (1, 5)
+            && edited.events[1].startTime == RationalBeatTime (3, 5) && edited.events[1].isGraceNote()
+            && edited.events[1].duration == RationalBeatTime (0);
+        const bool ok = nudge && right && persisted && left && undo && lastNote && meshScroll;
+        if (! ok)
+            std::cout << "FAIL score scrolling: nudge=" << nudge << " right=" << right << " left=" << left
+                      << " reload=" << persisted << " undo=" << undo << " last note=" << lastNote
+                      << " mesh=" << meshScroll << '\n';
         return ok;
     }
 

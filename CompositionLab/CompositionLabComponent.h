@@ -219,7 +219,11 @@ public:
         return ! scoreView.hasSelection();
     }
     void makeSelectedGraceNotesForTest() { makeSelectedGraceNotes(); }
-    bool editSelectedDurationsForTest (bool extend) { return editSelectedDurations (extend); }
+    bool editSelectedDurationsForTest (bool extend, bool relative = false)
+    {
+        return editSelectedDurations (extend, relative);
+    }
+    bool scrollSelectedNotesForTest (bool right, bool toLimit) { return scrollSelectedNotes (right, toLimit); }
     bool setSelectedSpellingForTest (bool preferFlats) { return setSelectedSpelling (preferFlats); }
     bool transposeSelectionForTest (int quarterTones) { return transposeSelection (quarterTones); }
     enum class EraseMode
@@ -408,7 +412,10 @@ private:
     void deleteSelectedEvent (bool secondLayer, guerrero::EventId id);
     void deleteSelectedEvents();
     void makeSelectedGraceNotes();
-    bool editSelectedDurations (bool extend);
+    bool editSelectedDurations (bool extend, bool relative);
+    bool scrollSelectedNotes (bool right, bool toLimit);
+    bool commitScoreTimingEdits (const std::vector<guerrero::MusicalEvent>& firstEdits,
+                                 const std::vector<guerrero::MusicalEvent>& secondEdits, const juce::String& label);
     void showEraser();
     void showEnharmony();
     void showTransposition();
