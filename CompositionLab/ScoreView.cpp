@@ -1002,15 +1002,16 @@ guerrero::RationalBeatTime ScoreView::verticalStaffBeat() const
 std::vector<std::pair<int, bool>> ScoreView::verticalStaffNotesAt (guerrero::RationalBeatTime beat) const
 {
     std::set<std::pair<int, bool>> notes;
-    for (const auto& voice : verticalStaffVoicesAt (beat))
-        notes.insert (voice.second.begin(), voice.second.end());
+    for (const auto& [voice, heads] : verticalStaffVoicesAt (beat))
+        for (const auto& head : heads)
+            notes.insert (head.first);
     return {notes.begin(), notes.end()};
 }
 
-std::map<guerrero::VoiceId, std::set<std::pair<int, bool>>> ScoreView::verticalStaffVoicesAt (
+std::map<guerrero::VoiceId, ScoreView::StaffNoteColours> ScoreView::verticalStaffVoicesAt (
     guerrero::RationalBeatTime beat) const
 {
-    std::map<guerrero::VoiceId, std::set<std::pair<int, bool>>> guideVoices;
+    std::map<guerrero::VoiceId, StaffNoteColours> guideVoices;
     if (composition == nullptr)
         return {};
     const auto collect = [&] (const auto& events, bool secondLayer)
@@ -1027,9 +1028,10 @@ std::map<guerrero::VoiceId, std::set<std::pair<int, bool>>> ScoreView::verticalS
             if (! active)
                 continue;
             const auto spelling = event.prefersFlats();
-            notes.emplace (event.pitch->value, spelling);
+            const auto colour = eventColour (event, juce::Colour (0xffd0d4de));
+            notes.try_emplace ({event.pitch->value, spelling}, colour);
             for (const auto tone : displayedChordTones (event))
-                notes.emplace (tone.value, spelling);
+                notes.try_emplace ({tone.value, spelling}, colour);
         }
     };
     collect (composition->events, false);
@@ -1043,10 +1045,10 @@ std::vector<ScoreView::VerticalStaffRow> ScoreView::verticalStaffRows (guerrero:
     std::vector<VerticalStaffRow> rows;
     for (const auto& [voice, notes] : verticalStaffVoicesAt (beat))
     {
-        std::map<int, std::set<std::pair<int, bool>>> registers;
+        std::map<int, StaffNoteColours> registers;
         if (notes.empty())
             registers[0] = {};
-        for (const auto& note : notes)
+        for (const auto& [note, colour] : notes)
         {
             const auto written = guerrero::spellQuarterTonePitch ({note.first}, note.second);
             const auto line = written.octave * 7 + written.step;
@@ -1054,7 +1056,7 @@ std::vector<ScoreView::VerticalStaffRow> ScoreView::verticalStaffRows (guerrero:
                 line < kVerticalStaffLowestLine ? -((kVerticalStaffLowestLine - line + 6) / 7)
                 : line > kVerticalStaffHighestLine ? (line - kVerticalStaffHighestLine + 6) / 7
                                                    : 0;
-            registers[octaveOffset].insert (note);
+            registers[octaveOffset].emplace (note, colour);
         }
         for (auto& [octave, registerNotes] : registers)
             rows.push_back ({voice, octave, std::move (registerNotes)});
@@ -1160,8 +1162,9 @@ void ScoreView::drawVerticalStaffVoice (juce::Graphics& g, juce::Rectangle<float
     const float headX = music.getCentreX() + 8.0f;
     int lastLine = -100;
     bool offset = false;
-    for (const auto& [pitch, flats] : row.notes)
+    for (const auto& [note, colour] : row.notes)
     {
+        const auto [pitch, flats] = note;
         const auto written = guerrero::spellQuarterTonePitch ({pitch}, flats);
         const int line = (written.octave - row.octaveOffset) * 7 + written.step;
         const auto py = y (line);
@@ -1179,6 +1182,7 @@ void ScoreView::drawVerticalStaffVoice (juce::Graphics& g, juce::Rectangle<float
             g.drawHorizontalLine (juce::roundToInt (y (ledger)), x - 8.0f, x + 8.0f);
         for (int ledger = bottom + 10; ledger <= line; ledger += 2)
             g.drawHorizontalLine (juce::roundToInt (y (ledger)), x - 8.0f, x + 8.0f);
+        g.setColour (colour);
         g.fillEllipse (x - 5.0f, py - 2.5f, 10.0f, 5.0f);
         if (written.accidentalQuarters != 0)
             g.drawText (accidentalText (written.accidentalQuarters),

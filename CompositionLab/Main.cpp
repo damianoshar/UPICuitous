@@ -6953,6 +6953,7 @@ public:
             chordAcrossRegisters.pitch = QuarterTonePitch {4}; // D1, on the 15mb bass staff.
             chordAcrossRegisters.chord = {{52}, {94}, {142}}; // D3, B4, B6.
             chordAcrossRegisters.duration = RationalBeatTime (1, 1);
+            chordAcrossRegisters.materialId = 3;
             registerScore.events.push_back (chordAcrossRegisters);
             auto silentRegisterScore = registerScore;
             silentRegisterScore.events.front().startTime = RationalBeatTime (1, 1);
@@ -6964,6 +6965,8 @@ public:
             const auto blankRegisters = registerView.createComponentSnapshot (registerBounds);
             registerView.setComposition (&registerScore);
             const auto soundedRegisters = registerView.createComponentSnapshot (registerBounds);
+            registerView.setColourMode (compositionlab::ScoreColourMode::Flavour);
+            const auto flavourRegisters = registerView.createComponentSnapshot (registerBounds);
             std::vector<int> staffLines;
             for (int y = 32; y < 188; ++y)
                 if (blankRegisters.getPixelAt (615, y) == juce::Colour (0xff657184))
@@ -6974,10 +6977,12 @@ public:
                 {
                     const auto y = staffLines[(size_t) line];
                     registersOk = registersOk && soundedRegisters.getPixelAt (574, y)
-                                                      != blankRegisters.getPixelAt (574, y);
+                        == compositionlab::materialColour (3)
+                        && flavourRegisters.getPixelAt (574, y) == juce::Colours::white
+                        && soundedRegisters.getPixelAt (574, y) != blankRegisters.getPixelAt (574, y);
                 }
             if (! registersOk)
-                std::cout << "FAIL four vertical staff registers or chord pitch placement\n";
+                std::cout << "FAIL four vertical staff registers, chord pitch placement or score colouring\n";
             ok = ok && registersOk;
 
             hover ({120.0f, 60.0f});

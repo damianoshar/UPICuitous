@@ -187,7 +187,8 @@ public:
     bool longPressPending() const noexcept { return isTimerRunning(); }
     juce::Rectangle<float> eventBounds (int index, bool secondLayer = false) const;
     guerrero::RationalBeatTime verticalStaffBeat() const;
-    std::map<guerrero::VoiceId, std::set<std::pair<int, bool>>> verticalStaffVoicesAt (guerrero::RationalBeatTime beat) const;
+    using StaffNoteColours = std::map<std::pair<int, bool>, juce::Colour>;
+    std::map<guerrero::VoiceId, StaffNoteColours> verticalStaffVoicesAt (guerrero::RationalBeatTime beat) const;
     std::vector<std::pair<int, bool>> verticalStaffNotesAt (guerrero::RationalBeatTime beat) const;
 
     std::function<void()> onSelectionChanged;
@@ -269,7 +270,7 @@ private:
     {
         guerrero::VoiceId voice;
         int octaveOffset;
-        std::set<std::pair<int, bool>> notes;
+        StaffNoteColours notes;
     };
     int staffBottomPitch() const noexcept { return bassClef ? 18 : 30; }
     std::vector<VerticalStaffRow> verticalStaffRows (guerrero::RationalBeatTime beat) const;
