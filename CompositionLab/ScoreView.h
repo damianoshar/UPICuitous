@@ -91,9 +91,10 @@ public:
     // -1 = all voices.
     void setVoiceFilter (int voice);
     using IdRanges = std::vector<std::pair<std::uint32_t, std::uint32_t>>;
-    void setScoreFilters (IdRanges voiceRanges, IdRanges materialRanges);
+    void setScoreFilters (IdRanges voiceRanges, IdRanges materialRanges, IdRanges instrumentRanges);
     const IdRanges& scoreVoiceFilter() const noexcept { return scoreVoiceRanges; }
     const IdRanges& scoreMaterialFilter() const noexcept { return scoreMaterialRanges; }
+    const IdRanges& scoreInstrumentFilter() const noexcept { return scoreInstrumentRanges; }
     void setSystemVoices (std::optional<std::vector<guerrero::VoiceId>> voices);
 
     // 0..1 across the score's time range; negative hides the playhead.
@@ -216,6 +217,7 @@ private:
     bool inSystem (guerrero::VoiceId voice) const;
     bool eventIsVisible (const guerrero::MusicalEvent& event, bool secondLayer) const;
     bool voiceIsVisible (guerrero::VoiceId voice) const;
+    std::uint32_t instrumentForVoice (guerrero::VoiceId voice) const;
     std::optional<RhythmAddress> resolveRhythmAddress (
         guerrero::VoiceId voice, std::uint32_t slot,
         std::optional<guerrero::RationalBeatTime> time) const;
@@ -316,6 +318,7 @@ private:
     int voiceFilter = -1;
     IdRanges scoreVoiceRanges;
     IdRanges scoreMaterialRanges;
+    IdRanges scoreInstrumentRanges;
     std::optional<std::vector<guerrero::VoiceId>> systemVoices;
     int hoveredEvent = -1;
     bool hoveredSecondLayer = false;

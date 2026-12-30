@@ -647,9 +647,9 @@ CompositionLabComponent::CompositionLabComponent()
         transpose.shortcutKeyDescription = "Ctrl+T";
         transpose.isEnabled = hasComposition() && scoreView.hasSelection();
         menu.addItem (transpose);
-        menu.addItem (4, "Filter voices and materials...", hasComposition());
-        menu.addItem (5, "Clear voice and material filters",
-                      ! scoreView.scoreVoiceFilter().empty() || ! scoreView.scoreMaterialFilter().empty());
+        menu.addItem (4, "Score filters...", hasComposition());
+        menu.addItem (5, "Clear score filters", ! scoreView.scoreVoiceFilter().empty()
+                      || ! scoreView.scoreMaterialFilter().empty() || ! scoreView.scoreInstrumentFilter().empty());
         auto safe = juce::Component::SafePointer<CompositionLabComponent> (this);
         menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&redrawScoreButton),
                            [safe] (int item)
@@ -661,7 +661,7 @@ CompositionLabComponent::CompositionLabComponent()
             else if (item == 4)
                 safe->showScoreFilterEditor();
             else if (item == 5)
-                safe->setScoreFilters ({}, {});
+                safe->setScoreFilters ({}, {}, {});
             else if (item == 6)
                 safe->scoreView.setCompletePitchInformation (! safe->scoreView.hasCompletePitchInformation());
             else if (item == 7)
@@ -1898,10 +1898,12 @@ void CompositionLabComponent::showScoreFilterEditor()
         return entries.joinIntoString (", ");
     };
     auto* window = new juce::AlertWindow ("Score filters",
-        "Enter IDs or inclusive ranges, such as 1, 5, 8-10. Leave a field blank to show every ID.",
+        "Enter IDs or inclusive ranges, such as 1, 5, 8-10. Leave a field blank to show every ID. "
+        "Use instrument ID 0 for voices without an assignment.",
         juce::MessageBoxIconType::NoIcon, this);
     window->addTextEditor ("voices", format (scoreView.scoreVoiceFilter()), "Voice IDs");
     window->addTextEditor ("materials", format (scoreView.scoreMaterialFilter()), "Material IDs");
+    window->addTextEditor ("instruments", format (scoreView.scoreInstrumentFilter()), "Instrument IDs");
     window->addButton ("Apply", 1);
     window->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
     window->enterModalState (true, juce::ModalCallbackFunction::create (
@@ -1910,14 +1912,16 @@ void CompositionLabComponent::showScoreFilterEditor()
         {
             if (result == 1 && safe != nullptr && dialog != nullptr && safe->document == owner)
                 safe->setScoreFilters (dialog->getTextEditorContents ("voices"),
-                                       dialog->getTextEditorContents ("materials"));
+                                       dialog->getTextEditorContents ("materials"),
+                                       dialog->getTextEditorContents ("instruments"));
         }), true);
 }
 
 bool CompositionLabComponent::setScoreFilters (const juce::String& voiceText,
-                                               const juce::String& materialText)
+                                               const juce::String& materialText,
+                                               const juce::String& instrumentText)
 {
-    ScoreView::IdRanges voices, materials;
+    ScoreView::IdRanges voices, materials, instruments;
     const auto parse = [] (const juce::String& text, std::uint32_t minimum, ScoreView::IdRanges& ranges)
     {
         const auto readId = [minimum] (const std::string& value, std::uint32_t& id)
@@ -1944,13 +1948,13 @@ bool CompositionLabComponent::setScoreFilters (const juce::String& voiceText,
         ranges.erase (std::unique (ranges.begin(), ranges.end()), ranges.end());
         return true;
     };
-    if (! parse (voiceText, 1, voices) || ! parse (materialText, 0, materials))
+    if (! parse (voiceText, 1, voices) || ! parse (materialText, 0, materials) || ! parse (instrumentText, 0, instruments))
     {
-        status.setText ("Enter valid voice and material IDs or ascending ranges.", juce::dontSendNotification);
+        status.setText ("Enter valid score filter IDs or ascending ranges.", juce::dontSendNotification);
         return false;
     }
-    const bool active = ! voices.empty() || ! materials.empty();
-    scoreView.setScoreFilters (std::move (voices), std::move (materials));
+    const bool active = ! voices.empty() || ! materials.empty() || ! instruments.empty();
+    scoreView.setScoreFilters (std::move (voices), std::move (materials), std::move (instruments));
     status.setText (active ? "Score filters applied." : "Score filters cleared.", juce::dontSendNotification);
     return true;
 }

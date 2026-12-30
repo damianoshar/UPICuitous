@@ -10526,6 +10526,11 @@ private:
         score.events[1].materialId = 9;
         score.events[2].materialId = 11;
         score.secondLayer[0].materialId = 7;
+        auto unassigned = score.events[0];
+        unassigned.id = 5;
+        unassigned.voiceId = 3;
+        score.events.push_back (unassigned);
+        score.voiceInstruments = {{1, 12}, {2, 12}};
         upic::GuerreroDocument document;
         document.setComposition (score);
         auto lab = std::make_unique<CompositionLabComponent>();
@@ -10568,10 +10573,26 @@ private:
         filteredView.pointerDown (0, hiddenNote);
         filteredView.pointerUp (0, hiddenNote);
         filterOk = filterOk && filteredView.hasSelection()
-            && lab->setScoreFiltersForTest ({}, {}) && ! filteredView.hasSelection()
+            && lab->setScoreFiltersForTest ({}, "7", "10-12") && ! filteredView.hasSelection();
+        intersection = filteredView.scoreMatrix();
+        filterOk = filterOk && intersection.size() == 1 && intersection.begin()->second.size() == 2
+            && intersection.begin()->second.count ({1, false}) == 1
+            && intersection.begin()->second.count ({2, true}) == 1
+            && ! lab->setScoreFiltersForTest ({}, {}, "4294967296")
+            && filteredView.scoreMatrix().begin()->second.size() == 2;
+        filteredView.setSystemVoices (std::vector<guerrero::VoiceId> {1, 3});
+        intersection = filteredView.scoreMatrix();
+        filterOk = filterOk && intersection.size() == 1 && intersection.begin()->second.size() == 1
+            && intersection.begin()->second.count ({1, false}) == 1;
+        filteredView.setSystemVoices (std::nullopt);
+        filterOk = filterOk && lab->setScoreFiltersForTest ({}, {}, "0");
+        intersection = filteredView.scoreMatrix();
+        filterOk = filterOk && intersection.size() == 1 && intersection.begin()->second.size() == 1
+            && intersection.begin()->second.count ({3, false}) == 1
+            && lab->setScoreFiltersForTest ({}, {})
             && document.identity() == priorIdentity && document.undoCount() == priorUndo;
         if (! filterOk)
-            std::cout << "FAIL score voice/material filters, hit testing or document state\n";
+            std::cout << "FAIL score voice/material/instrument filters, hit testing or document state\n";
 
         auto* materialButton = findLabButton (*lab, "Set material...");
         auto expected = document.composition();

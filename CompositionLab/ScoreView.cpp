@@ -227,7 +227,16 @@ bool ScoreView::inSystem (guerrero::VoiceId voice) const
 bool ScoreView::voiceIsVisible (guerrero::VoiceId voice) const
 {
     return inSystem (voice) && (voiceFilter < 0 || voice == (guerrero::VoiceId) voiceFilter)
-        && filterIncludes (scoreVoiceRanges, voice);
+        && filterIncludes (scoreVoiceRanges, voice)
+        && (scoreInstrumentRanges.empty() || filterIncludes (scoreInstrumentRanges, instrumentForVoice (voice)));
+}
+
+std::uint32_t ScoreView::instrumentForVoice (guerrero::VoiceId voice) const
+{
+    if (composition != nullptr)
+        if (const auto assigned = composition->voiceInstruments.find (voice); assigned != composition->voiceInstruments.end())
+            return assigned->second;
+    return 0;
 }
 
 void ScoreView::setColourMode (compositionlab::ScoreColourMode mode)
@@ -258,12 +267,13 @@ void ScoreView::setShowSecondLayer (bool on)
     repaint();
 }
 
-void ScoreView::setScoreFilters (IdRanges voiceRanges, IdRanges materialRanges)
+void ScoreView::setScoreFilters (IdRanges voiceRanges, IdRanges materialRanges, IdRanges instrumentRanges)
 {
-    if (scoreVoiceRanges == voiceRanges && scoreMaterialRanges == materialRanges)
+    if (scoreVoiceRanges == voiceRanges && scoreMaterialRanges == materialRanges && scoreInstrumentRanges == instrumentRanges)
         return;
     scoreVoiceRanges = std::move (voiceRanges);
     scoreMaterialRanges = std::move (materialRanges);
+    scoreInstrumentRanges = std::move (instrumentRanges);
     verticalStaffFirstRow = 0;
     hoveredEvent = -1;
     cacheMonoDynamics();
@@ -1575,11 +1585,8 @@ juce::Colour ScoreView::eventColour (const guerrero::MusicalEvent& event,
         && event.pitch && ! event.isGraceNote() && guerrero::RationalBeatTime (0, 1) < event.duration)
         if (const auto level = monoDynamics.find (event.startTime); level != monoDynamics.end())
             dynamics = level->second;
-    std::uint32_t instrument = 0;
-    if (colourMode == compositionlab::ScoreColourMode::Instrument && composition != nullptr)
-        if (const auto assigned = composition->voiceInstruments.find (event.voiceId);
-            assigned != composition->voiceInstruments.end())
-            instrument = assigned->second;
+    const auto instrument = colourMode == compositionlab::ScoreColourMode::Instrument
+        ? instrumentForVoice (event.voiceId) : 0;
     return compositionlab::scoreEventColour (
         colourMode, (int) event.materialId,
         event.pitch.has_value() ? (int) event.pitch->value : -1,

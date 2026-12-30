@@ -320,9 +320,10 @@ public:
     ScoreView& scoreViewForTest() noexcept { return scoreView; }
     juce::StringArray scoreLayerNamesForTest() const;
     bool setVoiceInstrumentsForTest (const juce::String& text) { return setVoiceInstruments (text); }
-    bool setScoreFiltersForTest (const juce::String& voices, const juce::String& materials)
+    bool setScoreFiltersForTest (const juce::String& voices, const juce::String& materials,
+                                 const juce::String& instruments = {})
     {
-        return setScoreFilters (voices, materials);
+        return setScoreFilters (voices, materials, instruments);
     }
     bool setSelectedMaterialForTest (const juce::String& text) { return setSelectedCategory (text, false); }
     bool setSelectedFlavourForTest (const juce::String& text) { return setSelectedCategory (text, true); }
@@ -370,7 +371,8 @@ private:
     void showTextReport (const juce::String& title, const juce::String& text);
     void showInstrumentEditor();
     void showScoreFilterEditor();
-    bool setScoreFilters (const juce::String& voices, const juce::String& materials);
+    bool setScoreFilters (const juce::String& voices, const juce::String& materials,
+                          const juce::String& instruments);
     void showCategoryEditor (bool isFlavour);
     bool setSelectedCategory (const juce::String& text, bool isFlavour);
     void showDynamicsEditor (std::optional<guerrero::MaterialId> material = std::nullopt);
