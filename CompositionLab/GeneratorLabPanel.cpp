@@ -4228,6 +4228,23 @@ GeneratorLabPanel::GeneratorLabPanel()
 
     addAndMakeVisible (viewport);
     viewport.setViewedComponent (&content, false);
+    chaosObjectPlane.setName ("Chaos object view");
+    chaosObjectPlane.setTooltip ("Choose a projection. Drag the object to orbit, scroll to zoom, or Shift-drag to pan.");
+    chaosObjectPlane.addItemList ({"XY", "XZ", "YZ", "3D"}, 1);
+    chaosObjectPlane.setSelectedId (1, juce::dontSendNotification);
+    chaosObjectPlane.onChange = [this]
+    {
+        chaosObjectView.setAxisView (static_cast<Station3DView::AxisView> (chaosObjectPlane.getSelectedId() - 1));
+    };
+    chaosObjectView.onRotate = [this] (double yaw, double pitch)
+    {
+        chaosObjectPlane.setSelectedId (4, juce::dontSendNotification);
+        chaosObjectView.setAxisView (Station3DView::AxisView::Arbitrary);
+        chaosObjectView.setViewAngles (std::remainder (chaosObjectView.getViewYawDegrees() + yaw, 360.0),
+                                       chaosObjectView.getViewPitchDegrees() + pitch);
+    };
+    content.addChildComponent (chaosObjectView);
+    content.addChildComponent (chaosObjectPlane);
     viewport.setScrollBarsShown (true, false);
 
     const auto& presets = matrixPresets();
@@ -4308,6 +4325,40 @@ void GeneratorLabPanel::refreshReplayTiming()
 
 void GeneratorLabPanel::notifyPreviewChanged()
 {
+    const auto& geometry = previewResult.material;
+    const bool showObject = previewActive && previewValid && previewResult.provenance.generatorId == "chaos-game"
+        && selectedId() == "chaos-game" && ! geometry.objectPoints.empty();
+    const bool layoutChanged = chaosObjectView.isVisible() != showObject;
+    chaosObjectView.setVisible (showObject);
+    chaosObjectPlane.setVisible (showObject);
+    if (showObject)
+    {
+        chaosObjectModel = guerrero::station::modelFromPoints (geometry.objectPoints);
+        const auto count = chaosObjectModel.points.size();
+        const bool hasVoices = geometry.objectVoices.size() == count;
+        const bool hasMaterials = geometry.objectMaterials.size() == count;
+        for (std::size_t i = 0; i < count; ++i)
+        {
+            if (hasVoices)
+                chaosObjectModel.points[i].voiceId = geometry.objectVoices[i];
+            if (hasMaterials)
+                chaosObjectModel.points[i].materialId = geometry.objectMaterials[i];
+        }
+        chaosObjectView.setColourMode (hasMaterials ? Station3DView::ColourMode::Material
+                                                   : Station3DView::ColourMode::Voice);
+        chaosObjectView.setModel (&chaosObjectModel);
+    }
+    else if (layoutChanged)
+    {
+        chaosObjectView.setModel (nullptr);
+        chaosObjectModel = {};
+        chaosObjectView.resetView();
+        chaosObjectView.setViewAngles (0, 0);
+        chaosObjectView.setAxisView (Station3DView::AxisView::XY);
+        chaosObjectPlane.setSelectedId (1, juce::dontSendNotification);
+    }
+    if (layoutChanged)
+        layoutRows();
     if (onPreviewChanged)
         onPreviewChanged();
 }
@@ -5096,6 +5147,13 @@ void GeneratorLabPanel::layoutRows()
 {
     const int width = juce::jmax (120, content.getWidth());
     int y = 2;
+    if (chaosObjectView.isVisible())
+    {
+        chaosObjectPlane.setBounds (2, y, 92, 24);
+        y += 26;
+        chaosObjectView.setBounds (2, y, width - 4, 176);
+        y += 180;
+    }
     int matrixPlaced = 0;
     for (auto& row : rows)
     {

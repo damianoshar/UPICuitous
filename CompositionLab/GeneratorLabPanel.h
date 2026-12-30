@@ -8,6 +8,7 @@
 #include <JuceHeader.h>
 
 #include "LabControls.h"
+#include "Station3DView.h"
 #include "guerrero/core/OfflineRender.h"
 #include "guerrero/core/Types.h"
 #include "guerrero/generator/Generator.h"
@@ -23,6 +24,7 @@ class GeneratorLabPanel : public juce::Component
 {
 public:
     GeneratorLabPanel();
+    Station3DView& chaosObjectViewForTest() { return chaosObjectView; }
 
     void setComposition (guerrero::Composition* composition);
     void selectGenerator (const juce::String& id, bool flush = true);
@@ -308,6 +310,9 @@ private:
     juce::TextButton matrixButton {"Work matrix..."};
     juce::Viewport viewport;
     juce::Component content;
+    guerrero::station::StationModel chaosObjectModel;
+    Station3DView chaosObjectView;
+    juce::ComboBox chaosObjectPlane;
     std::vector<ParamRow> rows;
     compositionlab::ui::LabChoiceField matrixPresetField {"Matrix preset"};
     juce::TextButton runButton {"Refresh preview"};

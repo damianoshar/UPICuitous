@@ -2090,6 +2090,17 @@ public:
                 && panel.setParameterNumber ("material", 14)
                 && panel.setParameterBoolean ("chaosCloudVertexColours", true);
             const auto* routedCloud = panel.preview();
+            auto& objectView = panel.chaosObjectViewForTest();
+            const auto viewHash = panel.previewHashForTest();
+            const auto modelBeforeView = station.basePointCountForTest();
+            bool objectPreview = objectView.isVisible() && ! objectView.getBounds().isEmpty()
+                && objectView.colourModeForTest() == Station3DView::ColourMode::Material;
+            objectView.pointerDown (0, {60, 60});
+            objectView.pointerMove (0, {100, 70});
+            objectView.pointerUp (0, {100, 70});
+            objectPreview = objectPreview && objectView.getAxisView() == Station3DView::AxisView::Arbitrary
+                && objectView.getViewYawDegrees() == 20 && objectView.getViewPitchDegrees() == 5
+                && panel.previewHashForTest() == viewHash && station.basePointCountForTest() == modelBeforeView;
             size_t middleVertexPoints = 0;
             if (polygonOk && routedCloud != nullptr && routedCloud->objectPoints.size() == 128
                 && routedCloud->objectVoices.size() == 128 && routedCloud->objectMaterials.size() == 128)
@@ -2151,6 +2162,9 @@ public:
                 && colourReplay.success && colourReplay.provenance.outputHash == lastMaterials.provenance.outputHash;
 
             const bool scoreOk = checkIfsScore (*lab);
+            polygonOk = polygonOk && objectPreview && ! objectView.isVisible();
+            if (! objectPreview)
+                std::cout << "FAIL inline Chaos object preview or independent camera\n";
             std::cout << (ok ? "IFS: affine maps, seeded replay, sphere and pseudosphere, station and OBJ/PLY"
                              : "FAIL IFS object generation or station transfer") << '\n'
                       << (polygonOk ? "Chaos polygon: iteration X, vertex Z, scale, deltas and vertex voice/material routing in Station"
