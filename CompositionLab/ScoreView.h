@@ -70,8 +70,11 @@ public:
 
     void setColourMode (compositionlab::ScoreColourMode mode);
     void setShowPointerPitch (bool on) { showPointerPitch = on; repaint(); }
+    void setShowPointerTime (bool on) { showPointerTime = on; repaint(); }
+    bool showsPointerTime() const noexcept { return showPointerTime; }
     void setPlotPointerForTest (juce::Point<float> point) { plotPointer = point; }
     juce::String pointerPitchText() const;
+    juce::String pointerTimeText() const;
     juce::String pointerTupletTextForTest() const { return pointerTupletText (visibleTupletGuides()); }
     juce::String selectedPitchInformation() const;
     juce::String polyphonySummary() const;
@@ -305,6 +308,7 @@ private:
     bool measureBarBelowScore = false;
     bool showDurationOverview = false;
     bool showPointerPitch = false;
+    bool showPointerTime = false;
     bool showDynamics = true;
     bool dynamicsBesideNotes = false;
     bool showMaterials = true;

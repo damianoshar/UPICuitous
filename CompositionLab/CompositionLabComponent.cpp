@@ -631,6 +631,7 @@ CompositionLabComponent::CompositionLabComponent()
         menu.addSeparator();
         menu.addItem (12, "Duration overview", hasComposition(), scoreView.showsDurationOverview());
         menu.addItem (13, "Measure bar below score", hasComposition(), scoreView.isMeasureBarBelowScore());
+        menu.addItem (14, "Pointer time", hasComposition(), scoreView.showsPointerTime());
         menu.addItem (6, "Complete pitch information", hasComposition(), scoreView.hasCompletePitchInformation());
         menu.addItem (7, "Dynamics beside notes", hasComposition(), scoreView.showsDynamicsBesideNotes());
         menu.addItem (11, "Working under tuplet mesh", hasComposition()
@@ -680,6 +681,8 @@ CompositionLabComponent::CompositionLabComponent()
                 safe->scoreView.setShowDurationOverview (! safe->scoreView.showsDurationOverview());
             else if (item == 13)
                 safe->scoreView.setMeasureBarBelowScore (! safe->scoreView.isMeasureBarBelowScore());
+            else if (item == 14)
+                safe->scoreView.setShowPointerTime (! safe->scoreView.showsPointerTime());
             else if (item == 1 || item == 2)
                 safe->redrawScore (item == 2);
         });

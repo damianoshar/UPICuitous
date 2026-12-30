@@ -1363,6 +1363,36 @@ ScoreView::TupletGuides ScoreView::visibleTupletGuides() const
     return guides;
 }
 
+juce::String ScoreView::pointerTimeText() const
+{
+    if (! showPointerTime || composition == nullptr || ! plotPointer || playbackTempi.empty())
+        return {};
+    const auto plot = plotArea();
+    if (! plot.contains (*plotPointer) && ! durationOverviewArea().contains (*plotPointer)
+        && ! bottomMeasureBarArea().contains (*plotPointer))
+        return {};
+    const auto x = plotPointer->x;
+    const auto nextMeasure = std::upper_bound (measureStarts.begin(), measureStarts.end(), x,
+        [this] (float pointerX, double start) { return pointerX < xForTime (start); });
+    if (nextMeasure == measureStarts.begin() || plot.getWidth() <= 0.0f)
+        return {};
+    const auto measure = (std::uint32_t) (nextMeasure - measureStarts.begin() - 1);
+    const auto meter = composition->meterForMeasure (measure);
+    const auto beat = std::clamp (timeEnd * (viewTimeOffset + (x - plot.getX()) / (plot.getWidth() * viewTimeZoom)),
+                                 0.0, timeEnd);
+    const auto nextTempo = std::upper_bound (playbackTempi.begin(), playbackTempi.end(), beat,
+        [] (double position, const PlaybackTempo& tempo) { return position < tempo.beat; });
+    const auto& tempo = *std::prev (nextTempo);
+    const auto seconds = tempo.seconds + (beat - tempo.beat) * 60.0 / tempo.bpm;
+    if (! std::isfinite (seconds) || seconds >= 9.0e15)
+        return {};
+    const auto ms = (juce::int64) std::llround (seconds * 1000.0);
+    return "m" + juce::String (composition->measureNumber (measure)) + "  "
+        + juce::String (meter.numerator) + "/" + juce::String (meter.denominator) + "  "
+        + juce::String (ms / 60000) + ":" + juce::String ((ms / 1000) % 60).paddedLeft ('0', 2)
+        + "." + juce::String (ms % 1000).paddedLeft ('0', 3);
+}
+
 juce::String ScoreView::pointerTupletText (const TupletGuides& guides) const
 {
     if (guides.empty() || ! plotPointer || ! plotArea().contains (*plotPointer))
@@ -2539,20 +2569,19 @@ void ScoreView::paint (juce::Graphics& g)
                + juce::String ((int) voices.size()) + " voices, "
                + juce::String ((int) measureStarts.size()) + " measures";
     auto readoutText = readout.reduced (4.0f, 0.0f).toNearestInt();
-    auto details = pointerTupletText (tupletGuides);
-    const auto pitchText = pointerPitchText();
-    if (pitchText.isNotEmpty())
+    auto details = pointerTimeText();
+    const auto appendDetail = [&details] (const juce::String& value)
     {
+        if (value.isEmpty())
+            return;
         if (details.isNotEmpty())
             details << "   |   ";
-        details << pitchText;
-    }
+        details << value;
+    };
+    appendDetail (pointerTupletText (tupletGuides));
+    appendDetail (pointerPitchText());
     if (inspected != nullptr)
-    {
-        if (details.isNotEmpty())
-            details << "   |   ";
-        details << eventText (*inspected);
-    }
+        appendDetail (eventText (*inspected));
     if (details.isNotEmpty())
     {
         g.drawFittedText (text, readoutText.removeFromTop (readoutText.getHeight() / 2),
@@ -2579,9 +2608,10 @@ void ScoreView::mouseMove (const juce::MouseEvent& e)
     {
         verticalStaffHeldBeat.reset();
     }
-    plotPointer = overTime ? std::optional {e.position} : std::nullopt;
+    const bool overRuler = showPointerTime && bottomMeasureBarArea().contains (e.position);
+    plotPointer = overTime || overRuler ? std::optional {e.position} : std::nullopt;
     hoveredEvent = -1;
-    if (plotPointer)
+    if (overTime)
         findEventAt (*plotPointer, hoveredSecondLayer, hoveredEvent);
     repaint();
 }

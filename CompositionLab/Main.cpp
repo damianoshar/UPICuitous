@@ -8515,6 +8515,18 @@ public:
                           << " overview " << overview.toString()
                           << '\n';
             ok = ok && aligned;
+            scoreView.setPlotPointerForTest ({movedX, (float) overview.getCentreY()});
+            bool pointerTime = scoreView.pointerTimeText().isEmpty();
+            scoreView.setShowPointerTime (true);
+            pointerTime = pointerTime && scoreView.pointerTimeText() == "m2  4/4  0:02.667";
+            scoreView.setMeasureBarBelowScore (true);
+            scoreView.setPlotPointerForTest ({movedX, 320.0f});
+            pointerTime = pointerTime && scoreView.pointerTimeText() == "m2  4/4  0:02.667";
+            scoreView.setPlotPointerForTest ({movedX, 379.0f});
+            pointerTime = pointerTime && scoreView.pointerTimeText().isEmpty();
+            if (! pointerTime)
+                std::cout << "FAIL tempo-aware pointer time in duration overview and measure bar\n";
+            ok = ok && pointerTime;
             std::cout << (ok ? "playback: seek, cursor, silence at the end, reset and repeat"
                              : "FAIL the playback cursor")
                       << std::endl;
