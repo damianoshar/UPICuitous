@@ -520,6 +520,45 @@ private:
     juce::TextButton applyButton {"Apply"};
 };
 
+class FractalInversePicker final : public juce::Component
+{
+public:
+    FractalInversePicker (int initial, std::function<bool (int)> apply)
+    {
+        points.setCaptionWidth (115);
+        points.setValue (initial);
+        addAndMakeVisible (points);
+        addAndMakeVisible (status);
+        addAndMakeVisible (applyButton);
+        applyButton.onClick = [this, apply = std::move (apply)]
+        {
+            if (! points.commit())
+                return;
+            if (! apply ((int) points.getValue()))
+            {
+                status.setText ("Could not open the Inverse Julia matrix.", juce::dontSendNotification);
+                return;
+            }
+            if (auto* dialog = findParentComponentOfClass<juce::DialogWindow>())
+                dialog->exitModalState (1);
+        };
+        setSize (310, 96);
+    }
+
+    void resized() override
+    {
+        auto area = getLocalBounds().reduced (8);
+        points.setBounds (area.removeFromTop (28).reduced (2));
+        status.setBounds (area.removeFromTop (24));
+        applyButton.setBounds (area.removeFromTop (28).removeFromRight (84));
+    }
+
+private:
+    compositionlab::ui::LabNumberField points {"Inverse points", 1, (double) guerrero::limits::kMaxEventsPerComposition, 1};
+    juce::Label status;
+    juce::TextButton applyButton {"Apply"};
+};
+
 class FractalMatrixView final : public juce::Component
 {
 public:
@@ -551,6 +590,7 @@ public:
         int filamentMode = 1;
         int filamentColours = 8;
         FractalModelSettings model;
+        int inversePoints = 1000;
     };
     static constexpr std::array<const char*, 4> scoreReadingModes {"points", "top-down", "bottom-up", "rows"};
     static constexpr std::array<const char*, 3> filamentModes {"off", "rgb", "unit"};
@@ -619,6 +659,48 @@ public:
             options.launchAsync();
         };
         addAndMakeVisible (iterationFilter);
+        addChildComponent (inverseJulia);
+        inverseJulia.onClick = [this]
+        {
+            const auto safe = juce::Component::SafePointer<FractalMatrixView> (this);
+            const auto mode = view.mode;
+            auto editor = std::make_unique<FractalInversePicker> (scoreReading.inversePoints,
+                [safe, mode] (int points)
+                {
+                    if (safe == nullptr || safe->view.mode != mode)
+                        return false;
+                    auto next = safe->view;
+                    auto settings = safe->scoreReading;
+                    settings.inversePoints = points;
+                    if (mode == "julia")
+                    {
+                        next.mode = "inverse-julia";
+                        next.x = next.y = 0.0;
+                        next.span = 3.0;
+                        next.verticalSpan = 0.0;
+                        next.filterClass = next.filterPalette = -1;
+                        next.paletteIds.clear();
+                        next.areaMode = "all";
+                        next.areaLeft = next.areaLow = 0.0;
+                        next.areaRight = next.areaHigh = 1.0;
+                        next.exclusionLines.clear();
+                        if (! safe->navigate (std::move (next), false, settings))
+                            return false;
+                    }
+                    else if (! safe->update (next, std::nullopt, std::nullopt, settings))
+                        return false;
+                    safe->scoreReading = settings;
+                    return true;
+                });
+            juce::DialogWindow::LaunchOptions options;
+            options.content.setOwned (editor.release());
+            options.dialogTitle = "Inverse Julia";
+            options.componentToCentreAround = this;
+            options.escapeKeyTriggersCloseButton = true;
+            options.useNativeTitleBar = true;
+            options.resizable = false;
+            options.launchAsync();
+        };
         iterationFilter.onClick = [this]
         {
             const auto mode = view.mode;
@@ -810,7 +892,8 @@ public:
         {
             const ScoreReading next {readingMode.getSelectedId(), skipColumns.getToggleState(), joinPitches.getToggleState(),
                                      contractPitch.getValue(), (int) shiftPitch.getValue(), microintervalDepth.getValue(),
-                                     filamentMode.getSelectedId(), (int) filamentColours.getValue(), scoreReading.model};
+                                     filamentMode.getSelectedId(), (int) filamentColours.getValue(), scoreReading.model,
+                                     scoreReading.inversePoints};
             if (update (view, std::nullopt, std::nullopt, next))
                 scoreReading = next;
             else
@@ -1022,8 +1105,9 @@ public:
         microintervalDepth.setBounds (pitchActions.reduced (2, 2));
         auto filamentActions = area.removeFromBottom (28);
         filamentLabel.setBounds (filamentActions.removeFromLeft (68));
-        filamentMode.setBounds (filamentActions.removeFromLeft (220).reduced (2, 0));
-        filamentColours.setBounds (filamentActions.removeFromLeft (182).reduced (2, 2));
+        filamentMode.setBounds (filamentActions.removeFromLeft (178).reduced (2, 0));
+        filamentColours.setBounds (filamentActions.removeFromLeft (146).reduced (2, 2));
+        inverseJulia.setBounds (filamentActions.reduced (2, 0));
         auto navigation = area.removeFromBottom (28);
         for (auto* button : {&panLeft, &panRight, &panUp, &panDown})
             button->setBounds (navigation.removeFromLeft (54).reduced (2, 0));
@@ -1346,10 +1430,11 @@ private:
         navigate (std::move (next));
     }
 
-    bool navigate (FractalViewport next, std::optional<bool> showComparison = std::nullopt)
+    bool navigate (FractalViewport next, std::optional<bool> showComparison = std::nullopt,
+                   std::optional<ScoreReading> reading = std::nullopt)
     {
         HistoryEntry previous {view, comparisonVisible};
-        if (update (next, showComparison))
+        if (update (next, showComparison, std::nullopt, reading))
         {
             history.push_back (std::move (previous));
             selected = {-1, -1};
@@ -1372,6 +1457,8 @@ private:
         back.setEnabled (! history.empty());
         switchMatrix.setVisible (comparison.has_value() && areLinkedFractals (view.mode, comparison->viewport.mode));
         editModel.setVisible (view.mode == "score-model");
+        inverseJulia.setVisible (view.mode == "julia" || view.mode == "inverse-julia");
+        inverseJulia.setButtonText (view.mode == "inverse-julia" ? "Inverse points..." : "Julia inverse...");
         switchMatrix.setButtonText (view.mode == "julia" ? "Work on Mandelbrot" : "Work on Julia");
         iterationFilter.setEnabled (isPairedFractalMode (view.mode));
         const auto& range = iterationRanges[view.mode == "julia" ? 1 : 0];
@@ -1514,6 +1601,7 @@ private:
     juce::TextButton editColourFilter {"Colour filter..."};
     juce::TextButton fromScore {"From score"};
     juce::TextButton editModel {"Model settings..."};
+    juce::TextButton inverseJulia {"Julia inverse..."};
     juce::TextButton julia {"Julia at point"};
     juce::TextButton isolate {"Keep this class"};
     juce::TextButton unfilter {"Clear class filter"};
@@ -6223,7 +6311,7 @@ std::unique_ptr<juce::Component> GeneratorLabPanel::makeFractalMatrix()
             choiceId ("filamentMode", FractalMatrixView::filamentModes), (int) parameters.at ("filamentColours").integer,
             {parameters.at ("fractalModelShiftX").number, parameters.at ("fractalModelShiftY").number,
              (int) parameters.at ("fractalModelSteps").integer, (int) parameters.at ("fractalDurationBreaks").integer,
-             parameters.at ("fractalModelColourByOrigin").boolean}};
+             parameters.at ("fractalModelColourByOrigin").boolean}, (int) parameters.at ("inversePoints").integer};
     };
     const auto initialScoreReading = readScoreReading (params);
     auto matrixView = std::make_unique<FractalMatrixView> (std::move (reading), std::move (initialView), initialScoreReading,
@@ -6233,8 +6321,21 @@ std::unique_ptr<juce::Component> GeneratorLabPanel::makeFractalMatrix()
             if (safe == nullptr || safe->selectedId() != "fractal-scape")
                 return Reading {};
             const juce::ScopedValueSetter<bool> guard (safe->suppressPreview, true);
+            const bool enteringInverse = next.mode == "inverse-julia" && safe->fractalControlMode == "julia";
+            guerrero::generator::GeneratorParams priorViewport, priorSuspended;
+            bool priorInverseMatrix = false;
             if (isPairedFractalMode (next.mode) && ! isPairedFractalMode (safe->fractalControlMode))
                 safe->suspendedFractalViewport.clear();
+            if (enteringInverse)
+            {
+                const auto prior = safe->collectParams();
+                priorInverseMatrix = prior.at ("inverseMatrix").boolean;
+                priorSuspended = safe->suspendedFractalViewport;
+                for (const auto& entry : next.parameters())
+                    priorViewport.emplace (entry.first, prior.at (entry.first));
+                if (! safe->linkedFractalViewport.empty())
+                    safe->suspendedFractalViewport = priorViewport;
+            }
             safe->applyFractalViewport (next.parameters());
             if (iterationEdit)
             {
@@ -6285,13 +6386,23 @@ std::unique_ptr<juce::Component> GeneratorLabPanel::makeFractalMatrix()
                     safe->setParameterNumber ("fractalDurationBreaks", settings.model.durationBreaks, false);
                     safe->setParameterBoolean ("fractalModelColourByOrigin", settings.model.colourByOrigin, false);
                 }
+                if (next.mode == "inverse-julia")
+                    safe->setParameterNumber ("inversePoints", settings.inversePoints, false);
             };
             const auto previous = readScoreReading (safe->collectParams());
+            if (next.mode == "inverse-julia")
+                safe->setParameterBoolean ("inverseMatrix", true, false);
             applyReading (*scoreReading);
             auto updated = refreshReading (*safe);
             if (updated.matrix.cells.empty())
             {
                 applyReading (previous);
+                if (enteringInverse)
+                {
+                    safe->applyFractalViewport (priorViewport);
+                    safe->suspendedFractalViewport = std::move (priorSuspended);
+                    safe->setParameterBoolean ("inverseMatrix", priorInverseMatrix, false);
+                }
                 refreshReading (*safe);
             }
             return updated;

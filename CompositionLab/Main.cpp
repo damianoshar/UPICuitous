@@ -4304,6 +4304,55 @@ public:
             guerrero::Composition score;
             panel->setComposition (&score);
             panel->selectGenerator ("fractal-scape");
+            bool inverseFromMatrix = panel->setParameterChoice ("mode", "julia")
+                && panel->setParameterNumber ("centreX", 0.1)
+                && panel->setParameterNumber ("juliaReal", -0.123)
+                && panel->setParameterNumber ("juliaImag", 0.25);
+            const auto juliaHash = panel->previewHashForTest();
+            auto work = panel->makeFractalMatrixForTest();
+            const auto editInverse = [&work] (const char* command, int count)
+            {
+                auto* open = work != nullptr ? findLabButton (*work, command) : nullptr;
+                if (open == nullptr || ! open->isVisible())
+                    return false;
+                open->onClick();
+                auto* dialog = dynamic_cast<juce::DialogWindow*> (
+                    juce::ModalComponentManager::getInstance()->getModalComponent (0));
+                if (dialog == nullptr)
+                    return false;
+                auto& editor = *dialog->getContentComponent();
+                auto* apply = findLabButton (editor, "Apply");
+                for (auto* child : editor.getChildren())
+                    if (auto* field = dynamic_cast<compositionlab::ui::LabNumberField*> (child);
+                        field != nullptr && field->getCaption() == "Inverse points" && apply != nullptr)
+                    {
+                        field->setValue (count);
+                        apply->onClick();
+                        if (! dialog->isCurrentlyModal())
+                            return true;
+                        break;
+                    }
+                dialog->exitModalState (0);
+                return false;
+            };
+            inverseFromMatrix = inverseFromMatrix && editInverse ("Julia inverse...", 128)
+                && panel->getParameterChoiceTextForTest ("mode") == "Inverse Julia"
+                && panel->getParameterNumberForTest ("juliaReal") == -0.123
+                && panel->getParameterNumberForTest ("juliaImag") == 0.25
+                && panel->getParameterNumberForTest ("centreX") == 0
+                && panel->getParameterNumberForTest ("inversePoints") == 128;
+            const auto inverseHash = panel->previewHashForTest();
+            inverseFromMatrix = inverseFromMatrix && editInverse ("Inverse points...", 512)
+                && panel->getParameterNumberForTest ("inversePoints") == 512
+                && panel->previewHashForTest() != inverseHash;
+            auto* back = work != nullptr ? findLabButton (*work, "Back") : nullptr;
+            if (back != nullptr && back->isEnabled())
+                back->onClick();
+            inverseFromMatrix = inverseFromMatrix && panel->getParameterChoiceTextForTest ("mode") == "Julia"
+                && panel->previewHashForTest() == juliaHash;
+            if (! inverseFromMatrix)
+                std::cout << "FAIL opening or editing Inverse Julia from the Julia work matrix\n";
+            ok = ok && inverseFromMatrix && panel->setParameterBoolean ("inverseMatrix", false);
             const auto previewCount = [&panel]()
             {
                 const auto* events = panel->previewEvents();
