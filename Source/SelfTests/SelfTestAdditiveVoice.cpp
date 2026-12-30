@@ -667,5 +667,72 @@ void upic::runAdditiveVoiceChecks (upic::SelfTest& t)
                      + " / " + juce::String (pasted.addRatioBase) + " / "
                      + juce::String (pasted.addRolloff));
         }
+
+        // --- the assign door, entered by the tab (U9h-c) ----------------------
+        //
+        // "Assign to selected" writes the tab's material onto the arcs it is given,
+        // and U9g put the bank's own fill behind it. Nothing entered that door by a
+        // click until the tab existed, and the case it exists for is the file-born
+        // bank: an arc with the bank's mode and none of its partials. The card reads
+        // such an arc as its floor without rewriting it (U9g), and a dial writes only
+        // what is already selected - so the door is the one thing that can make such
+        // an arc sound. The last row is the guard that keeps the door inside the
+        // layer: an oscillator arc cannot be selected on the bank tab at all, so the
+        // button converts the arcs the user is looking at and no others.
+        {
+            check (mc.loadFromVar (juce::JSON::parse (
+                       "{\"pages\":[{\"duration\":4,\"nextArcId\":4,\"arcs\":["
+                       "{\"id\":1,\"mode\":5,"
+                       "\"points\":[{\"t\":0,\"f\":220},{\"t\":2,\"f\":440}]},"
+                       "{\"id\":2,\"mode\":0,"
+                       "\"points\":[{\"t\":0,\"f\":330},{\"t\":2,\"f\":330}]},"
+                       "{\"id\":3,\"mode\":5,\"addCount\":9,"
+                       "\"points\":[{\"t\":0,\"f\":200},{\"t\":2,\"f\":200}]}]}]}")),
+                   "U9h-c a page with an empty bank arc and an oscillator arc loads");
+
+            // The door is the button's own click, not the mode setter the rows
+            // above use: what U9h-a promised is that the bank is reached by a tab.
+            SelfTestAccess::clickBankTab (mc);
+            const int layer = SelfTestAccess::scoreLayerOf (mc);
+            check (layer == 5 && SelfTestAccess::drawMatModeOf (mc) == 5
+                   && SelfTestAccess::selectedArcCount (mc) == 0,
+                   "U9h-c the bank tab is the door the assign rows are entered by",
+                   juce::String (layer) + " is the layer the click left, "
+                     + juce::String (SelfTestAccess::selectedArcCount (mc)) + " selected");
+
+            SelfTestAccess::selectArcsAndSync (mc, { 1 });
+            const double floorValue = dial (mi::Control::BankCount);
+            const int beforeAssign = arc (1).addCount;
+            check (beforeAssign == 0 && std::abs (floorValue - 1.0) < 1e-9,
+                   "U9h-c an empty bank keeps its none and shows the card's floor",
+                   juce::String (beforeAssign) + " on the arc, "
+                     + juce::String (floorValue) + " on the dial");
+
+            SelfTestAccess::clickAssign (mc);
+            const auto assigned = arc (1);
+            check (assigned.mode == 5 && assigned.addCount > 0
+                   && assigned.addCount == (int) dial (mi::Control::BankCount)
+                   && std::abs (assigned.addRatioBase - dial (mi::Control::BankBase)) < 1e-9
+                   && std::abs (assigned.addRolloff - dial (mi::Control::BankRolloff)) < 1e-9
+                   && assigned.addOddOnly == switchOn (mi::Control::BankOdd)
+                   && assigned.addNormalise == switchOn (mi::Control::BankNormalise),
+                   "U9h-c the assign door gives the arc the bank the card shows",
+                   juce::String (beforeAssign) + " partials before, "
+                     + juce::String (assigned.addCount) + " after");
+
+            check (arc (3).addCount == 9,
+                   "U9h-c the assign door leaves a bank arc it was not given alone",
+                   juce::String (arc (3).addCount) + " partials on the unselected arc");
+
+            SelfTestAccess::selectArcsAndSync (mc, { 1, 2 });
+            const int selectable = SelfTestAccess::selectedArcCount (mc);
+            SelfTestAccess::clickAssign (mc);
+            const auto untouched = arc (2);
+            check (selectable == 1 && untouched.mode == 0 && untouched.addCount == 0,
+                   "U9h-c the bank layer's assign door reaches only the arcs the layer shows",
+                   juce::String (selectable) + " of two selectable, arc 2 is mode "
+                     + juce::String (untouched.mode) + " with "
+                     + juce::String (untouched.addCount) + " partials");
+        }
     }
 }

@@ -2323,14 +2323,21 @@ void upic::runFocusChecks (upic::SelfTest& t)
         auto* matOsc = findButton (mc, "Osc");
         auto* matSample = findButton (mc, "Sample");
         auto* matLive = findButton (mc, "Live");
+        auto* matPm = findButton (mc, "PM");
+        auto* matBank = findButton (mc, "Bank");
         check (hints != nullptr && isShown (*hints),
                "P1 score focus keeps Hints");
         check (waveTog != nullptr && ! isShown (*waveTog)
                && envTog != nullptr && ! isShown (*envTog),
                "P1 score focus hides Wave and Env");
+        // U9h-c: the row says "the material tabs", so it shows the strip's five.
+        // A focus that dropped the bank's button would leave the layer reachable
+        // only by a click that is no longer on the screen.
         check (matOsc != nullptr && isShown (*matOsc)
                && matSample != nullptr && isShown (*matSample)
-               && matLive != nullptr && isShown (*matLive),
+               && matLive != nullptr && isShown (*matLive)
+               && matPm != nullptr && isShown (*matPm)
+               && matBank != nullptr && isShown (*matBank),
                "P1 score focus keeps the material tabs");
         check (SelfTestAccess::viewBarVisible (mc),
                "P1 score focus keeps the view bar");

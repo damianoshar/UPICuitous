@@ -1979,7 +1979,8 @@ private:
 
     // v1.8 the one tab strip (replaces the Material dropdown AND the old
     // Score / Live pitch tabs): each material is its own tab + canvas layer
-    // - Osc (wavetable), Sample (slots + capture), Live (mic)
+    // - Osc (wavetable), Sample (slots + capture), Live (mic), PM (carrier +
+    //   modulator), Bank (partials riding the arc)
     juce::TextButton matOscTog{ "Osc" }, matSampleTog{ "Sample" }, matLiveTog{ "Live" }, matPmTog{ "PM" };
     // U9h: the fifth tab. Its caption comes from the edge in buildMaterialTabs,
     // so the initializer here is only the name the button carries before that.

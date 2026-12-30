@@ -314,9 +314,9 @@ void MainComponent::ensureLiveInputFor(std::function<void(bool)> done)
     requestLiveInput(std::move(done));
 }
 
-// v1.8: the one tab strip above the canvas - each material (Osc / Sample /
-// Live) is a tab and its own canvas layer on the same page + timeline, so
-// the tabs double as the old Score / Live pitch layer switch.
+// v1.8: the one tab strip above the canvas - each material is a tab and its own
+// canvas layer on the same page + timeline (Osc / Sample / Live / PM, and the
+// Bank since U9h), so the tabs double as the old Score / Live pitch layer switch.
 void MainComponent::setMaterial(int m)
 {
     // U9g: the tab holds any of the five materials, and the gap at 4 closes onto

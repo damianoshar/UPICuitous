@@ -1764,12 +1764,20 @@ static void closeAmpTableEditor (MainComponent& mc)           { mc.closeAmpTable
     {
         if (mc.matOscTog.onClick) mc.matOscTog.onClick();
     }
+    // U9h-c: the fifth tab, added the same way - the click is what the strip
+    // offers, and setMaterial pairs the mode with the canvas's own layer.
+    static void clickBankTab (MainComponent& mc)
+    {
+        if (mc.matBankTog.onClick) mc.matBankTog.onClick();
+    }
     static int scoreLayerOf (MainComponent& mc)         { return mc.score.getLayer(); }
     static int drawMatModeOf (const MainComponent& mc)  { return mc.drawMatMode; }
-    // U9g: the Bank material has no tab button yet (that is U9h), so a row that
-    // wants it takes the door the tabs use - setMaterial pairs the flag with the
-    // canvas's layer and the workspace's layers. setDrawMatMode above is the flag
-    // alone, which is the state the U7j booking was read out of.
+    // U9g: the Bank material had no tab button when this door was written, so a
+    // row that wanted it took the door the tabs use - setMaterial pairs the flag
+    // with the canvas's layer and the workspace's layers. U9h-a added the button,
+    // so a row that means the tab itself now uses clickBankTab above.
+    // setDrawMatMode is the flag alone, which is the state the U7j booking was
+    // read out of.
     static void setMaterialMode (MainComponent& mc, int mode) { mc.setMaterial (mode); }
     // U9g: the bank's dials and switches, driven the way a drag drives them.
     // sendNotificationSync is what runs the slider's own handler on the spot
