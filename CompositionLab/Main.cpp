@@ -11826,6 +11826,48 @@ private:
         viewport.inspectPointAt ({-12, -12});
         check (station.pointReadoutForTest().isEmpty(), "Station clears the point readout away from the plot");
 
+        auto* draw = findLabButton (station, "Draw model...");
+        const auto beforeDrawing = document.identity();
+        const bool canDraw = draw != nullptr && ! draw->getBounds().isEmpty();
+        if (canDraw)
+            draw->onClick();
+        auto* drawing = dynamic_cast<juce::DialogWindow*> (juce::Component::getCurrentlyModalComponent());
+        bool drawingWorks = canDraw && drawing != nullptr && drawing->getName() == "Draw Station model";
+        if (drawingWorks)
+        {
+            auto& editor = *drawing->getContentComponent();
+            auto* apply = findLabButton (editor, "Replace model");
+            auto* undoPoint = findLabButton (editor, "Undo point");
+            const auto click = [&editor] (juce::Point<float> pos)
+            {
+                const auto time = juce::Time::getCurrentTime();
+                const auto mouse = juce::Desktop::getInstance().getMainMouseSource();
+                editor.mouseDown ({mouse, pos, juce::ModifierKeys::leftButtonModifier,
+                                   1, 0, 0, 0, 0, &editor, &editor, time, pos, time, 1, false});
+            };
+            drawingWorks = apply != nullptr && undoPoint != nullptr && ! apply->isEnabled();
+            if (drawingWorks)
+            {
+                click ({125, 110});
+                drawingWorks = apply->isEnabled() && undoPoint->isEnabled();
+                undoPoint->onClick();
+                drawingWorks = drawingWorks && ! apply->isEnabled() && document.identity() == beforeDrawing;
+                click ({150, 125});
+                click ({300, 210});
+                apply->onClick();
+                drawingWorks = drawingWorks && station.basePointCountForTest() == 2
+                    && document.identity() == beforeDrawing && station.keepWorkspaceForTest();
+                const auto authored = document.composition().stationWorkspace;
+                drawingWorks = drawingWorks && authored && authored->source.points.size() == 2
+                    && authored->source.points[0].position.x < authored->source.points[1].position.x
+                    && authored->source.points[0].position.y > authored->source.points[1].position.y
+                    && authored->source.points[0].position.z == 0.5;
+            }
+            if (juce::Component::getCurrentlyModalComponent() == drawing)
+                drawing->exitModalState (0);
+        }
+        check (drawingWorks, "Station drawing captures and replaces a geometric model without editing score events");
+
         if (ok)
             std::cout << "Visual contracts: score layers, voice clicks, StartScreen, export table, operation fields and Station gestures\n";
         return ok;

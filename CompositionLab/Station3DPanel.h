@@ -24,7 +24,7 @@
 class Station3DPanel : public juce::Component
 {
 public:
-    static constexpr int minimumContentHeight = 1440;
+    static constexpr int minimumContentHeight = 1470;
     Station3DPanel();
 
     void setComposition (guerrero::Composition* composition, bool reopen = false);
@@ -129,6 +129,7 @@ public:
 
 private:
     void importPassage();
+    void drawModel();
     void importScoreEvents (const std::vector<guerrero::MusicalEvent>& source,
                             const guerrero::station::StationSelection& selection);
     void loadFile (bool collOnly = false);
@@ -275,6 +276,7 @@ private:
 
     juce::TextButton importButton {"Import passage"};
     juce::TextButton importSelectionButton {"From score selection"};
+    juce::TextButton drawModelButton {"Draw model..."};
     juce::TextButton loadButton {"Load file..."};
     juce::TextButton saveButton {"Save file..."};
     juce::TextButton geometryButton {"3D file..."};

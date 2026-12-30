@@ -1,4 +1,5 @@
 #include "Station3DPanel.h"
+#include "PointPathEditor.h"
 
 #include "guerrero/geometry/PointCloudIO.h"
 
@@ -368,6 +369,8 @@ Station3DPanel::Station3DPanel()
     { view.setShowGrid (gridToggle.getToggleState()); };
 
     importButton.onClick = [this] { importPassage(); };
+    drawModelButton.setTooltip ("Draw a model by clicking time and pitch positions and setting a Z value for each point");
+    drawModelButton.onClick = [this] { drawModel(); };
     importSelectionButton.setTooltip ("Import selected pitched events from either score layer, including all chord tones");
     importSelectionButton.onClick = [this]
     {
@@ -453,7 +456,7 @@ Station3DPanel::Station3DPanel()
     undoModelButton.onClick = [this] { undoModelEdit(); };
     cancelButton.onClick = [this] { cancelPreview(); };
     for (auto* button : { &importButton, &importSelectionButton, &loadButton, &saveButton,
-                          &centreButton, &resetButton, &retrievePrimalButton, &pointColourButton, &removePointsButton, &previewButton,
+                          &centreButton, &resetButton, &retrievePrimalButton, &pointColourButton, &removePointsButton, &drawModelButton, &previewButton,
                           &sendButton, &copyForPasteButton, &keepWorkspaceButton, &undoButton, &undoModelButton, &cancelButton })
         addAndMakeVisible (*button);
 
@@ -567,6 +570,45 @@ bool Station3DPanel::buildSelection (
         selection.endBeat = end;
     }
     return true;
+}
+
+void Station3DPanel::drawModel()
+{
+    std::string error;
+    if (! commitProjectionFields (error))
+    {
+        status.setText ("Draw model refused: " + juce::String (error), juce::dontSendNotification);
+        return;
+    }
+    const auto projection = projectionOptions();
+    if (projection.minBeat >= projection.maxBeat || projection.minPitch >= projection.maxPitch
+        || projection.maxPitch > 127)
+    {
+        status.setText ("Set ascending beat and pitch ranges inside the score limits.", juce::dontSendNotification);
+        return;
+    }
+    using Editor = compositionlab::PointPathEditor;
+    const Editor::Bounds bounds {projection.minBeat, projection.maxBeat,
+                                 static_cast<double> (projection.minPitch), static_cast<double> (projection.maxPitch)};
+    auto editor = std::make_unique<Editor> ("Station model plot",
+        "Click to place points. X is beat, Y is quarter-tone pitch, and Z is dynamics.", bounds,
+        [safe = juce::Component::SafePointer<Station3DPanel> (this)]
+        (const Editor::Points& points, bool) -> juce::String
+        {
+            if (safe == nullptr)
+                return "The Station is closed.";
+            safe->loadGeometryPoints (points, "drawing");
+            return {};
+        });
+    editor->setSize (540, 360);
+    juce::DialogWindow::LaunchOptions options;
+    options.content.setOwned (editor.release());
+    options.dialogTitle = "Draw Station model";
+    options.componentToCentreAround = this;
+    options.escapeKeyTriggersCloseButton = true;
+    options.useNativeTitleBar = true;
+    options.resizable = true;
+    options.launchAsync();
 }
 
 void Station3DPanel::importPassage()
@@ -2095,6 +2137,7 @@ void Station3DPanel::resized()
     auto selectionHeading = area.removeFromTop (24);
     importSelectionButton.setBounds (selectionHeading.removeFromRight (152).reduced (0, 1));
     selectionTitle.setBounds (selectionHeading);
+    drawModelButton.setBounds (area.removeFromTop (24).removeFromLeft (122).reduced (0, 1));
     voicesField.setBounds (area.removeFromTop (84));
     area.removeFromTop (2);
     materialsField.setBounds (area.removeFromTop (84));
