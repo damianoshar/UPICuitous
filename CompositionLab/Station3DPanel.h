@@ -136,6 +136,7 @@ private:
     bool applyTransform();
     bool refreshModelFromTransform (std::string& error);
     guerrero::station::StationModel transformedModel() const;
+    guerrero::geometry::Transform3D modelTransform() const;
     bool showFilteredModel (const guerrero::station::StationModel& candidate, std::string& error);
     bool showFilteredModel (const guerrero::station::StationModel& candidate,
                             const guerrero::station::StationFilter& filter, std::string& error);
@@ -150,7 +151,10 @@ private:
     void invertDynamics();
     void chooseAxisScale();
     bool scaleAxes (guerrero::geometry::Point3 factors);
-    bool commitGeometry (guerrero::station::StationModel candidate, const juce::String& label);
+    bool commitGeometry (guerrero::station::StationModel candidate, const juce::String& label, bool clearFilters = false);
+    void rememberModelEdit (const guerrero::station::StationFilter& filter);
+    void undoModelEdit();
+    void restoreModelControls (const guerrero::station::Workspace& workspace);
     void resetFilters();
     bool buildFilter (guerrero::station::StationFilter& filter,
                       std::string& error);
@@ -281,11 +285,13 @@ private:
     juce::TextButton copyForPasteButton {"Copy for paste"};
     juce::TextButton keepWorkspaceButton {"Keep with score"};
     juce::TextButton undoButton {"Undo"};
+    juce::TextButton undoModelButton {"Undo model edit"};
     juce::TextButton cancelButton {"Cancel"};
     juce::Label status;
 
     guerrero::Composition* composition = nullptr;
     std::shared_ptr<const guerrero::station::Workspace> savedWorkspace;
+    std::optional<guerrero::station::Workspace> priorModel;
     guerrero::station::StationModel baseModel;
     guerrero::station::StationModel primalModel;
     guerrero::station::StationModel model;

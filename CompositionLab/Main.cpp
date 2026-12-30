@@ -11787,6 +11787,20 @@ private:
                    && pruned->source.points.front().materialId == 42 && pruned->translation.x == 1
                    && ! pruned->filter.zone.minX,
                "removal preserves the surviving point and its transform and clears the filter");
+        auto* undoModel = findLabButton (station, "Undo model edit");
+        const auto beforeModelUndo = document.identity();
+        const bool canUndoModel = undoModel != nullptr && undoModel->isEnabled()
+            && ! undoModel->getBounds().isEmpty();
+        if (canUndoModel)
+            undoModel->onClick();
+        check (canUndoModel, "Station enables model undo after point removal");
+        check (canUndoModel && ! undoModel->isEnabled() && station.basePointCountForTest() == 2
+                   && station.displayedPointCountForTest() == 1
+                   && station.getNumberForTest ("moveX") == 1 && document.identity() == beforeModelUndo,
+               "Station model undo restores geometry and filter (base "
+                   + juce::String (station.basePointCountForTest()) + ", shown "
+                   + juce::String (station.displayedPointCountForTest()) + ", move X "
+                   + juce::String (station.getNumberForTest ("moveX")) + ")");
         if (retrieve != nullptr && retrieve->isEnabled())
             retrieve->onClick();
         check (station.basePointCountForTest() == 2 && station.displayedPointCountForTest() == 2,

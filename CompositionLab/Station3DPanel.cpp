@@ -430,10 +430,13 @@ Station3DPanel::Station3DPanel()
     keepWorkspaceButton.setTooltip ("Save the source model, transform, filters and projection with the score");
     keepWorkspaceButton.setEnabled (false);
     undoButton.onClick = [this] { undo(); };
+    undoModelButton.setEnabled (false);
+    undoModelButton.setTooltip ("Restore the model, transform and filters from before the last model edit");
+    undoModelButton.onClick = [this] { undoModelEdit(); };
     cancelButton.onClick = [this] { cancelPreview(); };
     for (auto* button : { &importButton, &importSelectionButton, &loadButton, &saveButton,
                           &centreButton, &resetButton, &retrievePrimalButton, &pointColourButton, &removePointsButton, &previewButton,
-                          &sendButton, &copyForPasteButton, &keepWorkspaceButton, &undoButton, &cancelButton })
+                          &sendButton, &copyForPasteButton, &keepWorkspaceButton, &undoButton, &undoModelButton, &cancelButton })
         addAndMakeVisible (*button);
 
     status.setFont (juce::Font (juce::FontOptions (10.5f)));
@@ -619,6 +622,8 @@ void Station3DPanel::resetFilters()
 void Station3DPanel::rememberPrimalModel()
 {
     primalModel = baseModel;
+    priorModel.reset();
+    undoModelButton.setEnabled (false);
     retrievePrimalButton.setEnabled (! primalModel.points.empty());
     pointColourButton.setEnabled (! primalModel.points.empty());
     removePointsButton.setEnabled (! primalModel.points.empty());
@@ -631,8 +636,7 @@ void Station3DPanel::retrievePrimalModel()
 {
     if (primalModel.points.empty())
         return;
-    resetFilters();
-    if (commitGeometry (primalModel, "Retrieved primal model"))
+    if (commitGeometry (primalModel, "Retrieved primal model", true))
     {
         lastRotationAxis.reset();
         lastRotationAngle = 90.0;
@@ -707,13 +711,16 @@ bool Station3DPanel::refreshModelFromTransform (std::string& error)
 
 guerrero::station::StationModel Station3DPanel::transformedModel() const
 {
-    const auto transform = guerrero::station::workspaceTransform (scaleField.getValue(),
+    auto candidate = baseModel;
+    guerrero::station::transformModel (candidate, modelTransform());
+    return candidate;
+}
+
+guerrero::geometry::Transform3D Station3DPanel::modelTransform() const
+{
+    return guerrero::station::workspaceTransform (scaleField.getValue(),
         {rotXField.getValue(), rotYField.getValue(), rotZField.getValue()},
         {moveXField.getValue(), moveYField.getValue(), moveZField.getValue()});
-
-    guerrero::station::StationModel candidate = baseModel;
-    guerrero::station::transformModel (candidate, transform);
-    return candidate;
 }
 
 bool Station3DPanel::showFilteredModel (const guerrero::station::StationModel& candidate, std::string& error)
@@ -784,13 +791,15 @@ bool Station3DPanel::changePointColour (guerrero::MaterialId material)
 
     for (const auto index : indices)
         candidate.points[index].materialId = material;
-    filter.materials.clear();
-    filter.colour.reset();
-    if (! showFilteredModel (candidate, filter, error))
+    auto updatedFilter = filter;
+    updatedFilter.materials.clear();
+    updatedFilter.colour.reset();
+    if (! showFilteredModel (candidate, updatedFilter, error))
     {
         status.setText ("Colour edit refused: " + juce::String (error), juce::dontSendNotification);
         return false;
     }
+    rememberModelEdit (filter);
     for (const auto index : indices)
         baseModel.points[index].materialId = material;
     filterMaterialsField.setItems ({});
@@ -854,8 +863,10 @@ void Station3DPanel::removeFilteredPoints()
         status.setText ("Point removal refused: " + juce::String (error), juce::dontSendNotification);
         return;
     }
+    rememberModelEdit (filter);
     remove (baseModel.points);
     resetFilters();
+    updateInfo();
     requestPreview();
 }
 
@@ -945,18 +956,9 @@ void Station3DPanel::centre()
 {
     if (! hasModel)
         return;
-    guerrero::station::centreModel (baseModel);
-    resetTransform();
-    std::string error;
-    if (! refreshModelFromTransform (error))
-    {
-        previewScheduler.cancel();
-        if (! error.empty())
-            status.setText ("Preview refused: " + juce::String (error),
-                            juce::dontSendNotification);
-        return;
-    }
-    requestPreview();
+    auto candidate = baseModel;
+    guerrero::station::centreModel (candidate);
+    commitGeometry (std::move (candidate), "Centre model");
 }
 
 namespace {
@@ -1131,7 +1133,7 @@ bool Station3DPanel::scaleAxes (guerrero::geometry::Point3 factors)
     return commitGeometry (std::move (candidate), "Scale X/Y/Z");
 }
 
-bool Station3DPanel::commitGeometry (guerrero::station::StationModel candidate, const juce::String& label)
+bool Station3DPanel::commitGeometry (guerrero::station::StationModel candidate, const juce::String& label, bool clearFilters)
 {
     if (std::any_of (candidate.points.begin(), candidate.points.end(), [] (const auto& point)
         {
@@ -1143,13 +1145,19 @@ bool Station3DPanel::commitGeometry (guerrero::station::StationModel candidate, 
         return false;
     }
     std::string error;
-    if (! showFilteredModel (candidate, error))
+    guerrero::station::StationFilter filter;
+    const bool validFilter = buildFilter (filter, error);
+    if ((! validFilter && ! clearFilters) || ! showFilteredModel (candidate,
+            clearFilters ? guerrero::station::StationFilter {} : filter, error))
     {
         status.setText (label + " refused: " + juce::String (error), juce::dontSendNotification);
         return false;
     }
+    rememberModelEdit (validFilter ? filter : guerrero::station::StationFilter {});
     baseModel = std::move (candidate);
     resetTransform();
+    if (clearFilters)
+        resetFilters();
     status.setText (extraStatus (label, model), juce::dontSendNotification);
     requestPreview();
     return true;
@@ -1159,40 +1167,18 @@ void Station3DPanel::applyGolden()
 {
     if (! hasModel)
         return;
-    guerrero::station::applyGoldenNumber (baseModel);
-    resetTransform();
-    std::string error;
-    if (! refreshModelFromTransform (error))
-    {
-        previewScheduler.cancel();
-        if (! error.empty())
-            status.setText ("Preview refused: " + juce::String (error),
-                            juce::dontSendNotification);
-        return;
-    }
-    status.setText (extraStatus ("Golden number", model),
-                    juce::dontSendNotification);
-    requestPreview();
+    auto candidate = baseModel;
+    guerrero::station::applyGoldenNumber (candidate);
+    commitGeometry (std::move (candidate), "Golden number");
 }
 
 void Station3DPanel::applyPlastic()
 {
     if (! hasModel)
         return;
-    guerrero::station::applyPlasticNumber (baseModel);
-    resetTransform();
-    std::string error;
-    if (! refreshModelFromTransform (error))
-    {
-        previewScheduler.cancel();
-        if (! error.empty())
-            status.setText ("Preview refused: " + juce::String (error),
-                            juce::dontSendNotification);
-        return;
-    }
-    status.setText (extraStatus ("Plastic number", model),
-                    juce::dontSendNotification);
-    requestPreview();
+    auto candidate = baseModel;
+    guerrero::station::applyPlasticNumber (candidate);
+    commitGeometry (std::move (candidate), "Plastic number");
 }
 
 void Station3DPanel::applyToroidal()
@@ -1221,19 +1207,9 @@ void Station3DPanel::applyToroidal()
     frame.empty = false;
     frame.min = { minBeat, minPitch, 0.0 };
     frame.max = { maxBeat, maxPitch, 1.0 };
-    guerrero::station::toroidalCompress (baseModel, frame);
-    resetTransform();
-    if (! refreshModelFromTransform (error))
-    {
-        previewScheduler.cancel();
-        if (! error.empty())
-            status.setText ("Preview refused: " + juce::String (error),
-                            juce::dontSendNotification);
-        return;
-    }
-    status.setText (extraStatus ("Toroidal compress", model),
-                    juce::dontSendNotification);
-    requestPreview();
+    auto candidate = baseModel;
+    guerrero::station::toroidalCompress (candidate, frame);
+    commitGeometry (std::move (candidate), "Toroidal compress");
 }
 
 void Station3DPanel::applyPerspectiveExtra()
@@ -1247,12 +1223,23 @@ void Station3DPanel::applyPerspectiveExtra()
         return;
     }
     const double amount = juce::jlimit (0.0, 1.0, perspectiveField.getValue());
-    guerrero::station::applyPerspective (baseModel, amount);
-    if (! applyTransform())
+    auto candidate = baseModel;
+    guerrero::station::applyPerspective (candidate, amount);
+    auto transformed = candidate;
+    guerrero::station::transformModel (transformed, modelTransform());
+    guerrero::station::StationFilter filter;
+    std::string error;
+    if (! buildFilter (filter, error) || ! showFilteredModel (transformed, filter, error))
+    {
+        status.setText ("Perspective refused: " + juce::String (error), juce::dontSendNotification);
         return;
+    }
+    rememberModelEdit (filter);
+    baseModel = std::move (candidate);
     status.setText (extraStatus ("Perspective " + juce::String (amount, 2),
                                  model),
                     juce::dontSendNotification);
+    requestPreview();
 }
 
 void Station3DPanel::resetTransform()
@@ -1266,7 +1253,6 @@ void Station3DPanel::resetTransform()
     moveYField.setValue (0.0);
     moveZField.setValue (0.0);
     suppressCallbacks = false;
-    model = baseModel;
 }
 
 void Station3DPanel::updateInfo()
@@ -1467,6 +1453,7 @@ void Station3DPanel::restoreWorkspace()
 {
     hasModel = savedWorkspace != nullptr;
     baseModel = hasModel ? savedWorkspace->source : guerrero::station::StationModel {};
+    model = baseModel;
     rememberPrimalModel();
     resetFilters();
     resetTransform();
@@ -1478,7 +1465,21 @@ void Station3DPanel::restoreWorkspace()
         return;
     }
 
-    const auto& workspace = *savedWorkspace;
+    restoreModelControls (*savedWorkspace);
+    std::string error;
+    if (refreshModelFromTransform (error))
+        status.setText ("Restored the Station model from the score.", juce::dontSendNotification);
+    else
+    {
+        view.setModel (&model);
+        updateInfo();
+        status.setText ("Station view could not restore the filter: " + juce::String (error), juce::dontSendNotification);
+    }
+}
+
+void Station3DPanel::restoreModelControls (const guerrero::station::Workspace& workspace)
+{
+    resetFilters();
     rotXField.setValue (workspace.rotationDegrees.x);
     rotYField.setValue (workspace.rotationDegrees.y);
     rotZField.setValue (workspace.rotationDegrees.z);
@@ -1504,15 +1505,6 @@ void Station3DPanel::restoreWorkspace()
         if (bound.second)
             bound.first->setValue (*bound.second);
 
-    std::string error;
-    if (refreshModelFromTransform (error))
-        status.setText ("Restored the Station model from the score.", juce::dontSendNotification);
-    else
-    {
-        view.setModel (&model);
-        updateInfo();
-        status.setText ("Station view could not restore the filter: " + juce::String (error), juce::dontSendNotification);
-    }
 }
 
 void Station3DPanel::sendToDocument()
@@ -1606,6 +1598,45 @@ void Station3DPanel::cancelPreview()
     polyphonyReport = {};
     status.setText ("Preview cancelled.", juce::dontSendNotification);
     notifyPreviewChanged();
+}
+
+void Station3DPanel::rememberModelEdit (const guerrero::station::StationFilter& filter)
+{
+    priorModel.emplace();
+    priorModel->source = baseModel;
+    priorModel->filter = filter;
+    priorModel->rotationDegrees = {rotXField.getValue(), rotYField.getValue(), rotZField.getValue()};
+    priorModel->translation = {moveXField.getValue(), moveYField.getValue(), moveZField.getValue()};
+    priorModel->scale = scaleField.getValue();
+    undoModelButton.setEnabled (true);
+}
+
+void Station3DPanel::undoModelEdit()
+{
+    if (! priorModel)
+        return;
+    auto candidate = priorModel->source;
+    const auto& previous = *priorModel;
+    guerrero::station::transformModel (candidate, guerrero::station::workspaceTransform (
+        previous.scale, previous.rotationDegrees, previous.translation));
+    std::string error;
+    // A prior filter may have matched nothing before the edit that repaired the view.
+    if (! showFilteredModel (candidate, previous.filter, error))
+    {
+        if (! showFilteredModel (candidate, {}, error))
+        {
+            status.setText ("Model undo refused: " + juce::String (error), juce::dontSendNotification);
+            return;
+        }
+        priorModel->filter = {};
+    }
+    restoreModelControls (previous);
+    baseModel = std::move (priorModel->source);
+    priorModel.reset();
+    undoModelButton.setEnabled (false);
+    view.setRotationGuide (std::nullopt);
+    updateInfo();
+    requestPreview();
 }
 
 void Station3DPanel::undo()
@@ -2085,7 +2116,9 @@ void Station3DPanel::resized()
     resetViewButton.setBounds (area.removeFromTop (24).removeFromLeft (130));
 
     area.removeFromTop (4);
-    transformTitle.setBounds (area.removeFromTop (16));
+    auto transformHeading = area.removeFromTop (24);
+    undoModelButton.setBounds (transformHeading.removeFromRight (122).reduced (0, 1));
+    transformTitle.setBounds (transformHeading);
     auto fieldRow = [&area] (compositionlab::ui::LabNumberField& field)
     {
         field.setBounds (area.removeFromTop (24));
