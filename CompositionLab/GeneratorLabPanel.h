@@ -180,7 +180,7 @@ private:
     void captureScoreSeeds();
     void captureBrownianScoreModel();
     void captureCantorCurve (const std::string& key);
-    void captureFractalScoreModel();
+    juce::String captureFractalScoreModel();
     void captureIfsScoreModel();
     void showIfsMapEditor();
     void showCantorCurve (bool dynamics);

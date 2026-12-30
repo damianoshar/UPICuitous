@@ -4366,6 +4366,37 @@ public:
                 && panel.getParameterListForTest ("fractalScoreModel") == juce::StringArray {"0,0,170", "0,1,170", "1,0.5,42"}
                 && panel.previewEvents() != nullptr && panel.previewEvents()->size() == 3
                 && panel.setParameterBoolean ("fractalModelColourByOrigin", true);
+            ok = ok && panel.setParameterChoice ("mode", "mandelbrot")
+                && panel.setParameterNumber ("centreX", 0.25);
+            auto sourceMatrix = panel.makeFractalMatrixForTest();
+            auto* importInMatrix = sourceMatrix != nullptr ? findLabButton (*sourceMatrix, "From score") : nullptr;
+            auto* backToMatrix = sourceMatrix != nullptr ? findLabButton (*sourceMatrix, "Back") : nullptr;
+            const auto mandelbrotHash = panel.previewHashForTest();
+            bool matrixImportOk = importInMatrix != nullptr && importInMatrix->isEnabled() && backToMatrix != nullptr;
+            if (matrixImportOk)
+            {
+                const auto originalModel = panel.getParameterListForTest ("fractalScoreModel");
+                panel.getSelectedScoreEvents = [] { return std::vector<MusicalEvent> {}; };
+                importInMatrix->onClick();
+                matrixImportOk = panel.previewHashForTest() == mandelbrotHash
+                    && panel.getParameterListForTest ("fractalScoreModel") == originalModel
+                    && ! backToMatrix->isEnabled();
+                panel.getSelectedScoreEvents = [&selection] { return selection; };
+                importInMatrix->onClick();
+                matrixImportOk = matrixImportOk && panel.getParameterChoiceTextForTest ("mode") == "Score model"
+                    && panel.getParameterNumberForTest ("centreX") == -0.5
+                    && panel.previewEvents() != nullptr && panel.previewEvents()->size() == 3 && backToMatrix->isEnabled();
+                backToMatrix->onClick();
+                matrixImportOk = matrixImportOk && panel.previewHashForTest() == mandelbrotHash
+                    && panel.getParameterNumberForTest ("centreX") == 0.25
+                    && panel.getParameterChoiceTextForTest ("mode") == "Mandelbrot";
+                importInMatrix->onClick();
+                matrixImportOk = matrixImportOk && panel.getParameterChoiceTextForTest ("mode") == "Score model";
+            }
+            if (! matrixImportOk)
+                std::cout << "FAIL score import directly into the Work matrix\n";
+            ok = ok && matrixImportOk;
+            sourceMatrix.reset();
             juce::TemporaryFile recipe (".json");
             auto restored = std::make_unique<GeneratorLabPanel>();
             restored->selectGenerator ("fractal-scape");

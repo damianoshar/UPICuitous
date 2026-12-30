@@ -474,7 +474,8 @@ public:
                        std::function<void (const guerrero::generator::GeneratedMaterial&)> openCloud,
                        int scanOrder, std::function<void (int)> rememberScanOrder,
                        std::function<juce::String (const Events&, const Recipe&)> send,
-                       MosaicActions mosaicActions)
+                       MosaicActions mosaicActions,
+                       std::function<Reading (FractalViewport&, juce::String&)> captureModel)
         : matrix (std::move (initial.matrix)), comparison (std::move (companion)),
           comparisonVisible (comparison.has_value()), events (std::move (initial.events)),
           recipe (std::move (initial.recipe)),
@@ -609,6 +610,27 @@ public:
                 dialog->exitModalState (1);
         };
         addAndMakeVisible (sendToScore);
+        addAndMakeVisible (fromScore);
+        fromScore.setEnabled (captureModel != nullptr);
+        fromScore.setTooltip ("Import selected pitched onsets and chord tones into the work matrix");
+        fromScore.onClick = [this, captureModel = std::move (captureModel)]
+        {
+            if (! captureModel)
+                return;
+            juce::String error;
+            auto next = view;
+            auto imported = captureModel (next, error);
+            if (imported.matrix.cells.empty())
+            {
+                details.setText (error, juce::dontSendNotification);
+                return;
+            }
+            if (next.mode != view.mode)
+                history.push_back ({view, comparisonVisible});
+            selected = {-1, -1};
+            pendingArea = {};
+            displayReading (next, std::move (imported), false);
+        };
         const auto addTile = [this] (std::optional<guerrero::MaterialId> colour)
         {
             if (events.empty())
@@ -852,10 +874,11 @@ public:
         skipColumns.setBounds (readingActions.removeFromLeft (156).reduced (2, 0));
         joinPitches.setBounds (readingActions.reduced (2, 0));
         auto areas = area.removeFromBottom (28);
-        preserve.setBounds (areas.removeFromLeft (108).reduced (2, 0));
-        exclude.setBounds (areas.removeFromLeft (108).reduced (2, 0));
-        clearArea.setBounds (areas.removeFromLeft (104).reduced (2, 0));
-        togglePalette.setBounds (areas.removeFromLeft (110).reduced (2, 0));
+        preserve.setBounds (areas.removeFromLeft (93).reduced (2, 0));
+        exclude.setBounds (areas.removeFromLeft (91).reduced (2, 0));
+        clearArea.setBounds (areas.removeFromLeft (76).reduced (2, 0));
+        togglePalette.setBounds (areas.removeFromLeft (108).reduced (2, 0));
+        fromScore.setBounds (areas.removeFromRight (80).reduced (2, 0));
         editBounds.setBounds (areas.reduced (2, 0));
         auto lineActions = area.removeFromBottom (28);
         addLine.setBounds (lineActions.removeFromLeft (122).reduced (2, 0));
@@ -1132,7 +1155,13 @@ private:
             details.setText ("The requested view has no work matrix.", juce::dontSendNotification);
             return false;
         }
-        if (view.mode != next.mode)
+        displayReading (next, std::move (replacement), showComparison);
+        return true;
+    }
+
+    void displayReading (const FractalViewport& next, Reading replacement, std::optional<bool> showComparison)
+    {
+        if (areLinkedFractals (view.mode, next.mode))
         {
             comparison = Comparison {view, std::move (matrix)};
             remember (comparison->viewport);
@@ -1150,7 +1179,6 @@ private:
         resized();
         updateControls();
         repaint();
-        return true;
     }
 
     void applyArea (const char* mode)
@@ -1212,7 +1240,7 @@ private:
         const auto [x, y] = selectedCoordinates();
         const bool inRange = std::abs (x) <= 2.0 && std::abs (y) <= 2.0;
         back.setEnabled (! history.empty());
-        switchMatrix.setVisible (comparison.has_value());
+        switchMatrix.setVisible (comparison.has_value() && areLinkedFractals (view.mode, comparison->viewport.mode));
         switchMatrix.setButtonText (view.mode == "julia" ? "Work on Mandelbrot" : "Work on Julia");
         iterationFilter.setEnabled (isPairedFractalMode (view.mode));
         const auto& range = iterationRanges[view.mode == "julia" ? 1 : 0];
@@ -1351,6 +1379,7 @@ private:
     juce::TextButton defaultView {"Default view"};
     juce::TextButton editBounds {"Bounds..."};
     juce::TextButton editColourFilter {"Colour filter..."};
+    juce::TextButton fromScore {"From score"};
     juce::TextButton julia {"Julia at point"};
     juce::TextButton isolate {"Keep this class"};
     juce::TextButton unfilter {"Clear class filter"};
@@ -4137,7 +4166,13 @@ void GeneratorLabPanel::rebuildForGenerator()
             if (spec.key == "fractalScoreModel")
             {
                 row.browse = std::make_unique<juce::TextButton> ("From score");
-                row.browse->onClick = [this] { captureFractalScoreModel(); };
+                row.browse->onClick = [this]
+                {
+                    if (const auto error = captureFractalScoreModel(); error.isNotEmpty())
+                        status.setText (error, juce::dontSendNotification);
+                    else
+                        refreshPreviewNow();
+                };
                 content.addAndMakeVisible (*row.browse);
             }
             if (spec.key == "ifsMaps")
@@ -4880,21 +4915,17 @@ void GeneratorLabPanel::captureBrownianScoreModel()
         refreshPreviewNow();
 }
 
-void GeneratorLabPanel::captureFractalScoreModel()
+juce::String GeneratorLabPanel::captureFractalScoreModel()
 {
     const auto selected = getSelectedScoreEvents ? getSelectedScoreEvents()
                                                 : std::vector<guerrero::MusicalEvent> {};
     std::string text;
     const auto error = guerrero::generator::FractalScapeGenerator::captureScoreModel (selected, text);
     if (! error.empty())
-    {
-        status.setText (juce::String (error), juce::dontSendNotification);
-        return;
-    }
-
+        return juce::String (error);
     setParameterList ("fractalScoreModel", splitListItems (juce::String (text), ';'), false);
     setParameterChoice ("mode", "score-model", false);
-    refreshPreviewNow();
+    return {};
 }
 
 void GeneratorLabPanel::captureIfsScoreModel()
@@ -5992,6 +6023,51 @@ std::unique_ptr<juce::Component> GeneratorLabPanel::makeFractalMatrix()
                 return juce::String ("Reopen the matrix from the destination score.");
             return safe->appendGeneratedEvents (events, "Send Fractal Scape matrix to score", &recipe);
         };
+    std::function<Reading (FractalViewport&, juce::String&)> captureModel;
+    if (getSelectedScoreEvents)
+        captureModel = [safe, refreshReading, source = composition] (FractalViewport& next, juce::String& error)
+        {
+            if (safe == nullptr || safe->selectedId() != "fractal-scape" || safe->composition != source)
+            {
+                error = "Reopen the matrix from the source score.";
+                return Reading {};
+            }
+            const auto previous = safe->collectParams();
+            const auto suspended = safe->suspendedFractalViewport;
+            const auto priorView = next.parameters();
+            error = safe->captureFractalScoreModel();
+            if (error.isNotEmpty())
+                return Reading {};
+            const juce::ScopedValueSetter<bool> guard (safe->suppressPreview, true);
+            if (next.mode != "score-model")
+            {
+                next.mode = "score-model";
+                next.x = -0.5;
+                next.y = 0.0;
+                next.span = 3.0;
+                next.verticalSpan = 0.0;
+                next.filterClass = next.filterPalette = -1;
+                next.paletteIds.clear();
+                next.areaMode = "all";
+                next.areaLeft = next.areaLow = 0.0;
+                next.areaRight = next.areaHigh = 1.0;
+                next.exclusionLines.clear();
+                safe->applyFractalViewport (next.parameters());
+            }
+            auto imported = refreshReading (*safe);
+            if (imported.matrix.cells.empty())
+            {
+                safe->setParameterList ("fractalScoreModel",
+                    splitListItems (juce::String (previous.at ("fractalScoreModel").text), ';'), false);
+                safe->applyFractalViewport (priorView);
+                safe->suspendedFractalViewport = suspended;
+                refreshReading (*safe);
+                error = "Could not open a work matrix for the imported model.";
+            }
+            else
+                next = FractalViewport::fromMatrix (imported.matrix, safe->collectParams());
+            return imported;
+        };
     const auto readScoreReading = [] (const auto& parameters)
     {
         const auto choiceId = [&parameters] (const char* key, const auto& choices)
@@ -6014,6 +6090,8 @@ std::unique_ptr<juce::Component> GeneratorLabPanel::makeFractalMatrix()
             if (safe == nullptr || safe->selectedId() != "fractal-scape")
                 return Reading {};
             const juce::ScopedValueSetter<bool> guard (safe->suppressPreview, true);
+            if (isPairedFractalMode (next.mode) && ! isPairedFractalMode (safe->fractalControlMode))
+                safe->suspendedFractalViewport.clear();
             safe->applyFractalViewport (next.parameters());
             if (range)
             {
@@ -6072,7 +6150,7 @@ std::unique_ptr<juce::Component> GeneratorLabPanel::makeFractalMatrix()
                 if (safe != nullptr && safe->selectedId() == "fractal-scape")
                     safe->clearMosaic();
             }
-        });
+        }, std::move (captureModel));
     matrixView->setSize (530, 594);
     return matrixView;
 }
