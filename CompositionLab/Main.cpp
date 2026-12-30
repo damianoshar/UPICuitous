@@ -2506,9 +2506,56 @@ public:
             }
             if (! sendOk)
                 std::cout << "FAIL image matrix direct send, portable recipe or undo\n";
+            bool matrixCloudOk = false;
+            if (pourMatrix != nullptr)
+            {
+                pourMatrix->onClick();
+                if (auto* dialog = dynamic_cast<juce::DialogWindow*> (
+                        juce::ModalComponentManager::getInstance()->getModalComponent (0)))
+                {
+                    auto& inspectorView = *dialog->getContentComponent();
+                    auto* openTerritories = findLabButton (inspectorView, "Territories...");
+                    auto* openStation = findLabButton (inspectorView, "3D Station");
+                    juce::ComboBox* mode = nullptr;
+                    for (auto* child : inspectorView.getChildren())
+                        if (auto* choice = dynamic_cast<juce::ComboBox*> (child))
+                            mode = choice;
+                    if (openTerritories != nullptr && openStation != nullptr && mode != nullptr)
+                    {
+                        openTerritories->onClick();
+                        if (auto* picker = dynamic_cast<juce::DialogWindow*> (
+                                juce::ModalComponentManager::getInstance()->getModalComponent (0)); picker != nullptr && picker != dialog)
+                        {
+                            auto* second = findLabButton (*picker->getContentComponent(), "2");
+                            auto* apply = findLabButton (*picker->getContentComponent(), "Apply");
+                            if (second != nullptr && apply != nullptr)
+                            {
+                                second->setToggleState (false, juce::sendNotificationSync);
+                                apply->onClick();
+                                if (! picker->isCurrentlyModal())
+                                {
+                                    mode->setSelectedId (1, juce::sendNotificationSync);
+                                    if (openStation->isVisible())
+                                    {
+                                        openStation->onClick();
+                                        matrixCloudOk = station.basePointCountForTest() == 8
+                                            && contourDocument.identity() == priorMatrixIdentity;
+                                    }
+                                }
+                            }
+                            if (picker->isCurrentlyModal())
+                                picker->exitModalState (0);
+                        }
+                    }
+                    if (dialog->isCurrentlyModal())
+                        dialog->exitModalState (0);
+                }
+            }
+            if (! matrixCloudOk)
+                std::cout << "FAIL transferring filtered image matrix geometry to the 3D Station\n";
             matrixOk = imagePanel.setParameterChoice ("contourMode", "original")
                 && imagePanel.setParameterChoice ("imageContourReading", "position")
-                && imagePanel.setParameterNumber ("filamentCount", priorFilaments) && matrixOk && sendOk;
+                && imagePanel.setParameterNumber ("filamentCount", priorFilaments) && matrixOk && sendOk && matrixCloudOk;
             std::cout << (matrixOk ? "Image matrix: preview, paste at a score slot, voice offsets and undo"
                                    : "FAIL image matrix paste handoff") << '\n';
             ok = ok && matrixOk;

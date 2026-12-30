@@ -2868,6 +2868,7 @@ private:
 class ImageContourView final : public juce::Component
 {
 public:
+    using Cloud = guerrero::generator::GeneratedMaterial;
     using Recipe = guerrero::generator::GeneratorProvenance;
     using Result = guerrero::generator::GeneratorResult;
     using Params = guerrero::generator::GeneratorParams;
@@ -2877,7 +2878,8 @@ public:
                       std::function<juce::String (juce::String)> editExclusions,
                       std::function<void (std::vector<guerrero::MusicalEvent>)> copy,
                       std::function<juce::String (const std::vector<guerrero::MusicalEvent>&, const Recipe&)> send,
-                      std::function<Result (const Params&)> readScore)
+                      std::function<Result (const Params&)> readScore,
+                      std::function<void (const Cloud&)> openCloud)
         : points (std::move (cloud.objectPoints)), materials (std::move (cloud.objectMaterials)),
           events (std::move (reading.material.events)), recipe (std::move (reading.provenance)),
           lines (std::move (exclusionLines)), regenerate (std::move (readScore))
@@ -2906,6 +2908,7 @@ public:
             chooseTerritories.setVisible (view.getSelectedId() == scoreMatrix);
             updateTerritoryButtons();
             updateExclusionButtons();
+            updateCloudButtons();
             resized();
             repaint();
         };
@@ -2999,6 +3002,22 @@ public:
         updateTerritoryButtons();
         addChildComponent (addExclusion);
         addChildComponent (clearExclusions);
+        addChildComponent (station);
+        addChildComponent (saveCloud);
+        station.setTooltip ("Open the displayed contours and territory materials in the 3D Station");
+        station.onClick = [this, openCloud = std::move (openCloud)]
+        {
+            if (! openCloud || points.empty())
+                return;
+            Cloud cloud;
+            cloud.objectPoints = points;
+            cloud.objectMaterials = materials;
+            openCloud (cloud);
+            if (auto* dialog = findParentComponentOfClass<juce::DialogWindow>())
+                dialog->exitModalState (1);
+        };
+        saveCloud.onClick = [this] { chooseCloudFile(); };
+        updateCloudButtons();
         addExclusion.setTooltip ("Drag on the image, then keep the points on the left side of the arrow");
         clearExclusions.setTooltip ("Restore the full contours for the selected territories");
         const auto apply = [this, edit = std::move (editExclusions)] (juce::String entry)
@@ -3034,6 +3053,11 @@ public:
         sendToScore.setBounds (controls.removeFromRight (118));
         copyForPaste.setBounds (controls.removeFromRight (126).withTrimmedRight (4));
         auto detailRow = area.removeFromTop (24);
+        if (isGeometryView())
+        {
+            saveCloud.setBounds (detailRow.removeFromRight (110).reduced (2, 1));
+            station.setBounds (detailRow.removeFromRight (96).reduced (2, 1));
+        }
         transpose.setBounds (detailRow.removeFromRight (192).reduced (2, 1));
         if (pitchRanges.isVisible())
             pitchRanges.setBounds (detailRow.removeFromRight (114).reduced (2, 1));
@@ -3264,6 +3288,7 @@ private:
             materials = std::move (geometry.material.objectMaterials);
             for (const int mode : {contour, luminance, materialColours})
                 view.setItemEnabled (mode, ! points.empty());
+            updateCloudButtons();
         }
         transferStatus.setText ({}, juce::dontSendNotification);
         repaint();
@@ -3356,6 +3381,33 @@ private:
         const auto mode = view.getSelectedId();
         return mode == contour || mode == luminance || mode == materialColours;
     }
+    void updateCloudButtons()
+    {
+        const bool available = isGeometryView() && ! points.empty();
+        station.setVisible (available);
+        saveCloud.setVisible (available);
+    }
+
+    void chooseCloudFile()
+    {
+        if (points.empty())
+            return;
+        const auto folder = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory);
+        cloudChooser = std::make_unique<juce::FileChooser> ("Save the displayed contour geometry",
+            folder.getChildFile ("image-contours.obj"), "*.obj;*.ply", true, false, this);
+        const juce::Component::SafePointer<ImageContourView> safe (this);
+        cloudChooser->launchAsync (juce::FileBrowserComponent::saveMode
+            | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::warnAboutOverwriting,
+            [safe, exported = points] (const juce::FileChooser& chooser)
+            {
+                const auto file = chooser.getResult();
+                if (safe == nullptr || file == juce::File())
+                    return;
+                const auto error = writePointCloud (file, exported);
+                safe->transferStatus.setText (error.isEmpty() ? "Saved " + file.getFileName() : error,
+                                              juce::dontSendNotification);
+            });
+    }
     juce::Rectangle<float> plotBounds() const
     {
         return getLocalBounds().reduced (12).withTrimmedTop (copyContour.isVisible() ? 88 : 60)
@@ -3394,6 +3446,8 @@ private:
     juce::TextButton clearTerritories {"Clear edits"}, undoTerritories {"Undo territory edit"};
     juce::TextButton addExclusion {"Add exclusion line"};
     juce::TextButton clearExclusions {"Clear lines"};
+    juce::TextButton station {"3D Station"}, saveCloud {"Save 3D file..."};
+    std::unique_ptr<juce::FileChooser> cloudChooser;
     juce::Label transferStatus;
 };
 
@@ -6564,7 +6618,12 @@ void GeneratorLabPanel::showImageContourView (bool startInMatrix)
     auto inspector = std::make_unique<ImageContourView> (std::move (cloud.material),
                                                         std::move (score), startInMatrix,
                                                         exclusions, std::move (editExclusions),
-                                                        std::move (copy), std::move (send), std::move (readScore));
+                                                        std::move (copy), std::move (send), std::move (readScore),
+        [safe] (const auto& geometry)
+        {
+            if (safe != nullptr && safe->onObjectOpened)
+                safe->onObjectOpened (geometry, "Image contour matrix");
+        });
     inspector->setSize (540, 420);
     juce::DialogWindow::LaunchOptions options;
     options.content.setOwned (inspector.release());
