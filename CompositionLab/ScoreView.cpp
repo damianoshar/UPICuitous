@@ -955,6 +955,7 @@ const guerrero::Segmentation* ScoreView::findSelectedSegment() const
 juce::Rectangle<float> ScoreView::plotArea() const
 {
     auto area = timelineArea();
+    area.removeFromBottom (bottomMeasureBarArea().getHeight());
     if (const auto overview = durationOverviewArea(); ! overview.isEmpty())
         area.removeFromTop (overview.getHeight() + 4.0f);
     return area;
@@ -963,9 +964,55 @@ juce::Rectangle<float> ScoreView::plotArea() const
 juce::Rectangle<float> ScoreView::durationOverviewArea() const
 {
     auto area = timelineArea();
+    area.removeFromBottom (bottomMeasureBarArea().getHeight());
     if (! showDurationOverview || ! (showPitch || showStaff) || area.getHeight() < 90.0f)
         return {};
     return area.removeFromTop (std::min (96.0f, area.getHeight() * 0.30f));
+}
+
+juce::Rectangle<float> ScoreView::bottomMeasureBarArea() const
+{
+    auto area = timelineArea();
+    return showMeasures && measureBarBelowScore && area.getHeight() >= 78.0f
+        ? area.removeFromBottom (28.0f) : juce::Rectangle<float> {};
+}
+
+void ScoreView::drawBottomMeasureBar (juce::Graphics& g, juce::Rectangle<float> ruler) const
+{
+    juce::Graphics::ScopedSaveState clip (g);
+    g.reduceClipRegion (ruler.toNearestInt());
+    g.setColour (juce::Colour (0xff0b0d11));
+    g.fillRect (ruler);
+    const juce::Font font (juce::FontOptions (11.0f));
+    g.setFont (font);
+    for (size_t i = 0; i < measureStarts.size(); ++i)
+    {
+        const auto barX = xForTime (measureStarts[i]);
+        const auto right = i + 1 < measureStarts.size() ? std::min (ruler.getRight(), xForTime (measureStarts[i + 1]))
+                                                        : ruler.getRight();
+        if (right <= ruler.getX())
+            continue;
+        if (barX >= ruler.getRight())
+            break;
+        const auto left = std::max (ruler.getX(), barX);
+        const auto width = (int) (right - left) - 4;
+        const auto index = (std::uint32_t) i;
+        const auto number = juce::String (composition->measureNumber (index));
+        const auto meter = composition->meterForMeasure (index);
+        const auto signature = juce::String (meter.numerator) + "/" + juce::String (meter.denominator);
+        g.setColour (juce::Colour (0xff50525e));
+        g.drawVerticalLine ((int) barX, ruler.getY(), ruler.getBottom());
+        if (juce::GlyphArrangement::getStringWidthInt (font, number) <= width)
+        {
+            g.setColour (juce::Colour (0xffaeb4c4));
+            g.drawText (number, (int) left + 2, (int) ruler.getY(), width, 14, juce::Justification::centredLeft);
+        }
+        if (juce::GlyphArrangement::getStringWidthInt (font, signature) <= width)
+        {
+            g.setColour (juce::Colour (0xff7fd8e8));
+            g.drawText (signature, (int) left + 2, (int) ruler.getY() + 14, width, 14, juce::Justification::centredLeft);
+        }
+    }
 }
 
 juce::Rectangle<float> ScoreView::timelineArea() const
@@ -1976,6 +2023,7 @@ void ScoreView::paint (juce::Graphics& g)
     g.drawRect (plot, 1.0f);
 
     const auto tupletGuides = visibleTupletGuides();
+    const auto bottomRuler = bottomMeasureBarArea();
 
     // M41: keep zoomed/panned drawing inside the plot rectangle.
     {
@@ -1996,6 +2044,8 @@ void ScoreView::paint (juce::Graphics& g)
                 break;
             g.setColour (juce::Colour (i % 4 == 0 ? 0xff50525e : 0xff262832));
             g.drawVerticalLine ((int) x, plot.getY(), plot.getBottom());
+            if (! bottomRuler.isEmpty())
+                continue;
             const auto barRight = i + 1 < measureStarts.size()
                 ? std::min (plot.getRight(), xForTime (measureStarts[i + 1]))
                 : plot.getRight();
@@ -2394,6 +2444,9 @@ void ScoreView::paint (juce::Graphics& g)
         drawDynamicMarks (g, plot, true);
 
     } // M41 view clip
+
+    if (! bottomRuler.isEmpty())
+        drawBottomMeasureBar (g, bottomRuler);
 
     if (showVerticalStaff)
         drawVerticalStaff (g, verticalStaffArea(), verticalStaffFirstRow);

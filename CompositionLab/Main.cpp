@@ -7500,6 +7500,27 @@ public:
                     meterPainted = regularMeter.getPixelAt (x, y) != changedMeter.getPixelAt (x, y);
             if (! meterPainted)
                 std::cout << "FAIL second bar meter paint\n";
+            meterView->setMeasureBarBelowScore (true);
+            const auto barX = meterView->eventBounds (0).getX();
+            const juce::Rectangle<int> belowSecondBar (302, 226, 70, 28);
+            const auto lowerChanged = meterView->createComponentSnapshot (belowSecondBar);
+            meterScore.meters.clear();
+            meterView->setComposition (&meterScore, true);
+            const auto lowerRegular = meterView->createComponentSnapshot (belowSecondBar);
+            meterView->setShowMeasures (false);
+            const auto lowerHidden = meterView->createComponentSnapshot (belowSecondBar);
+            bool lowerMeterPainted = false, lowerRulerHidden = false;
+            for (int y = 0; y < belowSecondBar.getHeight(); ++y)
+                for (int x = 0; x < belowSecondBar.getWidth(); ++x)
+                {
+                    lowerMeterPainted |= lowerChanged.getPixelAt (x, y) != lowerRegular.getPixelAt (x, y);
+                    lowerRulerHidden |= lowerRegular.getPixelAt (x, y) != lowerHidden.getPixelAt (x, y);
+                }
+            meterView->setShowMeasures (true);
+            const bool stableTimeAxis = meterView->eventBounds (0).getX() == barX;
+            if (! lowerMeterPainted || ! lowerRulerHidden || ! stableTimeAxis)
+                std::cout << "FAIL lower measure ruler, time signature or horizontal alignment\n";
+            ok = ok && lowerMeterPainted && lowerRulerHidden && stableTimeAxis;
             ok = ok && meterPainted;
             const auto priorTempoIdentity = document.identity();
             const auto priorTempoUndo = document.undoCount();

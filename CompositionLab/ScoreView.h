@@ -43,6 +43,8 @@ public:
     bool showsDynamicsBesideNotes() const { return dynamicsBesideNotes; }
     void setShowMaterials (bool on)   { showMaterials = on; repaint(); }
     void setShowMeasures (bool on)    { showMeasures = on; repaint(); }
+    void setMeasureBarBelowScore (bool below) { measureBarBelowScore = below; repaint(); }
+    bool isMeasureBarBelowScore() const noexcept { return measureBarBelowScore; }
     void setShowMasses (bool on)      { showMasses = on; repaint(); }
     void setShowSections (bool on)    { showSections = on; repaint(); }
     void setShowDensity (bool on)     { showDensity = on; repaint(); }
@@ -238,6 +240,8 @@ private:
                                     std::uint32_t measure, std::uint32_t beat) const;
     juce::Rectangle<float> plotArea() const;
     juce::Rectangle<float> timelineArea() const;
+    juce::Rectangle<float> bottomMeasureBarArea() const;
+    void drawBottomMeasureBar (juce::Graphics&, juce::Rectangle<float>) const;
     juce::Rectangle<float> durationOverviewArea() const;
     juce::Rectangle<float> durationLaneBounds (const guerrero::MusicalEvent&, juce::Rectangle<float> area,
                                                 bool compact) const;
@@ -298,6 +302,7 @@ private:
     const std::vector<guerrero::MusicalEvent>* previewEvents = nullptr;
 
     bool showPitch = true;
+    bool measureBarBelowScore = false;
     bool showDurationOverview = false;
     bool showPointerPitch = false;
     bool showDynamics = true;
