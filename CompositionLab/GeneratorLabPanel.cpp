@@ -726,19 +726,8 @@ public:
                 {
                     if (safe == nullptr || safe->view.mode != mode || ! safe->update (safe->view, std::nullopt, edit))
                         return false;
-                    const bool changed = safe->sampling.maxIterations != edit.sampling.maxIterations
-                        || safe->sampling.escapeRadius != edit.sampling.escapeRadius;
                     safe->iterationRanges[index] = edit.range;
                     safe->sampling = edit.sampling;
-                    if (changed && safe->comparison)
-                    {
-                        auto matrix = safe->rebuildCompanion (safe->comparison->viewport);
-                        if (! matrix.cells.empty())
-                        {
-                            safe->comparison->matrix = std::move (matrix);
-                            safe->repaint();
-                        }
-                    }
                     safe->updateControls();
                     return true;
                 });
@@ -1140,7 +1129,7 @@ public:
         iterationFilter.setBounds (navigation.reduced (2, 0));
         grid = area.reduced (2, 6);
         comparisonGrid = {};
-        if (comparisonVisible && comparison)
+        if (comparisonVisible && comparison && areLinkedFractals (view.mode, comparison->viewport.mode))
         {
             comparisonGrid = view.mode == "julia" ? grid.removeFromLeft (grid.getWidth() / 2)
                                                   : grid.removeFromRight (grid.getWidth() / 2);
@@ -1394,6 +1383,16 @@ private:
             return false;
         }
         displayReading (next, std::move (replacement), showComparison);
+        const bool samplingChanged = iterationEdit
+            && (sampling.maxIterations != iterationEdit->sampling.maxIterations
+                || sampling.escapeRadius != iterationEdit->sampling.escapeRadius);
+        if ((reading || samplingChanged) && comparison)
+        {
+            auto updatedCompanion = rebuildCompanion (comparison->viewport);
+            if (! updatedCompanion.cells.empty())
+                comparison->matrix = std::move (updatedCompanion);
+            repaint();
+        }
         return true;
     }
 

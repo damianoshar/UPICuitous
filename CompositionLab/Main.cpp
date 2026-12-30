@@ -4993,6 +4993,33 @@ public:
                      && panel.getParameterNumberForTest ("juliaImag") == 1.5
                      && press ("Right") && panel.getParameterNumberForTest ("centreX") == 0.75;
                 const auto originalJulia = panel.previewHashForTest();
+                juce::ComboBox* filamentMode = nullptr;
+                for (auto* child : view->getChildren())
+                    if (auto* box = dynamic_cast<juce::ComboBox*> (child); box != nullptr && box->getTitle() == "Filaments")
+                        filamentMode = box;
+                bool companionOk = linkedOk && filamentMode != nullptr;
+                if (companionOk)
+                {
+                    // The inactive Mandelbrot grid is on the left when Julia is active.
+                    const juce::Rectangle<int> companionArea (14, 62, view->getWidth() / 2 - 22, 126);
+                    const auto before = view->createComponentSnapshot (companionArea);
+                    filamentMode->setSelectedId (2, juce::sendNotificationSync);
+                    const auto filaments = view->createComponentSnapshot (companionArea);
+                    filamentMode->setSelectedId (1, juce::sendNotificationSync);
+                    const auto restored = view->createComponentSnapshot (companionArea);
+                    bool changed = false;
+                    for (int y = 0; y < before.getHeight(); ++y)
+                        for (int x = 0; x < before.getWidth(); ++x)
+                        {
+                            const auto pixel = before.getPixelAt (x, y);
+                            changed |= filaments.getPixelAt (x, y) != pixel;
+                            companionOk &= restored.getPixelAt (x, y) == pixel;
+                        }
+                    companionOk = companionOk && changed && panel.previewHashForTest() == originalJulia;
+                }
+                if (! companionOk)
+                    std::cout << "FAIL inactive Mandelbrot grid update after shared filament edit\n";
+                ok = ok && companionOk;
                 bool parameterOk = false;
                 if (linkedOk && press ("Bounds..."))
                 {
