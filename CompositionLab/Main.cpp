@@ -5536,20 +5536,41 @@ public:
             panel->selectGenerator ("fractal-scape");
             const auto* complete = panel->previewEvents();
             const auto fullCount = complete == nullptr ? 0u : complete->size();
-            bool ok = panel->setParameterChoice ("filamentMode", "rgb");
+            auto filamentMatrix = panel->makeFractalMatrixForTest();
+            juce::ComboBox* filamentMode = nullptr;
+            compositionlab::ui::LabNumberField* unitColours = nullptr;
+            if (filamentMatrix != nullptr)
+                for (auto* child : filamentMatrix->getChildren())
+                {
+                    if (auto* box = dynamic_cast<juce::ComboBox*> (child); box != nullptr && box->getTitle() == "Filaments")
+                        filamentMode = box;
+                    if (auto* field = dynamic_cast<compositionlab::ui::LabNumberField*> (child);
+                        field != nullptr && field->getCaption() == "Unit colours")
+                        unitColours = field;
+                }
+            if (filamentMode == nullptr || unitColours == nullptr)
+            {
+                std::cout << "FAIL missing Work matrix filament controls\n";
+                setApplicationReturnValue (1);
+                quit();
+                return;
+            }
+            bool ok = filamentMode->getSelectedId() == 1 && ! unitColours->isEnabled();
+            filamentMode->setSelectedId (2, juce::sendNotificationSync);
             const auto* rgb = panel->previewEvents();
             const auto rgbCount = rgb == nullptr ? 0u : rgb->size();
-            ok = ok && rgbCount > 0 && rgbCount < fullCount
-                 && panel->setParameterChoice ("filamentMode", "unit")
-                 && panel->setParameterNumber ("filamentColours", 2);
+            ok = ok && rgbCount > 0 && rgbCount < fullCount && ! unitColours->isEnabled();
+            filamentMode->setSelectedId (3, juce::sendNotificationSync);
+            ok = ok && unitColours->isEnabled();
+            unitColours->setValue (2, true);
             const auto* unit = panel->previewEvents();
             const auto unitCount = unit == nullptr ? 0u : unit->size();
             const auto unitHash = panel->previewHashForTest();
-            ok = ok && unitCount > 0 && unitCount < rgbCount
-                 && panel->setParameterNumber ("filamentColours", 16)
-                 && panel->previewHashForTest() != unitHash
-                 && panel->setParameterNumber ("filamentColours", 2)
-                 && panel->previewHashForTest() == unitHash;
+            unitColours->setValue (16, true);
+            ok = ok && unitCount > 0 && unitCount < rgbCount && panel->previewHashForTest() != unitHash;
+            unitColours->setValue (2, true);
+            ok = ok && panel->previewHashForTest() == unitHash;
+            filamentMatrix.reset();
             const auto count = [&panel]()
             {
                 const auto* events = panel->previewEvents();
@@ -5611,6 +5632,8 @@ public:
                 && reloaded.composition.generatorPassages.size() == 2
                 && reloaded.composition.generatorPassages[0].recipe.params.at ("mode").text == "mandelbrot"
                 && reloaded.composition.generatorPassages[0].recipe.params.at ("fractalArea").text == "preserve"
+                && reloaded.composition.generatorPassages[0].recipe.params.at ("filamentMode").text == "unit"
+                && reloaded.composition.generatorPassages[0].recipe.params.at ("filamentColours").integer == 2
                 && reloaded.composition.generatorPassages[1].recipe.params.at ("mode").text == "julia"
                 && reloaded.composition.generatorPassages[1].materialOverride == guerrero::MaterialId {27};
             if (clear != nullptr)

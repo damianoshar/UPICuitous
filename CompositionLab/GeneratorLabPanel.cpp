@@ -383,8 +383,11 @@ public:
         double contractY = 1.0;
         int shiftY = 0;
         double microintervalDepth = 1.0;
+        int filamentMode = 1;
+        int filamentColours = 8;
     };
     static constexpr std::array<const char*, 4> scoreReadingModes {"points", "top-down", "bottom-up", "rows"};
+    static constexpr std::array<const char*, 3> filamentModes {"off", "rgb", "unit"};
 
     FractalMatrixView (Reading initial, FractalViewport viewport, ScoreReading initialScoreReading,
                        std::function<Reading (const FractalViewport&, std::optional<FractalIterationRange>,
@@ -543,6 +546,9 @@ public:
         addAndMakeVisible (mosaicColour);
         readingMode.setTitle ("Matrix reading");
         readingMode.addItemList ({"Direct points", "Top down into voices", "Bottom up into voices", "Rows into voices"}, 1);
+        filamentLabel.setText ("Filaments", juce::dontSendNotification);
+        filamentMode.setTitle ("Filaments");
+        filamentMode.addItemList ({"Off", "From full escape classes", "From unit colours"}, 1);
         const auto showReading = [this]
         {
             readingMode.setSelectedId (scoreReading.mode, juce::dontSendNotification);
@@ -551,12 +557,15 @@ public:
             contractPitch.setValue (scoreReading.contractY);
             shiftPitch.setValue (scoreReading.shiftY);
             microintervalDepth.setValue (scoreReading.microintervalDepth);
+            filamentMode.setSelectedId (scoreReading.filamentMode, juce::dontSendNotification);
+            filamentColours.setValue (scoreReading.filamentColours);
         };
         showReading();
         const auto changeReading = [this, showReading]
         {
             const ScoreReading next {readingMode.getSelectedId(), skipColumns.getToggleState(), joinPitches.getToggleState(),
-                                     contractPitch.getValue(), (int) shiftPitch.getValue(), microintervalDepth.getValue()};
+                                     contractPitch.getValue(), (int) shiftPitch.getValue(), microintervalDepth.getValue(),
+                                     filamentMode.getSelectedId(), (int) filamentColours.getValue()};
             if (update (view, std::nullopt, std::nullopt, next))
                 scoreReading = next;
             else
@@ -568,13 +577,18 @@ public:
         addAndMakeVisible (readingMode);
         addAndMakeVisible (skipColumns);
         addAndMakeVisible (joinPitches);
+        filamentMode.onChange = changeReading;
+        addAndMakeVisible (filamentLabel);
+        addAndMakeVisible (filamentMode);
         contractPitch.setTooltip ("Scale the mapped pitch spread around its midpoint");
         shiftPitch.setTooltip ("Transpose the mapped pitches in quarter tones");
         microintervalDepth.setTooltip ("0 uses semitones, 1 uses the full quarter-tone grid");
         contractPitch.setCaptionWidth (66);
         shiftPitch.setCaptionWidth (50);
         microintervalDepth.setCaptionWidth (110);
-        for (auto* field : {&contractPitch, &shiftPitch, &microintervalDepth})
+        filamentColours.setCaptionWidth (83);
+        filamentColours.setTooltip ("Number of bands used to find unit-colour boundaries when no palette is active");
+        for (auto* field : {&contractPitch, &shiftPitch, &microintervalDepth, &filamentColours})
         {
             field->onValueChanged = changeReading;
             addAndMakeVisible (*field);
@@ -758,6 +772,10 @@ public:
         contractPitch.setBounds (pitchActions.removeFromLeft (153).reduced (2, 2));
         shiftPitch.setBounds (pitchActions.removeFromLeft (145).reduced (2, 2));
         microintervalDepth.setBounds (pitchActions.reduced (2, 2));
+        auto filamentActions = area.removeFromBottom (28);
+        filamentLabel.setBounds (filamentActions.removeFromLeft (68));
+        filamentMode.setBounds (filamentActions.removeFromLeft (220).reduced (2, 0));
+        filamentColours.setBounds (filamentActions.removeFromLeft (182).reduced (2, 2));
         auto navigation = area.removeFromBottom (28);
         for (auto* button : {&panLeft, &panRight, &panUp, &panDown})
             button->setBounds (navigation.removeFromLeft (54).reduced (2, 0));
@@ -1134,6 +1152,7 @@ private:
         clearLines.setEnabled (! view.exclusionLines.isEmpty());
         copy.setEnabled (stage && ! events.empty());
         sendToScore.setEnabled (canSend && ! events.empty());
+        filamentColours.setFieldEnabled (filamentMode.getSelectedId() == 3 && ! matrix.usesPalette);
         addToMosaic.setEnabled (! events.empty());
         addColouredTile.setEnabled (! events.empty());
         mosaicColour.setFieldEnabled (! events.empty());
@@ -1199,6 +1218,9 @@ private:
     compositionlab::ui::LabNumberField contractPitch {"Contract Y", 0, 1, 0.01, 2};
     compositionlab::ui::LabNumberField shiftPitch {"Shift Y", -127, 127, 1};
     compositionlab::ui::LabNumberField microintervalDepth {"Microinterval depth", 0, 1, 0.01, 2};
+    juce::Label filamentLabel;
+    juce::ComboBox filamentMode;
+    compositionlab::ui::LabNumberField filamentColours {"Unit colours", 2, 128, 1};
     MosaicActions mosaic;
     juce::TextButton addToMosaic {"Add to mosaic"};
     juce::TextButton addColouredTile {"Add with colour"};
@@ -5874,15 +5896,23 @@ std::unique_ptr<juce::Component> GeneratorLabPanel::makeFractalMatrix()
                 return juce::String ("Reopen the matrix from the destination score.");
             return safe->appendGeneratedEvents (events, "Send Fractal Scape matrix to score", &recipe);
         };
-    const auto& modes = FractalMatrixView::scoreReadingModes;
-    const auto selectedReading = std::find (modes.begin(), modes.end(), params.at ("matrixReading").text);
-    const FractalMatrixView::ScoreReading initialScoreReading {
-        selectedReading == modes.end() ? 1 : (int) (selectedReading - modes.begin()) + 1,
-        params.at ("matrixSkipEmptyColumns").boolean, params.at ("matrixJoinRepeats").boolean,
-        params.at ("fractalContractY").number, (int) params.at ("fractalShiftY").integer,
-        params.at ("fractalMicrointervalDepth").number};
+    const auto readScoreReading = [] (const auto& parameters)
+    {
+        const auto choiceId = [&parameters] (const char* key, const auto& choices)
+        {
+            const auto found = std::find (choices.begin(), choices.end(), parameters.at (key).text);
+            return found == choices.end() ? 1 : (int) (found - choices.begin()) + 1;
+        };
+        return FractalMatrixView::ScoreReading {
+            choiceId ("matrixReading", FractalMatrixView::scoreReadingModes),
+            parameters.at ("matrixSkipEmptyColumns").boolean, parameters.at ("matrixJoinRepeats").boolean,
+            parameters.at ("fractalContractY").number, (int) parameters.at ("fractalShiftY").integer,
+            parameters.at ("fractalMicrointervalDepth").number,
+            choiceId ("filamentMode", FractalMatrixView::filamentModes), (int) parameters.at ("filamentColours").integer};
+    };
+    const auto initialScoreReading = readScoreReading (params);
     auto matrixView = std::make_unique<FractalMatrixView> (std::move (reading), std::move (initialView), initialScoreReading,
-        [safe, refreshReading] (const FractalViewport& next, std::optional<FractalIterationRange> range,
+        [safe, refreshReading, readScoreReading] (const FractalViewport& next, std::optional<FractalIterationRange> range,
                                 std::optional<FractalMatrixView::ScoreReading> scoreReading)
         {
             if (safe == nullptr || safe->selectedId() != "fractal-scape")
@@ -5898,25 +5928,28 @@ std::unique_ptr<juce::Component> GeneratorLabPanel::makeFractalMatrix()
             }
             if (! scoreReading)
                 return refreshReading (*safe);
-            const auto previous = safe->collectParams();
             const auto& choices = FractalMatrixView::scoreReadingModes;
-            if (scoreReading->mode < 1 || scoreReading->mode > (int) choices.size())
+            const auto& filaments = FractalMatrixView::filamentModes;
+            if (scoreReading->mode < 1 || scoreReading->mode > (int) choices.size()
+                || scoreReading->filamentMode < 1 || scoreReading->filamentMode > (int) filaments.size())
                 return Reading {};
-            safe->setParameterChoice ("matrixReading", choices[(size_t) scoreReading->mode - 1], false);
-            safe->setParameterBoolean ("matrixSkipEmptyColumns", scoreReading->skipEmptyColumns, false);
-            safe->setParameterBoolean ("matrixJoinRepeats", scoreReading->joinRepeats, false);
-            safe->setParameterNumber ("fractalContractY", scoreReading->contractY, false);
-            safe->setParameterNumber ("fractalShiftY", scoreReading->shiftY, false);
-            safe->setParameterNumber ("fractalMicrointervalDepth", scoreReading->microintervalDepth, false);
+            const auto applyReading = [safe, &choices, &filaments] (const auto& settings)
+            {
+                safe->setParameterChoice ("matrixReading", choices[(size_t) settings.mode - 1], false);
+                safe->setParameterBoolean ("matrixSkipEmptyColumns", settings.skipEmptyColumns, false);
+                safe->setParameterBoolean ("matrixJoinRepeats", settings.joinRepeats, false);
+                safe->setParameterNumber ("fractalContractY", settings.contractY, false);
+                safe->setParameterNumber ("fractalShiftY", settings.shiftY, false);
+                safe->setParameterNumber ("fractalMicrointervalDepth", settings.microintervalDepth, false);
+                safe->setParameterChoice ("filamentMode", filaments[(size_t) settings.filamentMode - 1], false);
+                safe->setParameterNumber ("filamentColours", settings.filamentColours, false);
+            };
+            const auto previous = readScoreReading (safe->collectParams());
+            applyReading (*scoreReading);
             auto updated = refreshReading (*safe);
             if (updated.matrix.cells.empty())
             {
-                safe->setParameterChoice ("matrixReading", juce::String (previous.at ("matrixReading").text), false);
-                safe->setParameterBoolean ("matrixSkipEmptyColumns", previous.at ("matrixSkipEmptyColumns").boolean, false);
-                safe->setParameterBoolean ("matrixJoinRepeats", previous.at ("matrixJoinRepeats").boolean, false);
-                safe->setParameterNumber ("fractalContractY", previous.at ("fractalContractY").number, false);
-                safe->setParameterNumber ("fractalShiftY", (double) previous.at ("fractalShiftY").integer, false);
-                safe->setParameterNumber ("fractalMicrointervalDepth", previous.at ("fractalMicrointervalDepth").number, false);
+                applyReading (previous);
                 refreshReading (*safe);
             }
             return updated;
@@ -5944,7 +5977,7 @@ std::unique_ptr<juce::Component> GeneratorLabPanel::makeFractalMatrix()
                     safe->clearMosaic();
             }
         });
-    matrixView->setSize (530, 566);
+    matrixView->setSize (530, 594);
     return matrixView;
 }
 
