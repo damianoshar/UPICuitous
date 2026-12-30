@@ -1634,6 +1634,33 @@ public:
                     if (! stepOk)
                         std::cout << "FAIL Elements stepped line audition\n";
                     chartOk = chartOk && stepOk;
+
+                    auto* changeElement = findLabButton (chart, "Element: Hydrogen");
+                    if (changeElement != nullptr)
+                        changeElement->onClick();
+                    auto* spectraPicker = dynamic_cast<juce::DialogWindow*> (juce::Component::getCurrentlyModalComponent());
+                    bool switchOk = changeElement != nullptr && spectraPicker != nullptr && spectraPicker != dialog;
+                    if (switchOk)
+                    {
+                        auto& picker = *spectraPicker->getContentComponent();
+                        auto* copper = findLabButton (picker, "Cu");
+                        auto* missing = findLabButton (picker, "Og");
+                        switchOk = copper != nullptr && copper->isEnabled()
+                            && missing != nullptr && ! missing->isEnabled();
+                        if (switchOk)
+                            copper->onClick();
+                        else
+                            spectraPicker->exitModalState (0);
+                    }
+                    switchOk = switchOk && findLabButton (chart, "Element: Copper") != nullptr
+                        && table->getText().contains ("324.7540000") && ! table->getText().contains ("656.3000000")
+                        && selectedAuditionLine != nullptr && selectedAuditionLine->getText() == "324.754 nm"
+                        && auditionFilter->getValue() == 100 && ! stop->isEnabled()
+                        && panel->previewHashForTest() == hydrogen && score.events.empty();
+                    if (! switchOk)
+                        std::cout << "FAIL switching the Spectrum chart's element preset, current line: "
+                                  << (selectedAuditionLine != nullptr ? selectedAuditionLine->getText() : "missing") << '\n';
+                    chartOk = chartOk && switchOk;
                 }
                 dialog->exitModalState (0);
             }

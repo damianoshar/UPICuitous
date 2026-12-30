@@ -3389,20 +3389,16 @@ public:
     using Line = guerrero::generator::SpectralLine;
     using PitchMapping = guerrero::generator::SpectrumPitchMapping;
     using Timbre = guerrero::OfflineRenderTimbre;
-    using PlayReading = std::function<juce::String (const std::vector<Line>&, const PitchMapping&, Timbre, bool, bool)>;
-    using SendReading = std::function<juce::String (const std::vector<Line>&, const PitchMapping&, const char*, bool, bool)>;
+    using PlayReading = std::function<juce::String (const std::string&, const std::vector<Line>&, const PitchMapping&, Timbre, bool, bool)>;
+    using SendReading = std::function<juce::String (const std::string&, const std::vector<Line>&, const PitchMapping&, const char*, bool, bool)>;
     using MapSelection = std::function<juce::String (const std::vector<Line>&, const PitchMapping&)>;
 
-    SpectrumChart (std::vector<Line> source, PitchMapping mapping, PlayReading play, std::function<void()> stop,
-                   SendReading send, MapSelection map, bool eliminateRepeated, bool allowCopy)
-        : lines (std::move (source)), playVisible (std::move (play)),
+    SpectrumChart (std::string element, std::vector<Line> source, PitchMapping mapping, PlayReading play,
+                   std::function<void()> stop, SendReading send, MapSelection map, bool eliminateRepeated, bool allowCopy,
+                   std::function<void (SpectrumChart&)> chooseElement)
+        : playVisible (std::move (play)),
           stopAudition (std::move (stop)), sendVisible (std::move (send))
     {
-        std::stable_sort (lines.begin(), lines.end(), [] (const auto& a, const auto& b)
-                          { return a.wavelengthNm < b.wavelengthNm; });
-        for (const auto& line : lines)
-            strongest = std::max (strongest, line.relativeIntensity);
-
         pitchLow.setValue (mapping.low);
         pitchHigh.setValue (mapping.high);
         pitchContractor.setValue (mapping.contractor);
@@ -3426,7 +3422,6 @@ public:
             auto& button = bands[i];
             button.setButtonText (bandNames[i]);
             button.setTooltip ("Include the " + juce::String (bandNames[i]) + " intensity band");
-            button.setEnabled (strongest > 0);
             button.onClick = [this] { updateLines(); };
             addAndMakeVisible (button);
         }
@@ -3536,10 +3531,38 @@ public:
             control->onChange = [this] { repaint(); };
             addAndMakeVisible (*control);
         }
-        updateLines();
+        elementButton.setTooltip ("Choose another preset from the periodic table");
+        elementButton.onClick = [this, chooseElement = std::move (chooseElement)] { chooseElement (*this); };
+        addAndMakeVisible (elementButton);
+        setSource (std::move (element), std::move (source));
     }
 
     ~SpectrumChart() override { stopListening(); }
+
+    void setSource (std::string element, std::vector<Line> source)
+    {
+        stopListening();
+        elementName = std::move (element);
+        lines = std::move (source);
+        std::stable_sort (lines.begin(), lines.end(), [] (const auto& a, const auto& b)
+                          { return a.wavelengthNm < b.wavelengthNm; });
+        strongest = 0;
+        for (const auto& line : lines)
+            strongest = std::max (strongest, line.relativeIntensity);
+        for (auto& band : bands)
+        {
+            band.setEnabled (strongest > 0);
+            if (strongest == 0)
+                band.setToggleState (false, juce::dontSendNotification);
+        }
+        const auto label = juce::String (elementName);
+        elementButton.setButtonText ("Element: " + label.substring (0, 1).toUpperCase() + label.substring (1));
+        intervalFirst.setSelectedId (0, juce::dontSendNotification);
+        intervalSecond.setSelectedId (0, juce::dontSendNotification);
+        auditionLine.setSelectedId (0, juce::dontSendNotification);
+        sendStatus.setText ({}, juce::dontSendNotification);
+        updateLines();
+    }
 
     void resized() override
     {
@@ -3557,6 +3580,7 @@ public:
         for (auto& band : bands)
             band.setBounds (bandRow.removeFromLeft (bandWidth));
         auto display = area.removeFromTop (28);
+        elementButton.setBounds (display.removeFromLeft (158).reduced (2, 1));
         chartView.setBounds (display.removeFromLeft (display.getWidth() / 2).reduced (2, 1));
         chartColour.setBounds (display.reduced (2, 1));
         auto chart = area.removeFromTop (132);
@@ -3819,7 +3843,7 @@ private:
             return;
         const auto id = timbre.getSelectedId();
         const auto sound = id == 2 ? Timbre::Piano : id == 3 ? Timbre::Bands : Timbre::Sine;
-        const auto error = playVisible (selected, pitchMapping(), sound, uniqueAudition.getToggleState(),
+        const auto error = playVisible (elementName, selected, pitchMapping(), sound, uniqueAudition.getToggleState(),
                                         repeatAudition.getToggleState());
         auditionStarted = error.isEmpty();
         stopButton.setEnabled (auditionStarted);
@@ -3854,7 +3878,7 @@ private:
             return;
 
         const bool copy = copyForPaste.getToggleState();
-        const auto error = sendVisible (selected, pitchMapping(), reading, uniqueSend.getToggleState(), copy);
+        const auto error = sendVisible (elementName, selected, pitchMapping(), reading, uniqueSend.getToggleState(), copy);
         if (copy && error.isEmpty())
         {
             if (auto* dialog = findParentComponentOfClass<juce::DialogWindow>())
@@ -3938,7 +3962,9 @@ private:
             sendStatus.setText ("Low pitch must be at or below high pitch.", juce::dontSendNotification);
     }
 
+    std::string elementName;
     std::vector<Line> lines;
+    juce::TextButton elementButton;
     PlayReading playVisible;
     std::function<void()> stopAudition;
     SendReading sendVisible;
@@ -4078,9 +4104,10 @@ class ElementPicker final : public juce::Component
     };
 
 public:
-    explicit ElementPicker (std::function<void (int)> select)
+    ElementPicker (std::function<void (int)> select, bool presetsOnly)
     {
-        hint.setText ("Choose an element. Empty plots require custom wavelengths.",
+        hint.setText (presetsOnly ? "Choose an element with a preset spectrum."
+                                  : "Choose an element. Empty plots require custom wavelengths.",
                       juce::dontSendNotification);
         addAndMakeVisible (hint);
         for (size_t i = 0; i < buttons.size(); ++i)
@@ -4097,7 +4124,10 @@ public:
                 : (*element.stage == '\0' ? "Original preset" : juce::String ("Preset, spectrum ") + element.stage);
             button.setTooltip (button.getTitle() + " · " + description);
             if (*element.wavelengthsNm == '\0')
+            {
                 button.setColour (juce::TextButton::textColourOffId, juce::Colour (0xffa4a8ba));
+                button.setEnabled (! presetsOnly);
+            }
             button.onClick = [this, select, i]
             {
                 select ((int) i + 1);
@@ -4140,6 +4170,23 @@ private:
     juce::Label hint;
     std::array<ElementTile, guerrero::generator::elementSpectra.size()> buttons;
 };
+
+void openPeriodicTable (juce::Component& target, std::function<void (int)> select, bool presetsOnly)
+{
+    auto picker = std::make_unique<ElementPicker> (std::move (select), presetsOnly);
+    const auto display = juce::Desktop::getInstance().getDisplays().getDisplayForRect (target.getScreenBounds());
+    const auto width = display != nullptr
+        ? juce::jlimit (400, 710, juce::roundToInt (display->userBounds.getWidth()) - 32) : 710;
+    picker->setSize (width, 432);
+    juce::DialogWindow::LaunchOptions options;
+    options.content.setOwned (picker.release());
+    options.dialogTitle = "Elements";
+    options.componentToCentreAround = &target;
+    options.escapeKeyTriggersCloseButton = true;
+    options.useNativeTitleBar = true;
+    options.resizable = false;
+    options.launchAsync();
+}
 
 } // anonymous namespace
 
@@ -6297,23 +6344,11 @@ void GeneratorLabPanel::refreshPreviewNow (guerrero::generator::FractalWorkMatri
 void GeneratorLabPanel::showElementPicker()
 {
     auto safe = juce::Component::SafePointer<GeneratorLabPanel> (this);
-    auto picker = std::make_unique<ElementPicker> ([safe] (int atomicNumber)
+    openPeriodicTable (*this, [safe] (int atomicNumber)
     {
         if (safe != nullptr)
             safe->pickElement (atomicNumber);
-    });
-    const auto display = juce::Desktop::getInstance().getDisplays().getDisplayForRect (getScreenBounds());
-    const auto width = display != nullptr
-        ? juce::jlimit (400, 710, juce::roundToInt (display->userBounds.getWidth()) - 32) : 710;
-    picker->setSize (width, 432);
-    juce::DialogWindow::LaunchOptions options;
-    options.content.setOwned (picker.release());
-    options.dialogTitle = "Elements";
-    options.componentToCentreAround = this;
-    options.escapeKeyTriggersCloseButton = true;
-    options.useNativeTitleBar = true;
-    options.resizable = false;
-    options.launchAsync();
+    }, false);
 }
 
 void GeneratorLabPanel::showSpectrumChart()
@@ -6330,16 +6365,18 @@ void GeneratorLabPanel::showSpectrumChart()
 
     const auto safe = juce::Component::SafePointer<GeneratorLabPanel> (this);
     const bool eliminateRepeated = params.at ("eliminateRepeated").boolean;
+    const auto elementName = params.at ("element").text;
     const SpectrumChart::PitchMapping mapping {static_cast<int> (params.at ("lowPitch").integer),
                                               static_cast<int> (params.at ("highPitch").integer),
                                               params.at ("spectrumContractor").number};
-    auto play = [safe, params] (const auto& selected, const auto& pitchMapping,
+    auto play = [safe, params] (const auto& element, const auto& selected, const auto& pitchMapping,
                                 guerrero::OfflineRenderTimbre timbre, bool unique, bool repeat)
     {
         if (safe == nullptr || ! safe->onAuditionRequested)
             return juce::String ("Playback is unavailable.");
         using guerrero::generator::GeneratorParam;
         auto auditionParams = params;
+        auditionParams["element"] = GeneratorParam::makeText (element);
         auditionParams["startBeat"] = GeneratorParam::makeNumber (0);
         auditionParams["durationBeats"] = GeneratorParam::makeNumber (4);
         auditionParams["voice"] = GeneratorParam::makeInteger (1);
@@ -6374,13 +6411,14 @@ void GeneratorLabPanel::showSpectrumChart()
                     safe->onCopyForPaste (std::move (events), "Elements mapped selection");
                 return juce::String (error);
             };
-        send = [safe, targetScore, params = std::move (params)] (const auto& selected, const auto& pitchMapping,
+        send = [safe, targetScore, params = std::move (params)] (const auto& element, const auto& selected, const auto& pitchMapping,
                                                                  const char* reading, bool unique, bool copy)
         {
             if (safe == nullptr || safe->composition != targetScore)
                 return juce::String ("Open the spectrum from the destination score.");
 
             auto transferParams = params;
+            transferParams["element"] = guerrero::generator::GeneratorParam::makeText (element);
             transferParams["readingMode"] = guerrero::generator::GeneratorParam::makeText (reading);
             transferParams["eliminateRepeated"] = guerrero::generator::GeneratorParam::makeBoolean (unique);
             auto result = generateVisibleSpectrum (std::move (transferParams), selected, pitchMapping);
@@ -6397,8 +6435,23 @@ void GeneratorLabPanel::showSpectrumChart()
         };
     }
     const bool allowCopy = send != nullptr && onCopyForPaste != nullptr;
-    auto chart = std::make_unique<SpectrumChart> (std::move (lines), mapping, std::move (play), std::move (stop),
-                                                  std::move (send), std::move (map), eliminateRepeated, allowCopy);
+    auto chart = std::make_unique<SpectrumChart> (elementName, std::move (lines), mapping, std::move (play), std::move (stop),
+        std::move (send), std::move (map), eliminateRepeated, allowCopy, [] (SpectrumChart& spectrum)
+        {
+            const auto openChart = juce::Component::SafePointer<SpectrumChart> (&spectrum);
+            openPeriodicTable (spectrum, [openChart] (int atomicNumber)
+            {
+                if (openChart == nullptr)
+                    return;
+                using namespace guerrero::generator;
+                const auto& element = elementSpectra[(size_t) atomicNumber - 1];
+                std::string sourceError;
+                auto preset = SpectraToPitchGenerator::resolveLines ({{"element", GeneratorParam::makeText (element.name)}},
+                                                                    sourceError);
+                if (! preset.empty())
+                    openChart->setSource (element.name, std::move (preset));
+            }, true);
+        });
     chart->setSize (590, allowCopy ? 690 : 664);
     juce::DialogWindow::LaunchOptions options;
     options.content.setOwned (chart.release());
