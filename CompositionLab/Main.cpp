@@ -2255,7 +2255,23 @@ public:
             const auto priorMatrixIdentity = contourDocument.identity();
             const auto priorMatrixUndo = contourDocument.undoCount();
             const auto priorFilaments = imagePanel.getParameterNumberForTest ("filamentCount");
-            bool matrixOk = imagePanel.setParameterChoice ("contourMode", "filaments")
+            bool scanOk = imagePanel.setParameterChoice ("imageContourReading", "top-down");
+            const auto* topDownPreview = imagePanel.previewEvents();
+            const auto topDown = topDownPreview != nullptr ? *topDownPreview : std::vector<guerrero::MusicalEvent> {};
+            scanOk = scanOk && imagePanel.setParameterChoice ("imageContourReading", "bottom-up");
+            const auto* bottomUp = imagePanel.previewEvents();
+            scanOk = scanOk && topDown.size() == 16 && bottomUp != nullptr && bottomUp->size() == 16;
+            if (scanOk)
+                for (size_t i = 0; i < topDown.size(); ++i)
+                    scanOk = scanOk && topDown[i].startTime == guerrero::RationalBeatTime ((int) i, 4)
+                        && topDown[i].duration == guerrero::RationalBeatTime (1, 4)
+                        && (*bottomUp)[i].startTime == topDown[i].startTime
+                        && (*bottomUp)[i].duration == topDown[i].duration
+                        && (*bottomUp)[i].pitch == topDown[i ^ 1].pitch
+                        && topDown[i].pitch != topDown[i ^ 1].pitch;
+            if (! scanOk)
+                std::cout << "FAIL image contour scan direction or compacted timing\n";
+            bool matrixOk = scanOk && imagePanel.setParameterChoice ("contourMode", "filaments")
                 && imagePanel.setParameterNumber ("filamentCount", 2);
             const auto matrixHash = imagePanel.previewHashForTest();
             const auto* projectedMatrix = imagePanel.previewEvents();
@@ -2343,6 +2359,7 @@ public:
             if (! sendOk)
                 std::cout << "FAIL image matrix direct send, portable recipe or undo\n";
             matrixOk = imagePanel.setParameterChoice ("contourMode", "original")
+                && imagePanel.setParameterChoice ("imageContourReading", "position")
                 && imagePanel.setParameterNumber ("filamentCount", priorFilaments) && matrixOk && sendOk;
             std::cout << (matrixOk ? "Image matrix: preview, paste at a score slot, voice offsets and undo"
                                    : "FAIL image matrix paste handoff") << '\n';
