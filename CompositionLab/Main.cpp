@@ -2397,6 +2397,38 @@ public:
                                  : "FAIL image scan joins or source territory boundaries") << '\n';
             ok = ok && joinOk;
 
+            bool clipOk = imagePanel.setParameterChoice ("imageContourReading", "top-down")
+                && imagePanel.setParameterList ("imageContourExclusionLines", {"0.5,0,0.5,1"});
+            const auto* clippedNotes = imagePanel.previewEvents();
+            clipOk = clipOk && clippedNotes != nullptr && clippedNotes->size() == 8
+                && clippedNotes->front().startTime == guerrero::RationalBeatTime (0, 1)
+                && clippedNotes->back().startTime + clippedNotes->back().duration == guerrero::RationalBeatTime (4, 1)
+                && imagePanel.setParameterChoice ("imageContourOutput", "point-cloud");
+            const auto* leftCloud = imagePanel.preview();
+            clipOk = clipOk && leftCloud != nullptr && leftCloud->objectPoints.size() == 8
+                && std::all_of (leftCloud->objectPoints.begin(), leftCloud->objectPoints.end(),
+                                [] (const auto& point) { return point.x < 0.5; })
+                && imagePanel.setParameterList ("imageContourExclusionLines", {"0.5,1,0.5,0"});
+            const auto* rightCloud = imagePanel.preview();
+            clipOk = clipOk && rightCloud != nullptr && rightCloud->objectPoints.size() == 8
+                && std::all_of (rightCloud->objectPoints.begin(), rightCloud->objectPoints.end(),
+                                [] (const auto& point) { return point.x > 0.5; })
+                && imagePanel.setParameterList ("imageContourExclusionLines", {"0.5,0,0.5,1", "0.5,1,0.5,0"})
+                && imagePanel.statusTextForTest().contains ("no selected contour points")
+                && ! imagePanel.openObjectForTest()
+                && imagePanel.setParameterList ("imageContourExclusionLines", {"0.5,0,0.5,0"})
+                && imagePanel.statusTextForTest().contains ("two distinct endpoints")
+                && ! imagePanel.openObjectForTest();
+            if (! clipOk)
+                std::cout << "Image crop status: " << imagePanel.statusTextForTest() << '\n';
+            clipOk = imagePanel.setParameterList ("imageContourExclusionLines", {})
+                && imagePanel.setParameterChoice ("imageContourOutput", "score")
+                && imagePanel.setParameterChoice ("imageContourReading", "position")
+                && imagePanel.previewHashForTest() == scoreHash && clipOk;
+            std::cout << (clipOk ? "Image exclusion lines: compact score scan, reversed 3D subset, empty intersection and validation"
+                                 : "FAIL image exclusion lines") << '\n';
+            ok = ok && clipOk;
+
             bool territoryOk = imagePanel.setParameterList ("imageContourPalette", {"1,12", "2,17"});
             const auto* paletteNotes = imagePanel.previewEvents();
             territoryOk = territoryOk && paletteNotes && paletteNotes->size() == 16
