@@ -285,8 +285,10 @@ Station3DPanel::Station3DPanel()
     rotationAxisButton.onClick = [this] { chooseRotationAxis(); };
     invertDynamicsButton.setTooltip ("Reflect Z around the midpoint of the current model's Z range");
     invertDynamicsButton.onClick = [this] { invertDynamics(); };
+    scaleAxesButton.setTooltip ("Expand or contract each coordinate around the origin");
+    scaleAxesButton.onClick = [this] { chooseAxisScale(); };
     for (auto* button : { &goldenButton, &plasticButton, &toroidalButton,
-                          &perspectiveButton, &rotationAxisButton, &invertDynamicsButton })
+                          &perspectiveButton, &rotationAxisButton, &invertDynamicsButton, &scaleAxesButton })
         addAndMakeVisible (*button);
 
     projectionTitle.setText ("Projection region", juce::dontSendNotification);
@@ -918,6 +920,56 @@ void Station3DPanel::invertDynamics()
     for (auto& point : candidate.points)
         point.position.z = middle + (middle - point.position.z);
     commitGeometry (std::move (candidate), "Invert dynamics");
+}
+
+void Station3DPanel::chooseAxisScale()
+{
+    if (! hasModel)
+    {
+        status.setText ("Import or load a station model first.", juce::dontSendNotification);
+        return;
+    }
+
+    auto* window = new juce::AlertWindow ("Scale X/Y/Z",
+        "Enter three positive factors. Values below 1 contract an axis. Values above 1 expand it.",
+        juce::MessageBoxIconType::NoIcon, this);
+    window->addTextEditor ("factors", "1 1 1", "Factors X Y Z");
+    window->addButton ("Apply", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    window->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    window->enterModalState (true, juce::ModalCallbackFunction::create (
+        [safe = juce::Component::SafePointer<Station3DPanel> (this),
+         dialog = juce::Component::SafePointer<juce::AlertWindow> (window)] (int choice)
+        {
+            if (choice != 1 || safe == nullptr || dialog == nullptr || ! safe->hasModel)
+                return;
+            double values[3];
+            if (! readCoordinates (dialog->getTextEditorContents ("factors"), values, 3))
+            {
+                safe->status.setText ("Enter three positive scale factors.", juce::dontSendNotification);
+                return;
+            }
+            safe->scaleAxes ({values[0], values[1], values[2]});
+        }), true);
+}
+
+bool Station3DPanel::scaleAxes (guerrero::geometry::Point3 factors)
+{
+    if (! hasModel)
+        return false;
+    if (! (factors.x > 0.0 && factors.y > 0.0 && factors.z > 0.0)
+        || ! (std::isfinite (factors.x) && std::isfinite (factors.y) && std::isfinite (factors.z)))
+    {
+        status.setText ("Enter three positive scale factors.", juce::dontSendNotification);
+        return false;
+    }
+    auto candidate = transformedModel();
+    for (auto& point : candidate.points)
+    {
+        point.position.x *= factors.x;
+        point.position.y *= factors.y;
+        point.position.z *= factors.z;
+    }
+    return commitGeometry (std::move (candidate), "Scale X/Y/Z");
 }
 
 bool Station3DPanel::commitGeometry (guerrero::station::StationModel candidate, const juce::String& label)
@@ -1898,7 +1950,10 @@ void Station3DPanel::resized()
     rotationAxisButton.setBounds (axisRow.removeFromRight (142).reduced (2, 1));
     perspectiveField.setBounds (axisRow);
     area.removeFromTop (2);
-    invertDynamicsButton.setBounds (area.removeFromTop (24).removeFromLeft (122).reduced (0, 1));
+    auto extraActions = area.removeFromTop (24);
+    invertDynamicsButton.setBounds (extraActions.removeFromLeft (122).reduced (0, 1));
+    extraActions.removeFromLeft (4);
+    scaleAxesButton.setBounds (extraActions.removeFromLeft (122).reduced (0, 1));
 
     area.removeFromTop (4);
     projectionTitle.setBounds (area.removeFromTop (16));

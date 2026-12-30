@@ -11679,6 +11679,35 @@ private:
                    "a second inversion restores the original dynamics");
         }
 
+        station.loadGeometryPoints ({{1, 60, 0.5}, {2, 65, 0.8}}, "Axis scale fixture", {1, 2}, {7, 8});
+        auto* scaleAxes = findLabButton (station, "Scale X/Y/Z...");
+        const bool scaleAvailable = scaleAxes != nullptr && ! scaleAxes->getBounds().isEmpty();
+        if (scaleAvailable)
+            scaleAxes->onClick();
+        auto* scaleDialog = dynamic_cast<juce::AlertWindow*> (juce::Component::getCurrentlyModalComponent());
+        check (scaleAvailable && scaleDialog != nullptr && scaleDialog->getName() == "Scale X/Y/Z"
+                   && scaleDialog->getTextEditor ("factors") != nullptr,
+               "Station exposes independent axis scaling");
+        if (scaleDialog != nullptr)
+            scaleDialog->exitModalState (0);
+        const auto beforeScaling = document.identity();
+        check (station.setNumberForTest ("moveX", 1.0, false)
+                   && ! station.scaleAxesForTest ({2, 0, 0.5})
+                   && station.getNumberForTest ("moveX") == 1.0
+                   && station.scaleAxesForTest ({2, 0.5, 0.5})
+                   && station.getNumberForTest ("moveX") == 0.0
+                   && beforeScaling == document.identity(),
+               "axis scaling rejects invalid factors and applies after the current transform");
+        check (station.keepWorkspaceForTest(), "axis-scaled geometry can be kept with the score");
+        const auto scaled = document.composition().stationWorkspace;
+        const bool scaledGeometry = scaled && scaled->source.points.size() == 2
+            && scaled->source.points[0].position.x == 4 && scaled->source.points[0].position.y == 30
+            && scaled->source.points[0].position.z == 0.25
+            && scaled->source.points[1].position.x == 6 && scaled->source.points[1].position.y == 32.5
+            && scaled->source.points[1].position.z == 0.4 && scaled->source.points[1].materialId == 8
+            && scaled->source.points[1].voiceId == 2;
+        check (scaledGeometry, "independent axis scaling preserves the expected coordinates and point tags");
+
         if (ok)
             std::cout << "Visual contracts: score layers, voice clicks, StartScreen, export table, operation fields and Station gestures\n";
         return ok;

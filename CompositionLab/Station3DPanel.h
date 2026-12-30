@@ -110,6 +110,7 @@ public:
     {
         return rotateAboutAxis (pivot, unit, degrees);
     }
+    bool scaleAxesForTest (guerrero::geometry::Point3 factors) { return scaleAxes (factors); }
     void previewBackForTest() { previewBack(); }
     void flushPreviewForTest() { previewScheduler.flush(); }
     void sendToDocumentForTest() { sendToDocument(); }
@@ -138,6 +139,8 @@ private:
     void chooseRotationAxis();
     bool rotateAboutAxis (guerrero::geometry::Point3 pivot, guerrero::geometry::Point3 direction, double degrees);
     void invertDynamics();
+    void chooseAxisScale();
+    bool scaleAxes (guerrero::geometry::Point3 factors);
     bool commitGeometry (guerrero::station::StationModel candidate, const juce::String& label);
     void resetFilters();
     bool buildFilter (guerrero::station::StationFilter& filter,
@@ -229,6 +232,7 @@ private:
     juce::TextButton perspectiveButton {"Perspective"};
     juce::TextButton rotationAxisButton {"Rotate about axis..."};
     juce::TextButton invertDynamicsButton {"Invert dynamics"};
+    juce::TextButton scaleAxesButton {"Scale X/Y/Z..."};
     std::optional<Station3DView::RotationAxis> lastRotationAxis;
     double lastRotationAngle = 90.0;
     compositionlab::ui::LabNumberField perspectiveField {"Perspective", 0.0, 1.0,
