@@ -2495,7 +2495,14 @@ int MainComponent::insertGuerreroArcsInCommand (upic::Page& pg,
             a.waveformId = document.selection().wave;
             a.envelopeId = document.selection().envelope;
             a.intensity = in.intensity;
+            // The override is the workbench's insertion door and lives inside the
+            // integration block; without the integration every arc is born in the
+            // mode the material strip holds, which is what the override replaces.
+#if GUERRERO_INTEGRATION
             a.mode = arcInsertModeOverride >= 0 ? arcInsertModeOverride : drawMatMode;
+#else
+            a.mode = drawMatMode;
+#endif
             a.sampleId = drawSampleId;
             a.refFreq = drawRef;
 

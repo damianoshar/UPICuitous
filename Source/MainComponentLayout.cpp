@@ -222,10 +222,15 @@ juce::var MainComponent::sessionSettingsToVar() const
     o->setProperty ("showWaveEd", showWaveEd);
     o->setProperty ("showEnvEd", showEnvEd);
     o->setProperty ("showHints", showHints);
+    // The workbench and generator sidebar state lives inside the integration
+    // block of MainComponent.h, and the CI jobs configure without the define,
+    // so these keys exist only when the integration is compiled in.
+#if GUERRERO_INTEGRATION
     o->setProperty ("workbenchSidebarWidth", workbenchSidebarWidthSetting);
     o->setProperty ("workbenchSidebarOpen", workbenchSidebarOpen);
     o->setProperty ("generatorSidebarWidth", generatorSidebarWidthSetting);
     o->setProperty ("generatorSidebarOpen", generatorSidebarOpen);
+#endif
     // The collapse controls' state: the toolbar cards' collapsed flag and
     // the canvas layers. The editors are the showWaveEd/showEnvEd toggles'
     // own state above.
@@ -283,6 +288,7 @@ void MainComponent::sessionSettingsFromVar (const juce::var& v)
     showWaveEd = (bool) v.getProperty ("showWaveEd", true);
     showEnvEd  = (bool) v.getProperty ("showEnvEd", true);
     showHints  = (bool) v.getProperty ("showHints", true);
+#if GUERRERO_INTEGRATION
     workbenchSidebarWidthSetting = juce::jlimit (
         0, upic::ui_metrics::surfaces::workbenchSidebarMaxWidth,
         (int) v.getProperty ("workbenchSidebarWidth", 0));
@@ -291,6 +297,7 @@ void MainComponent::sessionSettingsFromVar (const juce::var& v)
         0, upic::ui_metrics::surfaces::generatorSidebarMaxWidth,
         (int) v.getProperty ("generatorSidebarWidth", 0));
     generatorSidebarOpen = (bool) v.getProperty ("generatorSidebarOpen", false);
+#endif
     toolsCollapsed = (bool) v.getProperty ("toolsCollapsed", false);
     collapsedExpandedGroups.clear();
     canvasLayersHidden = (bool) v.getProperty ("canvasLayersHidden", false);

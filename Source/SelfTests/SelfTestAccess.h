@@ -1433,6 +1433,15 @@ static void closeAmpTableEditor (MainComponent& mc)           { mc.closeAmpTable
     static void openPerfView (MainComponent& mc)                  { mc.showPerformanceView(); }
     static void closePerfView (MainComponent& mc)                 { mc.closePerformanceView(); }
 
+    // The document session is not part of the Guerrero integration, and the rows
+    // that watch its revision (history signing, snapshot publishing) are not
+    // either - so the accessor stays outside the block below and the CI build,
+    // which configures without the define, keeps those rows instead of losing them.
+    static std::uint64_t documentRevision (const MainComponent& mc)
+    {
+        return mc.document.revision();
+    }
+
 #if GUERRERO_INTEGRATION
     // --- the workbench sidebar's splitter (W6) ----------------------------
     static void workbenchSidebarDragStart (MainComponent& mc)
@@ -1488,10 +1497,6 @@ static void closeAmpTableEditor (MainComponent& mc)           { mc.closeAmpTable
     static int generatorPreviewArcCount (const MainComponent& mc)
     {
         return (int) mc.generatorPreviewArcs.size();
-    }
-    static std::uint64_t documentRevision (const MainComponent& mc)
-    {
-        return mc.document.revision();
     }
     static void showGeneratorSidebar (MainComponent& mc, int kind = -1)
     {

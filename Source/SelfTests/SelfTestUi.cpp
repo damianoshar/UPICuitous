@@ -523,6 +523,9 @@ void upic::runPanelChecks (upic::SelfTest& t)
 
     // 21c. v1.26: a generated PM arc is born with the current PM toolbar
     // values (the generator used to leave the per-arc defaults).
+    // The preview is committed through the generator sidebar, a panel the build
+    // without the integration has no door to, so these rows exist only with it.
+#if GUERRERO_INTEGRATION
     {
         auto mcHolder = std::make_unique<MainComponent>();
         auto& mc = *mcHolder;
@@ -582,6 +585,7 @@ void upic::runPanelChecks (upic::SelfTest& t)
                       + juce::String(feedback) + "/" + juce::String(pmOps));
         }
     }
+#endif
 
 }
 
