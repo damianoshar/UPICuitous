@@ -1348,7 +1348,7 @@ CompositionLabComponent::CompositionLabComponent()
     setFlavourButton.setTooltip ("Assign or clear the flavour colour of the selected score events");
     setFlavourButton.onClick = [this] { showCategoryEditor (true); };
     editDynamicsButton.setEnabled (false);
-    editDynamicsButton.setTooltip ("Assign dynamics or articulations, or hide repeated dynamics in the score selection");
+    editDynamicsButton.setTooltip ("Assign dynamics, articulations or techniques, or hide repeated dynamics in the score selection");
     editDynamicsButton.onClick = [this] { showDynamicsEditor(); };
     enharmonyButton.setEnabled (false);
     enharmonyButton.setTooltip ("Choose sharp or flat spelling for selected pitches (Ctrl+E)");
@@ -5419,7 +5419,8 @@ void CompositionLabComponent::showDynamicsEditor (std::optional<guerrero::Materi
     constexpr int writtenOffset = (int) levels.size();
     constexpr int removeRepeats = writtenOffset + (int) guerrero::kWrittenDynamicNames.size();
     constexpr int firstArticulation = removeRepeats + 1;
-    constexpr int firstMaterial = firstArticulation + (int) std::size (guerrero::kWrittenArticulations);
+    constexpr int firstTechnique = firstArticulation + (int) std::size (guerrero::kWrittenArticulations);
+    constexpr int firstMaterial = firstTechnique + (int) std::size (guerrero::kWrittenTechniques);
     juce::PopupMenu menu;
     auto selected = selectedScoreEvents();
     std::vector<guerrero::MaterialId> materials;
@@ -5464,18 +5465,33 @@ void CompositionLabComponent::showDynamicsEditor (std::optional<guerrero::Materi
         articulationMenu.addItem (itemId++, option.label, hasPitchedSelection, hasPitchedSelection && allMarked);
     }
     menu.addSubMenu ("Articulations", articulationMenu);
+    juce::PopupMenu techniques;
+    for (size_t i = 0; i < std::size (guerrero::kWrittenTechniques); ++i)
+    {
+        const auto allMarked = std::all_of (selected.begin(), selected.end(), [i] (const auto& event)
+        {
+            return event.isRest() || event.writtenTechnique == i;
+        });
+        techniques.addItem (firstTechnique + (int) i, i == 0 ? "Clear technique" : guerrero::kWrittenTechniques[i],
+                            hasPitchedSelection, hasPitchedSelection && allMarked);
+        if (i == 0)
+            techniques.addSeparator();
+    }
+    menu.addSubMenu ("Techniques", techniques);
     menu.addSeparator();
     menu.addItem (removeRepeats, "Hide repeated dynamics");
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&editDynamicsButton),
         [safe = juce::Component::SafePointer<CompositionLabComponent> (this), owner = document,
          revision = document->revision(), selection = scoreView.selectedEvents(), levels, removeRepeats,
-         writtenOffset, firstArticulation, firstMaterial, material, materials = std::move (materials)] (int item)
+         writtenOffset, firstArticulation, firstTechnique, firstMaterial, material, materials = std::move (materials)] (int item)
         {
             if (item == 0 || safe == nullptr || safe->document != owner || owner->revision() != revision
                 || safe->scoreView.selectedEvents() != selection)
                 return;
             if (item >= firstMaterial)
                 safe->showDynamicsEditor (materials[(size_t) (item - firstMaterial)]);
+            else if (item >= firstTechnique)
+                safe->setSelectedTechnique (static_cast<std::uint8_t> (item - firstTechnique), material);
             else if (item >= firstArticulation)
                 safe->toggleSelectedArticulation (guerrero::kWrittenArticulations[item - firstArticulation].mark, material);
             else if (item == removeRepeats)
@@ -5596,12 +5612,12 @@ bool CompositionLabComponent::editSelectedDynamics (std::optional<double> level,
     return true;
 }
 
-bool CompositionLabComponent::toggleSelectedArticulation (guerrero::WrittenArticulation mark,
-                                                         std::optional<guerrero::MaterialId> material)
+std::vector<guerrero::MusicalEvent*> CompositionLabComponent::selectedPitchedEvents (
+    std::optional<guerrero::MaterialId> material)
 {
     const auto references = scoreView.selectedEvents();
     if (! hasComposition() || references.empty())
-        return false;
+        return {};
     std::set<std::pair<bool, guerrero::EventId>> ids;
     for (const auto& ref : references)
         ids.emplace (ref.secondLayer, ref.id);
@@ -5617,6 +5633,33 @@ bool CompositionLabComponent::toggleSelectedArticulation (guerrero::WrittenArtic
     };
     collect (composition.events, false);
     collect (composition.secondLayer, true);
+    return selected;
+}
+
+bool CompositionLabComponent::setSelectedTechnique (std::uint8_t technique,
+                                                   std::optional<guerrero::MaterialId> material)
+{
+    if (technique >= std::size (guerrero::kWrittenTechniques))
+        return false;
+    const auto selected = selectedPitchedEvents (material);
+    if (std::all_of (selected.begin(), selected.end(),
+                     [technique] (const auto* event) { return event->writtenTechnique == technique; }))
+        return false;
+    for (auto* event : selected)
+        event->writtenTechnique = technique;
+    if (! recordDocumentChange (technique == 0 ? "Clear written technique" : "Set written technique"))
+        return false;
+    refreshAfterEdit();
+    status.setText (technique == 0 ? juce::String ("Cleared technique.")
+                                   : "Set technique to " + juce::String (guerrero::kWrittenTechniques[technique]) + ".",
+                    juce::dontSendNotification);
+    return true;
+}
+
+bool CompositionLabComponent::toggleSelectedArticulation (guerrero::WrittenArticulation mark,
+                                                         std::optional<guerrero::MaterialId> material)
+{
+    const auto selected = selectedPitchedEvents (material);
     if (selected.empty())
         return false;
     const bool clear = std::all_of (selected.begin(), selected.end(),
@@ -5642,11 +5685,12 @@ void CompositionLabComponent::showEraser()
     juce::PopupMenu menu;
     menu.addItem ((int) EraseMode::Dynamics, "Erase dynamics");
     menu.addItem ((int) EraseMode::Articulations, "Erase articulations");
+    menu.addItem ((int) EraseMode::Techniques, "Erase written techniques");
     menu.addItem ((int) EraseMode::GraceNotes, "Erase grace notes");
     menu.addSeparator();
     menu.addItem ((int) EraseMode::ArticulationPhrases, "Erase articulation phrases in selected measures");
     menu.addItem ((int) EraseMode::ArchitecturalPhrases, "Erase architectural phrases in selected measures");
-    menu.addItem ((int) EraseMode::Expression, "Erase dynamics, articulations and phrase spans");
+    menu.addItem ((int) EraseMode::Expression, "Erase dynamics, articulations, techniques and phrase spans");
     menu.addItem ((int) EraseMode::WholePhrases, "Erase whole phrases touching selected measures");
     menu.addSeparator();
     menu.addItem ((int) EraseMode::Events, "Erase all selected events");
@@ -5785,6 +5829,11 @@ bool CompositionLabComponent::eraseSelected (EraseMode mode, const juce::String&
             if (clearDynamics && event.hasDynamicMark() && ! event.isRest() && ! event.isGraceNote())
             {
                 event.notationFlags |= guerrero::MusicalEvent::kFlagHideDynamicMark;
+                changed = true;
+            }
+            if ((mode == EraseMode::Techniques || mode == EraseMode::Expression) && event.writtenTechnique != 0)
+            {
+                event.writtenTechnique = 0;
                 changed = true;
             }
             if (clearArticulations && (event.articulation != 0 || event.writtenArticulations != 0))

@@ -4186,6 +4186,7 @@ public:
             event.notationFlags = guerrero::MusicalEvent::kFlagPreferFlats;
             event.setWrittenDynamic (guerrero::WrittenDynamic::Sfz);
             event.writtenArticulations = static_cast<uint8_t> (guerrero::WrittenArticulation::Tenuto);
+            event.writtenTechnique = 1;
             event.flavour = 23;
             event.articulation = 0x80000002u;
             event.flags = 0xffffffffu;
@@ -4204,6 +4205,7 @@ public:
             event.dynamics = 0.75;
             event.notationFlags = guerrero::MusicalEvent::kFlagHideDynamicMark;
             event.writtenArticulations = static_cast<uint8_t> (guerrero::WrittenArticulation::Fermata);
+            event.writtenTechnique = 6;
             event.flavour = 211;
             event.articulation = 0;
             event.flags = 16;
@@ -4263,7 +4265,7 @@ public:
                  && (*notes)[0].chord.size() == 1 && (*notes)[0].chord.front() != (*notes)[0].pitch
                  && (*notes)[0].prefersFlats()
                  && (*notes)[0].writtenDynamic() == guerrero::WrittenDynamic::Sfz
-                 && (*notes)[0].flavour == 23
+                 && (*notes)[0].flavour == 23 && (*notes)[0].writtenTechnique == 1
                  && (*notes)[0].articulation == source.events[0].articulation
                  && (*notes)[0].flags == source.events[0].flags
                  && (*notes)[0].hasWrittenArticulation (guerrero::WrittenArticulation::Tenuto)
@@ -4271,7 +4273,7 @@ public:
                  && (*notes)[1].duration == RationalBeatTime (2, 1)
                  && (*notes)[1].materialId == 17 && (*notes)[1].dynamics == 0.75
                  && ! (*notes)[1].hasDynamicMark()
-                 && (*notes)[1].flavour == 211
+                 && (*notes)[1].flavour == 211 && (*notes)[1].writtenTechnique == 6
                  && (*notes)[1].articulation == 0 && (*notes)[1].flags == 16
                  && (*notes)[1].hasWrittenArticulation (guerrero::WrittenArticulation::Fermata)
                  && document.undoCount() == priorUndoCount;
@@ -4296,14 +4298,14 @@ public:
                         && pasted[2].writtenArticulations == source.events[0].writtenArticulations
                         && pasted[2].articulation == source.events[0].articulation
                         && pasted[2].flags == source.events[0].flags
-                        && pasted[2].flavour == source.events[0].flavour
+                        && pasted[2].flavour == source.events[0].flavour && pasted[2].writtenTechnique == 1
                         && pasted[3].startTime == graftPasteSlot->start + RationalBeatTime (2, 1)
                         && pasted[3].materialId == 17 && pasted[3].dynamics == 0.75
                         && pasted[3].notationFlags == source.secondLayer[0].notationFlags
                         && pasted[3].writtenArticulations == source.secondLayer[0].writtenArticulations
                         && pasted[3].articulation == source.secondLayer[0].articulation
                         && pasted[3].flags == source.secondLayer[0].flags
-                        && pasted[3].flavour == source.secondLayer[0].flavour
+                        && pasted[3].flavour == source.secondLayer[0].flavour && pasted[3].writtenTechnique == 6
                         && document.undoCount() == priorUndoCount + 1;
                     lab->undoDocument();
                     pasteOk = pasteOk && document.identity() == graftPasteIdentity;
@@ -11331,7 +11333,10 @@ private:
             && lab->toggleSelectedArticulationForTest (Articulation::Staccato)
             && lab->toggleSelectedArticulationForTest (Articulation::Trill)
             && lab->toggleSelectedArticulationForTest (Articulation::Tremolo)
-            && lab->toggleSelectedArticulationForTest (Articulation::Fermata);
+            && lab->toggleSelectedArticulationForTest (Articulation::Fermata)
+            && lab->setSelectedTechnique (6)
+            && ! lab->setSelectedTechnique (6)
+            && ! lab->setSelectedTechnique (255);
         const auto marksFile = guerrero::saveComposition (document.composition());
         const auto marksReload = marksFile.success ? guerrero::loadComposition (marksFile.text)
                                                   : guerrero::CompositionLoadResult {};
@@ -11344,6 +11349,9 @@ private:
             && marksReload.composition.events[0].hasWrittenArticulation (Articulation::Tremolo)
             && marksReload.composition.secondLayer[0].hasWrittenArticulation (Articulation::Fermata)
             && marksReload.composition.secondLayer[0].hasWrittenArticulation (Articulation::Staccato)
+            && marksReload.composition.events[0].writtenTechnique == 6
+            && marksReload.composition.secondLayer[0].writtenTechnique == 6
+            && marksXml.text.find ("<technical><other-technical>Pizz.</other-technical></technical>") != std::string::npos
             && marksReload.composition.events[0].articulation == 42
             && marksXml.success && marksXml.text.find ("<articulations><accent/><staccato/></articulations>") != std::string::npos
             && marksXml.text.find ("<ornaments><trill-mark/><tremolo type=\"single\">3</tremolo></ornaments>") != std::string::npos
@@ -11354,12 +11362,22 @@ private:
         view->setShowArticulations (true);
         const auto markedArticulation = renderLabels();
         view->setShowArticulations (false);
-        articulationOk = articulationOk && differsBelow (markedArticulation, renderLabels(), noteWithArticulation)
+        view->setShowTechniques (true);
+        const auto techniqueOnly = renderLabels();
+        view->setShowTechniques (false);
+        articulationOk = articulationOk && differsBelow (markedArticulation, techniqueOnly, noteWithArticulation)
+            && differsBelow (techniqueOnly, renderLabels(), noteWithArticulation)
             && lab->toggleSelectedArticulationForTest (Articulation::Accent)
             && ! document.composition().events[0].hasWrittenArticulation (Articulation::Accent)
             && lab->eraseSelectedForTest (CompositionLabComponent::EraseMode::Articulations)
             && document.composition().events[0].writtenArticulations == 0
-            && document.composition().secondLayer[0].writtenArticulations == 0;
+            && document.composition().secondLayer[0].writtenArticulations == 0
+            && document.composition().events[0].writtenTechnique == 6
+            && lab->eraseSelectedForTest (CompositionLabComponent::EraseMode::Techniques)
+            && document.composition().events[0].writtenTechnique == 0
+            && document.composition().secondLayer[0].writtenTechnique == 0;
+        lab->undoDocument();
+        articulationOk = articulationOk && document.composition().events[0].writtenTechnique == 6;
         lab->undoDocument();
         articulationOk = articulationOk && document.composition().events[0].hasWrittenArticulation (Articulation::Staccato);
         if (! articulationOk)
@@ -11379,10 +11397,15 @@ private:
             && document.composition().events[0].dynamics == 0.87
             && document.composition().events[1].dynamics == 0.26
             && document.composition().secondLayer[0].dynamics == 0.87
+            && lab->setSelectedTechnique (1, 23)
+            && document.composition().events[0].writtenTechnique == 1
+            && document.composition().events[1].writtenTechnique == 0
+            && document.composition().secondLayer[0].writtenTechnique == 1
             && lab->toggleSelectedArticulationForTest (Articulation::Tenuto, 23)
             && document.composition().events[0].hasWrittenArticulation (Articulation::Tenuto)
             && ! document.composition().events[1].hasWrittenArticulation (Articulation::Tenuto)
             && document.composition().secondLayer[0].hasWrittenArticulation (Articulation::Tenuto);
+        lab->undoDocument();
         lab->undoDocument();
         lab->undoDocument();
         scopeOk = scopeOk && document.identity() == uneditedMaterialScore;

@@ -1797,6 +1797,14 @@ void ScoreView::drawEventMarks (juce::Graphics& g, const guerrero::MusicalEvent&
         g.setColour (juce::Colour (0xffd0b080));
         g.fillRect (bounds.getX(), bounds.getBottom() + 1.0f, bounds.getWidth(), 1.5f);
     }
+    if (showTechniques && event.pitch && event.writtenTechnique != 0)
+    {
+        const float gap = showArticulations && event.writtenArticulations != 0 ? 13.0f : 6.0f;
+        g.setColour (juce::Colour (0xffa4cbee));
+        g.setFont (juce::FontOptions (11.0f, juce::Font::italic));
+        g.drawText (event.techniqueName(), juce::Rectangle<float> (bounds.getX(), bounds.getBottom() + gap, 92, 13),
+                    juce::Justification::centredLeft);
+    }
     if (showTechniques && event.flags != 0)
     {
         g.setColour (juce::Colour (0xffa4cbee));
@@ -2111,7 +2119,8 @@ void ScoreView::drawDynamicMarks (juce::Graphics& g, juce::Rectangle<float> area
                 const auto note = eventRect (event);
                 if (! note.intersects (area))
                     continue;
-                const int gap = showArticulations && event.writtenArticulations != 0 ? 13 : 6;
+                const int gap = (showArticulations && event.writtenArticulations != 0 ? 13 : 6)
+                              + (showTechniques && event.writtenTechnique != 0 ? 13 : 0);
                 y = (int) std::ceil (note.getBottom()) + gap;
                 if (y + height > clip.getBottom())
                     y = (int) std::floor (note.getY()) - height - 2;

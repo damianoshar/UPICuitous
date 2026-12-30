@@ -229,7 +229,7 @@ public:
     enum class EraseMode
     {
         Events = 1, Dynamics, Articulations, GraceNotes, ArticulationPhrases,
-        ArchitecturalPhrases, Expression, WholePhrases, FilteredEvents
+        ArchitecturalPhrases, Expression, WholePhrases, FilteredEvents, Techniques
     };
     bool eraseSelectedForTest (EraseMode mode, const juce::String& voices = {},
                                const juce::String& materials = {})
@@ -342,6 +342,7 @@ public:
                                       guerrero::WrittenDynamic written = guerrero::WrittenDynamic::Automatic,
                                       std::optional<guerrero::MaterialId> material = std::nullopt)
     { return editSelectedDynamics (level, written, material); }
+    bool setSelectedTechnique (std::uint8_t technique, std::optional<guerrero::MaterialId> material = {});
     bool toggleSelectedArticulationForTest (guerrero::WrittenArticulation mark,
                                            std::optional<guerrero::MaterialId> material = std::nullopt)
     { return toggleSelectedArticulation (mark, material); }
@@ -395,6 +396,7 @@ private:
     bool editSelectedDynamics (std::optional<double> level,
                                guerrero::WrittenDynamic written = guerrero::WrittenDynamic::Automatic,
                                std::optional<guerrero::MaterialId> material = std::nullopt);
+    std::vector<guerrero::MusicalEvent*> selectedPitchedEvents (std::optional<guerrero::MaterialId> material);
     bool toggleSelectedArticulation (guerrero::WrittenArticulation mark,
                                      std::optional<guerrero::MaterialId> material = std::nullopt);
     bool setVoiceInstruments (const juce::String& text);
