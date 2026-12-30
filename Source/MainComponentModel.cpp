@@ -3256,31 +3256,41 @@ void MainComponent::rebuildArcList()
 
     std::vector<ArcListPanel::Row> rows;
 
-    // One head per material the canvas can hold. The kinds are the arc's own
-    // modes, so 4 is absent on purpose: that number is GENDYN on a host voice
-    // and never an arc, and a group for it would count arcs that cannot exist.
-    struct Group { int kind; const char* name; juce::Colour colour; };
-    const Group groups[] = { { 0, "OSC",    juce::Colour (0xff64d2ff) },
-                              { 1, "SAMPLE", juce::Colour (0xffd2a664) },
-                              { 2, "LIVE",   juce::Colour (0xffd26464) },
-                              { 3, "PM",     juce::Colour (0xffa664d2) },
-                              // the bank's mint: the tab's lit face (Controls)
-                              // raised to this table's brightness
-                              { 5, "BANK",   juce::Colour (0xff64d2a6) } };
-    for (const auto& g : groups)
+    // One head per material the canvas can hold. Which materials those are, and in
+    // what order, is the edge's answer (material_inspector::canvasModes()) rather
+    // than a list restated here: 4 is absent because that number is GENDYN on a host
+    // voice and never an arc, and a group for it would count arcs that cannot exist.
+    // The word is the edge's own too, so a head cannot disagree with the tab it shares
+    // a material with. Only the colour stays here - it is this surface's presentation,
+    // not the material's - and it is keyed by mode, so it cannot shift when the set
+    // grows. A mode with no entry keeps the row's own fallback colour, which the suite
+    // reads as a material the palette has not been asked about yet.
+    struct HeadColour { int mode; juce::uint32 argb; };
+    const HeadColour palette[] = { { 0, 0xff64d2ff },   // Osc
+                                   { 1, 0xffd2a664 },   // Sample
+                                   { 2, 0xffd26464 },   // Live
+                                   { 3, 0xffa664d2 },   // PM
+                                   { 5, 0xff64d2a6 } }; // Bank: the tab's lit face
+                                                        // (Controls) raised to this
+                                                        // table's brightness
+    for (const int kind : upic::material_inspector::canvasModes())
     {
+        const juce::String headName
+            = juce::String (upic::material_inspector::describe (kind).name).toUpperCase();
+
         // the arcs of this kind, over every page
         std::vector<std::pair<int, const upic::Arc*>> found;
         for (size_t p = 0; p < pages.size(); ++p)
             for (const auto& a : pages[p].arcs)
-                if (a.mode == g.kind) found.push_back ({ (int) p, &a });
+                if (a.mode == kind) found.push_back ({ (int) p, &a });
 
         if (found.empty()) continue;
 
         ArcListPanel::Row head;
         head.kind = ArcListPanel::Row::group;
-        head.title = juce::String (g.name) + "  (" + juce::String ((int) found.size()) + ")";
-        head.colour = g.colour;
+        head.title = headName + "  (" + juce::String ((int) found.size()) + ")";
+        for (const auto& pc : palette)
+            if (pc.mode == kind) { head.colour = juce::Colour (pc.argb); break; }
         rows.push_back (head);
 
         for (const auto& f : found)

@@ -1609,10 +1609,17 @@ void upic::runScoreExportChecks (upic::SelfTest& t)
         check (trackName.contains ("Bank"),
                "U9h-b a bank arc's MIDI track names the material it is", trackName);
 
-        // The same rule for every material the exporter can be handed, read
-        // from the edge rather than from a list of literals: a name that
-        // drifts fails with the pair that disagreed.
-        const int exported[] = { 0, 1, 3, 5 };
+        // The same rule for every material the exporter can be handed. The set is not
+        // restated here: it is the canvas's own set (material_inspector::canvasModes())
+        // with the single material the exporter refuses taken out - a Live arc is a
+        // microphone, not a contour, and "MIDI export: a Live arc is not exported"
+        // books that skip above. So a mode that joins the edge without a projection
+        // arrives here as ":no line" instead of being absent from a hand-written list,
+        // and the row's name says what it walks rather than more than it does.
+        juce::Array<int> exported;
+        for (const int m : upic::material_inspector::canvasModes())
+            if (m != 2) exported.add (m);   // 2 = Live
+
         juce::String disagree;
         for (const int mode : exported)
         {
@@ -1640,8 +1647,8 @@ void upic::runScoreExportChecks (upic::SelfTest& t)
                 disagree << " " << mode << ":" << wants;
         }
         check (disagree.isEmpty(),
-               "U9h-b the export names each material the canvas can hold",
-               disagree.isEmpty() ? juce::String ("four materials named")
+               "U9h-e the export names each material it accepts a contour from",
+               disagree.isEmpty() ? juce::String (exported.size()) + " materials named"
                                   : disagree.trimStart());
     }
 }

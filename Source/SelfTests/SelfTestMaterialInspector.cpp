@@ -571,18 +571,25 @@ void upic::runMaterialInspectorChecks (upic::SelfTest& t)
         check (unbound == 0, "R5.6 every material control is bound",
                juce::String (unbound));
 
-        // The modes the edge describes, in order. 4 is not one of them: GENDYN is
-        // mode 4 on the host material and never on an arc, so the table skips the
-        // gap and describe() routes it onto the material beside it.
-        const int modes[] = { 0, 1, 2, 3, 5 };
+        // The modes the edge describes, in order - read from the edge itself rather
+        // than restated here, so this block asks the same question a caller does.
+        // 4 is not one of them: GENDYN is mode 4 on the host material and never on an
+        // arc, so the set skips the gap and describe() routes it onto the material
+        // beside it.
+        const auto& modes = mi::canvasModes();
 
         // the five materials are named, and each of them says something
         {
             const char* const names[] = { "Osc", "Sample", "Live", "PM", "Bank" };
             bool ok = true;
             juce::String detail;
-            for (int i = 0; i < (int) juce::numElementsInArray (modes); ++i)
+            for (int i = 0; i < (int) modes.size(); ++i)
             {
+                // The list below is what this row expects the edge to say, so a
+                // material the edge has and the expectation does not is a disagreement,
+                // not a shorter loop.
+                if (i >= (int) juce::numElementsInArray (names))
+                { ok = false; detail = "the edge carries a material this row does not name"; break; }
                 const auto& d = mi::describe (modes[i]);
                 if (juce::String (d.name) != names[i]) { ok = false; detail = d.name; }
                 if (d.material != (mi::Material) modes[i])
@@ -592,6 +599,27 @@ void upic::runMaterialInspectorChecks (upic::SelfTest& t)
                 if (d.card.empty()) { ok = false; detail = "an empty card"; }
             }
             check (ok, "R5.6 the edge names its five materials", detail);
+        }
+
+        // The set is a set. It ascends, so no mode appears twice; 4 is absent, because
+        // GENDYN is a host material and never an arc; and every mode in it is its own
+        // canvas mode, which is what makes this a claim about the edge rather than a
+        // list of numbers checked against another list of numbers.
+        {
+            bool ascending = true, ownDoor = true;
+            for (size_t i = 0; i < modes.size(); ++i)
+            {
+                const int m = modes[i];
+                if (mi::canvasModeFor (m) != m || mi::describe (m).material != (mi::Material) m)
+                    ownDoor = false;
+                if (i > 0 && m <= modes[i - 1]) ascending = false;
+            }
+            juce::String detail;
+            for (const int m : modes) detail << m << " ";
+            check (ascending && ownDoor && ! modes.empty()
+                       && std::find (modes.begin(), modes.end(), 4) == modes.end(),
+                   "R5.6 the canvas's material set ascends and every mode is its own",
+                   detail.trim());
         }
 
         // the gap below the bank keeps the card it had before the bank existed

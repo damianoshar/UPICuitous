@@ -418,9 +418,10 @@ void upic::runPanelChecks (upic::SelfTest& t)
 
             // Every material the canvas can hold gets a head, and the heads run
             // in the strip's order: the list read as a column is the row read
-            // left to right. The names come from the edge, so a fifth material
-            // added to either side shows up here as a pair that disagreed.
-            const int canvasModes[] = { 0, 1, 2, 3, 5 };
+            // left to right. The set and its names are both read from the edge,
+            // so this row cannot pass by agreeing with a copy of itself - a
+            // material added to either side shows up as a pair that disagreed.
+            const auto& canvasModes = upic::material_inspector::canvasModes();
             juce::Array<juce::String> wanted, got;
             for (const int m : canvasModes)
                 wanted.add(juce::String(upic::material_inspector::describe(m).name).toUpperCase());
@@ -433,6 +434,32 @@ void upic::runPanelChecks (upic::SelfTest& t)
             check(got == wanted,
                   "U9h-b the arc list's heads are the materials the canvas can hold, in the strip's order",
                   gotText.substring(1) + " vs " + wantText.substring(1));
+
+            // The palette is keyed by mode, so the failure this row watches for is a
+            // material the edge gained and the palette was never asked about: its head
+            // would arrive wearing the row's own fallback colour. The fallback is read
+            // from a fresh Row rather than written down here, so this row cannot drift
+            // from the panel the way a duplicated literal did.
+            const juce::Colour fallback = ArcListPanel::Row().colour;
+            juce::Array<juce::Colour> seen;
+            juce::String unregistered, shared;
+            int heads = 0;
+            for (const auto& r : rows)
+            {
+                if (r.kind != ArcListPanel::Row::group) continue;
+                ++heads;
+                const juce::String word = r.title.upToFirstOccurrenceOf(" ", false, false);
+                if (r.colour == fallback) unregistered << "/" << word;
+                for (const auto& c : seen)
+                    if (c == r.colour) shared << "/" << word;
+                seen.add(r.colour);
+            }
+            check(heads == (int) canvasModes.size()
+                      && unregistered.isEmpty() && shared.isEmpty(),
+                  "U9h-e every material the arc list heads has a colour of its own",
+                  juce::String(heads) + " head(s)"
+                      + (unregistered.isEmpty() ? juce::String() : ", fallback " + unregistered.substring(1))
+                      + (shared.isEmpty() ? juce::String() : ", shared " + shared.substring(1)));
 
             // A bank row carries neither the sample/live menu nor the direction
             // badge: the first would offer to turn the bank into another
