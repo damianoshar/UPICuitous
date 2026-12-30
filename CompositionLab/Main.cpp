@@ -7903,6 +7903,33 @@ public:
             if (! redrawOk)
                 std::cout << "FAIL score redraw shortcuts, geometry or selection\n";
             ok = ok && redrawOk;
+            coloured.setShowDurationOverview (true);
+            const auto overview = coloured.durationOverviewBoundsForTest();
+            const auto lastPitchBar = coloured.eventBounds ((int) events.size() - 1);
+            const juce::Point<float> inLastLane {lastPitchBar.getCentreX(), overview.getY() + overview.getHeight() * 5.0f / 6.0f};
+            const auto overviewInk = coloured.createComponentSnapshot (overview.toNearestInt());
+            const auto inkAtLastLane = (inLastLane - overview.getPosition()).roundToInt();
+            bool overviewOk = ! overview.isEmpty()
+                && overviewInk.getPixelAt (inkAtLastLane.x, inkAtLastLane.y) == instrumentColour (900)
+                && coloured.eventBounds (0).getX() == pitchBounds.getX()
+                && coloured.eventBounds (0).getWidth() == pitchBounds.getWidth();
+            coloured.pointerDown (0, inLastLane);
+            coloured.pointerUp (0, inLastLane);
+            overviewOk = overviewOk && coloured.selectedEvent() == events.back().id;
+            coloured.setVoiceFilter (1);
+            coloured.pointerDown (0, inLastLane);
+            coloured.pointerUp (0, inLastLane);
+            overviewOk = overviewOk && ! coloured.hasSelection();
+            coloured.setVoiceFilter (-1);
+            coloured.keyPressed (juce::KeyPress ('R', ctrl, 0));
+            overviewOk = overviewOk && coloured.durationOverviewBoundsForTest().isEmpty();
+            coloured.keyPressed (juce::KeyPress ('A', ctrl, 0));
+            overviewOk = overviewOk && coloured.durationOverviewBoundsForTest() == overview
+                && document.identity() == identity && document.undoCount() == undoCount;
+            coloured.setShowDurationOverview (false);
+            if (! overviewOk)
+                std::cout << "FAIL duration overview paint, time alignment or event selection\n";
+            ok = ok && overviewOk;
             const bool undone = document.undo() && document.identity() == before
                 && document.composition().voiceInstruments.empty();
             const bool instrumentOk = assigned && grouped && refused && reloaded && undone;

@@ -673,8 +673,11 @@ bool ScoreView::findEventAt (juce::Point<float> pos, bool& secondLayer,
     index = -1;
     if (composition == nullptr)
         return false;
-    const auto contains = [this, pos] (const guerrero::MusicalEvent& event)
+    const auto overview = durationOverviewArea();
+    const auto contains = [this, pos, overview] (const guerrero::MusicalEvent& event)
     {
+        if (overview.contains (pos))
+            return durationLaneBounds (event, overview, true).contains (pos);
         const auto bounds = eventRect (event);
         if (bounds.isEmpty())
             return false;
@@ -912,6 +915,22 @@ const guerrero::Segmentation* ScoreView::findSelectedSegment() const
 
 juce::Rectangle<float> ScoreView::plotArea() const
 {
+    auto area = timelineArea();
+    if (const auto overview = durationOverviewArea(); ! overview.isEmpty())
+        area.removeFromTop (overview.getHeight() + 4.0f);
+    return area;
+}
+
+juce::Rectangle<float> ScoreView::durationOverviewArea() const
+{
+    auto area = timelineArea();
+    if (! showDurationOverview || ! (showPitch || showStaff) || area.getHeight() < 90.0f)
+        return {};
+    return area.removeFromTop (std::min (96.0f, area.getHeight() * 0.30f));
+}
+
+juce::Rectangle<float> ScoreView::timelineArea() const
+{
     auto r = getLocalBounds().toFloat().reduced (8.0f);
     r.removeFromBottom (38.0f);
     if (showTempi)
@@ -974,7 +993,7 @@ guerrero::RationalBeatTime ScoreView::verticalStaffBeat() const
     if (plotPointer)
     {
         const auto plot = plotArea();
-        if (plot.contains (*plotPointer))
+        if (plot.contains (*plotPointer) || durationOverviewArea().contains (*plotPointer))
         {
             // Grace glyphs sit beside their onset and have no sounding span.
             if (showGraceNotes)
@@ -1410,12 +1429,70 @@ juce::Rectangle<float> ScoreView::eventRect (const guerrero::MusicalEvent& event
         return { x0, y - 3.0f, width, 6.0f };
     }
 
+    return durationLaneBounds (event, plot, false);
+}
+
+juce::Rectangle<float> ScoreView::durationLaneBounds (const guerrero::MusicalEvent& event,
+                                                      juce::Rectangle<float> area, bool compact) const
+{
+    const auto start = event.startTime.toDouble();
+    const auto x0 = xForTime (start);
+    const auto x1 = xForTime (start + event.duration.toDouble());
     const int index = voiceIndex (static_cast<int> (event.voiceId));
-    const float laneHeight = plot.getHeight()
+    const float laneHeight = area.getHeight()
                              / static_cast<float> (juce::jmax (static_cast<size_t> (1), voices.size()));
-    const float laneY = plot.getY() + static_cast<float> (index) * laneHeight;
-    const float height = juce::jmax (3.0f, laneHeight * 0.6f);
-    return { x0, laneY + (laneHeight - height) * 0.5f, width, height };
+    const float laneY = area.getY() + static_cast<float> (index) * laneHeight;
+    const float height = compact ? std::min (laneHeight, juce::jmax (1.0f, laneHeight * 0.6f))
+                                 : juce::jmax (3.0f, laneHeight * 0.6f);
+    return { x0, laneY + (laneHeight - height) * 0.5f, juce::jmax (2.0f, x1 - x0), height };
+}
+
+void ScoreView::drawDurationOverview (juce::Graphics& g, juce::Rectangle<float> area) const
+{
+    juce::Graphics::ScopedSaveState clip (g);
+    g.reduceClipRegion (area.toNearestInt());
+    const juce::Colour background (0xff0b0d11);
+    g.setColour (plotTint ? background.interpolatedWith (*plotTint, 0.12f) : background);
+    g.fillRect (area);
+    g.setColour (juce::Colour (0xff303440));
+    g.drawRect (area, 1.0f);
+    if (showMeasures)
+        for (const auto start : measureStarts)
+        {
+            const auto x = xForTime (start);
+            if (x >= area.getX() && x < area.getRight())
+                g.drawVerticalLine ((int) x, area.getY(), area.getBottom());
+        }
+    const auto drawEvents = [&] (const auto& events, bool secondLayer)
+    {
+        for (const auto& event : events)
+        {
+            if (! eventIsVisible (event, secondLayer))
+                continue;
+            const auto bounds = durationLaneBounds (event, area, true);
+            if (! area.intersects (bounds))
+                continue;
+            g.setColour (eventColour (event, juce::Colour (0xffd0d4de)));
+            if (secondLayer && bounds.getHeight() > 2.0f)
+                g.drawRect (bounds, 1.0f);
+            else
+                g.fillRect (bounds);
+            if (isSelected (secondLayer, event.id))
+            {
+                g.setColour (juce::Colour (0xffffd060));
+                g.drawRect (bounds.expanded (1.0f), 1.0f);
+            }
+        }
+    };
+    drawEvents (composition->events, false);
+    if (showSecondLayer)
+        drawEvents (composition->secondLayer, true);
+    if (playhead >= 0.0)
+    {
+        g.setColour (juce::Colour (0xffffa040));
+        const auto x = area.getX() + (float) juce::jlimit (0.0, 1.0, playhead) * area.getWidth();
+        g.drawVerticalLine ((int) x, area.getY(), area.getBottom());
+    }
 }
 
 void ScoreView::drawPitchLabels (juce::Graphics& g, const guerrero::MusicalEvent& event,
@@ -2279,7 +2356,10 @@ void ScoreView::paint (juce::Graphics& g)
         drawVerticalStaff (g, verticalStaffArea(), verticalStaffFirstRow);
 
     const bool showDynamicsRuler = showDynamics && ! dynamicsBesideNotes;
-    const auto headerBottom = plot.getY() - (showDynamicsRuler ? kDynamicsRulerHeight : 0.0f);
+    const auto overview = durationOverviewArea();
+    if (! overview.isEmpty())
+        drawDurationOverview (g, overview);
+    const auto headerBottom = timelineArea().getY() - (showDynamicsRuler ? kDynamicsRulerHeight : 0.0f);
     if (showDynamicsRuler)
         drawDynamicMarks (g, plot.withY (headerBottom).withHeight (kDynamicsRulerHeight), false);
 
@@ -2390,10 +2470,11 @@ void ScoreView::paint (juce::Graphics& g)
 void ScoreView::mouseMove (const juce::MouseEvent& e)
 {
     const auto plot = plotArea();
+    const bool overTime = plot.contains (e.position) || durationOverviewArea().contains (e.position);
     const auto staff = verticalStaffArea();
     const auto staffApproach = staff.withLeft (plot.getRight());
     const bool floating = verticalStaffWindow && verticalStaffWindow->isVisible();
-    if ((! staff.isEmpty() && staffApproach.contains (e.position)) || (floating && ! plot.contains (e.position)))
+    if ((! staff.isEmpty() && staffApproach.contains (e.position)) || (floating && ! overTime))
     {
         if (plotPointer && ! verticalStaffPinnedBeat)
             verticalStaffHeldBeat = verticalStaffBeat();
@@ -2402,7 +2483,7 @@ void ScoreView::mouseMove (const juce::MouseEvent& e)
     {
         verticalStaffHeldBeat.reset();
     }
-    plotPointer = plot.contains (e.position) ? std::optional {e.position} : std::nullopt;
+    plotPointer = overTime ? std::optional {e.position} : std::nullopt;
     hoveredEvent = -1;
     if (plotPointer)
         findEventAt (*plotPointer, hoveredSecondLayer, hoveredEvent);
@@ -2456,6 +2537,18 @@ void ScoreView::pointerDown (int pointerIndex, juce::Point<float> pos,
         return;
     }
     const auto plot = plotArea();
+    if (durationOverviewArea().contains (pos))
+    {
+        const bool toggle = mods.isShiftDown() || mods.isCtrlDown() || mods.isCommandDown();
+        bool second = false;
+        int hit = -1;
+        if (findEventAt (pos, second, hit))
+            selectEvent (second, hit, toggle);
+        else if (! toggle)
+            clearSelection();
+        grabKeyboardFocus();
+        return;
+    }
     if (! plot.contains (pos))
         return;
 

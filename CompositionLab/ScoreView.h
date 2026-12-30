@@ -35,6 +35,9 @@ public:
     }
 
     void setShowPitch (bool on)       { showPitch = on; repaint(); }
+    void setShowDurationOverview (bool on) { showDurationOverview = on; repaint(); }
+    bool showsDurationOverview() const noexcept { return showDurationOverview; }
+    juce::Rectangle<float> durationOverviewBoundsForTest() const { return durationOverviewArea(); }
     void setShowDynamics (bool on)    { showDynamics = on; repaint(); }
     void setDynamicsBesideNotes (bool on) { dynamicsBesideNotes = on; repaint(); }
     bool showsDynamicsBesideNotes() const { return dynamicsBesideNotes; }
@@ -233,6 +236,11 @@ private:
     std::uint32_t subdivisionCount (const guerrero::RhythmGrid* grid, guerrero::VoiceId voice,
                                     std::uint32_t measure, std::uint32_t beat) const;
     juce::Rectangle<float> plotArea() const;
+    juce::Rectangle<float> timelineArea() const;
+    juce::Rectangle<float> durationOverviewArea() const;
+    juce::Rectangle<float> durationLaneBounds (const guerrero::MusicalEvent&, juce::Rectangle<float> area,
+                                                bool compact) const;
+    void drawDurationOverview (juce::Graphics&, juce::Rectangle<float> area) const;
     float xForTime (double beats) const;
     float yForPitch (int quarterTone) const;
     void clampView();
@@ -289,6 +297,7 @@ private:
     const std::vector<guerrero::MusicalEvent>* previewEvents = nullptr;
 
     bool showPitch = true;
+    bool showDurationOverview = false;
     bool showPointerPitch = false;
     bool showDynamics = true;
     bool dynamicsBesideNotes = false;

@@ -629,6 +629,7 @@ CompositionLabComponent::CompositionLabComponent()
         pitches.shortcutKeyDescription = "Ctrl+A";
         menu.addItem (pitches);
         menu.addSeparator();
+        menu.addItem (12, "Duration overview", hasComposition(), scoreView.showsDurationOverview());
         menu.addItem (6, "Complete pitch information", hasComposition(), scoreView.hasCompletePitchInformation());
         menu.addItem (7, "Dynamics beside notes", hasComposition(), scoreView.showsDynamicsBesideNotes());
         menu.addItem (11, "Working under tuplet mesh", hasComposition()
@@ -674,6 +675,8 @@ CompositionLabComponent::CompositionLabComponent()
                 safe->showTransposition();
             else if (item == 11)
                 safe->toggleWorkingTupletMesh();
+            else if (item == 12)
+                safe->scoreView.setShowDurationOverview (! safe->scoreView.showsDurationOverview());
             else if (item == 1 || item == 2)
                 safe->redrawScore (item == 2);
         });
