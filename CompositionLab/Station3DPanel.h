@@ -134,6 +134,8 @@ private:
     bool showFilteredModel (const guerrero::station::StationModel& candidate, std::string& error);
     void chooseRotationAxis();
     bool rotateAboutAxis (guerrero::geometry::Point3 pivot, guerrero::geometry::Point3 direction, double degrees);
+    void invertDynamics();
+    bool commitGeometry (guerrero::station::StationModel candidate, const juce::String& label);
     void resetFilters();
     bool buildFilter (guerrero::station::StationFilter& filter,
                       std::string& error);
@@ -223,6 +225,7 @@ private:
     juce::TextButton toroidalButton {"Toroidal"};
     juce::TextButton perspectiveButton {"Perspective"};
     juce::TextButton rotationAxisButton {"Rotate about axis..."};
+    juce::TextButton invertDynamicsButton {"Invert dynamics"};
     std::optional<Station3DView::RotationAxis> lastRotationAxis;
     double lastRotationAngle = 90.0;
     compositionlab::ui::LabNumberField perspectiveField {"Perspective", 0.0, 1.0,

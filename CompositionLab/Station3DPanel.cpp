@@ -283,8 +283,10 @@ Station3DPanel::Station3DPanel()
     perspectiveButton.onClick = [this] { applyPerspectiveExtra(); };
     rotationAxisButton.setTooltip ("Rotate the current geometry around a line through a chosen pivot");
     rotationAxisButton.onClick = [this] { chooseRotationAxis(); };
+    invertDynamicsButton.setTooltip ("Reflect Z around the midpoint of the current model's Z range");
+    invertDynamicsButton.onClick = [this] { invertDynamics(); };
     for (auto* button : { &goldenButton, &plasticButton, &toroidalButton,
-                          &perspectiveButton, &rotationAxisButton })
+                          &perspectiveButton, &rotationAxisButton, &invertDynamicsButton })
         addAndMakeVisible (*button);
 
     projectionTitle.setText ("Projection region", juce::dontSendNotification);
@@ -865,29 +867,55 @@ bool Station3DPanel::rotateAboutAxis (guerrero::geometry::Point3 pivot, guerrero
         const auto z = point.position.z - pivot.z;
         const auto along = (axis.x * x + axis.y * y + axis.z * z) * (1.0 - cosine);
         // Rodrigues' formula adds the parallel component and the cross product.
-        const guerrero::geometry::Point3 rotated {
+        point.position = {
             pivot.x + x * cosine + (axis.y * z - axis.z * y) * sine + axis.x * along,
             pivot.y + y * cosine + (axis.z * x - axis.x * z) * sine + axis.y * along,
             pivot.z + z * cosine + (axis.x * y - axis.y * x) * sine + axis.z * along};
-        if (! std::isfinite (rotated.x) || ! std::isfinite (rotated.y) || ! std::isfinite (rotated.z))
+    }
+    if (! commitGeometry (std::move (candidate), "Axis rotation"))
+        return false;
+    lastRotationAngle = std::remainder (degrees, 360.0);
+    lastRotationAxis = Station3DView::RotationAxis {pivot, axis};
+    view.setRotationGuide (lastRotationAxis);
+    return true;
+}
+
+void Station3DPanel::invertDynamics()
+{
+    if (! hasModel)
+    {
+        status.setText ("Import or load a station model first.", juce::dontSendNotification);
+        return;
+    }
+
+    auto candidate = transformedModel();
+    const auto ranges = guerrero::station::rangesOf (candidate);
+    const auto middle = ranges.minZ * 0.5 + ranges.maxZ * 0.5;
+    for (auto& point : candidate.points)
+        point.position.z = middle + (middle - point.position.z);
+    commitGeometry (std::move (candidate), "Invert dynamics");
+}
+
+bool Station3DPanel::commitGeometry (guerrero::station::StationModel candidate, const juce::String& label)
+{
+    if (std::any_of (candidate.points.begin(), candidate.points.end(), [] (const auto& point)
         {
-            status.setText ("Rotation would produce an unrepresentable coordinate.", juce::dontSendNotification);
-            return false;
-        }
-        point.position = rotated;
+            const auto& p = point.position;
+            return ! std::isfinite (p.x) || ! std::isfinite (p.y) || ! std::isfinite (p.z);
+        }))
+    {
+        status.setText (label + " would produce an unrepresentable coordinate.", juce::dontSendNotification);
+        return false;
     }
     std::string error;
     if (! showFilteredModel (candidate, error))
     {
-        status.setText ("Rotation refused: " + juce::String (error), juce::dontSendNotification);
+        status.setText (label + " refused: " + juce::String (error), juce::dontSendNotification);
         return false;
     }
     baseModel = std::move (candidate);
     resetTransform();
-    lastRotationAngle = std::remainder (degrees, 360.0);
-    lastRotationAxis = Station3DView::RotationAxis {pivot, axis};
-    view.setRotationGuide (lastRotationAxis);
-    status.setText (extraStatus ("Axis rotation", model), juce::dontSendNotification);
+    status.setText (extraStatus (label, model), juce::dontSendNotification);
     requestPreview();
     return true;
 }
@@ -1837,6 +1865,8 @@ void Station3DPanel::resized()
     auto axisRow = area.removeFromTop (24);
     rotationAxisButton.setBounds (axisRow.removeFromRight (142).reduced (2, 1));
     perspectiveField.setBounds (axisRow);
+    area.removeFromTop (2);
+    invertDynamicsButton.setBounds (area.removeFromTop (24).removeFromLeft (122).reduced (0, 1));
 
     area.removeFromTop (4);
     projectionTitle.setBounds (area.removeFromTop (16));

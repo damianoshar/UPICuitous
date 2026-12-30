@@ -11642,6 +11642,42 @@ private:
             }
         check (exactRotation, "120 degree rotation about the diagonal preserves expected coordinates and point tags on reload");
 
+        auto* invertDynamics = findLabButton (station, "Invert dynamics");
+        check (invertDynamics != nullptr && ! invertDynamics->getBounds().isEmpty(),
+               "Station lays out the dynamics inversion control");
+        if (invertDynamics != nullptr)
+        {
+            station.loadGeometryPoints ({{1, 60, 0.2}, {2, 65, 0.6}, {3, 70, 0.9}},
+                                        "Dynamics inversion fixture", {1, 2, 1}, {7, 8, 9});
+            station.setToggleForTest ("compress", false);
+            const auto originalScore = document.identity();
+            const auto* preview = station.previewEvents();
+            const auto original = preview != nullptr ? *preview : std::vector<guerrero::MusicalEvent> {};
+            invertDynamics->onClick();
+            station.flushPreviewForTest();
+            preview = station.previewEvents();
+            const double expectedDynamics[] {0.9, 0.5, 0.2};
+            bool inverted = preview != nullptr && preview->size() == 3 && original.size() == 3;
+            if (inverted)
+                for (size_t i = 0; i < original.size(); ++i)
+                {
+                    const auto& event = (*preview)[i];
+                    inverted = inverted && std::abs (event.dynamics - expectedDynamics[i]) < 1.0e-9
+                        && event.startTime == original[i].startTime && event.duration == original[i].duration
+                        && event.pitch == original[i].pitch && event.voiceId == original[i].voiceId
+                        && event.materialId == original[i].materialId;
+                }
+            check (inverted && document.identity() == originalScore,
+                   "dynamics inversion reflects projected levels and preserves timing, pitch and point tags");
+            invertDynamics->onClick();
+            station.flushPreviewForTest();
+            preview = station.previewEvents();
+            check (preview != nullptr && preview->size() == original.size()
+                       && std::equal (preview->begin(), preview->end(), original.begin(), [] (const auto& a, const auto& b)
+                           { return std::abs (a.dynamics - b.dynamics) < 1.0e-9; }),
+                   "a second inversion restores the original dynamics");
+        }
+
         if (ok)
             std::cout << "Visual contracts: score layers, voice clicks, StartScreen, export table, operation fields and Station gestures\n";
         return ok;
