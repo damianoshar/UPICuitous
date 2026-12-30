@@ -4087,6 +4087,42 @@ public:
             if (! capturedGrace || ! singleGraceOk)
                 std::cout << "FAIL score graft grace-note timing\n";
             ok = ok && capturedGrace && singleGraceOk;
+            {
+                upic::GuerreroDocument graceDocument;
+                graceDocument.setComposition (guerrero::Composition {});
+                auto graceLab = std::make_unique<CompositionLabComponent>();
+                graceLab->setDocument (&graceDocument);
+                graceLab->selectGenerator ("l-system");
+                auto& gracePanel = graceLab->generatorPanelForTest();
+                const auto beforeGrace = graceDocument.identity();
+                const auto beforeGraceUndo = graceDocument.undoCount();
+                bool sentGrace = singleGraceOk && gracePanel.setParameterList ("rules", {})
+                    && gracePanel.setParameterList ("graftB", {juce::String (graceGraft)})
+                    && gracePanel.setParameterText ("axiom", "B");
+                if (sentGrace)
+                    gracePanel.sendToDocumentForTest();
+                const auto savedGrace = guerrero::saveComposition (graceDocument.composition());
+                const auto restoredGrace = savedGrace.success ? guerrero::loadComposition (savedGrace.text)
+                                                              : guerrero::CompositionLoadResult {};
+                sentGrace = sentGrace && graceDocument.undoCount() == beforeGraceUndo + 1
+                    && restoredGrace.success && restoredGrace.composition.events.size() == 1
+                    && restoredGrace.composition.events.front().isGraceNote()
+                    && restoredGrace.composition.generatorPassages.size() == 1
+                    && restoredGrace.composition.generatorPassages.front().startBeat
+                        == restoredGrace.composition.generatorPassages.front().endBeat;
+                if (sentGrace)
+                {
+                    const auto registry = guerrero::generator::GeneratorRegistry::builtins();
+                    const auto graceReplay = guerrero::generator::replayPassage (registry, restoredGrace.composition.generatorPassages.front());
+                    sentGrace = graceReplay.success && graceReplay.material.events.size() == 1
+                        && graceReplay.material.events.front().isGraceNote()
+                        && graceReplay.material.events.front().duration == RationalBeatTime (0)
+                        && graceDocument.undo() && graceDocument.identity() == beforeGrace;
+                }
+                if (! sentGrace)
+                    std::cout << "FAIL grace-only graft send, save, replay or undo\n";
+                ok = ok && sentGrace;
+            }
 
             auto triad = source.events.front();
             triad.chord.push_back ({72});
@@ -6844,8 +6880,15 @@ public:
                     && score.generatorPassages.front().timingPlacements.size() == 1;
                 if (generatedMesh)
                 {
+                    upic::GuerreroDocument restoredDocument;
+                    restoredDocument.setComposition (restoredMesh.composition);
+                    const auto restoredIdentity = restoredDocument.identity();
+                    auto changedPlacement = restoredMesh.composition;
+                    changedPlacement.generatorPassages.front().timingPlacements.front().duration = RationalBeatTime (1);
+                    restoredDocument.setComposition (std::move (changedPlacement));
                     const auto replay = guerrero::generator::replayPassage (registry, restoredMesh.composition.generatorPassages.front());
-                    generatedMesh = replay.success && replay.material.events.size() == 1
+                    generatedMesh = restoredIdentity == document.identity() && restoredDocument.identity() != restoredIdentity
+                        && replay.success && replay.material.events.size() == 1
                         && replay.material.events.front().startTime == score.events.back().startTime
                         && replay.material.events.front().duration == score.events.back().duration
                         && generator.replayPassageForTest (0);
