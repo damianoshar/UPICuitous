@@ -4176,8 +4176,15 @@ public:
                       && inspectB != nullptr && ! inspectB->isEnabled();
             if (ok)
             {
+                lab->scoreViewForTest().setShowSecondLayer (false);
                 captureB->onClick();
-                ok = inspectB->isEnabled() && ! inspectA->isEnabled();
+                lab->scoreViewForTest().setShowSecondLayer (true);
+                bool summaryFound = false;
+                for (auto* child : panel.getChildren())
+                    if (auto* label = dynamic_cast<juce::Label*> (child))
+                        if (label->isVisible() && label->getText() == "Graft B · 3 tones · 2 voices · 1 rest")
+                            summaryFound = true;
+                ok = summaryFound && inspectB->isEnabled() && ! inspectA->isEnabled();
             }
             const auto captured = panel.getParameterListForTest ("graftB");
             const auto* notes = panel.previewEvents();

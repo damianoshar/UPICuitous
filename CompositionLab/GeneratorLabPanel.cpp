@@ -5668,13 +5668,15 @@ void isolateGraft (guerrero::generator::GeneratorParams& params, size_t slot)
 
 void GeneratorLabPanel::showGraftSlots (bool capture)
 {
-    auto selection = capture ? readScoreGraftSelection() : std::string {};
-    if (capture && selection.empty())
+    auto selection = capture ? readScoreGraftSelection() : GraftSelection {};
+    if (capture && selection.text.empty())
         return;
     const auto safe = juce::Component::SafePointer<GeneratorLabPanel> (this);
     const auto* sourceScore = composition;
     const auto params = collectParams();
     juce::PopupMenu menu;
+    if (capture)
+        menu.addSectionHeader (selection.summary);
     for (size_t slot = 0; slot < graftKeys.size(); ++slot)
     {
         const bool occupied = ! juce::String (params.at (graftKeys[slot]).text).trim().isEmpty();
@@ -5702,7 +5704,7 @@ bool GeneratorLabPanel::captureGraft (size_t slot)
     return storeCapturedGraft (slot, readScoreGraftSelection());
 }
 
-std::string GeneratorLabPanel::readScoreGraftSelection()
+GeneratorLabPanel::GraftSelection GeneratorLabPanel::readScoreGraftSelection()
 {
     std::string text;
     const auto selected = getSelectedScoreEvents ? getSelectedScoreEvents()
@@ -5715,18 +5717,34 @@ std::string GeneratorLabPanel::readScoreGraftSelection()
         grammarReport.setText (juce::String (error), juce::dontSendNotification);
         return {};
     }
-    return text;
+    std::set<guerrero::VoiceId> voices;
+    int tones = 0, rests = 0;
+    for (const auto& event : selected)
+    {
+        if (event.isRest())
+            ++rests;
+        else
+        {
+            voices.insert (event.voiceId);
+            tones += 1 + (int) event.chord.size();
+        }
+    }
+    juce::String counts;
+    counts << tones << (tones == 1 ? " tone" : " tones")
+           << " · " << (int) voices.size() << (voices.size() == 1 ? " voice" : " voices");
+    if (rests > 0)
+        counts << " · " << rests << (rests == 1 ? " rest" : " rests");
+    return {std::move (text), counts};
 }
 
-bool GeneratorLabPanel::storeCapturedGraft (size_t slot, const std::string& text)
+bool GeneratorLabPanel::storeCapturedGraft (size_t slot, const GraftSelection& selection)
 {
-    if (selectedId() != "l-system" || slot >= graftKeys.size() || text.empty())
+    if (selectedId() != "l-system" || slot >= graftKeys.size() || selection.text.empty())
         return false;
-    if (! setParameterList (graftKeys[slot], {juce::String (text)}, false))
+    if (! setParameterList (graftKeys[slot], {juce::String (selection.text)}, false))
         return false;
     refreshPreviewNow();
-    grammarReport.setText ("Captured selection in graft "
-                              + juce::String::charToString ((int) slot + 'A') + ".",
+    grammarReport.setText ("Graft " + juce::String::charToString ((int) slot + 'A') + " · " + selection.summary,
                            juce::dontSendNotification);
     return true;
 }

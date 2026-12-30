@@ -177,8 +177,13 @@ private:
     bool loadGeneratorSettings (const juce::File& file);
     void showGraftSlots (bool capture);
     bool captureGraft (size_t slot);
-    std::string readScoreGraftSelection();
-    bool storeCapturedGraft (size_t slot, const std::string& text);
+    struct GraftSelection
+    {
+        std::string text;
+        juce::String summary;
+    };
+    GraftSelection readScoreGraftSelection();
+    bool storeCapturedGraft (size_t slot, const GraftSelection& selection);
     void captureScoreSeeds();
     void captureBrownianScoreModel();
     void captureCantorCurve (const std::string& key);
