@@ -1986,7 +1986,8 @@ public:
         juce::String instrumentText;
     };
 
-    LSystemWorkView (Stage initial, int depth, std::int64_t initialBranch, std::function<Stage (int)> readStage)
+    LSystemWorkView (Stage initial, int depth, std::int64_t initialBranch,
+                     std::array<bool, 4> occupiedGrafts, std::function<Stage (int, int)> readStage)
         : generation (depth), maxGeneration (depth), loadStage (std::move (readStage))
     {
         shape.setSegmentModel (&model);
@@ -2145,6 +2146,24 @@ public:
         nextGeneration.onClick = [this] { step (1); };
         addAndMakeVisible (previousGeneration);
         addAndMakeVisible (nextGeneration);
+        drawingSource.setTitle ("L-system drawing source");
+        drawingSource.addItem ("Full grammar", 1);
+        for (size_t slot = 0; slot < occupiedGrafts.size(); ++slot)
+        {
+            const auto item = (int) slot + 2;
+            drawingSource.addItem ("Graft " + juce::String::charToString ('A' + (int) slot), item);
+            drawingSource.setItemEnabled (item, occupiedGrafts[slot]);
+        }
+        drawingSource.setSelectedId (1, juce::dontSendNotification);
+        drawingSource.onChange = [this]
+        {
+            if (graftSlot < 0)
+                grammarBranch = activeBranch;
+            graftSlot = drawingSource.getSelectedId() - 2;
+            showStage (loadStage (generation, graftSlot), graftSlot < 0 ? grammarBranch : -1);
+        };
+        if (std::any_of (occupiedGrafts.begin(), occupiedGrafts.end(), [] (bool occupied) { return occupied; }))
+            addAndMakeVisible (drawingSource);
         generationLabel.setTitle ("L-system rewrite generation");
         addAndMakeVisible (generationLabel);
         addAndMakeVisible (summary);
@@ -2166,6 +2185,8 @@ public:
         previousGeneration.setBounds (steps.removeFromLeft (116).reduced (0, 3));
         steps.removeFromLeft (6);
         nextGeneration.setBounds (steps.removeFromLeft (104).reduced (0, 3));
+        if (drawingSource.isVisible())
+            drawingSource.setBounds (steps.removeFromRight (130).reduced (0, 3));
         generationLabel.setBounds (steps.reduced (6, 0));
         if (branch.isVisible())
         {
@@ -2243,10 +2264,10 @@ private:
     void step (int offset)
     {
         const auto next = generation + offset;
-        if (next < 0 || next > maxGeneration)
+        if (graftSlot >= 0 || next < 0 || next > maxGeneration)
             return;
         generation = next;
-        showStage (loadStage (generation), activeBranch);
+        showStage (loadStage (generation, graftSlot), activeBranch);
     }
 
     void showStage (Stage stage, std::int64_t requestedBranch)
@@ -2296,9 +2317,10 @@ private:
         const auto wantsGeometry = preferredView == 1 || preferredView == 5;
         viewChoice.setSelectedId (wantsGeometry && model.points.empty() ? 2 : preferredView,
                                   juce::dontSendNotification);
-        previousGeneration.setEnabled (generation > 0);
-        nextGeneration.setEnabled (generation < maxGeneration);
-        generationLabel.setText (generation == 0 ? juce::String ("Axiom")
+        previousGeneration.setEnabled (graftSlot < 0 && generation > 0);
+        nextGeneration.setEnabled (graftSlot < 0 && generation < maxGeneration);
+        generationLabel.setText (graftSlot >= 0 ? juce::String ("Isolated graft")
+                                  : generation == 0 ? juce::String ("Axiom")
                                   : "Iteration " + juce::String (generation) + " of " + juce::String (maxGeneration),
                                   juce::dontSendNotification);
         updateBranch();
@@ -2369,7 +2391,9 @@ private:
     std::int64_t activeBranch = -1;
     std::int64_t lastBranch = 0;
     int generation, maxGeneration;
-    std::function<Stage (int)> loadStage;
+    std::function<Stage (int, int)> loadStage;
+    std::int64_t grammarBranch = -1;
+    int graftSlot = -1;
     int preferredView = 1;
     juce::String drawingErrorText, grammarText, materialText, instrumentText;
     juce::String voiceErrorText;
@@ -2377,7 +2401,7 @@ private:
     juce::TextEditor expandedText;
     std::vector<std::pair<std::int64_t, std::size_t>> paletteRows;
     juce::ListBox branchPalette;
-    juce::ComboBox viewChoice, plane;
+    juce::ComboBox viewChoice, plane, drawingSource;
     juce::TextButton resetView {"Reset view"};
     juce::TextButton panLeft {"Left"}, panRight {"Right"}, panUp {"Up"}, panDown {"Down"};
     juce::TextButton zoomOut {"Zoom out"}, zoomIn {"Zoom in"};
@@ -5028,6 +5052,21 @@ void GeneratorLabPanel::applyRules (const guerrero::generator::GeneratorParams& 
 namespace
 {
 constexpr std::array<const char*, 4> graftKeys {"graftA", "graftB", "graftC", "graftD"};
+void isolateGraft (guerrero::generator::GeneratorParams& params, size_t slot)
+{
+    using guerrero::generator::GeneratorParam;
+    params["axiom"] = GeneratorParam::makeText (std::string (1, (char) ('A' + slot)));
+    params["iterations"] = GeneratorParam::makeInteger (1);
+    for (const auto* key : {"rules", "localRulesW", "localRulesX", "localRulesY", "localRulesZ",
+                            "lsystemMaterialFilter"})
+        params[key] = GeneratorParam::makeText ("");
+    params["seedFromDocument"] = GeneratorParam::makeBoolean (false);
+    params["manualSeedPoints"] = GeneratorParam::makeText ("");
+    params["lsystemBranch"] = GeneratorParam::makeInteger (-1);
+    params["lsystemTwoVoices"] = GeneratorParam::makeBoolean (false);
+    params["lsystemApplyLimits"] = GeneratorParam::makeBoolean (false);
+    params["lsystemHorizontalOnly"] = GeneratorParam::makeBoolean (false);
+}
 }
 
 void GeneratorLabPanel::showGraftSlots (bool capture)
@@ -5514,11 +5553,17 @@ void GeneratorLabPanel::showLSystemWork()
     }
     const auto depth = static_cast<int> (params.at ("iterations").integer);
     const auto seed = static_cast<std::uint64_t> (std::llround (seedField.getValue()));
-    auto readStage = [params = std::move (params), seed] (int generation)
+    std::array<bool, 4> occupiedGrafts {};
+    for (size_t slot = 0; slot < graftKeys.size(); ++slot)
+        occupiedGrafts[slot] = juce::String (params.at (graftKeys[slot]).text).trim().isNotEmpty();
+    auto readStage = [params = std::move (params), seed] (int generation, int graftSlot)
     {
         using namespace guerrero::generator;
         auto stepParams = params;
-        stepParams["iterations"] = GeneratorParam::makeInteger (generation);
+        if (graftSlot >= 0)
+            isolateGraft (stepParams, (size_t) graftSlot);
+        else
+            stepParams["iterations"] = GeneratorParam::makeInteger (generation);
         LSystemWorkView::Stage stage;
         stage.error = LSystemGenerator::expandedText (stepParams, stage.text);
         if (stage.error.empty())
@@ -5548,8 +5593,8 @@ void GeneratorLabPanel::showLSystemWork()
         }
         return stage;
     };
-    auto initial = readStage (depth);
-    auto work = std::make_unique<LSystemWorkView> (std::move (initial), depth, initialBranch, std::move (readStage));
+    auto initial = readStage (depth, -1);
+    auto work = std::make_unique<LSystemWorkView> (std::move (initial), depth, initialBranch, occupiedGrafts, std::move (readStage));
     work->setSize (560, 426);
     juce::DialogWindow::LaunchOptions options;
     options.content.setOwned (work.release());
@@ -5651,20 +5696,7 @@ void GeneratorLabPanel::refreshPreviewNow (guerrero::generator::FractalWorkMatri
     if (id == "image-contours")
         syncTerritoryEditButtons (territoryEdits (params));
     if (graftSlot)
-    {
-        using guerrero::generator::GeneratorParam;
-        params["axiom"] = GeneratorParam::makeText (std::string (1, (char) ('A' + *graftSlot)));
-        params["iterations"] = GeneratorParam::makeInteger (1);
-        for (const auto* key : {"rules", "localRulesW", "localRulesX", "localRulesY", "localRulesZ",
-                                "lsystemMaterialFilter"})
-            params[key] = GeneratorParam::makeText ("");
-        params["seedFromDocument"] = GeneratorParam::makeBoolean (false);
-        params["manualSeedPoints"] = GeneratorParam::makeText ("");
-        params["lsystemBranch"] = GeneratorParam::makeInteger (-1);
-        params["lsystemTwoVoices"] = GeneratorParam::makeBoolean (false);
-        params["lsystemApplyLimits"] = GeneratorParam::makeBoolean (false);
-        params["lsystemHorizontalOnly"] = GeneratorParam::makeBoolean (false);
-    }
+        isolateGraft (params, *graftSlot);
     guerrero::generator::GeneratorResult result;
     const auto seedFromScore = params.find ("seedFromDocument");
     const auto lsystemOutput = params.find ("lsystemOutput");

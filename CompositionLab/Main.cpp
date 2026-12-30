@@ -3209,6 +3209,7 @@ public:
                 juce::TextEditor* text = nullptr;
                 juce::Label* coordinates = nullptr;
                 juce::ComboBox* drawingColour = nullptr;
+                juce::ComboBox* drawingSource = nullptr;
                 juce::ListBox* branchPalette = nullptr;
                 compositionlab::ui::LabNumberField* branch = nullptr;
                 juce::TextButton* allBranches = nullptr;
@@ -3220,6 +3221,7 @@ public:
                         if (box->getTitle() == "L-system work view") choice = box;
                         if (box->getTitle() == "L-system drawing plane") plane = box;
                         if (box->getTitle() == "L-system drawing colours") drawingColour = box;
+                        if (box->getTitle() == "L-system drawing source") drawingSource = box;
                     }
                     if (auto* editor = dynamic_cast<juce::TextEditor*> (child)) text = editor;
                     if (auto* list = dynamic_cast<juce::ListBox*> (child);
@@ -3339,6 +3341,21 @@ public:
                     choice->setSelectedId (2, juce::sendNotificationSync);
                     drawingOk = drawingOk && text->isVisible() && text->isReadOnly()
                         && text->getText() == "Ff[A]" && ! shape->isVisible() && ! branch->isVisible();
+                    drawingOk = drawingOk && drawingSource != nullptr && drawingSource->getSelectedId() == 1
+                        && drawingSource->isItemEnabled (2) && ! drawingSource->isItemEnabled (3);
+                    if (drawingSource != nullptr)
+                    {
+                        branch->setValue (1, true);
+                        drawingSource->setSelectedId (2, juce::sendNotificationSync);
+                        drawingOk = drawingOk && text->getText() == "A" && branch->getValue() == -1;
+                        choice->setSelectedId (1, juce::sendNotificationSync);
+                        drawingColour->setSelectedId (4, juce::sendNotificationSync);
+                        drawingOk = drawingOk && shape->isVisible() && hover (0.05).contains ("Graft A")
+                            && hover (0.25).isEmpty();
+                        drawingSource->setSelectedId (1, juce::sendNotificationSync);
+                        drawingOk = drawingOk && branch->getValue() == 1 && hover (0.25).contains ("Graft A")
+                            && hover (0.05).isEmpty() && panel.previewHashForTest() == previewHash;
+                    }
                 }
                 dialog->exitModalState (0);
             }
