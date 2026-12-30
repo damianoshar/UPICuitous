@@ -11411,9 +11411,43 @@ private:
             }) && pickerOk;
             pickerOk = pickerOk && filteredView.scoreMatrix().empty() == (juce::String (action) == "Deselect all");
         }
+        pickerOk = chooseVoices ([] (auto& content)
+        {
+            auto* exact = findLabButton (content, "2 pitches");
+            auto* first = findLabButton (content, "1");
+            auto* second = findLabButton (content, "2");
+            auto* third = findLabButton (content, "3");
+            if (exact == nullptr || first == nullptr || second == nullptr || third == nullptr)
+                return false;
+            exact->onClick();
+            if (! first->getToggleState() || second->getToggleState() || ! third->getToggleState())
+                return false;
+            third->setToggleState (false, juce::dontSendNotification);
+            return true;
+        }) && pickerOk;
+        byVoices = filteredView.scoreMatrix();
+        pickerOk = pickerOk && byVoices.size() == 1 && byVoices.begin()->second.size() == 1
+            && byVoices.begin()->second.count ({1, false}) == 1;
+        const auto chooseMono = [] (auto& content)
+        {
+            if (auto* mono = findLabButton (content, "Monophonic"))
+            {
+                mono->onClick();
+                return true;
+            }
+            return false;
+        };
+        pickerOk = chooseVoices (chooseMono) && pickerOk;
+        byVoices = filteredView.scoreMatrix();
+        pickerOk = pickerOk && byVoices.size() == 1 && byVoices.begin()->second.size() == 1
+            && byVoices.begin()->second.count ({2, true}) == 1;
+        filteredView.setShowSecondLayer (false);
+        pickerOk = chooseVoices (chooseMono) && pickerOk && filteredView.scoreMatrix().empty();
+        filteredView.setShowSecondLayer (true);
+        pickerOk = lab->setScoreFiltersForTest ({}, {}) && pickerOk;
         pickerOk = pickerOk && document.identity() == priorIdentity && document.undoCount() == priorUndo;
         if (! pickerOk)
-            std::cout << "FAIL score voice picker, range or all/none selection\n";
+            std::cout << "FAIL score voice picker, range, all/none or polyphony selection\n";
         filterOk = filterOk && pickerOk;
 
         auto* materialButton = findLabButton (*lab, "Set material...");

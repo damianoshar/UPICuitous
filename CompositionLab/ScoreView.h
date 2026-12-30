@@ -78,6 +78,7 @@ public:
     juce::String pointerTupletTextForTest() const { return pointerTupletText (visibleTupletGuides()); }
     juce::String selectedPitchInformation() const;
     juce::String polyphonySummary() const;
+    std::map<guerrero::VoiceId, std::uint32_t> voicePitchPeaks() const;
     using ScoreMatrixColumn = std::pair<guerrero::VoiceId, bool>;
     struct ScoreMatrixCell
     {

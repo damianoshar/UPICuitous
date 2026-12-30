@@ -51,12 +51,17 @@ public:
     using Selection = std::optional<ScoreView::IdRanges>;
 
     ScoreVoicePicker (const std::set<guerrero::VoiceId>& available, const Selection& selection,
+                      std::map<guerrero::VoiceId, std::uint32_t> peaks,
                       std::function<void (Selection)> apply)
+        : pitchPeaks (std::move (peaks))
     {
         for (const auto voice : available)
         {
             auto button = std::make_unique<juce::ToggleButton> (juce::String (voice));
             button->setTitle ("Voice " + juce::String (voice));
+            const auto peak = peakForVoice (voice);
+            button->setTooltip (peak == 0 ? juce::String ("No sounding pitches")
+                                         : "Peak simultaneous pitches: " + juce::String (peak));
             const bool enabled = ! selection || std::any_of (selection->begin(), selection->end(),
                 [voice] (const auto& range) { return range.first <= voice && voice <= range.second; });
             button->setToggleState (enabled, juce::dontSendNotification);
@@ -91,6 +96,22 @@ public:
         };
         all.onClick = [this] { selectRange (1, std::numeric_limits<guerrero::VoiceId>::max()); };
         none.onClick = [this] { selectRange (0, 0); };
+        for (size_t i = 0; i < polyphony.size(); ++i)
+        {
+            auto& button = polyphony[i];
+            button.setButtonText (i == 0 ? juce::String ("Polyphonic") : i == 1 ? juce::String ("Monophonic")
+                                                      : juce::String (static_cast<int> (i)) + " pitches");
+            button.onClick = [this, i]
+            {
+                for (auto& [voice, toggle] : voices)
+                {
+                    const auto peak = peakForVoice (voice);
+                    toggle->setToggleState (i == 0 ? peak > 1 : peak == i, juce::dontSendNotification);
+                }
+                feedback.setText ({}, juce::dontSendNotification);
+            };
+            addAndMakeVisible (button);
+        }
         applyButton.onClick = [this, apply = std::move (apply)]
         {
             ScoreView::IdRanges selected;
@@ -101,7 +122,7 @@ public:
             if (auto* dialog = findParentComponentOfClass<juce::DialogWindow>())
                 dialog->exitModalState (1);
         };
-        setSize (540, 96 + std::min (8, ((int) voices.size() + columns - 1) / columns) * rowHeight);
+        setSize (540, 124 + std::min (8, ((int) voices.size() + columns - 1) / columns) * rowHeight);
     }
 
     void resized() override
@@ -116,6 +137,10 @@ public:
         last.setBounds (rangeRow.removeFromLeft (98).reduced (2, 2));
         range.setBounds (rangeRow.removeFromLeft (112).reduced (2, 2));
         feedback.setBounds (rangeRow.reduced (2, 0));
+        auto polyphonyRow = area.removeFromBottom (28);
+        const auto buttonWidth = polyphonyRow.getWidth() / static_cast<int> (polyphony.size());
+        for (auto& button : polyphony)
+            button.setBounds (polyphonyRow.removeFromLeft (buttonWidth).reduced (2, 1));
         viewport.setBounds (area.withTrimmedBottom (8));
         const auto height = ((int) voices.size() + columns - 1) / columns * rowHeight;
         const auto scrollbar = height > viewport.getHeight() ? viewport.getScrollBarThickness() : 0;
@@ -126,6 +151,12 @@ public:
     }
 
 private:
+    std::uint32_t peakForVoice (guerrero::VoiceId voice) const
+    {
+        const auto peak = pitchPeaks.find (voice);
+        return peak == pitchPeaks.end() ? 0 : peak->second;
+    }
+
     void selectRange (guerrero::VoiceId low, guerrero::VoiceId high)
     {
         for (auto& [id, button] : voices)
@@ -138,6 +169,8 @@ private:
     juce::Component grid;
     juce::Viewport viewport;
     std::vector<std::pair<guerrero::VoiceId, std::unique_ptr<juce::ToggleButton>>> voices;
+    std::map<guerrero::VoiceId, std::uint32_t> pitchPeaks;
+    std::array<juce::TextButton, 6> polyphony;
     juce::TextEditor first, last;
     juce::TextButton range {"Select range"};
     juce::TextButton all {"Select all"};
@@ -2071,7 +2104,7 @@ void CompositionLabComponent::showScoreVoicePicker()
     }
 
     juce::DialogWindow::LaunchOptions options;
-    options.content.setOwned (new ScoreVoicePicker (voices, scoreView.scoreVoiceFilter(),
+    options.content.setOwned (new ScoreVoicePicker (voices, scoreView.scoreVoiceFilter(), scoreView.voicePitchPeaks(),
         [safe = juce::Component::SafePointer<CompositionLabComponent> (this), owner = document]
         (ScoreVoicePicker::Selection selected)
         {

@@ -481,12 +481,18 @@ void ScoreView::cachePolyphonicVoices()
     if (voicePeakFilter == 0)
         return;
 
+    for (const auto& [voice, peak] : voicePitchPeaks())
+        if (voicePeakFilter < 0 ? peak > 1 : peak == (unsigned) voicePeakFilter)
+            polyphonicVoices.push_back (voice);
+}
+
+std::map<guerrero::VoiceId, std::uint32_t> ScoreView::voicePitchPeaks() const
+{
     using namespace guerrero::station;
-    const auto report = polyphonyOf (collectSoundingNotes (false), PolyphonyUnit::Pitches);
-    for (const auto& voice : report.voices)
-        if (voicePeakFilter < 0 ? voice.peakPolyphony > 1 : voice.peakPolyphony == (unsigned) voicePeakFilter)
-            polyphonicVoices.push_back (voice.voiceId);
-    std::sort (polyphonicVoices.begin(), polyphonicVoices.end());
+    std::map<guerrero::VoiceId, std::uint32_t> peaks;
+    for (const auto& voice : polyphonyOf (collectSoundingNotes (false), PolyphonyUnit::Pitches).voices)
+        peaks.emplace (voice.voiceId, voice.peakPolyphony);
+    return peaks;
 }
 
 juce::String ScoreView::polyphonySummary() const
