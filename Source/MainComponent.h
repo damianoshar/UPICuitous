@@ -1981,6 +1981,9 @@ private:
     // Score / Live pitch tabs): each material is its own tab + canvas layer
     // - Osc (wavetable), Sample (slots + capture), Live (mic)
     juce::TextButton matOscTog{ "Osc" }, matSampleTog{ "Sample" }, matLiveTog{ "Live" }, matPmTog{ "PM" };
+    // U9h: the fifth tab. Its caption comes from the edge in buildMaterialTabs,
+    // so the initializer here is only the name the button carries before that.
+    juce::TextButton matBankTog{ "Bank" };
 
     // R5.6/R5.7: the panel descriptions' bindings. The edges (the material
     // inspector, the sieve panel and the frequency inspector) say which

@@ -37,6 +37,9 @@ inline const ButtonMapping buttonMappings[] = {
     // Material tabs and views
     {"Osc", "wave-sine"}, {"Sample", "file-music"},
     {"Live", "mic"}, {"PM", "audio-lines"},
+    // U9h: the additive bank is a stack of plain oscillators sounding at once,
+    // which is what the layered plate already says elsewhere in the strip.
+    {"Bank", "layers"},
     {"Wave", "wave-sine"}, {"Env", "env-percussive"}, {"Hints", "eye"},
     {"Arcs", "arc"}, {"arcListBtn", "arc"},
     // D2: the drawing tools' options opener
@@ -126,7 +129,7 @@ inline bool compactShapeButton (const juce::TextButton& button)
 inline bool inlineIcon (const juce::Button& button)
 {
     static const char* const labels[] = {
-        "Osc", "Sample", "Live", "PM", "Arcs", "Wave", "Env", "Hints",
+        "Osc", "Sample", "Live", "PM", "Bank", "Arcs", "Wave", "Env", "Hints",
         "Reset", "Flat", "Perc", "Swell", "Gate", "Strings",
         "Sine", "Saw", "Sqr", "Tri", "Noise", "Smooth", "Norm"
     };

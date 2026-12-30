@@ -494,6 +494,7 @@ void upic::runBottomLayoutCharacterizationChecks (upic::SelfTest& t)
         // keeps its 64 dp cell while the lower priority cells go.
         upic::layout::TabStripWidths widths;
         widths.osc = 64; widths.sample = 76; widths.live = 56; widths.pm = 64;
+        widths.bank = 58;
         widths.hints = 64; widths.env = 56; widths.wave = 64;
         widths.workspace = 88; widths.arcList = 64;
         widths.close = 64; widths.closeIcon = 32;
@@ -516,18 +517,33 @@ void upic::runBottomLayoutCharacterizationChecks (upic::SelfTest& t)
 
         // P3: a row that is too narrow for every cell hides them in the
         // priority order - the arc list and the workspace first, then the
-        // view toggles, then the phase modulation tab. The material tabs
-        // and the focus button stay.
+        // view toggles, then the material tabs added last. The first three
+        // material tabs and the focus button stay.
         const auto tightTabs = upic::layout::layoutTabStrip ({ 0, 0, 300, 26 }, 1.0f,
                                                               widths);
         check (! tightTabs.arcListVisible && ! tightTabs.workspaceVisible
                && ! tightTabs.waveVisible && ! tightTabs.envVisible
                && ! tightTabs.hintsVisible && ! tightTabs.pmVisible
+               && ! tightTabs.bankVisible
                && tightTabs.oscVisible && tightTabs.sampleVisible
                && tightTabs.liveVisible && tightTabs.scoreFocusVisible
                && ! tightTabs.scoreFocusIconOnly,
                "P3 the tab strip hides the low priority cells first",
                juce::String (tightTabs.scoreFocus.w) + " dp exit");
+
+        // U9h: the bank is the material tab the strip gives up first, so a row
+        // that still shows PM shows no bank - the strip can never read as
+        // "Osc, Sample, Live, Bank", which would call the bank the fourth
+        // material and undo the gap the mode number 4 already keeps.
+        const auto midTabs = upic::layout::layoutTabStrip ({ 0, 0, 350, 26 }, 1.0f,
+                                                            widths);
+        check (midTabs.pmVisible && ! midTabs.bankVisible
+               && ! midTabs.hintsVisible
+               && midTabs.oscVisible && midTabs.liveVisible
+               && midTabs.scoreFocusVisible && ! midTabs.scoreFocusIconOnly,
+               "U9h the tab strip gives up the bank tab before the PM tab",
+               juce::String (midTabs.bankVisible ? "bank shown" : "bank hidden") + ", "
+                 + (midTabs.pmVisible ? "PM shown" : "PM hidden"));
 
         const auto wideEd = upic::layout::layoutEditorColumn (
                                 { 0, 0, 200, 100 }, 1.0f, { 30, 30 }, true);
@@ -544,6 +560,7 @@ void upic::runBottomLayoutCharacterizationChecks (upic::SelfTest& t)
     {
         upic::layout::TabStripWidths widths;
         widths.osc = 64; widths.sample = 76; widths.live = 56; widths.pm = 64;
+        widths.bank = 58;
         widths.hints = 64; widths.env = 56; widths.wave = 64;
         widths.workspace = 88; widths.arcList = 64;
         widths.close = 64; widths.closeIcon = 32;
@@ -551,20 +568,33 @@ void upic::runBottomLayoutCharacterizationChecks (upic::SelfTest& t)
         const auto allFit = upic::layout::layoutTabStrip ({ 0, 0, 800, 26 }, 1.0f,
                                                             widths, true);
         check (allFit.oscVisible && allFit.sampleVisible && allFit.liveVisible
-               && allFit.pmVisible && allFit.arcListVisible
+               && allFit.pmVisible && allFit.bankVisible && allFit.arcListVisible
                && allFit.workspaceVisible && allFit.waveVisible
                && allFit.envVisible && allFit.hintsVisible
                && ! allFit.overflowVisible,
                "snap: the tab strip has no 3-dot when every cell fits");
 
-        // 500 dp: the material tabs and the focus button stay, the two
+        // U9h: the bank's cell is the one right of PM's, so the strip reads
+        // Osc, Sample, Live, PM, Bank - the order of the modes with the gap
+        // at 4 left as the gap it is.
+        {
+            const auto rightOf = [] (const upic::layout::Rect& r) { return r.x + r.w; };
+            check (allFit.bank.x >= rightOf (allFit.pm)
+                   && allFit.pm.x >= rightOf (allFit.live)
+                   && allFit.bank.w == 56,
+                   "U9h the tab strip places the bank cell after the PM cell",
+                   juce::String (allFit.bank.x) + " / " + juce::String (allFit.pm.x));
+        }
+
+        // 560 dp: the material tabs and the focus button stay, the two
         // high-priority view toggles stay at their measured widths, the
         // other three move behind the 3-dot, which reserves its own cell.
-        const auto narrow = upic::layout::layoutTabStrip ({ 0, 0, 500, 26 }, 1.0f,
+        const auto narrow = upic::layout::layoutTabStrip ({ 0, 0, 560, 26 }, 1.0f,
                                                           widths, true);
         check (narrow.overflowVisible && ! narrow.arcListVisible
                && ! narrow.workspaceVisible && ! narrow.waveVisible
                && narrow.envVisible && narrow.hintsVisible && narrow.pmVisible
+               && narrow.bankVisible
                && narrow.oscVisible && narrow.sampleVisible && narrow.liveVisible
                && narrow.hints.w == 62 && narrow.env.w == 54
                && narrow.overflow.w == 32,
@@ -572,7 +602,7 @@ void upic::runBottomLayoutCharacterizationChecks (upic::SelfTest& t)
 
         const auto& ov = narrow.overflow;
         const auto rightOf = [] (const upic::layout::Rect& r) { return r.x + r.w; };
-        check (ov.x >= rightOf (narrow.pm) && rightOf (ov) <= narrow.env.x
+        check (ov.x >= rightOf (narrow.bank) && rightOf (ov) <= narrow.env.x
                && narrow.scoreFocusVisible && ! narrow.scoreFocusIconOnly,
                "snap: the tab strip's 3-dot sits between the tabs and the visible toggles");
 
@@ -581,6 +611,29 @@ void upic::runBottomLayoutCharacterizationChecks (upic::SelfTest& t)
         check (tiny.scoreFocusVisible && tiny.scoreFocusIconOnly
                && ! tiny.overflowVisible && ! tiny.oscVisible,
                "snap: a tab strip too narrow for the 3-dot keeps the icon-only focus");
+    }
+
+    // --- U9h: the shell places the fifth tab -------------------------------
+    //
+    // The engine's rect only says where a cell would go; the shell has to ask
+    // for it. A tab the layout forgets to place sits at the origin and reads
+    // as a button in the wrong half of the window, so the row checks the
+    // button's own bounds against the PM tab's.
+    {
+        mc.setSize (1280, 800);
+
+        auto* bank = findComponentByName (mc, "Bank");
+        auto* pm   = findComponentByName (mc, "PM");
+        const auto score = SelfTestAccess::scoreBounds (mc);
+        const auto bb = bank != nullptr ? bank->getBounds() : juce::Rectangle<int>();
+        const auto pb = pm   != nullptr ? pm->getBounds()   : juce::Rectangle<int>();
+
+        check (bank != nullptr && pm != nullptr && bb.getWidth() > 0
+               && bb.getX() >= pb.getRight() && bb.getY() == pb.getY()
+               && bb.getBottom() <= score.getY() && bank->isVisible(),
+               "U9h the shell places the bank tab after the PM tab",
+               (bank == nullptr ? juce::String ("no bank tab") : bb.toString())
+                 + " / " + (pm == nullptr ? juce::String ("no PM tab") : pb.toString()));
     }
 
     // --- the arc list --------------------------------------------------------

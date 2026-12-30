@@ -235,12 +235,12 @@ void upic::runMaterialInspectorChecks (upic::SelfTest& t)
     // keeps the rows even that way).
     //
     // The table is keyed by the mode, not by its position: the modes run
-    // 0,1,2,3,5, and the Bank's tab button is U9h - until it exists the
-    // material is entered through the door the button uses.
+    // 0,1,2,3,5, and the gap at 4 is GENDYN on the host material, never a
+    // canvas mode - so no material here has a tab-less entry.
     struct Material
     {
         int mode;
-        const char* tab;   // nullptr: no tab button yet
+        const char* tab;   // the button's caption, which is the edge's name
         const char* hint;
         const char* card;
     };
@@ -258,7 +258,7 @@ void upic::runMaterialInspectorChecks (upic::SelfTest& t)
         { 3, "PM", "PM: Ratio x Index into the carrier phase\nIndex env shapes the modulation index",
           "Operators|Combo, Preset|Combo, Index env|Combo, Import|Button, Export|Button, "
           "Ratio|Knob, Index|Knob, Feedback|Knob" },
-        { 5, nullptr, "Bank: every partial rides the arc's pitch\nCount = voices, Rolloff tilts them down",
+        { 5, "Bank", "Bank: every partial rides the arc's pitch\nCount = voices, Rolloff tilts them down",
           "Odd only|Button, Normalise|Button, Partials|Knob, Base|Knob, Rolloff|Knob" }
     };
 
@@ -273,35 +273,41 @@ void upic::runMaterialInspectorChecks (upic::SelfTest& t)
     check (hintLab != nullptr, "R5.6 the material's hint is there");
     check (waveBox != nullptr, "R5.6 the carrier wave is there");
 
+    // The table finds the buttons by their captions, so a caption the app
+    // renames without the edge renaming would read as "the tab is there"
+    // failing for a material that has one. This row says which of the two
+    // names disagree.
+    {
+        juce::String disagree;
+        for (const auto& material : materials)
+        {
+            const auto& edge = upic::material_inspector::describe (material.mode);
+            if (juce::String (edge.name) != material.tab)
+                disagree << " " << material.mode << ":" << edge.name << "/" << material.tab;
+        }
+        check (disagree.isEmpty(), "U9h a tab's caption is the edge's name", disagree.trimStart());
+    }
+
     for (const auto& material : materials)
     {
         // --- the tab ---------------------------------------------------------
         //
-        // The Bank has no button until U9h, so it is entered through the door the
-        // button uses; every other material is reached by the click a user makes.
-        juce::TextButton* tab = nullptr;
-        if (material.tab != nullptr)
-        {
-            tab = findButton (mc, material.tab);
-            check (tab != nullptr, "R5.6 the material's tab is there", material.tab);
-            if (tab == nullptr)
-                continue;
-            tab->onClick();   // the tab asks the app for the material
-        }
-        else
-        {
-            SelfTestAccess::setMaterialMode (mc, material.mode);
-        }
+        // Every material is entered by the click a user makes: the tab is the
+        // door, and the door is the button below it.
+        auto* tab = findButton (mc, material.tab);
+        check (tab != nullptr, "R5.6 the material's tab is there", material.tab);
+        if (tab == nullptr)
+            continue;
+        tab->onClick();   // the tab asks the app for the material
 
-        // exactly one tab is on, and it is this one - or none, for a material
-        // whose button does not exist yet. The row is written from the table so
-        // that adding the Bank button tightens it instead of renaming it.
+        // exactly one tab is on, and it is this one. The row is written from
+        // the table, so a fifth material adds an instance instead of renaming
+        // the row.
         {
             juce::String on;
             int count = 0;
             for (const auto& other : materials)
             {
-                if (other.tab == nullptr) continue;
                 auto* otherTab = findButton (mc, other.tab);
                 if (otherTab == nullptr) continue;
                 if (otherTab->getToggleState())
@@ -310,9 +316,7 @@ void upic::runMaterialInspectorChecks (upic::SelfTest& t)
                     on = other.tab;
                 }
             }
-            const int lit = (material.tab != nullptr) ? 1 : 0;
-            const juce::String want = (material.tab != nullptr) ? material.tab : "";
-            check (count == lit && on == want,
+            check (count == 1 && on == material.tab,
                    "R5.6 the material's tab is the one that is on",
                    on + " (" + juce::String (count) + ")");
         }
@@ -372,14 +376,13 @@ void upic::runMaterialInspectorChecks (upic::SelfTest& t)
 
             // the tab and the hint are the edge's words
             //
-            // A material with no button yet has no click to compare against, so
-            // the row waits for U9h rather than passing on an absence. The edge's
-            // own words for it are checked by "the edge names its five materials".
-            if (tab != nullptr)
-                check (tab->getButtonText() == edge.name
-                       && tab->getTooltip() == edge.tooltip,
-                       "R5.6 the material's tab is the edge's tab",
-                       tab->getButtonText());
+            // The button's own caption and tooltip are compared with the edge's,
+            // not with the table - the table is what finds the button, so a
+            // literal that drifted from the edge is caught by the row above.
+            check (tab->getButtonText() == edge.name
+                   && tab->getTooltip() == edge.tooltip,
+                   "R5.6 the material's tab is the edge's tab",
+                   tab->getButtonText());
             check (hintLab != nullptr && hintLab->getText() == edge.hint,
                    "R5.6 the material's hint is the edge's hint",
                    hintLab != nullptr ? hintLab->getText() : juce::String ("no label"));

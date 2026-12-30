@@ -246,7 +246,7 @@ MainComponent::MainComponent(bool pluginMode)
     for (auto* b : { &playBtn, &stopBtn, &menuBtn, &settingsBtn, &clearBtn,
                      &saveBtn, &loadBtn, &exportBtn, &stemsBtn, &audioBtn,
                      &waveTog, &envTog, &hintsTog, &arcListBtn,
-                     &matOscTog, &matSampleTog, &matLiveTog, &matPmTog,
+                     &matOscTog, &matSampleTog, &matLiveTog, &matPmTog, &matBankTog,
                      &assignBtn, &delArcBtn, &muteArcBtn,
                      &loadSampleBtn, &pmImportBtn, &pmExportBtn,
                      &normMatBtn, &fadeMatBtn, &resetMatBtn,

@@ -1455,6 +1455,9 @@ void MainComponent::resized()
         tabWidths.sample  = appLaf.widthFor (&matSampleTog, matSampleTog.getButtonText(), appLaf.buttonFont (&matSampleTog));
         tabWidths.live    = appLaf.widthFor (&matLiveTog,   matLiveTog.getButtonText(),   appLaf.buttonFont (&matLiveTog));
         tabWidths.pm      = appLaf.widthFor (&matPmTog,     matPmTog.getButtonText(),     appLaf.buttonFont (&matPmTog));
+        // U9h: the fifth cell is measured like the others, not guessed - the
+        // engine hides a cell that does not fit rather than clipping a caption.
+        tabWidths.bank    = appLaf.widthFor (&matBankTog,   matBankTog.getButtonText(),   appLaf.buttonFont (&matBankTog));
         tabWidths.hints   = appLaf.widthFor (&hintsTog,     hintsTog.getButtonText(),     appLaf.buttonFont (&hintsTog));
         tabWidths.env     = appLaf.widthFor (&envTog,       envTog.getButtonText(),       appLaf.buttonFont (&envTog));
         tabWidths.wave    = appLaf.widthFor (&waveTog,      waveTog.getButtonText(),      appLaf.buttonFont (&waveTog));
@@ -2594,6 +2597,7 @@ void MainComponent::resized()
         put (matSampleTog, tabs.sample,    tabs.sampleVisible);
         put (matLiveTog,   tabs.live,      tabs.liveVisible);
         put (matPmTog,     tabs.pm,        tabs.pmVisible);
+        put (matBankTog,   tabs.bank,      tabs.bankVisible);   // U9h
         // F4: the score's focus button sits at the right end of the score's
         // own row (the canvas may not be covered by a control - the layout
         // is a pure tiling).
@@ -2624,6 +2628,7 @@ void MainComponent::resized()
             addHidden (matSampleTog, tabs.sampleVisible);
             addHidden (matLiveTog,   tabs.liveVisible);
             addHidden (matPmTog,     tabs.pmVisible);
+            addHidden (matBankTog,   tabs.bankVisible);   // U9h
             addHidden (arcListBtn,   tabs.arcListVisible);
             addHidden (workspaceBtn, tabs.workspaceVisible);
             addHidden (waveTog,      tabs.waveVisible);

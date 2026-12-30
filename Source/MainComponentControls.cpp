@@ -2752,7 +2752,7 @@ void MainComponent::buildMaterialTabs()
     // v1.8 the one tab strip above the canvas: each material is its own tab
     // and canvas layer. The tab is the tab of the page too - the tabs share
     // the timeline (zoom/scroll/playhead); Live labels the grid in Hz.
-    for (auto* t : { &matOscTog, &matSampleTog, &matLiveTog, &matPmTog })
+    for (auto* t : { &matOscTog, &matSampleTog, &matLiveTog, &matPmTog, &matBankTog })
     {
         t->setClickingTogglesState(true);
         t->setRadioGroupId(0x7402);
@@ -2764,21 +2764,32 @@ void MainComponent::buildMaterialTabs()
     }
     matLiveTog.setColour(juce::TextButton::buttonOnColourId, juce::Colour(0xff6a4a2a));
     matPmTog.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff6a2a6a));
+    // U9h: the bank's own lit colour. The tab strip gives every material the
+    // same blue and the exceptions say what the material is - a microphone is
+    // warm, phase modulation is violet - so the additive bank, which is many
+    // plain oscillators at once, takes the strip's green.
+    matBankTog.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff2a5a4a));
     // R5.6: the tab's label and its tooltip come from the material
     // inspector's edge (Source/MaterialInspector.h).
     matOscTog.setButtonText (upic::material_inspector::describe (0).name);
     matSampleTog.setButtonText (upic::material_inspector::describe (1).name);
     matLiveTog.setButtonText (upic::material_inspector::describe (2).name);
     matPmTog.setButtonText (upic::material_inspector::describe (3).name);
+    matBankTog.setButtonText (upic::material_inspector::describe (5).name);
     matOscTog.setTooltip (upic::material_inspector::describe (0).tooltip);
     matSampleTog.setTooltip (upic::material_inspector::describe (1).tooltip);
     matLiveTog.setTooltip (upic::material_inspector::describe (2).tooltip);
     matPmTog.setTooltip (upic::material_inspector::describe (3).tooltip);
+    matBankTog.setTooltip (upic::material_inspector::describe (5).tooltip);
     matOscTog.setToggleState (true, juce::dontSendNotification);
     matOscTog.onClick    = [this]{ setMaterial(0); };
     matSampleTog.onClick = [this]{ setMaterial(1); };
     matLiveTog.onClick   = [this]{ setMaterial(2); };
     matPmTog.onClick    = [this]{ setMaterial(3); };
+    // U9h: the mode the button asks for is the arc's own 5 and not a fifth
+    // position - setMaterial runs it through canvasModeFor like every other
+    // door, so the tab, the layer and the card land together.
+    matBankTog.onClick   = [this]{ setMaterial(5); };
     refSlider.setName("refSlider");
     refSlider.setNormalisableRange(juce::NormalisableRange<double>(20.0, 4000.0, 0.01, 0.4));
     refSlider.setValue(upic::kDefaultRefFreq, juce::dontSendNotification);

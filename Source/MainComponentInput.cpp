@@ -347,6 +347,9 @@ void MainComponent::syncMaterialTabs()
     matSampleTog.setToggleState(drawMatMode == 1, juce::dontSendNotification);
     matLiveTog.setToggleState(drawMatMode == 2, juce::dontSendNotification);
     matPmTog.setToggleState (drawMatMode == 3, juce::dontSendNotification);
+    // U9h: the fifth tab lights with the fifth material. Without it a bank arc's
+    // own selection left all four tabs dark, which read as no material at all.
+    matBankTog.setToggleState (drawMatMode == 5, juce::dontSendNotification);
 }
 
 void MainComponent::requestLiveInput(std::function<void(bool)> done)
