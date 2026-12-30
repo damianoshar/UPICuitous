@@ -312,7 +312,8 @@ $colourValueRule = @{
         "Source/MainComponentModel.cpp" = @(
             "0xffa07fd8", "0xff5ac8fa",               # a library item's own colour
             "0xff64d2ff", "0xffd2a664",               # the arc-list groups' accents
-            "0xffd26464", "0xffa664d2"
+            "0xffd26464", "0xffa664d2",
+            "0xff64d2a6"                              # U9h-b: the bank group's accent
         )
         "Source/MainComponentSampleExtract.cpp" = @("Colours::white")  # a flat envelope
 

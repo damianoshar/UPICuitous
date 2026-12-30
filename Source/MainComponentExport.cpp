@@ -326,11 +326,12 @@ bool MainComponent::buildMidiFile (const upic::Page& page, double stepSeconds,
     for (const auto& line : lines)
     {
         juce::MidiMessageSequence track;
-        // Meta type 0x03 is the track name.
+        // Meta type 0x03 is the track name. The material is read from the
+        // edge that names the tab, so a track cannot be called something the
+        // interface no longer uses.
         track.addEvent (juce::MidiMessage::textMetaEvent (
                             0x03, "Arc " + juce::String (line.arcId) + " ("
-                            + (line.mode == 0 ? "Osc"
-                               : line.mode == 1 ? "Sample" : "PM")
+                            + juce::String (upic::material_inspector::describe (line.mode).name)
                             + ")"), 0.0);
         // The timbre is not represented; program 0 is a neutral place-holder.
         track.addEvent (juce::MidiMessage::programChange (1, 0), 0.0);
@@ -693,8 +694,10 @@ juce::String MainComponent::exportInspectorText (const upic::Page& page,
             to = line.notes.back().end;
         }
 
+        // The same name the tab shows, so the inspector, the MIDI track and
+        // the strip cannot disagree about what a line is.
         s << "  Arc " << line.arcId << " ("
-          << (line.mode == 0 ? "Osc" : line.mode == 1 ? "Sample" : "PM")
+          << upic::material_inspector::describe (line.mode).name
           << "): " << (int) line.notes.size() << " note(s), "
           << juce::String (from, 3) << "-" << juce::String (to, 3) << " s\n";
     }

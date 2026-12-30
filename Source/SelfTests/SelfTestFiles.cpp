@@ -1569,4 +1569,79 @@ void upic::runScoreExportChecks (upic::SelfTest& t)
                    .contains ("No playable arc"),
                "Export inspector: a page with nothing to export says so");
     }
+
+    // U9h-b: a line is named for the material it is. Both labels were a ternary
+    // that stopped at Sample, so everything past it was written out as "PM" -
+    // the phase arcs by accident and the additive banks outright. The names now
+    // come from the edge that names the tab, so an export cannot use a word the
+    // interface has given up, and a material the interface has gained cannot
+    // arrive nameless.
+    {
+        upic::Page banked;
+        banked.durationSec = 4.0;
+        banked.tempoBpm = 120.0;
+        upic::Arc bank;
+        bank.id = 1;
+        bank.mode = 5;
+        bank.intensity = 1.0f;
+        bank.addCount = 4;
+        bank.points = { { 0.0, 220.0, 1.0f }, { 1.0, 440.0, 1.0f } };
+        banked.arcs = { bank };
+
+        juce::MidiFile mf;
+        MainComponent::ExportReport mr;
+        // The report is written by the call, so the sequence comes first: the
+        // two arguments of `check` are unsequenced against each other, and a
+        // detail read beside the call prints a report that has not been filled.
+        const bool bankBuilt = MainComponent::buildMidiFile (banked, 0.25, mf, mr);
+        check (bankBuilt, "U9h-b a bank arc exports a MIDI track", mr.summary());
+
+        juce::String trackName;
+        if (mf.getNumTracks() > 1)
+        {
+            const auto& track = *mf.getTrack (1);
+            for (int i = 0; i < track.getNumEvents(); ++i)
+            {
+                const auto& m = track.getEventPointer (i)->message;
+                if (m.isTrackNameEvent ()) trackName = m.getTextFromTextMetaEvent();
+            }
+        }
+        check (trackName.contains ("Bank"),
+               "U9h-b a bank arc's MIDI track names the material it is", trackName);
+
+        // The same rule for every material the exporter can be handed, read
+        // from the edge rather than from a list of literals: a name that
+        // drifts fails with the pair that disagreed.
+        const int exported[] = { 0, 1, 3, 5 };
+        juce::String disagree;
+        for (const int mode : exported)
+        {
+            upic::Page one;
+            one.durationSec = 4.0;
+            one.tempoBpm = 120.0;
+            upic::Arc arc;
+            arc.id = 7;
+            arc.mode = mode;
+            arc.intensity = 1.0f;
+            arc.addCount = 3;
+            arc.points = { { 0.0, 330.0, 1.0f }, { 1.0, 330.0, 1.0f } };
+            one.arcs = { arc };
+
+            std::vector<MainComponent::ExportLine> lines;
+            MainComponent::ExportReport r;
+            MainComponent::projectPageToLines (one, 0.25, lines, r);
+            const auto text = MainComponent::exportInspectorText (one, 0.25, lines, r);
+            const juce::String wants
+                = "Arc 7 ("
+                  + juce::String (upic::material_inspector::describe (mode).name) + ")";
+            if (lines.empty())
+                disagree << " " << mode << ":no line";
+            else if (! text.contains (wants))
+                disagree << " " << mode << ":" << wants;
+        }
+        check (disagree.isEmpty(),
+               "U9h-b the export names each material the canvas can hold",
+               disagree.isEmpty() ? juce::String ("four materials named")
+                                  : disagree.trimStart());
+    }
 }

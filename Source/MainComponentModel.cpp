@@ -3256,11 +3256,17 @@ void MainComponent::rebuildArcList()
 
     std::vector<ArcListPanel::Row> rows;
 
+    // One head per material the canvas can hold. The kinds are the arc's own
+    // modes, so 4 is absent on purpose: that number is GENDYN on a host voice
+    // and never an arc, and a group for it would count arcs that cannot exist.
     struct Group { int kind; const char* name; juce::Colour colour; };
     const Group groups[] = { { 0, "OSC",    juce::Colour (0xff64d2ff) },
                               { 1, "SAMPLE", juce::Colour (0xffd2a664) },
                               { 2, "LIVE",   juce::Colour (0xffd26464) },
-                              { 3, "PM",     juce::Colour (0xffa664d2) } };
+                              { 3, "PM",     juce::Colour (0xffa664d2) },
+                              // the bank's mint: the tab's lit face (Controls)
+                              // raised to this table's brightness
+                              { 5, "BANK",   juce::Colour (0xff64d2a6) } };
     for (const auto& g : groups)
     {
         // the arcs of this kind, over every page
