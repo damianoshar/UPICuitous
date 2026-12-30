@@ -1423,6 +1423,8 @@ public:
                 juce::ComboBox* firstLine = nullptr;
                 juce::ComboBox* secondLine = nullptr;
                 juce::ComboBox* selectedAuditionLine = nullptr;
+                juce::ComboBox* spectrumView = nullptr;
+                juce::ComboBox* spectrumColour = nullptr;
                 juce::Label* interval = nullptr;
                 compositionlab::ui::LabNumberField* contractor = nullptr;
                 for (auto* child : dialog->getContentComponent()->getChildren())
@@ -1454,6 +1456,8 @@ public:
                         if (box->getTitle() == "First interval line") firstLine = box;
                         if (box->getTitle() == "Second interval line") secondLine = box;
                         if (box->getTitle() == "Audition line") selectedAuditionLine = box;
+                        if (box->getTitle() == "Spectrum view") spectrumView = box;
+                        if (box->getTitle() == "Spectrum colour") spectrumColour = box;
                     }
                     if (auto* label = dynamic_cast<juce::Label*> (child);
                         label != nullptr && label->getTitle() == "Spectral interval")
@@ -1462,15 +1466,34 @@ public:
                 if (table != nullptr && filter != nullptr && auditionFilter != nullptr
                     && listen != nullptr && stop != nullptr
                     && unfiltered != nullptr && softest != nullptr && loudest != nullptr && timbre != nullptr
-                    && firstLine != nullptr && secondLine != nullptr && interval != nullptr && contractor != nullptr)
+                    && firstLine != nullptr && secondLine != nullptr && interval != nullptr && contractor != nullptr
+                    && spectrumView != nullptr && spectrumColour != nullptr)
                 {
                     const auto full = table->getText();
+                    auto& display = *dialog->getContentComponent();
+                    const auto chartArea = juce::Rectangle<int> (32, spectrumView->getBottom() + 10,
+                                                                 display.getWidth() - 64, 98);
+                    const auto wavelength = display.createComponentSnapshot (chartArea);
+                    spectrumView->setSelectedId (2, juce::sendNotificationSync);
+                    const auto mapped = display.createComponentSnapshot (chartArea);
+                    spectrumColour->setSelectedId (2, juce::sendNotificationSync);
+                    const auto bandsImage = display.createComponentSnapshot (chartArea);
+                    const auto different = [] (const juce::Image& a, const juce::Image& b)
+                    {
+                        for (int y = 0; y < a.getHeight(); ++y)
+                            for (int x = 0; x < a.getWidth(); ++x)
+                                if (a.getPixelAt (x, y) != b.getPixelAt (x, y))
+                                    return true;
+                        return false;
+                    };
+                    const bool viewsOk = different (wavelength, mapped) && different (mapped, bandsImage)
+                        && table->getText() == full && panel->previewHashForTest() == hydrogen;
                     firstLine->setSelectedId (1, juce::sendNotificationSync);
                     secondLine->setSelectedId (4, juce::sendNotificationSync);
                     const auto measured = interval->getText();
                     filter->setValue (100, juce::sendNotificationSync);
                     const auto strongest = table->getText();
-                    chartOk = full.contains ("410.2000000") && ! strongest.contains ("410.2000000")
+                    chartOk = viewsOk && full.contains ("410.2000000") && ! strongest.contains ("410.2000000")
                               && measured.contains ("1.59995:1") && measured.contains ("813.63 cents")
                               && secondLine->getSelectedId() == 4 && firstLine->getSelectedId() == 0
                               && interval->getText().contains ("Select two lines")
