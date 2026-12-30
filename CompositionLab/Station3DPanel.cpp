@@ -348,6 +348,18 @@ Station3DPanel::Station3DPanel()
     { view.setShowGrid (gridToggle.getToggleState()); };
 
     importButton.onClick = [this] { importPassage(); };
+    importSelectionButton.setTooltip ("Import selected pitched events from either score layer, including all chord tones");
+    importSelectionButton.onClick = [this]
+    {
+        const auto selection = selectedScoreEventsForImport ? selectedScoreEventsForImport()
+                                                           : std::vector<guerrero::MusicalEvent> {};
+        if (selection.empty())
+        {
+            status.setText ("Select notes in the score first.", juce::dontSendNotification);
+            return;
+        }
+        importScoreEvents (selection, {});
+    };
     loadButton.onClick = [this] { loadFile(); };
     saveButton.onClick = [this] { saveFile(); };
     geometryButton.setTooltip ("Import or export OBJ, ASCII PLY, Max coll or OpenMusic station points");
@@ -408,7 +420,7 @@ Station3DPanel::Station3DPanel()
     keepWorkspaceButton.setEnabled (false);
     undoButton.onClick = [this] { undo(); };
     cancelButton.onClick = [this] { cancelPreview(); };
-    for (auto* button : { &importButton, &loadButton, &saveButton,
+    for (auto* button : { &importButton, &importSelectionButton, &loadButton, &saveButton,
                           &centreButton, &resetButton, &previewButton,
                           &sendButton, &copyForPasteButton, &keepWorkspaceButton, &undoButton, &cancelButton })
         addAndMakeVisible (*button);
@@ -542,8 +554,15 @@ void Station3DPanel::importPassage()
         return;
     }
 
-    guerrero::station::StationModel imported;
     const auto& source = scoreEventsForImport ? scoreEventsForImport() : composition->events;
+    importScoreEvents (source, selection);
+}
+
+void Station3DPanel::importScoreEvents (const std::vector<guerrero::MusicalEvent>& source,
+                                       const guerrero::station::StationSelection& selection)
+{
+    guerrero::station::StationModel imported;
+    std::string error;
     if (! guerrero::station::exportPassage (source, selection, imported, error))
     {
         status.setText ("Import refused: " + juce::String (error),
@@ -1809,7 +1828,9 @@ void Station3DPanel::resized()
     info.setBounds (area.removeFromTop (30));
     area.removeFromTop (4);
 
-    selectionTitle.setBounds (area.removeFromTop (16));
+    auto selectionHeading = area.removeFromTop (24);
+    importSelectionButton.setBounds (selectionHeading.removeFromRight (152).reduced (0, 1));
+    selectionTitle.setBounds (selectionHeading);
     voicesField.setBounds (area.removeFromTop (84));
     area.removeFromTop (2);
     materialsField.setBounds (area.removeFromTop (84));

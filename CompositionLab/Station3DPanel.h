@@ -57,6 +57,7 @@ public:
 
     std::function<void()> onPreviewChanged;
     std::function<const std::vector<guerrero::MusicalEvent>&()> scoreEventsForImport;
+    std::function<std::vector<guerrero::MusicalEvent>()> selectedScoreEventsForImport;
     std::function<juce::String (std::vector<guerrero::MusicalEvent>&)> prepareScoreTiming;
     std::function<void (const juce::String&)> onDocumentChanged;
     std::function<bool (std::shared_ptr<const guerrero::station::Workspace>, std::string&)> onWorkspaceChange;
@@ -124,6 +125,8 @@ public:
 
 private:
     void importPassage();
+    void importScoreEvents (const std::vector<guerrero::MusicalEvent>& source,
+                            const guerrero::station::StationSelection& selection);
     void loadFile (bool collOnly = false);
     bool loadGeometryFile (const juce::File& file);
     bool writeGeometryFile (const juce::File& file);
@@ -249,6 +252,7 @@ private:
     juce::ToggleButton gridToggle {"Grid"};
 
     juce::TextButton importButton {"Import passage"};
+    juce::TextButton importSelectionButton {"From score selection"};
     juce::TextButton loadButton {"Load file..."};
     juce::TextButton saveButton {"Save file..."};
     juce::TextButton geometryButton {"3D file..."};

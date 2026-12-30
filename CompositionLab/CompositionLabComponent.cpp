@@ -1025,6 +1025,7 @@ CompositionLabComponent::CompositionLabComponent()
         return score.events;
     };
     stationPanel.prepareScoreTiming = prepareScoreTiming;
+    stationPanel.selectedScoreEventsForImport = [this] { return selectedScoreEvents(); };
     stationPanel.onWorkspaceChange = [this] (std::shared_ptr<const guerrero::station::Workspace> workspace,
                                               std::string& error)
     {

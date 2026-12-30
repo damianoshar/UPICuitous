@@ -11778,15 +11778,53 @@ private:
         const bool workspace = kept && restored.success && restored.composition.stationWorkspace != nullptr
             && restored.composition.stationWorkspace->projection.joinCoincidentPitches
             && restored.composition.stationWorkspace->projection.onsetGridTicks == 240;
+        MusicalEvent chord;
+        chord.id = 1;
+        chord.voiceId = 1;
+        chord.materialId = 7;
+        chord.startTime = {1, 1};
+        chord.duration = {1, 4};
+        chord.pitch = QuarterTonePitch {60};
+        chord.chord = {{64}, {67}};
+        chord.dynamics = 0.4;
+        auto overlay = chord;
+        overlay.voiceId = 2;
+        overlay.startTime = {2, 1};
+        overlay.pitch = QuarterTonePitch {70};
+        overlay.chord = {{74}};
+        auto unrelated = chord;
+        unrelated.id = 2;
+        unrelated.startTime = {3, 1};
+        Composition passage;
+        passage.events = {chord, unrelated};
+        passage.secondLayer = {overlay};
+        document.setComposition (passage);
+        lab->refreshFromDocument();
+        const auto beforeSelection = document.identity();
+        auto* fromSelection = findLabButton (station, "From score selection");
+        const bool selected = fromSelection != nullptr && lab->selectEventInScoreForTest (false, 0)
+            && lab->selectEventInScoreForTest (true, 0, true);
+        if (selected)
+            fromSelection->onClick();
+        const bool captured = selected && station.basePointCountForTest() == 5 && document.identity() == beforeSelection
+            && station.setToggleForTest ("compress", false)
+            && station.setToggleForTest ("joinCoincidentPitches", true)
+            && station.copyForPasteForTest() && lab->pasteScoreAtSlotForTest (4, 17)
+            && score.events.size() == 4 && score.secondLayer.size() == 1
+            && score.events[2].voiceId == 4 && score.events[2].startTime == RationalBeatTime (4)
+            && score.events[2].chord == chord.chord && score.events[2].duration == chord.duration
+            && score.events[3].voiceId == 5 && score.events[3].startTime == RationalBeatTime (5)
+            && score.events[3].chord == overlay.chord && score.events[3].dynamics == overlay.dynamics;
         const bool ok = compatible && overflow && stationFile && fileImport && legacy && pasted && workspace
-            && snappedToGrid && reloadedGrid && refusesEmptyGrid;
+            && snappedToGrid && reloadedGrid && refusesEmptyGrid && captured;
         if (ok)
             std::cout << "Station chords: tick collisions, distinct attributes, overflow, paste and settings reload\n";
         if (! ok)
             std::cout << "FAIL Station chord projection: grouping=" << compatible << " capacity=" << overflow
                       << " file=" << stationFile << " import=" << fileImport << " legacy=" << legacy << " paste=" << pasted
                       << " workspace=" << workspace << " grid=" << snappedToGrid
-                      << " grid reload=" << reloadedGrid << " empty grid=" << refusesEmptyGrid << '\n';
+                      << " grid reload=" << reloadedGrid << " empty grid=" << refusesEmptyGrid
+                      << " selection capture=" << captured << '\n';
         return ok;
     }
 
