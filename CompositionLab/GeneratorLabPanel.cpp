@@ -3357,10 +3357,27 @@ void GeneratorLabPanel::discardPreview()
     showingMosaic = false;
     previewValid = false;
     previewResult = {};
+    storedReplayEvents.clear();
     if (pending && status.getText().startsWith ("Preview updating"))
         status.setText ("Preview cancelled.", juce::dontSendNotification);
     if (hadPreview)
         notifyPreviewChanged();
+}
+
+void GeneratorLabPanel::refreshReplayTiming()
+{
+    if (! previewActive || showingMosaic || storedReplayEvents.empty() || ! prepareReplayTiming)
+        return;
+    auto events = storedReplayEvents;
+    const auto error = prepareReplayTiming (events);
+    if (error.isNotEmpty())
+    {
+        discardPreview();
+        status.setText ("Replay refused: " + error, juce::dontSendNotification);
+        return;
+    }
+    previewResult.material.events = std::move (events);
+    notifyPreviewChanged();
 }
 
 void GeneratorLabPanel::notifyPreviewChanged()
@@ -4050,6 +4067,7 @@ void GeneratorLabPanel::rebuildForGenerator()
     previewActive = false;
     previewValid = false;
     previewResult = {};
+    storedReplayEvents.clear();
     notifyPreviewChanged();
     status.setText ("Parameters restored to their defaults.",
                     juce::dontSendNotification);
@@ -5122,6 +5140,7 @@ void GeneratorLabPanel::refreshPreviewNow (guerrero::generator::FractalWorkMatri
         if (emptyFractalTransfer)
         {
             previewResult = {};
+            storedReplayEvents.clear();
             previewActive = false;
             notifyPreviewChanged();
         }
@@ -5131,6 +5150,7 @@ void GeneratorLabPanel::refreshPreviewNow (guerrero::generator::FractalWorkMatri
     }
 
     previewResult = std::move (result);
+    storedReplayEvents.clear();
     previewActive = true;
     previewValid = true;
     previewGraftSlot = graftSlot;
@@ -6242,6 +6262,7 @@ void GeneratorLabPanel::cancelPreview()
     showingMosaic = false;
     previewValid = false;
     previewResult = {};
+    storedReplayEvents.clear();
     status.setText ("Preview cancelled.", juce::dontSendNotification);
     notifyPreviewChanged();
 }
@@ -6253,6 +6274,7 @@ void GeneratorLabPanel::clearPreview()
     showingMosaic = false;
     previewValid = false;
     previewResult = {};
+    storedReplayEvents.clear();
     status.setText ("Preview cleared.", juce::dontSendNotification);
     notifyPreviewChanged();
 }
@@ -6296,6 +6318,7 @@ bool GeneratorLabPanel::replayPassage (std::size_t index)
         status.setText ("Replay refused: " + juce::String (result.error), juce::dontSendNotification);
         return false;
     }
+    auto storedEvents = result.material.events;
     if (prepareReplayTiming)
     {
         const auto error = prepareReplayTiming (result.material.events);
@@ -6309,6 +6332,7 @@ bool GeneratorLabPanel::replayPassage (std::size_t index)
     showingMosaic = false;
     previewGraftSlot.reset();
     previewResult = std::move (result);
+    storedReplayEvents = std::move (storedEvents);
     previewActive = true;
     previewValid = false;
     status.setText ("Replayed " + juce::String ((int) previewResult.material.events.size())
@@ -6349,6 +6373,7 @@ bool GeneratorLabPanel::regeneratePassage (std::size_t index)
     showingMosaic = false;
     previewGraftSlot.reset();
     previewResult = std::move (result);
+    storedReplayEvents.clear();
     previewActive = true;
     previewValid = true;
     status.setText ("Preview: " + juce::String (recipe.generatorId)
@@ -6465,6 +6490,7 @@ juce::String GeneratorLabPanel::appendGeneratedEvents (const std::vector<guerrer
     showingMosaic = false;
     previewValid = false;
     previewResult = {};
+    storedReplayEvents.clear();
     status.setText ("Added " + juce::String ((int) added.size()) + " events to the document.",
                     juce::dontSendNotification);
     replayButton.setEnabled (true);

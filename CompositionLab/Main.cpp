@@ -6899,7 +6899,13 @@ public:
                 }
             }
             generatedMesh = generatedMesh && lab->toggleWorkingTupletMeshForTest()
-                && document.undo() && document.identity() == beforeMesh;
+                && generator.previewEvents() != nullptr && generator.previewEvents()->size() == 1
+                && generator.previewEvents()->front().startTime == uniformStart
+                && lab->toggleWorkingTupletMeshForTest()
+                && generator.previewEvents() != nullptr && generator.previewEvents()->size() == 1
+                && generator.previewEvents()->front().startTime == mappedStart
+                && generator.previewEvents()->front().duration == RationalBeatTime (1, 2)
+                && lab->toggleWorkingTupletMeshForTest() && document.undo() && document.identity() == beforeMesh;
             if (! generatedMesh)
                 std::cout << "FAIL working tuplet mesh generator send, saved recipe or replay: "
                           << generator.statusTextForTest() << '\n';

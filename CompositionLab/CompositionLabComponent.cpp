@@ -3754,10 +3754,12 @@ bool CompositionLabComponent::toggleWorkingTupletMesh()
     if (workingTupletMesh)
     {
         workingTupletMesh = false;
+        generatorPanel.refreshReplayTiming();
         status.setText ("Showing the score's saved timing.", juce::dontSendNotification);
         return true;
     }
     workingTupletMesh = showTupletMeshPreview (true);
+    generatorPanel.refreshReplayTiming();
     return workingTupletMesh;
 }
 

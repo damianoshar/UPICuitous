@@ -27,6 +27,7 @@ public:
     void setComposition (guerrero::Composition* composition);
     void selectGenerator (const juce::String& id, bool flush = true);
     void discardPreview();
+    void refreshReplayTiming();
     bool setParameterNumber (const std::string& key, double value,
                              bool flush = true);
     bool setParameterChoice (const std::string& key,
@@ -236,6 +237,7 @@ private:
     guerrero::generator::GeneratorRegistry registry;
     guerrero::Composition* composition = nullptr;
     guerrero::generator::GeneratorResult previewResult;
+    std::vector<guerrero::MusicalEvent> storedReplayEvents;
     std::optional<guerrero::generator::GeneratorParams> reservedRules;
     guerrero::generator::GeneratorParams linkedFractalViewport;
     guerrero::generator::GeneratorParams suspendedFractalViewport;
