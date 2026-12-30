@@ -1694,7 +1694,15 @@ public:
                     {
                         return tile.createComponentSnapshot (tile.getLocalBounds()).getPixelAt (1, 9);
                     };
+                    bool copperLabelMatches = false;
+                    for (auto* child : picker.getChildren())
+                        if (auto* label = dynamic_cast<juce::Label*> (child))
+                            if (label->getText() == "Transition metal")
+                                copperLabelMatches = label->isVisible()
+                                    && picker.getLocalBounds().contains (label->getBounds())
+                                    && label->findColour (juce::Label::textColourId) == familyAccent (*copperTile);
                     pickerOk = showsStrongLine (*hydrogenTile) && ! showsStrongLine (*missingTile)
+                        && copperLabelMatches
                         && hydrogenTile->getTitle() == "1 Hydrogen, Other nonmetal"
                         && copperTile->getTitle() == "29 Copper, Transition metal"
                         && missingTile->getTitle() == "118 Oganesson, Noble gas"

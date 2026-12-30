@@ -4110,6 +4110,17 @@ public:
                                   : "Choose an element. Empty plots require custom wavelengths.",
                       juce::dontSendNotification);
         addAndMakeVisible (hint);
+        // Use the tile palette itself so the legend and the table agree.
+        constexpr std::array<int, 10> representatives {3, 4, 57, 89, 26, 13, 5, 1, 9, 2};
+        for (size_t i = 0; i < representatives.size(); ++i)
+        {
+            const auto family = elementFamily (representatives[i]);
+            auto& label = familyLabels[i];
+            label.setText (family.name, juce::dontSendNotification);
+            label.setColour (juce::Label::textColourId, juce::Colour (family.accent));
+            label.setFont (juce::Font {juce::FontOptions {13.0f}});
+            addAndMakeVisible (label);
+        }
         for (size_t i = 0; i < buttons.size(); ++i)
         {
             const auto& element = guerrero::generator::elementSpectra[i];
@@ -4142,6 +4153,13 @@ public:
     {
         auto area = getLocalBounds().reduced (8);
         hint.setBounds (area.removeFromTop (28));
+        const int columns = area.getWidth() >= 600 ? 5 : 3;
+        const int rows = ((int) familyLabels.size() + columns - 1) / columns;
+        const auto legend = area.removeFromBottom (rows * 18);
+        for (int i = 0; i < (int) familyLabels.size(); ++i)
+            familyLabels[(size_t) i].setBounds (
+                legend.getX() + i % columns * legend.getWidth() / columns,
+                legend.getY() + i / columns * 18, legend.getWidth() / columns, 18);
         // Atomic numbers in their group positions. Lanthanides and actinides
         // occupy their own rows underneath the main table.
         static constexpr int positions[9][18] {
@@ -4168,6 +4186,7 @@ public:
 
 private:
     juce::Label hint;
+    std::array<juce::Label, 10> familyLabels;
     std::array<ElementTile, guerrero::generator::elementSpectra.size()> buttons;
 };
 
@@ -4177,7 +4196,7 @@ void openPeriodicTable (juce::Component& target, std::function<void (int)> selec
     const auto display = juce::Desktop::getInstance().getDisplays().getDisplayForRect (target.getScreenBounds());
     const auto width = display != nullptr
         ? juce::jlimit (400, 710, juce::roundToInt (display->userBounds.getWidth()) - 32) : 710;
-    picker->setSize (width, 432);
+    picker->setSize (width, width >= 616 ? 468 : 504);
     juce::DialogWindow::LaunchOptions options;
     options.content.setOwned (picker.release());
     options.dialogTitle = "Elements";
