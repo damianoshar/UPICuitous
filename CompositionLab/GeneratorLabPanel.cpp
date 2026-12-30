@@ -373,6 +373,9 @@ public:
         int mode = 1;
         bool skipEmptyColumns = false;
         bool joinRepeats = true;
+        double contractY = 1.0;
+        int shiftY = 0;
+        double microintervalDepth = 1.0;
     };
     static constexpr std::array<const char*, 4> scoreReadingModes {"points", "top-down", "bottom-up", "rows"};
 
@@ -502,20 +505,24 @@ public:
         addAndMakeVisible (sendToScore);
         readingMode.setTitle ("Matrix reading");
         readingMode.addItemList ({"Direct points", "Top down into voices", "Bottom up into voices", "Rows into voices"}, 1);
-        readingMode.setSelectedId (scoreReading.mode, juce::dontSendNotification);
-        skipColumns.setToggleState (scoreReading.skipEmptyColumns, juce::dontSendNotification);
-        joinPitches.setToggleState (scoreReading.joinRepeats, juce::dontSendNotification);
-        const auto changeReading = [this]
+        const auto showReading = [this]
         {
-            const ScoreReading next {readingMode.getSelectedId(), skipColumns.getToggleState(), joinPitches.getToggleState()};
+            readingMode.setSelectedId (scoreReading.mode, juce::dontSendNotification);
+            skipColumns.setToggleState (scoreReading.skipEmptyColumns, juce::dontSendNotification);
+            joinPitches.setToggleState (scoreReading.joinRepeats, juce::dontSendNotification);
+            contractPitch.setValue (scoreReading.contractY);
+            shiftPitch.setValue (scoreReading.shiftY);
+            microintervalDepth.setValue (scoreReading.microintervalDepth);
+        };
+        showReading();
+        const auto changeReading = [this, showReading]
+        {
+            const ScoreReading next {readingMode.getSelectedId(), skipColumns.getToggleState(), joinPitches.getToggleState(),
+                                     contractPitch.getValue(), (int) shiftPitch.getValue(), microintervalDepth.getValue()};
             if (update (view, std::nullopt, std::nullopt, next))
                 scoreReading = next;
             else
-            {
-                readingMode.setSelectedId (scoreReading.mode, juce::dontSendNotification);
-                skipColumns.setToggleState (scoreReading.skipEmptyColumns, juce::dontSendNotification);
-                joinPitches.setToggleState (scoreReading.joinRepeats, juce::dontSendNotification);
-            }
+                showReading();
         };
         readingMode.onChange = changeReading;
         skipColumns.onClick = changeReading;
@@ -523,6 +530,17 @@ public:
         addAndMakeVisible (readingMode);
         addAndMakeVisible (skipColumns);
         addAndMakeVisible (joinPitches);
+        contractPitch.setTooltip ("Scale the mapped pitch spread around its midpoint");
+        shiftPitch.setTooltip ("Transpose the mapped pitches in quarter tones");
+        microintervalDepth.setTooltip ("0 uses semitones, 1 uses the full quarter-tone grid");
+        contractPitch.setCaptionWidth (66);
+        shiftPitch.setCaptionWidth (50);
+        microintervalDepth.setCaptionWidth (110);
+        for (auto* field : {&contractPitch, &shiftPitch, &microintervalDepth})
+        {
+            field->onValueChanged = changeReading;
+            addAndMakeVisible (*field);
+        }
         addLine.setTooltip ("Keep cells to the left of the drag direction");
         addLine.onClick = [this]
         {
@@ -692,6 +710,10 @@ public:
         copy.setBounds (lineActions.removeFromRight (104).reduced (2, 0));
         sendToScore.setBounds (lineActions.removeFromRight (94).reduced (2, 0));
         switchMatrix.setBounds (lineActions.reduced (2, 0));
+        auto pitchActions = area.removeFromBottom (28);
+        contractPitch.setBounds (pitchActions.removeFromLeft (153).reduced (2, 2));
+        shiftPitch.setBounds (pitchActions.removeFromLeft (145).reduced (2, 2));
+        microintervalDepth.setBounds (pitchActions.reduced (2, 2));
         auto navigation = area.removeFromBottom (28);
         for (auto* button : {&panLeft, &panRight, &panUp, &panDown})
             button->setBounds (navigation.removeFromLeft (54).reduced (2, 0));
@@ -1124,6 +1146,9 @@ private:
     juce::ComboBox readingMode;
     juce::ToggleButton skipColumns {"Skip empty columns"};
     juce::ToggleButton joinPitches {"Join repeated pitches"};
+    compositionlab::ui::LabNumberField contractPitch {"Contract Y", 0, 1, 0.01, 2};
+    compositionlab::ui::LabNumberField shiftPitch {"Shift Y", -127, 127, 1};
+    compositionlab::ui::LabNumberField microintervalDepth {"Microinterval depth", 0, 1, 0.01, 2};
     std::vector<HistoryEntry> history;
     juce::Point<int> dragEnd {-1, -1};
     juce::Point<int> selected {-1, -1};
@@ -5797,7 +5822,9 @@ std::unique_ptr<juce::Component> GeneratorLabPanel::makeFractalMatrix()
     const auto selectedReading = std::find (modes.begin(), modes.end(), params.at ("matrixReading").text);
     const FractalMatrixView::ScoreReading initialScoreReading {
         selectedReading == modes.end() ? 1 : (int) (selectedReading - modes.begin()) + 1,
-        params.at ("matrixSkipEmptyColumns").boolean, params.at ("matrixJoinRepeats").boolean};
+        params.at ("matrixSkipEmptyColumns").boolean, params.at ("matrixJoinRepeats").boolean,
+        params.at ("fractalContractY").number, (int) params.at ("fractalShiftY").integer,
+        params.at ("fractalMicrointervalDepth").number};
     auto matrixView = std::make_unique<FractalMatrixView> (std::move (reading), std::move (initialView), initialScoreReading,
         [safe, refreshReading] (const FractalViewport& next, std::optional<FractalIterationRange> range,
                                 std::optional<FractalMatrixView::ScoreReading> scoreReading)
@@ -5822,12 +5849,18 @@ std::unique_ptr<juce::Component> GeneratorLabPanel::makeFractalMatrix()
             safe->setParameterChoice ("matrixReading", choices[(size_t) scoreReading->mode - 1], false);
             safe->setParameterBoolean ("matrixSkipEmptyColumns", scoreReading->skipEmptyColumns, false);
             safe->setParameterBoolean ("matrixJoinRepeats", scoreReading->joinRepeats, false);
+            safe->setParameterNumber ("fractalContractY", scoreReading->contractY, false);
+            safe->setParameterNumber ("fractalShiftY", scoreReading->shiftY, false);
+            safe->setParameterNumber ("fractalMicrointervalDepth", scoreReading->microintervalDepth, false);
             auto updated = refreshReading (*safe);
             if (updated.matrix.cells.empty())
             {
                 safe->setParameterChoice ("matrixReading", juce::String (previous.at ("matrixReading").text), false);
                 safe->setParameterBoolean ("matrixSkipEmptyColumns", previous.at ("matrixSkipEmptyColumns").boolean, false);
                 safe->setParameterBoolean ("matrixJoinRepeats", previous.at ("matrixJoinRepeats").boolean, false);
+                safe->setParameterNumber ("fractalContractY", previous.at ("fractalContractY").number, false);
+                safe->setParameterNumber ("fractalShiftY", (double) previous.at ("fractalShiftY").integer, false);
+                safe->setParameterNumber ("fractalMicrointervalDepth", previous.at ("fractalMicrointervalDepth").number, false);
                 refreshReading (*safe);
             }
             return updated;
@@ -5841,7 +5874,7 @@ std::unique_ptr<juce::Component> GeneratorLabPanel::makeFractalMatrix()
             if (safe != nullptr)
                 safe->fractalCloudScanOrder = order;
         }, std::move (send));
-    matrixView->setSize (530, 510);
+    matrixView->setSize (530, 538);
     return matrixView;
 }
 

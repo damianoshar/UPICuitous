@@ -4462,13 +4462,25 @@ public:
                 && restored->setParameterNumber ("durationBeats", 9);
             auto workReading = restored->makeFractalMatrixForTest();
             juce::ComboBox* modeChoice = nullptr;
+            compositionlab::ui::LabNumberField* contract = nullptr;
+            compositionlab::ui::LabNumberField* shift = nullptr;
+            compositionlab::ui::LabNumberField* depth = nullptr;
             if (workReading != nullptr)
                 for (auto* child : workReading->getChildren())
+                {
                     if (auto* box = dynamic_cast<juce::ComboBox*> (child); box != nullptr && box->getTitle() == "Matrix reading")
                         modeChoice = box;
+                    if (auto* field = dynamic_cast<compositionlab::ui::LabNumberField*> (child))
+                    {
+                        if (field->getCaption() == "Contract Y") contract = field;
+                        if (field->getCaption() == "Shift Y") shift = field;
+                        if (field->getCaption() == "Microinterval depth") depth = field;
+                    }
+                }
             auto* skip = workReading != nullptr ? findLabButton (*workReading, "Skip empty columns") : nullptr;
             auto* send = workReading != nullptr ? findLabButton (*workReading, "Send to score") : nullptr;
             workReadingOk = workReadingOk && modeChoice != nullptr && skip != nullptr && send != nullptr
+                && contract != nullptr && shift != nullptr && depth != nullptr
                 && ! skip->isEnabled();
             if (workReadingOk)
             {
@@ -4476,16 +4488,30 @@ public:
                 workReadingOk = skip->isEnabled() && restored->previewEvents() != nullptr
                     && restored->previewEvents()->size() == 2;
                 skip->setToggleState (true, juce::sendNotificationSync);
+                contract->setValue (0.25, true);
+                depth->setValue (0, true);
+                const auto* before = restored->previewEvents();
+                const auto pitch = before != nullptr && before->size() == 1 ? before->front().pitch : std::nullopt;
+                shift->setValue (2, true);
                 send->onClick();
-                workReadingOk = workReadingOk && transferredMatrix.events.size() == 1
+                workReadingOk = workReadingOk && pitch.has_value() && transferredMatrix.events.size() == 1
+                    && transferredMatrix.events.front().pitch.has_value()
+                    && transferredMatrix.events.front().pitch->value == pitch->value + 2
                     && transferredMatrix.events.front().duration == RationalBeatTime (9)
-                    && transferredMatrix.generatorPassages.size() == 1
-                    && transferredMatrix.generatorPassages.front().recipe.params.at ("matrixSkipEmptyColumns").boolean;
+                    && transferredMatrix.generatorPassages.size() == 1;
+                if (workReadingOk)
+                {
+                    const auto& transferParams = transferredMatrix.generatorPassages.front().recipe.params;
+                    workReadingOk = transferParams.at ("matrixSkipEmptyColumns").boolean
+                        && transferParams.at ("fractalContractY").number == 0.25
+                        && transferParams.at ("fractalShiftY").integer == 2
+                        && transferParams.at ("fractalMicrointervalDepth").number == 0;
+                }
             }
             if (! workReadingOk)
-                std::cout << "FAIL work matrix reading controls or direct send\n";
+                std::cout << "FAIL work matrix reading, pitch mapping or direct send\n";
             ok = ok && workReadingOk;
-            std::cout << (ok ? "Fractal score model: chord capture, origin colours, orbit movement, settings reload and copy for paste"
+            std::cout << (ok ? "Fractal score model: chord capture, origin colours, orbit movement, settings reload and matrix pitch transfer"
                              : "FAIL Fractal score model import, interaction or transfer") << '\n';
             setApplicationReturnValue (ok ? 0 : 1);
             quit();
