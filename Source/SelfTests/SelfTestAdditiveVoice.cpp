@@ -734,5 +734,162 @@ void upic::runAdditiveVoiceChecks (upic::SelfTest& t)
                      + juce::String (untouched.mode) + " with "
                      + juce::String (untouched.addCount) + " partials");
         }
+
+        // --- the generator's target list (U9h-d) ------------------------------
+        //
+        // The sidebar decides where a generated arc is born, and it kept its own
+        // list of four materials: PM and the bank were absent from the options,
+        // and the test door clamped any mode past them onto the last option - so
+        // asking for the bank asked for Live. The apply path was never the problem
+        // (MainComponentModel.cpp fills a PM card and calls applyBankVoice for a
+        // bank), which is what makes this a reachable-materials bug rather than a
+        // missing feature. The rows read the list off the control rather than off
+        // a literal, so a sixth material fails here instead of silently not being
+        // offered.
+        // The set itself, read with no widget in sight. The generator's own test
+        // door is behind GUERRERO_INTEGRATION (Source/MainComponent.h:2629), so
+        // this row is the half of the rule the CI-shaped build can answer too -
+        // without it, "the fifth material is not an integration feature" would be
+        // a claim about a surface only the flagged build can reach.
+        {
+            const auto& modes = mi::canvasModes();
+            const int want[5] = { 0, 1, 2, 3, 5 };
+            bool setOk = (int) modes.size() == 5;
+            juce::String setWhy;
+            if (! setOk)
+                setWhy = "the set has " + juce::String ((int) modes.size()) + " entries";
+            for (int i = 0; setOk && i < 5; ++i)
+                if (modes[(size_t) i] != want[i])
+                {
+                    setOk = false;
+                    setWhy = "entry " + juce::String (i) + " is "
+                        + juce::String (modes[(size_t) i]) + ", not "
+                        + juce::String (want[i]);
+                }
+            for (int i = 0; setOk && i < 5; ++i)
+            {
+                const juce::String n (mi::describe (modes[(size_t) i]).name);
+                if (n.isEmpty())
+                {
+                    setOk = false;
+                    setWhy = "mode " + juce::String (modes[(size_t) i]) + " has no tab name";
+                    break;
+                }
+                for (int j = 0; j < i; ++j)
+                    if (n == juce::String (mi::describe (modes[(size_t) j]).name))
+                    {
+                        setOk = false;
+                        setWhy = "\"" + n + "\" names two materials";
+                        break;
+                    }
+            }
+            check (setOk, "U9d the material set a surface walks is five and skips 4",
+                   setWhy.isNotEmpty() ? setWhy : juce::String ("0/1/2/3/5, each named"));
+        }
+
+#if GUERRERO_INTEGRATION
+        {
+            auto& sb = mc.generatorSidebarForTest();
+            const auto& modes = mi::canvasModes();
+
+            bool named = true;
+            juce::String why;
+            const auto captions = sb.targetOptionsForTest();
+            if (captions.isEmpty() || captions.size() != (int) modes.size() + 1
+                || captions[0] != "Current tab")
+            {
+                named = false;
+                why = captions.size() + " options, first is \""
+                    + (captions.isEmpty() ? juce::String ("<none>") : captions[0]) + "\"";
+            }
+            for (int i = 0; named && i < (int) modes.size(); ++i)
+            {
+                const juce::String want (mi::describe (modes[(size_t) i]).name);
+                if (captions[i + 1] != want)
+                {
+                    named = false;
+                    why = "option " + juce::String (i + 1) + " is \"" + captions[i + 1]
+                        + "\", the tab calls it \"" + want + "\"";
+                }
+            }
+            check (named, "U9d the generator offers the materials the canvas can hold",
+                   why.isNotEmpty() ? why : juce::String (captions.size()) + " targets");
+
+            bool maps = true;
+            juce::String misread;
+            for (int i = 0; i < (int) modes.size(); ++i)
+            {
+                sb.setTargetForTest (modes[(size_t) i], false);
+                if (sb.targetMode() != modes[(size_t) i])
+                {
+                    maps = false;
+                    misread = "asked for mode " + juce::String (modes[(size_t) i])
+                        + ", the field reads back " + juce::String (sb.targetMode());
+                }
+            }
+            check (maps, "U9d each generator target names the mode it places", misread);
+
+            // 4 is GENDYN on a host voice and no arc, so it must not be a target.
+            // The old door answered it by picking the last option; now the request
+            // has no option and the field stays on the strip's own material.
+            sb.setTargetForTest (4, false);
+            check (sb.targetMode() == -1,
+                   "U9d the generator cannot be asked for a mode the canvas cannot hold",
+                   "mode 4 reads back " + juce::String (sb.targetMode()));
+
+            // The sidebar's own path, not the legacy Generate action: a preview is
+            // built while the panel is open (MainComponentModel.cpp:2180) and Apply
+            // clears it again (:2443), so the target is set the way a composer sets
+            // it - with notification, through the listener at MainComponent.cpp:150.
+            SelfTestAccess::showGeneratorSidebar (mc, 0);
+            sb.setTargetForTest (5, true);
+            const int previewed = SelfTestAccess::generatorPreviewArcCount (mc);
+            const int before = (int) mc.pageForTest (0).arcs.size();
+            const bool applied = SelfTestAccess::applyGeneratorSidebar (mc);
+            const auto& page = mc.pageForTest (0);
+            bool born = applied && (int) page.arcs.size() == before + previewed
+                        && previewed > 0;
+            juce::String bornWhy;
+            for (int i = before; born && i < (int) page.arcs.size(); ++i)
+                if (page.arcs[(size_t) i].mode != 5 || page.arcs[(size_t) i].addCount <= 0)
+                {
+                    born = false;
+                    bornWhy = "arc " + juce::String (page.arcs[(size_t) i].id)
+                        + " is mode " + juce::String (page.arcs[(size_t) i].mode)
+                        + " with " + juce::String (page.arcs[(size_t) i].addCount) + " partials";
+                }
+            check (born,
+                   "U9d the generator can place an arc on the bank with the bank the card shows",
+                   juce::String (previewed) + " previewed, "
+                     + juce::String ((int) page.arcs.size() - before) + " inserted"
+                     + (bornWhy.isNotEmpty() ? " / " + bornWhy : juce::String()));
+
+            // And the other half of the same rule: with the target on "Current tab"
+            // the arc is born where the strip is, not where the last row left it.
+            // The target is set with notification because Apply emptied the preview
+            // above, and only a change asks the open panel to build it again.
+            SelfTestAccess::clickOscTab (mc);
+            sb.setTargetForTest (-1, true);
+            const int again = SelfTestAccess::generatorPreviewArcCount (mc);
+            const int beforeOsc = (int) mc.pageForTest (0).arcs.size();
+            const bool oscApplied = SelfTestAccess::applyGeneratorSidebar (mc);
+            const auto& afterOsc = mc.pageForTest (0);
+            bool followed = oscApplied && again > 0
+                            && (int) afterOsc.arcs.size() == beforeOsc + again;
+            juce::String followedWhy;
+            for (int i = beforeOsc; followed && i < (int) afterOsc.arcs.size(); ++i)
+                if (afterOsc.arcs[(size_t) i].mode != 0)
+                {
+                    followed = false;
+                    followedWhy = " / arc " + juce::String (afterOsc.arcs[(size_t) i].id)
+                        + " is mode " + juce::String (afterOsc.arcs[(size_t) i].mode);
+                }
+            check (followed,
+                   "U9d a generator target of the current tab follows the strip",
+                   juce::String (again) + " previewed, "
+                     + juce::String ((int) afterOsc.arcs.size() - beforeOsc)
+                     + " inserted" + followedWhy);
+        }
+#endif
     }
 }

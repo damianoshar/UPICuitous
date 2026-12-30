@@ -268,6 +268,24 @@ namespace upic::material_inspector
         return mode > (int) Material::Bank ? (int) Material::Bank : mode;
     }
 
+    /** Every material an arc can wear, in the order the tab strip reads.
+     *
+     *  This is the set, not a count of it: a surface that offers materials (the
+     *  strip, the generator's target, the arc list's groups) should walk it
+     *  instead of writing the literals out, which is how a fifth material ends up
+     *  reachable from one surface and missing from another. 4 is absent on
+     *  purpose - that number is GENDYN on a host voice and never an arc, so a
+     *  table containing it would name a material the canvas cannot hold. */
+    inline const std::vector<int>& canvasModes()
+    {
+        static const std::vector<int> modes = { (int) Material::Osc,
+                                                (int) Material::Sample,
+                                                (int) Material::Live,
+                                                (int) Material::Pm,
+                                                (int) Material::Bank };
+        return modes;
+    }
+
     /** The mode a host voice material can hold, from the layer it was handed.
      *
      *  The host's material is a different domain from an arc's: its 4 is GENDYN
