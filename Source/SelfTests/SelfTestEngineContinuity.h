@@ -715,6 +715,178 @@ void upic::runContinuityChecks (upic::SelfTest& t)
         }
     }
 
+    // U17: what a seek does to the sample pool. reset() and noteOffArc are the two transitions U15 and
+    // U16 measured; a seek is the third, and the only one the transport performs constantly - render() is
+    // simply called with a different time argument and nothing is released. A FRESH voice anchors at the
+    // playhead (UpicEngine.cpp:1214, whose comment says "fresh after seek/reset"), but a held one advances
+    // its read position one sample at a time with no reference to t (:1350). So the question is where the
+    // material is actually being read the second time through the same bars.
+    //
+    // A one-second ramp answers that with a number rather than a difference: readMaterial is a linear
+    // interpolation (:1094) of a material whose frame i is i/(sr-1), and level and gain default to 1
+    // (Sample.h:51), so the SUM the arcs leave behind IS the position inside the material, in seconds.
+    // What comes out of render() is not that sum: the output stage is a fixed soft clip,
+    //   out = tanh (sum * 0.6) * masterGain * 0.9   (:670; :728 with channel routing)
+    // so a raw read sits UNDER the position it stands for - 0.6 s reads 0.311, 0.9 s reads 0.443.
+    // gate80p booked the positions and got the clipped ones back, which is the difference between a
+    // red row and a red fixture: the four readings were the booked three, warped. `at` unwarpes them.
+    // For one arc in an otherwise empty page the inverse is exact, and it is the only honest way to
+    // read a position out of a waveform that is itself a number.
+    {
+        auto waves = upic::defaultWaveforms();
+        auto envs = upic::defaultEnvelopes();
+        const int sr = 44100;
+        const int blk = 512;
+        const int span = sr / 4;     // a quarter second per pass
+        const int probe = sr / 10;   // read 0.1 s into a pass, clear of the 5 ms edge fades
+
+        auto rampSlot = [sr] {
+            upic::SampleSlot s;
+            s.id = 1; s.name = "ramp1s"; s.sampleRate = (double) sr; s.refFreq = 220.0;
+            juce::AudioBuffer<float> buf (1, sr);
+            for (int i = 0; i < sr; ++i) buf.setSample (0, i, (float) i / (float) (sr - 1));
+            s.data = std::make_shared<const juce::AudioBuffer<float>> (std::move (buf));
+            return s;
+        };
+        // mode 1 is what routes an arc to the sample pool at all (UpicEngine.cpp:460); pitchMode is a
+        // SEPARATE field selecting the algorithm inside it (:233), so a row that means varispeed has to
+        // say so rather than rely on the tab's setting. 220 Hz on a slot whose REF is 220 makes the ratio
+        // exactly 1, so one second of time moves the read exactly one second of material.
+        auto sampleArc = [] (int id, int pm) {
+            upic::Arc a;
+            a.id = id; a.mode = 1; a.sampleId = 1; a.intensity = 1.0f; a.pitchMode = pm;
+            a.points = { { 0.0, 220.0 }, { 2.0, 220.0 } };
+            return a;
+        };
+        auto renderAt = [&] (UpicEngine& e, const upic::Arc& a,
+                             const std::vector<upic::SampleSlot>& slots,
+                             double from, float* dest, int total) {
+            upic::Page pg; pg.durationSec = 2.0; pg.arcs.push_back (a);
+            for (int done = 0; done < total; done += blk)
+            {
+                const int n = std::min (blk, total - done);
+                e.render (pg, from + (double) done / sr, waves, envs, slots,
+                          dest + done, nullptr, n, 1.0f);
+            }
+        };
+        auto raw = [&] (UpicEngine& e) {
+            e.prepare ((double) sr, 8192);
+            e.setOverloadGuardEnabled (false);
+        };
+        // The probe sample, read back as the MATERIAL POSITION it stands for - which means undoing the
+        // output stage's soft clip. Clamped short of the asymptote rather than trusted: a read at or past
+        // 0.9 has no inverse, and a row that lost its sign would report an infinite position instead of
+        // failing.
+        auto at = [probe] (const std::vector<float>& b) {
+            const double clipped = juce::jlimit (-0.899, 0.899, (double) b[(size_t) probe]);
+            return std::atanh (clipped / 0.9) / 0.6;
+        };
+        // Named apart from the U16 block's helpers: the granular row below compares two renders rather
+        // than reading a position out of one, so it needs the pair the U16 rows used.
+        auto samplePeak = [] (const std::vector<float>& b, int n) {
+            double m = 0.0;
+            for (int i = 0; i < n; ++i) m = juce::jmax (m, (double) std::abs (b[(size_t) i]));
+            return m;
+        };
+        auto sampleDiff = [] (const std::vector<float>& x, const std::vector<float>& y, int n) {
+            double m = 0.0;
+            for (int i = 0; i < n; ++i)
+                m = juce::jmax (m, (double) std::abs (x[(size_t) i] - y[(size_t) i]));
+            return m;
+        };
+
+        // The seek's real cost. Render 0.5..0.75, then render 0.5..0.75 AGAIN on the same engine: the
+        // arc has not changed, nothing was released, so the score asks for the same quarter second and
+        // gets the next one out of the material.
+        {
+            const std::vector<upic::SampleSlot> slots { rampSlot() };
+            const upic::Arc a = sampleArc (7, 0);
+            std::vector<float> first (span, 0.0f), again (span, 0.0f);
+            UpicEngine e; raw (e);
+            renderAt (e, a, slots, 0.5, first.data(), span);
+            renderAt (e, a, slots, 0.5, again.data(), span);
+            check (std::abs (at (first) - 0.6) < 0.05 && std::abs (at (again) - 0.85) < 0.05,
+                   "U17 a sample voice that outlives the seek keeps marching instead of rewinding",
+                   "reads " + juce::String (at (first), 3) + " s into the material, then "
+                       + juce::String (at (again), 3) + " s for the same span ("
+                       + juce::String (at (again) - at (first), 3) + " s of march)");
+        }
+
+        // The control that stops the row above being read as "render ignores t": on an engine that has
+        // never heard the arc, the anchor follows wherever the playhead landed.
+        {
+            const std::vector<upic::SampleSlot> slots { rampSlot() };
+            const upic::Arc a = sampleArc (7, 0);
+            std::vector<float> p1 (span, 0.0f), p2 (span, 0.0f);
+            { UpicEngine e; raw (e); renderAt (e, a, slots, 0.5, p1.data(), span); }
+            { UpicEngine e; raw (e); renderAt (e, a, slots, 0.8, p2.data(), span); }
+            check (std::abs (at (p1) - 0.6) < 0.05 && std::abs (at (p2) - 0.9) < 0.05,
+                   "U17 a fresh sample voice anchors where the playhead landed, not at zero",
+                   "0.5 s in reads " + juce::String (at (p1), 3) + " s, 0.8 s in reads "
+                       + juce::String (at (p2), 3) + " s");
+        }
+
+        // The release is what rewinds - U16's last row restated for the sample pool, and the reason the
+        // march above is a state question rather than a maths question.
+        {
+            const std::vector<upic::SampleSlot> slots { rampSlot() };
+            const upic::Arc a = sampleArc (7, 0);
+            std::vector<float> first (span, 0.0f), again (span, 0.0f);
+            UpicEngine e; raw (e);
+            renderAt (e, a, slots, 0.5, first.data(), span);
+            e.reset();
+            renderAt (e, a, slots, 0.5, again.data(), span);
+            check (std::abs (at (again) - at (first)) < 0.02 && std::abs (at (again) - 0.6) < 0.05,
+                   "U17 a rewind that goes through reset re-anchors the read at the seek target",
+                   "reads " + juce::String (at (first), 3) + " s, reset, then "
+                       + juce::String (at (again), 3) + " s for the same span");
+        }
+
+        // The granular timeline behaves the same way, and that is the mode whose anchor IS the arc's
+        // progress, so a seek ought to follow it if any mode should.
+        {
+            const std::vector<upic::SampleSlot> slots { rampSlot() };
+            const upic::Arc a = sampleArc (7, 1);
+            std::vector<float> held (span, 0.0f), cold (span, 0.0f);
+            {
+                UpicEngine e; raw (e);
+                std::vector<float> warm (span, 0.0f);
+                renderAt (e, a, slots, 0.25, warm.data(), span);
+                renderAt (e, a, slots, 0.5, held.data(), span);
+            }
+            {
+                UpicEngine e; raw (e);
+                renderAt (e, a, slots, 0.5, cold.data(), span);
+            }
+            const double d = sampleDiff (held, cold, span);
+            check (d > 0.001 && samplePeak (held, span) > 0.001 && samplePeak (cold, span) > 0.001,
+                   "U17 the granular read marches across a seek the same way",
+                   "max diff " + juce::String (d, 4) + ", peaks "
+                       + juce::String (samplePeak (held, span), 4) + " / "
+                       + juce::String (samplePeak (cold, span), 4));
+        }
+
+        // Where U17 and U16 disagree: the phase pool hands a stored value to whatever arc takes the id,
+        // and the sample pool does not - it is keyed on the arc id, so a new arc gets its own anchor.
+        {
+            const std::vector<upic::SampleSlot> slots { rampSlot() };
+            std::vector<float> anchor (span, 0.0f), warm (span, 0.0f), stranger (span, 0.0f);
+            UpicEngine e; raw (e);
+            // One buffer per pass. render() ADDS into the caller's buffer (:664, "buffer was zeroed by
+            // caller"), so two passes written into the same vector come back as the SUM of their two
+            // clips, and the inverse then reports a position outside the material - gate80q read 1.904 s
+            // on a one-second sample, and the row passed its > 0.7 test on a number that cannot exist.
+            renderAt (e, sampleArc (7, 0), slots, 0.5, anchor.data(), span);    // anchors at 0.5
+            renderAt (e, sampleArc (7, 0), slots, 0.5, warm.data(), span);      // marched a whole span on
+            const double marched = at (warm);
+            renderAt (e, sampleArc (8, 0), slots, 0.5, stranger.data(), span);
+            check (marched > 0.7 && std::abs (at (stranger) - 0.6) < 0.05,
+                   "U17 the sample pool does not hand a read position to a different arc id",
+                   "id 7 has marched to " + juce::String (marched, 3) + " s, id 8 reads "
+                       + juce::String (at (stranger), 3) + " s");
+        }
+    }
+
     // 19. v1.16 host latency: the host can only compensate ONE number for
     //     the whole plugin. The score paths have no delay, the live path
     //     has a lot - so the latency is only reported when the page is
