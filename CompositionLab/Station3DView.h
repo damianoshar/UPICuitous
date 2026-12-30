@@ -14,6 +14,7 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <utility>
 
 class Station3DView : public juce::Component
 {
@@ -35,6 +36,8 @@ public:
     std::optional<SegmentHit> segmentAt (juce::Point<float> screen) const;
     void setShowAxes (bool on) { showAxes = on; repaint(); }
     void setShowGrid (bool on) { showGrid = on; repaint(); }
+    using RotationAxis = std::pair<guerrero::geometry::Point3, guerrero::geometry::Point3>;
+    void setRotationGuide (std::optional<RotationAxis> axis) { rotationGuide = std::move (axis); repaint(); }
 
     void setAxisView (AxisView view);
     AxisView getAxisView() const noexcept { return axisView; }
@@ -107,6 +110,7 @@ private:
     bool drawSegments = false;
     bool showAxes = true;
     bool showGrid = true;
+    std::optional<RotationAxis> rotationGuide;
 
     AxisView axisView = AxisView::XY;
     double viewYaw = 0.0;

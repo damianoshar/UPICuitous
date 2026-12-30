@@ -353,6 +353,33 @@ void Station3DView::paint (juce::Graphics& g)
                     54, 12, juce::Justification::centredLeft, false);
     }
 
+    if (rotationGuide)
+    {
+        const auto& [pivot, axis] = *rotationGuide;
+        const double along = (ranges.minX * 0.5 + ranges.maxX * 0.5 - pivot.x) * axis.x
+                           + (ranges.minY * 0.5 + ranges.maxY * 0.5 - pivot.y) * axis.y
+                           + (ranges.minZ * 0.5 + ranges.maxZ * 0.5 - pivot.z) * axis.z;
+        const double halfLength = std::max (1.0, std::hypot (ranges.maxX - ranges.minX,
+                                                           ranges.maxY - ranges.minY, ranges.maxZ - ranges.minZ));
+        const auto at = [&] (double distance)
+        {
+            return projectedPoint (frame, {pivot.x + axis.x * distance, pivot.y + axis.y * distance,
+                                           pivot.z + axis.z * distance});
+        };
+        const auto start = at (along - halfLength);
+        const auto end = at (along + halfLength);
+        if (std::isfinite (start.x) && std::isfinite (start.y) && std::isfinite (end.x) && std::isfinite (end.y))
+        {
+            juce::Graphics::ScopedSaveState clip (g);
+            g.reduceClipRegion (area.toNearestInt());
+            g.setColour (juce::Colour (0xffe6bc62));
+            if (start.getDistanceSquaredFrom (end) < 1.0f)
+                g.drawEllipse (start.x - 4.0f, start.y - 4.0f, 8.0f, 8.0f, 1.5f);
+            else
+                g.drawLine ({start, end}, 1.5f);
+        }
+    }
+
     // Voice or material tracers: sorted by time inside each group.
     if (tracerMode != TracerMode::None)
     {

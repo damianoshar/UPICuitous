@@ -11581,6 +11581,67 @@ private:
                    && document.identity() == identity,
                "pinching the Station viewport zooms without editing the score");
 
+        auto* rotateAxis = findLabButton (station, "Rotate about axis...");
+        const bool hasAxisButton = rotateAxis != nullptr && ! rotateAxis->getBounds().isEmpty();
+        if (hasAxisButton)
+            rotateAxis->onClick();
+        auto* axisDialog = dynamic_cast<juce::AlertWindow*> (juce::Component::getCurrentlyModalComponent());
+        check (hasAxisButton && axisDialog != nullptr && axisDialog->getName() == "Rotate about axis"
+                   && axisDialog->getTextEditor ("direction") != nullptr
+                   && findLabButton (*axisDialog, "Show guide") != nullptr,
+               "Station arbitrary rotation opens its axis and guide controls");
+        if (axisDialog != nullptr)
+            axisDialog->exitModalState (0);
+
+        using guerrero::geometry::Point3;
+        station.loadGeometryPoints ({{0, 3, 4}, {1, 3, 4}, {0, 5, 4}, {0, 3, 7}},
+                                    "Axis rotation fixture", {1, 2, 1, 2}, {7, 8, 9, 10});
+        const Point3 pivot {2, 3, 4};
+        const double unit = 1.0 / std::sqrt (3.0);
+        const Point3 axis {unit, unit, unit};
+        check (station.setNumberForTest ("moveX", 2.0, false)
+                   && station.setOptionalNumberForTest ("zoneMinX", 2.9, false)
+                   && station.setOptionalNumberForTest ("zoneMaxX", 3.1, false)
+                   && station.displayedPointCountForTest() == 1
+                   && ! station.rotateAboutAxisForTest (pivot, axis, 120.0)
+                   && station.displayedPointCountForTest() == 1 && station.getNumberForTest ("moveX") == 2.0,
+               "a rotation that removes the filtered preview leaves the Station model and transform intact");
+        check (station.setOptionalNumberForTest ("zoneMinX", std::nullopt, false)
+                   && station.setOptionalNumberForTest ("zoneMaxX", std::nullopt, false)
+                   && station.rotateAboutAxisForTest (pivot, axis, 120.0)
+                   && station.getNumberForTest ("moveX") == 0.0 && document.identity() == identity,
+               "an axis rotation composes with the current transform without editing the document");
+        station.resetViewForTest();
+        const auto withGuide = viewport.createComponentSnapshot (viewport.getLocalBounds());
+        viewport.setRotationGuide (std::nullopt);
+        const auto withoutGuide = viewport.createComponentSnapshot (viewport.getLocalBounds());
+        bool guideVisible = false;
+        for (int y = 0; y < withGuide.getHeight() && ! guideVisible; ++y)
+            for (int x = 0; x < withGuide.getWidth(); ++x)
+                if (withGuide.getPixelAt (x, y) != withoutGuide.getPixelAt (x, y))
+                {
+                    guideVisible = true;
+                    break;
+                }
+        check (guideVisible, "the rotation guide can be shown and hidden independently of geometry");
+        check (station.keepWorkspaceForTest(), "rotated Station geometry can be kept with the score");
+        const auto axisSave = guerrero::saveComposition (document.composition());
+        const auto axisLoad = axisSave.success ? guerrero::loadComposition (axisSave.text)
+                                               : guerrero::CompositionLoadResult {};
+        const auto axisWorkspace = axisLoad.success ? axisLoad.composition.stationWorkspace : nullptr;
+        const Point3 expectedRotation[] {{2, 3, 4}, {2, 4, 4}, {2, 3, 6}, {5, 3, 4}};
+        bool exactRotation = axisWorkspace != nullptr && axisWorkspace->source.points.size() == std::size (expectedRotation);
+        if (exactRotation)
+            for (size_t i = 0; i < std::size (expectedRotation); ++i)
+            {
+                const auto& point = axisWorkspace->source.points[i];
+                exactRotation = exactRotation && std::abs (point.position.x - expectedRotation[i].x) < 1.0e-9
+                    && std::abs (point.position.y - expectedRotation[i].y) < 1.0e-9
+                    && std::abs (point.position.z - expectedRotation[i].z) < 1.0e-9
+                    && point.voiceId == 1u + i % 2 && point.materialId == 7u + i;
+            }
+        check (exactRotation, "120 degree rotation about the diagonal preserves expected coordinates and point tags on reload");
+
         if (ok)
             std::cout << "Visual contracts: score layers, voice clicks, StartScreen, export table, operation fields and Station gestures\n";
         return ok;

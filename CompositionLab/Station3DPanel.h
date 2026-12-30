@@ -105,6 +105,10 @@ public:
     bool importSelectionForTest() { importPassage(); return hasModel; }
     bool importObjectForTest (const juce::File& file) { return loadGeometryFile (file); }
     bool exportObjectForTest (const juce::File& file) { return writeGeometryFile (file); }
+    bool rotateAboutAxisForTest (guerrero::geometry::Point3 pivot, guerrero::geometry::Point3 unit, double degrees)
+    {
+        return rotateAboutAxis (pivot, unit, degrees);
+    }
     void previewBackForTest() { previewBack(); }
     void flushPreviewForTest() { previewScheduler.flush(); }
     void sendToDocumentForTest() { sendToDocument(); }
@@ -126,6 +130,10 @@ private:
     void saveFile (bool coll = false);
     bool applyTransform();
     bool refreshModelFromTransform (std::string& error);
+    guerrero::station::StationModel transformedModel() const;
+    bool showFilteredModel (const guerrero::station::StationModel& candidate, std::string& error);
+    void chooseRotationAxis();
+    bool rotateAboutAxis (guerrero::geometry::Point3 pivot, guerrero::geometry::Point3 direction, double degrees);
     void resetFilters();
     bool buildFilter (guerrero::station::StationFilter& filter,
                       std::string& error);
@@ -214,6 +222,9 @@ private:
     juce::TextButton plasticButton {"Plastic"};
     juce::TextButton toroidalButton {"Toroidal"};
     juce::TextButton perspectiveButton {"Perspective"};
+    juce::TextButton rotationAxisButton {"Rotate about axis..."};
+    std::optional<Station3DView::RotationAxis> lastRotationAxis;
+    double lastRotationAngle = 90.0;
     compositionlab::ui::LabNumberField perspectiveField {"Perspective", 0.0, 1.0,
                                                          0.05, 2};
 

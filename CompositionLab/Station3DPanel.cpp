@@ -4,10 +4,23 @@
 
 #include <algorithm>
 #include <cmath>
+#include <locale>
+#include <sstream>
 
 namespace {
 
 constexpr int kTicksPerBeat = 960;
+
+bool readCoordinates (const juce::String& text, double* values, size_t count)
+{
+    std::istringstream input (text.toStdString());
+    input.imbue (std::locale::classic());
+    for (size_t i = 0; i < count; ++i)
+        if (! (input >> values[i]) || ! std::isfinite (values[i]))
+            return false;
+    input >> std::ws;
+    return input.eof();
+}
 
 guerrero::RationalBeatTime beatFromDouble (double value)
 {
@@ -268,8 +281,10 @@ Station3DPanel::Station3DPanel()
     plasticButton.onClick = [this] { applyPlastic(); };
     toroidalButton.onClick = [this] { applyToroidal(); };
     perspectiveButton.onClick = [this] { applyPerspectiveExtra(); };
+    rotationAxisButton.setTooltip ("Rotate the current geometry around a line through a chosen pivot");
+    rotationAxisButton.onClick = [this] { chooseRotationAxis(); };
     for (auto* button : { &goldenButton, &plasticButton, &toroidalButton,
-                          &perspectiveButton })
+                          &perspectiveButton, &rotationAxisButton })
         addAndMakeVisible (*button);
 
     projectionTitle.setText ("Projection region", juce::dontSendNotification);
@@ -625,12 +640,22 @@ bool Station3DPanel::refreshModelFromTransform (std::string& error)
         error = "Import or load a station model first.";
         return false;
     }
+    return showFilteredModel (transformedModel(), error);
+}
+
+guerrero::station::StationModel Station3DPanel::transformedModel() const
+{
     const auto transform = guerrero::station::workspaceTransform (scaleField.getValue(),
         {rotXField.getValue(), rotYField.getValue(), rotZField.getValue()},
         {moveXField.getValue(), moveYField.getValue(), moveZField.getValue()});
 
     guerrero::station::StationModel candidate = baseModel;
     guerrero::station::transformModel (candidate, transform);
+    return candidate;
+}
+
+bool Station3DPanel::showFilteredModel (const guerrero::station::StationModel& candidate, std::string& error)
+{
 
     guerrero::station::StationFilter filter;
     if (! buildFilter (filter, error))
@@ -760,6 +785,112 @@ juce::String extraStatus (const juce::String& what,
 }
 
 } // anonymous namespace
+
+void Station3DPanel::chooseRotationAxis()
+{
+    if (! hasModel)
+    {
+        status.setText ("Import or load a station model first.", juce::dontSendNotification);
+        return;
+    }
+
+    const auto ranges = guerrero::station::rangesOf (model);
+    const Station3DView::RotationAxis defaultAxis {
+        {ranges.minX * 0.5 + ranges.maxX * 0.5, ranges.minY * 0.5 + ranges.maxY * 0.5,
+         ranges.minZ * 0.5 + ranges.maxZ * 0.5}, {0, 0, 1}};
+    const auto [pivot, direction] = lastRotationAxis.value_or (defaultAxis);
+    const auto format = [] (const auto& point)
+    {
+        return juce::String (point.x, 12) + " " + juce::String (point.y, 12) + " " + juce::String (point.z, 12);
+    };
+    auto* window = new juce::AlertWindow ("Rotate about axis",
+        "Enter X Y Z for a point on the axis and its direction. Use a signed angle in degrees.",
+        juce::MessageBoxIconType::NoIcon, this);
+    window->addTextEditor ("pivot", format (pivot), "Pivot X Y Z");
+    window->addTextEditor ("direction", format (direction), "Direction X Y Z");
+    window->addTextEditor ("angle", juce::String (lastRotationAngle, 8), "Angle");
+    window->addButton ("Rotate", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    window->addButton ("Show guide", 2);
+    window->addButton ("Hide guide", 3);
+    window->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    window->enterModalState (true, juce::ModalCallbackFunction::create (
+        [safe = juce::Component::SafePointer<Station3DPanel> (this),
+         dialog = juce::Component::SafePointer<juce::AlertWindow> (window)] (int choice)
+        {
+            if (choice == 0 || safe == nullptr || dialog == nullptr || ! safe->hasModel)
+                return;
+            if (choice == 3)
+            {
+                safe->view.setRotationGuide (std::nullopt);
+                return;
+            }
+            double anchor[3], vector[3], angle = 0.0;
+            if (! readCoordinates (dialog->getTextEditorContents ("pivot"), anchor, 3)
+                || ! readCoordinates (dialog->getTextEditorContents ("direction"), vector, 3)
+                || (choice == 1 && ! readCoordinates (dialog->getTextEditorContents ("angle"), &angle, 1)))
+            {
+                safe->status.setText ("Enter finite coordinates and an angle.", juce::dontSendNotification);
+                return;
+            }
+            const auto length = std::hypot (vector[0], vector[1], vector[2]);
+            if (! std::isfinite (length) || length == 0.0)
+            {
+                safe->status.setText ("The axis needs a nonzero direction.", juce::dontSendNotification);
+                return;
+            }
+            const guerrero::geometry::Point3 point {anchor[0], anchor[1], anchor[2]};
+            const guerrero::geometry::Point3 unit {vector[0] / length, vector[1] / length, vector[2] / length};
+            if (choice == 1)
+                safe->rotateAboutAxis (point, unit, angle);
+            else if (choice == 2)
+            {
+                safe->lastRotationAxis = Station3DView::RotationAxis {point, unit};
+                safe->view.setRotationGuide (safe->lastRotationAxis);
+            }
+        }), true);
+}
+
+bool Station3DPanel::rotateAboutAxis (guerrero::geometry::Point3 pivot, guerrero::geometry::Point3 axis, double degrees)
+{
+    if (! hasModel)
+        return false;
+    auto candidate = transformedModel();
+    const auto radians = juce::degreesToRadians (std::remainder (degrees, 360.0));
+    const auto cosine = std::cos (radians);
+    const auto sine = std::sin (radians);
+    for (auto& point : candidate.points)
+    {
+        const auto x = point.position.x - pivot.x;
+        const auto y = point.position.y - pivot.y;
+        const auto z = point.position.z - pivot.z;
+        const auto along = (axis.x * x + axis.y * y + axis.z * z) * (1.0 - cosine);
+        // Rodrigues' formula adds the parallel component and the cross product.
+        const guerrero::geometry::Point3 rotated {
+            pivot.x + x * cosine + (axis.y * z - axis.z * y) * sine + axis.x * along,
+            pivot.y + y * cosine + (axis.z * x - axis.x * z) * sine + axis.y * along,
+            pivot.z + z * cosine + (axis.x * y - axis.y * x) * sine + axis.z * along};
+        if (! std::isfinite (rotated.x) || ! std::isfinite (rotated.y) || ! std::isfinite (rotated.z))
+        {
+            status.setText ("Rotation would produce an unrepresentable coordinate.", juce::dontSendNotification);
+            return false;
+        }
+        point.position = rotated;
+    }
+    std::string error;
+    if (! showFilteredModel (candidate, error))
+    {
+        status.setText ("Rotation refused: " + juce::String (error), juce::dontSendNotification);
+        return false;
+    }
+    baseModel = std::move (candidate);
+    resetTransform();
+    lastRotationAngle = std::remainder (degrees, 360.0);
+    lastRotationAxis = Station3DView::RotationAxis {pivot, axis};
+    view.setRotationGuide (lastRotationAxis);
+    status.setText (extraStatus ("Axis rotation", model), juce::dontSendNotification);
+    requestPreview();
+    return true;
+}
 
 void Station3DPanel::applyGolden()
 {
@@ -1703,7 +1834,9 @@ void Station3DPanel::resized()
     extras.removeFromLeft (4);
     perspectiveButton.setBounds (extras.removeFromLeft (92).reduced (0, 1));
     area.removeFromTop (2);
-    perspectiveField.setBounds (area.removeFromTop (24));
+    auto axisRow = area.removeFromTop (24);
+    rotationAxisButton.setBounds (axisRow.removeFromRight (142).reduced (2, 1));
+    perspectiveField.setBounds (axisRow);
 
     area.removeFromTop (4);
     projectionTitle.setBounds (area.removeFromTop (16));
