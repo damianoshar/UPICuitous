@@ -4749,18 +4749,32 @@ public:
                 auto* apply = findLabButton (editor, "Apply");
                 auto* colour = findLabButton (editor, "Colour by origin");
                 int fields = 0;
+                int shifts = 0;
                 for (auto* child : editor.getChildren())
                     if (auto* field = dynamic_cast<compositionlab::ui::LabNumberField*> (child))
                     {
                         const auto caption = field->getCaption();
-                        if (caption == "Shift model X") field->setValue (x);
-                        else if (caption == "Shift model Y") field->setValue (y);
+                        if (caption == "Shift model X" || caption == "Shift model Y")
+                        {
+                            for (auto* control : editor.getChildren())
+                                if (auto* slider = dynamic_cast<juce::Slider*> (control);
+                                    slider != nullptr && slider->getTitle() == caption)
+                                {
+                                    field->setValue (-1.0, true);
+                                    if (slider->getValue() != -1.0)
+                                        continue;
+                                    const auto value = caption == "Shift model X" ? x : y;
+                                    slider->setValue (value, juce::sendNotificationSync);
+                                    if (std::abs (field->getValue() - value) < 1e-8)
+                                        ++shifts;
+                                }
+                        }
                         else if (caption == "Mandelbrot steps") field->setValue (steps);
                         else if (caption == "Breaks per duration") field->setValue (breaks);
                         else continue;
                         ++fields;
                     }
-                if (apply != nullptr && colour != nullptr && fields == 4)
+                if (apply != nullptr && colour != nullptr && fields == 4 && shifts == 2)
                 {
                     colour->setToggleState (origin, juce::dontSendNotification);
                     apply->onClick();

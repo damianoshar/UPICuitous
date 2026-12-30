@@ -475,6 +475,23 @@ public:
     {
         shiftX.setValue (settings.shiftX);
         shiftY.setValue (settings.shiftY);
+        const auto linkShift = [this] (juce::Slider& slider, compositionlab::ui::LabNumberField& field)
+        {
+            slider.setTitle (field.getCaption());
+            slider.setSliderStyle (juce::Slider::LinearHorizontal);
+            slider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+            slider.setRange (-6.0, 6.0, 0.1);
+            slider.setDoubleClickReturnValue (true, 0.0);
+            slider.setValue (field.getValue(), juce::dontSendNotification);
+            slider.onValueChange = [&slider, &field] { field.setValue (slider.getValue()); };
+            field.onValueChanged = [&slider, &field]
+            {
+                slider.setValue (field.getValue(), juce::dontSendNotification);
+            };
+            addAndMakeVisible (slider);
+        };
+        linkShift (shiftXSlider, shiftX);
+        linkShift (shiftYSlider, shiftY);
         steps.setValue (settings.steps);
         durationBreaks.setValue (settings.durationBreaks);
         colourByOrigin.setToggleState (settings.colourByOrigin, juce::dontSendNotification);
@@ -500,13 +517,20 @@ public:
             if (auto* dialog = findParentComponentOfClass<juce::DialogWindow>())
                 dialog->exitModalState (1);
         };
-        setSize (350, 210);
+        setSize (480, 210);
     }
 
     void resized() override
     {
         auto area = getLocalBounds().reduced (8);
-        for (auto* field : {&shiftX, &shiftY, &steps, &durationBreaks})
+        for (auto* field : {&shiftX, &shiftY})
+        {
+            auto row = area.removeFromTop (28).reduced (2);
+            auto& slider = field == &shiftX ? shiftXSlider : shiftYSlider;
+            slider.setBounds (row.removeFromRight (row.getWidth() / 3));
+            field->setBounds (row);
+        }
+        for (auto* field : {&steps, &durationBreaks})
             field->setBounds (area.removeFromTop (28).reduced (2));
         colourByOrigin.setBounds (area.removeFromTop (28));
         status.setBounds (area.removeFromTop (24));
@@ -516,6 +540,7 @@ public:
 private:
     compositionlab::ui::LabNumberField shiftX {"Shift model X", -6, 6, 0.1, 1};
     compositionlab::ui::LabNumberField shiftY {"Shift model Y", -6, 6, 0.1, 1};
+    juce::Slider shiftXSlider, shiftYSlider;
     compositionlab::ui::LabNumberField steps {"Mandelbrot steps", 0, 32, 1};
     compositionlab::ui::LabNumberField durationBreaks {"Breaks per duration", 0, 31, 1};
     juce::ToggleButton colourByOrigin {"Colour by origin"};
