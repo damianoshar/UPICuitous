@@ -8319,6 +8319,49 @@ public:
             flavourView.selectEventForTest (false, 1);
             ok = ok && flavourView.eventReadoutForTest().contains ("Flavour 23");
 
+            flavours.events.front().pitch = guerrero::QuarterTonePitch {84};
+            flavours.secondLayer = {note (3, 1, 3, 1, 0.6)};
+            flavours.secondLayer.front().chord = {{84}};
+            flavours.secondLayer.front().flavour = 23;
+            flavours.secondLayer.front().materialId = 3;
+            flavourView.clearSelection();
+            flavourView.setComposition (&flavours);
+            const auto samePixels = [] (const juce::Image& a, const juce::Image& b)
+            {
+                for (int y = 0; y < a.getHeight(); ++y)
+                    for (int x = 0; x < a.getWidth(); ++x)
+                        if (a.getPixelAt (x, y) != b.getPixelAt (x, y))
+                            return false;
+                return true;
+            };
+            for (const bool staff : {false, true})
+            {
+                flavourView.setShowStaff (staff);
+                const auto root = flavourView.eventBounds (0, true);
+                const auto tone = root.withCentre ({root.getCentreX(), flavourView.eventBounds (0).getCentreY()})
+                                      .expanded (1.0f).getSmallestIntegerContainer();
+                const auto snapshot = [&] (ScoreColourMode mode)
+                {
+                    flavourView.setColourMode (mode);
+                    return flavourView.createComponentSnapshot (tone);
+                };
+                const auto material = snapshot (ScoreColourMode::Material);
+                for (const auto mode : {ScoreColourMode::Pitch, ScoreColourMode::Voice, ScoreColourMode::Duration,
+                                        ScoreColourMode::Flavour})
+                {
+                    const auto normal = snapshot (mode);
+                    flavourView.selectEventForTest (true, 0);
+                    const auto selected = snapshot (mode);
+                    flavourView.clearSelection();
+                    if (samePixels (normal, material) || ! samePixels (normal, selected))
+                    {
+                        std::cout << "FAIL second-layer chord colour " << scoreColourModeName (mode)
+                                  << " staff=" << staff << '\n';
+                        ok = false;
+                    }
+                }
+            }
+
             score.events = {note (1, 1, 1, 1, 0.1), note (2, 2, 0, 2, 0.9),
                             note (3, 1, 2, 1, 0.1), note (4, 1, 1, 1, 0.1),
                             note (5, 2, 1, 0, 1.0), note (6, 2, 1, 1, 1.0)};

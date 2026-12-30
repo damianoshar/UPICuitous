@@ -2458,11 +2458,7 @@ void ScoreView::paint (juce::Graphics& g)
             if (! eventIsVisible (event, true))
                 continue;
             const bool owned = ownedBySelected (event.id);
-            const bool usesScoreColour = colourMode == compositionlab::ScoreColourMode::Instrument
-                || colourMode == compositionlab::ScoreColourMode::Flavour
-                || compositionlab::usesDynamicsColour (colourMode);
-            const auto ink = owned ? juce::Colour (0xffffc060)
-                : usesScoreColour ? eventColour (event, layerColour) : layerColour;
+            const auto ink = owned ? juce::Colour (0xffffc060) : eventColour (event, layerColour);
             if (event.isGraceNote())
             {
                 drawGraceNote (g, event, ink, isSelected (true, event.id));
@@ -2490,17 +2486,17 @@ void ScoreView::paint (juce::Graphics& g)
                 continue;
             g.setColour (ink);
             g.drawRect (r, owned ? 2.5f : 1.5f);
-            if (isSelected (true, event.id))
-            {
-                g.setColour (juce::Colour (0xffffd060));
-                g.drawRect (r.expanded (3.0f), 2.0f);
-            }
             if (showPitch)
                 for (const auto& chordPitch : displayedChordTones (event))
                     g.drawRect (juce::Rectangle<float> (
                                     r.getX(), yForPitch (chordPitch.value) - 3.0f,
                                     r.getWidth(), 6.0f),
                                 1.0f);
+            if (isSelected (true, event.id))
+            {
+                g.setColour (juce::Colour (0xffffd060));
+                g.drawRect (r.expanded (3.0f), 2.0f);
+            }
             drawEventMarks (g, event, r);
             drawPitchLabels (g, event, r, ink);
         }
