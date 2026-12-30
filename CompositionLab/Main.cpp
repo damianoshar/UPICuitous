@@ -3827,6 +3827,8 @@ public:
             event.setWrittenDynamic (guerrero::WrittenDynamic::Sfz);
             event.writtenArticulations = static_cast<uint8_t> (guerrero::WrittenArticulation::Tenuto);
             event.flavour = 23;
+            event.articulation = 0x80000002u;
+            event.flags = 0xffffffffu;
             source.events.push_back (event);
             event.id = 2;
             event.startTime = {3, 2};
@@ -3842,6 +3844,8 @@ public:
             event.notationFlags = guerrero::MusicalEvent::kFlagHideDynamicMark;
             event.writtenArticulations = static_cast<uint8_t> (guerrero::WrittenArticulation::Fermata);
             event.flavour = 211;
+            event.articulation = 0;
+            event.flags = 16;
             source.secondLayer.push_back (event);
             upic::GuerreroDocument document;
             document.setComposition (source);
@@ -3869,12 +3873,15 @@ public:
                  && (*notes)[0].prefersFlats()
                  && (*notes)[0].writtenDynamic() == guerrero::WrittenDynamic::Sfz
                  && (*notes)[0].flavour == 23
+                 && (*notes)[0].articulation == source.events[0].articulation
+                 && (*notes)[0].flags == source.events[0].flags
                  && (*notes)[0].hasWrittenArticulation (guerrero::WrittenArticulation::Tenuto)
                  && (*notes)[1].startTime == RationalBeatTime (2, 1)
                  && (*notes)[1].duration == RationalBeatTime (2, 1)
                  && (*notes)[1].materialId == 17 && (*notes)[1].dynamics == 0.75
                  && ! (*notes)[1].hasDynamicMark()
                  && (*notes)[1].flavour == 211
+                 && (*notes)[1].articulation == 0 && (*notes)[1].flags == 16
                  && (*notes)[1].hasWrittenArticulation (guerrero::WrittenArticulation::Fermata)
                  && document.undoCount() == priorUndoCount;
             const auto frozen = panel.previewHashForTest();
@@ -3896,11 +3903,15 @@ public:
                         && pasted[2].chord.size() == 1
                         && pasted[2].notationFlags == source.events[0].notationFlags
                         && pasted[2].writtenArticulations == source.events[0].writtenArticulations
+                        && pasted[2].articulation == source.events[0].articulation
+                        && pasted[2].flags == source.events[0].flags
                         && pasted[2].flavour == source.events[0].flavour
                         && pasted[3].startTime == graftPasteSlot->start + RationalBeatTime (2, 1)
                         && pasted[3].materialId == 17 && pasted[3].dynamics == 0.75
                         && pasted[3].notationFlags == source.secondLayer[0].notationFlags
                         && pasted[3].writtenArticulations == source.secondLayer[0].writtenArticulations
+                        && pasted[3].articulation == source.secondLayer[0].articulation
+                        && pasted[3].flags == source.secondLayer[0].flags
                         && pasted[3].flavour == source.secondLayer[0].flavour
                         && document.undoCount() == priorUndoCount + 1;
                     lab->undoDocument();
@@ -4083,6 +4094,10 @@ public:
             chordVoicesOk = chordVoicesOk && legacyGraft.success && legacyGraft.material.events.size() == 3
                 && std::all_of (legacyGraft.material.events.begin(), legacyGraft.material.events.end(),
                                 [] (const auto& note) { return note.chord.empty(); });
+            auto invalidFlagsRecipe = triadRecipe;
+            invalidFlagsRecipe["graftB"] = GeneratorParam::makeText ("score:0,1,0,0.25,9,0,0,0,0,0,4294967296");
+            const auto invalidFlags = LSystemGenerator().generate (invalidFlagsRecipe, 12345);
+            chordVoicesOk = chordVoicesOk && ! invalidFlags.success && invalidFlags.material.empty();
             auto middle = source.events.front();
             middle.duration = {1, 1};
             middle.chord.clear();
