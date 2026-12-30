@@ -3836,6 +3836,7 @@ public:
             event.chord.clear();
             source.events.push_back (event);
             event.id = 1; // IDs can overlap across score layers.
+            event.voiceId = 9;
             event.startTime = {2, 1};
             event.duration = {1, 1};
             event.pitch = QuarterTonePitch {64};
@@ -3929,6 +3930,36 @@ public:
                  && recipeReader.loadGeneratorSettingsForTest (graftRecipe.getFile())
                  && recipeReader.getParameterListForTest ("graftB") == captured
                  && recipeReader.previewHashForTest() == frozen;
+            bool voicesOk = recipeReader.setParameterNumber ("voice", 127)
+                && recipeReader.setParameterBoolean ("lsystemKeepGraftVoices", true);
+            const auto* voiced = recipeReader.previewEvents();
+            voicesOk = voicesOk && voiced != nullptr && voiced->size() == 2
+                && voiced->front().voiceId == 127 && voiced->front().chord.size() == 1
+                && voiced->back().voiceId == 128;
+            voicesOk = voicesOk && recipeReader.setParameterChoice ("lsystemOutput", "point-cloud");
+            const auto* voicedCloud = recipeReader.preview();
+            voicesOk = voicesOk && voicedCloud != nullptr
+                && voicedCloud->objectVoices == std::vector<guerrero::VoiceId> {127, 127, 127, 127, 128, 128};
+            if (voicesOk)
+            {
+                auto& station = lab->stationPanelForTest();
+                station.loadGeometryPoints (voicedCloud->objectPoints, "Voiced graft", voicedCloud->objectVoices,
+                                            voicedCloud->objectMaterials);
+                voicesOk = station.setFilterListsForTest ({"128"}, {});
+                const auto* stationPreview = station.previewEvents();
+                voicesOk = voicesOk && stationPreview != nullptr && stationPreview->size() == 2
+                    && std::all_of (stationPreview->begin(), stationPreview->end(),
+                                    [] (const auto& note) { return note.voiceId == 128; });
+            }
+            voicesOk = recipeReader.setParameterNumber ("voice", 128)
+                && recipeReader.statusTextForTest().contains ("exceed voice 128") && voicesOk;
+            voicesOk = recipeReader.setParameterBoolean ("lsystemKeepGraftVoices", false)
+                && recipeReader.setParameterNumber ("voice", 1)
+                && recipeReader.setParameterChoice ("lsystemOutput", "score")
+                && recipeReader.previewHashForTest() == frozen && voicesOk;
+            if (! voicesOk)
+                std::cout << "FAIL captured graft voices, Station filter or voice limit\n";
+            ok = ok && voicesOk;
             auto invalidRecipe = juce::JSON::parse (graftRecipe.getFile().loadFileAsString());
             if (auto* values = invalidRecipe["parameters"].getDynamicObject())
                 values->setProperty ("graftB", 3);
