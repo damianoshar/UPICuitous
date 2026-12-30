@@ -8113,29 +8113,35 @@ public:
             auto silentRegisterScore = registerScore;
             silentRegisterScore.events.front().startTime = RationalBeatTime (1, 1);
             ScoreView registerView;
-            registerView.setSize (640, 380);
             registerView.setShowVerticalStaff (true);
-            registerView.setComposition (&silentRegisterScore);
-            const auto registerBounds = registerView.getLocalBounds();
-            const auto blankRegisters = registerView.createComponentSnapshot (registerBounds);
-            registerView.setComposition (&registerScore);
-            const auto soundedRegisters = registerView.createComponentSnapshot (registerBounds);
-            registerView.setColourMode (compositionlab::ScoreColourMode::Flavour);
-            const auto flavourRegisters = registerView.createComponentSnapshot (registerBounds);
-            std::vector<int> staffLines;
-            for (int y = 32; y < 188; ++y)
-                if (blankRegisters.getPixelAt (615, y) == juce::Colour (0xff657184))
-                    staffLines.push_back (y);
-            bool registersOk = staffLines.size() == 20;
-            if (registersOk)
-                for (int line = 2; line < 20; line += 5)
-                {
-                    const auto y = staffLines[(size_t) line];
-                    registersOk = registersOk && soundedRegisters.getPixelAt (574, y)
-                        == compositionlab::materialColour (3)
-                        && flavourRegisters.getPixelAt (574, y) == juce::Colours::white
-                        && soundedRegisters.getPixelAt (574, y) != blankRegisters.getPixelAt (574, y);
-                }
+            const auto checkRegisters = [&] (int height, int minimumSpan)
+            {
+                registerView.setSize (640, height);
+                registerView.setColourMode (compositionlab::ScoreColourMode::Material);
+                registerView.setComposition (&silentRegisterScore);
+                const auto registerBounds = registerView.getLocalBounds();
+                const auto blankRegisters = registerView.createComponentSnapshot (registerBounds);
+                registerView.setComposition (&registerScore);
+                const auto soundedRegisters = registerView.createComponentSnapshot (registerBounds);
+                registerView.setColourMode (compositionlab::ScoreColourMode::Flavour);
+                const auto flavourRegisters = registerView.createComponentSnapshot (registerBounds);
+                std::vector<int> staffLines;
+                for (int y = 32; y < height - 46; ++y)
+                    if (blankRegisters.getPixelAt (615, y) == juce::Colour (0xff657184))
+                        staffLines.push_back (y);
+                bool registersOk = staffLines.size() == 20 && staffLines.back() - staffLines.front() >= minimumSpan;
+                if (registersOk)
+                    for (int line = 2; line < 20; line += 5)
+                    {
+                        const auto y = staffLines[(size_t) line];
+                        registersOk = registersOk && soundedRegisters.getPixelAt (574, y)
+                            == compositionlab::materialColour (3)
+                            && flavourRegisters.getPixelAt (574, y) == juce::Colours::white
+                            && soundedRegisters.getPixelAt (574, y) != blankRegisters.getPixelAt (574, y);
+                    }
+                return registersOk;
+            };
+            const bool registersOk = checkRegisters (234, 105) && checkRegisters (392, 235);
             if (! registersOk)
                 std::cout << "FAIL four vertical staff registers, chord pitch placement or score colouring\n";
             ok = ok && registersOk;

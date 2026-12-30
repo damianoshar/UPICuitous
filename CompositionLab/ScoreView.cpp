@@ -1297,10 +1297,15 @@ void ScoreView::drawVerticalStaff (juce::Graphics& g, juce::Rectangle<float> are
     const auto maxFirst = std::max (0, (int) staves.size() - rows);
     const auto first = std::min (firstRow, maxFirst);
     const auto end = std::min (first + rows, (int) staves.size());
+    if (end == first)
+        return;
+    // Keep the number of scrollable rows stable while giving sparse guides
+    // up to a ten-pixel staff space (two diatonic steps).
+    const auto rowHeight = std::min (314.0f, content.getHeight() / (float) (end - first));
     for (int row = first; row < end; ++row)
     {
         const auto& staff = staves[(size_t) row];
-        auto lane = content.removeFromTop (juce::jmin ((float) kVerticalStaffRow, content.getHeight()));
+        auto lane = content.removeFromTop (rowHeight);
         g.setColour (juce::Colour (0xff414756));
         g.drawHorizontalLine (juce::roundToInt (lane.getY()), lane.getX(), lane.getRight());
         g.setColour (juce::Colour (0xffd0d4de));
@@ -1328,8 +1333,9 @@ void ScoreView::drawVerticalStaffVoice (juce::Graphics& g, juce::Rectangle<float
         g.setColour (juce::Colour (0xffb3becf));
         drawClef (g, staff.bass, music.getX() + 1.0f, y (clefLine), step * 2.0f);
         if (staff.transposition[0] != '\0')
-            g.drawText (staff.transposition, (int) music.getX() + 12,
-                        juce::roundToInt (y (clefLine)) - 7, 27, 14, juce::Justification::centredLeft);
+            g.drawText (staff.transposition, (int) music.getX() + (step < 4.0f ? 16 : 0),
+                        juce::roundToInt (staff.bass ? music.getBottom() - 12.0f : music.getY() - 2.0f),
+                        27, 14, juce::Justification::centredLeft);
     }
 
     const float headX = music.getCentreX() + 8.0f;
