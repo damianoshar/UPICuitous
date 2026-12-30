@@ -6548,6 +6548,7 @@ public:
             ok = checkStationPerspectiveTransfer() && ok;
             ok = checkStationOneTickTransfer() && ok;
             ok = checkStationPitchSequence() && ok;
+            ok = checkStationPreservedTiming() && ok;
 
             if (ok)
                 for (const auto& event : projected.events)
@@ -12412,6 +12413,61 @@ private:
         const bool ok = axes && clipped && pasted && workspace;
         std::cout << (ok ? "Station pitch sequence: X/Y/Z, point order, region limits, paste, file and workspace reload"
                          : "FAIL Station pitch sequence") << '\n';
+        return ok;
+    }
+
+    static bool checkStationPreservedTiming()
+    {
+        using namespace guerrero;
+        using namespace guerrero::station;
+        const std::vector<geometry::Point3> points {{-1, 30, -2}, {1, 50, 0}, {3, 70, 2}, {7, 90, 4}};
+        const auto model = modelFromPoints (points);
+        const auto matches = [&model] (const auto& events, RationalBeatTime firstOnset)
+        {
+            return events.size() == 2 && events[0].startTime == firstOnset
+                && events[1].startTime == firstOnset + RationalBeatTime (2, 1)
+                && events[0].pitch == QuarterTonePitch {60} && events[1].pitch == QuarterTonePitch {80}
+                && events[0].dynamics == 1.0 / 3.0 && events[1].dynamics == 2.0 / 3.0
+                && events[0].duration == model.points[1].duration && events[1].duration == model.points[2].duration;
+        };
+        ProjectionOptions options;
+        options.maxBeat = 6;
+        options.minPitch = 40;
+        options.maxPitch = 100;
+        options.scaleDurations = true;
+        const auto fullyFitted = projectBack (model, options);
+        options.preserveTime = true;
+        const auto preserved = projectBack (model, options);
+        StationModel reopenedModel;
+        std::optional<ProjectionOptions> reopenedOptions;
+        std::string error;
+        const bool roundTrip = fullyFitted.success && fullyFitted.events.size() == 4 && preserved.success
+            && matches (preserved.events, {1, 1}) && preserved.droppedPointIndices == std::vector<size_t> {0, 3}
+            && loadStationModel (saveStationModel (model, &options), reopenedModel, error, &reopenedOptions)
+            && reopenedOptions && reopenedOptions->preserveTime
+            && projectBack (reopenedModel, *reopenedOptions).outputHash == preserved.outputHash;
+
+        upic::GuerreroDocument document;
+        document.setComposition (Composition {});
+        auto lab = std::make_unique<CompositionLabComponent>();
+        lab->setDocument (&document);
+        auto& station = lab->stationPanelForTest();
+        station.loadGeometryPoints (points, "Preserved timing fixture");
+        const bool configured = station.setNumberForTest ("beatMax", 6)
+            && station.setNumberForTest ("pitchMin", 40) && station.setNumberForTest ("pitchMax", 100)
+            && station.setToggleForTest ("preserveTime", true);
+        const auto* preview = station.previewEvents();
+        const bool pasted = configured && preview != nullptr && matches (*preview, {1, 1})
+            && station.copyForPasteForTest() && lab->pasteScoreAtSlotForTest (2, 9)
+            && matches (document.composition().events, {2, 1});
+        const bool kept = station.keepWorkspaceForTest();
+        const auto saved = saveComposition (document.composition());
+        const auto restored = saved.success ? loadComposition (saved.text) : CompositionLoadResult {};
+        const bool workspace = kept && restored.success && restored.composition.stationWorkspace != nullptr
+            && restored.composition.stationWorkspace->projection.preserveTime;
+        const bool ok = roundTrip && pasted && workspace;
+        std::cout << (ok ? "Station preserved timing: independent pitch and dynamics fit, out-of-range points, paste and reload"
+                         : "FAIL Station preserved timing") << '\n';
         return ok;
     }
 

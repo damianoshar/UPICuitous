@@ -375,6 +375,7 @@ Station3DPanel::Station3DPanel()
     }
 
     addAndMakeVisible (compressToggle);
+    addAndMakeVisible (preserveTimeToggle);
     addAndMakeVisible (scaleDurationsToggle);
     addAndMakeVisible (joinChordsToggle);
     addAndMakeVisible (projectPerspectiveToggle);
@@ -385,11 +386,6 @@ Station3DPanel::Station3DPanel()
     scaleDurationsToggle.setToggleState (true, juce::dontSendNotification);
     axesToggle.setToggleState (true, juce::dontSendNotification);
     gridToggle.setToggleState (true, juce::dontSendNotification);
-    compressToggle.onClick = [this]
-    {
-        if (! suppressCallbacks && hasModel)
-            requestPreview();
-    };
     joinChordsToggle.setTooltip ("Form chords from distinct pitches with matching onset, duration, voice, material and dynamics");
     projectPerspectiveToggle.setTooltip ("Apply the perspective strength to score transfers while keeping the Station model intact");
     scaleDurationsToggle.onClick = joinChordsToggle.onClick = projectPerspectiveToggle.onClick = [this]
@@ -404,6 +400,8 @@ Station3DPanel::Station3DPanel()
         if (! suppressCallbacks && hasModel)
             requestPreview();
     };
+    preserveTimeToggle.setTooltip ("Fit pitch and dynamics without resizing the time axis. Points outside the beat range are dropped.");
+    compressToggle.onClick = preserveTimeToggle.onClick = oneTickDurationsToggle.onClick;
     pitchReadingChoice.setCaptionWidth (150);
     pitchReadingChoice.setOptions ({"Time / pitch / dynamics", "Pitch from X", "Pitch from Y", "Pitch from Z"}, 1);
     pitchReadingChoice.setTooltip ("Read one coordinate as a pitch sequence in model point order");
@@ -1477,6 +1475,7 @@ Station3DPanel::projectionOptions() const
     options.perspective = projectPerspectiveToggle.getToggleState() ? perspectiveField.getValue() : 0.0;
     options.oneTickDurations = oneTickDurationsToggle.getToggleState();
     options.pitchReading = static_cast<guerrero::station::PitchReading> (pitchReadingChoice.getSelectedId() - 1);
+    options.preserveTime = preserveTimeToggle.getToggleState();
     return options;
 }
 
@@ -1615,6 +1614,7 @@ void Station3DPanel::setProjection (const guerrero::station::ProjectionOptions& 
     pitchMaxField.setValue (p.maxPitch);
     onsetGridField.setValue (p.onsetGridTicks);
     compressToggle.setToggleState (p.compressOutOfRange, juce::dontSendNotification);
+    preserveTimeToggle.setToggleState (p.preserveTime, juce::dontSendNotification);
     scaleDurationsToggle.setToggleState (p.scaleDurations, juce::dontSendNotification);
     joinChordsToggle.setToggleState (p.joinCoincidentPitches, juce::dontSendNotification);
     projectPerspectiveToggle.setToggleState (p.perspective > 0.0, juce::dontSendNotification);
@@ -1632,8 +1632,11 @@ void Station3DPanel::setProjection (const guerrero::station::ProjectionOptions& 
 void Station3DPanel::updateProjectionControls()
 {
     const bool spatial = pitchReadingChoice.getSelectedId() == 1;
+    const bool compress = compressToggle.getToggleState();
+    preserveTimeToggle.setEnabled (spatial && compress);
     oneTickDurationsToggle.setEnabled (spatial);
-    scaleDurationsToggle.setEnabled (spatial && ! oneTickDurationsToggle.getToggleState());
+    scaleDurationsToggle.setEnabled (spatial && ! oneTickDurationsToggle.getToggleState()
+                                    && (! compress || ! preserveTimeToggle.getToggleState()));
     joinChordsToggle.setEnabled (spatial);
 }
 
@@ -2102,6 +2105,7 @@ bool Station3DPanel::setToggleForTest (const juce::String& key, bool value,
 {
     juce::ToggleButton* toggle = nullptr;
     if (key == "compress") toggle = &compressToggle;
+    else if (key == "preserveTime") toggle = &preserveTimeToggle;
     else if (key == "scaleDurations") toggle = &scaleDurationsToggle;
     else if (key == "joinCoincidentPitches") toggle = &joinChordsToggle;
     else if (key == "axes") toggle = &axesToggle;
@@ -2368,14 +2372,15 @@ void Station3DPanel::resized()
 
     auto toggles = area.removeFromTop (22);
     compressToggle.setBounds (toggles.removeFromLeft (150));
+    preserveTimeToggle.setBounds (toggles.removeFromLeft (130));
+    toggles = area.removeFromTop (22);
     scaleDurationsToggle.setBounds (toggles.removeFromLeft (130));
+    oneTickDurationsToggle.setBounds (toggles.removeFromLeft (128));
     toggles = area.removeFromTop (22);
     joinChordsToggle.setBounds (toggles.removeFromLeft (164));
     axesToggle.setBounds (toggles.removeFromLeft (70));
     gridToggle.setBounds (toggles.removeFromLeft (70));
-    toggles = area.removeFromTop (22);
-    projectPerspectiveToggle.setBounds (toggles.removeFromLeft (172));
-    oneTickDurationsToggle.setBounds (toggles.removeFromLeft (128));
+    projectPerspectiveToggle.setBounds (area.removeFromTop (22).removeFromLeft (172));
 
     area.removeFromTop (4);
     status.setBounds (area.removeFromBottom (34));

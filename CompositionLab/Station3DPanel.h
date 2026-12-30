@@ -24,7 +24,7 @@
 class Station3DPanel : public juce::Component
 {
 public:
-    static constexpr int minimumContentHeight = 1585;
+    static constexpr int minimumContentHeight = 1610;
     Station3DPanel();
 
     void setComposition (guerrero::Composition* composition, bool reopen = false);
@@ -275,6 +275,7 @@ private:
     compositionlab::ui::LabNumberField onsetGridField {"Onset grid", 1.0,
         guerrero::station::kMaxOnsetGridTicks, 1.0, 0, "ticks"};
     juce::ToggleButton compressToggle {"Compress out of range"};
+    juce::ToggleButton preserveTimeToggle {"Keep X timing"};
     juce::ToggleButton scaleDurationsToggle {"Scale durations"};
     juce::ToggleButton joinChordsToggle {"Join coincident pitches"};
     juce::ToggleButton axesToggle {"Axes"};
