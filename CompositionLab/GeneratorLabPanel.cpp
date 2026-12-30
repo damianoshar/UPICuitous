@@ -5780,7 +5780,17 @@ juce::String GeneratorLabPanel::captureFractalScoreModel()
     if (! error.empty())
         return juce::String (error);
     setParameterList ("fractalScoreModel", splitListItems (juce::String (text), ';'), false);
-    setParameterChoice ("mode", "score-model", false);
+    const auto previous = collectParams();
+    if (previous.at ("mode").text != "score-model")
+    {
+        // Switch first so a linked Mandelbrot/Julia pair retains its own viewport.
+        setParameterChoice ("mode", "score-model", false);
+        const juce::ScopedValueSetter<bool> guard (suppressPreview, true);
+        const FractalViewport model {"score-model", -0.5, 0.0, 3.0,
+                                     previous.at ("juliaReal").number, previous.at ("juliaImag").number,
+                                     0.0, -1, -1, "all", {}, {}, 0.0, 1.0, 0.0, 1.0};
+        applyFractalViewport (model.parameters());
+    }
     return {};
 }
 
@@ -6950,21 +6960,6 @@ std::unique_ptr<juce::Component> GeneratorLabPanel::makeFractalMatrix()
             if (error.isNotEmpty())
                 return Reading {};
             const juce::ScopedValueSetter<bool> guard (safe->suppressPreview, true);
-            if (next.mode != "score-model")
-            {
-                next.mode = "score-model";
-                next.x = -0.5;
-                next.y = 0.0;
-                next.span = 3.0;
-                next.verticalSpan = 0.0;
-                next.filterClass = next.filterPalette = -1;
-                next.paletteIds.clear();
-                next.areaMode = "all";
-                next.areaLeft = next.areaLow = 0.0;
-                next.areaRight = next.areaHigh = 1.0;
-                next.exclusionLines.clear();
-                safe->applyFractalViewport (next.parameters());
-            }
             auto imported = refreshReading (*safe);
             if (imported.matrix.cells.empty())
             {

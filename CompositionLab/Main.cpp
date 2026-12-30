@@ -4699,13 +4699,22 @@ public:
             panel.selectGenerator ("fractal-scape");
             panel.getSelectedScoreEvents = [&selection] { return selection; };
             const auto imported = findLabButton (panel, "From score");
+            const bool zoomed = panel.setParameterNumber ("span", 0.25)
+                && panel.setParameterNumber ("centreX", 0.5)
+                && panel.setParameterNumber ("matrixClass", 4);
             if (imported != nullptr)
                 imported->onClick();
-            bool ok = imported != nullptr && panel.getParameterChoiceTextForTest ("mode") == "Score model"
+            bool ok = zoomed && imported != nullptr && panel.getParameterChoiceTextForTest ("mode") == "Score model"
+                && panel.getParameterNumberForTest ("span") == 3.0
+                && panel.getParameterNumberForTest ("centreX") == -0.5
+                && panel.getParameterNumberForTest ("matrixClass") == -1
                 && panel.getParameterListForTest ("fractalScoreModel") == juce::StringArray {"0,0,170", "0,1,170", "1,0.5,42"}
                 && panel.previewEvents() != nullptr && panel.previewEvents()->size() == 3
                 && panel.setParameterBoolean ("fractalModelColourByOrigin", true);
-            ok = ok && panel.setParameterChoice ("mode", "mandelbrot")
+            if (ok && panel.setParameterNumber ("span", 4.0))
+                imported->onClick();
+            ok = ok && panel.getParameterNumberForTest ("span") == 4.0
+                && panel.setParameterChoice ("mode", "mandelbrot")
                 && panel.setParameterNumber ("centreX", 0.25);
             auto sourceMatrix = panel.makeFractalMatrixForTest();
             auto* importInMatrix = sourceMatrix != nullptr ? findLabButton (*sourceMatrix, "From score") : nullptr;
